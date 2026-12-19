@@ -5,8 +5,10 @@
  *
  * - `virtual:content-manifest`: platforms, sections and topic metadata. Small, loaded up front,
  *   drives navigation, progress and prev/next.
- * - `virtual:search-index`: one entry per heading with a short plain-text excerpt. Loaded lazily
- *   the first time search opens, so it never weighs on the first page load.
+ * - `virtual:search-index`: a tiny module with one loader per platform. Each loader imports
+ *   `virtual:search-index/search-<platform>`, which holds one entry per heading of that platform with a
+ *   short plain-text excerpt. A platform's index loads only when search needs it, so it never
+ *   weighs on the first page load and adding a platform does not slow down search on the others.
  *
  * Topic bodies are not part of either module. The app imports them one by one with
  * `import.meta.glob`, so each topic is its own small chunk.
@@ -246,9 +248,8 @@ export function contentPlugin(): Plugin {
   const reload = (server: ViteDevServer, file: string) => {
     if (!file.includes(`${path.sep}content${path.sep}`)) return;
     cache = null;
-    for (const id of [MANIFEST_ID, SEARCH_ID]) {
-      const mod = server.moduleGraph.getModuleById(resolved(id));
-      if (mod) server.moduleGraph.invalidateModule(mod);
+    for (const mod of server.moduleGraph.idToModuleMap.values()) {
+      if (mod.id === resolved(MANIFEST_ID) || mod.id?.startsWith(resolved(SEARCH_ID))) server.moduleGraph.invalidateModule(mod);
     }
     server.ws.send({ type: 'full-reload' });
   };
@@ -259,7 +260,7 @@ export function contentPlugin(): Plugin {
       root = config.root;
     },
     resolveId(id) {
-      if (id === MANIFEST_ID || id === SEARCH_ID) return resolved(id);
+      if (id === MANIFEST_ID || id === SEARCH_ID || id.startsWith(`${SEARCH_ID}/`)) return resolved(id);
       return null;
     },
     load(id) {
@@ -267,16 +268,25 @@ export function contentPlugin(): Plugin {
         return `export default ${JSON.stringify(data().platforms)};`;
       }
       if (id === resolved(SEARCH_ID)) {
-        // Compact rows keep the lazily loaded index small: [topicIndex, heading, anchor, text].
+        // One lazy loader per platform that has content, so search downloads only what it needs.
+        const ids = data().platforms.filter((platform) => platform.sections.some((section) => section.topics.length)).map((platform) => platform.id);
+        const entries = ids.map((platformId) => `  ${JSON.stringify(platformId)}: () => import(${JSON.stringify(`${SEARCH_ID}/search-${platformId}`)})`);
+        return `export const loaders = {\n${entries.join(',\n')}\n};`;
+      }
+      if (id.startsWith(resolved(`${SEARCH_ID}/`))) {
+        const platformId = id.slice(resolved(`${SEARCH_ID}/search-`).length);
+        // Compact rows keep each lazily loaded index small: [topicIndex, heading, anchor, text].
         const topics: string[] = [];
         const lookup = new Map<string, number>();
-        const rows = data().docs.map((doc) => {
-          if (!lookup.has(doc.topic)) {
-            lookup.set(doc.topic, topics.length);
-            topics.push(doc.topic);
-          }
-          return [lookup.get(doc.topic), doc.heading, doc.anchor, doc.text];
-        });
+        const rows = data()
+          .docs.filter((doc) => doc.topic.startsWith(`${platformId}/`))
+          .map((doc) => {
+            if (!lookup.has(doc.topic)) {
+              lookup.set(doc.topic, topics.length);
+              topics.push(doc.topic);
+            }
+            return [lookup.get(doc.topic), doc.heading, doc.anchor, doc.text];
+          });
         return `export default ${JSON.stringify({ topics, rows })};`;
       }
       return null;

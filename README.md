@@ -14,7 +14,7 @@ A senior-level interview preparation guide for mobile engineers, built as a fast
 - **Comfortable on any screen:** phone, tablet and laptop layouts, a slide-out menu on small screens, adjustable text size and dark mode.
 - **Light to load:** each topic is its own small file that loads only when opened, so the site stays fast however much content is added.
 - **Offline:** once a page has been opened, it stays readable without a connection.
-- **Search:** full-text search across titles, headings and questions (`Ctrl K`, `⌘K` or `/`). The search index loads the first time search opens.
+- **Search:** full-text search across titles, headings and questions (`Ctrl K`, `⌘K` or `/`). On a platform's pages it searches that platform, with one tap to search all of them. Each platform has its own index, which loads the first time search needs it.
 - **Practice mode:** hides every answer so you can test yourself, then reveal answers one by one. Problem solutions start collapsed.
 - **Progress:** mark topics as done and pick up where you left off. Progress is stored in the browser on your device.
 - **Diagrams and code:** Mermaid diagrams, syntax colours for Dart, Swift, Kotlin, TypeScript and more, with a copy button on every code block.
@@ -74,7 +74,7 @@ The workflow builds with `BASE_PATH=/<repository-name>/` so links work under the
 ## How it is built
 
 - **Vite + React + TypeScript + Tailwind CSS.**
-- `plugins/content.ts` scans `content/` at build time and produces a small manifest (navigation, reading time, question counts) and a separate search index.
+- `plugins/content.ts` scans `content/` at build time and produces a small manifest (navigation, reading time, question counts) and one search index per platform, each loaded on demand.
 - Topic files are loaded with `import.meta.glob`, so each topic becomes its own chunk.
 - Markdown is rendered with `react-markdown` and `remark-gfm`, plus small plugins in `src/markdown/remark.ts` for callouts, question cards and collapsible solutions.
 - Code is highlighted with Prism; Mermaid loads only on pages that contain a diagram.

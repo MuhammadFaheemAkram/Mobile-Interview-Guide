@@ -1,46 +1,73 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type MiniSearch from 'minisearch';
 import type { SearchResult } from 'minisearch';
-import { findTopic } from '../content';
+import { findPlatform, findTopic, platforms } from '../content';
 import type { SearchDoc } from '../content/types';
-import { navigate } from '../lib/router';
+import { navigate, useRoute } from '../lib/router';
 import { CloseIcon, SearchIcon } from './Icons';
 
-let indexPromise: Promise<MiniSearch<SearchDoc>> | null = null;
-
-/** The index downloads the first time search opens, then stays in memory. */
-function loadIndex(): Promise<MiniSearch<SearchDoc>> {
-  indexPromise ??= Promise.all([import('minisearch'), import('virtual:search-index')]).then(
-    ([{ default: MiniSearchClass }, { default: docs }]) => {
-      const index = new MiniSearchClass<SearchDoc>({
-        fields: ['heading', 'text', 'topicTitle'],
-        storeFields: ['topic', 'heading', 'anchor', 'text'],
-        extractField: (doc, field) => {
-          if (field === 'topicTitle') return findTopic(doc.topic)?.topic.title ?? '';
-          return (doc as unknown as Record<string, string>)[field];
-        },
-        searchOptions: {
-          boost: { heading: 3, topicTitle: 2 },
-          prefix: true,
-          fuzzy: 0.15,
-          combineWith: 'AND',
-        },
-      });
-      const { topics, rows } = docs as { topics: string[]; rows: [number, string, string, string][] };
-      index.addAll(
-        rows.map(([topic, heading, anchor, text], position) => ({
-          id: `${position}`,
-          topic: topics[topic],
-          heading,
-          anchor,
-          text,
-        })),
-      );
-      return index;
-    },
-  );
-  return indexPromise;
+interface PlatformIndex {
+  platform: string;
+  index: MiniSearch<SearchDoc>;
 }
+
+const indexPromises = new Map<string, Promise<PlatformIndex>>();
+
+/**
+ * Each platform has its own index, downloaded the first time search needs it and then kept in
+ * memory. Searching one platform never downloads the others.
+ */
+function loadIndex(platform: string): Promise<PlatformIndex> {
+  let promise = indexPromises.get(platform);
+  if (!promise) {
+    promise = Promise.all([import('minisearch'), import('virtual:search-index')])
+      .then(async ([{ default: MiniSearchClass }, { loaders }]) => {
+        const load = loaders[platform];
+        const docs = load ? (await load()).default : { topics: [], rows: [] };
+        const index = new MiniSearchClass<SearchDoc>({
+          fields: ['heading', 'text', 'topicTitle'],
+          storeFields: ['topic', 'heading', 'anchor', 'text'],
+          extractField: (doc, field) => {
+            if (field === 'topicTitle') return findTopic(doc.topic)?.topic.title ?? '';
+            return (doc as unknown as Record<string, string>)[field];
+          },
+          searchOptions: {
+            boost: { heading: 3, topicTitle: 2 },
+            prefix: true,
+            fuzzy: 0.15,
+            combineWith: 'AND',
+          },
+        });
+        const { topics, rows } = docs as { topics: string[]; rows: [number, string, string, string][] };
+        index.addAll(
+          rows.map(([topic, heading, anchor, text], position) => ({
+            id: `${platform}:${position}`,
+            topic: topics[topic],
+            heading,
+            anchor,
+            text,
+          })),
+        );
+        return { platform, index };
+      })
+      .catch((error: unknown) => {
+        // Let a later attempt retry, for example after the connection comes back.
+        indexPromises.delete(platform);
+        throw error;
+      });
+    indexPromises.set(platform, promise);
+  }
+  return promise;
+}
+
+/** Platforms that have content to search. */
+const searchable = platforms.filter((platform) => platform.status === 'ready' && platform.sections.some((section) => section.topics.length));
+
+const EXAMPLES: Record<string, string[]> = {
+  flutter: ['isolates', 'keys', 'riverpod', 'ride hailing'],
+  ios: ['actors', 'retain cycle', 'diffable', 'ride hailing'],
+};
+const DEFAULT_EXAMPLES = ['concurrency', 'retain cycle', 'isolates', 'system design'];
 
 interface Hit {
   id: string;
@@ -80,7 +107,15 @@ function Highlight({ text, terms }: { text: string; terms: string[] }) {
 
 export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const [query, setQuery] = useState('');
-  const [index, setIndex] = useState<MiniSearch<SearchDoc> | null>(null);
+  const route = useRoute();
+  const routePlatform = findPlatform(route.segments[0]);
+  const current = searchable.find((platform) => platform.id === routePlatform?.id);
+  // Search the platform you are reading by default. Elsewhere, or when asked, search all of them.
+  const [everywhere, setEverywhere] = useState(false);
+  const scope = current && !everywhere ? [current.id] : searchable.map((platform) => platform.id);
+  const scopeKey = scope.join(',');
+  const [loaded, setLoaded] = useState<{ key: string; indexes: PlatformIndex[] } | null>(null);
+  const index = loaded?.key === scopeKey ? loaded.indexes : null;
   const [failed, setFailed] = useState(false);
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
@@ -90,7 +125,6 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
     if (!open) return;
     setActive(0);
     window.setTimeout(() => input.current?.focus(), 10);
-    loadIndex().then(setIndex, () => setFailed(true));
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
@@ -98,11 +132,34 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) setEverywhere(false);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    setFailed(false);
+    Promise.all(scopeKey.split(',').filter(Boolean).map(loadIndex)).then(
+      (indexes) => {
+        if (!cancelled) setLoaded({ key: scopeKey, indexes });
+      },
+      () => {
+        if (!cancelled) setFailed(true);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [open, scopeKey]);
+
   const { hits, terms } = useMemo(() => {
     const trimmed = query.trim();
     if (!index || trimmed.length < 2) return { hits: [] as Hit[], terms: [] as string[] };
-    let results: SearchResult[] = index.search(trimmed);
-    if (results.length === 0) results = index.search(trimmed, { combineWith: 'OR' });
+    const run = (options?: { combineWith: 'OR' }) =>
+      index.flatMap(({ index: platformIndex }) => platformIndex.search(trimmed, options)).sort((a, b) => b.score - a.score);
+    let results: SearchResult[] = run();
+    if (results.length === 0) results = run({ combineWith: 'OR' });
     const words = trimmed.split(/\s+/).filter((word) => word.length > 1);
     const seen = new Map<string, number>();
     const hits: Hit[] = [];
@@ -130,6 +187,9 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
   }, [active]);
 
   if (!open) return null;
+
+  const examples = (current && !everywhere && EXAMPLES[current.id]) || DEFAULT_EXAMPLES;
+  const canWiden = Boolean(current) && searchable.length > 1;
 
   const go = (hit: Hit) => {
     onClose();
@@ -173,6 +233,33 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
             <CloseIcon />
           </button>
         </div>
+        {canWiden && current && (
+          <div className="flex items-center gap-2 border-b border-slate-200 px-4 py-2 text-sm dark:border-slate-800" role="radiogroup" aria-label="Search in">
+            <span className="text-slate-500 dark:text-slate-400">Search in</span>
+            {[
+              { value: false, label: current.name },
+              { value: true, label: 'All platforms' },
+            ].map((option) => (
+              <button
+                key={option.label}
+                type="button"
+                role="radio"
+                aria-checked={everywhere === option.value}
+                onClick={() => {
+                  setEverywhere(option.value);
+                  input.current?.focus();
+                }}
+                className={`rounded-full px-3 py-1 font-semibold transition-colors ${
+                  everywhere === option.value
+                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                }`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         <ul ref={list} className="scrollbar-thin flex-1 overflow-y-auto p-2">
           {failed && <li className="px-4 py-10 text-center text-sm text-slate-500">Search could not load. Check your connection and try again.</li>}
@@ -184,8 +271,13 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
           )}
           {query.trim().length < 2 && (
             <li className="px-4 py-8 text-center text-sm text-slate-500">
-              Try <span className="font-semibold">isolates</span>, <span className="font-semibold">keys</span>,{' '}
-              <span className="font-semibold">riverpod</span> or <span className="font-semibold">ride hailing</span>.
+              Try{' '}
+              {examples.map((example, position) => (
+                <span key={example}>
+                  <span className="font-semibold">{example}</span>
+                  {position < examples.length - 2 ? ', ' : position === examples.length - 2 ? ' or ' : '.'}
+                </span>
+              ))}
             </li>
           )}
           {hits.map((hit, position) => {

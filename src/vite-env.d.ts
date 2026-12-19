@@ -7,6 +7,6 @@ declare module 'virtual:content-manifest' {
 }
 
 declare module 'virtual:search-index' {
-  const docs: unknown;
-  export default docs;
+  /** One lazy loader per platform with content, keyed by platform id. */
+  export const loaders: Record<string, () => Promise<{ default: unknown }>>;
 }
