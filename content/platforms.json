@@ -4,7 +4,7 @@
     "name": "iOS",
     "tagline": "Swift, SwiftUI, UIKit, Objective-C, structured concurrency and GCD",
     "accent": "#F05138",
-    "status": "planned"
+    "status": "ready"
   },
   {
     "id": "android",

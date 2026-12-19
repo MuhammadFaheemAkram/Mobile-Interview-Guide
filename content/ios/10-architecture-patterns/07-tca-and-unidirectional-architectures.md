@@ -1,0 +1,780 @@
+---
+title: TCA & Unidirectional Architectures
+summary: Unidirectional data flow, a Redux-style store from scratch, The Composable Architecture in depth (macros, effects, dependencies, scoping, navigation, TestStore), and how to compare, choose and migrate between iOS architectures.
+level: senior
+tags: [architecture, tca, unidirectional, redux, reducer, testing, swiftui, migration]
+---
+
+## Overview
+
+In MVVM, state can change from many places: a view model method, a Combine sink, a delegate callback, a timer. In a large screen that makes it hard to answer "how did the app get into this state?". **Unidirectional data flow (UDF)** narrows the answer to one path: the view sends an **action**, a **reducer** computes the new **state** from the old state and the action, side effects run as **effects** that feed new actions back, and the view renders the state. Nothing else mutates state.
+
+On iOS the dominant UDF framework is **The Composable Architecture (TCA)** from Point-Free. It adds composition (large features built from small reducers), a dependency system, first-class navigation and an exhaustive `TestStore`. There are also hand-rolled Redux stores, ReactorKit (in RxSwift codebases) and MVI-style view models.
+
+Interviewers ask about UDF and TCA to check whether you understand **why** a single mutation path helps (debuggability, testing, concurrency), whether you know TCA's current API rather than the pre-2024 `ViewStore` era, and whether you can weigh it honestly against MVVM: learning curve, performance on hot paths, lock-in to a third-party library. The second half of this topic is the comparison table and the decision and migration questions that close most architecture rounds.
+
+## How it works under the hood
+
+### The loop
+
+```mermaid
+flowchart LR
+  V["View"] -- "send action" --> S["Store"]
+  S -- "state, action" --> R["Reducer: pure function"]
+  R -- "new state" --> S
+  R -- "effect" --> E["Effect: async work"]
+  E -- "action" --> S
+  S -- "observed state" --> V
+```
+
+Three properties fall out of this shape:
+
+1. **State changes are serialised.** The store processes one action at a time on the main actor. Two async callbacks cannot interleave half-finished mutations.
+2. **The reducer is pure** (given the same state and action, it produces the same state and the same description of effects). It can be tested by calling it, without mocks for UIKit.
+3. **Every change has a name.** Logging actions gives you a replayable history of how the screen got into a state. Bugs become "after `.searchResponse(.failure)` the state still had `isLoading = true`".
+
+### A Redux store in 40 lines
+
+Before TCA, it helps to see that the core idea is small.
+
+```swift
+import Observation
+
+struct Effect<Action: Sendable>: Sendable {
+    let run: @Sendable () async -> Action?
+    static func task(_ work: @escaping @Sendable () async -> Action?) -> Self { Self(run: work) }
+}
+
+@MainActor
+@Observable
+final class Store<State, Action: Sendable> {
+    private(set) var state: State
+    private let reduce: (inout State, Action) -> [Effect<Action>]
+
+    init(initial: State, reduce: @escaping (inout State, Action) -> [Effect<Action>]) {
+        self.state = initial
+        self.reduce = reduce
+    }
+
+    func send(_ action: Action) {
+        let effects = reduce(&state, action)          // the only mutation point
+        for effect in effects {
+            Task {
+                if let next = await effect.run() { send(next) }   // feed results back
+            }
+        }
+    }
+}
+
+// A feature is just state, actions and a reducer function.
+struct CounterState { var count = 0; var fact: String? }
+enum CounterAction: Sendable { case increment, factTapped, factLoaded(String) }
+
+func counterReducer(_ state: inout CounterState, _ action: CounterAction) -> [Effect<CounterAction>] {
+    switch action {
+    case .increment:
+        state.count += 1
+        return []
+    case .factTapped:
+        let n = state.count
+        return [.task { .factLoaded("\(n) is a number") }]   // real code would call a service
+    case .factLoaded(let fact):
+        state.fact = fact
+        return []
+    }
+}
+```
+
+What this toy lacks is exactly what TCA provides: **composition** of child reducers into parents, **cancellation** of effects, **dependency injection**, **navigation** state, **bindings**, **fine-grained observation** of struct state, and a **test store** that checks every state change and every action an effect sends.
+
+### TCA's building blocks (TCA 1.x, current API)
+
+| Concept | What it is | Current spelling |
+| --- | --- | --- |
+| Feature | A type that groups state, actions and logic | `@Reducer struct SearchFeature` |
+| State | A value type describing everything the feature shows | `@ObservableState struct State: Equatable` |
+| Action | An enum of everything that can happen: user events, effect results, child actions | `enum Action` (case paths generated by `@Reducer`) |
+| Reducer body | Composition of reducers, including the main logic | `var body: some ReducerOf<Self> { Reduce { state, action in ... } }` |
+| Effect | A description of async work that may send actions back | `.run { send in ... }`, `.send(...)`, `.none`, `.cancel(id:)`, `.cancellable(id:)` |
+| Store | The runtime that holds state, runs reducers and effects | `StoreOf<SearchFeature>`, `Store(initialState:) { SearchFeature() }` |
+| Dependencies | Injected clients, clocks, UUID generators | `@Dependency(\.placesClient) var placesClient` |
+| Scoping | Deriving a child store or child reducer from a parent | `Scope(state: \.search, action: \.search) { ... }`, `store.scope(state:action:)` |
+| Optional and stack navigation | Presentation and push state owned by the parent | `@Presents var destination: Destination.State?`, `StackState<Path.State>` |
+| Testing | Exhaustive assertions on state and received actions | `TestStore`, `store.send(...) { $0... }`, `store.receive(\.case) { ... }` |
+
+A short history matters in interviews, because a lot of blog code is outdated. TCA 1.0 (2023) renamed `ReducerProtocol` to `Reducer`. The `@Reducer` macro arrived in 1.4. Version 1.7 (2024) introduced `@ObservableState`, which made `ViewStore` and `WithViewStore` unnecessary: views read state straight from the store. Releases 1.25 and 1.26 (2026) deprecated several older APIs (`Store.withState`, `Reducer.reduce(into:action:)` called directly, enum-state `Scope`, Combine-based effects) and added `Scope(_:action:)` and `scope(_:action:)` overloads to prepare for TCA 2.0. If you see `WithViewStore`, `ViewStore` or `TaskResult` in an answer, it is pre-2024 code.
+
+### How @ObservableState makes struct state observable
+
+Observation's `@Observable` works only on classes, because it relies on identity. TCA state is a struct. `@ObservableState` adds an `ObservationStateRegistrar` and a hidden identity (`_$id`) to the struct, and rewrites stored properties to call `access` and `withMutation` like `@Observable` does. The `Store` is itself observable and forwards reads to the current state. When a view reads `store.query`, only that property is tracked; a change to `store.results` does not re-render a view that never read it. Child state that is itself `@ObservableState` keeps its own identity, so replacing a child struct with an equal-valued but new one can be distinguished from mutating it in place.
+
+### Effects and concurrency
+
+A reducer runs synchronously on the main actor and must be fast. Anything async goes into an effect:
+
+- `.run { send in ... }` starts an async closure. It receives a `Send` value, which is `@MainActor` and `Sendable`, so you call `await send(.response(...))` from any context.
+- Effects can be tagged with `.cancellable(id:cancelInFlight:)` and cancelled with `.cancel(id:)`. `cancelInFlight: true` gives switch-to-latest semantics, ideal for search.
+- Long-living effects (`for await` over a location stream or a socket) are started in `.task` or `.onAppear` actions and are cancelled automatically when the view's `.task` is cancelled, if you start them with `await store.send(.task).finish()`.
+
+Because effects use Swift concurrency, everything they capture must be `Sendable`. Capture state values explicitly (`[query = state.query]`) rather than reading `state` inside the closure, which the compiler forbids anyway since `state` is `inout`.
+
+### Dependencies
+
+TCA uses the **swift-dependencies** library. A dependency is usually a struct of `@Sendable` closures registered with a key that provides `liveValue`, `testValue` and optionally `previewValue`. Reducers read it with `@Dependency`. In tests, the default `testValue` reports an issue if an endpoint is called without being overridden, so a test that accidentally hits the network fails loudly. Overrides apply to a reducer and everything it runs, including effects, through task-local storage (`withDependencies`).
+
+## Code examples
+
+### A feature: place search with debounce, cancellation and an alert
+
+```swift
+import ComposableArchitecture
+import Foundation
+
+struct Place: Equatable, Identifiable, Sendable { let id: String; let name: String }
+
+@DependencyClient
+struct PlacesClient: Sendable {
+    var search: @Sendable (_ query: String) async throws -> [Place]
+}
+
+extension PlacesClient: DependencyKey {
+    static let liveValue = PlacesClient(search: { query in
+        // real implementation: URLSession call, decoding, mapping
+        []
+    })
+    static let testValue = PlacesClient()          // every endpoint unimplemented by default
+}
+
+extension DependencyValues {
+    var placesClient: PlacesClient {
+        get { self[PlacesClient.self] }
+        set { self[PlacesClient.self] = newValue }
+    }
+}
+
+@Reducer
+struct SearchFeature {
+    @ObservableState
+    struct State: Equatable {
+        var query = ""
+        var results: [Place] = []
+        var isLoading = false
+        @Presents var alert: AlertState<Action.Alert>?
+    }
+
+    enum Action: BindableAction {
+        case binding(BindingAction<State>)
+        case searchResponse(Result<[Place], any Error>)
+        case placeTapped(Place)
+        case alert(PresentationAction<Alert>)
+        case delegate(Delegate)
+
+        enum Alert: Equatable { case retry }
+        enum Delegate: Equatable { case placeChosen(Place) }   // talks to the parent
+    }
+
+    @Dependency(\.placesClient) var placesClient
+    @Dependency(\.continuousClock) var clock
+    private enum CancelID { case search }
+
+    var body: some ReducerOf<Self> {
+        BindingReducer()
+        Reduce { state, action in
+            switch action {
+            case .binding(\.query):
+                guard !state.query.isEmpty else {
+                    state.results = []
+                    state.isLoading = false
+                    return .cancel(id: CancelID.search)
+                }
+                state.isLoading = true
+                return search(state.query)
+
+            case .binding:
+                return .none
+
+            case let .searchResponse(.success(places)):
+                state.isLoading = false
+                state.results = places
+                return .none
+
+            case .searchResponse(.failure):
+                state.isLoading = false
+                state.alert = AlertState {
+                    TextState("Could not search places")
+                } actions: {
+                    ButtonState(action: .retry) { TextState("Retry") }
+                    ButtonState(role: .cancel) { TextState("Cancel") }
+                }
+                return .none
+
+            case .alert(.presented(.retry)):
+                state.isLoading = true
+                return search(state.query)
+
+            case .alert:
+                return .none
+
+            case let .placeTapped(place):
+                return .send(.delegate(.placeChosen(place)))
+
+            case .delegate:
+                return .none                             // handled by the parent
+            }
+        }
+        .ifLet(\.$alert, action: \.alert)
+    }
+
+    private func search(_ query: String) -> Effect<Action> {
+        .run { send in
+            try await clock.sleep(for: .milliseconds(300))      // debounce
+            do {
+                let places = try await placesClient.search(query)
+                await send(.searchResponse(.success(places)))
+            } catch {
+                await send(.searchResponse(.failure(error)))
+            }
+        }
+        .cancellable(id: CancelID.search, cancelInFlight: true)  // new keystroke cancels old search
+    }
+}
+```
+
+The view reads state directly and binds the text field:
+
+```swift
+import SwiftUI
+
+struct SearchView: View {
+    @Bindable var store: StoreOf<SearchFeature>
+
+    var body: some View {
+        List(store.results) { place in
+            Button(place.name) { store.send(.placeTapped(place)) }
+        }
+        .overlay { if store.isLoading { ProgressView() } }
+        .searchable(text: $store.query)                // BindableAction + BindingReducer
+        .alert($store.scope(state: \.alert, action: \.alert))
+    }
+}
+
+// App entry: the root store is created once and lives for the app's lifetime.
+// let store = Store(initialState: SearchFeature.State()) { SearchFeature() }
+```
+
+### Composition: a parent feature with a child, a sheet and a stack
+
+```swift
+@Reducer
+struct BookingFeature {
+    @Reducer
+    enum Destination {
+        case pickupSearch(SearchFeature)
+    }
+
+    @Reducer
+    enum Path {
+        case vehicles(VehiclesFeature)
+        case confirm(ConfirmFeature)
+    }
+
+    @ObservableState
+    struct State: Equatable {
+        var pickup: Place?
+        var dropoff: Place?
+        @Presents var destination: Destination.State?
+        var path = StackState<Path.State>()
+    }
+
+    enum Action {
+        case pickupFieldTapped
+        case continueTapped
+        case destination(PresentationAction<Destination.Action>)
+        case path(StackActionOf<Path>)
+    }
+
+    var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
+            case .pickupFieldTapped:
+                state.destination = .pickupSearch(SearchFeature.State())   // present the sheet
+                return .none
+
+            case let .destination(.presented(.pickupSearch(.delegate(.placeChosen(place))))):
+                state.pickup = place
+                state.destination = nil                                       // dismiss
+                return .none
+
+            case .continueTapped:
+                guard let pickup = state.pickup, let dropoff = state.dropoff else { return .none }
+                state.path.append(.vehicles(VehiclesFeature.State(pickup: pickup, dropoff: dropoff)))
+                return .none
+
+            case let .path(.element(id: _, action: .vehicles(.delegate(.quoteChosen(quote))))):
+                state.path.append(.confirm(ConfirmFeature.State(quote: quote)))
+                return .none
+
+            case .destination, .path:
+                return .none
+            }
+        }
+        .ifLet(\.$destination, action: \.destination)    // runs the child reducer while presented
+        .forEach(\.path, action: \.path)                 // runs each stack element's reducer
+    }
+}
+
+extension BookingFeature.Destination.State: Equatable {}
+extension BookingFeature.Path.State: Equatable {}
+```
+
+The view:
+
+```swift
+struct BookingView: View {
+    @Bindable var store: StoreOf<BookingFeature>
+
+    var body: some View {
+        NavigationStack(path: $store.scope(state: \.path, action: \.path)) {
+            Form {
+                Button(store.pickup?.name ?? "Choose pickup") { store.send(.pickupFieldTapped) }
+                Button("Continue") { store.send(.continueTapped) }
+            }
+        } destination: { store in
+            switch store.case {
+            case let .vehicles(store): VehiclesView(store: store)
+            case let .confirm(store): ConfirmView(store: store)
+            }
+        }
+        .sheet(item: $store.scope(state: \.$destination, action: \.destination).pickupSearch) { searchStore in
+            NavigationStack { SearchView(store: searchStore) }
+        }
+    }
+}
+```
+
+Three composition tools appear here. `Scope(state:action:)` embeds a child that always exists (not shown, used for tabs). `.ifLet` runs a child reducer while optional state is non-nil and **cancels the child's effects when it becomes nil**, so dismissing the sheet stops its in-flight search. `.forEach` runs a reducer per stack element and cancels its effects when the element is popped. Navigation is fully described by state, so deep linking is constructing `State` with a non-empty `path`.
+
+> [!NOTE]
+> The `.sheet(item: $store.scope(state: \.$destination, action: \.destination).pickupSearch)` form follows the TCA 1.25 migration guide, which deprecates the older `$store.scope(state: \.destination?.pickupSearch, action: \.destination.pickupSearch)` spelling (behind a deprecation trait) in preparation for 2.0.
+
+> [!TIP]
+> Child-to-parent communication uses a **delegate action** (`case delegate(Delegate)`). The parent pattern-matches on `.delegate(...)` and ignores the child's internal actions. This keeps the parent from depending on the child's private behaviour and is the TCA equivalent of a coordinator's `onFinish`.
+
+### Testing with TestStore
+
+```swift
+import ComposableArchitecture
+import Testing
+
+@MainActor
+@Suite struct SearchFeatureTests {
+    @Test func typingSearchesAfterDebounce() async {
+        let clock = TestClock()
+        let store = TestStore(initialState: SearchFeature.State()) {
+            SearchFeature()
+        } withDependencies: {
+            $0.continuousClock = clock
+            $0.placesClient.search = { _ in [Place(id: "1", name: "Airport")] }
+        }
+
+        await store.send(\.binding.query, "air") {
+            $0.query = "air"
+            $0.isLoading = true
+        }
+        await clock.advance(by: .milliseconds(300))
+        await store.receive(\.searchResponse.success) {
+            $0.isLoading = false
+            $0.results = [Place(id: "1", name: "Airport")]
+        }
+    }
+
+    @Test func fastTypingCancelsEarlierSearch() async {
+        let clock = TestClock()
+        let store = TestStore(initialState: SearchFeature.State()) {
+            SearchFeature()
+        } withDependencies: {
+            $0.continuousClock = clock
+            $0.placesClient.search = { query in [Place(id: query, name: query)] }
+        }
+
+        await store.send(\.binding.query, "a") { $0.query = "a"; $0.isLoading = true }
+        await clock.advance(by: .milliseconds(100))
+        await store.send(\.binding.query, "ai") { $0.query = "ai" }
+        await clock.advance(by: .milliseconds(300))
+        await store.receive(\.searchResponse.success) {     // only one response: "ai"
+            $0.isLoading = false
+            $0.results = [Place(id: "ai", name: "ai")]
+        }
+    }
+
+    @Test func tappingAPlaceTellsTheParent() async {
+        let place = Place(id: "1", name: "Airport")
+        let store = TestStore(initialState: SearchFeature.State(results: [place])) { SearchFeature() }
+
+        await store.send(.placeTapped(place))
+        await store.receive(\.delegate.placeChosen)
+    }
+}
+```
+
+What makes `TestStore` different from a view model test:
+
+- **Exhaustive state assertions.** The trailing closure describes the expected mutation. If the reducer changed anything you did not describe, or did not change something you did, the test fails with a diff.
+- **Exhaustive action assertions.** Every action an effect sends must be received with `store.receive`. An unexpected action fails the test.
+- **No leaked effects.** If an effect is still running when the test ends, the test fails. This catches forgotten cancellation and timers.
+- **Controlled time and dependencies.** `TestClock` advances time instantly; any dependency endpoint the test did not override fails when called.
+
+For integration tests of large features, `store.exhaustivity = .off` lets you assert only on what matters (for example the final path after a flow) without describing every intermediate change.
+
+### Shared state
+
+State that several features need (the signed-in user, settings) can use `@Shared` from the swift-sharing library, which TCA re-exports:
+
+```swift
+@ObservableState
+struct State: Equatable {
+    @Shared(.appStorage("preferredVehicle")) var preferredVehicle = "mini"
+    @Shared(.inMemory("currentUser")) var user: User? = nil
+}
+
+// In the reducer, mutate through the lock so concurrent writers cannot interleave:
+// state.$preferredVehicle.withLock { $0 = "comfort" }
+```
+
+Persistence strategies include `.appStorage` (UserDefaults), `.fileStorage` (a JSON file) and `.inMemory`. `TestStore` understands shared state, so a test can assert on it like any other field.
+
+### TCA in UIKit
+
+TCA is not SwiftUI-only. With the Observation-based tools, a view controller observes the store in `viewDidLoad`:
+
+```swift
+final class SearchViewController: UIViewController {
+    let store: StoreOf<SearchFeature>
+    init(store: StoreOf<SearchFeature>) { self.store = store; super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let spinner = UIActivityIndicatorView(style: .medium)
+        view.addSubview(spinner)
+        observe { [weak self] in                     // re-runs when any state read here changes
+            guard let self else { return }
+            store.isLoading ? spinner.startAnimating() : spinner.stopAnimating()
+            title = "\(store.results.count) places"
+        }
+    }
+}
+```
+
+`observe` comes from the swift-navigation library that TCA builds on. It ties the observation to the view controller's lifetime and also works on iOS versions before 17 through Point-Free's back-ported observation tools. This is how teams migrate UIKit screens to TCA one at a time.
+
+### Comparing the architectures
+
+| | MVC | MVP | MVVM | MVVM-C | VIPER | Clean (+ MVVM) | TCA |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Testability of UI logic | Low | High | High | High, plus navigation | High | High, plus pure domain tests | Very high, exhaustive |
+| Boilerplate per screen | Lowest | Medium (view protocol) | Low to medium | Medium (coordinator) | High (5 parts, protocols) | Medium to high (layers, mapping) | Medium (state, action, reducer) |
+| Learning curve | Lowest | Low | Low | Medium | Medium to high | Medium | High (FP concepts, library API) |
+| Team scale it suits | 1 to 3 devs, small apps | Small to medium | Any | Medium to large | Large UIKit teams | Large, long-lived apps | Medium to large teams that buy in |
+| SwiftUI fit | Poor | Poor | Good | Good with a router | Poor | Good | Very good |
+| Navigation story | In controllers | Presenter or router | Not covered | Coordinators | Router per module | Not covered, pairs with C | State-driven, built in |
+| Side-effect control | None | Manual | Manual | Manual | Interactor | Use cases | Effects, cancellation, dependencies |
+| Third-party dependency | None | None | None | None | None | None | TCA and Point-Free libraries |
+| Main risks | Massive controllers | Lifecycle bugs, brittle tests | God view models | Coordinator leaks | Ceremony, slow onboarding | Over-engineering small apps | Lock-in, performance of hot paths, version churn |
+
+The columns are not exclusive. Clean Architecture is app-level layering and combines with MVVM-C or TCA at the presentation layer.
+
+## Pitfalls and interview traps
+
+> [!TRAP]
+> Quoting `WithViewStore`, `ViewStore`, `ReducerProtocol`, `TaskResult` or `Effect.task` marks an answer as pre-2024. Current TCA uses `@Reducer`, `@ObservableState`, direct store access in views, `@Bindable var store`, `.run { send in }` effects and `Result` in actions.
+
+> [!WARNING]
+> Every action is processed on the main thread, and every child action travels through every parent reducer above it. A feature that sends an action per scroll offset, per map camera change or per sensor reading can saturate the main actor. Keep high-frequency data out of actions: throttle in the effect, keep it in local view state, or batch updates.
+
+> [!TRAP]
+> Doing work in the reducer instead of an effect (decoding a large JSON, sorting thousands of items) blocks the UI because reducers run synchronously on the main actor. The reducer should decide; effects should do.
+
+> [!WARNING]
+> Long-living effects (location updates, sockets) must be tied to a lifetime. Start them from a `.task` action sent with `await store.send(.task).finish()` in the view's `.task` modifier, or give them a cancel ID and cancel on disappear. Otherwise they keep running after the screen is gone, and `TestStore` will fail the test for an unfinished effect.
+
+> [!TRAP]
+> "TCA guarantees no data races." It serialises **state mutation** on the main actor. Effects still run concurrently; shared mutable objects captured in effects can race. Swift 6 strict concurrency checking is what catches those, which is why effect closures must capture only `Sendable` values.
+
+> [!WARNING]
+> Picking TCA for a team where only one engineer knows it creates a bus factor and slows every review. The library is excellent, but it is a significant investment in learning and in tracking its releases (the 1.25 and 1.26 deprecations in 2026 are an example of the churn a team must absorb).
+
+## Interview questions
+
+### Q1. What is unidirectional data flow and why does it help?
+
+State changes travel one way: the view sends an action, a reducer produces the new state from the old state and the action, effects perform side effects and send new actions back, and the view renders the state. Nothing else mutates state.
+
+It helps in three ways. Debuggability: every change has a named cause, so you can log actions and reconstruct how a bug happened. Testability: the reducer is a function, so tests feed actions and assert on state without UI. Concurrency safety: mutations are serialised in one place on the main actor, so async callbacks cannot interleave half-finished changes. The cost is ceremony: every interaction becomes an action case, and the loop adds indirection for simple screens.
+
+### Q2. Explain State, Action, Reducer, Store and Effect in TCA.
+
+State is a value type (`@ObservableState struct`) describing everything a feature shows. Action is an enum of everything that can happen: user events, effect results, child and delegate actions. The reducer is the feature's logic: a `body` that composes reducers, typically with a `Reduce { state, action in ... }` that mutates `inout` state and returns an `Effect`. Effects describe async work: `.run { send in ... }` performs it and sends actions back, `.none` means nothing to do, and effects can be cancellable by ID. The `Store` is the runtime: it holds state, runs the reducer for each action on the main actor, runs effects and exposes observable state to views.
+
+### Q3. What do the @Reducer and @ObservableState macros generate?
+
+`@Reducer` conforms the type to `Reducer`, and generates case paths for the `Action` enum (so you can write `\.searchResponse.success` and `action: \.alert`), plus conformances that make composition and testing ergonomic. Applied to an enum it builds a reducer for each case, which is how `Destination` and `Path` enums work, including the `store.case` switch in views.
+
+`@ObservableState` makes a struct participate in Observation: it adds a registrar and a hidden identity, and instruments stored properties so reads are tracked and writes notify. Views can read `store.query` directly and only re-render for properties they read. Before 1.7, views needed `WithViewStore` and an explicit `observe:` closure for the same effect.
+
+### Q4. How do effects work, and how do you cancel them?
+
+A reducer returns an `Effect`. `.run { send in ... }` starts an async closure on Swift concurrency; inside it you call dependencies and `await send(action)` to feed results back to the store, which reduces them on the main actor. `.send(action)` synchronously sends one action; `.merge` and `.concatenate` combine effects.
+
+Cancellation: mark an effect with `.cancellable(id: CancelID.search, cancelInFlight: true)`, where `cancelInFlight` cancels any previous effect with the same ID before starting, giving switch-to-latest behaviour. Return `.cancel(id:)` to stop it explicitly. Child effects are cancelled automatically when their state disappears through `.ifLet` or `.forEach`, and effects started from a view's `.task` are cancelled when the view disappears.
+
+### Q5. How does dependency injection work in TCA?
+
+Through swift-dependencies. You define a client, usually a struct of `@Sendable` closures (the `@DependencyClient` macro generates an initialiser and unimplemented defaults), conform it to `DependencyKey` with a `liveValue` and a `testValue`, and add a computed property on `DependencyValues`. Reducers declare `@Dependency(\.placesClient) var placesClient`. Values are resolved from task-local storage, so overrides propagate to effects. Tests override with `withDependencies: { $0.placesClient.search = { _ in [...] } }`. Built-in dependencies include clocks, `uuid`, `date`, `mainQueue` and `openURL`, which makes time and randomness controllable. A test calling an endpoint it did not override fails, which prevents accidental live calls.
+
+### Q6. What is scoping and why does TCA need it?
+
+Scoping derives a child domain from a parent one, so large features can be built from small ones. In reducers, `Scope(state: \.profile, action: \.profile) { ProfileFeature() }` runs a child reducer on a slice of parent state for child actions. `.ifLet` does the same for optional state and `.forEach` for collections and navigation stacks. In views, `store.scope(state: \.profile, action: \.profile)` produces a `StoreOf<ProfileFeature>` that sees only the child's state and can send only the child's actions. The child feature is fully reusable and testable in isolation, and the parent can still observe child actions (usually only delegate actions) to coordinate. TCA 1.26 added `Scope(_:action:)` and `scope(_:action:)` spellings that prepare for 2.0.
+
+### Q7. How does navigation work in TCA?
+
+Navigation is state owned by the parent. Tree-based navigation uses `@Presents var destination: Destination.State?`, where `Destination` is a `@Reducer enum` of possible children; setting it presents a sheet, alert or pushed screen, and setting it to nil dismisses it. `.ifLet(\.$destination, action: \.destination)` runs the child reducer while presented and cancels its effects on dismissal. Stack-based navigation uses `StackState<Path.State>` with `.forEach(\.path, action: \.path)` and `NavigationStack(path: $store.scope(state: \.path, action: \.path))`. Because navigation is data, deep linking means constructing state, and tests assert on it like any other field. Children talk to parents through delegate actions.
+
+### Q8. What does TestStore check that a normal unit test does not?
+
+It is exhaustive by default. For each `send`, you must describe every state mutation in the trailing closure; any difference fails with a diff. Every action that an effect sends must be explicitly received with `receive`, in order, with its mutations described. Effects still running at the end of the test fail it. Dependencies you did not override fail when called. Combined with `TestClock`, this makes timing-dependent logic (debounce, timeouts, polling) deterministic and fast. For broad integration tests you can switch to non-exhaustive mode (`exhaustivity = .off`) and assert only on outcomes.
+
+### Q9. What does this test print or report?
+
+```swift
+let store = TestStore(initialState: SearchFeature.State()) { SearchFeature() } withDependencies: {
+    $0.continuousClock = ImmediateClock()
+    $0.placesClient.search = { _ in [] }
+}
+await store.send(\.binding.query, "air") {
+    $0.query = "air"
+}
+```
+
+It fails twice. First, the state assertion: the reducer also set `isLoading = true`, which the closure did not describe, so TestStore reports a state mismatch with a diff showing `isLoading` expected `false`, actual `true`. Second, the effect ran (the immediate clock skips the debounce) and sent `.searchResponse(.success([]))`, which the test never received, so TestStore reports an unhandled received action when the test ends. The fix is to describe `isLoading = true` and add `await store.receive(\.searchResponse.success) { $0.isLoading = false }`.
+
+### Q10. What are the main drawbacks of TCA?
+
+Learning curve: reducers, case key paths, effects, scoping and the dependency system are a lot to absorb, and the functional style is unfamiliar to many iOS engineers. Dependency on a third-party library with frequent releases and periodic deprecations; a team must budget for upgrades. Performance: every action is reduced on the main actor and travels through parent reducers, so high-frequency actions and very large state trees need care. Compile times can grow with macros and deeply composed reducers. And interop with code outside TCA (UIKit coordinators, existing view models) needs explicit bridges. None of these are blockers, but they must be weighed against the benefits.
+
+### Q11. When would you choose TCA over MVVM, and when not?
+
+I choose TCA when features have complex, interacting state and many side effects (booking flows, real-time tracking, multi-step forms with validation), when several features share and react to state, when exhaustive testing of effects is a priority, when the app is SwiftUI-first, and when the team has or will invest in TCA expertise.
+
+I choose MVVM when the team is mixed in experience or growing quickly, the app is mostly CRUD screens, there is a large UIKit codebase to coexist with, or the organisation is wary of a core third-party dependency. MVVM with `@Observable`, a router and repositories covers most apps well with less to learn. I avoid mixing both as equals in one app; one is the default and the other is a documented exception.
+
+### Q12. How do you compare the major iOS architectures for an interviewer in two minutes?
+
+By axes rather than favourites. MVC: least code, worst testability, view controllers grow. MVP: testable presenters but lifecycle coupling and brittle call-order tests. MVVM: testable, low ceremony, fits SwiftUI, risks god view models. MVVM-C: adds coordinators so navigation is testable and screens reusable. VIPER: strict per-screen roles, highest boilerplate, suits large UIKit teams, poor SwiftUI fit. Clean Architecture: app-wide layers and a dependency rule, combines with the others, can be overkill for small apps. TCA: unidirectional, composable, exhaustively testable, best SwiftUI fit, steepest learning curve and a library dependency. Then I say which I would pick for the team and product in front of me and why.
+
+### Q13. How do you choose an architecture for a new team or product?
+
+I start from constraints, not patterns. Product: how many screens, how much shared state, how much real-time behaviour, expected lifetime. Team: size, seniority, current skills, hiring market, turnover. Platform: SwiftUI-first or UIKit legacy, minimum iOS version. Organisation: appetite for third-party dependencies, testing culture, release cadence.
+
+Then I pick the simplest architecture that handles the hardest feature, write a one-page decision record with alternatives and the reasons they lost, build a reference feature end to end with tests, and set guardrails: templates, lint rules on imports, module boundaries in `Package.swift`. I schedule a review after three months, because the first real features reveal what the decision got wrong.
+
+> [!SENIOR]
+> Interviewers listen for reversibility. "We chose MVVM with a router and repositories behind protocols, so if a feature later needs TCA we can adopt it per feature without rewriting the data layer." Choosing an architecture whose decisions are cheap to change is itself a senior trait.
+
+### Q14. How would you migrate a large app from MVVM to TCA, or from VIPER to MVVM-C, without a rewrite?
+
+Incrementally, with the strangler approach. First the foundations: move data access behind protocols or dependency clients, which both architectures need, and set up the target structure in packages. Then migrate **leaf features** first, screens with few children, and host them inside the old shell: a TCA feature in a `UIHostingController` pushed by an existing coordinator, or a VIPER module replaced by a view model and coordinator with the same entry point. Use the new pattern for all new features. Migrate a parent only when its children are done, so composition (scoping, child coordinators) works. Measure progress (modules on the old pattern), and stop when the remaining code is stable and rarely changed: migrating code nobody touches has no return.
+
+### Q15. How does TCA interact with Swift 6 strict concurrency?
+
+Well, by design. Reducers run on the main actor, and state is a value type, so state mutation is isolated. Effects run on Swift concurrency and the `Send` handle is `Sendable` and main-actor-isolated, so sending actions back is safe from anywhere. Dependency clients are structs of `@Sendable` closures, so they cross isolation boundaries. The compiler then enforces that effect closures capture only `Sendable` values, which is why you capture `[query = state.query]` rather than state. Problems appear at the edges: non-`Sendable` legacy services captured in effects, or Combine publishers, which is part of why TCA deprecated Combine-based effects in 1.25.
+
+## Problem solving
+
+### Problem 1: Add a timer feature with start, stop and automatic cancellation
+
+Write a TCA feature that counts seconds while running. Start begins ticking, stop cancels, and dismissing the feature must stop the timer. Write a test that proves ticks arrive and that stop cancels the effect.
+
+#### Solution
+
+```swift
+import ComposableArchitecture
+import Testing
+
+@Reducer
+struct TimerFeature {
+    @ObservableState
+    struct State: Equatable {
+        var seconds = 0
+        var isRunning = false
+    }
+
+    enum Action { case startTapped, stopTapped, tick }
+
+    @Dependency(\.continuousClock) var clock
+    private enum CancelID { case timer }
+
+    var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
+            case .startTapped:
+                guard !state.isRunning else { return .none }
+                state.isRunning = true
+                return .run { send in
+                    for await _ in clock.timer(interval: .seconds(1)) {
+                        await send(.tick)
+                    }
+                }
+                .cancellable(id: CancelID.timer, cancelInFlight: true)
+            case .stopTapped:
+                state.isRunning = false
+                return .cancel(id: CancelID.timer)
+            case .tick:
+                state.seconds += 1
+                return .none
+            }
+        }
+    }
+}
+
+@MainActor
+@Test func timerTicksAndStops() async {
+    let clock = TestClock()
+    let store = TestStore(initialState: TimerFeature.State()) { TimerFeature() } withDependencies: {
+        $0.continuousClock = clock
+    }
+
+    await store.send(.startTapped) { $0.isRunning = true }
+    await clock.advance(by: .seconds(2))
+    await store.receive(\.tick) { $0.seconds = 1 }
+    await store.receive(\.tick) { $0.seconds = 2 }
+    await store.send(.stopTapped) { $0.isRunning = false }
+    // No further ticks: the test ends with no running effects, so TestStore passes.
+}
+```
+
+If a parent presents this feature with `@Presents` and `.ifLet`, dismissing it cancels the timer effect automatically, because `.ifLet` cancels all effects of a child whose state becomes nil. Without `.stopTapped` cancelling, the test would fail at the end with a running effect.
+
+### Problem 2: Migrate a view model feature into TCA behind the same entry point
+
+A UIKit app shows `TripHistoryViewController` built from an MVVM `TripHistoryViewModel`. Replace its internals with a TCA feature hosted in SwiftUI, without changing the coordinator that pushes it. The coordinator must still be told when a trip is tapped.
+
+#### Solution
+
+```swift
+import ComposableArchitecture
+import SwiftUI
+import UIKit
+
+@DependencyClient
+struct TripsClient: Sendable {
+    var trips: @Sendable () async throws -> [TripRow]
+}
+extension TripsClient: TestDependencyKey { static let testValue = TripsClient() }
+
+/// The bridge to the old world: the coordinator's callback, injected as a dependency.
+struct TripNavigation: Sendable {
+    var tripSelected: @MainActor @Sendable (TripRow.ID) -> Void
+}
+extension TripNavigation: TestDependencyKey {
+    static let testValue = TripNavigation(tripSelected: { _ in })
+}
+
+extension DependencyValues {
+    var tripsClient: TripsClient {
+        get { self[TripsClient.self] }
+        set { self[TripsClient.self] = newValue }
+    }
+    var tripNavigation: TripNavigation {
+        get { self[TripNavigation.self] }
+        set { self[TripNavigation.self] = newValue }
+    }
+}
+
+@Reducer
+struct TripHistoryFeature {
+    @ObservableState
+    struct State: Equatable {
+        var rows: [TripRow] = []
+        var isLoading = false
+        var failed = false
+    }
+
+    enum Action {
+        case task
+        case loaded(Result<[TripRow], any Error>)
+        case rowTapped(TripRow.ID)
+    }
+
+    @Dependency(\.tripsClient) var tripsClient
+    @Dependency(\.tripNavigation) var navigation
+
+    var body: some ReducerOf<Self> {
+        Reduce { state, action in
+            switch action {
+            case .task:
+                state.isLoading = true
+                return .run { send in
+                    do {
+                        let rows = try await tripsClient.trips()
+                        await send(.loaded(.success(rows)))
+                    } catch {
+                        await send(.loaded(.failure(error)))
+                    }
+                }
+            case let .loaded(.success(rows)):
+                state.isLoading = false
+                state.rows = rows
+                return .none
+            case .loaded(.failure):
+                state.isLoading = false
+                state.failed = true
+                return .none
+            case let .rowTapped(id):
+                return .run { _ in await navigation.tripSelected(id) }   // hand off to the coordinator
+            }
+        }
+    }
+}
+
+struct TripHistoryTCAView: View {
+    let store: StoreOf<TripHistoryFeature>
+
+    var body: some View {
+        List(store.rows) { row in
+            Button(row.route) { store.send(.rowTapped(row.id)) }
+        }
+        .overlay { if store.isLoading { ProgressView() } }
+        .task { await store.send(.task).finish() }        // effect lifetime tied to the view
+    }
+}
+
+/// Same entry point the coordinator already calls.
+@MainActor
+enum TripHistoryModule {
+    static func make(tripsClient: TripsClient,
+                     onTripSelected: @escaping @MainActor @Sendable (TripRow.ID) -> Void) -> UIViewController {
+        let store = Store(initialState: TripHistoryFeature.State()) {
+            TripHistoryFeature()
+        } withDependencies: {
+            $0.tripsClient = tripsClient                                   // existing service, adapted
+            $0.tripNavigation = TripNavigation(tripSelected: onTripSelected)
+        }
+        return UIHostingController(rootView: TripHistoryTCAView(store: store))
+    }
+}
+```
+
+The coordinator keeps calling `TripHistoryModule.make(...)` and pushing the result, so nothing above the screen changes. The existing repository is adapted into a `TripsClient` with one closure, and the coordinator's callback becomes a dependency, which a test can override to record the tapped ID. When the parent flow later moves to TCA too, replace the `TripNavigation` dependency with a delegate action that the parent reducer handles; until then this bridge keeps both worlds working side by side.
+
+## Recap
+
+- Unidirectional data flow: actions in, reducer computes state, effects feed actions back, views render state; one mutation path.
+- A Redux store is small; TCA adds composition, cancellation, dependencies, navigation, bindings, fine-grained observation and an exhaustive test store.
+- Current TCA: `@Reducer`, `@ObservableState`, `Reduce`, `.run { send in }`, `@Dependency`, `@Presents`, `StackState`, `@Bindable var store`; `WithViewStore` and `TaskResult` are pre-2024.
+- `.ifLet` and `.forEach` run child reducers and cancel their effects when the child disappears; delegate actions talk to parents.
+- `TestStore` is exhaustive: every mutation, every received action, no leaked effects, no unoverridden dependencies; use `TestClock` for time.
+- Keep reducers fast and high-frequency events out of actions; everything reduces on the main actor.
+- Compare architectures on testability, boilerplate, learning curve, team scale, SwiftUI fit, navigation and risks; Clean combines with any presentation pattern.
+- Choose from product and team constraints, record the decision, build a reference feature, enforce it with tooling.
+- Migrate incrementally: foundations first, leaf features hosted in the old shell, parents last, stop where code is stable.
