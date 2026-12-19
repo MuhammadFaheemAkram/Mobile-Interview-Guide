@@ -7,7 +7,7 @@ A senior-level interview preparation guide for mobile engineers, built as a fast
 | Flutter | Ready: 16 sections, 70 topics, about 980 interview questions |
 | iOS (Swift, SwiftUI, UIKit, Objective-C) | Ready: 17 sections, 86 topics, about 1,450 interview questions |
 | Android (Kotlin, Coroutines, Compose) | Planned |
-| React Native | Planned |
+| React Native (TypeScript, React, New Architecture, Expo) | Ready: 19 sections, 95 topics, about 1,960 interview questions |
 
 ## Reading features
 
@@ -17,7 +17,7 @@ A senior-level interview preparation guide for mobile engineers, built as a fast
 - **Search:** full-text search across titles, headings and questions (`Ctrl K`, `⌘K` or `/`). On a platform's pages it searches that platform, with one tap to search all of them. Each platform has its own index, which loads the first time search needs it.
 - **Practice mode:** hides every answer so you can test yourself, then reveal answers one by one. Problem solutions start collapsed.
 - **Progress:** mark topics as done and pick up where you left off. Progress is stored in the browser on your device.
-- **Diagrams and code:** Mermaid diagrams, syntax colours for Dart, Swift, Kotlin, TypeScript and more, with a copy button on every code block.
+- **Diagrams and code:** Mermaid diagrams, syntax colours for Dart, Swift, Kotlin, TypeScript, C++ and more, with a copy button on every code block.
 
 ## Run it locally
 

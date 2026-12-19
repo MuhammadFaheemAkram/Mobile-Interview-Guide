@@ -1,6 +1,7 @@
 import Prism from 'prismjs';
 import 'prismjs/components/prism-clike';
 import 'prismjs/components/prism-c';
+import 'prismjs/components/prism-cpp';
 import 'prismjs/components/prism-javascript';
 import 'prismjs/components/prism-typescript';
 import 'prismjs/components/prism-jsx';
@@ -36,6 +37,8 @@ const ALIASES: Record<string, string> = {
   xml: 'markup',
   plist: 'markup',
   gradle: 'groovy',
+  'c++': 'cpp',
+  cxx: 'cpp',
 };
 
 const NAMES: Record<string, string> = {
@@ -57,6 +60,7 @@ const NAMES: Record<string, string> = {
   diff: 'Diff',
   groovy: 'Groovy',
   graphql: 'GraphQL',
+  cpp: 'C++',
   text: 'Text',
 };
 

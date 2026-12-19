@@ -25,6 +25,6 @@
     "name": "React Native",
     "tagline": "The New Architecture, JSI, Fabric, TurboModules, Hermes and Expo",
     "accent": "#61DAFB",
-    "status": "planned"
+    "status": "ready"
   }
 ]
