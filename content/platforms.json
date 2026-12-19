@@ -11,7 +11,7 @@
     "name": "Android",
     "tagline": "Kotlin, Coroutines, Flow, Jetpack Compose and modern architecture",
     "accent": "#3DDC84",
-    "status": "planned"
+    "status": "ready"
   },
   {
     "id": "flutter",

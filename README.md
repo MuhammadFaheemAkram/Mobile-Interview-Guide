@@ -6,7 +6,7 @@ A senior-level interview preparation guide for mobile engineers, built as a fast
 | --- | --- |
 | Flutter | Ready: 16 sections, 70 topics, about 980 interview questions |
 | iOS (Swift, SwiftUI, UIKit, Objective-C) | Ready: 17 sections, 86 topics, about 1,450 interview questions |
-| Android (Kotlin, Coroutines, Compose) | Planned |
+| Android (Kotlin, Java, Coroutines, Compose) | Ready: 19 sections, 114 topics, about 2,250 interview questions |
 | React Native (TypeScript, React, New Architecture, Expo) | Ready: 19 sections, 95 topics, about 1,960 interview questions |
 
 ## Reading features

@@ -110,7 +110,7 @@ A `#### Solution` (or `#### Answer`) heading becomes a block that starts collaps
 
 ## Code
 
-Use fenced blocks with a language: `dart`, `swift`, `kotlin`, `objectivec`, `tsx`, `typescript`, `javascript`, `yaml`, `json`, `bash`, `groovy`, `xml`, `ruby`, `sql`, `diff`. Blocks get syntax colours and a Copy button.
+Use fenced blocks with a language: `dart`, `swift`, `kotlin`, `objectivec`, `tsx`, `typescript`, `javascript`, `yaml`, `json`, `bash`, `groovy`, `xml`, `toml`, `ruby`, `sql`, `diff`, `text`. Blocks get syntax colours and a Copy button.
 
 ## Diagrams
 

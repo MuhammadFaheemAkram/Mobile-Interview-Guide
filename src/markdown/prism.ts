@@ -20,6 +20,7 @@ import 'prismjs/components/prism-ruby';
 import 'prismjs/components/prism-sql';
 import 'prismjs/components/prism-diff';
 import 'prismjs/components/prism-graphql';
+import 'prismjs/components/prism-toml';
 
 const ALIASES: Record<string, string> = {
   sh: 'bash',
@@ -61,6 +62,7 @@ const NAMES: Record<string, string> = {
   groovy: 'Groovy',
   graphql: 'GraphQL',
   cpp: 'C++',
+  toml: 'TOML',
   text: 'Text',
 };
 
