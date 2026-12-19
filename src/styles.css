@@ -1,0 +1,411 @@
+@import '@fontsource/manrope/400.css';
+@import '@fontsource/manrope/500.css';
+@import '@fontsource/manrope/600.css';
+@import '@fontsource/manrope/700.css';
+@import '@fontsource/manrope/800.css';
+@import '@fontsource/jetbrains-mono/400.css';
+@import '@fontsource/jetbrains-mono/600.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ---------------------------------------------------------------------------------------------
+ * Base
+ * ------------------------------------------------------------------------------------------- */
+
+:root {
+  --reading-size: 1.0625rem;
+  --header-h: 3.5rem;
+  color-scheme: light;
+}
+.dark {
+  color-scheme: dark;
+}
+html[data-font-size='sm'] {
+  --reading-size: 0.9375rem;
+}
+html[data-font-size='lg'] {
+  --reading-size: 1.1875rem;
+}
+html[data-font-size='xl'] {
+  --reading-size: 1.3125rem;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-padding-top: calc(var(--header-h) + 1rem);
+}
+
+body {
+  @apply bg-paper text-slate-800 antialiased dark:bg-paper-dark dark:text-slate-200;
+  font-feature-settings: 'cv11', 'ss01';
+}
+
+::selection {
+  @apply bg-brand-200 text-brand-900 dark:bg-brand-700 dark:text-white;
+}
+
+:focus-visible {
+  @apply outline-none ring-2 ring-brand-400 ring-offset-2 ring-offset-paper dark:ring-offset-paper-dark;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Article typography
+ * ------------------------------------------------------------------------------------------- */
+
+.article {
+  font-size: var(--reading-size);
+  line-height: 1.75;
+}
+
+.article.prose {
+  @apply max-w-none text-slate-700 dark:text-slate-300;
+  --tw-prose-links: theme('colors.brand.600');
+  --tw-prose-invert-links: theme('colors.brand.300');
+}
+
+.article h2 {
+  @apply mt-14 border-t border-slate-200 pt-8 text-[1.5em] font-extrabold tracking-tight text-slate-900 dark:border-slate-800 dark:text-white;
+}
+.article h2:first-child {
+  @apply mt-0 border-t-0 pt-0;
+}
+.article h3 {
+  @apply mt-10 text-[1.2em] font-bold text-slate-900 dark:text-slate-100;
+}
+.article h4 {
+  @apply mt-8 text-[1.05em] font-bold text-slate-900 dark:text-slate-100;
+}
+.article :is(h2, h3, h4) {
+  scroll-margin-top: calc(var(--header-h) + 1rem);
+}
+.article strong {
+  @apply font-bold text-slate-900 dark:text-white;
+}
+.article a {
+  @apply font-semibold underline decoration-brand-300 decoration-2 underline-offset-2 hover:decoration-brand-500 dark:decoration-brand-700;
+}
+.article :not(pre) > code {
+  @apply rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[0.86em] font-medium text-slate-800 dark:bg-slate-800 dark:text-slate-100;
+}
+.article :not(pre) > code::before,
+.article :not(pre) > code::after {
+  content: none;
+}
+.article li::marker {
+  @apply text-slate-400 dark:text-slate-500;
+}
+.article hr {
+  @apply border-slate-200 dark:border-slate-800;
+}
+
+/* Tables scroll sideways on phones instead of squashing. */
+.table-wrap {
+  @apply my-6 overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800;
+  -webkit-overflow-scrolling: touch;
+}
+.table-wrap table {
+  @apply my-0 w-full min-w-[32rem] text-[0.9em];
+}
+.table-wrap thead {
+  @apply bg-slate-50 dark:bg-slate-900;
+}
+.table-wrap th {
+  @apply px-4 py-2.5 text-left font-bold text-slate-900 dark:text-white;
+}
+.table-wrap td {
+  @apply px-4 py-2.5 align-top;
+}
+.table-wrap tbody tr {
+  @apply border-slate-200 dark:border-slate-800;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Code blocks
+ * ------------------------------------------------------------------------------------------- */
+
+.code-block {
+  @apply my-6 overflow-hidden rounded-xl border border-slate-200 bg-[#f7f9fc] dark:border-slate-800 dark:bg-[#0d1527];
+}
+.code-block__bar {
+  @apply flex items-center justify-between border-b border-slate-200 px-4 py-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:text-slate-400;
+}
+.code-block__copy {
+  @apply rounded-md px-2 py-1 font-semibold normal-case tracking-normal text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800;
+}
+.code-block pre {
+  @apply m-0 overflow-x-auto px-4 py-4 font-mono leading-relaxed text-slate-800 dark:text-slate-200;
+  font-size: max(0.8rem, calc(var(--reading-size) * 0.82));
+  tab-size: 2;
+  -webkit-overflow-scrolling: touch;
+}
+.code-block code {
+  @apply font-mono;
+}
+
+/* Prism tokens: light */
+.token.comment,
+.token.prolog,
+.token.doctype,
+.token.cdata {
+  color: #6a7c95;
+  font-style: italic;
+}
+.token.punctuation {
+  color: #4b5b73;
+}
+.token.keyword,
+.token.atrule,
+.token.important,
+.token.builtin.class-name {
+  color: #0356b3;
+  font-weight: 600;
+}
+.token.string,
+.token.char,
+.token.attr-value,
+.token.regex,
+.token.inserted {
+  color: #14855c;
+}
+.token.number,
+.token.boolean,
+.token.constant,
+.token.symbol {
+  color: #b45309;
+}
+.token.function,
+.token.method {
+  color: #6e56cf;
+}
+.token.class-name,
+.token.builtin,
+.token.tag {
+  color: #0175c2;
+}
+.token.annotation,
+.token.metadata,
+.token.decorator,
+.token.attr-name,
+.token.property {
+  color: #b7791f;
+}
+.token.operator,
+.token.entity,
+.token.url {
+  color: #4b5b73;
+}
+.token.deleted {
+  color: #d9434e;
+}
+
+/* Prism tokens: dark */
+.dark .token.comment,
+.dark .token.prolog,
+.dark .token.doctype,
+.dark .token.cdata {
+  color: #7f8ea8;
+}
+.dark .token.punctuation,
+.dark .token.operator {
+  color: #a9b6cc;
+}
+.dark .token.keyword,
+.dark .token.atrule,
+.dark .token.important,
+.dark .token.builtin.class-name {
+  color: #7db2ef;
+}
+.dark .token.string,
+.dark .token.char,
+.dark .token.attr-value,
+.dark .token.regex,
+.dark .token.inserted {
+  color: #86e1b4;
+}
+.dark .token.number,
+.dark .token.boolean,
+.dark .token.constant,
+.dark .token.symbol {
+  color: #f5b66b;
+}
+.dark .token.function,
+.dark .token.method {
+  color: #c4b5fd;
+}
+.dark .token.class-name,
+.dark .token.builtin,
+.dark .token.tag {
+  color: #67d4fd;
+}
+.dark .token.annotation,
+.dark .token.metadata,
+.dark .token.decorator,
+.dark .token.attr-name,
+.dark .token.property {
+  color: #f0c674;
+}
+.dark .token.deleted {
+  color: #fb7185;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Callouts
+ * ------------------------------------------------------------------------------------------- */
+
+.article .callout {
+  @apply my-6 rounded-xl border-l-4 px-5 py-4 text-[0.95em];
+}
+.article .callout > :last-child {
+  @apply mb-0;
+}
+.article .callout > :nth-child(2) {
+  @apply mt-1;
+}
+.callout__label {
+  @apply mb-1 mt-0 text-xs font-extrabold uppercase tracking-[0.12em];
+}
+.callout-note,
+.callout-important {
+  @apply border-sky-400 bg-sky-50 dark:border-sky-500 dark:bg-sky-950/40;
+}
+.callout-note .callout__label,
+.callout-important .callout__label {
+  @apply text-sky-700 dark:text-sky-300;
+}
+.callout-tip {
+  @apply border-emerald-400 bg-emerald-50 dark:border-emerald-500 dark:bg-emerald-950/40;
+}
+.callout-tip .callout__label {
+  @apply text-emerald-700 dark:text-emerald-300;
+}
+.callout-warning,
+.callout-caution {
+  @apply border-amber-400 bg-amber-50 dark:border-amber-500 dark:bg-amber-950/40;
+}
+.callout-warning .callout__label,
+.callout-caution .callout__label {
+  @apply text-amber-700 dark:text-amber-300;
+}
+.callout-trap {
+  @apply border-rose-400 bg-rose-50 dark:border-rose-500 dark:bg-rose-950/40;
+}
+.callout-trap .callout__label {
+  @apply text-rose-700 dark:text-rose-300;
+}
+.callout-senior {
+  @apply border-violet-400 bg-violet-50 dark:border-violet-500 dark:bg-violet-950/40;
+}
+.callout-senior .callout__label {
+  @apply text-violet-700 dark:text-violet-300;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Question cards and reveal blocks
+ * ------------------------------------------------------------------------------------------- */
+
+.article .qa {
+  @apply my-4 rounded-2xl border border-slate-200 bg-white shadow-sm shadow-slate-200/40 dark:border-slate-800 dark:bg-panel-dark dark:shadow-none;
+  scroll-margin-top: calc(var(--header-h) + 1rem);
+}
+.article .qa > summary {
+  @apply flex cursor-pointer list-none items-start gap-3 px-5 py-4 font-bold text-slate-900 dark:text-slate-100;
+}
+.article .qa > summary::-webkit-details-marker {
+  display: none;
+}
+.qa__title {
+  @apply flex-1 text-[1.02em] leading-snug;
+}
+.qa__toggle {
+  @apply mt-1 h-5 w-5 shrink-0 rounded-full border-2 border-slate-300 transition-transform dark:border-slate-600;
+  background: linear-gradient(currentColor, currentColor) center / 8px 2px no-repeat,
+    linear-gradient(currentColor, currentColor) center / 2px 8px no-repeat;
+  color: theme('colors.slate.500');
+}
+.qa[open] .qa__toggle {
+  transform: rotate(45deg);
+}
+.article .qa > .qa-body {
+  @apply border-t border-slate-100 px-5 pb-2 pt-1 dark:border-slate-800;
+}
+.article .qa > .qa-body > :first-child {
+  @apply mt-3;
+}
+
+.article .reveal {
+  @apply my-5 rounded-xl border border-dashed border-brand-300 bg-brand-50/50 dark:border-brand-700 dark:bg-brand-900/20;
+}
+.article .reveal > summary {
+  @apply cursor-pointer list-none px-4 py-3 text-sm font-bold text-brand-700 dark:text-brand-300;
+}
+.article .reveal > summary::-webkit-details-marker {
+  display: none;
+}
+.article .reveal > summary::before {
+  content: '▸';
+  @apply mr-2 inline-block transition-transform;
+}
+.article .reveal[open] > summary::before {
+  transform: rotate(90deg);
+}
+.reveal__body {
+  @apply border-t border-dashed border-brand-200 px-4 pb-1 dark:border-brand-800;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Diagrams
+ * ------------------------------------------------------------------------------------------- */
+
+.mermaid-diagram {
+  @apply my-6 overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-panel-dark;
+}
+.mermaid-diagram svg {
+  @apply mx-auto h-auto;
+  max-width: 100%;
+}
+.mermaid-diagram__loading {
+  @apply py-10 text-center text-sm text-slate-400;
+}
+
+/* ---------------------------------------------------------------------------------------------
+ * Misc
+ * ------------------------------------------------------------------------------------------- */
+
+.scrollbar-thin {
+  scrollbar-width: thin;
+}
+
+@media print {
+  header,
+  nav,
+  .no-print {
+    display: none !important;
+  }
+  .article .qa,
+  .article .reveal {
+    break-inside: avoid;
+  }
+}
+
+@layer components {
+  .icon-button {
+    @apply inline-flex h-10 w-10 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white;
+  }
+  .chip {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold;
+  }
+  .chip-core {
+    @apply bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-200;
+  }
+  .chip-advanced {
+    @apply bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200;
+  }
+  .chip-senior {
+    @apply bg-violet-100 text-violet-800 dark:bg-violet-900/50 dark:text-violet-200;
+  }
+  .card {
+    @apply rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-panel-dark;
+  }
+}

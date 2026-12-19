@@ -1,0 +1,137 @@
+import { useEffect, useRef, useState } from 'react';
+import { platforms } from '../content';
+import { Link } from '../lib/router';
+import { setFontSize, setTheme, useFontSize, useTheme, type FontSize } from '../lib/storage';
+import { LogoMark, MenuIcon, MoonIcon, SearchIcon, SunIcon, TextSizeIcon } from './Icons';
+
+interface HeaderProps {
+  platformId?: string;
+  onMenu?: () => void;
+  onSearch: () => void;
+}
+
+const SIZES: { id: FontSize; label: string }[] = [
+  { id: 'sm', label: 'Small' },
+  { id: 'md', label: 'Medium' },
+  { id: 'lg', label: 'Large' },
+  { id: 'xl', label: 'Extra large' },
+];
+
+function TextSizeMenu() {
+  const size = useFontSize();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: MouseEvent) => {
+      if (!ref.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [open]);
+
+  return (
+    <div className="relative" ref={ref}>
+      <button
+        type="button"
+        className="icon-button"
+        aria-label="Text size"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <TextSizeIcon />
+      </button>
+      {open && (
+        <div className="absolute right-0 top-11 z-50 w-44 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+          <p className="px-2.5 pb-1 pt-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">Text size</p>
+          {SIZES.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() => {
+                setFontSize(option.id);
+                setOpen(false);
+              }}
+              className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm font-semibold ${
+                size === option.id
+                  ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/40 dark:text-brand-200'
+                  : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800'
+              }`}
+            >
+              {option.label}
+              <span
+                className="font-bold"
+                style={{ fontSize: { sm: 12, md: 14, lg: 16, xl: 18 }[option.id] }}
+                aria-hidden="true"
+              >
+                Aa
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
+  const theme = useTheme();
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+
+  return (
+    <header className="sticky top-0 z-40 h-[var(--header-h)] border-b border-slate-200/80 bg-paper/85 backdrop-blur-md dark:border-slate-800/80 dark:bg-paper-dark/85">
+      <div className="mx-auto flex h-full max-w-[90rem] items-center gap-2 px-3 sm:px-5">
+        {onMenu && (
+          <button type="button" className="icon-button lg:hidden" aria-label="Open navigation" onClick={onMenu}>
+            <MenuIcon />
+          </button>
+        )}
+        <Link to="/" className="flex min-w-0 items-center gap-2.5 rounded-lg pr-2 font-extrabold tracking-tight text-slate-900 dark:text-white">
+          <LogoMark />
+          <span className="hidden truncate sm:inline">Mobile Interview Guide</span>
+        </Link>
+
+        <nav className="ml-4 hidden items-center gap-1 md:flex" aria-label="Platforms">
+          {platforms.map((platform) => (
+            <Link
+              key={platform.id}
+              to={`/${platform.id}`}
+              className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${
+                platform.id === platformId
+                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
+              }`}
+            >
+              {platform.name}
+            </Link>
+          ))}
+        </nav>
+
+        <div className="ml-auto flex items-center gap-1">
+          <button
+            type="button"
+            onClick={onSearch}
+            className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200 sm:w-56"
+            aria-label="Search"
+          >
+            <SearchIcon width={18} height={18} />
+            <span className="hidden sm:inline">Search</span>
+            <kbd className="ml-auto hidden rounded-md border border-slate-200 px-1.5 font-sans text-[11px] font-semibold text-slate-400 dark:border-slate-700 sm:inline">
+              {isMac ? '⌘K' : 'Ctrl K'}
+            </kbd>
+          </button>
+          <TextSizeMenu />
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          >
+            {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}

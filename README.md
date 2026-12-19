@@ -1,0 +1,94 @@
+# Mobile Interview Guide
+
+A senior-level interview preparation guide for mobile engineers, built as a fast static site. It covers concepts, internals, interview questions with full answers, design patterns, concurrency, testing, CI/CD and mobile system design.
+
+| Platform | Status |
+| --- | --- |
+| Flutter | Ready: 16 sections, 70 topics, about 980 interview questions |
+| iOS (Swift, SwiftUI, UIKit, Objective-C) | Planned |
+| Android (Kotlin, Coroutines, Compose) | Planned |
+| React Native | Planned |
+
+## Reading features
+
+- **Comfortable on any screen:** phone, tablet and laptop layouts, a slide-out menu on small screens, adjustable text size and dark mode.
+- **Light to load:** each topic is its own small file that loads only when opened, so the site stays fast however much content is added.
+- **Offline:** once a page has been opened, it stays readable without a connection.
+- **Search:** full-text search across titles, headings and questions (`Ctrl K`, `⌘K` or `/`). The search index loads the first time search opens.
+- **Practice mode:** hides every answer so you can test yourself, then reveal answers one by one. Problem solutions start collapsed.
+- **Progress:** mark topics as done and pick up where you left off. Progress is stored in the browser on your device.
+- **Diagrams and code:** Mermaid diagrams, syntax colours for Dart, Swift, Kotlin, TypeScript and more, with a copy button on every code block.
+
+## Run it locally
+
+Requires Node.js 20 or newer.
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm run build      # type-check and build to dist/
+npm run preview    # serve the production build locally
+npm run check:content
+```
+
+## Add or edit content
+
+All content is Markdown in `content/`. You never need to touch the React code to add a topic.
+
+```
+content/
+  platforms.json
+  flutter/
+    02-async-concurrency/
+      _section.md                  # section title and summary
+      01-event-loop-and-microtasks.md
+      02-futures-and-async-await.md
+```
+
+1. Create a Markdown file in a section folder. The number prefix sets the order.
+2. Start it with frontmatter (`title`, `summary`, `level`, `tags`).
+3. Write `### Q1. ...` headings for interview questions and `#### Solution` for answers to problems.
+4. Run `npm run dev`; the new topic appears in the menu, search and prev/next links.
+
+The full format, including callouts (`> [!TRAP]`, `> [!SENIOR]`, ...), diagrams and the standard topic structure, is in [docs/content-guide.md](docs/content-guide.md).
+
+To start a new platform, add its folders under `content/<platform-id>/` and set its `status` to `ready` in `content/platforms.json`.
+
+## Deploy
+
+### Vercel (recommended)
+
+1. Import the repository in Vercel.
+2. Framework preset: **Vite**. Build command `npm run build`, output directory `dist`.
+3. Deploy. `vercel.json` already handles page routing and caching.
+
+Netlify and Cloudflare Pages work the same way: build with `npm run build` and publish `dist`.
+
+### GitHub Pages
+
+1. In the repository settings, open **Pages** and set **Source** to **GitHub Actions**.
+2. Run the **Deploy to GitHub Pages** workflow from the **Actions** tab.
+
+The workflow builds with `BASE_PATH=/<repository-name>/` so links work under the project URL. To deploy on every push, change its trigger to `push` on `main`.
+
+## How it is built
+
+- **Vite + React + TypeScript + Tailwind CSS.**
+- `plugins/content.ts` scans `content/` at build time and produces a small manifest (navigation, reading time, question counts) and a separate search index.
+- Topic files are loaded with `import.meta.glob`, so each topic becomes its own chunk.
+- Markdown is rendered with `react-markdown` and `remark-gfm`, plus small plugins in `src/markdown/remark.ts` for callouts, question cards and collapsible solutions.
+- Code is highlighted with Prism; Mermaid loads only on pages that contain a diagram.
+- A small service worker, generated at build time from `plugins/sw.template.js`, caches pages as they are opened.
+
+```
+src/
+  App.tsx                 routes and layout
+  content/                manifest types and topic loading
+  markdown/               renderer, remark plugins, code blocks, diagrams
+  components/             header, sidebar, search
+  pages/                  home, platform, section and topic pages
+  lib/                    router and local storage
+plugins/                  content scanner and service worker template
+content/                  all guide content
+docs/content-guide.md     how to write content
+```

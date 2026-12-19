@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Mobile Interview Guide</title>
+    <meta
+      name="description"
+      content="Senior-level mobile interview preparation for iOS, Android, Flutter and React Native: concepts, internals, interview questions, system design and problem solving."
+    />
+    <meta name="theme-color" content="#FBFCFE" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0B1120" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <script>
+      // Apply the saved theme before first paint, so there is no flash.
+      (function () {
+        try {
+          var saved = localStorage.getItem('mig.theme');
+          var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+          if (dark) document.documentElement.classList.add('dark');
+          var size = localStorage.getItem('mig.fontSize');
+          if (size) document.documentElement.dataset.fontSize = size;
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>This guide needs JavaScript to render its pages.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

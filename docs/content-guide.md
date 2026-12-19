@@ -1,0 +1,134 @@
+# Content guide
+
+Everything the site shows comes from Markdown files in `content/`. The site finds them at build time, so adding a topic means adding a file. You never touch React code to add content.
+
+## Folder layout
+
+```
+content/
+  platforms.json                 # the four platforms, their order, colour and status
+  flutter/
+    01-dart-language/
+      _section.md                # section title and one-line summary
+      01-dart-fundamentals.md    # one topic per file
+      02-null-safety.md
+    02-async-concurrency/
+      ...
+  ios/
+  android/
+  react-native/
+```
+
+- **Order** comes from the number prefix on folders and files (`01-`, `02-`, ...). The prefix is not shown.
+- **URL** comes from the file name without the prefix: `content/flutter/02-async-concurrency/01-event-loop.md` is `/flutter/async-concurrency/event-loop`.
+- A file or folder whose name starts with `_` (other than `_section.md`) is ignored, so `_draft-topic.md` stays hidden.
+
+## `_section.md`
+
+```markdown
+---
+title: Async & Concurrency
+summary: Event loop, Futures, Streams and isolates, from the queue level up.
+---
+```
+
+The body can be empty. If it has text, it shows at the top of the section page.
+
+## Topic file
+
+Every topic starts with frontmatter:
+
+```markdown
+---
+title: The Event Loop & Microtasks
+summary: How Dart schedules work on one thread, and why the order of prints surprises people.
+level: core          # core | advanced | senior
+tags: [dart, async, event-loop]
+---
+```
+
+Then the body follows the same order in every topic, so a reader always knows where they are. Skip a part only when it truly does not apply.
+
+1. `## Overview`: what it is and why interviewers ask about it. Short.
+2. `## How it works under the hood`: the mechanism, not just the API.
+3. `## Code examples`: real, compiling code with comments.
+4. `## Pitfalls and interview traps`: use `> [!TRAP]` callouts.
+5. `## Interview questions`: questions as `### Q1. ...` headings, answers under them.
+6. `## Problem solving` (optional): `### Problem 1: ...` with a `#### Solution` heading.
+7. `## Recap`: 5 to 10 bullets to revise from on the day.
+
+Use `##` for parts and `###` / `####` inside them. Never use a single `#`: the title comes from frontmatter.
+
+## Interview questions
+
+```markdown
+## Interview questions
+
+### Q1. What is the difference between a microtask and an event?
+
+A microtask runs before the next event...
+
+### Q2. ...
+```
+
+Any `###` heading that starts with `Q` and a number (`Q1.`, `Q12:`) becomes a question card. Everything under it, up to the next `###` or `##`, is the answer. Readers can hide all answers with **Practice mode** and reveal them one by one.
+
+## Problems and solutions
+
+```markdown
+### Problem 1: Group words by frequency
+
+Given a list of words, return ...
+
+#### Solution
+
+```dart
+...
+```
+```
+
+A `#### Solution` (or `#### Answer`) heading becomes a block that starts collapsed, so the reader can try first.
+
+## Callouts
+
+```markdown
+> [!NOTE]
+> Extra context.
+
+> [!TIP]
+> A practical tip.
+
+> [!WARNING]
+> Something that breaks in production.
+
+> [!TRAP]
+> A classic interview trap and the right answer.
+
+> [!SENIOR]
+> What a senior answer adds: trade-offs, scale, team impact.
+```
+
+## Code
+
+Use fenced blocks with a language: `dart`, `swift`, `kotlin`, `objectivec`, `tsx`, `typescript`, `javascript`, `yaml`, `json`, `bash`, `groovy`, `xml`, `ruby`, `sql`, `diff`. Blocks get syntax colours and a Copy button.
+
+## Diagrams
+
+Use a `mermaid` block for flowcharts and sequence diagrams. The diagram library only loads on pages that use it.
+
+```mermaid
+flowchart LR
+  A["Widget"] --> B["Element"] --> C["RenderObject"]
+```
+
+Keep labels in double quotes and avoid parentheses inside unquoted labels. If a diagram fails to parse, the page shows its source instead.
+
+## Tables
+
+GitHub-style tables work and scroll sideways on small screens.
+
+## Adding a new platform
+
+1. Add or edit the entry in `content/platforms.json` and set `"status": "ready"`.
+2. Create `content/<platform-id>/NN-section/_section.md` and topic files.
+3. Run `npm run dev` and open the platform.

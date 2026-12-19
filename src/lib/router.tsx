@@ -1,0 +1,85 @@
+import { useSyncExternalStore, type ComponentPropsWithRef, type MouseEvent } from 'react';
+
+/**
+ * A tiny History API router. The site has four route shapes, so a full router library would only
+ * add weight:
+ *   /                              home
+ *   /:platform                     platform overview
+ *   /:platform/:section            section overview
+ *   /:platform/:section/:topic     topic
+ */
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, '');
+
+export interface Route {
+  path: string;
+  segments: string[];
+  hash: string;
+}
+
+const listeners = new Set<() => void>();
+let snapshot = read();
+
+function read(): Route {
+  let path = window.location.pathname;
+  if (BASE && path.startsWith(BASE)) path = path.slice(BASE.length);
+  path = '/' + path.replace(/^\/+|\/+$/g, '');
+  return {
+    path,
+    segments: path.split('/').filter(Boolean).map(decodeURIComponent),
+    hash: decodeURIComponent(window.location.hash.replace(/^#/, '')),
+  };
+}
+
+function emit() {
+  const next = read();
+  if (next.path !== snapshot.path || next.hash !== snapshot.hash) {
+    snapshot = next;
+    listeners.forEach((listener) => listener());
+  }
+}
+
+window.addEventListener('popstate', emit);
+window.addEventListener('hashchange', emit);
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function useRoute(): Route {
+  return useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
+}
+
+export function href(path: string): string {
+  return BASE + (path.startsWith('/') ? path : '/' + path);
+}
+
+export function navigate(path: string, options: { replace?: boolean } = {}) {
+  const url = href(path);
+  if (options.replace) window.history.replaceState(null, '', url);
+  else window.history.pushState(null, '', url);
+  const [, hash] = path.split('#');
+  if (!hash) window.scrollTo({ top: 0 });
+  emit();
+}
+
+type LinkProps = ComponentPropsWithRef<'a'> & { to: string };
+
+export function Link({ to, onClick, ...rest }: LinkProps) {
+  const handle = (event: MouseEvent<HTMLAnchorElement>) => {
+    onClick?.(event);
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    navigate(to);
+  };
+  return <a href={href(to)} onClick={handle} {...rest} />;
+}

@@ -1,0 +1,127 @@
+import { Children, isValidElement, memo, type ReactNode } from 'react';
+import ReactMarkdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import type { Element, ElementContent } from 'hast';
+import { CodeBlock } from './CodeBlock';
+import { Mermaid } from './Mermaid';
+import { remarkCallouts, remarkCollapsibles, remarkHeadingIds } from './remark';
+import { Link } from '../lib/router';
+import { usePractice } from '../lib/storage';
+
+const CALLOUT_LABELS: Record<string, string> = {
+  note: 'Note',
+  tip: 'Tip',
+  warning: 'Watch out',
+  caution: 'Watch out',
+  important: 'Important',
+  trap: 'Interview trap',
+  senior: 'Senior insight',
+};
+
+function textOf(nodes: ElementContent[]): string {
+  return nodes
+    .map((child) => (child.type === 'text' ? child.value : child.type === 'element' ? textOf(child.children) : ''))
+    .join('');
+}
+
+function classes(node: Element | undefined): string[] {
+  const value: unknown = node?.properties?.className;
+  if (Array.isArray(value)) return value.map(String);
+  return typeof value === 'string' ? value.split(' ') : [];
+}
+
+function QuestionCard({ children }: { children: ReactNode }) {
+  const practice = usePractice();
+  const [heading, ...body] = Children.toArray(children);
+  const title = isValidElement<{ children?: ReactNode; id?: string }>(heading) ? heading.props.children : heading;
+  const id = isValidElement<{ id?: string }>(heading) ? heading.props.id : undefined;
+  return (
+    // Re-mount when Practice mode changes so every card follows the new default.
+    <details key={String(practice)} className="qa" open={!practice} id={id}>
+      <summary>
+        <span className="qa__title">{title}</span>
+        <span className="qa__toggle" aria-hidden="true" />
+      </summary>
+      {body}
+    </details>
+  );
+}
+
+function Reveal({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <details className="reveal">
+      <summary>
+        <span>Show {label.toLowerCase()}</span>
+      </summary>
+      <div className="reveal__body">{children}</div>
+    </details>
+  );
+}
+
+const components: Components = {
+  pre({ node }) {
+    const code = node?.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code');
+    const language = classes(code).find((name) => name.startsWith('language-'))?.slice(9) ?? 'text';
+    const source = textOf(code?.children ?? []).replace(/\n$/, '');
+    if (language === 'mermaid') return <Mermaid code={source} />;
+    return <CodeBlock code={source} language={language} />;
+  },
+  table({ children }) {
+    return (
+      <div className="table-wrap">
+        <table>{children}</table>
+      </div>
+    );
+  },
+  aside({ node, children }) {
+    const kind = String(node?.properties?.dataCallout ?? 'note');
+    return (
+      <aside className={`callout callout-${kind}`}>
+        <p className="callout__label">{CALLOUT_LABELS[kind] ?? kind}</p>
+        {children}
+      </aside>
+    );
+  },
+  section({ node, children, ...rest }) {
+    if (classes(node).includes('qa')) return <QuestionCard>{children}</QuestionCard>;
+    return <section {...rest}>{children}</section>;
+  },
+  div({ node, children, ...rest }) {
+    const names = classes(node);
+    if (names.includes('reveal')) {
+      return <Reveal label={String(node?.properties?.dataLabel ?? 'Solution')}>{children}</Reveal>;
+    }
+    return (
+      <div {...rest} className={names.join(' ') || undefined}>
+        {children}
+      </div>
+    );
+  },
+  a({ href = '', children, node: _node, ...rest }) {
+    if (href.startsWith('/')) return <Link to={href}>{children}</Link>;
+    if (/^https?:\/\//.test(href)) {
+      return (
+        <a href={href} target="_blank" rel="noopener noreferrer" {...rest}>
+          {children}
+        </a>
+      );
+    }
+    return (
+      <a href={href} {...rest}>
+        {children}
+      </a>
+    );
+  },
+};
+
+const remarkPlugins = [remarkGfm, remarkHeadingIds, remarkCallouts, remarkCollapsibles];
+
+export const Markdown = memo(function Markdown({ source }: { source: string }) {
+  return (
+    <ReactMarkdown remarkPlugins={remarkPlugins} components={components}>
+      {source}
+    </ReactMarkdown>
+  );
+});
+
+export default Markdown;

@@ -1,0 +1,73 @@
+import manifest from 'virtual:content-manifest';
+import type { Platform, Section, Topic, TopicRef } from './types';
+
+export const platforms = manifest as Platform[];
+
+/** One lazy loader per Markdown file. Each topic becomes its own small chunk. */
+const loaders = import.meta.glob<string>(['/content/**/*.md', '!/content/**/_*.md'], {
+  query: '?raw',
+  import: 'default',
+});
+
+const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
+
+export async function loadTopicBody(topic: Topic): Promise<string> {
+  const load = loaders[topic.file];
+  if (!load) throw new Error(`Missing content file: ${topic.file}`);
+  const raw = await load();
+  return raw.replace(FRONTMATTER, '');
+}
+
+export function findPlatform(id: string | undefined): Platform | undefined {
+  return platforms.find((platform) => platform.id === id);
+}
+
+export function findSection(platform: Platform, slug: string | undefined): Section | undefined {
+  return platform.sections.find((section) => section.slug === slug);
+}
+
+const allTopics: TopicRef[] = platforms.flatMap((platform) =>
+  platform.sections.flatMap((section) => section.topics.map((topic) => ({ platform, section, topic }))),
+);
+
+const byId = new Map(allTopics.map((ref) => [ref.topic.id, ref]));
+
+export function findTopic(id: string): TopicRef | undefined {
+  return byId.get(id);
+}
+
+export function topicsOf(platform: Platform): TopicRef[] {
+  return allTopics.filter((ref) => ref.platform.id === platform.id);
+}
+
+export function neighbours(id: string): { prev?: TopicRef; next?: TopicRef } {
+  const ref = byId.get(id);
+  if (!ref) return {};
+  const list = topicsOf(ref.platform);
+  const index = list.findIndex((item) => item.topic.id === id);
+  return { prev: list[index - 1], next: list[index + 1] };
+}
+
+export function topicPath(topic: Topic): string {
+  return `/${topic.id}`;
+}
+
+export function sectionPath(section: Section): string {
+  return `/${section.id}`;
+}
+
+export function platformStats(platform: Platform) {
+  const topics = platform.sections.flatMap((section) => section.topics);
+  return {
+    sections: platform.sections.length,
+    topics: topics.length,
+    questions: topics.reduce((sum, topic) => sum + topic.questions, 0),
+    minutes: topics.reduce((sum, topic) => sum + topic.minutes, 0),
+  };
+}
+
+export const levelLabel: Record<string, string> = {
+  core: 'Core',
+  advanced: 'Advanced',
+  senior: 'Senior',
+};

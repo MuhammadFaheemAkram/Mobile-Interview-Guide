@@ -1,0 +1,89 @@
+import { useEffect, useState } from 'react';
+import { findPlatform, findSection, findTopic } from './content';
+import { useRoute } from './lib/router';
+import { Header } from './components/Header';
+import { Sidebar } from './components/Sidebar';
+import { SearchDialog } from './components/SearchDialog';
+import { CloseIcon } from './components/Icons';
+import { HomePage } from './pages/HomePage';
+import { PlatformPage } from './pages/PlatformPage';
+import { SectionPage } from './pages/SectionPage';
+import { TopicPage } from './pages/TopicPage';
+import { NotFound } from './pages/NotFound';
+
+export default function App() {
+  const route = useRoute();
+  const [drawer, setDrawer] = useState(false);
+  const [search, setSearch] = useState(false);
+  const [platformId, sectionSlug, topicSlug] = route.segments;
+
+  const platform = findPlatform(platformId);
+  const section = platform ? findSection(platform, sectionSlug) : undefined;
+  const topic = topicSlug ? findTopic(`${platformId}/${sectionSlug}/${topicSlug}`) : undefined;
+
+  useEffect(() => setDrawer(false), [route.path]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement;
+      const typing = target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable;
+      if ((event.key === 'k' && (event.metaKey || event.ctrlKey)) || (event.key === '/' && !typing)) {
+        event.preventDefault();
+        setSearch(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  useEffect(() => {
+    if (!platform) document.title = 'Mobile Interview Guide';
+    else if (!sectionSlug) document.title = `${platform.name} · Mobile Interview Guide`;
+  }, [platform, sectionSlug]);
+
+  let page;
+  let notFound = false;
+  if (route.segments.length === 0) page = <HomePage />;
+  else if (!platform) notFound = true;
+  else if (route.segments.length === 1) page = <PlatformPage platform={platform} />;
+  else if (route.segments.length === 2 && section) page = <SectionPage platform={platform} section={section} />;
+  else if (route.segments.length === 3 && topic) page = <TopicPage key={topic.topic.id} refInfo={topic} />;
+  else notFound = true;
+  if (notFound) page = <NotFound />;
+
+  const hasSidebar = Boolean(platform && platform.sections.length > 0 && !notFound);
+
+  return (
+    <div className="min-h-screen">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:font-bold">
+        Skip to content
+      </a>
+      <Header platformId={platform?.id} onMenu={hasSidebar ? () => setDrawer(true) : undefined} onSearch={() => setSearch(true)} />
+
+      <div className="mx-auto flex max-w-[90rem]">
+        {hasSidebar && platform && (
+          <aside className="no-print sticky top-[var(--header-h)] hidden h-[calc(100vh-var(--header-h))] w-72 shrink-0 border-r border-slate-200 dark:border-slate-800 lg:block">
+            <Sidebar platform={platform} activeSection={sectionSlug} activeTopic={topic?.topic.id} />
+          </aside>
+        )}
+        <main id="main" className="min-w-0 flex-1">
+          {page}
+        </main>
+      </div>
+
+      {hasSidebar && platform && drawer && (
+        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation">
+          <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={() => setDrawer(false)} />
+          <div className="absolute inset-y-0 left-0 flex w-[86%] max-w-sm flex-col bg-paper shadow-2xl dark:bg-paper-dark">
+            <button type="button" className="icon-button absolute right-2 top-3 z-10" aria-label="Close navigation" onClick={() => setDrawer(false)}>
+              <CloseIcon />
+            </button>
+            <Sidebar platform={platform} activeSection={sectionSlug} activeTopic={topic?.topic.id} onNavigate={() => setDrawer(false)} />
+          </div>
+        </div>
+      )}
+
+      <SearchDialog open={search} onClose={() => setSearch(false)} />
+    </div>
+  );
+}
