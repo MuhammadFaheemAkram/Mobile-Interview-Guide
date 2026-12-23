@@ -1,0 +1,494 @@
+# Follow-up questions: what an interviewer asks next, in order. Each one is an existing question of this
+# track, copied word for word. See docs/content-guide.md#follow-up-questions.
+- runtime-internals/the-gil-and-free-threaded-python: "What is the GIL?"
+  then:
+    - runtime-internals/the-gil-and-free-threaded-python: "If only one thread runs at a time, why do I need locks?"
+    - runtime-internals/the-gil-and-free-threaded-python: "How does the GIL affect a FastAPI service?"
+    - runtime-internals/the-gil-and-free-threaded-python: "Would you move a production service to free-threaded Python this year?"
+- concurrency/mixing-sync-and-async-code: "In FastAPI, when do you use `def` and when `async def`?"
+  then:
+    - concurrency/mixing-sync-and-async-code: "Which work shares FastAPI's thread pool, and what happens when it is full?"
+    - concurrency/mixing-sync-and-async-code: "Is a sync FastAPI app a bad design?"
+    - concurrency/mixing-sync-and-async-code: "How would you detect a blocked event loop in production?"
+- databases-and-sqlalchemy/relationships-and-loading-strategies: "Explain the N+1 problem and how you find it."
+  then:
+    - databases-and-sqlalchemy/relationships-and-loading-strategies: "When do you use joinedload and when selectinload?"
+    - databases-and-sqlalchemy/relationships-and-loading-strategies: "What does lazy=\"raise\" do, and would you use it?"
+    - databases-and-sqlalchemy/relationships-and-loading-strategies: "A list endpoint went from 80 ms to 2 seconds after a small release. Nobody changed a query. What do you check?"
+- databases-and-sqlalchemy/indexes-and-query-performance: "What is an index, and why not index everything?"
+  then:
+    - databases-and-sqlalchemy/indexes-and-query-performance: "How do you choose the order of columns in a composite index?"
+    - databases-and-sqlalchemy/indexes-and-query-performance: "You added an index, and Postgres still does a Seq Scan. Why?"
+    - databases-and-sqlalchemy/migrations-with-alembic: "You need an index on a table with 200 million rows. How do you add it?"
+- runtime-internals/the-gil-and-free-threaded-python: "Threads or processes for CPU-bound work?"
+  then:
+    - concurrency/choosing-a-concurrency-model: "Why did four processes not give four times the speed?"
+    - concurrency/processes-and-shared-data: "How do you use a process pool from an async web application?"
+    - concurrency/processes-and-shared-data: "How would you decide between a process pool in the API and a separate worker service?"
+- concurrency/the-event-loop-and-coroutines: "What is the event loop?"
+  then:
+    - concurrency/the-event-loop-and-coroutines: "Does `await` always give control back to the loop?"
+    - concurrency/mixing-sync-and-async-code: "What does \"blocking the event loop\" mean?"
+    - concurrency/the-event-loop-and-coroutines: "p99 latency jumped from 80 ms to 2 s after a release. The database is healthy and CPU is at 30%. What do you do?"
+- databases-and-sqlalchemy/transactions-isolation-and-locking: "What is a lost update, and how do you prevent it?"
+  then:
+    - databases-and-sqlalchemy/transactions-isolation-and-locking: "Pessimistic or optimistic locking: how do you choose?"
+    - databases-and-sqlalchemy/transactions-isolation-and-locking: "Why not use serializable everywhere?"
+    - testing/async-property-based-and-contract-tests: "How do you write a reliable test for a race condition?"
+- system-design/system-design-framework: "How do you start a system design question?"
+  then:
+    - system-design/system-design-framework: "What is the difference between functional and non-functional requirements?"
+    - system-design/system-design-framework: "Do estimates really matter? Many people skip them."
+    - system-design/system-design-framework: "The interviewer disagrees with one of your choices. How do you react?"
+- python-language/names-objects-and-mutability: "Is Python pass by value or pass by reference?"
+  then:
+    - python-language/names-objects-and-mutability: "How do you write a function that takes an optional list?"
+    - python-language/names-objects-and-mutability: "How do you protect an object's internal list from its callers?"
+    - python-language/names-objects-and-mutability: "A user sometimes sees another user's data in a response. The code has no obvious bug. Where do you look?"
+- advanced-python/decorators: "What is a decorator?"
+  then:
+    - advanced-python/decorators: "Why should you use functools.wraps?"
+    - advanced-python/decorators: "How do you write a decorator that takes arguments?"
+    - advanced-python/decorators: "Decorator, dependency or middleware: how do you choose in FastAPI?"
+- concurrency/mixing-sync-and-async-code: "What does \"blocking the event loop\" mean?"
+  then:
+    - concurrency/mixing-sync-and-async-code: "What is the difference between `asyncio.to_thread` and `run_in_executor`?"
+    - concurrency/mixing-sync-and-async-code: "How would you detect a blocked event loop in production?"
+    - concurrency/mixing-sync-and-async-code: "Incident: every 10 minutes all requests on one worker freeze for 3 seconds. How do you investigate?"
+- web-apis-and-fastapi/http-and-rest-api-design: "How do you make a POST safe to retry?"
+  then:
+    - web-apis-and-fastapi/http-and-rest-api-design: "What is the difference between safe and idempotent?"
+    - caching-queues-and-integration/background-jobs-and-workers: "How do you make a job idempotent when it calls an external API?"
+    - caching-queues-and-integration/calling-external-services-reliably: "The payment call timed out. What do you tell the user, and what do you do?"
+- databases-and-sqlalchemy/the-session-and-unit-of-work: "What is the difference between flush, commit and refresh?"
+  then:
+    - databases-and-sqlalchemy/the-session-and-unit-of-work: "What does expire_on_commit do, and what do you set it to?"
+    - databases-and-sqlalchemy/the-session-and-unit-of-work: "Where do you put the commit: in the dependency, the endpoint or the service?"
+    - databases-and-sqlalchemy/the-session-and-unit-of-work: "A background task gets an ORM object from the endpoint and sometimes fails. Why?"
+- advanced-python/iterators-and-generators: "What is the difference between an iterable and an iterator?"
+  then:
+    - type-hints/type-hints-fundamentals: "Should a function parameter be `list[str]`, `Sequence[str]` or `Iterable[str]`?"
+    - advanced-python/iterators-and-generators: "What does yield do?"
+    - advanced-python/iterators-and-generators: "When would you not use a generator?"
+- concurrency/choosing-a-concurrency-model: "Why does asyncio handle many connections better than threads?"
+  then:
+    - concurrency/choosing-a-concurrency-model: "When would you choose threads over asyncio?"
+    - concurrency/choosing-a-concurrency-model: "The team wants to rewrite a synchronous service to async \"for performance\". What do you say?"
+    - concurrency/choosing-a-concurrency-model: "Your async API has good average latency, but p99 jumps to seconds a few times an hour. How do you investigate?"
+- web-apis-and-fastapi/authentication-and-authorisation: "Would you use server sessions or JWTs?"
+  then:
+    - web-apis-and-fastapi/authentication-and-authorisation: "Where should clients keep their tokens?"
+    - web-apis-and-fastapi/authentication-and-authorisation: "How do refresh token rotation and reuse detection work?"
+    - web-apis-and-fastapi/authentication-and-authorisation: "A user presses \"log out everywhere\". How does that work with JWTs?"
+- databases-and-sqlalchemy/relationships-and-loading-strategies: "When do you use joinedload and when selectinload?"
+  then:
+    - databases-and-sqlalchemy/relationships-and-loading-strategies: "What is the difference between join() and joinedload()?"
+    - databases-and-sqlalchemy/relationships-and-loading-strategies: "Does LIMIT work correctly together with joinedload on a collection?"
+    - databases-and-sqlalchemy/relationships-and-loading-strategies: "How would you set loading rules for a team of ten developers?"
+- databases-and-sqlalchemy/indexes-and-query-performance: "How do you read an EXPLAIN ANALYZE?"
+  then:
+    - databases-and-sqlalchemy/indexes-and-query-performance: "You added an index, and Postgres still does a Seq Scan. Why?"
+    - databases-and-sqlalchemy/indexes-and-query-performance: "A query is fast in psql but slow from the application. What can be different?"
+    - databases-and-sqlalchemy/indexes-and-query-performance: "At 10:00 one endpoint goes from 20 ms to 8 seconds. Nobody deployed. How do you proceed?"
+- web-apis-and-fastapi/dependency-injection-in-fastapi: "What is dependency injection, and how does FastAPI do it?"
+  then:
+    - web-apis-and-fastapi/dependency-injection-in-fastapi: "A dependency is used by three other dependencies. How often does it run?"
+    - web-apis-and-fastapi/dependency-injection-in-fastapi: "How do you test an endpoint that depends on a database and an external service?"
+    - web-apis-and-fastapi/dependency-injection-in-fastapi: "Depends or a DI container, which one do you choose?"
+- caching-queues-and-integration/redis-and-caching: "Walk me through cache-aside."
+  then:
+    - caching-queues-and-integration/redis-and-caching: "How do you choose a TTL?"
+    - caching-queues-and-integration/redis-and-caching: "What is a cache stampede, and how do you prevent it?"
+    - caching-queues-and-integration/redis-and-caching: "Redis goes down at peak time. What happens to your service, and what do you do?"
+- concurrency/tasks-taskgroups-and-cancellation: "Compare `gather` and `TaskGroup`."
+  then:
+    - python-language/exceptions-and-error-handling: "What is an `ExceptionGroup` and when do you meet one?"
+    - concurrency/concurrency-patterns-and-puzzles: "You call 50 suppliers for prices and 3 fail. What do you return?"
+    - concurrency/tasks-taskgroups-and-cancellation: "After adding a `TaskGroup` to an endpoint, the service hits \"too many connections\" at peak. Why?"
+- caching-queues-and-integration/background-jobs-and-workers: "FastAPI has BackgroundTasks. Why add Celery or Taskiq?"
+  then:
+    - caching-queues-and-integration/background-jobs-and-workers: "What are the pros and cons of using Postgres as a queue?"
+    - caching-queues-and-integration/background-jobs-and-workers: "Which library would you choose for a new project?"
+    - caching-queues-and-integration/background-jobs-and-workers: "How do you deploy new code without losing or breaking jobs?"
+- web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits: "Which ways do you know to paginate a list, and which is your default?"
+  then:
+    - web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits: "Why does OFFSET get slow, even with an index?"
+    - web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits: "Why does a keyset cursor need the id as well as the date?"
+    - web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits: "An app must sync 50,000 changed records after being offline. How do you design the endpoint?"
+- databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "What is a connection pool, and why do we need one?"
+  then:
+    - databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "What does pool_pre_ping do, and when is pool_recycle better?"
+    - databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "How do you choose the pool size?"
+    - databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "Every request hangs for 30 seconds and then returns 500. The database CPU is at 5%. Walk me through it."
+- runtime-internals/memory-reference-counting-and-gc: "How does Python manage memory?"
+  then:
+    - runtime-internals/memory-reference-counting-and-gc: "Why does the process not give memory back after I delete a large list?"
+    - runtime-internals/memory-reference-counting-and-gc: "Would you tune or disable the garbage collector in production?"
+    - runtime-internals/memory-reference-counting-and-gc: "Memory of one service grows by 50 MB per hour until it is killed. Walk me through it."
+- performance/profiling-and-measuring: "An endpoint is slow. What is your first step?"
+  then:
+    - performance/profiling-and-measuring: "Can you profile a production service without risk?"
+    - performance/api-latency-and-throughput: "The mobile team says the API is slow, but your p95 is 80 ms. Who is right?"
+    - performance/profiling-and-measuring: "How do you stop performance from getting worse over time?"
+- web-apis-and-fastapi/fastapi-fundamentals: "Walk me through the life of a request in FastAPI."
+  then:
+    - web-apis-and-fastapi/errors-middleware-and-lifespan: "When do you use middleware and when a dependency?"
+    - web-apis-and-fastapi/fastapi-fundamentals: "What exactly does the response model do, and what does it cost?"
+    - web-apis-and-fastapi/fastapi-fundamentals: "One endpoint is slow, and suddenly all endpoints of the service are slow. How do you investigate?"
+- databases-and-sqlalchemy/transactions-isolation-and-locking: "Compare read committed and repeatable read in Postgres."
+  then:
+    - databases-and-sqlalchemy/transactions-isolation-and-locking: "What is MVCC, and what does it cost?"
+    - databases-and-sqlalchemy/transactions-isolation-and-locking: "What is write skew?"
+    - databases-and-sqlalchemy/transactions-isolation-and-locking: "Why not use serializable everywhere?"
+- python-language/names-objects-and-mutability: "How do you write a function that takes an optional list?"
+  then:
+    - type-hints/type-hints-fundamentals: "What is the difference between `Optional[str]` and an optional parameter?"
+    - python-language/dataclasses-enums-and-value-types: "Why do you need `field(default_factory=list)`?"
+    - python-language/functions-arguments-and-closures: "After a deploy, users sometimes see another user's filters in their search results. How do you investigate?"
+- testing/testing-fastapi-and-the-database: "How do you test a FastAPI endpoint?"
+  then:
+    - testing/testing-fastapi-and-the-database: "What is dependency_overrides, and what goes wrong with it?"
+    - testing/testing-fastapi-and-the-database: "How do you keep database tests isolated from each other?"
+    - delivery-and-operations/ci-cd-pipelines: "Why test against real Postgres and not SQLite?"
+- senior-and-behavioural/senior-engineering-questions: "Production is down. Walk me through what you do."
+  then:
+    - delivery-and-operations/ci-cd-pipelines: "A deploy went wrong. Roll back or fix forward?"
+    - delivery-and-operations/logging-metrics-and-tracing: "How do you run a useful postmortem?"
+    - delivery-and-operations/ci-cd-pipelines: "CI is green, but production breaks. How do you react as a lead?"
+- system-design/system-design-framework: "How do you choose between SQL and NoSQL?"
+  then:
+    - databases-and-sqlalchemy/relational-modelling-and-postgres-types: "When do you use JSONB, and when a column?"
+    - system-design/system-design-framework: "Explain CAP without the usual slogan."
+    - databases-and-sqlalchemy/scaling-postgres: "How do you choose a shard key, and what do you try before sharding?"
+- python-language/the-data-model-and-dunder-methods: "Explain the contract between `__eq__` and `__hash__`."
+  then:
+    - python-language/dataclasses-enums-and-value-types: "What does `frozen=True` do, and what does it cost?"
+    - python-language/the-data-model-and-dunder-methods: "A colleague wants to add `__eq__` to all SQLAlchemy models to make tests easier. What do you say?"
+    - python-language/the-data-model-and-dunder-methods: "Users report duplicates in a \"unique\" list that is built with a `set`. How do you debug it?"
+- databases-and-sqlalchemy/the-sql-behind-the-orm: "What is the difference between an inner join and a left join?"
+  then:
+    - databases-and-sqlalchemy/the-sql-behind-the-orm: "What do count(*), count(column) and count(distinct column) return?"
+    - databases-and-sqlalchemy/the-sql-behind-the-orm: "How do you find customers who never ordered?"
+    - databases-and-sqlalchemy/the-sql-behind-the-orm: "The totals are too high since someone added a second join. Why?"
+- web-apis-and-fastapi/http-and-rest-api-design: "What is the difference between 401 and 403, and when would you return 404 instead?"
+  then:
+    - web-apis-and-fastapi/http-and-rest-api-design: "How do you choose between 400, 409 and 422?"
+    - delivery-and-operations/api-security: "What is broken object-level authorisation, and why is it so common?"
+    - web-apis-and-fastapi/dependency-injection-in-fastapi: "How do you use dependencies for authorisation in a large API?"
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about the hardest technical problem you solved."
+  then:
+    - senior-and-behavioural/senior-engineering-questions: "How do you make a technical decision and get a team behind it?"
+    - senior-and-behavioural/behavioural-questions-with-star: "Describe a decision you would make differently today."
+- databases-and-sqlalchemy/migrations-with-alembic: "How do you rename a column on a live system?"
+  then:
+    - databases-and-sqlalchemy/migrations-with-alembic: "How do you backfill a new column in a table with 50 million rows?"
+    - databases-and-sqlalchemy/migrations-with-alembic: "How do you remove a column safely when the code uses SQLAlchemy?"
+    - databases-and-sqlalchemy/migrations-with-alembic: "An ALTER TABLE that needs 5 milliseconds took the site down for 4 minutes. Explain."
+- concurrency/the-event-loop-and-coroutines: "What happens if I forget `await`?"
+  then:
+    - concurrency/tasks-taskgroups-and-cancellation: "What is the difference between awaiting a coroutine and creating a task?"
+    - concurrency/tasks-taskgroups-and-cancellation: "Why must you keep a reference to a task?"
+    - python-language/exceptions-and-error-handling: "What happens to an exception in a background task or thread?"
+- delivery-and-operations/api-security: "How does SQL injection happen when you use SQLAlchemy?"
+  then:
+    - databases-and-sqlalchemy/queries-with-select: "How do you decide between ORM queries, Core and raw SQL?"
+    - advanced-python/modern-python-3-12-to-3-15: "What are t-strings, and what problem do they solve?"
+    - delivery-and-operations/api-security: "How do you approach security for a new API?"
+- architecture-and-design-patterns/layered-and-clean-architecture: "How do you structure a FastAPI service?"
+  then:
+    - architecture-and-design-patterns/layered-and-clean-architecture: "The SQLAlchemy session is already a unit of work. Why write a repository or a UoW class?"
+    - architecture-and-design-patterns/layered-and-clean-architecture: "One service function needs another one, and both commit. What do you do?"
+    - architecture-and-design-patterns/layered-and-clean-architecture: "A use case must save a booking and charge a card. Where does the payment call go?"
+- python-language/syntax-numbers-and-strings: "What is the difference between `==` and `is`?"
+  then:
+    - python-language/names-objects-and-mutability: "Why does `a is b` return `True` for 100 but `False` for 5000?"
+    - advanced-python/descriptors-properties-and-metaclasses: "How does Trip.city == \"Oslo\" become SQL?"
+    - python-language/the-data-model-and-dunder-methods: "Explain the contract between `__eq__` and `__hash__`."
+- runtime-internals/the-gil-and-free-threaded-python: "If only one thread runs at a time, why do I need locks?"
+  then:
+    - concurrency/threads-locks-and-synchronisation: "Which operations are thread-safe in Python, and can you rely on it?"
+    - concurrency/threads-locks-and-synchronisation: "What is a deadlock and how do you prevent it?"
+    - concurrency/threads-locks-and-synchronisation: "Two users booked the last seat, although the code uses a `threading.Lock`. Why?"
+- databases-and-sqlalchemy/transactions-isolation-and-locking: "Pessimistic or optimistic locking: how do you choose?"
+  then:
+    - databases-and-sqlalchemy/transactions-isolation-and-locking: "What is a deadlock, and what do you do about it?"
+    - databases-and-sqlalchemy/transactions-isolation-and-locking: "Two people buy the last ticket at the same moment. Walk me through it."
+    - databases-and-sqlalchemy/transactions-isolation-and-locking: "A wallet row of a big merchant receives 500 updates per second and everything queues. What now?"
+- databases-and-sqlalchemy/indexes-and-query-performance: "How do you choose the order of columns in a composite index?"
+  then:
+    - databases-and-sqlalchemy/indexes-and-query-performance: "What are partial and covering indexes good for?"
+    - databases-and-sqlalchemy/indexes-and-query-performance: "The team wants filters on any combination of 12 columns, on 80 million rows. What do you say?"
+- web-apis-and-fastapi/fastapi-fundamentals: "Why do you create separate models for input and output?"
+  then:
+    - web-apis-and-fastapi/pydantic-validation-and-serialisation: "Should an API ignore or reject unknown fields?"
+    - web-apis-and-fastapi/pydantic-validation-and-serialisation: "How do you implement PATCH correctly?"
+    - web-apis-and-fastapi/pydantic-validation-and-serialisation: "You need to rename a response field that three mobile versions use. How?"
+- databases-and-sqlalchemy/the-session-and-unit-of-work: "What is a SQLAlchemy session?"
+  then:
+    - databases-and-sqlalchemy/the-session-and-unit-of-work: "What is the identity map? Is it a cache?"
+    - databases-and-sqlalchemy/the-session-and-unit-of-work: "You see a DetachedInstanceError. What does it mean and how do you fix it?"
+    - databases-and-sqlalchemy/the-session-and-unit-of-work: "The API returns pool timeouts, and Postgres shows many connections \"idle in transaction\". What do you do?"
+- advanced-python/context-managers: "What is a context manager and why use one?"
+  then:
+    - advanced-python/context-managers: "What are the three arguments of `__exit__`, and what does its return value do?"
+    - advanced-python/context-managers: "Does `with Session(engine) as session` commit in SQLAlchemy?"
+    - advanced-python/context-managers: "How would you design a client library so that callers can't forget the clean-up?"
+- advanced-python/iterators-and-generators: "How would you process a 10 GB log file on a server with 1 GB of memory?"
+  then:
+    - databases-and-sqlalchemy/the-session-and-unit-of-work: "How do you insert 200,000 rows?"
+    - concurrency/executors-and-futures: "How do you stop a pool from using too much memory with a huge input?"
+    - concurrency/processes-and-shared-data: "A nightly job over 50 million rows takes 9 hours on one core. How do you make it fast?"
+- python-language/names-objects-and-mutability: "What is the difference between a shallow copy and a deep copy?"
+  then:
+    - python-language/names-objects-and-mutability: "How do you protect an object's internal list from its callers?"
+    - python-language/names-objects-and-mutability: "Would you make everything immutable in a Python codebase?"
+    - python-language/names-objects-and-mutability: "A cached settings dictionary sometimes contains wrong values. How would you debug and prevent it?"
+- python-language/lists-tuples-dicts-and-sets: "What are the time complexities of the common list and dict operations?"
+  then:
+    - runtime-internals/how-dicts-lists-and-strings-work-inside: "How would you explain \"amortised O(1)\" and when does it stop being good enough?"
+    - python-language/lists-tuples-dicts-and-sets: "When would you use `deque`, `heapq` or `bisect` instead of a list?"
+    - runtime-internals/how-dicts-lists-and-strings-work-inside: "An endpoint takes 200 ms with test data and 40 seconds for one large customer. Where do you look?"
+- concurrency/tasks-taskgroups-and-cancellation: "What is the difference between awaiting a coroutine and creating a task?"
+  then:
+    - concurrency/tasks-taskgroups-and-cancellation: "Why must you keep a reference to a task?"
+    - concurrency/tasks-taskgroups-and-cancellation: "Compare `gather` and `TaskGroup`."
+    - concurrency/tasks-taskgroups-and-cancellation: "After adding a `TaskGroup` to an endpoint, the service hits \"too many connections\" at peak. Why?"
+- delivery-and-operations/api-security: "What is broken object-level authorisation, and why is it so common?"
+  then:
+    - web-apis-and-fastapi/authentication-and-authorisation: "How do you design permissions: scopes, roles and ownership?"
+    - databases-and-sqlalchemy/relational-modelling-and-postgres-types: "How do you design multi-tenancy?"
+    - delivery-and-operations/api-security: "A researcher reports that any user can read other users' invoices. Lead the response."
+- web-apis-and-fastapi/http-and-rest-api-design: "When do you use PUT, PATCH and POST?"
+  then:
+    - web-apis-and-fastapi/http-and-rest-api-design: "What is the difference between safe and idempotent?"
+    - web-apis-and-fastapi/pydantic-validation-and-serialisation: "How do you implement PATCH correctly?"
+    - web-apis-and-fastapi/http-and-rest-api-design: "How do you make a POST safe to retry?"
+- web-apis-and-fastapi/authentication-and-authorisation: "What exactly must the server check when it receives a JWT?"
+  then:
+    - web-apis-and-fastapi/authentication-and-authorisation: "What is in a JWT, and is it safe to put user data in it?"
+    - web-apis-and-fastapi/authentication-and-authorisation: "A user presses \"log out everywhere\". How does that work with JWTs?"
+    - web-apis-and-fastapi/authentication-and-authorisation: "Your JWT signing key was committed to a public repository. What do you do?"
+- caching-queues-and-integration/redis-and-caching: "What is a cache stampede, and how do you prevent it?"
+  then:
+    - caching-queues-and-integration/redis-and-caching: "How does a distributed lock in Redis work, and when is it not enough?"
+    - caching-queues-and-integration/redis-and-caching: "Redis goes down at peak time. What happens to your service, and what do you do?"
+    - web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits: "After a short outage, the API comes back and falls over again within seconds. Why, and what do you do?"
+- caching-queues-and-integration/background-jobs-and-workers: "How do you make a job idempotent when it calls an external API?"
+  then:
+    - caching-queues-and-integration/background-jobs-and-workers: "Explain at-most-once, at-least-once and exactly-once."
+    - caching-queues-and-integration/background-jobs-and-workers: "Describe your retry policy, and what happens after the last retry."
+- web-apis-and-fastapi/pydantic-validation-and-serialisation: "What does Pydantic do, and where do you use it?"
+  then:
+    - web-apis-and-fastapi/pydantic-validation-and-serialisation: "A client sends \"5\" for an int field. What happens, and is that good?"
+    - web-apis-and-fastapi/pydantic-validation-and-serialisation: "Do you share Pydantic models between the API and the database layer?"
+    - web-apis-and-fastapi/pydantic-validation-and-serialisation: "An endpoint became slow after someone added validators. How do you analyse it?"
+- advanced-python/decorators: "How do you write a decorator that takes arguments?"
+  then:
+    - advanced-python/decorators: "When does the code in a decorator run?"
+    - advanced-python/decorators: "How would you type a decorator?"
+    - advanced-python/decorators: "After a payment provider was slow for ten minutes, your service went down too. The code uses a retry decorator everywhere. What happened?"
+- concurrency/choosing-a-concurrency-model: "What are the main differences between a thread and a process?"
+  then:
+    - concurrency/processes-and-shared-data: "What is the difference between fork, spawn and forkserver?"
+    - concurrency/processes-and-shared-data: "How do processes share data?"
+    - concurrency/processes-and-shared-data: "Why must database connections not be shared across a fork?"
+- databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "How do you choose the pool size?"
+  then:
+    - web-apis-and-fastapi/dependency-injection-in-fastapi: "Your API starts to fail with connection pool timeouts, but the queries are fast. Where do you look?"
+    - databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "What does PgBouncer add if SQLAlchemy already has a pool?"
+    - delivery-and-operations/containers-serverless-and-kubernetes: "Your Lambda API works in tests. At peak, Postgres says \"too many connections\". Why?"
+- runtime-internals/memory-reference-counting-and-gc: "Memory of one service grows by 50 MB per hour until it is killed. Walk me through it."
+  then:
+    - runtime-internals/memory-reference-counting-and-gc: "What typically leaks in a Python web service?"
+    - runtime-internals/memory-reference-counting-and-gc: "Why does the process not give memory back after I delete a large list?"
+    - runtime-internals/memory-reference-counting-and-gc: "Why do forked workers use more memory over time, even with no leak?"
+- web-apis-and-fastapi/fastapi-fundamentals: "One endpoint is slow, and suddenly all endpoints of the service are slow. How do you investigate?"
+  then:
+    - concurrency/mixing-sync-and-async-code: "How would you detect a blocked event loop in production?"
+    - caching-queues-and-integration/calling-external-services-reliably: "What is a circuit breaker, and when would you not use one?"
+    - performance/api-latency-and-throughput: "What should a service do when it gets more traffic than it can handle?"
+- databases-and-sqlalchemy/indexes-and-query-performance: "You added an index, and Postgres still does a Seq Scan. Why?"
+  then:
+    - databases-and-sqlalchemy/indexes-and-query-performance: "A query is fast in psql but slow from the application. What can be different?"
+    - databases-and-sqlalchemy/indexes-and-query-performance: "At 10:00 one endpoint goes from 20 ms to 8 seconds. Nobody deployed. How do you proceed?"
+- databases-and-sqlalchemy/transactions-isolation-and-locking: "What is a deadlock, and what do you do about it?"
+  then:
+    - databases-and-sqlalchemy/transactions-isolation-and-locking: "Pessimistic or optimistic locking: how do you choose?"
+    - databases-and-sqlalchemy/transactions-isolation-and-locking: "Requests start to time out. The database CPU is low, but there are many active connections. What do you check?"
+    - databases-and-sqlalchemy/migrations-with-alembic: "An ALTER TABLE that needs 5 milliseconds took the site down for 4 minutes. Explain."
+- python-language/functions-arguments-and-closures: "What is a closure and how does Python implement it?"
+  then:
+    - python-language/functions-arguments-and-closures: "What is the difference between `global` and `nonlocal`?"
+    - python-language/functions-arguments-and-closures: "When is a closure better than a class, and when is it worse?"
+    - runtime-internals/memory-reference-counting-and-gc: "What is a weak reference and when do you use one?"
+- system-design/system-design-framework: "Your design has a queue. Why not do the work in the request?"
+  then:
+    - caching-queues-and-integration/background-jobs-and-workers: "How does a mobile app learn that its job is finished?"
+    - caching-queues-and-integration/messaging-events-and-the-outbox: "Explain the transactional outbox and its costs."
+    - caching-queues-and-integration/background-jobs-and-workers: "The queue is growing and users complain about late emails. What do you do?"
+- testing/testing-fastapi-and-the-database: "How do you keep database tests isolated from each other?"
+  then:
+    - testing/testing-fastapi-and-the-database: "The code calls commit. How can the test still roll back?"
+    - testing/testing-fastapi-and-the-database: "Which bugs can't the rollback approach find?"
+    - testing/async-property-based-and-contract-tests: "How do you write a reliable test for a race condition?"
+- web-apis-and-fastapi/dependency-injection-in-fastapi: "What happens before and after yield in a dependency?"
+  then:
+    - databases-and-sqlalchemy/the-session-and-unit-of-work: "Where do you put the commit: in the dependency, the endpoint or the service?"
+    - web-apis-and-fastapi/dependency-injection-in-fastapi: "Your API starts to fail with connection pool timeouts, but the queries are fast. Where do you look?"
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about a mistake that reached production."
+  then:
+    - delivery-and-operations/logging-metrics-and-tracing: "How do you run a useful postmortem?"
+    - senior-and-behavioural/behavioural-questions-with-star: "Describe a decision you would make differently today."
+- databases-and-sqlalchemy/migrations-with-alembic: "You need an index on a table with 200 million rows. How do you add it?"
+  then:
+    - databases-and-sqlalchemy/migrations-with-alembic: "Where do you run migrations in a deployment with several servers?"
+    - databases-and-sqlalchemy/migrations-with-alembic: "How do you make a column NOT NULL on a big table without downtime?"
+    - databases-and-sqlalchemy/migrations-with-alembic: "An ALTER TABLE that needs 5 milliseconds took the site down for 4 minutes. Explain."
+- databases-and-sqlalchemy/the-sql-behind-the-orm: "How does NULL behave, and where has it surprised you?"
+  then:
+    - databases-and-sqlalchemy/the-sql-behind-the-orm: "What do count(*), count(column) and count(distinct column) return?"
+    - databases-and-sqlalchemy/the-sql-behind-the-orm: "How do you find customers who never ordered?"
+    - databases-and-sqlalchemy/migrations-with-alembic: "How do you make a column NOT NULL on a big table without downtime?"
+- web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits: "How do you version an API for mobile apps that you cannot force to update?"
+  then:
+    - python-language/dataclasses-enums-and-value-types: "You need to add a new value to a `Status` enum that a mobile app also uses. What can go wrong?"
+    - web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits: "How do you retire an old API version?"
+    - testing/async-property-based-and-contract-tests: "Your team breaks the mobile app twice in a quarter with API changes. What do you introduce?"
+- python-language/classes-inheritance-and-mro: "What is the MRO and how is it decided?"
+  then:
+    - python-language/classes-inheritance-and-mro: "What does `super()` do exactly?"
+    - python-language/classes-inheritance-and-mro: "What is a mixin and what rules do you follow for it?"
+    - python-language/classes-inheritance-and-mro: "When do you prefer composition to inheritance?"
+- web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits: "Where do you enforce rate limits, and what if Redis is down?"
+  then:
+    - concurrency/concurrency-patterns-and-puzzles: "What is the difference between a concurrency limit and a rate limit?"
+    - delivery-and-operations/api-security: "How do you protect login and other sensitive endpoints from automated abuse?"
+    - performance/api-latency-and-throughput: "What should a service do when it gets more traffic than it can handle?"
+- databases-and-sqlalchemy/relationships-and-loading-strategies: "What is a MissingGreenlet error?"
+  then:
+    - databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "How can SQLAlchemy be async if most of its code is synchronous?"
+    - databases-and-sqlalchemy/relationships-and-loading-strategies: "What does lazy=\"raise\" do, and would you use it?"
+    - databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "How would you move a sync SQLAlchemy service to async?"
+- architecture-and-design-patterns/monoliths-microservices-and-ddd: "Your CTO wants to move to microservices. The team has eight people. What do you say?"
+  then:
+    - architecture-and-design-patterns/monoliths-microservices-and-ddd: "What is a bounded context?"
+    - architecture-and-design-patterns/monoliths-microservices-and-ddd: "What is a distributed monolith, and how do you recognise it?"
+    - architecture-and-design-patterns/monoliths-microservices-and-ddd: "How would you extract invoices from a live monolith without downtime?"
+- testing/pytest-fundamentals: "What is a fixture, and how is it different from setUp?"
+  then:
+    - testing/pytest-fundamentals: "How do you choose the scope of a fixture?"
+    - testing/pytest-fundamentals: "When is an autouse fixture a good idea?"
+    - testing/pytest-fundamentals: "Your repository has 400 fixtures and nobody understands them. How do you clean up?"
+- testing/mocks-fakes-and-test-doubles: "How do you test code that calls an external API?"
+  then:
+    - testing/mocks-fakes-and-test-doubles: "When is a fake better than a mock?"
+    - testing/async-property-based-and-contract-tests: "How do you test code that has a timeout, a retry or a delay?"
+    - testing/mocks-fakes-and-test-doubles: "Your tests with fakes are green, but the integration broke in production. What do you change?"
+- caching-queues-and-integration/calling-external-services-reliably: "Which timeouts do you set, and how do you choose the values?"
+  then:
+    - caching-queues-and-integration/calling-external-services-reliably: "The payment call timed out. What do you tell the user, and what do you do?"
+    - caching-queues-and-integration/calling-external-services-reliably: "What is a circuit breaker, and when would you not use one?"
+    - caching-queues-and-integration/calling-external-services-reliably: "Incident: at 12:00 the maps provider becomes slow, 200 ms to 25 seconds. At 12:03 your whole API returns errors, even login. Explain and fix it."
+- type-hints/type-hints-fundamentals: "What are type hints, and does Python enforce them?"
+  then:
+    - type-hints/advanced-typing-and-static-checkers: "mypy, pyright or ty: which would you choose?"
+    - type-hints/type-hints-fundamentals: "The type check is green in CI, but production raised `AttributeError: 'NoneType'`. How can that happen?"
+    - type-hints/advanced-typing-and-static-checkers: "You inherit 200,000 lines of untyped Python. How do you introduce types?"
+- python-language/dataclasses-enums-and-value-types: "When do you use a dataclass and when Pydantic?"
+  then:
+    - python-language/dataclasses-enums-and-value-types: "What does `frozen=True` do, and what does it cost?"
+    - architecture-and-design-patterns/layered-and-clean-architecture: "What should a service return: an ORM object, a Pydantic model or something else?"
+    - python-language/dataclasses-enums-and-value-types: "A codebase uses plain dicts everywhere for business data. How would you introduce types?"
+- databases-and-sqlalchemy/the-session-and-unit-of-work: "Where do you put the commit: in the dependency, the endpoint or the service?"
+  then:
+    - architecture-and-design-patterns/layered-and-clean-architecture: "One service function needs another one, and both commit. What do you do?"
+    - caching-queues-and-integration/messaging-events-and-the-outbox: "Explain the transactional outbox and its costs."
+    - architecture-and-design-patterns/layered-and-clean-architecture: "A use case must save a booking and charge a card. Where does the payment call go?"
+- concurrency/mixing-sync-and-async-code: "How do you call an async function from synchronous code?"
+  then:
+    - concurrency/mixing-sync-and-async-code: "How do you safely pass data from a thread to an asyncio task?"
+    - concurrency/mixing-sync-and-async-code: "Your team maintains an internal client library. Should it be sync, async, or both?"
+    - concurrency/mixing-sync-and-async-code: "You own a large sync codebase and the team wants to \"move to async\". What do you say?"
+- concurrency/tasks-taskgroups-and-cancellation: "How does cancellation work in asyncio?"
+  then:
+    - concurrency/tasks-taskgroups-and-cancellation: "Why is `CancelledError` a `BaseException`?"
+    - databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "What happens to the query when the client disconnects or a timeout fires?"
+    - concurrency/tasks-taskgroups-and-cancellation: "How do you shut down a service that has running tasks?"
+- architecture-and-design-patterns/layered-and-clean-architecture: "The SQLAlchemy session is already a unit of work. Why write a repository or a UoW class?"
+  then:
+    - architecture-and-design-patterns/layered-and-clean-architecture: "Should ORM models and domain models be separate classes?"
+    - testing/mocks-fakes-and-test-doubles: "Would you mock the database in unit tests?"
+    - architecture-and-design-patterns/layered-and-clean-architecture: "A team applies clean architecture strictly. Adding one field changes nine files. What do you do?"
+- web-apis-and-fastapi/authentication-and-authorisation: "How do refresh token rotation and reuse detection work?"
+  then:
+    - web-apis-and-fastapi/authentication-and-authorisation: "Where should clients keep their tokens?"
+    - web-apis-and-fastapi/authentication-and-authorisation: "A user presses \"log out everywhere\". How does that work with JWTs?"
+    - web-apis-and-fastapi/authentication-and-authorisation: "Would you build authentication yourself or use a provider?"
+- advanced-python/iterators-and-generators: "What does yield do?"
+  then:
+    - advanced-python/iterators-and-generators: "What happens to a finally block in a generator that is never finished?"
+    - advanced-python/iterators-and-generators: "How are generators related to async and await?"
+    - advanced-python/iterators-and-generators: "An export endpoint is killed for using too much memory. How do you fix it?"
+- advanced-python/decorators: "Why should you use functools.wraps?"
+  then:
+    - type-hints/generics-and-variance: "How do you type a decorator so that callers keep their parameter types?"
+    - advanced-python/decorators: "How do you test decorated code?"
+- caching-queues-and-integration/redis-and-caching: "Redis goes down at peak time. What happens to your service, and what do you do?"
+  then:
+    - caching-queues-and-integration/calling-external-services-reliably: "What is a circuit breaker, and when would you not use one?"
+    - performance/api-latency-and-throughput: "What should a service do when it gets more traffic than it can handle?"
+    - web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits: "After a short outage, the API comes back and falls over again within seconds. Why, and what do you do?"
+- caching-queues-and-integration/background-jobs-and-workers: "Describe your retry policy, and what happens after the last retry."
+  then:
+    - caching-queues-and-integration/calling-external-services-reliably: "The SDK retries, your code retries and the API gateway retries. What is the problem?"
+    - caching-queues-and-integration/background-jobs-and-workers: "How do you make a job idempotent when it calls an external API?"
+    - concurrency/concurrency-patterns-and-puzzles: "Incident: a supplier had a 30-second outage, but your service was down for 20 minutes. Why?"
+- databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "Why can't two tasks share one AsyncSession?"
+  then:
+    - databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "How do you choose the pool size?"
+    - concurrency/tasks-taskgroups-and-cancellation: "After adding a `TaskGroup` to an endpoint, the service hits \"too many connections\" at peak. Why?"
+- web-apis-and-fastapi/dependency-injection-in-fastapi: "How do you share an engine, an HTTP client or an ML model between requests?"
+  then:
+    - architecture-and-design-patterns/creational-patterns: "Is the singleton an anti-pattern?"
+    - architecture-and-design-patterns/creational-patterns: "After a deployment, some requests fail with strange database protocol errors. The team recently enabled `--preload` in gunicorn. What do you suspect?"
+    - architecture-and-design-patterns/creational-patterns: "Each of your 3,000 business customers has their own storage credentials. How do you create and keep the clients?"
+- python-language/exceptions-and-error-handling: "How do you design custom exceptions for an application?"
+  then:
+    - python-language/exceptions-and-error-handling: "What does `raise ... from ...` do, and when would you use `from None`?"
+    - python-language/exceptions-and-error-handling: "In a layered service, where do you catch exceptions?"
+    - python-language/exceptions-and-error-handling: "A custom exception works locally but breaks when raised inside a process pool or a task queue. Why?"
+- delivery-and-operations/logging-metrics-and-tracing: "What is the difference between logs, metrics and traces?"
+  then:
+    - delivery-and-operations/logging-metrics-and-tracing: "How does one trace continue across services and through a queue?"
+    - delivery-and-operations/logging-metrics-and-tracing: "Tracing every request is expensive. How do you sample?"
+    - delivery-and-operations/logging-metrics-and-tracing: "The team gets 60 alerts a week and ignores most of them. What do you do?"
+- delivery-and-operations/docker-for-python-services: "Our build takes six minutes, even for a one-line change. How do you fix it?"
+  then:
+    - delivery-and-operations/docker-for-python-services: "What does a multi-stage build give you?"
+    - delivery-and-operations/ci-cd-pipelines: "How do you make a slow pipeline faster?"
+    - delivery-and-operations/docker-for-python-services: "The team has 40 services, each with its own Dockerfile, all a bit different. What would you do?"
+- concurrency/choosing-a-concurrency-model: "The team wants to rewrite a synchronous service to async \"for performance\". What do you say?"
+  then:
+    - concurrency/choosing-a-concurrency-model: "When would you choose threads over asyncio?"
+    - performance/api-latency-and-throughput: "You double the number of workers and throughput doesn't change. Why?"
+    - databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "How would you move a sync SQLAlchemy service to async?"
+- system-design/system-design-framework: "How do you make the system highly available?"
+  then:
+    - databases-and-sqlalchemy/scaling-postgres: "Synchronous or asynchronous replication?"
+    - databases-and-sqlalchemy/scaling-postgres: "The primary server dies. What happens, and what must your Python code do?"
+    - architecture-and-design-patterns/monoliths-microservices-and-ddd: "Incident: the recommendations service gets slow, and then checkout fails. How can that happen, and what do you change?"
+- caching-queues-and-integration/messaging-events-and-the-outbox: "Explain the transactional outbox and its costs."
+  then:
+    - caching-queues-and-integration/messaging-events-and-the-outbox: "What does at-least-once delivery mean for your consumer code?"
+    - caching-queues-and-integration/messaging-events-and-the-outbox: "What do you put inside an event: only the id, or all the data?"
+    - caching-queues-and-integration/messaging-events-and-the-outbox: "How do you do a transaction across the payment, stock and delivery services?"
+- senior-and-behavioural/senior-engineering-questions: "You take over a Python service with no tests, no types and no documentation. What now?"
+  then:
+    - type-hints/advanced-typing-and-static-checkers: "You inherit 200,000 lines of untyped Python. How do you introduce types?"
+    - senior-and-behavioural/senior-engineering-questions: "When do you refactor, and when do you rewrite?"
+    - senior-and-behavioural/senior-engineering-questions: "How do you find time for technical debt?"
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about a disagreement with another engineer."
+  then:
+    - senior-and-behavioural/senior-engineering-questions: "How do you make a technical decision and get a team behind it?"
+    - senior-and-behavioural/behavioural-questions-with-star: "Tell me about a time you influenced a team that didn't report to you."
+    - senior-and-behavioural/behavioural-questions-with-star: "Tell me about a time you said no to a stakeholder."

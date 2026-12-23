@@ -1,0 +1,500 @@
+# Follow-up questions: what an interviewer asks next, in order. Each one is an existing question of this
+# track, copied word for word. See docs/content-guide.md#follow-up-questions.
+- rag/rag-fundamentals: "What is RAG, and which problem does it solve?"
+  then:
+    - rag/rag-fundamentals: "When would you choose RAG over fine-tuning?"
+    - rag/rag-fundamentals: "Context windows hold a million tokens. Is RAG dead?"
+    - rag/evaluating-and-debugging-rag: "Why do you evaluate retrieval and generation separately?"
+- agents/workflows-or-agents: "What is the difference between a workflow and an agent?"
+  then:
+    - agents/workflows-or-agents: "When would you choose an agent?"
+    - agents/workflows-or-agents: "Will better models make workflows unnecessary?"
+    - agents/workflows-or-agents: "How do you move from a workflow to an agent without a big risk?"
+- tool-calling/tool-calling-fundamentals: "What is tool calling, and who runs the tool?"
+  then:
+    - tool-calling/tool-calling-fundamentals: "How does the model decide which tool to use?"
+    - tool-calling/running-tools-in-production: "Strict mode already gives valid arguments. Why validate again?"
+    - tool-calling/running-tools-in-production: "How do you stop a user from reaching someone else's data through the assistant?"
+- how-models-work/hallucinations-and-other-limits: "How do you reduce hallucinations in a production assistant?"
+  then:
+    - how-models-work/hallucinations-and-other-limits: "Should you ask the model for a confidence score?"
+    - rag/grounding-citations-and-abstaining: "(Senior) Your client complains: \"It says I don't know too often.\" How do you respond?"
+    - how-models-work/hallucinations-and-other-limits: "(Senior) Wrong answers jumped from 2% to 9% this week, and you deployed nothing. Where do you look?"
+- evals/why-evals-and-how-to-start: "How is an eval different from a unit test?"
+  then:
+    - production/testing-ai-code: "Do you call real models in CI?"
+    - evals/metrics-and-statistics: "How do you deal with the model's own randomness in an eval?"
+    - production/testing-ai-code: "(Senior) Your unit tests are green and customers complain. What did the tests miss?"
+- safety-and-security/prompt-injection: "What is prompt injection?"
+  then:
+    - safety-and-security/prompt-injection: "What is the difference between direct and indirect injection?"
+    - safety-and-security/prompt-injection: "Why can't we solve it like SQL injection?"
+    - safety-and-security/prompt-injection: "An email made your assistant forward a customer's booking to a stranger. What do you do?"
+- rag/rag-fundamentals: "Walk me through what happens from a question to an answer."
+  then:
+    - rag/rag-in-production: "Why not filter the results after the search?"
+    - rag/rag-fundamentals: "How many chunks do you send?"
+    - rag/rag-fundamentals: "(Senior) What does a RAG answer cost, and where does the time go?"
+- system-design/ai-system-design-framework: "How do you start an AI system design question?"
+  then:
+    - system-design/ai-system-design-framework: "How do you set a quality target when nobody can give you one?"
+    - system-design/ai-system-design-framework: "How do you estimate cost before there is any traffic?"
+    - system-design/ai-system-design-framework: "The CEO wants full automation in the first release. What do you say?"
+- rag/rag-fundamentals: "When would you choose RAG over fine-tuning?"
+  then:
+    - open-models-and-fine-tuning/when-to-fine-tune: "Can you combine fine-tuning with RAG?"
+    - rag/rag-long-context-or-fine-tuning: "A client says: \"Train the AI on our company data.\" What do you do?"
+    - open-models-and-fine-tuning/when-to-fine-tune: "(Senior) How do you decide the right moment to move from prompt to tuning?"
+- agents/building-an-agent-loop: "Describe an agent loop in one minute."
+  then:
+    - agents/building-an-agent-loop: "How do you choose the numbers for the limits?"
+    - agents/building-an-agent-loop: "How do you test an agent loop?"
+    - agents/building-an-agent-loop: "The process restarts in the middle of a run. What happens?"
+- embeddings-and-search/embeddings-explained: "What is an embedding?"
+  then:
+    - embeddings-and-search/embeddings-explained: "Two sentences have a similarity of 0.82. What does that tell you?"
+    - embeddings-and-search/embeddings-explained: "Why can vector search return a text that says the opposite of what the user asked?"
+    - embeddings-and-search/embeddings-explained: "Your provider retires the embedding model. How do you move without downtime?"
+- how-models-work/what-a-language-model-does: "In simple words, what does a large language model do?"
+  then:
+    - how-models-work/what-a-language-model-does: "Why are output tokens slower and more expensive than input tokens?"
+    - how-models-work/what-a-language-model-does: "Explain temperature, top-k and top-p."
+    - how-models-work/what-a-language-model-does: "A client wants \"exactly the same answer every time\". What do you say?"
+- rag/evaluating-and-debugging-rag: "A user reports a wrong answer. Walk me through your debugging."
+  then:
+    - rag/rag-in-production: "A document was updated, but the assistant still gives the old answer. Where do you look?"
+    - rag/evaluating-and-debugging-rag: "Recall@5 is 95%, but users complain about the answers. What do you check?"
+    - rag/evaluating-and-debugging-rag: "You have two days and no labels. How do you improve an existing RAG system?"
+- how-models-work/tokens-and-context-windows: "The model has a window of a million tokens. Why not send everything?"
+  then:
+    - how-models-work/inside-a-transformer: "Why does doubling the prompt length more than double some costs?"
+    - rag/rag-long-context-or-fine-tuning: "How do you find out whether a long prompt hurts quality in your case?"
+    - rag/rag-long-context-or-fine-tuning: "The assistant started with 50 pages in the prompt. Now there are 5,000. How do you migrate?"
+- agents/workflows-or-agents: "When would you choose an agent?"
+  then:
+    - agents/workflows-or-agents: "How do you move from a workflow to an agent without a big risk?"
+    - patterns-and-architecture/anti-patterns: "How do you recognise that an agent was the wrong choice?"
+    - agents/workflows-or-agents: "Your agent handles 80% of cases well. The product owner wants to launch without approval. What do you say?"
+- how-models-work/what-a-language-model-does: "Explain temperature, top-k and top-p."
+  then:
+    - how-models-work/what-a-language-model-does: "Why can the same prompt give two different answers?"
+    - how-models-work/what-a-language-model-does: "A client wants \"exactly the same answer every time\". What do you say?"
+    - evals/metrics-and-statistics: "How do you deal with the model's own randomness in an eval?"
+- evals/llm-as-a-judge: "What is an LLM judge, and when do you use one?"
+  then:
+    - evals/llm-as-a-judge: "Why do you prefer pass or fail to a score from 1 to 10?"
+    - evals/llm-as-a-judge: "What biases do LLM judges have, and what do you do about them?"
+    - evals/llm-as-a-judge: "Your quality score jumps from 82% to 91% overnight, without a release. What do you check?"
+- production/latency: "How do you make a slow AI feature faster?"
+  then:
+    - production/latency: "A smaller model has twice the tokens per second. Is the feature twice as fast?"
+    - production/latency: "p50 is fine at 2 seconds, but p95 is 19 seconds. What do you do?"
+    - production/latency: "(Senior) Product wants \"answers under one second\". How do you respond?"
+- rag/loading-and-chunking-documents: "How do you choose the chunk size?"
+  then:
+    - rag/loading-and-chunking-documents: "Do you use overlap?"
+    - rag/loading-and-chunking-documents: "What is parent-child retrieval?"
+    - rag/loading-and-chunking-documents: "(Senior) You found a better chunk size. How do you bring it into production?"
+- evals/why-evals-and-how-to-start: "A feature has no evals at all. What do you do in the first week?"
+  then:
+    - evals/metrics-and-statistics: "How many test cases are enough?"
+    - evals/why-evals-and-how-to-start: "Your evals pass at 100%. Is that good?"
+    - evals/why-evals-and-how-to-start: "The product manager says: \"We have no time for evals, we ship on Friday.\" How do you answer?"
+- production/architecture-of-an-ai-feature: "Walk me through what happens when a user asks your assistant a question."
+  then:
+    - production/architecture-of-an-ai-feature: "Why not call the model directly from the mobile app?"
+    - production/architecture-of-an-ai-feature: "When do you choose sync, streaming or a background job?"
+    - production/architecture-of-an-ai-feature: "(Senior) What breaks first when traffic grows by ten times?"
+- production/cost-control: "In which order do you reduce costs?"
+  then:
+    - production/cost-control: "How does a cascade save money, and when does it not?"
+    - production/cost-control: "How do you keep quality while you cut costs?"
+    - production/cost-control: "(Senior) The manager wants 50% less in two weeks. How do you answer?"
+- embeddings-and-search/keyword-and-hybrid-search: "What is hybrid search, and why use it?"
+  then:
+    - embeddings-and-search/keyword-and-hybrid-search: "Why merge by rank and not by score?"
+    - embeddings-and-search/keyword-and-hybrid-search: "How do you prove to a client that hybrid search was worth it?"
+    - embeddings-and-search/keyword-and-hybrid-search: "The hybrid query takes 900 ms at peak. Where do you look?"
+- rag/evaluating-and-debugging-rag: "Why do you evaluate retrieval and generation separately?"
+  then:
+    - rag/evaluating-and-debugging-rag: "Recall@k or precision@k: which matters more for RAG?"
+    - rag/evaluating-and-debugging-rag: "How do you build a test set before the product has users?"
+    - rag/evaluating-and-debugging-rag: "Recall@5 is 95%, but users complain about the answers. What do you check?"
+- structured-output/structured-output-with-pydantic: "What is the difference between JSON mode and schema-constrained output?"
+  then:
+    - structured-output/structured-output-with-pydantic: "How does constrained decoding work?"
+    - structured-output/structured-output-with-pydantic: "What can go wrong even with a schema?"
+    - structured-output/structured-output-with-pydantic: "Does a strict format make answers worse?"
+- safety-and-security/prompt-injection: "Explain the lethal trifecta and how you use it."
+  then:
+    - safety-and-security/prompt-injection: "How can data leave through a picture?"
+    - safety-and-security/prompt-injection: "How does the dual LLM pattern work, and what does it cost?"
+    - safety-and-security/securing-agents-and-tools: "You have one hour for a threat model of a new agent. What do you do?"
+- prompting/context-engineering: "What is context engineering?"
+  then:
+    - prompting/context-engineering: "In what order do you arrange the context?"
+    - prompting/context-engineering: "What is just-in-time retrieval, and when do you prefer it?"
+    - prompting/context-engineering: "An agent works well for 10 steps and gets strange at 40. How do you investigate?"
+- calling-models/choosing-a-model: "How do you choose a model for a new feature?"
+  then:
+    - calling-models/choosing-a-model: "What do you think of public benchmarks?"
+    - calling-models/choosing-a-model: "Should you start with a large or a small model?"
+    - calling-models/choosing-a-model: "(Senior) How do you design for the fact that models and prices change every few months?"
+- open-models-and-fine-tuning/when-to-fine-tune: "What do you try before fine-tuning?"
+  then:
+    - open-models-and-fine-tuning/when-to-fine-tune: "When is a larger model better than a tuned small one?"
+    - open-models-and-fine-tuning/when-to-fine-tune: "How much data do you need?"
+    - open-models-and-fine-tuning/when-to-fine-tune: "How do you prove that the tuned model is better?"
+- system-design/ai-system-design-framework: "How do you know that the system works?"
+  then:
+    - evals/evals-in-ci-and-production: "When is an A/B test the right tool, and when not?"
+    - evals/metrics-and-statistics: "An improvement in the offline eval doesn't show up in production. Why?"
+    - evals/evals-in-ci-and-production: "Your judge says quality is stable, but escalations rise. Whom do you trust?"
+- agents/building-an-agent-loop: "Which stop conditions do you build in?"
+  then:
+    - agents/building-an-agent-loop: "How do you choose the numbers for the limits?"
+    - agents/building-an-agent-loop: "How do you handle the user pressing \"Cancel\"?"
+    - agents/building-an-agent-loop: "On Monday you find a bill of $900 from one agent over the weekend. What do you do?"
+- how-models-work/inside-a-transformer: "Explain a transformer to a developer who has never seen one."
+  then:
+    - how-models-work/inside-a-transformer: "What are queries, keys and values?"
+    - how-models-work/inside-a-transformer: "How does a transformer know the order of the words?"
+    - how-models-work/inside-a-transformer: "What is the KV cache, and what does it explain about latency?"
+- prompting/prompt-fundamentals: "What makes a good prompt?"
+  then:
+    - prompting/prompt-fundamentals: "Why do small wording changes sometimes change the answer a lot?"
+    - prompting/debugging-and-improving-prompts: "How do you know that a prompt change is an improvement?"
+    - prompting/prompt-fundamentals: "When do you stop improving the prompt and do something else?"
+- senior-and-career/behavioural-questions-with-star: "Tell me about an AI project you are proud of."
+  then:
+    - senior-and-career/behavioural-questions-with-star: "Tell me about a time you changed your mind because of evidence."
+    - senior-and-career/senior-ai-engineering-questions: "How do you prove that an AI feature brings value?"
+- calling-models/errors-retries-timeouts-and-rate-limits: "Which errors from a model API do you retry?"
+  then:
+    - calling-models/errors-retries-timeouts-and-rate-limits: "Should the SDK retry, or your own code?"
+    - calling-models/errors-retries-timeouts-and-rate-limits: "A model-driven job sent the same refund twice. How can that happen, and how do you prevent it?"
+    - calling-models/errors-retries-timeouts-and-rate-limits: "Tell me how a retry policy can make an outage worse."
+- embeddings-and-search/reranking-and-query-rewriting: "What is reranking, and why not use the better model for the whole search?"
+  then:
+    - embeddings-and-search/reranking-and-query-rewriting: "A language model or a dedicated reranker?"
+    - embeddings-and-search/reranking-and-query-rewriting: "You added a reranker and quality didn't change. Why?"
+    - embeddings-and-search/reranking-and-query-rewriting: "Search takes 1.8 seconds before the first word appears. Your budget is 800 ms. What do you do?"
+- production/observability: "How do you notice that quality is getting worse?"
+  then:
+    - evals/llm-as-a-judge: "(Senior) You want to judge 5% of live traffic. How do you design it?"
+    - evals/evals-in-ci-and-production: "The nightly eval dropped by six points. Nothing was merged. What do you check?"
+    - evals/evals-in-ci-and-production: "Your judge says quality is stable, but escalations rise. Whom do you trust?"
+- tool-calling/model-context-protocol: "What is MCP, in simple words?"
+  then:
+    - tool-calling/model-context-protocol: "What is the difference between tools, resources and prompts?"
+    - tool-calling/model-context-protocol: "When would you use MCP, and when a plain function?"
+    - tool-calling/model-context-protocol: "What is tool poisoning, and how do you defend against it?"
+- rag/rag-in-production: "How do you handle permissions in RAG?"
+  then:
+    - rag/rag-in-production: "Why not filter the results after the search?"
+    - system-design/design-enterprise-document-search: "Check permissions in the index or at the source?"
+    - rag/rag-in-production: "A parent received information from a staff document. What do you do?"
+- agents/workflows-or-agents: "A single step is 95% reliable. What about ten steps?"
+  then:
+    - agents/workflow-patterns: "What belongs in a gate between two steps?"
+    - evals/evaluating-agents: "Explain pass@k and pass^k."
+    - evals/evaluating-agents: "Your agent passes 85% of tasks. Is it ready?"
+- how-models-work/hallucinations-and-other-limits: "What is a hallucination, and why does it happen?"
+  then:
+    - how-models-work/hallucinations-and-other-limits: "What is the difference between factuality and faithfulness?"
+    - how-models-work/hallucinations-and-other-limits: "Should you ask the model for a confidence score?"
+    - how-models-work/hallucinations-and-other-limits: "(Senior) When is it acceptable to ship a feature that sometimes hallucinates?"
+- rag/grounding-citations-and-abstaining: "How do you make a model say \"I don't know\"?"
+  then:
+    - rag/grounding-citations-and-abstaining: "Can't you just use the similarity score as a limit?"
+    - rag/evaluating-and-debugging-rag: "How do you evaluate \"I don't know\"?"
+    - rag/grounding-citations-and-abstaining: "(Senior) Your client complains: \"It says I don't know too often.\" How do you respond?"
+- evals/llm-as-a-judge: "How do you know that your judge is right?"
+  then:
+    - evals/llm-as-a-judge: "Explain Cohen's kappa to a product manager."
+    - evals/building-a-test-set: "Two labellers agree on only 75% of the cases. What do you do?"
+    - evals/code-based-graders: "(Senior) A new model version scores 4 points lower. How do you find out if the model or the grader is the reason?"
+- safety-and-security/prompt-injection: "What is the difference between direct and indirect injection?"
+  then:
+    - safety-and-security/prompt-injection: "Customers can write reviews, and our assistant uses them to answer questions. What can go wrong?"
+    - safety-and-security/prompt-injection: "A vendor sells a filter that blocks 99% of injections. Do we need anything else?"
+    - safety-and-security/prompt-injection: "An email made your assistant forward a customer's booking to a stranger. What do you do?"
+- system-design/ai-system-design-framework: "How do you estimate cost before there is any traffic?"
+  then:
+    - calling-models/tokens-cost-and-budgets: "Which limits do you set before a public launch?"
+    - calling-models/tokens-cost-and-budgets: "(Senior) How would you price an AI feature in a subscription app?"
+    - calling-models/tokens-cost-and-budgets: "(Senior) One user caused 60% of last month's cost. What do you do?"
+- how-models-work/tokens-and-context-windows: "What is a token?"
+  then:
+    - how-models-work/tokens-and-context-windows: "Why do models struggle to count the letters in a word?"
+    - how-models-work/tokens-and-context-windows: "Why does the same text cost more in one language than in another?"
+    - how-models-work/tokens-and-context-windows: "After you moved to a newer model with the same price per token, the bill went up by 25 percent. What could be the reason?"
+- how-models-work/tokens-and-context-windows: "What is a context window, and what counts towards it?"
+  then:
+    - how-models-work/tokens-and-context-windows: "The model has a window of a million tokens. Why not send everything?"
+    - prompting/context-engineering: "How do you handle a conversation that gets too long?"
+    - how-models-work/tokens-and-context-windows: "How would you set token limits for a public chatbot?"
+- production/caching: "What is prompt caching?"
+  then:
+    - production/caching: "How does caching change the way you write a chat?"
+    - production/caching: "How do you calculate if prompt caching saves money?"
+    - production/caching: "Your prompt cache hit rate fell from 90% to 5% after a release. How do you find the reason?"
+- evals/evaluating-agents: "How is evaluating an agent different from evaluating a single model answer?"
+  then:
+    - evals/evaluating-agents: "What does a good agent task look like?"
+    - evals/evaluating-agents: "How much do agent evals cost, and how do you keep that under control?"
+    - evals/evaluating-agents: "How do you know that a sandbox result will hold in production?"
+- evals/building-a-test-set: "How do you build a test set from nothing?"
+  then:
+    - evals/building-a-test-set: "When is synthetic data a good idea, and what are the risks?"
+    - evals/building-a-test-set: "Should the test set have the same mix as production?"
+    - evals/building-a-test-set: "Your suite passes at 96%, but the support team says the assistant got worse. What do you check?"
+- production/latency: "What is time to first token, and why does it matter?"
+  then:
+    - open-models-and-fine-tuning/serving-models: "What are prefill and decode, and why should an app developer care?"
+    - production/latency: "How do you measure latency in production?"
+    - how-models-work/reasoning-models-and-thinking: "How do you keep the interface pleasant when the model thinks for 20 seconds?"
+- embeddings-and-search/vector-indexes: "Explain HNSW without a whiteboard."
+  then:
+    - embeddings-and-search/vector-indexes: "When would you choose IVFFlat over HNSW?"
+    - embeddings-and-search/vector-indexes: "How do you choose ef_search?"
+    - embeddings-and-search/vector-indexes: "After adding an HNSW index, search is 20 times faster, but support tickets say \"I can't find my product\". What do you do?"
+- tool-calling/designing-good-tools: "What makes a good tool for a model?"
+  then:
+    - tool-calling/designing-good-tools: "Why not expose each REST endpoint as a tool?"
+    - tool-calling/designing-good-tools: "Why must the user id not be an argument?"
+    - tool-calling/designing-good-tools: "You have 60 tools and the agent gets confused. What do you do?"
+- tool-calling/tool-calling-fundamentals: "A tool fails. What do you send back to the model?"
+  then:
+    - tool-calling/running-tools-in-production: "A write tool timed out. What now?"
+    - tool-calling/running-tools-in-production: "How does a circuit breaker help an AI feature?"
+    - tool-calling/tool-calling-fundamentals: "The assistant told a user \"Your book is reserved\", but nothing was reserved. How can that happen?"
+- production/architecture-of-an-ai-feature: "How do you design for the day the provider is down?"
+  then:
+    - calling-models/one-interface-several-providers: "Which failures should trigger a fallback?"
+    - calling-models/one-interface-several-providers: "Why don't prompts transfer between models?"
+    - production/background-jobs-and-batch: "(Senior) After a provider outage, 30,000 jobs are waiting. What happens when it comes back?"
+- agents/multi-agent-systems: "What is a multi-agent system, and when do you use one?"
+  then:
+    - agents/multi-agent-systems: "What does a multi-agent system cost compared with one agent?"
+    - agents/multi-agent-systems: "Does splitting into agents make a system safer?"
+    - agents/multi-agent-systems: "How do you debug a system with several agents?"
+- embeddings-and-search/embeddings-explained: "Cosine similarity, dot product or Euclidean distance: which one do you use?"
+  then:
+    - embeddings-and-search/embeddings-explained: "Two sentences have a similarity of 0.82. What does that tell you?"
+    - embeddings-and-search/embeddings-explained: "What are Matryoshka embeddings, and when would you shorten vectors?"
+- prompting/context-engineering: "How do you handle a conversation that gets too long?"
+  then:
+    - prompting/context-engineering: "Summary, sliding window or retrieval over history: how do you choose?"
+    - prompting/context-engineering: "Does clearing old tool results always save money?"
+    - calling-models/messages-roles-and-conversation-state: "After a release, users report that the bot \"forgets\" in the middle of a chat. How do you find the cause?"
+- evals/why-evals-and-how-to-start: "What is error analysis, and why before metrics?"
+  then:
+    - prompting/debugging-and-improving-prompts: "How do you decide whether to fix the prompt, the context or the code?"
+    - evals/code-based-graders: "When do you use a code-based grader and when a judge model?"
+    - evals/why-evals-and-how-to-start: "Two teams want one quality number for the dashboard. What do you give them?"
+- structured-output/structured-output-with-pydantic: "What can go wrong even with a schema?"
+  then:
+    - structured-output/designing-schemas-for-models: "How do you handle values that may be missing?"
+    - structured-output/structured-output-with-pydantic: "When do you retry, and when not?"
+    - structured-output/structured-output-with-pydantic: "A photo of a paper form gives valid data, but 8% of the amounts are wrong. What do you do?"
+- rag/evaluating-and-debugging-rag: "Recall@k or precision@k: which matters more for RAG?"
+  then:
+    - rag/evaluating-and-debugging-rag: "What is the difference between MRR and nDCG?"
+    - rag/evaluating-and-debugging-rag: "Recall@5 is 95%, but users complain about the answers. What do you check?"
+    - rag/evaluating-and-debugging-rag: "A change makes answers 40% cheaper, and recall@5 falls from 88% to 86%. Do you ship it?"
+- embeddings-and-search/choosing-a-vector-database: "Do you need a vector database to build RAG or semantic search?"
+  then:
+    - embeddings-and-search/choosing-a-vector-database: "What do dedicated vector databases do better than Postgres?"
+    - embeddings-and-search/choosing-a-vector-database: "How do you keep a separate vector store consistent with the main database?"
+    - embeddings-and-search/choosing-a-vector-database: "(Senior) Search got slower after 18 months on pgvector. Walk me through your analysis."
+- open-models-and-fine-tuning/when-to-fine-tune: "Explain SFT, DPO and RFT."
+  then:
+    - how-models-work/how-models-are-trained: "How does DPO differ from RLHF?"
+    - open-models-and-fine-tuning/lora-and-training-data: "How do you build a good training dataset?"
+    - open-models-and-fine-tuning/when-to-fine-tune: "How do you prove that the tuned model is better?"
+- senior-and-career/senior-ai-engineering-questions: "How do you prove that an AI feature brings value?"
+  then:
+    - production/cost-control: "What is cost per successful task, and why do you use it?"
+    - evals/evals-in-ci-and-production: "When is an A/B test the right tool, and when not?"
+    - senior-and-career/freelance-and-portfolio-projects: "(Senior) Halfway through, the pilot reaches 60% where 90% was the goal. What do you do?"
+- production/observability: "How is observability for an AI feature different from a normal service?"
+  then:
+    - production/observability: "(Senior) What would be on your one-page dashboard for an AI assistant?"
+    - production/observability: "How do you handle personal data in traces?"
+    - production/observability: "A user says the assistant gave a wrong answer yesterday. Walk me through it."
+- safety-and-security/securing-agents-and-tools: "What does least privilege mean for an agent?"
+  then:
+    - safety-and-security/securing-agents-and-tools: "Should an agent act as the user or have its own identity?"
+    - safety-and-security/securing-agents-and-tools: "The client wants full admin access for the agent, \"so it can solve everything\". What do you say?"
+    - safety-and-security/securing-agents-and-tools: "A coding agent deleted a production table. How do you prevent the next one?"
+- agents/memory-and-long-conversations: "What kinds of memory does an AI assistant have?"
+  then:
+    - agents/memory-and-long-conversations: "How do you decide what to save for the long term?"
+    - agents/memory-and-long-conversations: "The user moved to a new city, but the assistant still uses the old one. What is wrong?"
+    - agents/memory-and-long-conversations: "A customer asks you to delete everything you know about them. What do you delete?"
+- production/cost-control: "The model bill doubled this month. What do you do?"
+  then:
+    - production/cost-control: "An agent sometimes costs $3 for one task. Normal is $0.05. What do you change?"
+    - calling-models/tokens-cost-and-budgets: "(Senior) One user caused 60% of last month's cost. What do you do?"
+    - production/cost-control: "(Senior) The manager wants 50% less in two weeks. How do you answer?"
+- how-models-work/inside-a-transformer: "What is the KV cache, and what does it explain about latency?"
+  then:
+    - production/caching: "What is prompt caching?"
+    - open-models-and-fine-tuning/serving-models: "What is continuous batching?"
+    - how-models-work/inside-a-transformer: "Your team hosts an open model. With short chats it serves 40 users at once, with long documents only 4. Explain and propose."
+- calling-models/streaming-responses: "Why do we stream answers from a language model?"
+  then:
+    - calling-models/streaming-responses: "Which transport do you choose between your backend and the app?"
+    - calling-models/streaming-responses: "How do you handle an error in the middle of the stream?"
+    - calling-models/streaming-responses: "You must check answers for forbidden content. How does that work with streaming?"
+- rag/loading-and-chunking-documents: "How do you know that your chunking is bad?"
+  then:
+    - rag/loading-and-chunking-documents: "What is parent-child retrieval?"
+    - rag/advanced-rag: "Explain contextual retrieval."
+    - rag/loading-and-chunking-documents: "(Senior) You found a better chunk size. How do you bring it into production?"
+- how-models-work/what-a-language-model-does: "Why can the same prompt give two different answers?"
+  then:
+    - production/releasing-and-changing-models: "Should you always pin a model version?"
+    - how-models-work/what-a-language-model-does: "A client wants \"exactly the same answer every time\". What do you say?"
+    - how-models-work/what-a-language-model-does: "How would you test a feature that gives a different answer every time?"
+- safety-and-security/prompt-injection: "Why can't we solve it like SQL injection?"
+  then:
+    - safety-and-security/prompt-injection: "A vendor sells a filter that blocks 99% of injections. Do we need anything else?"
+    - safety-and-security/prompt-injection: "How does the dual LLM pattern work, and what does it cost?"
+    - safety-and-security/prompt-injection: "A client asks: \"Is our agent safe against prompt injection?\" What do you say?"
+- calling-models/errors-retries-timeouts-and-rate-limits: "What are backoff and jitter, and why do you need both?"
+  then:
+    - calling-models/errors-retries-timeouts-and-rate-limits: "Requests are far below the limit, but you still get 429. Why?"
+    - calling-models/errors-retries-timeouts-and-rate-limits: "How do you share one rate limit between several workers?"
+    - calling-models/errors-retries-timeouts-and-rate-limits: "Tell me how a retry policy can make an outage worse."
+- production/releasing-and-changing-models: "A provider announces the retirement of your model in 60 days. What is your plan?"
+  then:
+    - production/releasing-and-changing-models: "What is the difference between shadow and canary?"
+    - production/releasing-and-changing-models: "How do you handle conversations that are open while you switch models?"
+    - production/releasing-and-changing-models: "The new model is better on average, but a group of customers hates it. What do you do?"
+- rag/rag-fundamentals: "How many chunks do you send?"
+  then:
+    - embeddings-and-search/reranking-and-query-rewriting: "What is reranking, and why not use the better model for the whole search?"
+    - rag/grounding-citations-and-abstaining: "Two retrieved documents contradict each other. What should happen?"
+    - rag/rag-long-context-or-fine-tuning: "How do you find out whether a long prompt hurts quality in your case?"
+- embeddings-and-search/keyword-and-hybrid-search: "Why merge by rank and not by score?"
+  then:
+    - embeddings-and-search/keyword-and-hybrid-search: "How do you choose the weights and the pool size in RRF?"
+    - embeddings-and-search/keyword-and-hybrid-search: "A user searches for \"E24\" and gets E21. How do you investigate?"
+    - embeddings-and-search/keyword-and-hybrid-search: "How do you prove to a client that hybrid search was worth it?"
+- evals/evals-in-ci-and-production: "How do you put evals into a CI pipeline?"
+  then:
+    - evals/metrics-and-statistics: "Your new prompt scores 3 points higher. Do you ship it?"
+    - evals/code-based-graders: "(Senior) Your eval suite takes 40 minutes and costs $30 per run. The team stops using it. What do you do?"
+    - production/deploying-ai-services: "Should an eval gate be able to block an urgent fix?"
+- agents/building-an-agent-loop: "The agent repeats the same search again and again. What do you do?"
+  then:
+    - tool-calling/designing-good-tools: "How do you design error messages for a model?"
+    - agents/building-an-agent-loop: "What do you log for each run?"
+    - prompting/context-engineering: "An agent works well for 10 steps and gets strange at 40. How do you investigate?"
+- calling-models/choosing-a-model: "When is a small model the right choice?"
+  then:
+    - evals/metrics-and-statistics: "How do you decide that a cheaper model is \"good enough\"?"
+    - structured-output/classification-and-routing: "Explain a cascade. When does it fail?"
+    - how-models-work/reasoning-models-and-thinking: "(Senior) Is it better to use a small model at high effort or a large model at low effort?"
+- senior-and-career/behavioural-questions-with-star: "Tell me about a time when an automated system gave users a wrong answer."
+  then:
+    - production/observability: "How do you notice that quality is getting worse?"
+    - evals/evals-in-ci-and-production: "How do you turn a customer complaint into something useful for the system?"
+    - senior-and-career/senior-ai-engineering-questions: "The assistant told a customer something wrong and it is on social media. What now?"
+- rag/rag-fundamentals: "(Senior) Your RAG demo impressed everyone, but users are unhappy after launch. Why does that happen so often?"
+  then:
+    - embeddings-and-search/reranking-and-query-rewriting: "When do you need query rewriting?"
+    - rag/advanced-rag: "What would you improve first in a basic RAG system?"
+    - rag/evaluating-and-debugging-rag: "You have two days and no labels. How do you improve an existing RAG system?"
+- tool-calling/tool-calling-fundamentals: "The assistant told a user \"Your book is reserved\", but nothing was reserved. How can that happen?"
+  then:
+    - evals/code-based-graders: "How do you check the tool calls of an assistant?"
+    - evals/code-based-graders: "Which checks can run on live traffic?"
+    - tool-calling/running-tools-in-production: "A customer says \"Your bot cancelled my appointment, I never asked for it\". What do you do?"
+- rag/evaluating-and-debugging-rag: "What is faithfulness, and what does it not tell you?"
+  then:
+    - rag/grounding-citations-and-abstaining: "How do you measure faithfulness in practice?"
+    - rag/evaluating-and-debugging-rag: "How do you evaluate \"I don't know\"?"
+    - rag/grounding-citations-and-abstaining: "(Senior) The quote check removes 8% of all statements. What do you do?"
+- tool-calling/model-context-protocol: "When would you use MCP, and when a plain function?"
+  then:
+    - tool-calling/building-an-mcp-server: "When do you choose stdio and when HTTP?"
+    - tool-calling/model-context-protocol: "How does authorisation work for a remote MCP server?"
+    - tool-calling/building-an-mcp-server: "How do you change a tool without breaking the people who use it?"
+- safety-and-security/privacy-and-data-handling: "How do you reduce the personal data in prompts?"
+  then:
+    - safety-and-security/privacy-and-data-handling: "Do providers train on our data?"
+    - safety-and-security/privacy-and-data-handling: "What do you log in an AI product?"
+    - safety-and-security/privacy-and-data-handling: "You find full chat texts of three months in a tracing tool that only had approval for metadata. What do you do?"
+- evals/llm-as-a-judge: "What biases do LLM judges have, and what do you do about them?"
+  then:
+    - evals/llm-as-a-judge: "When do you use pairwise comparison?"
+    - evals/llm-as-a-judge: "(Senior) Should the judge be a stronger model than the one it grades?"
+    - evals/llm-as-a-judge: "Can the judge itself be manipulated?"
+- production/latency: "p50 is fine at 2 seconds, but p95 is 19 seconds. What do you do?"
+  then:
+    - calling-models/errors-retries-timeouts-and-rate-limits: "How do you set timeouts for a call that can take 40 seconds?"
+    - production/latency: "(Senior) The team wants to buy the provider's fast tier. How do you decide?"
+    - production/deploying-ai-services: "The provider becomes three times slower. What happens to your service, and what should happen?"
+- prompting/prompt-fundamentals: "When do you stop improving the prompt and do something else?"
+  then:
+    - prompting/examples-and-step-by-step-reasoning: "When would you split a task into several calls?"
+    - evals/metrics-and-statistics: "Your new prompt scores 3 points higher. Do you ship it?"
+    - open-models-and-fine-tuning/when-to-fine-tune: "(Senior) How do you decide the right moment to move from prompt to tuning?"
+- system-design/ai-system-design-framework: "What do you do differently from a normal system design round?"
+  then:
+    - system-design/ai-system-design-framework: "How do you set a quality target when nobody can give you one?"
+    - system-design/ai-system-design-framework: "How do you cover safety without reading out a long list?"
+    - system-design/ai-system-design-framework: "Traffic grows a hundred times. What breaks first?"
+- embeddings-and-search/embeddings-explained: "How do you choose an embedding model?"
+  then:
+    - embeddings-and-search/embeddings-explained: "What are Matryoshka embeddings, and when would you shorten vectors?"
+    - embeddings-and-search/embeddings-explained: "Search quality is fine in English and poor in another language. What do you do?"
+    - embeddings-and-search/embeddings-explained: "Your provider retires the embedding model. How do you move without downtime?"
+- tool-calling/running-tools-in-production: "Which tools need a confirmation?"
+  then:
+    - agents/human-approval-and-durable-execution: "An approval takes two days. What does your system do in the meantime?"
+    - agents/human-approval-and-durable-execution: "Managers approve everything within two seconds. What do you do?"
+    - tool-calling/running-tools-in-production: "A customer says \"Your bot cancelled my appointment, I never asked for it\". What do you do?"
+- calling-models/choosing-a-model: "(Senior) When would you recommend self-hosting an open-weight model to a client?"
+  then:
+    - open-models-and-fine-tuning/open-weight-models: "Is a self-hosted model always better for privacy?"
+    - open-models-and-fine-tuning/open-weight-models: "(Senior) How do you calculate the break-even point for self-hosting?"
+    - open-models-and-fine-tuning/open-weight-models: "Your tests looked good, but the self-hosted model gives poor answers in production. What do you check?"
+- rag/grounding-citations-and-abstaining: "How do you get reliable citations?"
+  then:
+    - rag/grounding-citations-and-abstaining: "How would you show citations in a mobile app?"
+    - rag/grounding-citations-and-abstaining: "(Senior) The quote check removes 8% of all statements. What do you do?"
+    - rag/evaluating-and-debugging-rag: "Faithfulness is 98%, and the client still finds wrong answers. Explain."
+- open-models-and-fine-tuning/when-to-fine-tune: "How much data do you need?"
+  then:
+    - open-models-and-fine-tuning/lora-and-training-data: "How do you build a good training dataset?"
+    - open-models-and-fine-tuning/lora-and-training-data: "How do you notice overfitting, and what do you do?"
+    - open-models-and-fine-tuning/when-to-fine-tune: "How do you prove that the tuned model is better?"
+- agents/workflows-or-agents: "A client says \"I want an AI agent\". What do you do?"
+  then:
+    - senior-and-career/freelance-and-portfolio-projects: "How do you explain to a client that it will make mistakes?"
+    - senior-and-career/freelance-and-portfolio-projects: "How do you write acceptance criteria for something that is sometimes wrong?"
+    - agents/workflows-or-agents: "Your agent handles 80% of cases well. The product owner wants to launch without approval. What do you say?"
+- senior-and-career/senior-ai-engineering-questions: "Models change every few months. How do you make technical decisions that last?"
+  then:
+    - calling-models/one-interface-several-providers: "A client insists: \"No vendor lock-in.\" How do you respond?"
+    - senior-and-career/senior-ai-engineering-questions: "Two engineers disagree: one wants a framework, the other plain code. How do you settle it?"
+    - production/releasing-and-changing-models: "A provider announces the retirement of your model in 60 days. What is your plan?"
+- structured-output/structured-output-with-pydantic: "Structured output or tool calling: which one?"
+  then:
+    - structured-output/structured-output-with-pydantic: "How does constrained decoding work?"
+    - structured-output/structured-output-with-pydantic: "Does a strict format make answers worse?"
+    - tool-calling/running-tools-in-production: "Strict mode already gives valid arguments. Why validate again?"
+- rag/loading-and-chunking-documents: "How do you handle tables?"
+  then:
+    - rag/loading-and-chunking-documents: "How do you process scanned documents?"
+    - rag/rag-long-context-or-fine-tuning: "When do you use text-to-SQL, and how do you make it safe?"
+    - evals/code-based-graders: "How do you grade SQL that a model wrote?"
+- how-models-work/hallucinations-and-other-limits: "(Senior) A client asks for a guarantee that the bot never gives a wrong answer. What do you say?"
+  then:
+    - how-models-work/hallucinations-and-other-limits: "(Senior) When is it acceptable to ship a feature that sometimes hallucinates?"
+    - senior-and-career/freelance-and-portfolio-projects: "How do you write acceptance criteria for something that is sometimes wrong?"
+    - system-design/design-a-customer-support-assistant: "A customer posts a screenshot: the bot promised a refund that we don't give. What now?"
