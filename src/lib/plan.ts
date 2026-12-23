@@ -361,16 +361,21 @@ export type Done = Record<string, number>;
 export function itemDone(plan: Plan, item: PlanItem, done: Done, drill: DrillState): boolean {
   if (plan.ticks[item.id]) return true;
   if (item.kind !== 'drill') return (done[item.topic!] ?? 0) >= plan.created;
-  return item.questions!.every((id) => (drill.cards[id]?.at ?? 0) >= plan.created) && (drill.log[drillDay(item)] ?? 0) >= (item.count ?? 0);
+  return drillProgress(plan, item, drill) >= (item.count ?? 0);
 }
 
 export const drillDay = (item: PlanItem) => Number(item.id.split(':')[1]);
 
-/** How many of a drill's questions are answered. */
+/**
+ * How many of a drill's questions are answered. Its own questions count whenever they were answered. A
+ * drill can also keep room for returning misses, and other answers from its day onward fill only that room.
+ */
 export function drillProgress(plan: Plan, item: PlanItem, drill: DrillState): number {
-  const answered = item.questions!.filter((id) => (drill.cards[id]?.at ?? 0) >= plan.created).length;
+  const own = item.questions!.filter((id) => (drill.cards[id]?.at ?? 0) >= plan.created).length;
   const size = item.count ?? 0;
-  return Math.min(size, Math.max(answered, Math.min(size, drill.log[drillDay(item)] ?? 0)));
+  const room = Math.max(0, size - item.questions!.length);
+  const since = Object.entries(drill.log).reduce((sum, [day, answers]) => (Number(day) >= drillDay(item) ? sum + answers : sum), 0);
+  return Math.min(size, own + Math.min(room, Math.max(0, since - own)));
 }
 
 export function planStatus(plan: Plan, done: Done, drill: DrillState) {
