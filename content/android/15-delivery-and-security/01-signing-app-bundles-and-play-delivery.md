@@ -107,7 +107,7 @@ flowchart TD
 
 The device uses the newest scheme it understands and ignores the rest. To stop an attacker from removing a newer block and leaving only an older, weaker one ("stripping"), each block carries attributes that tell the verifier which newer blocks must also be present. A device in the declared SDK range that finds the newer block missing rejects the APK.
 
-**What this means for your build.** The Android Gradle Plugin signs with the schemes your `minSdk` needs. If `minSdk` is 24 or higher, v1 is not needed and AGP leaves it out; v2 and v3 are on. You rarely set the flags yourself, but they exist on the signing config (`enableV1Signing`, `enableV2Signing`, `enableV3Signing`, `enableV4Signing`). With Play App Signing, the schemes on the device APK are chosen by Play, not by your upload signature.
+**What this means for your build.** The Android Gradle Plugin signs with the schemes your `minSdk` needs. If `minSdk` is 24 or higher, v1 is not needed and AGP leaves it out; v2 is on. v3 is opt-in for an ordinary (unrotated) key: set `enableV3Signing = true`. The flags live on the signing config (`enableV1Signing`, `enableV2Signing`, `enableV3Signing`, `enableV4Signing`). With Play App Signing, the schemes on the device APK are chosen by Play, not by your upload signature.
 
 > [!TRAP]
 > **"I modified the APK after signing (zipalign, adding a file) and it still installs on old devices."** With v1 only, ZIP metadata changes go unnoticed. With v2 and later, any byte change after signing breaks verification. The order is always: build, `zipalign`, then sign. `apksigner` signs after alignment; `jarsigner` (v1 only) used to be run before `zipalign`, which is a common source of confusion in old scripts.
@@ -221,10 +221,10 @@ A **dynamic feature module** (Gradle plugin `com.android.dynamic-feature`) is a 
 
 | Delivery option | Manifest element | When it downloads |
 | --- | --- | --- |
-| Install-time | `<dist:install-time/>` | With the app. Can be uninstalled later with `deferredUninstall`. |
+| Install-time | `<dist:install-time/>` | With the app. Can be uninstalled later with `deferredUninstall` only if marked `<dist:removable dist:value="true"/>`; by default it is not removable. |
 | Conditional | `<dist:install-time>` with `<dist:conditions>` | At install, only if the device matches: `dist:device-feature`, `dist:min-sdk`, `dist:max-sdk`, `dist:user-countries` |
 | On-demand | `<dist:on-demand/>` | When the app requests it through `SplitInstallManager` |
-| Instant-enabled | `dist:instant="true"` | Part of a Google Play Instant experience |
+| Instant-enabled (legacy) | `dist:instant="true"` | No longer: Google Play Instant was shut down in December 2025 |
 
 `dist:fusing include="true"` tells bundletool to merge the module into standalone APKs for devices before Android 5.0.
 
@@ -263,7 +263,7 @@ Common schemes:
 | CI run number | `4817` | Monotonic per pipeline, but resets if you change CI systems |
 | Derived from semantic version | `major * 10_000_000 + minor * 100_000 + patch * 1_000 + build` | Readable, sortable; must budget digits so hotfixes never collide |
 | Latest Play version code plus one | Read through the Play Developer API | Always valid, needs API access during the build |
-| Timestamp | `yyMMddHHmm` | Monotonic, but `yyyyMMddHHmm` overflows the 2.1 billion limit |
+| Timestamp | `yyMMddHH` | Monotonic, but only one build per hour; adding minutes (`yyMMddHHmm`) already overflows the 2.1 billion limit |
 
 Before App Bundles, multi-APK apps encoded the ABI or density in the version code (for example a leading digit per ABI) because each APK needed its own code. With a bundle there is one version code per release, and Play handles the variants.
 
@@ -281,7 +281,7 @@ One catch: internal app sharing re-signs builds with an **internal app sharing c
 | Target API 36 | 31 August 2026 | New apps and updates for phones, tablets and foldables must target Android 16 (API 36). Wear OS and Android Automotive OS: API 35. Android TV and Android XR: API 34. An extension to 1 November 2026 could be requested. |
 | Existing apps target API 35 | 31 August 2026 | Apps below API 35 stop being offered to new users on devices running a newer Android version than their target |
 | 16 KB page size support | 1 November 2025 | New apps and updates targeting Android 15 or higher with native code |
-| Developer verification | Enforcement from 30 September 2026 in initial regions | Apps must be registered by a verified developer to install on certified devices in those regions (originally Brazil, Indonesia, Singapore and Thailand), with a global rollout from 2027. Play developers are verified through Play Console and Play registers eligible apps automatically; apps distributed outside Play are registered in the Android Developer Console. |
+| Developer verification | Enforcement from 30 September 2026 in initial regions | Apps installed from participating stores (Google Play, Galaxy Store and several manufacturers' stores) in Brazil, Indonesia, Singapore and Thailand must be registered by a verified developer. Direct downloads and other stores are not covered yet; a global rollout for all apps on certified devices starts in 2027. Play developers are verified through Play Console and Play registers eligible apps automatically; apps distributed outside Play are registered in the Android Developer Console. |
 | Testing before production for new personal accounts | Accounts created after 13 November 2023 | A closed test with at least 12 testers opted in for the last 14 days before applying for production access |
 
 The target API level is set with `targetSdk` in Gradle. On AGP 9, if `targetSdk` is not set it defaults to `compileSdk`, which makes an accidental bump possible when someone raises `compileSdk`; set it explicitly.
@@ -348,7 +348,7 @@ android {
                 keyAlias = secret("UPLOAD_KEY_ALIAS")
                 keyPassword = secret("UPLOAD_KEY_PASSWORD")
             }
-            // minSdk 26 means v1 is not needed; AGP already decides this, shown for clarity.
+            // minSdk 26 means v1 is not needed and v2 is on (both AGP defaults); v3 has to be asked for.
             enableV1Signing = false
             enableV2Signing = true
             enableV3Signing = true
@@ -424,7 +424,7 @@ import java.security.MessageDigest
 fun signingDigests(context: Context): List<String> {
     val info = context.packageManager.getPackageInfo(
         context.packageName,
-        PackageManager.GET_SIGNING_CERTIFICATES, // API 28+, replaces the deprecated GET_SIGNATURES
+        PackageManager.GET_SIGNING_CERTIFICATES, // API 28+; on API 26 and 27 fall back to the deprecated GET_SIGNATURES
     )
     val signingInfo = requireNotNull(info.signingInfo)
     val signatures: Array<Signature> = if (signingInfo.hasMultipleSigners()) {
@@ -448,28 +448,30 @@ On Android 17 a hybrid-signed app may report more than one digest. Comparing aga
 ./gradlew :app:bundleRelease
 
 # Generate the APK set for the connected device only, signed with the upload key
-# (bundletool needs some key to produce installable APKs).
+# (bundletool needs some key to produce installable APKs). Unlike apksigner, bundletool
+# reads the password only as pass:<value> or file:<path>, not from an environment variable.
 bundletool build-apks \
   --bundle=app/build/outputs/bundle/release/app-release.aab \
   --output=build/rides.apks \
   --connected-device \
-  --ks=upload.p12 --ks-key-alias=upload --ks-pass=env:UPLOAD_KEYSTORE_PASSWORD
+  --ks=upload.p12 --ks-key-alias=upload --ks-pass=file:upload-pass.txt
 
 bundletool install-apks --apks=build/rides.apks
 
 # Estimate download sizes for a range of devices.
 bundletool build-apks --bundle=app-release.aab --output=build/all.apks \
-  --ks=upload.p12 --ks-key-alias=upload --ks-pass=env:UPLOAD_KEYSTORE_PASSWORD
+  --ks=upload.p12 --ks-key-alias=upload --ks-pass=file:upload-pass.txt
 bundletool get-size total --apks=build/all.apks --dimensions=ABI,SCREEN_DENSITY,LANGUAGE
 
-# One universal APK, for another store or for QA without Play.
+# One universal APK for QA without Play. For another store, use the signed universal APK
+# from Play Console instead, so it carries the app signing key.
 bundletool build-apks --bundle=app-release.aab --output=build/universal.apks --mode=universal \
-  --ks=upload.p12 --ks-key-alias=upload --ks-pass=env:UPLOAD_KEYSTORE_PASSWORD
+  --ks=upload.p12 --ks-key-alias=upload --ks-pass=file:upload-pass.txt
 
 # Local testing of on-demand modules and asset packs: bundletool installs only the base
 # and makes the Play libraries fetch the other splits from device storage.
 bundletool build-apks --bundle=app-release.aab --output=build/local.apks --local-testing \
-  --ks=upload.p12 --ks-key-alias=upload --ks-pass=env:UPLOAD_KEYSTORE_PASSWORD
+  --ks=upload.p12 --ks-key-alias=upload --ks-pass=file:upload-pass.txt
 bundletool install-apks --apks=build/local.apks
 ```
 
@@ -542,7 +544,6 @@ dependencies {
     xmlns:dist="http://schemas.android.com/apk/distribution">
 
     <dist:module
-        dist:instant="false"
         dist:title="@string/title_scanner">
         <dist:delivery>
             <dist:on-demand />
@@ -587,9 +588,9 @@ class FeatureInstaller(private val manager: SplitInstallManager) {
             return@callbackFlow
         }
 
-        var sessionId = 0
         val listener = SplitInstallStateUpdatedListener { state ->
-            if (state.sessionId() != sessionId) return@SplitInstallStateUpdatedListener
+            // Filter by module, not by session id: the id arrives asynchronously, after the first updates may have.
+            if (moduleName !in state.moduleNames()) return@SplitInstallStateUpdatedListener
             when (state.status()) {
                 SplitInstallSessionStatus.DOWNLOADING ->
                     trySend(FeatureInstall.Downloading(state.bytesDownloaded(), state.totalBytesToDownload()))
@@ -611,7 +612,6 @@ class FeatureInstaller(private val manager: SplitInstallManager) {
 
         val request = SplitInstallRequest.newBuilder().addModule(moduleName).build()
         manager.startInstall(request)
-            .addOnSuccessListener { id -> sessionId = id }
             .addOnFailureListener { e -> close(e) }
 
         awaitClose { manager.unregisterListener(listener) }
@@ -643,7 +643,7 @@ class ScannerActivity : AppCompatActivity() {
 
 The base navigates to `ScannerActivity` by class name (`Intent().setClassName(packageName, "com.example.rides.scanner.ScannerActivity")`), because it cannot import the class. In a Compose app the usual pattern is an interface in a shared module and an implementation discovered at runtime once the module is installed.
 
-A subtle bug in the listener: `sessionId` is set asynchronously, and a fast state update can arrive before `addOnSuccessListener` runs. Production code also filters by module name (`state.moduleNames()`) to be safe.
+A subtle bug to avoid in the listener: many samples compare `state.sessionId()` with an id set in `addOnSuccessListener`. That callback is asynchronous, so a fast state update can arrive first and be dropped, and the flow never finishes. Filtering by `state.moduleNames()` has no such gap.
 
 ### An on-demand asset pack
 
@@ -702,7 +702,7 @@ val appVersionName = "5.12.0"
 fun versionCodeFor(name: String, buildNumber: Int): Int {
     val (major, minor, patch) = name.split(".").map(String::toInt)
     require(minor < 100 && patch < 100 && buildNumber < 1000) { "Version component out of range" }
-    // 5.12.0, build 7 -> 51_200_007. Fits easily under 2,100,000,000 until major 2100.
+    // 5.12.0, build 7 -> 51_200_007. Stays under 2,100,000,000 until major 210.
     return major * 10_000_000 + minor * 100_000 + patch * 1_000 + buildNumber
 }
 
@@ -734,7 +734,7 @@ With this scheme, a hotfix 5.12.1 always gets a higher code than any build of 5.
 > **"Rollback means re-uploading the previous AAB."** Play rejects a version code it has seen, and devices never install a lower version code. A rollback is a new build of the old code with a higher version code (or halting a release, which Release Management covers).
 
 > [!TRAP]
-> **"Use the date as the version code, `yyyyMMddHHmm`."** `202612191430` is far above the 2,100,000,000 maximum. Even `yyyyMMddHH` (`2026121914`) is just under it and leaves no room for multiple builds per hour or for future years. Budget digits deliberately.
+> **"Use the date as the version code, `yyyyMMddHHmm`."** `202612191430` is far above the 2,100,000,000 maximum. Even `yyyyMMddHH` (`2026121914`) is just under it and leaves no room for two builds in the same hour. Budget digits deliberately.
 
 > [!WARNING]
 > Keeping the monolithic `com.google.android.play:core` dependency (often pulled in by an old SDK) crashes or fails the build for apps targeting Android 14 and above. Replace it with `feature-delivery`, `asset-delivery`, `app-update` and `review`, and check transitive dependencies with `./gradlew :app:dependencies`.
@@ -816,7 +816,7 @@ Splits added later (an on-demand feature, a new language) are installed into the
 
 ### Q8. Compare install-time, conditional and on-demand feature modules. When would you use each?
 
-**Install-time** modules download with the app. They are useful when you want the module boundary for build or ownership reasons but not a delivery change, and they can be removed later with deferred uninstall. **Conditional** modules install at install time only if the device matches: a device feature (`android.hardware.camera.ar`), an SDK range or a user country. They suit AR features, region-only payment methods or hardware-specific code. **On-demand** modules download when the app requests them through `SplitInstallManager`, with progress, user confirmation for large downloads and failure states.
+**Install-time** modules download with the app. They are useful when you want the module boundary for build or ownership reasons but not a delivery change, and, if marked removable in the manifest, they can be uninstalled later with deferred uninstall. **Conditional** modules install at install time only if the device matches: a device feature (`android.hardware.camera.ar`), an SDK range or a user country. They suit AR features, region-only payment methods or hardware-specific code. **On-demand** modules download when the app requests them through `SplitInstallManager`, with progress, user confirmation for large downloads and failure states.
 
 I use on-demand for heavy features used by a minority of users, such as a document scanner or a video editor. For everything else I prefer normal library modules, because dynamic features add inverted dependencies, reflection-based entry points, `SplitCompat`, and an extra UI state for "not installed yet".
 
@@ -871,7 +871,7 @@ Planning: Android releases a new version every year and Play raises the requirem
 
 ### Q15. How does Android developer verification affect delivery?
 
-From 30 September 2026, certified Android devices in the first regions only install and update apps registered to a verified developer, with a global rollout planned from 2027. For apps on Play, the Play Console verification counts and Play registers eligible apps automatically, so most Play-only teams have little to do beyond checking the registration status page. For apps distributed outside Play (enterprise sideloads, other stores, direct APK downloads), the developer must verify in the Android Developer Console and register the package name and signing key. Unregistered apps can still be installed with ADB or an advanced user flow, and there are free limited distribution accounts for students and hobbyists.
+Since 30 September 2026, users in Brazil, Indonesia, Singapore and Thailand can install from participating stores (Google Play, Galaxy Store and several manufacturers' stores) only apps registered to a verified developer. Sideloaded apps and other stores are not covered in this first phase; Google plans to extend it globally to all apps on certified devices in 2027. For apps on Play, the Play Console verification counts and Play registers eligible apps automatically, so most Play-only teams have little to do beyond checking the registration status page. For apps distributed outside Play (enterprise sideloads, other stores, direct APK downloads), the developer should verify in the Android Developer Console (or Play Console, if they also publish on Play) and register the package name and signing key before 2027. After that, unregistered apps can still be installed with ADB or an advanced user flow, and there are free limited distribution accounts for students and hobbyists.
 
 The architectural consequence: the signing key is now tied to a verified identity, which is another reason to manage keys centrally and know exactly which keys sign which artifacts.
 
@@ -908,7 +908,7 @@ Steps:
 
 1. Confirm on a Play-installed device: `adb shell pm get-app-links com.example.rides` shows the domains as not verified (the exact state wording differs by Android version, but it will not say `verified`).
 2. Get the app signing key's SHA-256 from Play Console, App signing (or pull the APK and run `apksigner verify --print-certs`).
-3. Add it to `assetlinks.json`, keeping the debug and upload entries for internal builds:
+3. Add it to `assetlinks.json`, keeping the upload entry if internal builds need it:
 
 ```json
 [
@@ -930,7 +930,7 @@ Steps:
 5. Force re-verification on a test device: `adb shell pm verify-app-links --re-verify com.example.rides`.
 6. Add a release checklist item and a CI check that fetches the file and asserts the Play fingerprints are present, so a website deployment cannot silently remove them.
 
-Trade-off: listing several fingerprints is fine and expected (debug, upload for internal channels, app signing keys including hybrid ones after an upgrade). The file is public, so it reveals nothing secret.
+Trade-off: listing several fingerprints is fine and expected (upload for internal channels, app signing keys including hybrid ones after an upgrade), and fingerprints are not secret. Each entry is a grant, though: put a widely shared debug key's fingerprint in a staging host's file, not in the production one.
 
 ### Problem 2: Ship a 900 MB content library without a 900 MB install
 
@@ -946,7 +946,7 @@ Split the content by when it is needed, and use Play Asset Delivery modes to mat
 | Beginner course (most users start here) | About 150 MB | `fast-follow` | Downloads right after install, usually ready before the user finishes onboarding |
 | Each further course | 40 to 120 MB each | One `on-demand` pack per course | Only learners who unlock the course pay the download |
 
-The install stays well under the 200 MB mobile data warning, the base module is far below the 500 MB limit, and each pack is below 1.5 GB. Each pack's cumulative size is within the 30 GB limit for fast-follow and on-demand packs.
+The install stays well under the 200 MB mobile data warning, the base module is far below the 500 MB limit, and each pack is below 1.5 GB. All packs together are far below the 30 GB limit for fast-follow and on-demand packs.
 
 App logic:
 
@@ -982,4 +982,4 @@ The point to make in the interview: signing incidents are rarely cryptographic. 
 - Play Feature Delivery: install-time, conditional, on-demand; inverted dependencies; `SplitCompat` in the running process. Play Asset Delivery: install-time, fast-follow, on-demand; check pack locations every session.
 - Version codes are integers up to 2,100,000,000, unique per upload and increasing; rollback means a new, higher code.
 - Test what Play generates with bundletool and internal app sharing, not only with `assembleRelease`.
-- December 2026 rules: target API 36 for new apps and updates, API 35 for existing apps to reach new users, 16 KB page support for native code, developer verification enforced in initial regions since 30 September 2026.
+- December 2026 rules: target API 36 for new apps and updates, API 35 for existing apps to reach new users, 16 KB page support for native code, developer verification enforced for participating stores in four countries since 30 September 2026.

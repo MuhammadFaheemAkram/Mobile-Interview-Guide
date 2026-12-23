@@ -38,9 +38,9 @@ flowchart LR
   B --> H["Jank during scroll and animation"]
 ```
 
-The system keeps cached processes in memory so the user can switch back quickly. When memory runs low, the low memory killer daemon (lmkd) kills processes in order of importance and, within a class, prefers larger ones. A large background footprint therefore turns warm starts into cold starts, and the user experiences "the app always starts over". Android vitals reports the **LMK rate**: the share of daily active users who had at least one user-perceived low memory kill.
+The system keeps cached processes in memory so the user can switch back quickly. When memory runs low, the low memory killer daemon (lmkd) kills processes in order of importance, least important first, and size can tip the choice between similar ones. A large background footprint therefore turns warm starts into cold starts, and the user experiences "the app always starts over". Android vitals reports the **LMK rate**: the share of daily active users who had at least one user-perceived low memory kill, which means the app was the top foreground activity when it died (Android 12+). Kills of a cached process are not in it, so count those yourself from exit reasons (`ApplicationExitInfo`).
 
-Android 17 adds a stricter, per-app ceiling based on device RAM. Exceeding it kills the process without a stack trace; the exit reason and the local testing commands are covered in the garbage collection topic. The practical message for performance work: the footprint that matters is total (Java heap, native heap, graphics), measured on low-RAM devices, over long sessions.
+Android 17 adds a stricter ceiling per process, based on device RAM. Exceeding it kills the process without a stack trace; the exit reason and the local testing commands are covered in the garbage collection topic. The practical message for performance work: the footprint that matters is total (Java heap, native heap, graphics), measured on low-RAM devices, over long sessions.
 
 ### Setting a memory budget by device tier
 
@@ -65,14 +65,14 @@ What changes per tier is product behaviour, not only cache sizes:
 | Features | Disable heavy decorative animations, live blur, offscreen rendering of tabs | Full experience |
 | Back stack | Fewer retained screens and fragments, drop offscreen tab content | More retained |
 
-The budget itself is a number per journey per tier, for example "feed scrolling for five minutes stays under X MB PSS on the reference low-tier device", measured in CI with Macrobenchmark's memory metrics or by script with `dumpsys meminfo`, and watched in the field through the LMK rate and exit reasons.
+The budget itself is a number per journey per tier, for example "feed scrolling for five minutes stays under X MB on the reference low-tier device", measured in CI with Macrobenchmark's memory metrics (RSS and heap) or by script with `dumpsys meminfo` (PSS), never mixing the two units, and watched in the field through the LMK rate and exit reasons.
 
 ### Trim signals as a policy, not a callback
 
 Since Android 14 only two trim levels arrive: `TRIM_MEMORY_UI_HIDDEN` (all UI hidden) and `TRIM_MEMORY_BACKGROUND` (the process is in the background list). The performance question is what to release at each, and who owns it.
 
 - **UI hidden**: release memory that only visible UI needs: image memory cache entries for screens, view pools, preloaded media buffers. Keep data caches; the user may return in seconds.
-- **Background**: release everything that can be rebuilt cheaply: in-memory network caches, pooled buffers, precomputed layouts. The smaller you are, the lower your kill priority within your class.
+- **Background**: release everything that can be rebuilt cheaply: in-memory network caches, pooled buffers, precomputed layouts. A smaller cached process is less likely to be picked for a kill.
 
 In a large app this works only if caches register themselves with a central policy (a `ComponentCallbacks2` that dispatches to registered caches), so a new cache cannot forget. The trade-off is warm resume cost: releasing too aggressively at UI hidden makes quick app switches slower.
 
@@ -86,7 +86,7 @@ Pooling still pays when **the same sizes are decoded at high frequency**:
 - Map tiles, document pages, or frames decoded repeatedly at a fixed size.
 - Camera and video frame processing (here the reuse is usually of `ImageReader` and `HardwareBuffer` buffers, not `Bitmap` objects).
 
-Rules for `inBitmap`: the bitmap must be mutable, its allocation must be at least as large as the new image needs (`allocationByteCount` at least the new `width x height x bytesPerPixel`), and the config must be compatible. Hardware bitmaps cannot be reused, and `ImageDecoder` does not support `inBitmap`. A pool is a cache of memory you are not using: size it, and clear it on trim signals.
+Rules for `inBitmap`: the bitmap must be mutable, its allocation must be at least as large as the new image needs (`allocationByteCount` at least the new `width x height x bytesPerPixel`). Size and config need not match: the decoder reconfigures the bitmap. Hardware bitmaps cannot be reused, and `ImageDecoder` does not support `inBitmap`. A pool is a cache of memory you are not using: size it, and clear it on trim signals.
 
 ### The battery cost model
 
@@ -114,13 +114,13 @@ How Android vitals defines it:
 | Bad behaviour threshold | More than 5% of the app's sessions are excessive over 28 days |
 | Status | Core vital since November 2025 |
 | Consequence | From 1 March 2026, apps over the threshold may be excluded from prominent discovery surfaces, and the store listing may show a warning that the app may drain battery faster |
-| Exempt | Wake locks the system holds for user-visible, hard-to-optimise work: audio playback, location, and JobScheduler (which includes WorkManager's job execution) |
+| Exempt | Wake locks the system holds for user-visible, hard-to-optimise work: audio playback, location, and JobScheduler's **user-initiated** jobs (user-initiated data transfer). Wake locks of regular and expedited jobs, WorkManager's included, are attributed to your app and count |
 
 Two related metrics show up in the same area of vitals: **stuck background wake locks** (a partial wake lock held for over an hour in the background) and **excessive wake-ups** (sessions with more than 10 `AlarmManager` wake-ups per hour).
 
 Engineering rules that follow:
 
-- Prefer APIs that manage wake locks for you: WorkManager or JobScheduler for deferrable work, a typed foreground service for user-visible long work, Media3 for playback. Their wake locks are attributed to the system or exempted.
+- Prefer APIs that manage wake locks for you: WorkManager or JobScheduler for deferrable work, a typed foreground service for user-visible long work, Media3 for playback. They hold the wake lock only while the work runs and release it for you; a worker that hangs still counts against you.
 - If you must hold one, give it a descriptive tag (`"app:upload"`), acquire it **with a timeout**, release it in `finally`, and never hold it across an unbounded wait such as a network call without a timeout.
 - Library wake locks count against you. The wake lock names table in vitals shows tags from SDKs too; one misbehaving SDK can put the app over the threshold.
 - Investigate any tag whose P90 or P99 duration is long (Google's guidance points at those above 60 minutes).
@@ -264,7 +264,8 @@ class ThumbnailBitmapPool(
 
     @Synchronized
     fun recycle(bitmap: Bitmap) {
-        // Only same-size, mutable, non-hardware bitmaps can be reused through inBitmap.
+        // inBitmap needs a mutable, non-hardware bitmap that is large enough;
+        // this pool keeps one exact size so every entry fits.
         val reusable = bitmap.isMutable &&
             bitmap.config != Bitmap.Config.HARDWARE &&
             bitmap.width == width && bitmap.height == height
@@ -315,6 +316,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeout
 
 // If you truly need one (rare): descriptive tag, timeout, release in finally.
@@ -336,12 +338,18 @@ suspend fun <T> withPartialWakeLock(
     }
 }
 
-// Usually better: let WorkManager run it. The job's wake lock is the system's,
-// work is batched into maintenance windows, and retries are handled.
+// Usually better: let WorkManager run it. The job's wake lock is held only while the
+// worker runs, work is batched into maintenance windows, and retries are handled.
 class UploadLogsWorker(context: Context, params: WorkerParameters) :
     CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = runCatching { LogUploader.uploadPending() }
-        .fold(onSuccess = { Result.success() }, onFailure = { Result.retry() })
+    override suspend fun doWork(): Result = try {
+        LogUploader.uploadPending()
+        Result.success()
+    } catch (e: CancellationException) {
+        throw e // stopped by the system: not a failure
+    } catch (e: Exception) {
+        Result.retry()
+    }
 }
 
 fun scheduleLogUpload(context: Context) {
@@ -368,16 +376,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 interface EventStore {
     suspend fun append(event: String)
-    suspend fun peek(max: Int): List<Pair<Long, String>> // id to serialised event
+    suspend fun peek(max: Int): List<Pair<Long, String>> // local id to serialised event
     suspend fun delete(ids: List<Long>)
     suspend fun count(): Int
 }
 
 interface EventApi {
-    // Returns true when the server has stored the batch.
+    // True when the server has stored the batch, false on any failure, offline included.
+    // It must not throw: an exception would escape track()'s launch and crash the app.
     suspend fun sendBatch(gzippedNdjson: ByteArray): Boolean
 }
 
@@ -392,8 +402,9 @@ class BatchedAnalytics(
     fun track(event: String) {
         scope.launch(Dispatchers.IO) {
             store.append(event)
-            // Flush early only if a lot accumulated; otherwise wait for a cheap moment.
-            if (store.count() >= flushThreshold) flush()
+            // Flush early once per flushThreshold events, not on every event past it, or an
+            // offline app would wake the radio each time. Otherwise wait for a cheap moment.
+            if (store.count() % flushThreshold == 0) flush()
         }
     }
 
@@ -409,15 +420,15 @@ class BatchedAnalytics(
         }
     }
 
-    private fun gzip(bytes: ByteArray): ByteArray {
+    private suspend fun gzip(bytes: ByteArray): ByteArray = withContext(Dispatchers.Default) {
         val out = java.io.ByteArrayOutputStream()
         java.util.zip.GZIPOutputStream(out).use { it.write(bytes) }
-        return out.toByteArray()
+        out.toByteArray()
     }
 }
 ```
 
-The design choices to explain: events are persisted before sending, so a kill does not lose them; flushes happen at moments when the radio is likely already active; one compressed batch replaces hundreds of tiny requests; and a constrained background job guarantees eventual delivery without a timer that wakes the device.
+The design choices to explain: events are persisted before sending, so a kill does not lose them; flushes happen at moments when the radio is likely already active; one compressed batch replaces hundreds of tiny requests; and a constrained background job delivers the rest eventually without a timer that wakes the device. Delivery is at least once (a timeout can hide a stored batch), so each event carries a unique id the server deduplicates on.
 
 ### An OkHttp client that saves bytes and measures them
 
@@ -460,7 +471,7 @@ fun buildHttpClient(cacheDir: File, accounting: ByteAccounting): OkHttpClient =
 // fewer TLS handshakes, fewer radio-active seconds.
 ```
 
-Note that `responseBodyEnd` counts the bytes your code read after decompression, which is what you want for payload design. For on-the-wire bytes, compare with Android Studio's Network Inspector or tag sockets with `TrafficStats.setThreadStatsTag` and read the system's network statistics.
+Note that `responseBodyEnd` counts body bytes as they come off the network, **before** gzip or Brotli is undone, and it does not fire for responses served from the cache. That is what the user's data plan pays for, minus headers and TLS. For the decoded size, which matters for parsing and memory, measure in an application interceptor or the parser. To include all overhead, tag sockets with `TrafficStats.setThreadStatsTag` and read the system's network statistics.
 
 ### Location and sensors that let the device sleep
 
@@ -553,18 +564,18 @@ class FeedResourceBenchmark {
 }
 ```
 
-The Benchmarking & Profiling Tools topic covers turning this into a CI gate. Power numbers are only meaningful on the same device model, so treat them as comparisons between builds, not absolutes.
+The Benchmarking & Profiling Tools topic covers turning this into a CI gate. `PowerMetric` measures the whole device, not your app alone, and power numbers are only meaningful on the same device model, so treat them as comparisons between builds, not absolutes.
 
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"Memory is fine, we have no OutOfMemoryError crashes."** Most memory problems never crash. They show up as background kills (higher LMK rate, more cold starts, lost state), GC-induced jank, and on Android 17 as limiter kills with no stack trace. Look at the LMK rate in vitals and at exit reasons, not just the crash rate.
+> **"Memory is fine, we have no OutOfMemoryError crashes."** Most memory problems never crash. They show up as background kills (more cold starts, lost state), GC-induced jank, and on Android 17 as limiter kills with no stack trace. Look at the LMK rate in vitals (foreground kills) and at exit reasons (all kills), not just the crash rate.
 
 > [!TRAP]
 > **"We should add a bitmap pool for performance."** Since Android 8 pixels live in native memory and are freed with the `Bitmap`, which is why Coil has no pool. A pool helps only for high-frequency decodes of the same size; elsewhere it is memory held for nothing. Prove it with a trace before and after.
 
 > [!TRAP]
-> **"WorkManager uses wake locks too, so it is no better than holding our own."** The wake lock a job runs under is the system's, and vitals exempts JobScheduler. More importantly, jobs are batched into maintenance windows with other apps, so the CPU and radio wake once for many. A wake lock you acquire inside a worker, however, is yours and counts.
+> **"WorkManager uses wake locks too, so it is no better than holding our own."** A job's wake lock does count towards your app in vitals (only user-initiated jobs are exempt), so a worker that hangs is a problem too. But it is released when the worker ends or the system stops it, and jobs are batched into maintenance windows with other apps, so the CPU and radio wake once for many. A wake lock you acquire yourself inside a worker adds nothing and can outlive it.
 
 > [!TRAP]
 > **Using high-priority FCM messages for silent background sync.** High priority is meant for messages that lead to a user-visible notification. Using it to bypass Doze for data refresh wastes battery and can get the app's messages deprioritised. Use normal priority for data, and high priority only for what the user must see now.
@@ -585,13 +596,13 @@ The Benchmarking & Profiling Tools topic covers turning this into a CI gate. Pow
 
 ### Q1. Why is memory a performance problem even when the app never crashes with OutOfMemoryError?
 
-Because the system responds to memory pressure long before an OOM. A large footprint means more GC work and pauses during interaction, which shows as jank. In the background, lmkd kills processes by importance and size, so a large app is killed sooner: the next open is a cold start and in-memory state is lost. Android 17 adds a per-app limit that kills an app with no stack trace when it exceeds a RAM-based ceiling.
+Because the system responds to memory pressure long before an OOM. A large footprint means more GC work and pauses during interaction, which shows as jank. In the background, lmkd kills by importance, and size can tip the choice, so a large app tends to go sooner: the next open is a cold start and in-memory state is lost. Android 17 adds a per-process limit that kills an app with no stack trace when it exceeds a RAM-based ceiling.
 
-So I watch the LMK rate in Android vitals and exit reasons alongside the crash rate, and set memory budgets on low-tier devices for long sessions.
+So I watch the LMK rate in Android vitals, which covers kills in the foreground, and exit reasons, which cover the rest, alongside the crash rate, and set memory budgets on low-tier devices for long sessions.
 
 ### Q2. How do you set a memory budget for an app with a wide device range?
 
-By tier. I classify devices at startup from `isLowRamDevice`, total RAM and `memoryClass`, then derive a policy: image cache fraction, decode resolution, prefetch depth, video preloading and decorative features. The budget is a number per journey per tier, for example peak PSS during a five-minute feed scroll on the reference low-tier device, measured with Macrobenchmark's memory metric in CI and tracked in the field through LMK rate and exit reasons by tier.
+By tier. I classify devices at startup from `isLowRamDevice`, total RAM and `memoryClass`, then derive a policy: image cache fraction, decode resolution, prefetch depth, video preloading and decorative features. The budget is a number per journey per tier, for example peak RSS during a five-minute feed scroll on the reference low-tier device, measured with Macrobenchmark's memory metric in CI and tracked in the field through LMK rate and exit reasons by tier.
 
 > [!SENIOR]
 > The senior point is that tiering changes product behaviour, not just cache sizes, so it needs product agreement. "Low tier gets no autoplay and fewer animations" is a product decision with a clear performance reason.
@@ -610,12 +621,12 @@ Keeping components awake and waking them often. The CPU kept awake by wake locks
 
 ### Q6. What is the excessive partial wake lock vital?
 
-A session is excessive when the app's partial wake locks held in the background or during a foreground service add up to 2 hours or more in 24 hours. If more than 5% of sessions over 28 days are excessive, the app crosses the bad behaviour threshold. It became a core vital in November 2025, and from 1 March 2026 apps over it may be excluded from prominent Play discovery surfaces and may get a battery warning on the store listing. Wake locks for audio, location and JobScheduler are exempt. Vitals shows a table of wake lock tags with durations, which is where investigation starts.
+A session is excessive when the app's partial wake locks held in the background or during a foreground service add up to 2 hours or more in 24 hours. If more than 5% of sessions over 28 days are excessive, the app crosses the bad behaviour threshold. It became a core vital in November 2025, and from 1 March 2026 apps over it may be excluded from prominent Play discovery surfaces and may get a battery warning on the store listing. Wake locks for audio, location and user-initiated jobs are exempt; those of ordinary WorkManager jobs count. Vitals shows a table of wake lock tags with durations, which is where investigation starts.
 
 ### Q7. Play flags excessive wake locks. Walk me through the investigation.
 
-1. Open the wake lock names table in vitals and sort by total and P90 or P99 duration. Tags tell me the owner: my code, WorkManager internals or an SDK.
-2. For my own tags, find the acquire sites and check for a missing timeout, a release only on the success path, or a hold across a network call without a timeout.
+1. Open the wake lock names table in vitals and sort by total and P90 or P99 duration. Tags tell me the owner: my code, a worker (`*job*...SystemJobService`) or an SDK.
+2. For my own tags, find the acquire sites and check for a missing timeout, a release only on the success path, or a hold across a network call without a timeout. For worker tags, look for work that hangs or runs until the system stops it (`getStopReason()`).
 3. For SDK tags, check the SDK version and configuration, and use a remote flag to disable it if needed.
 4. Reproduce with `adb shell dumpsys power` and a Perfetto trace that records wake locks, on a device left in the background.
 5. Replace manual wake locks with WorkManager, a typed foreground service, or Media3 where appropriate.
@@ -666,14 +677,14 @@ Match the request to the product need: balanced or low-power priority unless the
 
 ### Q16. How do you measure battery impact before release?
 
-Locally, the Android Studio Power Profiler on devices with on-device power rails shows energy by subsystem for a journey. Macrobenchmark's `PowerMetric` gives repeatable energy numbers per subsystem on such devices, which I compare between builds on the same model. Perfetto traces with power rails and wake lock tracks show what kept the device awake. `adb shell dumpsys batterystats` gives per-app wake lock, job and alarm counts over a period. In the field, Android vitals' wake lock and wake-up metrics are the external view.
+Locally, the Android Studio Power Profiler on devices with on-device power rails shows device-wide energy by subsystem for a journey. Macrobenchmark's `PowerMetric` gives repeatable energy numbers per subsystem on such devices, which I compare between builds on the same model. Perfetto traces with power rails and wake lock tracks show what kept the device awake. `adb shell dumpsys batterystats` gives per-app wake lock, job and alarm counts over a period. In the field, Android vitals' wake lock and wake-up metrics are the external view.
 
 ### Q17. The app is killed in the background often and users complain they lose their place. How do you approach it?
 
-Two tracks. Reduce the kill rate: measure background footprint by tier, release memory at `TRIM_MEMORY_UI_HIDDEN` and `TRIM_MEMORY_BACKGROUND`, check for leaks and native growth (images, media), and look at exit reasons for low memory and, on Android 17, limiter kills. Make kills harmless: save navigation and screen state with `SavedStateHandle` and saved state, persist drafts, and restore the user's place on recreation, so a kill becomes a slightly slower warm start instead of starting over.
+Two tracks. Reduce the kill rate: measure background footprint by tier, release memory at `TRIM_MEMORY_UI_HIDDEN` and `TRIM_MEMORY_BACKGROUND`, check for leaks and native growth (images, media), and look at exit reasons for low memory and, on Android 17, limiter kills. Make kills harmless: save navigation and screen state with `SavedStateHandle` and saved state, persist drafts, and restore the user's place on recreation, so a kill costs a cold start that lands in the same place instead of starting over.
 
 > [!SENIOR]
-> I would set a target on the LMK rate per tier and show the before and after in the release dashboard, because "users lose their place" is a product complaint and the fix needs to be visible to product, not just in a trace.
+> I would set a target per tier on the share of sessions that end in a background low memory kill, counted from exit reasons (vitals' LMK rate covers only the foreground), and show the before and after in the release dashboard, because "users lose their place" is a product complaint and the fix needs to be visible to product, not just in a trace.
 
 ### Q18. How would you set up governance for resource usage across many teams and SDKs?
 
@@ -709,9 +720,9 @@ Explain the numbers and propose a fix.
 
 #### Solution
 
-The WorkManager job tag is a system job wake lock, exempt from the metric and short anyway. The problem is the other two.
+The WorkManager job tag does count towards the metric (only user-initiated jobs are exempt), but at a P90 of 4 minutes it contributes little. The problem is the other two.
 
-`app:socket` is acquired without a timeout when the app goes to the background and released only when it returns to the foreground. If the user does not come back for hours, the CPU is kept awake for hours, and the 30-second keep-alive keeps the radio active too. If the process is killed and restarted, or `onAppForeground` throws, the release never happens. That alone can put a large share of sessions over 2 hours.
+`app:socket` is acquired without a timeout when the app goes to the background and released only when it returns to the foreground. If the user does not come back for hours, the CPU is kept awake for hours, and the 30-second keep-alive keeps the radio active too. If `stopKeepAlive()` throws, or the background callback runs twice (the lock is reference counted by default), the lock stays held until the process dies, which is when the system frees it. That alone can put a large share of sessions over 2 hours.
 
 The fix is architectural, not a timeout:
 
@@ -750,7 +761,7 @@ The cache must hold at least what is on screen plus the near neighbours in both 
 - **Low tier**: about 20 MB is close to the minimum useful size. A cache at 10% of available memory might land around that, but I would rather fix the unit cost: decode at the exact view size (already done), consider `RGB_565` for photos without transparency (half the bytes, about 1.3 MB each, with some banding), and keep prefetch to one screen. The budget is then about 10 to 15 MB for feed images.
 - **High tier**: a larger cache (Coil's default of about 20% of available memory) keeps many screens decoded, so scrolling back is free.
 
-Other per-tier changes: hardware bitmaps on all tiers (pixels in graphics memory only, no duplicate copy), smaller disk prefetch on low tier, no autoplay video on low tier, and clearing the image memory cache on `TRIM_MEMORY_UI_HIDDEN` for the low tier only (high tier keeps it for fast resume).
+Other per-tier changes: hardware bitmaps wherever `RGB_565` is not used (pixels in graphics memory only, no duplicate copy), smaller disk prefetch on low tier, no autoplay video on low tier, and clearing the image memory cache on `TRIM_MEMORY_UI_HIDDEN` for the low tier only (high tier keeps it for fast resume).
 
 Verify with a five-minute scroll benchmark using the memory metric on both reference devices, and in the field with LMK rate by tier.
 
@@ -773,11 +784,11 @@ Trade-offs to state: background freshness becomes "within a few hours, sooner wi
 
 ## Recap
 
-- Memory problems mostly show as background kills (LMK rate), GC jank and Android 17 limiter kills, not OOM crashes. Measure total footprint on low-tier devices over long sessions.
+- Memory problems mostly show as background kills (exit reasons), foreground kills (vitals' LMK rate), GC jank and Android 17 limiter kills, not OOM crashes. Measure total footprint on low-tier devices over long sessions.
 - Budget memory per device tier (`isLowRamDevice`, total RAM, `memoryClass`) and change product behaviour per tier: cache fractions, decode size, prefetch depth, autoplay, animations.
 - Only `TRIM_MEMORY_UI_HIDDEN` and `TRIM_MEMORY_BACKGROUND` arrive since Android 14; release UI-only memory at the first and everything rebuildable at the second, through a central dispatcher.
 - Bitmap pools help only for high-frequency same-size decodes since pixels moved to native memory in Android 8; Coil has none. Prove the gain with a trace.
-- Battery cost comes from keeping components awake and frequent wake-ups. Excessive partial wake locks: 2 hours in 24 hours in the background, over 5% of sessions in 28 days, core vital with visibility consequences since 1 March 2026; audio, location and JobScheduler are exempt.
+- Battery cost comes from keeping components awake and frequent wake-ups. Excessive partial wake locks: 2 hours in 24 hours in the background, over 5% of sessions in 28 days, core vital with visibility consequences since 1 March 2026; audio, location and user-initiated jobs are exempt, ordinary WorkManager jobs are not.
 - Hold wake locks rarely, with a tag, a timeout and a `finally` release; prefer WorkManager, typed foreground services and Media3. Excessive wake-ups means more than 10 alarm wake-ups per hour.
 - The radio's ramp-up and tail make many small requests expensive: batch, piggyback on active sessions, compress, cache with ETags, right-size images, reuse one `OkHttpClient`, and push instead of poll.
 - Background work pays a fixed cost (CPU wake, possible cold start, radio): consolidate jobs, use constraints, keep `Application.onCreate` cheap, and design the UI to be correct when background work is late.

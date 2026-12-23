@@ -190,7 +190,7 @@ class OrdersActivity : AppCompatActivity() {
                 val format = NumberFormat.getCurrencyInstance()
                 adapter.submitList(visible.map { it.toRow(format, this@OrdersActivity) })
                 binding.empty.isVisible = visible.isEmpty()
-            } catch (e: IOException) {
+            } catch (e: IOException) { // an HTTP error (Retrofit's HttpException) still crashes the app
                 binding.error.isVisible = true
                 binding.errorText.text = getString(R.string.error_network)
             } finally {
@@ -206,7 +206,7 @@ class OrdersActivity : AppCompatActivity() {
 
 Problems to name in an interview:
 
-- **Rotation restarts the request** and loses the filter unless you add `onSaveInstanceState` handling.
+- **Rotation restarts the request** and resets the `filter` field. It comes back only if the chips restore their own checked state and fire the listener, which then loads a second time.
 - **Nothing is testable on the JVM**: the filter rule and error handling are inside an Activity, tied to a global `ApiClient`.
 - **Rendering is scattered**: visibility of `progress`, `error` and `empty` is set in several places, so combinations such as "error and empty both visible" are easy to produce.
 - **Every new concern lands here**: pagination, pull to refresh, analytics, a second data source.
@@ -235,7 +235,7 @@ interface OrdersContract {
 data class OrderRow(val id: String, val title: String, val subtitle: String, val total: String)
 
 class OrdersPresenter(
-    private val service: OrderService,           // suspend fun fetchOrders(): List<Order>
+    private val service: OrderService,           // suspend fun fetchOrders(); any failure, HTTP too, is an IOException
     private val formatter: OrderRowFormatter,    // turns Order into display strings
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main,
 ) : OrdersContract.Presenter {
@@ -253,7 +253,7 @@ class OrdersPresenter(
     }
 
     override fun detach() {
-        scope?.cancel() // in-flight work is lost unless the presenter outlives the view
+        scope?.cancel() // in-flight work is lost, even in a retained presenter: the next attach loads again
         scope = null
         view = null
     }
@@ -401,7 +401,7 @@ data class OrdersUiState(
 
 interface OrderRepository {
     fun observeOrders(): Flow<List<Order>?> // null until the first sync has completed
-    suspend fun refresh()
+    suspend fun refresh() // throws IOException on any sync failure (HTTP errors are mapped to it)
 }
 
 @HiltViewModel
@@ -576,6 +576,7 @@ class OrdersFragment : Fragment(R.layout.fragment_orders) {
         binding.swipeRefresh.isRefreshing = state.isRefreshing
         if (content is OrdersUiState.Content.Loaded) adapter.submitList(content.rows)
         if (content is OrdersUiState.Content.Failed) binding.errorText.text = content.message.asString(requireContext())
+        // Left out: show state.message in a Snackbar, then call viewModel.onMessageShown().
     }
 }
 
@@ -650,7 +651,7 @@ class ProfileViewModelB(repo: ProfileRepository) : ViewModel() {
 My default is option B for a screen, and independent flows only for sections that are genuinely independent, each from its own state holder.
 
 > [!TIP]
-> `combine` emits only after every source has emitted once. If one source is slow (a network call), the screen shows nothing until it arrives. Give slow sources an initial value with `onStart { emit(...) }` or make them `StateFlow`s with initial values.
+> `combine` emits only after every source has emitted once. If one source is slow (a network call), the combined state stays at its initial value until it arrives. Give slow sources an initial value with `onStart { emit(...) }` or make them `StateFlow`s with initial values.
 
 ### 8. Events: navigation, messages and effects
 
@@ -733,8 +734,10 @@ class ReviewsStateHolder(
     private val sort = MutableStateFlow(ReviewSort.MostHelpful)
 
     val state: StateFlow<ReviewsUiState> = sort
-        .flatMapLatest { reviews.observe(productId, it) }
-        .map { list -> ReviewsUiState(sort = sort.value, reviews = list) }
+        .flatMapLatest { selected ->
+            // Map inside, so each list is always paired with the sort that produced it.
+            reviews.observe(productId, selected).map { list -> ReviewsUiState(sort = selected, reviews = list) }
+        }
         .stateIn(scope, SharingStarted.WhileSubscribed(5_000), ReviewsUiState())
 
     fun onSortChanged(value: ReviewSort) { sort.value = value }
@@ -748,6 +751,7 @@ class AddToCartStateHolder(
     val state: StateFlow<AddToCartUiState> = _state.asStateFlow()
 
     fun onAdd(productId: String, quantity: Int) {
+        if (_state.value.inProgress) return // a double tap must not add twice
         scope.launch {
             _state.update { it.copy(inProgress = true) }
             val result = addToCart(productId, quantity)
@@ -783,7 +787,7 @@ Each holder is tested on its own with `TestScope`; the screen ViewModel becomes 
 > **"MVVM means using Jetpack's ViewModel class."** The pattern is about the view observing state from an object that does not reference it. Jetpack's `ViewModel` is a retention mechanism. You can do MVP with a Jetpack ViewModel as the presenter holder, and MVVM with plain state holders. Interviewers like candidates who separate the two.
 
 > [!TRAP]
-> **Holding a `Context`, `View`, `Activity` or `Resources` in a ViewModel.** The ViewModel outlives the Activity across configuration changes, so it leaks the old one. `Resources` captured in the ViewModel also go stale: a locale or theme change does not recreate the ViewModel, so strings resolved there stay in the old language. Expose `UiText` or raw values and resolve them in the UI.
+> **Holding a `Context`, `View`, `Activity` or `Resources` in a ViewModel.** The ViewModel outlives the Activity across configuration changes, so it leaks the old one. Text resolved in the ViewModel also goes stale: a locale change does not recreate the ViewModel, so strings already built there stay in the old language. Expose `UiText` or raw values and resolve them in the UI.
 
 > [!TRAP]
 > **Exposing `MutableStateFlow` publicly.** Any caller can then write state, which breaks unidirectional flow and makes bugs untraceable. Keep `private val _state = MutableStateFlow(...)` and expose `val state = _state.asStateFlow()`, or build the public `StateFlow` with `stateIn`.
@@ -818,7 +822,7 @@ None of them covers data access, caching or navigation architecture, which is wh
 
 There was no separate controller object. The `Activity` received input callbacks, owned the views, had the lifecycle and was the only component the system created, so it became controller and most of the view at once. The model was the API client or database helper it called. Every new concern (networking with `AsyncTask`, parsing, formatting, validation, adapters, navigation) landed in the Activity because that was the only place with access to everything.
 
-The consequences were classes of thousands of lines, `AsyncTask`s leaking destroyed Activities, requests restarted or crashing after rotation, and nothing testable without a device. The god Activity was a consequence of the framework's shape, not just of poor discipline.
+The consequences were classes of thousands of lines, `AsyncTask`s leaking destroyed Activities, requests restarted or crashing after rotation, and nothing testable without a device or Robolectric. The god Activity was a consequence of the framework's shape, not just of poor discipline.
 
 ### Q3. Explain MVP on Android: the contract, the presenter's lifecycle and the passive view.
 
@@ -830,7 +834,7 @@ The win is testability: the presenter runs in JUnit with a fake view. The costs 
 
 The presenter had to outlive the Activity, but the presenter held a reference to the Activity. Teams kept presenters in a retained headless Fragment, in a static map keyed by an id saved in the `Bundle`, in a Loader, or via a library such as Mosby, and re-attached the new Activity after rotation. The presenter then had to re-render the current state into the new view, so it cached the last state or replayed the last calls.
 
-Each approach had edge cases: callbacks arriving between detach and re-attach, leaks when detach was missed, and process death, which destroyed the retained presenter anyway, so `onSaveInstanceState` handling was still needed. Jetpack's `ViewModel` solved the retention part in the framework, which is a big reason MVVM won.
+Each approach had edge cases: callbacks arriving between detach and re-attach, leaks when detach was missed, and process death, which destroyed the retained presenter anyway, so `onSaveInstanceState` handling was still needed. Jetpack's `ViewModel` solved the retention part in an official library, which is a big reason MVVM won.
 
 ### Q5. What is the one difference between MVP and MVVM that matters most?
 
@@ -873,7 +877,7 @@ The reasoning is that state is level-triggered and survives configuration change
 
 ### Q11. Why must a ViewModel not hold a `Context` or `Resources`? How do you produce localised text?
 
-Because the ViewModel outlives the Activity: holding an Activity context, view or anything referencing them leaks the destroyed Activity after every rotation. The application context does not leak, but `Resources` taken from it still go stale: a locale, theme or font scale change is a configuration change the ViewModel survives, so strings or dimensions resolved there remain in the old configuration. And a ViewModel with Android types needs Robolectric to test.
+Because the ViewModel outlives the Activity: holding an Activity context, view or anything referencing them leaks the destroyed Activity after every rotation. The application context does not leak, but text resolved with it still goes stale: a locale or font scale change is a configuration change the ViewModel survives, so strings or dimensions already resolved there keep the old configuration. The application context also does not carry the Activity's theme. And a ViewModel with Android types needs Robolectric to test.
 
 So the ViewModel exposes meaning, not text: a `UiText` (a raw string or a resource id with arguments), enums, and raw values (an `Instant`, an amount in minor units with a currency). The UI resolves them with `stringResource` or `context.getString`, and formats dates and money in the current locale. `AndroidViewModel` exists, but I treat its use as a smell to discuss in review.
 
@@ -881,7 +885,7 @@ So the ViewModel exposes meaning, not text: a `UiText` (a raw string or a resour
 
 It is acceptable for a screen's initial load: `init` runs once per ViewModel, not on rotation, so it does not repeat work. The downsides are that construction now starts side effects (tests must set the main dispatcher before creating it, and the work starts even if nobody observes), and errors happen before anyone collects.
 
-Alternatives: make loading part of the state pipeline so it starts on first subscription (`flow { emit(load()) }` or `onStart { refresh() }` before `stateIn` with `WhileSubscribed`), or trigger it from the UI with a `LaunchedEffect(Unit)` and make the ViewModel method idempotent. For observing data, `stateIn` is always better than launching a collector in `init`. Whatever the choice, the team should pick one convention.
+Alternatives: make loading part of the state pipeline so it starts on first subscription (`flow { emit(load()) }` or `onStart { refresh() }` before `stateIn` with `WhileSubscribed`; note that it then runs again when the user returns after the timeout), or trigger it from the UI with a `LaunchedEffect(Unit)` and make the ViewModel method idempotent. For observing data, `stateIn` is always better than launching a collector in `init`. Whatever the choice, the team should pick one convention.
 
 ### Q13. How do you test an MVP presenter versus an MVVM ViewModel?
 
@@ -971,7 +975,7 @@ class OrdersMigratedViewModel(
     private val _state = MutableStateFlow(LegacyOrdersUiState(isLoading = true))
     val state: StateFlow<LegacyOrdersUiState> = _state.asStateFlow()
 
-    private var orders: List<Order> = emptyList()
+    private var orders: List<Order>? = null // null until a load has succeeded
     private var filter: OrderFilter = savedStateHandle["filter"] ?: OrderFilter.All
 
     init { load() }
@@ -997,7 +1001,8 @@ class OrdersMigratedViewModel(
     }
 
     private fun render() {
-        val visible = orders.filter { it.matches(filter) }
+        val loaded = orders ?: return // a filter tap while loading must not show the empty state
+        val visible = loaded.filter { it.matches(filter) }
         _state.update {
             it.copy(isLoading = false, rows = visible.map(formatter::toRow), isEmpty = visible.isEmpty(), error = null)
         }
@@ -1063,9 +1068,13 @@ fun Money.format(): String {
     // Recomputed when the configuration (and therefore the locale) changes.
     val locale = LocalConfiguration.current.locales[0]
     return remember(this, locale) {
+        val iso = Currency.getInstance(currency)
         NumberFormat.getCurrencyInstance(locale).apply {
-            currency = Currency.getInstance(this@format.currency)
-        }.format(BigDecimal.valueOf(minor, Currency.getInstance(currency).defaultFractionDigits))
+            currency = iso
+            // Setting the currency keeps the locale's digits, so use the currency's own (JPY 0, KWD 3).
+            minimumFractionDigits = iso.defaultFractionDigits
+            maximumFractionDigits = iso.defaultFractionDigits
+        }.format(BigDecimal.valueOf(minor, iso.defaultFractionDigits))
     }
 }
 
@@ -1078,7 +1087,7 @@ fun CartSummary(summary: CartSummaryUi) {
 Why this is better:
 
 - **Locale correctness.** The old version resolved strings and currency format once in the ViewModel, which survives a locale change, so the summary stayed in the old language. Resolving in composition reacts to the new configuration.
-- **Money correctness.** Dividing by `100.0` assumes two fraction digits and uses floating point; `BigDecimal.valueOf(minor, fractionDigits)` with the currency's digits does not (the Japanese yen has none).
+- **Money correctness.** Dividing by `100.0` assumes two fraction digits and uses floating point; `BigDecimal.valueOf(minor, fractionDigits)` with the currency's digits does not (the Japanese yen has none). The formatter needs the same digits: `setCurrency` alone would print yen as ¥1,500.00 in a US locale.
 - **Testability.** The ViewModel test asserts `CartSummaryUi(itemCount = 2, total = Money(1500, "EUR"))` with no Robolectric; formatting gets its own small test or screenshot test.
 
 The trade-off is that formatting now runs in the UI. It is cheap, and `remember` keyed on the value and locale avoids recomputing it on every recomposition.
@@ -1141,7 +1150,7 @@ class SearchViewModel @Inject constructor(
             if (input.query.isBlank()) flowOf(SearchUiState.Results.Idle)
             else flow {
                 emit(SearchUiState.Results.Loading)
-                val items = search(input) // cancelled automatically when the inputs change
+                val items = search(input) // cancelled when the inputs change; HTTP errors arrive as IOException
                 emit(if (items.isEmpty()) SearchUiState.Results.NoMatches else SearchUiState.Results.Loaded(items))
             }.catch { e ->
                 if (e is IOException) emit(SearchUiState.Results.Failed(UiText.Res(R.string.error_network)))
@@ -1185,7 +1194,7 @@ Design decisions:
 - **Cancellation of stale searches** comes from `flatMapLatest`; debouncing is skipped for an empty query so clearing the field is instant.
 - **Events are functions**, the UI holds no logic beyond rendering, and every rule (selection limit, debounce, error mapping) is testable with virtual time.
 
-A real implementation would keep the text field's editing state in the UI (Compose `TextFieldState`) and push the text to the ViewModel, so typing never waits for a state round trip; that detail and the debounce tests are covered in the live coding and testing sections.
+A real implementation would keep the text field's editing state in the UI (Compose `TextFieldState`) and push the text to the ViewModel, so typing never waits for a state round trip, and add an `onRetry` that re-runs a failed search; that detail and the debounce tests are covered in the live coding and testing sections.
 
 ## Recap
 

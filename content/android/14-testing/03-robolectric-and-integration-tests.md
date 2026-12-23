@@ -131,7 +131,7 @@ An integration test exercises real collaborators across one seam and replaces on
 - On Robolectric, SQLite is Robolectric's native SQLite build, not the device's. Behaviour matches for ordinary SQL; a feature tied to a specific SQLite version (a JSON function, a window function) can differ from older devices.
 - Room 2.7 and later can use a `SQLiteDriver` (for example the bundled driver from `androidx.sqlite:sqlite-bundled`), which makes the SQLite version identical in tests and production. Room 3.0 (package `androidx.room3`, stable since July 2026) is driver-based, KSP-only and coroutine-only, so its tests look the same but with suspend DAOs everywhere.
 - `allowMainThreadQueries()` exists for tests that call blocking DAO methods. With suspend DAOs you do not need it: Room runs the query on its own executor, and `runTest` waits for it.
-- Migrations need the exported schema JSON files. The Room Gradle plugin (`room { schemaDirectory(...) }`) exports them and wires them into test assets, which `MigrationTestHelper` reads to create a database at an old version.
+- Migrations need the exported schema JSON files. The Room Gradle plugin (`room { schemaDirectory(...) }`) exports them and wires them into the instrumented tests' assets, which `MigrationTestHelper` reads to create a database at an old version.
 
 ### MockWebServer
 
@@ -150,12 +150,12 @@ OkHttp 5 ships it as `mockwebserver3` (package `mockwebserver3`, immutable `Mock
 
 ### Hilt under test
 
-For each class annotated `@HiltAndroidTest`, Hilt's processor generates a separate set of components for that test. `HiltAndroidRule` creates the singleton component before each test and lets you inject the test class.
+Hilt's processor generates test components for classes annotated `@HiltAndroidTest`. Test classes that add no bindings of their own share one generated set; a class with its own test modules or `@BindValue` fields gets a separate set. `HiltAndroidRule` creates the singleton component before each test and lets you inject the test class.
 
 - `HiltTestApplication` replaces your `@HiltAndroidApp` application in tests (via a custom instrumentation runner on devices, or `@Config(application = ...)` on Robolectric). You can define your own base with `@CustomTestApplication`.
 - **`@TestInstallIn(components = [...], replaces = [ProdModule::class])`** on a module in a shared test source set replaces a production module for **every** test in that compilation. It keeps one generated component that all tests share, which is good for build time.
 - **`@UninstallModules(ProdModule::class)`** on a single test class removes the module for that class only, and you add nested `@Module @InstallIn` classes to provide replacements. Each such class gets its own generated component, which costs build time at scale.
-- **`@BindValue`** on a field in the test class binds that field's value into the graph for that test. Ideal for a fake clock or a fake feature flag you want to change from the test.
+- **`@BindValue`** on a field in the test class binds that field's value into the graph for that test. Handy for a fake clock or a fake feature flag you want to change from the test, but such a class also gets its own generated component.
 
 ```mermaid
 flowchart LR
@@ -353,10 +353,17 @@ data class ArticleEntity(
     @ColumnInfo(name = "is_read", defaultValue = "0") val isRead: Boolean = false,
 )
 
+/** The columns the server owns. is_read is local, so a refresh must not overwrite it. */
+data class ArticleContent(
+    val id: String,
+    val title: String,
+    @ColumnInfo(name = "published_at") val publishedAt: Long,
+)
+
 @Dao
 interface ArticleDao {
-    @Upsert
-    suspend fun upsertAll(items: List<ArticleEntity>)
+    @Upsert(entity = ArticleEntity::class)
+    suspend fun upsertAll(items: List<ArticleContent>)
 
     @Query("SELECT * FROM article ORDER BY published_at DESC")
     fun observeAll(): Flow<List<ArticleEntity>>
@@ -417,7 +424,7 @@ class ArticleDaoTest {
     }
 
     private fun article(id: String, publishedAt: Long, title: String = "T-$id") =
-        ArticleEntity(id = id, title = title, publishedAt = publishedAt)
+        ArticleContent(id = id, title = title, publishedAt = publishedAt)
 }
 ```
 
@@ -540,8 +547,11 @@ class ArticleApiTest {
 
     @Test
     fun `unknown fields are ignored but a missing required field fails`() = runTest {
-        server.enqueue(MockResponse.Builder().body("""{"items":[{"id":"1","title":"x"}]}""").build())
+        server.enqueue(MockResponse.Builder().body("""{"items":[],"extra":1}""").build())
+        assertThat(api.page().items).isEmpty()
 
+        // publishedAt is missing
+        server.enqueue(MockResponse.Builder().body("""{"items":[{"id":"1","title":"x"}]}""").build())
         val error = runCatching { api.page() }.exceptionOrNull()
 
         assertThat(error).isInstanceOf(SerializationException::class.java)
@@ -583,11 +593,15 @@ class OfflineFirstArticleRepository(
     fun observe(): Flow<List<Article>> = dao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
     /** Network failures are reported but never wipe the cache. */
-    suspend fun refresh(): Result<Unit> = runCatching {
+    suspend fun refresh(): Result<Unit> = try {
         val page = api.page()
-        dao.upsertAll(page.items.map { it.toEntity() })
+        dao.upsertAll(page.items.map { it.toContent() })
         dao.pruneReadOlderThan(cutoff = clock() - THIRTY_DAYS_MS)
-        Unit
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e                       // cancellation is not a failure to report
+    } catch (e: Exception) {
+        Result.failure(e)
     }
 
     private companion object { const val THIRTY_DAYS_MS = 30L * 24 * 60 * 60 * 1000 }
@@ -660,11 +674,11 @@ class SyncWorker(
 
     override suspend fun doWork(): Result = when (repository.sync()) {
         SyncOutcome.Ok -> Result.success()
-        SyncOutcome.Transient -> if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
+        SyncOutcome.Transient -> if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.failure()
         SyncOutcome.Permanent -> Result.failure()
     }
 
-    companion object { const val MAX_ATTEMPTS = 3 }
+    companion object { const val MAX_RETRIES = 3 }   // runAttemptCount is 0 on the first run
 }
 
 @RunWith(AndroidJUnit4::class)
@@ -682,7 +696,7 @@ class SyncWorkerTest {
     }
 
     @Test
-    fun `transient failure retries until the attempt limit`() = runTest {
+    fun `transient failure retries until the retry limit`() = runTest {
         syncer.next = SyncOutcome.Transient
 
         val early = TestListenableWorkerBuilder<SyncWorker>(context, runAttemptCount = 0)
@@ -741,7 +755,7 @@ class PruneScheduleTest {
 }
 ```
 
-The worker test asserts the retry policy, the schedule test asserts that constraints gate the work and that unique work does not duplicate. A `CoroutineWorker` can also be driven by the test driver, but its body runs on a coroutine dispatcher, so the state check may need to wait for completion; testing its logic with `TestListenableWorkerBuilder` avoids that.
+The worker test asserts the retry policy, the schedule test asserts that constraints gate the work. A `CoroutineWorker` can also be driven by the test driver, but its body runs on a coroutine dispatcher, so the state check may need to wait for completion; testing its logic with `TestListenableWorkerBuilder` avoids that.
 
 ### Hilt: replacing bindings in instrumented and Robolectric tests
 
@@ -855,7 +869,7 @@ android {
   -Pandroid.experimental.androidTest.numManagedDeviceShards=2 \
   -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect
 
-# Plain AndroidJUnitRunner sharding against a connected device (shard 1 of 4)
+# Plain AndroidJUnitRunner sharding against a connected device (indexes 0 to 3, so this is the second shard)
 adb shell am instrument -w -e numShards 4 -e shardIndex 1 \
   com.example.app.test/com.example.testing.HiltTestRunner
 ```
@@ -874,7 +888,7 @@ With two devices and two shards each, Gradle boots four emulators. Check that yo
 > **Mocking the Retrofit interface and calling it a network test.** That tests your mock. The bugs live in the JSON contract, the converter, interceptors, the authenticator and error mapping, all of which a mock skips. MockWebServer exercises the real stack for a few milliseconds more.
 
 > [!TRAP]
-> **Using `@UninstallModules` everywhere because it is convenient.** Every test class with `@UninstallModules` or nested test modules gets its own generated component tree, and build time grows with the number of such classes. Prefer `@TestInstallIn` modules in a shared test source set and `@BindValue` for per-test values.
+> **Using `@UninstallModules` everywhere because it is convenient.** Every test class with `@UninstallModules`, nested test modules or `@BindValue` fields gets its own generated component tree, and build time grows with the number of such classes. Prefer `@TestInstallIn` modules in a shared test source set, with fakes the test injects and controls.
 
 > [!TRAP]
 > **Testing migrations by opening a fresh database.** A fresh database is created from the current entities, so it never runs a migration. Only `MigrationTestHelper.createDatabase(name, oldVersion)` plus `runMigrationsAndValidate` (or opening a database created at the old version) exercises the migration path real users take.
@@ -1027,7 +1041,7 @@ What neither tests is how the OS really schedules your work under Doze or standb
 
 ### Q11. How does Hilt testing work?
 
-You annotate a test class with `@HiltAndroidTest` and add `HiltAndroidRule`. At build time Hilt generates a dedicated set of components for that test. At run time the rule creates the singleton component before each test, and `hiltRule.inject()` injects `@Inject` fields in the test class.
+You annotate a test class with `@HiltAndroidTest` and add `HiltAndroidRule`. At build time Hilt generates test components, shared by all test classes that add no bindings of their own. At run time the rule creates the singleton component before each test, and `hiltRule.inject()` injects `@Inject` fields in the test class.
 
 The application has to be `HiltTestApplication` (or one generated with `@CustomTestApplication`) instead of your `@HiltAndroidApp` class. On a device you do that with a custom `AndroidJUnitRunner` whose `newApplication` returns `HiltTestApplication`; on Robolectric with `@Config(application = HiltTestApplication::class)` or `robolectric.properties`.
 
@@ -1039,9 +1053,9 @@ Each test gets a fresh singleton component, so `@Singleton` objects do not leak 
 | --- | --- | --- | --- |
 | `@TestInstallIn(replaces = [ProdModule::class])` | Every test in the compilation | Low: shared generated components | Global fakes: fake network, in-memory DB, fake analytics |
 | `@UninstallModules` plus nested `@InstallIn` modules | One test class | Higher: a component tree per class | A test that needs a different graph shape |
-| `@BindValue` field | One test class, value set per test | Low | Values the test controls: a fixed clock, a fake flag provider, a recording analytics sink |
+| `@BindValue` field | One test class, value set per test | Higher: also a component tree per class | Values the test controls: a fixed clock, a fake flag provider, a recording analytics sink |
 
-My default is `@TestInstallIn` for infrastructure and `@BindValue` for per-test knobs. `@UninstallModules` is the exception, because in a large app hundreds of classes with custom components noticeably slow builds.
+My default is `@TestInstallIn` with singleton fakes that the test injects and configures. `@BindValue` is a convenience for the occasional per-test value, and `@UninstallModules` is the exception, because in a large app hundreds of classes with custom components noticeably slow builds.
 
 > [!SENIOR]
 > In a modular app I put the `@TestInstallIn` modules in a shared `core:testing` module that feature modules depend on with `testImplementation` and `androidTestImplementation`. That gives every team the same fakes and the same test runner, and prevents each feature inventing its own fake network.
@@ -1125,7 +1139,7 @@ class SearchViewModelRobolectricTest {
     @Test
     fun `typing triggers a search after debounce`() {
         ServiceLocator.api = FakeSearchApi(results = listOf("kotlin"))
-        val vm = SearchViewModel()                     // reads ServiceLocator.api
+        val vm = SearchViewModel()                     // reads ServiceLocator.api, debounces on Dispatchers.Default
         vm.onQueryChanged("kot")
         Thread.sleep(400)                              // debounce is 300 ms
         assertThat(vm.state.value.results).containsExactly("kotlin")
@@ -1138,16 +1152,16 @@ class SearchViewModelRobolectricTest {
 Three problems:
 
 1. **Global state**: `ServiceLocator.api` lives in the sandbox across tests. Another test that sets it to a different fake, or leaves it set, changes this test's behaviour depending on order.
-2. **Real time against simulated time**: the ViewModel launches in `viewModelScope`, which uses `Dispatchers.Main.immediate`. On Robolectric that is the paused main looper, whose clock does not move with `Thread.sleep`. Whether the debounce fires depends on what else idles the looper.
+2. **Racing real time**: the debounce runs on a real background thread, so the test only passes if that thread gets there within the 100 ms margin, which a loaded CI machine does not guarantee. Moving the debounce to `Dispatchers.Main` without changing the test would make it fail every time: on Robolectric that is the paused main looper, whose clock does not move with `Thread.sleep`.
 3. **No control over the dispatcher**: the test cannot advance the debounce deterministically.
 
-Fixed version: inject the dependency, replace `Main` with a test dispatcher, use virtual time. This no longer needs Robolectric at all, so it moves to a plain JVM test.
+Fixed version: inject the dependency, debounce in `viewModelScope`, replace `Main` with a test dispatcher, use virtual time. This no longer needs Robolectric at all, so it moves to a plain JVM test.
 
 ```kotlin
 class SearchViewModelTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()     // Dispatchers.setMain(StandardTestDispatcher())
+    val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
 
     @Test
     fun `typing triggers a search after debounce`() = runTest {
@@ -1173,7 +1187,7 @@ You want instrumented end-to-end tests of the article screen that use the real r
 
 #### Solution
 
-Separate the base URL into its own binding, replace only that binding in tests, and give the server a lifetime that matches the Hilt singleton component.
+Separate the base URL into its own binding, replace only that binding in tests, and keep one server for the whole test process, because Hilt creates a new singleton component for every test.
 
 ```kotlin
 // Production
@@ -1190,7 +1204,7 @@ object BaseUrlModule {
 object TestServer {
     val server: MockWebServer by lazy {
         MockWebServer().apply {
-            dispatcher = FixtureDispatcher()          // maps paths to JSON files in test assets
+            dispatcher = FixtureDispatcher()          // maps paths to JSON files in test resources
             start()
         }
     }
@@ -1256,5 +1270,5 @@ A realistic outcome is a pull request loop of a few minutes of Robolectric plus 
 - Room tests use `Room.inMemoryDatabaseBuilder`; migrations use exported schemas plus `MigrationTestHelper.createDatabase` and `runMigrationsAndValidate`, and a full chain test from the oldest shipped version.
 - MockWebServer (`mockwebserver3` in OkHttp 5) exercises the real converter, interceptors, authenticator and timeouts; use a dispatcher for concurrent calls.
 - WorkManager: `TestListenableWorkerBuilder` for worker logic, `WorkManagerTestInitHelper` with `SynchronousExecutor` and `TestDriver` for scheduling.
-- Hilt: `@HiltAndroidTest`, `HiltAndroidRule(order = 0)`, `HiltTestApplication` via a custom runner; prefer `@TestInstallIn` and `@BindValue` over `@UninstallModules` for build time.
+- Hilt: `@HiltAndroidTest`, `HiltAndroidRule(order = 0)`, `HiltTestApplication` via a custom runner; prefer `@TestInstallIn`, because `@UninstallModules`, nested modules and `@BindValue` each cost a generated component per class.
 - Gradle Managed Devices, ATD images, sharding and the Test Orchestrator make a small, curated device suite fast and isolated in CI.

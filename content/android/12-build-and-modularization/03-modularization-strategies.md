@@ -123,7 +123,7 @@ Rules that live only in a wiki get broken. Enforce them in the build:
 | A check task in a convention plugin | Fails if a module's project dependencies violate the naming rules above |
 | Module Graph Assert plugin (`com.jraska.module.graph.assertion`) | Declarative rules (`restricted`, `allowed`, `maxHeight`) checked in CI |
 | Dependency Analysis Gradle Plugin (`com.autonomousapps.dependency-analysis`) | Finds unused dependencies, `api` that should be `implementation`, and used transitive dependencies that should be declared |
-| Kotlin `internal` and `explicitApi()` | Keeps implementation types out of a module's ABI |
+| Kotlin `internal` and `explicitApi()` | Keeps implementation types out of a module's public API |
 | Lint and detekt custom rules | Catches forbidden imports in code |
 
 ### Navigation between feature modules
@@ -155,10 +155,10 @@ A dynamic feature module (`com.android.dynamic-feature`) is a module delivered a
 
 | Mode | Delivered | Typical use |
 | --- | --- | --- |
-| Install-time | With the base install (can be uninstalled later on request) | Large but always needed parts you still want to remove later |
+| Install-time | With the base install (can be uninstalled later if the manifest marks it `removable`) | Large but always needed parts you still want to remove later |
 | On-demand | When the app requests it with `SplitInstallManager` | Rarely used features: a document scanner, an AR try-on, a support centre |
 | Conditional | At install time if the device matches conditions (features such as camera or AR, country, minimum API level) | Device-specific capabilities |
-| Instant | For Google Play Instant experiences | Legacy, rarely used today |
+| Instant | For Google Play Instant experiences | None: Google Play stopped serving instant apps in December 2025 |
 
 The mechanics that interviewers probe:
 
@@ -469,7 +469,7 @@ private fun violation(from: String, to: String): String? = when {
 }
 ```
 
-`ProjectDependency.path` exists in recent Gradle versions (older ones used `dependencyProject.path`, which is deprecated because it reaches into another project). Reading configurations inside the `register` block is a simplification; a production version declares the dependency list as a task input so the configuration cache can store it. The Module Graph Assert plugin gives the same result declaratively if you prefer a maintained tool.
+`ProjectDependency.path` exists in recent Gradle versions (8.11 and later; older ones used `dependencyProject.path`, which reached into another project and is gone in Gradle 9). Reading configurations inside the `register` block is a simplification; a production version declares the dependency list as a task input, as a provider, so it also sees dependencies added later. The Module Graph Assert plugin gives the same result declaratively if you prefer a maintained tool.
 
 ### Dynamic feature module and on-demand install
 
@@ -493,7 +493,7 @@ android {
 }
 dependencies {
     implementation(project(":app"))                // inverted: the feature depends on the base
-    implementation(libs.mlkit.document.scanner)    // the large dependency we want off the base APK
+    implementation(libs.opencv)                    // the large native dependency we want off the base APK
 }
 ```
 
@@ -520,10 +520,12 @@ dependencies {
 // app/src/main/kotlin/com/example/shop/scanner/ScannerInstaller.kt
 package com.example.shop.scanner
 
+import com.google.android.play.core.splitinstall.SplitInstallException
 import com.google.android.play.core.splitinstall.SplitInstallManager
 import com.google.android.play.core.splitinstall.SplitInstallRequest
 import com.google.android.play.core.splitinstall.SplitInstallSessionState
 import com.google.android.play.core.splitinstall.SplitInstallStateUpdatedListener
+import com.google.android.play.core.splitinstall.model.SplitInstallErrorCode
 import com.google.android.play.core.splitinstall.model.SplitInstallSessionStatus
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -535,6 +537,7 @@ sealed interface ModuleInstallState {
     data class Downloading(val downloaded: Long, val total: Long) : ModuleInstallState
     data class NeedsConfirmation(val state: SplitInstallSessionState) : ModuleInstallState
     data class Failed(val errorCode: Int) : ModuleInstallState
+    data object Canceled : ModuleInstallState
     data object Pending : ModuleInstallState
 }
 
@@ -548,9 +551,9 @@ class ScannerInstaller @Inject constructor(
             return@callbackFlow
         }
 
-        var sessionId = 0
         val listener = SplitInstallStateUpdatedListener { state ->
-            if (state.sessionId() != sessionId) return@SplitInstallStateUpdatedListener
+            // Match by module, not session id: updates can arrive before startInstall returns the id
+            if (module !in state.moduleNames()) return@SplitInstallStateUpdatedListener
             val mapped = when (state.status()) {
                 SplitInstallSessionStatus.DOWNLOADING ->
                     ModuleInstallState.Downloading(state.bytesDownloaded(), state.totalBytesToDownload())
@@ -558,17 +561,24 @@ class ScannerInstaller @Inject constructor(
                     ModuleInstallState.NeedsConfirmation(state)
                 SplitInstallSessionStatus.INSTALLED -> ModuleInstallState.Installed
                 SplitInstallSessionStatus.FAILED -> ModuleInstallState.Failed(state.errorCode())
+                SplitInstallSessionStatus.CANCELED -> ModuleInstallState.Canceled
                 else -> ModuleInstallState.Pending
             }
             trySend(mapped)
-            if (mapped is ModuleInstallState.Installed || mapped is ModuleInstallState.Failed) close()
+            when (mapped) {
+                is ModuleInstallState.Installed, is ModuleInstallState.Failed, is ModuleInstallState.Canceled -> close()
+                else -> Unit
+            }
         }
 
         manager.registerListener(listener)
         val request = SplitInstallRequest.newBuilder().addModule(module).build()
         manager.startInstall(request)
-            .addOnSuccessListener { id -> sessionId = id }
-            .addOnFailureListener { e -> close(e) }
+            .addOnFailureListener { e ->
+                val code = (e as? SplitInstallException)?.errorCode ?: SplitInstallErrorCode.INTERNAL_ERROR
+                trySend(ModuleInstallState.Failed(code))
+                close()
+            }
 
         // Unregister when the collector goes away, for example the screen closes
         awaitClose { manager.unregisterListener(listener) }
@@ -584,7 +594,7 @@ val intent = Intent().setClassName(context.packageName, "com.example.feature.sca
 context.startActivity(intent)
 ```
 
-Things this example leaves for production: handling an update to the session id race (listen for the first state whose module list matches if `startInstall` succeeds late), cancelling with `cancelInstall(sessionId)`, deferred uninstall, and showing a fallback when the app was not installed from Play.
+Things this example leaves for production: showing the confirmation dialog, cancelling with `cancelInstall(sessionId)` (the id comes from `startInstall`), deferred uninstall, and showing a fallback when the app was not installed from Play.
 
 ### Test fixtures and a shared testing module
 
@@ -605,12 +615,13 @@ package com.example.core.data
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 
 // Lives next to the interface it fakes, so it changes in the same pull request
 class FakeCartRepository : CartRepository {
     private val items = MutableStateFlow<List<CartItem>>(emptyList())
     override fun observeItems(): Flow<List<CartItem>> = items
-    override suspend fun add(item: CartItem) { items.value = items.value + item }
+    override suspend fun add(item: CartItem) { items.update { it + item } }
 }
 ```
 
@@ -685,7 +696,7 @@ You do not need it for features nobody references. Adding api modules everywhere
 
 Acyclic. Feature impl modules never depend on other impl modules, only on api and core modules. Only `:app` and sample apps depend on impl. Core never depends on features. Widely used modules stay pure Kotlin and small. `implementation` by default, `api` only for types in public signatures. A maximum graph height so the critical path stays short.
 
-Enforcement is in the build, not the wiki: a check task in a convention plugin or the Module Graph Assert plugin fails CI on forbidden edges; the Dependency Analysis Gradle Plugin flags unused and wrongly scoped dependencies; `internal` visibility and `explicitApi()` keep implementation types out of ABIs; a lint or detekt rule catches forbidden imports. Rules that are not checked erode within a few months on a large team.
+Enforcement is in the build, not the wiki: a check task in a convention plugin or the Module Graph Assert plugin fails CI on forbidden edges; the Dependency Analysis Gradle Plugin flags unused and wrongly scoped dependencies; `internal` visibility and `explicitApi()` keep implementation types out of public APIs; a lint or detekt rule catches forbidden imports. Rules that are not checked erode within a few months on a large team.
 
 ### Q6. How do feature modules navigate to each other?
 
@@ -741,7 +752,7 @@ The main blockers are god objects (a base Activity, a `Utils`, a session singlet
 
 `internal` makes a declaration visible within one Kotlin module (one Gradle module's compilation) and invisible to others. In a feature impl module, making screens, ViewModels, repositories and DI modules `internal` means another module cannot use them even if someone adds a dependency, so the boundary is enforced by the compiler.
 
-It also shrinks the module's ABI, which helps compile avoidance: changes to `internal` declarations are not part of what dependents compile against. For api modules, `explicitApi()` forces every public declaration to state its visibility and return type, so nothing becomes public by accident. One nuance: `internal` is mangled but still public in bytecode, so Java code and reflection can reach it; it is a design boundary, not a security one.
+It also keeps the API that other modules can call small, so there is less to break. Don't promise that it always avoids recompilation: `internal` declarations are still public in bytecode, and build tools may count a change to them as an ABI change; `private` and few dependents are what help for sure. For api modules, `explicitApi()` forces every public declaration to state its visibility and return type, so nothing becomes public by accident. Because the names are only mangled, Java code and reflection can still reach them; `internal` is a design boundary, not a security one.
 
 ### Q14. How do you share test code between modules?
 

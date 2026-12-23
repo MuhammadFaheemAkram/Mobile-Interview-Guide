@@ -27,7 +27,7 @@ The rule owns three things the test talks to:
 
 1. **The semantics tree** of every Compose root in the activity, which finders query.
 2. **A test frame clock** (`mainClock`) that drives recomposition, layout, drawing and animations instead of the real Choreographer.
-3. **An idling mechanism** that decides when the UI is "idle" before each finder, assertion and action.
+3. **An idling mechanism** that decides when the UI is "idle" before each assertion and action.
 
 ### The semantics tree
 
@@ -57,7 +57,7 @@ flowchart TD
 
 | Kind | Common APIs | Notes |
 | --- | --- | --- |
-| Finders | `onNodeWithText`, `onNodeWithContentDescription`, `onNodeWithTag`, `onNode(matcher)`, `onAllNodes...` | Single-node finders fail if zero or more than one node matches |
+| Finders | `onNodeWithText`, `onNodeWithContentDescription`, `onNodeWithTag`, `onNode(matcher)`, `onAllNodes...` | A finder only describes the node; the lookup happens at the next assertion or action, which fails if zero or more than one node matches |
 | Matchers | `hasText`, `hasContentDescription`, `hasClickAction`, `isToggleable`, `isSelected`, `hasAnyAncestor`, `and`, `or`, `SemanticsMatcher.expectValue` | Combine to disambiguate instead of adding tags |
 | Assertions | `assertExists`, `assertDoesNotExist`, `assertIsDisplayed`, `assertIsEnabled`, `assertIsOn`, `assertTextEquals`, `assertContentDescriptionEquals`, `assertCountEquals` | `assertIsDisplayed` also checks the node is at least partly on screen |
 | Actions | `performClick`, `performTextInput`, `performTextReplacement`, `performImeAction`, `performScrollTo`, `performScrollToIndex`, `performScrollToNode`, `performTouchInput { swipeUp() }`, `performSemanticsAction` | Actions go through semantics actions or synthesised input |
@@ -67,11 +67,11 @@ Lazy lists only compose visible items (plus the prefetch window). An item 200 ro
 
 ### Synchronisation: what "idle" means
 
-Before every finder, assertion and action, the rule waits until the UI is idle. Idle means all of:
+Before every assertion and action, the rule waits until the UI is idle and then looks the node up. Idle means all of:
 
 - No pending recomposition, no invalidated snapshot state waiting to be applied.
 - No pending frame work: when `mainClock.autoAdvance` is true (the default), the rule keeps advancing the test clock frame by frame while animations or `withFrameNanos` callbacks are running.
-- No coroutine work queued on the dispatcher the composition uses for effects (`LaunchedEffect`, `rememberCoroutineScope`).
+- No coroutine work queued on the dispatcher the composition uses for effects (`LaunchedEffect`, `rememberCoroutineScope`). A coroutine suspended in a long `delay` does not count as busy: advance the clock yourself.
 - Espresso's idling criteria are met (main looper idle, registered `IdlingResource`s idle), because the Compose rule is integrated with Espresso.
 - Any `IdlingResource` registered with `composeRule.registerIdlingResource(...)` reports idle.
 
@@ -87,7 +87,7 @@ sequenceDiagram
   Rule->>Rule: waitForIdle
   Rule->>Clock: advance frames while busy
   Clock->>Comp: recompose layout draw
-  Rule->>Comp: dispatch click via semantics
+  Rule->>Comp: inject click at the node
   Test->>Rule: onNodeWithText Saved assertIsDisplayed
   Rule->>Rule: waitForIdle then query tree
 ```
@@ -116,7 +116,7 @@ This is the most important recent change to Compose testing.
 
 `mainClock` is a virtual frame clock. With `autoAdvance = true`, waiting for idle advances it until animations finish, so a test that clicks "expand" and asserts the expanded content does not care that the animation takes 300 ms.
 
-Set `mainClock.autoAdvance = false` when you want to observe intermediate states: the midpoint of an animation, a countdown, a snackbar before it times out. Then drive time with `mainClock.advanceTimeBy(ms)` and `advanceTimeByFrame()`. Infinite animations (a shimmer, an indeterminate progress) never become idle with auto-advance on, so a test that renders one must either turn auto-advance off or let the app disable such animations in tests.
+Set `mainClock.autoAdvance = false` when you want to observe intermediate states: the midpoint of an animation, a countdown, a snackbar before it times out. Then drive time with `mainClock.advanceTimeBy(ms)` and `advanceTimeByFrame()`. Compose's own infinite animations (`rememberInfiniteTransition`, `infiniteRepeatable`, an indeterminate progress) are a special case: the test environment cancels them while auto-advance is on, so a screen with a spinner still becomes idle. A hand-written endless frame loop (`while (true) { withFrameNanos { } }`) is not recognised and never becomes idle, so turn auto-advance off or let the app disable it in tests.
 
 ### Test tags versus semantics
 
@@ -347,6 +347,7 @@ var SemanticsPropertyReceiver.selectedPoint by SelectedPointKey
 
 @Composable
 fun PriceChart(points: List<Float>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val currentOnSelect by rememberUpdatedState(onSelect)   // pointerInput restarts only when points change
     Canvas(
         modifier
             .testTag("price:chart")
@@ -357,7 +358,7 @@ fun PriceChart(points: List<Float>, selected: Int, onSelect: (Int) -> Unit, modi
             .pointerInput(points) {
                 detectTapGestures { offset ->
                     val index = (offset.x / size.width * points.size).toInt().coerceIn(points.indices)
-                    onSelect(index)
+                    currentOnSelect(index)
                 }
             },
     ) { /* draw the line */ }
@@ -369,7 +370,10 @@ fun hasSelectedPoint(index: Int) = SemanticsMatcher.expectValue(SelectedPointKey
 fun tappingTheRightEdgeSelectsTheLastPoint() {
     var selected by mutableIntStateOf(0)
     composeRule.setContent {
-        PriceChart(points = listOf(1f, 2f, 3f, 4f), selected = selected, onSelect = { selected = it })
+        PriceChart(
+            points = listOf(1f, 2f, 3f, 4f), selected = selected, onSelect = { selected = it },
+            modifier = Modifier.size(200.dp),        // a Canvas has no size of its own
+        )
     }
 
     composeRule.onNodeWithTag("price:chart").performTouchInput { click(centerRight - Offset(1f, 0f)) }
@@ -408,9 +412,6 @@ class FakeArticleRepository : ArticleRepository {
 class ArticleListRouteTest {
 
     @get:Rule
-    val mainDispatcherRule = MainDispatcherRule()   // Dispatchers.setMain(StandardTestDispatcher()), see Testing Coroutines & Flow
-
-    @get:Rule
     val composeRule = createComposeRule()           // v2 import: StandardTestDispatcher for effects
 
     @Test
@@ -419,21 +420,19 @@ class ArticleListRouteTest {
         val viewModel = ArticleListViewModel(repository)
 
         composeRule.setContent { ArticleListRoute(viewModel, onOpen = {}) }
-        // init { refresh() } is queued on the test Main dispatcher, which the compose rule does not drive.
-        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
 
+        // viewModelScope runs on the real main looper, and the rule waits for that looper to be idle.
         composeRule.onNodeWithText("No connection").assertIsDisplayed()
 
         repository.nextResult = Result.success(listOf(Article("1", "Back online")))
         composeRule.onNodeWithText("Retry").performClick()
-        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()   // run the queued refresh
 
         composeRule.onNodeWithText("Back online").assertIsDisplayed()
     }
 }
 ```
 
-What this proves that the stateless test does not: the wiring between ViewModel and screen, `collectAsStateWithLifecycle`, and the retry round trip. Notice the test controls **two** schedulers: the composition's (handled by the rule's idling) and `Dispatchers.Main`, which the `MainDispatcherRule` replaced and the compose rule knows nothing about. Advancing the main test dispatcher runs the ViewModel's coroutine; the next finder then waits for the recomposition. Forgetting that second scheduler is the most common reason a route test "never leaves loading". A fake ViewModel is rarely worth it: ViewModels are final classes with constructor dependencies, and faking the repository gives a more honest test.
+What this proves that the stateless test does not: the wiring between ViewModel and screen, `collectAsStateWithLifecycle`, and the retry round trip. Notice what the test does **not** do: it does not replace `Dispatchers.Main`. In a UI test the main looper exists, `viewModelScope` runs on it, and the rule waits for it. Installing a queued `MainDispatcherRule` here would add a second scheduler that the rule does not drive, so the screen "never leaves loading"; and advancing that scheduler from the test thread of a device would run lifecycle code off the main thread and crash. A fake ViewModel is rarely worth it: ViewModels are final classes with constructor dependencies, and faking the repository gives a more honest test.
 
 ### Controlling the clock: delays and animations
 
@@ -447,10 +446,11 @@ fun UndoBanner(message: String, onTimeout: () -> Unit) {
     Text(message, Modifier.testTag("undo:banner"))
 }
 
+@OptIn(ExperimentalTestApi::class)
 @Test
 fun undoBanner_disappearsAfterFourSeconds() = runComposeUiTest {   // v2: androidx.compose.ui.test.v2
     var visible by mutableStateOf(true)
-    mainClock.autoAdvance = false                 // before setContent, or idling would run the delay
+    mainClock.autoAdvance = false                 // time moves only when the test says so
     setContent { if (visible) UndoBanner("Deleted", onTimeout = { visible = false }) }
 
     mainClock.advanceTimeBy(3_900)
@@ -484,7 +484,7 @@ fun expandAnimation_midpointShowsPartialHeight() {
 }
 ```
 
-`runComposeUiTest` gives one virtual clock for composition and test, so `advanceTimeBy` moves the `delay` inside `LaunchedEffect` with no real waiting. Auto-advance is switched off **before** `setContent`: with v2, waiting for idle advances the clock until queued effects finish, so the initial idle would have run the four second delay. The animation test turns auto-advance off to see a frame in the middle; with auto-advance on, the rule would wait for the animation to finish before any query.
+`runComposeUiTest` gives one virtual clock for composition and test, so `advanceTimeBy` moves the `delay` inside `LaunchedEffect` with no real waiting. Auto-advance is switched off **before** `setContent`, so no idle wait moves the clock by extra frames and the arithmetic stays exact. The animation test turns auto-advance off to see a frame in the middle; with auto-advance on, the rule would wait for the animation to finish before any query.
 
 ### Waiting for work the rule cannot see
 
@@ -539,7 +539,9 @@ fun ComposeContentTestRule.checkout(block: CheckoutRobot.() -> Unit) = CheckoutR
 
 @Test
 fun invalidCard_disablesPayAndExplainsWhy() {
-    composeRule.setContent { CheckoutScreen(CheckoutState(), onEvent = {}) }
+    // The real ViewModel holds the typed text; a stateless screen with a no-op onEvent would never change.
+    val viewModel = CheckoutViewModel(FakePaymentRepository())
+    composeRule.setContent { CheckoutRoute(viewModel) }
 
     composeRule.checkout {
         enterCard("4242")
@@ -719,7 +721,7 @@ These fail the test on issues such as a clickable element smaller than the 48 dp
 > **Testing through test tags everywhere.** Tags make tests independent of copy, but a suite that only uses tags proves nothing about labels or roles, and it lets inaccessible UI pass. Prefer user-facing semantics; add tags for ambiguity and for non-text nodes.
 
 > [!WARNING]
-> **Infinite animations make the rule never idle.** A shimmer placeholder or indeterminate progress indicator keeps requesting frames, so with `autoAdvance` on the rule times out waiting for idle. Turn auto-advance off for that test, or let the app replace infinite animations in test builds.
+> **Endless frame loops make the rule never idle.** Compose's own infinite animations (`rememberInfiniteTransition`, an indeterminate progress indicator) are cancelled in tests while `autoAdvance` is on, so they are safe. A custom loop on `withFrameNanos` keeps requesting frames, and the rule times out waiting for idle. Turn auto-advance off for that test, or let the app replace the loop in test builds.
 
 > [!WARNING]
 > **Two clocks in one test.** Nesting `runTest {}` inside a rule-based Compose test creates a second scheduler that does not drive composition. `advanceTimeBy` in `runTest` then does not move `LaunchedEffect` delays. Use `runComposeUiTest` (one shared clock) or advance `mainClock`.
@@ -730,7 +732,7 @@ These fail the test on issues such as a clickable element smaller than the 48 dp
 
 The compose test rule launches an activity (an empty `ComponentActivity` for `createComposeRule`, or yours for `createAndroidComposeRule`) and hosts your composable with `setContent`. It replaces the frame clock with a virtual `mainClock` and installs a test dispatcher for composition effects.
 
-Each finder (`onNodeWithText`, `onNodeWithTag`) first waits for the UI to be idle, then queries the semantics tree and returns a `SemanticsNodeInteraction`. Assertions read semantics properties and layout bounds; actions call semantics actions (`OnClick`, `SetText`, `ScrollToIndex`) or inject synthesised touch input at the node's coordinates. After an action, the next interaction waits for idle again, so recompositions and animations triggered by the action are done before you assert.
+A finder (`onNodeWithText`, `onNodeWithTag`) returns a `SemanticsNodeInteraction` that only describes the node. Each assertion or action on it first waits for the UI to be idle, then looks the node up in the semantics tree. Assertions read semantics properties and layout bounds; actions call semantics actions (`SetText`, `ScrollToIndex`) or, like `performClick`, inject synthesised touch input at the node's coordinates. After an action, the next interaction waits for idle again, so recompositions and animations triggered by the action are done before you assert.
 
 It runs as an instrumented test on a device, or as a local test under Robolectric with the same code, which is how many teams run hundreds of screen tests on every pull request.
 
@@ -783,7 +785,7 @@ With the virtual clock. By default `mainClock.autoAdvance` is true and the rule 
 
 To observe intermediate states, set `autoAdvance = false` and drive time with `mainClock.advanceTimeBy(ms)` or `advanceTimeByFrame()`. That is how you test the midpoint of an animation, a countdown, or a banner that dismisses after four seconds, all without real waiting. With v2 and `runComposeUiTest`, `delay` inside `LaunchedEffect` uses the same virtual clock, so `advanceTimeBy(4_000 + 16)` triggers it (the extra frame lets the resulting recomposition happen).
 
-Infinite animations never settle, so tests that render them must turn auto-advance off or replace them in test builds.
+Compose's own infinite animations are cancelled in tests while auto-advance is on, so a spinner does not block idling. To see one move, or to test a screen with a custom endless `withFrameNanos` loop, turn auto-advance off.
 
 ### Q7. When do you use `waitUntil`, and what is the risk?
 
@@ -803,7 +805,7 @@ Tags live in Compose semantics, which UI Automator does not read as IDs by defau
 
 I split the screen into a route that collects ViewModel state and a stateless composable that takes `state` and callbacks. Most tests target the stateless composable: render each state, perform actions, assert callbacks. No ViewModel or coroutines involved, so they are fast and deterministic.
 
-For the wiring, I write a few tests with the **real ViewModel and a fake repository**: they check `collectAsStateWithLifecycle`, event handling and round trips like retry. I replace `Dispatchers.Main` with a test dispatcher (a `MainDispatcherRule`) because `viewModelScope` uses it.
+For the wiring, I write a few tests with the **real ViewModel and a fake repository**: they check `collectAsStateWithLifecycle`, event handling and round trips like retry. I leave `Dispatchers.Main` alone there, because the rule already waits for the main looper that `viewModelScope` runs on; replacing Main with a test dispatcher belongs in the plain JVM tests of the ViewModel.
 
 I rarely fake the ViewModel itself. ViewModels are final classes; making them `open` or extracting interfaces just for tests adds production complexity, and a fake ViewModel tests only that the screen renders a flow, which the stateless tests already cover. With Hilt and a real activity, I swap the repository binding with `@TestInstallIn` instead.
 
@@ -868,7 +870,7 @@ The same test code runs in both places with `@RunWith(AndroidJUnit4::class)`. My
 | --- | --- |
 | Sleeps and fixed delays | Remove; rely on synchronisation, inject dispatchers, `waitUntil` on a specific condition |
 | Work invisible to the framework (IO dispatcher, OkHttp, custom threads) | Test dispatchers, idling resources at the boundary |
-| Animations and infinite animations | `animationsDisabled = true` on devices, `autoAdvance = false` for infinite ones |
+| Animations and infinite animations | `animationsDisabled = true` on devices, `autoAdvance = false` for custom endless frame loops |
 | Shared state between tests (data, logged-in user, singletons) | Orchestrator with `clearPackageData`, per-test Hilt components, in-memory databases |
 | Real backend or real time | MockWebServer with a dispatcher, fixed clock via `@BindValue` |
 | Ambiguous or brittle finders | Semantics-based matchers, robots, stable tags |
@@ -918,6 +920,7 @@ fun SearchScreen(search: suspend (String) -> List<String>) {
 #### Solution
 
 ```kotlin
+@OptIn(ExperimentalTestApi::class)
 @Test
 fun debounce_searchesOnlyTheLastQueryAfter300ms() = runComposeUiTest {
     val searched = mutableListOf<String>()
@@ -939,7 +942,7 @@ fun debounce_searchesOnlyTheLastQueryAfter300ms() = runComposeUiTest {
 }
 ```
 
-Why it works: `LaunchedEffect(query)` restarts when the key changes, cancelling the previous coroutine during its `delay`. The effect only starts on the frame after the text changes, so the checkpoints leave a frame or two of slack instead of asserting at exactly 299 and 300 ms. `runComposeUiTest` puts composition effects and the test on one virtual clock, and with `autoAdvance = false` time moves only when the test says so. The assertions cover both sides of the boundary and the cancellation. In a real app the debounce usually lives in the ViewModel (`snapshotFlow` or a `MutableStateFlow` with `debounce`), and the same structure applies with the main test dispatcher's scheduler.
+Why it works: `LaunchedEffect(query)` restarts when the key changes, cancelling the previous coroutine during its `delay`. The effect only starts on the frame after the text changes, so the checkpoints leave a frame or two of slack instead of asserting at exactly 299 and 300 ms. `runComposeUiTest` puts composition effects and the test on one virtual clock, and with `autoAdvance = false` time moves only when the test says so. The assertions cover both sides of the boundary and the cancellation. In a real app the debounce usually lives in the ViewModel (a `MutableStateFlow` with `debounce`), and the same checkpoints then belong in a ViewModel test with `runTest` and `advanceTimeBy`.
 
 ### Problem 2: Fix a flaky Espresso test
 
@@ -1004,7 +1007,7 @@ A product grid has 1,000 items. The test must check that item 750 shows a "Sold 
 
 #### Solution
 
-Scroll by semantics, not by gestures. Lazy layouts expose `ScrollToIndex` and support scrolling to a node that matches a matcher, which jumps directly instead of swiping and composing every intermediate item.
+Scroll by semantics, not by gestures. Lazy layouts expose a `ScrollToIndex` action that jumps directly to a position, without gestures and without composing the items in between.
 
 ```kotlin
 @Test
@@ -1014,7 +1017,7 @@ fun soldOutItem_deepInGrid_opensDetail() {
     composeRule.setContent { ProductGrid(products, onOpen = { opened = it }) }
 
     val grid = composeRule.onNodeWithTag("products:grid")
-    grid.performScrollToNode(hasText("Product 750"))                // jumps using ScrollToIndex
+    grid.performScrollToIndex(750)                                  // jumps, no intermediate items
 
     composeRule.onNode(hasText("Product 750") and hasText("Sold out"))
         .assertIsDisplayed()
@@ -1024,9 +1027,9 @@ fun soldOutItem_deepInGrid_opensDetail() {
 }
 ```
 
-If the matcher cannot be known in advance but the index can, `performScrollToIndex(750)` does the same. Notes for the interview:
+If the index is not known but the content is, use `performScrollToNode(hasText("Product 750"))`. Notes for the interview:
 
-- `performScrollToNode` needs a matcher that identifies the item; it scrolls item by item internally only when needed, so keep a stable key and visible text per item.
+- `performScrollToNode` searches from the start of the list, one screenful at a time, until the matcher finds a node. It composes the items on the way, so it is slower than an index jump in a long list, but still far faster than swiping.
 - Asserting `hasText("Product 750") and hasText("Sold out")` relies on the item's merged node containing both texts, which is the case when the item is clickable; otherwise scope with `hasAnyAncestor`.
 - Swipe loops are also non-deterministic: fling distance depends on device density and velocity, which is why the original test was slow and occasionally overshot.
 
@@ -1035,7 +1038,7 @@ If the matcher cannot be known in advance but the index can, `performScrollToInd
 - Compose tests query the semantics tree: merged by default, so clickable containers absorb their children; use `useUnmergedTree` and `printToLog` when a finder fails.
 - Before every interaction the rule waits for idle: recomposition, frames (auto-advanced clock), effect coroutines, Espresso and registered idling resources; it cannot see your IO dispatchers or OkHttp.
 - The v2 APIs (`...junit4.v2.createComposeRule`, `...test.v2.runComposeUiTest`, from Compose UI test 1.11) use `StandardTestDispatcher`; v1 is deprecated. Migrated tests need explicit `waitForIdle`, `runOnIdle` or clock advances. `ComposeUiTestConfig` arrives in 1.13.
-- `mainClock.autoAdvance = false` plus `advanceTimeBy` tests delays and animation midpoints; infinite animations never idle.
+- `mainClock.autoAdvance = false` plus `advanceTimeBy` tests delays and animation midpoints; Compose cancels its own infinite animations while auto-advance is on, but a custom endless frame loop never idles.
 - Test stateless screens with state and lambdas for most cases; test the route with a real ViewModel and fake repository for wiring; avoid fake ViewModels.
 - Prefer user-facing semantics over tags; tags for ambiguity and non-text nodes; `testTagsAsResourceId` exposes them to UI Automator.
 - Espresso synchronises on the main looper and idling resources; wire idling through the test graph, not production singletons; use `RecyclerViewActions` and `espresso-intents`.

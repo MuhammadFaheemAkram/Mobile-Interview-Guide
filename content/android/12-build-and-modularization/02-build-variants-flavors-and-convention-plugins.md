@@ -100,9 +100,9 @@ Run `./gradlew :app:sourceSets` on AGP 8 to print the directories. That report t
 | --- | --- | --- | --- |
 | `buildConfig` | `BuildConfig` Java class with `DEBUG`, `BUILD_TYPE`, `FLAVOR`, `VERSION_*` and your `buildConfigField`s | Off since AGP 8.0 | `buildFeatures { buildConfig = true }` |
 | `resValues` | Generated `values` XML from `resValue(...)` | Off since AGP 9.0 | `buildFeatures { resValues = true }` |
-| `aidl`, `renderScript`, `shaders` | Respective generated code | Off; AGP 9 also removed the global `gradle.properties` defaults for these | `buildFeatures { ... }` |
+| `aidl`, `renderScript`, `shaders` | Respective generated code | Off (shaders since AGP 9.0); AGP 9 also removed the global `gradle.properties` switches for AIDL and RenderScript | `buildFeatures { ... }` |
 
-They were turned off because generating them for every module cost build time and caused unnecessary recompilation: a `BuildConfig` that contains a version code changes on every release and invalidates everything that reads it. AGP 9 also removed the global `gradle.properties` switches for these features, so each module that needs one turns it on in its own script (or in a convention plugin).
+They were turned off because generating them for every module cost build time and caused unnecessary recompilation: a `BuildConfig` that contains a version code changes on every release and invalidates everything that reads it. Global `gradle.properties` defaults such as `android.defaults.buildfeatures.resvalues` turn a feature back on everywhere and bring that cost back, so let each module that needs one turn it on in its own script (or in a convention plugin).
 
 Good practice: only the app module generates `BuildConfig`. Library modules receive values through constructor parameters or a small `AppConfig` interface bound in DI. Two side effects worth knowing:
 
@@ -329,8 +329,9 @@ androidComponents {
         }
     }
 
-    // 2. Skip instrumented tests for release builds to save CI time
-    beforeVariants(selector().withBuildType("release")) { variantBuilder ->
+    // 2. Run instrumented tests for one brand only, to save CI time
+    //    (they exist only for testBuildType, which is debug by default)
+    beforeVariants(selector().withFlavor("brand" to "globex")) { variantBuilder ->
         variantBuilder.androidTest.enable = false
     }
 
@@ -353,7 +354,7 @@ androidComponents {
 }
 ```
 
-`providers.exec` is configuration-cache friendly: Gradle tracks it as a build input. A direct `Runtime.getRuntime().exec(...)` at configuration time would run on every build and break the cache. Note that putting a changing value (the git SHA) in `BuildConfig` makes the app module recompile on every commit; keep such values in the app module only, or in a resource or asset that does not force Kotlin recompilation.
+`providers.exec` is configuration-cache friendly: here it is only wired into a property, so git runs when a task needs the value, and if a script reads it during configuration, Gradle tracks it as an input. A direct `Runtime.getRuntime().exec(...)` at configuration time would run on every build and break the cache. Note that putting a changing value (the git SHA) in `BuildConfig` makes the app module recompile on every commit; keep such values in the app module only, or in a resource or asset that does not force Kotlin recompilation.
 
 ### A custom task wired through the Artifacts API
 
@@ -478,6 +479,7 @@ gradlePlugin {
             id = "myapp.android.feature"
             implementationClass = "AndroidFeatureConventionPlugin"
         }
+        // myapp.android.compose and myapp.hilt are registered the same way
     }
 }
 ```
@@ -485,7 +487,7 @@ gradlePlugin {
 ```toml
 # gradle/libs.versions.toml (excerpt)
 [versions]
-agp = "9.3.0"
+agp = "9.5.3"
 kotlin = "2.5.0"
 
 [libraries]
@@ -545,7 +547,8 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
             defaultConfig {
                 minSdk = AndroidDefaults.MIN_SDK
                 testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-                consumerProguardFiles("consumer-rules.pro")
+                // AGP 9 fails the build if a listed keep file does not exist
+                if (file("consumer-rules.pro").exists()) consumerProguardFiles("consumer-rules.pro")
             }
             compileOptions {
                 sourceCompatibility = JavaVersion.VERSION_17
@@ -588,7 +591,7 @@ class AndroidFeatureConventionPlugin : Plugin<Project> {
             add("implementation", project(":core:ui"))
             add("implementation", project(":core:domain"))
             add("implementation", libs.findLibrary("androidx-lifecycle-viewmodel-compose").get())
-            add("implementation", libs.findLibrary("androidx-hilt-navigation-compose").get())
+            add("implementation", libs.findLibrary("androidx-hilt-lifecycle-viewmodel-compose").get())
         }
     }
 }
@@ -625,10 +628,10 @@ The library convention above sets `targetSdk` nowhere on purpose: in library mod
 > **"`applicationId` and `namespace` are the same thing."** Since AGP 7.3 and mandatory in AGP 8, `namespace` is the package of the generated `R` and `BuildConfig` classes and the base for relative class names in the manifest. `applicationId` is the identity on the device and in Play, and can differ per flavor. Changing `applicationId` after release creates a different app; changing `namespace` is a refactor.
 
 > [!TRAP]
-> **"`BuildConfig.DEBUG` tells a library whether the app is a debug build."** It tells you the **library's** variant. With `matchingFallbacks` or published AARs (always release), a library's `DEBUG` can be `false` in a debug app. Pass the flag in from the app, or use `ApplicationInfo.FLAG_DEBUGGABLE` at runtime.
+> **"`BuildConfig.DEBUG` tells a library whether the app is a debug build."** It tells you the **library's** variant. With `matchingFallbacks` or published AARs (normally the release variant), a library's `DEBUG` can be `false` in a debug app. Pass the flag in from the app, or use `ApplicationInfo.FLAG_DEBUGGABLE` at runtime.
 
 > [!TRAP]
-> **"I can still use `applicationVariants.all` to rename the APK."** Under AGP 9's default new DSL the legacy variant API is gone. Renaming outputs, filtering variants and reading the mapping file all go through `androidComponents` (`beforeVariants`, `onVariants`, `variant.artifacts`). For an output name, copy the artifact in a task that reads `SingleArtifact.APK` with `BuiltArtifactsLoader` rather than mutating output file names.
+> **"I can still use `applicationVariants.all` to rename the APK."** Under AGP 9's default new DSL the legacy variant API is gone. Renaming outputs, filtering variants and reading the mapping file all go through `androidComponents` (`beforeVariants`, `onVariants`, `variant.artifacts`). For an output name, set `outputFileName` on each of `variant.outputs` (in the API since AGP 9.2); on 9.0 and 9.1, copy the artifact in a task that reads `SingleArtifact.APK` with `BuiltArtifactsLoader`.
 
 > [!WARNING]
 > **Secrets in `buildConfigField` are not secret.** Anything in `BuildConfig`, `resValue` or the manifest is in the APK in plain text, and obfuscation does not hide string constants. API keys that matter belong on the server or behind a backend proxy; client keys should be restricted by package name and signing certificate where the provider supports it. Also keep them out of the repository: read them from environment variables or `local.properties` through `providers`, not hard-coded strings.
@@ -661,7 +664,7 @@ I keep flavor-specific code tiny, usually one DI module per flavor that binds an
 
 ### Q4. Explain `matchingFallbacks` and `missingDimensionStrategy`.
 
-Both solve variant-aware dependency resolution mismatches. When `:app` builds `benchmarkRelease`, Gradle looks for a library variant with matching attributes. If the library has no `benchmark` build type, resolution fails unless the app says `matchingFallbacks += listOf("release")` on the `benchmark` build type: "if you do not have benchmark, give me release". The same property exists on flavors.
+Both solve variant-aware dependency resolution mismatches. When `:app` builds its `benchmark` variant, Gradle looks for a library variant with matching attributes. If the library has no `benchmark` build type, resolution fails unless the app says `matchingFallbacks += listOf("release")` on the `benchmark` build type: "if you do not have benchmark, give me release". The same property exists on flavors.
 
 `missingDimensionStrategy` is for the opposite case: the **library** has a dimension the app does not have. The app has to pick one value: `missingDimensionStrategy("tier", "free")`. When the app has a dimension the library lacks, nothing is needed.
 
@@ -669,7 +672,7 @@ The better design is to avoid flavors in libraries entirely so neither is needed
 
 ### Q5. Why are `BuildConfig` and `resValues` off by default now, and what do you do instead?
 
-`BuildConfig` generation has been off by default since AGP 8.0, and `resValues` since AGP 9.0, which also removed the global `gradle.properties` switches for these build features. The reason is build performance: generating a class or resource for every module costs tasks, and a `BuildConfig` that contains changing values (version code, git SHA) forces recompilation of everything that reads it, which hurts incremental builds and cache hits across a modular project.
+`BuildConfig` generation has been off by default since AGP 8.0, and `resValues` since AGP 9.0. The reason is build performance: generating a class or resource for every module costs tasks, and a `BuildConfig` that contains changing values (version code, git SHA) forces recompilation of everything that reads it, which hurts incremental builds and cache hits across a modular project.
 
 Instead: enable `buildConfig = true` only in the app module (or the few that need it). Libraries get values through constructor parameters or an `AppConfig` interface bound in DI from the app. For values that change every build, generate an asset with a cacheable task, or keep them only in the app module.
 
@@ -704,7 +707,7 @@ With AGP 9's new DSL on by default, `applicationVariants`, `libraryVariants`, `t
 | `variantFilter { ignore = true }` | `beforeVariants { it.enable = false }` |
 | `applicationVariants.all { buildConfigField(...) }` | `onVariants { it.buildConfigFields?.put(...) }` |
 | Hooking `variant.mergeAssetsProvider` with `dependsOn` | `variant.sources.assets?.addGeneratedSourceDirectory(task, ...)` |
-| Renaming `outputFileName` | Copy task reading `variant.artifacts.get(SingleArtifact.APK)` |
+| Renaming `outputFileName` | `variant.outputs.forEach { it.outputFileName.set(...) }` since AGP 9.2; a copy task reading `variant.artifacts.get(SingleArtifact.APK)` before that |
 | Reading the mapping file by path | `variant.artifacts.get(SingleArtifact.OBFUSCATION_MAPPING_FILE)` |
 | `android.sdkDirectory` | `androidComponents.sdkComponents` |
 
@@ -755,7 +758,7 @@ Out of the APK is harder: anything compiled in can be extracted. So the real ans
 
 ### Q14. How do you reduce the cost of a large variant matrix?
 
-First remove variants: `beforeVariants { enable = false }` for combinations nobody ships, and disable android tests on release variants. Second, keep flavors out of libraries, so the matrix exists only in the app module. Third, in CI, build and test the specific variants you need (`testProdDebugUnitTest`, `bundleProdRelease`) instead of `build` or `check`, which run every variant. Fourth, unit test library modules on one variant only (AGP 9 also defaults `android.onlyEnableUnitTestForTheTestedBuildType` to true, so unit tests run only for the tested build type, usually debug).
+First remove variants: `beforeVariants { enable = false }` for combinations nobody ships, and disable instrumented tests on the flavors that don't need them (they are created only for `testBuildType`, `debug` by default). Second, keep flavors out of libraries, so the matrix exists only in the app module. Third, in CI, build and test the specific variants you need (`testProdDebugUnitTest`, `bundleProdRelease`) instead of `build` or `check`, which run every variant. Fourth, unit test library modules on one variant only (AGP 9 also defaults `android.onlyEnableUnitTestForTheTestedBuildType` to true, so unit tests run only for the tested build type, usually debug).
 
 And question each dimension: an `environment` dimension can often be replaced by a debug-only server switcher screen that reads a base URL at runtime, which removes half the variants.
 
@@ -778,6 +781,7 @@ import org.gradle.testkit.runner.GradleRunner
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import kotlin.test.assertTrue
 
 class AndroidLibraryConventionTest {
@@ -785,7 +789,17 @@ class AndroidLibraryConventionTest {
 
     @Test
     fun `library convention configures and builds`() {
-        dir.newFile("settings.gradle.kts").writeText("""rootProject.name = "sample"""")
+        // The convention looks up the "libs" catalog, so the sample imports the real file
+        val catalog = File("../../gradle/libs.versions.toml").canonicalFile.invariantSeparatorsPath
+        dir.newFile("settings.gradle.kts").writeText(
+            """
+            rootProject.name = "sample"
+            dependencyResolutionManagement {
+                versionCatalogs { create("libs") { from(files("$catalog")) } }
+                repositories { google(); mavenCentral() }
+            }
+            """.trimIndent(),
+        )
         dir.newFile("build.gradle.kts").writeText(
             """
             plugins { id("myapp.android.library") }
@@ -794,8 +808,8 @@ class AndroidLibraryConventionTest {
         )
         val result = GradleRunner.create()
             .withProjectDir(dir.root)
-            // Injects build-logic's plugins. AGP is compileOnly in build-logic, so add it
-            // as a testRuntimeOnly dependency or the sample project cannot apply it.
+            // Injects build-logic's runtime classpath. AGP and KGP are compileOnly there, so add
+            // them to the pluginUnderTestMetadata task's pluginClasspath, or applying them fails.
             .withPluginClasspath()
             .withArguments("help", "--configuration-cache")
             .build()
@@ -891,9 +905,9 @@ androidComponents {
     }
 
     onVariants { variant ->
-        // BUILD_TIME: a fixed value in debug keeps incremental builds working
+        // BUILD_TIME: a fixed value in debug keeps incremental builds working; CI passes the real one
         val time = if (variant.buildType == "release") {
-            providers.provider { java.time.LocalDate.now().toString() }
+            providers.gradleProperty("buildTime").orElse("unknown")
         } else {
             providers.provider { "dev" }
         }
@@ -902,7 +916,7 @@ androidComponents {
             time.map { com.android.build.api.variant.BuildConfigField("String", "\"$it\"", null) },
         )
 
-        // outputFileName -> a copy task that reads the APK artifact
+        // outputFileName -> a copy task that reads the APK artifact (works on every AGP 9.x)
         val cap = variant.name.replaceFirstChar { it.uppercase() }
         tasks.register<CopyNamedApk>("copy${cap}Apk") {
             apkDir.set(variant.artifacts.get(SingleArtifact.APK))
@@ -923,7 +937,8 @@ abstract class CopyNamedApk : DefaultTask() {
     fun copy() {
         val built = loader.get().load(apkDir.get()) ?: error("No APK metadata")
         built.elements.forEach { element ->
-            val target = outputDir.get().file("${baseName.get()}-${element.versionName}.apk").asFile
+            val split = element.filters.joinToString("") { "-${it.identifier}" }   // ABI split, if any
+            val target = outputDir.get().file("${baseName.get()}-${element.versionName}$split.apk").asFile
             java.io.File(element.outputFile).copyTo(target, overwrite = true)
         }
     }
@@ -934,8 +949,8 @@ What changes besides syntax:
 
 - **Laziness**: values are providers; nothing is computed while configuring. The old `new Date()` ran during configuration on every build.
 - **Build time cost**: a timestamp in `BuildConfig` changed every build and forced recompilation; it is now constant in debug.
-- **Outputs are not renamed in place**: the APK artifact belongs to AGP. A separate task reads it through `BuiltArtifactsLoader` (which also handles multiple outputs) and copies it. CI publishes from `named-apks`.
-- `variantFilter` becomes `beforeVariants` with a selector, which also avoids creating tasks for disabled variants at all.
+- **Output names**: AGP 9.0 and 9.1 have no public way to rename the APK, so a separate task reads it through `BuiltArtifactsLoader` (which also handles multiple outputs) and copies it, and CI publishes from `named-apks`. If you are on AGP 9.2 or newer, `variant.outputs.forEach { it.outputFileName.set("...") }` replaces the whole task.
+- `variantFilter` becomes `beforeVariants` with a selector; as before, AGP creates no tasks for a disabled variant.
 
 ### Problem 3: Tame 60 copy-pasted module scripts
 

@@ -89,7 +89,7 @@ flowchart TD
   C --> D["Saved in src/variant/generated/baselineProfiles"]
   D --> E["AGP merges app rules with library rules"]
   E --> F["R8 rewrites rules for obfuscated names and lays out DEX"]
-  F --> G["assets/dexopt/baseline.prof and baseline.profm in the APK or bundle"]
+  F --> G["baseline.prof and baseline.profm packaged in the APK or bundle"]
   G --> H["Play install: dex2oat compiles listed methods"]
   G --> I["Sideload on older paths: profileinstaller writes the profile for later dexopt"]
 ```
@@ -99,7 +99,7 @@ A few details in this pipeline cause most real-world failures:
 - **Generation runs against a non-minified build.** The Baseline Profile Gradle plugin creates extra build types for this (a non-minified copy of your release type for generation and a `benchmark` copy for measurement), so rules are captured with real class names. R8 then rewrites them to the obfuscated names when it builds the release. If you generate against a minified build by hand, the rules match nothing.
 - **Libraries contribute rules.** Libraries such as Compose ship their own `baseline-prof.txt` inside the AAR, and AGP merges them. Your profile adds the app's own code and the specific library paths your journeys use.
 - **Rules are method and class level.** A rule such as `HSPLcom/example/feed/FeedViewModel;-><init>(Lcom/example/data/FeedRepository;)V` marks a method as hot (`H`), used at startup (`S`) and after startup (`P`). Class rules (`Lcom/example/feed/FeedScreenKt;`) ask for the class to be preloaded. You almost never edit these by hand; you regenerate them.
-- **Installation path matters for testing.** Play applies the profile at install. When you sideload a release build, `androidx.profileinstaller` writes the profile on first launch and compilation happens at the next background dexopt, unless you force it. Macrobenchmark's `CompilationMode` does that forcing for you, which is why benchmarks and manual testing can disagree.
+- **Installation path matters for testing.** Play applies the profile at install. Android Studio and Gradle installs also compile it (AGP 8.4+). When you sideload a release build another way, `androidx.profileinstaller` writes the profile on first launch and compilation happens at the next background dexopt, unless you force it. Macrobenchmark's `CompilationMode` does that forcing for you, which is why benchmarks and manual testing can disagree.
 
 ### Startup profiles and DEX layout
 
@@ -191,7 +191,7 @@ The App Startup topic covers lazy initialisation patterns and App Startup initia
 ```toml
 # gradle/libs.versions.toml
 [versions]
-agp = "9.1.2"
+agp = "9.3.3"
 benchmark = "1.5.0"
 profileinstaller = "1.4.1"
 androidxJunit = "1.2.1"
@@ -273,7 +273,8 @@ baselineProfile {
     // One profile for all variants: our flavours share the startup path.
     mergeIntoMain = true
     filter {
-        include("com.example.**")
+        // Exclude only: an include("com.example.**") here would also drop the Compose
+        // and AndroidX code our journeys run, including from the startup profile.
         exclude("com.example.debugtools.**")
     }
 }
@@ -292,6 +293,8 @@ Run `./gradlew :app:generateBaselineProfile` (or the variant task when profiles 
 ```kotlin
 package com.example.baselineprofile
 
+import android.content.Intent
+import android.net.Uri
 import androidx.benchmark.macro.MacrobenchmarkScope
 import androidx.benchmark.macro.junit4.BaselineProfileRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -332,10 +335,11 @@ class BaselineProfileGenerator {
         includeInStartupProfile = true,
     ) {
         pressHome()
-        startActivityAndWait { intent ->
-            intent.data = android.net.Uri.parse("https://example.com/item/42")
-        }
-        device.wait(Until.hasObject(By.res("item_detail")), 5_000)
+        startActivityAndWait(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/item/42"))
+                .setPackage(PACKAGE),
+        )
+        check(device.wait(Until.hasObject(By.res("item_detail")), 5_000)) { "Detail never opened" }
     }
 
     // Post-startup critical journeys: Baseline Profile only.
@@ -350,8 +354,8 @@ class BaselineProfileGenerator {
         startActivityAndWait()
         waitForFeedContent()
         scrollFeed()
-        device.findObject(By.res("feed_item"))?.click()
-        device.wait(Until.hasObject(By.res("item_detail")), 5_000)
+        device.findObject(By.res("feed_item")).click()
+        check(device.wait(Until.hasObject(By.res("item_detail")), 5_000)) { "Detail never opened" }
         device.pressBack()
     }
 }
@@ -465,6 +469,10 @@ class ProfileStatusReporter(
             val state = when {
                 status.isCompiledWithProfile -> "compiled_with_profile"
                 status.hasProfileEnqueuedForCompilation() -> "profile_enqueued"
+                // Some Android versions cannot report a status: do not count them as "no profile".
+                status.profileInstallResultCode ==
+                    ProfileVerifier.CompilationStatus.RESULT_CODE_ERROR_UNSUPPORTED_API_VERSION ->
+                    "unsupported"
                 else -> "no_profile"
             }
             Log.d("ProfileStatus", "state=$state code=${status.profileInstallResultCode}")
@@ -524,7 +532,7 @@ class StartupWarmer @Inject constructor(
 abstract class AppDatabase : androidx.room.RoomDatabase()
 ```
 
-The point is not that these objects are faster to build in the background. It is that the first screen's ViewModel, which needs them a few hundred milliseconds later, finds them ready instead of paying for them on the main thread. Two launches, not ten, keeps CPU contention with the main thread low.
+The point is not that these objects are faster to build in the background. It is that the first screen's ViewModel, which needs them a few hundred milliseconds later, finds them ready instead of paying for them on the main thread. If it asks before the warm-up has finished, it waits on the lock Dagger holds while building the instance, so start early and check the trace. Two launches, not ten, keeps CPU contention with the main thread low.
 
 ### A CI job that regenerates the profile and fails on large drift
 
@@ -572,7 +580,7 @@ The job opens a pull request with the regenerated files. A human reviews the dif
 > **A journey that ends before content appears.** If `startActivityAndWait()` returns at the first frame and the test ends, the code that loads and renders the feed is not in the profile. Wait for a real content node, and fail the generation if it never appears.
 
 > [!TRAP]
-> **Trusting a sideloaded release build on your own phone.** A sideloaded build may run interpreted for a long time, because `profileinstaller` only writes the profile and compilation waits for background dexopt. Use Macrobenchmark, or force compilation with `adb shell cmd package compile -f -m speed-profile <package>`, before drawing conclusions.
+> **Trusting a sideloaded release build on your own phone.** A sideloaded build may run interpreted for a long time, because `profileinstaller` only writes the profile and compilation waits for background dexopt (installs from Android Studio or Gradle with AGP 8.4+ do compile it). Use Macrobenchmark, or force compilation with `adb shell cmd package compile -f -m speed-profile <package>`, before drawing conclusions.
 
 > [!TRAP]
 > **Moving everything to background threads.** A background initialiser that the main thread later waits on, through `runBlocking`, a `synchronized` block or a blocking `get()`, adds contention and thread switching on top of the original cost. Check the trace for the main thread sleeping on a lock after your change.
@@ -581,7 +589,7 @@ The job opens a pull request with the regenerated files. A human reviews the dif
 > A stale profile silently degrades. When a refactor renames packages or replaces a screen, the old rules match nothing and the new code is interpreted on first launch. Regenerate as part of the release train and watch the `ProfileVerifier` status and the rule count in CI.
 
 > [!WARNING]
-> A splash screen held until "everything is ready" hides slow startup from TTID but not from users. `setKeepOnScreenCondition` with an unbounded condition (a network call, a remote config fetch) can turn a slow backend into an app that appears frozen. Bound it with a timeout and show cached content.
+> A splash screen held until "everything is ready" delays the first frame, so TTID grows and users look at a logo for longer. `setKeepOnScreenCondition` with an unbounded condition (a network call, a remote config fetch) can turn a slow backend into an app that appears frozen. Bound it with a timeout and show cached content.
 
 ## Interview questions
 
@@ -634,7 +642,7 @@ They are generated by the same tests. Only journeys with `includeInStartupProfil
 
 In order:
 
-1. **Is the profile in the artefact?** Look for `assets/dexopt/baseline.prof` in the APK or bundle. A misconfigured module or variant can drop it.
+1. **Is the profile in the artefact?** Look for `assets/dexopt/baseline.prof` in the APK, or `BUNDLE-METADATA/com.android.tools.build.profiles/baseline.prof` in the App Bundle. A misconfigured module or variant can drop it.
 2. **Does the benchmark use it?** Use `CompilationMode.Partial(BaselineProfileMode.Require)`, which fails if the profile is missing, and compare against `CompilationMode.None()`. Comparing against `Full()` or a warmed-up mode can hide the difference.
 3. **Do the journeys match?** If the generator starts on a different screen (a test login shortcut, a different flavour) the rules cover code the benchmark never runs.
 4. **Was it generated against the right build?** Rules from a minified build match nothing.

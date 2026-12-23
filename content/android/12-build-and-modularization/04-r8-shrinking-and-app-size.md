@@ -79,17 +79,17 @@ These are why "it works in debug" proves nothing about release: classes may be m
 
 R8 renames classes, methods and fields that are not kept to short names (`a`, `b`, `a.b.c`). The benefit is mainly **size** (shorter names in DEX string tables) and some resistance to casual reading. It is not security: string constants, resources, control flow and API calls remain visible, and tools reverse it partially. Secrets in the APK are readable whether or not it is obfuscated.
 
-Renaming is why anything that depends on a name at runtime breaks: a Gson model field read by name, an enum persisted with `name()`, a class name stored in a database. `-keepnames` (or `allowshrinking` variants) keeps names without forcing code to stay.
+Renaming is why anything that depends on a name at runtime breaks: a Gson model field read by name, a method looked up by reflection, a class name stored in a database. An enum's `name()` is not one of them: it returns a string constant passed to the enum's constructor, which R8 does not rename. `-keepnames` (short for `-keep,allowshrinking`) keeps names without forcing code to stay.
 
 ### Full mode, compatibility mode and AGP 9's stricter rules
 
-R8 originally had a **compatibility mode** that behaved like ProGuard: generous implicit keeps. **Full mode** applies the keep rules more literally and optimises more aggressively. Full mode was opt-in in AGP 7.0 and became the **default in AGP 8.0** (opt out with `android.enableR8.fullMode=false`, which you should not need).
+R8 originally had a **compatibility mode** that behaved like ProGuard: generous implicit keeps. **Full mode** applies the keep rules more literally and optimises more aggressively. Full mode was opt-in through AGP 7.x and became the **default in AGP 8.0** (opt out with `android.enableR8.fullMode=false`, which you should not need).
 
 | Behaviour | Compatibility mode | Full mode |
 | --- | --- | --- |
 | `-keep class A` keeps the default constructor | Yes | Under AGP 9's default `android.r8.strictFullModeForKeepRules=true`: no, write `-keep class A { <init>(); }` |
 | Class attributes (`Signature`, `InnerClasses`, `EnclosingMethod`, annotations) | Mostly kept | Kept only for classes whose rules keep them, and only with `-keepattributes` |
-| Classes that are never instantiated | Kept if referenced | Can be removed or made abstract-like; reflective instantiation fails |
+| Classes that are never instantiated | Kept if referenced | Treated as never having instances, so fields of that type can be read as `null` and reflective instantiation fails; a class created only by reflection needs its own `-keep`, not just `-keepclassmembers` |
 | Class merging and inlining | More conservative | More aggressive |
 
 The second row causes the classic full mode crash: reflection that reads generic types (`TypeToken<List<User>>`, Retrofit return types) needs the `Signature` attribute on the right classes. Well-maintained libraries (Retrofit, Gson since 2.11, OkHttp, kotlinx.serialization) ship consumer rules for this. Old versions of libraries are the usual culprits.
@@ -101,9 +101,9 @@ AGP 9 changed several R8 defaults at once: strict full mode keep rules, optimise
 | Rule | Keeps the class | Keeps members | Use for |
 | --- | --- | --- | --- |
 | `-keep class X { ... }` | Yes, and its name | Listed members | Entry points: classes created by name, JNI, plugin implementations |
-| `-keepclassmembers class X { ... }` | Only if otherwise used | Listed members, if the class is kept | Fields read by reflection on classes your code already uses |
+| `-keepclassmembers class X { ... }` | Only if otherwise used | Listed members, if the class is kept | Fields read by reflection on classes your own code also creates |
 | `-keepclasseswithmembers class * { ... }` | Only if it has all listed members | Listed members | "Any class with a native method", "any class with this constructor signature" |
-| `-keepnames` / `-keepclassmembernames` | Name only, if used | Names only | Names read at runtime (enum names, persisted class names) |
+| `-keepnames` / `-keepclassmembernames` | Name only, if used | Names only | Names read at runtime (`Class.getName()`, persisted class names) |
 
 Modifiers make a rule narrower:
 
@@ -112,7 +112,7 @@ Modifiers make a rule narrower:
 - `allowoptimization`: the item stays but may be optimised.
 - `includedescriptorclasses`: also keep classes in the member's signature.
 
-**Conditional rules** with `-if` express "keep this only when that is kept", which is how libraries write precise rules: `-if class **.User` then `-keep class **.UserJsonAdapter`. Annotation-driven rules (`-keepclassmembers class * { @com.example.Json <fields>; }`) scale better than listing classes.
+**Conditional rules** with `-if` express "keep this only when that is kept", which is how libraries write precise rules: `-if class **.User` then `-keep class <1>.UserJsonAdapter` (`<1>` is what the first wildcard matched). Annotation-driven rules (`-keepclassmembers class * { @com.example.Json <fields>; }`) scale better than listing classes.
 
 A rule that matches a whole package (`-keep class com.example.** { *; }`) switches R8 off for that package: no shrinking, no optimisation, no renaming. It is the most common reason an app's R8 savings are disappointing.
 
@@ -124,7 +124,7 @@ A rule that matches a whole package (`-keep class com.example.** { *; }`) switch
 | Moshi | Reflection adapter needs Kotlin metadata and names | Use Moshi codegen (`@JsonClass(generateAdapter = true)`), whose rules keep generated adapters |
 | kotlinx.serialization | Compiler plugin generates serializers, no reflection | Ships rules; keep only for `serializer()` lookups by type in unusual cases |
 | Retrofit | Reads interface annotations and generic return types reflectively | Retrofit's bundled rules; keep your API interfaces' models as needed for the converter |
-| Enums by name | `valueOf`, `name()` persisted in DB or prefs | Default file keeps `values` and `valueOf`; use `-keepnames` or, better, persist a stable explicit code |
+| Enums by name | `valueOf` calls `values()` reflectively; the constant's field name is renamed, but the `name()` string is not | Default file keeps `values` and `valueOf`; persist a stable explicit code anyway, because a source rename changes `name()` |
 | Classes created by name | `Class.forName`, `ServiceLoader`, dynamic feature entry points, WorkManager workers stored by class name | `-keep` with `<init>()`; WorkManager ships its own rule for workers |
 | JNI | Native code calls Java by name | `-keepclasseswithmembernames` for native methods (default), explicit keeps for Java methods called from C |
 | `kotlin-reflect` | Needs `kotlin.Metadata` | Keep metadata for affected classes; avoid kotlin-reflect in apps |
@@ -135,11 +135,11 @@ The strategic answer is to choose libraries that **generate code** instead of re
 
 A library that uses reflection must ship rules so that every app consuming it works under R8. In an Android library module, `consumerProguardFiles("consumer-rules.pro")` packages the file into the AAR, and AGP merges it into the app's R8 configuration. Plain JARs can carry rules in `META-INF/proguard/` (or the R8-specific `META-INF/com.android.tools/` directories with version targeting).
 
-Rules for library authors: ship the narrowest rules that make the library work, never global options (`-dontobfuscate`, `-dontoptimize`, `-dontshrink`, `-keepattributes *`), which apply to the entire app (AGP 9 rejects them when publishing and ignores them from dependencies). App developers whose R8 gains are poor should look at library rules first; the R8 Configuration Analyzer (below) shows which library blocks the most, and AGP 9's optimization DSL lets an app ignore a specific library's rules while it waits for a fix.
+Rules for library authors: ship the narrowest rules that make the library work, never global options (`-dontobfuscate`, `-dontoptimize`, `-dontshrink`, `-keepattributes *`), which apply to the entire app (AGP 9 rejects options such as `-dontobfuscate` and `-dontoptimize` when publishing and ignores them from dependencies). App developers whose R8 gains are poor should look at library rules first; the R8 Configuration Analyzer (below) shows which library blocks the most, and the `optimization` DSL (`keepRules { ignoreFrom(...) }`) lets an app ignore a specific library's rules while it waits for a fix.
 
 ### Resource shrinking
 
-With `isShrinkResources = true` (requires minification), unused resources are removed. Since AGP 9, R8 performs **optimised resource shrinking**: it traces code and resources together, so a resource referenced only from code that R8 removed is also removed, and a layout referenced only by a removed class goes too. AGP 9 enables it by default for apps that shrink resources, and from AGP 9.3 the new `optimization {}` DSL turns code and resource optimisation on together.
+With `isShrinkResources = true` (requires minification), unused resources are removed. Since AGP 9 (opt-in from 8.12), R8 performs **optimised resource shrinking**: it traces code and resources together, so a resource referenced only from code that R8 removed is also removed, and a layout referenced only by a removed class goes too. AGP 9 enables it by default for apps that shrink resources, and from AGP 9.3 the new `optimization {}` DSL turns code and resource optimisation on together.
 
 What breaks it: resources looked up by computed name with `Resources.getIdentifier("icon_" + name, "drawable", packageName)`. By default the shrinker is in **safe mode** and keeps resources whose names match string constants found in the code. You can make it stricter or keep specific resources with a `res/raw/keep.xml`:
 
@@ -162,7 +162,7 @@ A minified release produces files under `build/outputs/mapping/<variant>/`:
 
 **Retracing** maps an obfuscated stack trace back to source names and lines with the `retrace` tool (Android SDK command-line tools) and the exact mapping file of that build. Because R8 inlines methods, one obfuscated frame can expand to several source frames; retrace handles that using the inlining data in the mapping.
 
-In AGP 9 the default source file attribute is `r8-map-id-<MAP_ID>`, the hash of the mapping file, so each stack trace carries which mapping it needs. Crash tools use it to pick the right mapping automatically.
+Since AGP 8.12 the default source file attribute is `r8-map-id-<MAP_ID>`, the hash of the mapping file, so each stack trace carries which mapping it needs, and tools can pick the right mapping automatically. A custom `-renamesourcefileattribute` replaces it, so remove that old line.
 
 Production setup: when you upload an App Bundle, the mapping file is included in the bundle's metadata and Play Console uses it to deobfuscate crashes and ANRs in Android vitals. Crashlytics' Gradle plugin uploads mapping files during the release build. Either way, archive mapping files with the release artefacts in CI, because a lost mapping means unreadable crashes for that version forever.
 
@@ -239,13 +239,13 @@ Do not enable minification in library modules: the app's R8 run sees the whole p
 ```text
 # proguard-rules.pro (or src/main/keepRules/app.keep on AGP 9.3+)
 
-# Readable stack traces: keep line numbers, hide original file names
--keepattributes SourceFile,LineNumberTable
--renamesourcefileattribute SourceFile
+# Stack traces: no rule needed. Line numbers are kept by default since AGP 8.6, and
+# -renamesourcefileattribute would overwrite the default r8-map-id.
 
 # Gson models parsed by reflection: keep field names and the no-arg constructor.
-# Narrow: only classes in the dto package, and only fields plus <init>.
--keepclassmembers class com.example.core.network.dto.** {
+# -keep, not -keepclassmembers: only Gson creates these classes, and full mode would
+# otherwise treat them as never instantiated. Narrow: one package, fields plus <init>.
+-keep class com.example.core.network.dto.** {
     <fields>;
     <init>();
 }
@@ -258,8 +258,8 @@ Do not enable minification in library modules: the app's R8 run sees the whole p
     <init>();
 }
 
-# Enum whose name() is persisted in the database: keep names, allow removal if unused
--keepnames,allowshrinking class com.example.core.model.OrderStatus
+# Class whose name is stored in the database: keep the name, allow removal if unused
+-keepnames class com.example.core.model.DraftOrder
 
 # Java methods called from native code by name
 -keepclassmembers class com.example.media.NativeBridge {
@@ -451,14 +451,14 @@ android {
     }
     defaultConfig {
         ndk {
-            // Universal APKs and test builds: limit ABIs if 32-bit x86 support is not needed
+            // Drops every other ABI (here 32-bit x86) from APKs and from the App Bundle
             abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
     }
 }
 ```
 
-`abiFilters` affects APKs you build yourself; Play already delivers only the device's ABI from an App Bundle. Be careful not to drop an ABI you still have users on.
+`abiFilters` applies to App Bundles as well as APKs: an ABI you filter out is not in the bundle, so Play cannot deliver it. Play already sends each device only its own ABI, so filtering does not shrink a user's download; be careful not to drop an ABI you still have users on.
 
 ## Pitfalls and interview traps
 
@@ -481,7 +481,7 @@ android {
 > **Lost mapping file, unreadable crashes.** A mapping file is unique to one build. If CI does not archive it, or a hotfix is built locally and its mapping is never uploaded, every crash from that version stays obfuscated. Archive mapping files with release artefacts, upload them automatically, and check that the map id in a crash matches.
 
 > [!WARNING]
-> **Persisted names change between releases.** Obfuscated names are not stable across builds. If you store a class name (a polymorphic JSON type discriminator, a worker class, a `Parcelable` in a database, an enum `name()`), the next release can fail to read data written by the previous one. Keep those names, or better, persist stable explicit identifiers.
+> **Persisted names change between releases.** Obfuscated names are not stable across builds. If you store a class name (a polymorphic JSON type discriminator, a worker class, a plugin name in a config table), the next release can fail to read data written by the previous one. Keep those names, or better, persist stable explicit identifiers.
 
 > [!TRAP]
 > **"`isShrinkResources` removes unused translations."** It removes unused resources, not unused configurations of used resources. Library translations into 80 languages stay until you set `localeFilters`.
@@ -508,7 +508,7 @@ The effect is smaller, faster apps, and release crashes in code that relied on i
 
 ### Q4. Explain `-keep`, `-keepclassmembers`, `-keepclasseswithmembers` and `-keepnames`.
 
-`-keep class X { members }` makes `X` an entry point: the class and listed members stay and keep their names. `-keepclassmembers class X { members }` keeps the listed members only if the class is kept for another reason, which is right for DTO fields read by reflection when the class is already used. `-keepclasseswithmembers class * { members }` keeps classes that contain all the listed members, for example all classes with native methods. `-keepnames` keeps names if the code survives shrinking anyway; it does not force code to stay.
+`-keep class X { members }` makes `X` an entry point: the class and listed members stay and keep their names. `-keepclassmembers class X { members }` keeps the listed members only if the class is kept for another reason, which is right for fields read by reflection on objects your own code creates. A DTO that only Gson creates needs `-keep` in full mode, because R8 would otherwise treat it as never instantiated. `-keepclasseswithmembers class * { members }` keeps classes that contain all the listed members, for example all classes with native methods. `-keepnames` keeps names if the code survives shrinking anyway; it does not force code to stay.
 
 Modifiers narrow further: `allowshrinking` (may still be removed), `allowobfuscation` (may be renamed), `allowoptimization`. The habit to show is choosing the narrowest form: keep members not classes, names not code, and use annotations or `-if` rules rather than package-wide wildcards.
 
@@ -531,7 +531,7 @@ Short-term fixes: annotate every field with `@SerializedName` (Gson 2.11 and lat
 
 Rules that a library ships so apps using it work under R8. An Android library declares `consumerProguardFiles("consumer-rules.pro")` and AGP packages the file into the AAR; JARs can include rules under `META-INF/proguard/` or R8's versioned directories. The app's R8 run merges all of them.
 
-As a library author, ship the narrowest rules your reflection needs and never global options such as `-dontobfuscate` or `-dontoptimize`, which would affect the whole app (AGP 9 refuses to publish them and ignores them from dependencies). As an app developer, review library rules when R8 gains are poor; the R8 Configuration Analyzer lists which libraries block the most optimisation, and AGP 9's optimization DSL can ignore one library's rules while you wait for an upstream fix.
+As a library author, ship the narrowest rules your reflection needs and never global options such as `-dontobfuscate` or `-dontoptimize`, which would affect the whole app (AGP 9 refuses to publish them and ignores them from dependencies). As an app developer, review library rules when R8 gains are poor; the R8 Configuration Analyzer lists which libraries block the most optimisation, and the `optimization` DSL's `ignoreFrom` can drop one library's rules while you wait for an upstream fix.
 
 ### Q8. Is obfuscation a security measure?
 
@@ -549,7 +549,7 @@ What breaks it is dynamic lookup: `getIdentifier` with a computed name, or resou
 
 `mapping.txt` maps obfuscated names and line numbers back to the source, including inlining information so one obfuscated frame can expand into several source frames. Each build has its own; it is useless for any other build.
 
-In production: App Bundles carry the mapping in their metadata so Play Console deobfuscates vitals crashes and ANRs; the Crashlytics Gradle plugin uploads it during release builds; CI archives it with the release artefacts. Locally, the `retrace` command-line tool turns a pasted trace into a readable one. AGP 9 writes `r8-map-id-<hash>` as the source file attribute, so a trace identifies the mapping it needs. Keeping `LineNumberTable` (and renaming the source file attribute) gives line numbers without revealing original file names.
+In production: App Bundles carry the mapping in their metadata so Play Console deobfuscates vitals crashes and ANRs; the Crashlytics Gradle plugin uploads it during release builds; CI archives it with the release artefacts. Locally, the `retrace` command-line tool turns a pasted trace into a readable one. Since AGP 8.12 R8 writes `r8-map-id-<hash>` as the source file attribute, so a trace identifies the mapping it needs without revealing original file names. Line numbers are kept by default since AGP 8.6; an old `-renamesourcefileattribute` rule would replace the map id, so I remove it.
 
 ### Q11. Why might a retraced stack trace still look odd?
 
@@ -607,7 +607,7 @@ Google Play requires apps targeting Android 15 or higher to support devices with
 
 They are separate tools that meet in the release build. R8 shrinks and optimises code; Baseline Profiles list the classes and methods used at startup and in key journeys so ART can compile them ahead of time at install. R8 rewrites the profile to match obfuscated names, and with a startup profile it can also lay out DEX files so startup classes sit together, which reduces page faults during launch.
 
-The practical consequence: generate profiles against a minified, release-like build, and keep R8 on when measuring startup, because measuring a non-minified build tells you little about production. Details of generating and verifying profiles belong to the Performance section.
+The practical consequence: generate profiles on the plugin's non-minified release copy, so rules carry the original names and R8 can rewrite them, but keep R8 on when measuring startup, because measuring a non-minified build tells you little about production. Details of generating and verifying profiles belong to the Performance section.
 
 ## Problem solving
 
@@ -617,14 +617,14 @@ After upgrading to AGP 9, the release build's login fails: the user profile pars
 
 #### Solution
 
-Diagnosis: AGP 9 made full mode stricter (`android.r8.strictFullModeForKeepRules=true`): `-keep class` no longer keeps default constructors, and attributes such as `Signature` are kept only where rules ask. Old rules that kept DTO classes but not constructors, or Gson 2.10 without bundled rules, mean fields are renamed or removed, Gson cannot find them by name, and objects are created without running constructors (Kotlin defaults lost). `TypeToken<ApiResponse<User>>` may lose its generic signature and fall back to `LinkedTreeMap`.
+Diagnosis: the DTO fields were never properly kept, and something used to hide it. AGP 9 ignores global options in library rules and no longer accepts `proguard-android.txt`, so a `-dontobfuscate` or `-dontoptimize` that came from one of those is gone. Now the fields are renamed, so Gson cannot find them by name, or removed as never written. Strict keep rules (`android.r8.strictFullModeForKeepRules=true`) add a second effect: `-keep class` no longer keeps the default constructor, so Gson creates objects without running it and Kotlin defaults are lost. Gson 2.10 ships no R8 rules to help, and without a kept generic signature `TypeToken<ApiResponse<User>>` fails or falls back to `LinkedTreeMap`.
 
-Verify with `mapping.txt` (DTO fields renamed to `a`, `b`) and `usage.txt`, then fix in two steps.
+Verify with `mapping.txt` (DTO fields renamed to `a`, `b`), `usage.txt` and the `# REMOVED CONSUMER RULE` comments in `configuration.txt`, then fix in two steps.
 
 Immediate, narrow fix:
 
 ```text
--keepclassmembers class com.example.core.network.dto.** {
+-keep class com.example.core.network.dto.** {
     <fields>;
     <init>(...);
 }
@@ -665,14 +665,14 @@ You maintain an internal analytics SDK used by six apps. It discovers event clas
 ```text
 # analytics/consumer-rules.pro
 
-# 1. Event classes: keep the class (only if the app uses it) and property names,
-#    because names become JSON keys. allowshrinking: unused events can still be removed.
--keep,allowshrinking @com.example.analytics.TrackedEvent class * {
+# 1. Event classes: if the app uses the class, keep every field and its name, because
+#    names become JSON keys. Unused events can still be removed.
+-keepclassmembers @com.example.analytics.TrackedEvent class * {
     <fields>;
 }
--keepclassmembernames @com.example.analytics.TrackedEvent class * {
-    <fields>;
-}
+#    Full mode keeps annotations only on classes matched by a keep rule. This one matches
+#    the class but still allows removal and renaming.
+-keep,allowshrinking,allowobfuscation @com.example.analytics.TrackedEvent class *
 
 # 2. The annotation itself must survive to be found at runtime
 -keep @interface com.example.analytics.TrackedEvent
@@ -684,7 +684,7 @@ You maintain an internal analytics SDK used by six apps. It discovers event clas
 }
 ```
 
-Explanation: rule 1 keeps field names on event classes the app actually uses, so payload keys stay stable, while letting R8 drop unused events. Rule 3 keeps every plugin implementation's name and no-argument constructor, which AGP 9's strict full mode no longer implies. Nothing global: no `-dontobfuscate`, no `-keepattributes *`.
+Explanation: rule 1 keeps the fields of event classes the app actually uses, so payload keys stay stable, while letting R8 drop unused events. Putting `allowshrinking` on the fields themselves would be a bug: a field that only reflection reads looks unused, so R8 would remove it and the key would go missing. Rule 3 keeps every plugin implementation's name and no-argument constructor, which AGP 9's strict full mode no longer implies. Nothing global: no `-dontobfuscate`, no `-keepattributes *`.
 
 Then remove the need for reflection, which is the better fix:
 

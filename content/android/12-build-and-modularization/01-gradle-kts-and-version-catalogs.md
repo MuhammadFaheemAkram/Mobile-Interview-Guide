@@ -202,7 +202,7 @@ dependencies {
 
 - `platform(...)` gives **recommended** versions: a higher version requested elsewhere still wins.
 - `enforcedPlatform(...)` **forces** its versions, which can downgrade libraries others need; never use it in a published library.
-- The Compose BOM maps a release (for example BOM 2026.08.00 for Compose 1.12) to stable versions of each Compose artifact. Other common BOMs: Firebase, OkHttp, kotlinx-coroutines, Kotlin.
+- The Compose BOM maps a release (for example BOM 2026.11.01 for Compose 1.13) to stable versions of each Compose artifact. Other common BOMs: Firebase, OkHttp, kotlinx-coroutines, Kotlin.
 - You still need the platform on each test configuration that uses BOM-managed artifacts.
 
 ### AGP 9: what changed
@@ -211,17 +211,17 @@ AGP 9.0 (January 2026) was a breaking release. The changes interviewers expect y
 
 | Change | What it means | Migration |
 | --- | --- | --- |
-| Built-in Kotlin on by default (`android.builtInKotlin=true`) | AGP compiles Kotlin itself; do not apply `org.jetbrains.kotlin.android` | Remove the plugin; configure via `kotlin { compilerOptions { } }`; AGP 9.0 depends on KGP 2.2.10 at runtime and you can declare a newer KGP |
+| Built-in Kotlin on by default (`android.builtInKotlin=true`) | AGP compiles Kotlin itself; do not apply `org.jetbrains.kotlin.android` | Remove the plugin; configure via `kotlin { compilerOptions { } }`; AGP 9.0 to 9.5 bring KGP 2.2.10 at runtime, AGP 9.6 (in preview) defaults to 2.5.0, and you can declare a newer KGP |
 | New DSL on by default (`android.newDsl=true`) | Only the new extension interfaces exist | Opt-out flag exists for migration and is removed in AGP 10 |
 | Legacy variant API removed | `applicationVariants`, `libraryVariants`, `variantFilter` and similar are gone | Use `androidComponents { beforeVariants { } ; onVariants { } }` |
 | Gradle 9.1+ and JDK 17 required (for 9.0) | Later 9.x releases raise the Gradle minimum (AGP 9.5 requires Gradle 9.6) | Update the wrapper and CI JDK |
 | `targetSdk` defaults to `compileSdk` if unset | Previously it defaulted to `minSdk` | Always set `targetSdk` explicitly |
-| `resValues` build feature off by default | `resValue(...)` does nothing unless enabled | `buildFeatures { resValues = true }` in modules that use it |
+| `resValues` build feature off by default | A module that calls `resValue(...)` fails the build until the feature is enabled | `buildFeatures { resValues = true }` in modules that use it |
 | R8 optimized resource shrinking and strict full-mode keep rules on | `-keep class A` no longer implies keeping the default constructor | Add explicit `<init>()` keep rules where reflection needs them |
-| App compiles against a non-final `R` class | `R` fields are not compile-time constants in the app | Replace `when`/`switch` on resource IDs with `if` chains |
+| App compiles against a non-final `R` class | `R` fields are not compile-time constants in the app | Replace Java `switch` cases and annotation arguments that use resource IDs (Kotlin `when` still compiles) |
 | Unit tests only for the tested build type by default | Usually only `testDebugUnitTest` exists | Adjust CI tasks that called release unit tests |
 | Density split APKs removed | Use App Bundles | Remove `splits { density { } }` |
-| AIDL, RenderScript, shaders build features off by default | Enable per module when used | `buildFeatures { aidl = true }` |
+| `shaders` build feature off by default; global `gradle.properties` switches for AIDL and RenderScript removed | Enable per module when used (AIDL and RenderScript were already off by default) | `buildFeatures { shaders = true }`, `buildFeatures { aidl = true }` |
 
 > [!WARNING]
 > The opt-out flags (`android.builtInKotlin=false`, `android.newDsl=false`) are for migration only. Plugins that still use the removed variant API or `BaseExtension` break with errors like a `ClassCastException` mentioning `BaseExtension`. Inventory third-party Gradle plugins before upgrading, because you cannot fix them yourself.
@@ -239,7 +239,7 @@ Both run code generators (Room, Hilt and Dagger, Moshi codegen) at compile time;
 | Multiplatform | JVM only | Works for KMP targets |
 | Status | Maintenance mode | Recommended; KSP2 is the current implementation |
 
-With AGP 9's built-in Kotlin, the `org.jetbrains.kotlin.kapt` plugin no longer applies in the usual way, and AGP provides a `com.android.legacy-kapt` plugin for modules that still need kapt. The real fix is migrating processors to KSP: Room (Room 3 is KSP only), Hilt and Dagger, Moshi and Glide all support it. Mixing kapt and KSP in one module runs both pipelines; the build only gets the speed benefit once kapt is gone from the module.
+With AGP 9's built-in Kotlin, the `org.jetbrains.kotlin.kapt` plugin is incompatible, and AGP provides a `com.android.legacy-kapt` plugin for modules that still need kapt. The real fix is migrating processors to KSP: Room (Room 3 is KSP only), Hilt and Dagger, Moshi and Glide all support it. Mixing kapt and KSP in one module runs both pipelines; the build only gets the speed benefit once kapt is gone from the module.
 
 ## Code examples
 
@@ -284,7 +284,7 @@ include(":core:model", ":core:data", ":core:network", ":core:database", ":core:d
 include(":feature:orders:api", ":feature:orders:impl")
 ```
 
-Repository content filtering is both a speed and a security measure: Gradle stops asking every repository for every artifact, and an attacker cannot publish an `androidx` artifact to a different repository and have it picked up. Check the current version of the foojay resolver plugin before copying the line above.
+Repository content filtering is a speed measure: Gradle stops asking Google's repository for artifacts it never hosts. On its own, a `content {}` filter doesn't stop Gradle from looking for an `androidx` artifact in Maven Central. To guarantee that a group can come from one repository only, which blocks a look-alike published elsewhere, declare it with `exclusiveContent { forRepository { ... }; filter { ... } }`. Check the current version of the foojay resolver plugin before copying the line above.
 
 ### gradle/libs.versions.toml
 
@@ -292,11 +292,11 @@ Repository content filtering is both a speed and a security measure: Gradle stop
 [versions]
 agp = "9.5.3"
 kotlin = "2.5.0"
-ksp = "2.3.4"                 # example: use the KSP release that supports your Kotlin version
+ksp = "2.3.15"                # versioned separately from Kotlin since KSP 2.3.0; check its release notes
 coroutines = "1.11.0"
-composeBom = "2026.08.00"
+composeBom = "2026.08.00"     # Compose 1.12; Compose 1.13 (2026.11.01) needs compileSdk 37.1
 room = "2.8.5"
-hilt = "2.60"
+hilt = "2.61"                 # needs KSP 2.3.9 or newer
 lifecycle = "2.11.0"
 
 [libraries]
@@ -390,7 +390,7 @@ android {
     }
 
     compileOptions {
-        isCoreLibraryDesugaringEnabled = true  // java.time and friends below API 26 if minSdk is lower
+        isCoreLibraryDesugaringEnabled = true  // newer java.* APIs on older devices (java.time below API 26)
     }
 
     buildFeatures {
@@ -441,7 +441,7 @@ org.gradle.configuration-cache.problems=warn
 # Kotlin daemon heap, separate from Gradle's
 kotlin.daemon.jvmargs=-Xmx3g
 
-# AGP 9 defaults are already: android.useAndroidx=true, android.builtInKotlin=true, android.newDsl=true
+# AGP 9 defaults are already: android.useAndroidX=true, android.builtInKotlin=true, android.newDsl=true
 # Non-transitive R classes keep each module's R small (default since AGP 8)
 android.nonTransitiveRClass=true
 ```
@@ -493,21 +493,21 @@ abstract class GenerateBuildInfoTask : DefaultTask() {
 // Wiring it in a module (or inside a convention plugin) with the variant API
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 
-val gitSha = providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }
+val gitShaProvider = providers.exec { commandLine("git", "rev-parse", "--short", "HEAD") }
     .standardOutput.asText.map { it.trim() }
 
 extensions.getByType(ApplicationAndroidComponentsExtension::class.java).onVariants { variant ->
     val task = tasks.register<GenerateBuildInfoTask>("generate${variant.name.replaceFirstChar(Char::uppercase)}BuildInfo") {
         packageName.set(variant.namespace)
         apiBaseUrl.set(if (variant.buildType == "release") "https://api.example.com" else "https://staging.example.com")
-        this.gitSha.set(gitSha)
+        gitSha.set(gitShaProvider)
     }
     // Registers the output as generated Kotlin source; the dependency on the task is implicit.
     variant.sources.kotlin?.addGeneratedSourceDirectory(task, GenerateBuildInfoTask::outputDir)
 }
 ```
 
-Why it is correct: inputs are declared, so it is up-to-date when nothing changes; it is `@CacheableTask` with no absolute paths or timestamps, so outputs are reusable from the remote cache; `providers.exec` is tracked as a configuration input for the configuration cache; and `addGeneratedSourceDirectory` wires the task dependency without `dependsOn`. Note that the git SHA changes on every commit, so this task and its downstream compilation rerun for each new commit; put build-identifying values in a tiny leaf module to limit what recompiles.
+Why it is correct: inputs are declared, so it is up-to-date when nothing changes; it is `@CacheableTask` with no absolute paths or timestamps, so outputs are reusable from the remote cache; `providers.exec` is wired in as a provider and never read during configuration, so git runs only when the task needs the value and the configuration cache stays valid; and `addGeneratedSourceDirectory` wires the task dependency without `dependsOn`. Note that the git SHA changes on every commit, so this task and its downstream compilation rerun for each new commit; put build-identifying values in a tiny leaf module to limit what recompiles.
 
 ### Configuration cache: a broken task and its fix
 
@@ -571,7 +571,6 @@ Catalog lookups in plugins are by string alias (`findLibrary`), so a typo fails 
 
 ```text
 com.squareup.okhttp3:okhttp:5.1.0
-  Variant jvmRuntimeElements-published
   Selection reasons:
     - By conflict resolution: between versions 5.1.0 and 4.12.0
 
@@ -709,7 +708,7 @@ Quieter ones that cause behaviour changes: `targetSdk` defaults to `compileSdk` 
 
 kapt has to make Kotlin look like Java for javac's annotation processors: it runs the Kotlin compiler front end to generate Java stubs for every class in the module, then runs javac with the processors. That stub pass is an extra compilation of the module's sources.
 
-KSP plugs into the Kotlin compiler and gives processors a Kotlin-aware model of the symbols directly, with no stubs, and processors only resolve what they need. It also understands Kotlin specifics (nullability, `suspend`, value classes), supports incremental processing better and works with Kotlin Multiplatform.
+KSP (KSP2 is a standalone tool built on the Kotlin compiler's analysis API) gives processors a Kotlin-aware model of the symbols directly, with no stubs, and processors only resolve what they need. It also understands Kotlin specifics (nullability, `suspend`, value classes), supports incremental processing better and works with Kotlin Multiplatform.
 
 kapt is in maintenance mode. Room, Hilt and Dagger, Moshi and Glide support KSP, and Room 3 supports only KSP. On AGP 9, kapt requires a legacy plugin, which is a further nudge to migrate.
 
@@ -828,7 +827,7 @@ After adding a payments SDK, the debug build works, but release crashes on check
 
 Two candidate causes, which you separate quickly:
 
-1. **Dependency version conflict**: the SDK was compiled against a different major version of OkHttp than the one Gradle selected. Run `dependencyInsight` on `releaseRuntimeClasspath` (not compile classpath; the runtime one is what ships). If it shows "By conflict resolution: between versions 5.x and 4.x", the SDK expects 4.x APIs.
+1. **Dependency version conflict**: the SDK was compiled against a different major version of OkHttp than the one Gradle selected. Run `dependencyInsight` on `releaseRuntimeClasspath` (not compile classpath; the runtime one is what ships). If it shows "By conflict resolution: between versions 5.x and 4.x", the SDK expects 4.x APIs. For debug to work, its classpath must resolve differently (for example through a `debugImplementation` tool), or nobody ran checkout in debug; compare with `debugRuntimeClasspath`.
 2. **R8**: a method was removed or renamed because the SDK calls it reflectively and its consumer keep rules are incomplete. On AGP 9, strict full-mode keep rules can expose this. Check whether the debug build with `isMinifyEnabled = true` also crashes, and retrace the stack trace with the mapping file.
 
 If it is the version conflict:
@@ -837,16 +836,16 @@ If it is the version conflict:
 dependencies {
     implementation(libs.payments.sdk)
     constraints {
-        // Option A: hold OkHttp at the version the SDK supports, if nothing else needs 5.x
+        // Hold OkHttp at the version the SDK supports, only if nothing else needs 5.x
         implementation("com.squareup.okhttp3:okhttp") {
-            version { strictly("[4.12, 5.0[") }
+            version { strictly("4.12.0") }
             because("payments-sdk 7.x is built against OkHttp 4; remove when the vendor ships an OkHttp 5 build")
         }
     }
 }
 ```
 
-`strictly` will fail resolution if another library requires OkHttp 5, which is the correct outcome: you learn about an unsolvable conflict at build time rather than at checkout. The real fixes are, in order of preference: upgrade the SDK to a version built for OkHttp 5; ask the vendor; or isolate the SDK (some vendors ship a shaded variant with relocated dependencies).
+Know what `strictly` does here: declared in the app itself, it wins over transitive requests, so a library that needs OkHttp 5 is silently downgraded to 4.12.0 and can now crash in turn. (Resolution fails only when a dependency's own strict version conflicts with what the app requires.) Check `dependencyInsight` for anything that requires 5.x first; if something does, no single version satisfies both. The real fixes are, in order of preference: upgrade the SDK to a version built for OkHttp 5; ask the vendor; or isolate the SDK (some vendors ship a shaded variant with relocated dependencies).
 
 If it is R8, add the minimal keep rule for the reflected members, report the missing consumer rules to the vendor, and add a release-build instrumented smoke test of the checkout path to CI so this class of failure is caught before release.
 
@@ -882,8 +881,8 @@ Problems: an untracked process runs at configuration time on every build, includ
 // app/build.gradle.kts
 import com.android.build.api.artifact.SingleArtifact
 
-// Tracked by the configuration cache: Gradle re-runs the command at the start of a build
-// to check whether the cached configuration is still valid, which is cheap but not free.
+// Lazy: git runs only when a task needs the value. If a provider like this is read during
+// configuration, it becomes a configuration cache input and git runs again on every build.
 val gitCommitCount: Provider<Int> = providers.exec {
     commandLine("git", "rev-list", "--count", "HEAD")
 }.standardOutput.asText.map { it.trim().toInt() }
@@ -926,13 +925,13 @@ What changed and why:
 
 | Before | After | Benefit |
 | --- | --- | --- |
-| `exec` at configuration | `providers.exec` mapped lazily, overridable by a property | Tracked input; CI can pass `-PversionCode` and skip git |
+| `exec` at configuration | `providers.exec` mapped lazily, overridable by a property | Nothing runs during configuration; CI can pass `-PversionCode` and skip git |
 | `defaultConfig.versionCode` from a string | `output.versionCode.set(provider)` in `onVariants` | Only release variants pay for it, value stays lazy |
 | `tasks.create` with `dependsOn` | `tasks.register` with the artifact provider as input | Created only when requested; dependency on R8 inferred |
 | `project.buildDir` path | `SingleArtifact.OBFUSCATION_MAPPING_FILE` | Correct location for every variant and AGP version |
 | `project.version` in `doLast` | `Property<String>` input | Configuration cache compatible |
 
-`providers.exec` is still a process launch whenever Gradle needs the value or validates the cache entry, so for a frequently changing value, passing it from CI as a property is cheapest. Locally, debug builds do not need the release version code, so they do not resolve it.
+`providers.exec` is still a process launch whenever a task needs the value, so passing it from CI as a property is cheapest. Locally, debug builds do not need the release version code, so they do not resolve it.
 
 ## Recap
 

@@ -54,7 +54,7 @@ A CI machine is ephemeral, so every advantage a developer's laptop has (a warm d
 | --- | --- | --- |
 | Gradle distribution | The Gradle version from the wrapper | Cached Gradle user home (`~/.gradle/wrapper`) |
 | Dependency cache | Downloaded JARs and AARs, POMs | Cached Gradle user home (`~/.gradle/caches/modules-2`) |
-| Transforms cache | Jetified, desugared, dexed dependency artifacts | Cached Gradle user home (`~/.gradle/caches/transforms-*`) |
+| Transforms cache | Jetified, desugared, dexed dependency artifacts | Cached Gradle user home (`~/.gradle/caches/<gradle-version>/transforms`) |
 | Build cache | Outputs of cacheable tasks keyed by their inputs (compiled classes, dex, lint results) | Local cache in the user home, or a **remote build cache** shared by CI and developers |
 | Configuration cache | The serialised task graph after configuration | Local to the machine; reused when build scripts and inputs are unchanged |
 
@@ -62,7 +62,7 @@ A CI machine is ephemeral, so every advantage a developer's laptop has (a warm d
 
 The **build cache** is the biggest lever. With `org.gradle.caching=true`, a task whose inputs (sources, classpath, compiler flags, relevant environment) hash to a key already in the cache is not run: its outputs are downloaded. A remote cache (Develocity, or a self-hosted HTTP cache node) lets a PR reuse what main already compiled. Typical policy: **CI on main writes, everyone else reads**, so a developer's unusual local state never pollutes the shared cache.
 
-The **configuration cache** skips the configuration phase when nothing that affects it changed. On CI it mostly helps jobs that run several Gradle invocations on the same machine, and it enforces build-script hygiene (no reading of environment variables or files at configuration time without declaring them as inputs through `providers`). It has been stable since Gradle 8.1, Gradle 9 makes it the preferred mode, and AGP 9 projects should be compatible with it.
+The **configuration cache** skips the configuration phase when nothing that affects it changed. On CI it mostly helps jobs that run several Gradle invocations on the same machine, and it enforces build-script hygiene (environment variables and files read at configuration time become cache inputs, so a value that changes every run causes a miss; reading them lazily through `providers` avoids that). It has been stable since Gradle 8.1, Gradle 9 makes it the preferred mode, and AGP 9 projects should be compatible with it.
 
 > [!NOTE]
 > Caches only help if task inputs are stable. Absolute paths, timestamps in `BuildConfig`, a version code computed from the current time on every build, or a Git hash read at configuration time all change cache keys and silently turn a 2-minute cached build back into a 15-minute clean one. Build scans show which inputs differ between two runs.
@@ -121,7 +121,7 @@ sequenceDiagram
   PC-->>CI: Release visible to internal testers after processing
 ```
 
-Only one edit per app should be open at a time; a second job opening an edit invalidates the first, which is why upload jobs for one app must be serialised (a CI `concurrency` group). Authentication is a **Google Cloud service account** that has been invited to Play Console with only the permissions it needs (for example "Release to testing tracks", and production only for a protected job).
+Only one edit per app should be open at a time: opening a second one, or committing any other change, invalidates the first, which is why upload jobs for one app must be serialised (a CI `concurrency` group). Authentication is a **Google Cloud service account** that has been invited to Play Console with only the permissions it needs (for example "Release to testing tracks", and production only for a protected job).
 
 | Tool | What it is | Strengths | Watch out for |
 | --- | --- | --- | --- |
@@ -219,16 +219,16 @@ jobs:
     timeout-minutes: 30
     steps:
       # Tags shown for readability; pin to full commit SHAs in a real repository.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: gradle/actions/wrapper-validation@v4
+      - uses: gradle/actions/wrapper-validation@v6
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"        # AGP 9 requires JDK 17 or newer to run Gradle
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           # Restore the Gradle user home; only main writes it, PRs read it.
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
@@ -244,7 +244,7 @@ jobs:
 
       - name: Upload reports
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: reports-${{ github.run_number }}
           path: |
@@ -269,14 +269,14 @@ jobs:
       matrix:
         shard: [0, 1]               # two shards of the smoke suite
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: true
 
@@ -295,7 +295,7 @@ jobs:
           -Pandroid.testInstrumentationRunnerArguments.numShards=2
           -Pandroid.testInstrumentationRunnerArguments.shardIndex=${{ matrix.shard }}
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: instrumented-${{ matrix.shard }}
@@ -374,7 +374,7 @@ buildCache {
 }
 ```
 
-Reading environment variables through `providers` keeps the configuration cache valid: Gradle records them as inputs instead of silently baking in their values.
+Any environment variable read at configuration time, here or with `System.getenv`, becomes a configuration cache input, so a changed value causes a miss. The benefit of `providers` is that a value passed on unread to a task is only read at execution time and does not invalidate the cache.
 
 ### Release workflow: sign, upload, archive
 
@@ -399,20 +399,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment: play-internal      # secrets scoped to this environment and protected branches
+    env:
+      # Job level, so the build and the tag step compute the same version code. A re-run keeps the same number,
+      # and run_number never resets: size the build digits of the version code scheme for that.
+      BUILD_NUMBER: ${{ github.run_number }}
     defaults:
       run:
         working-directory: android
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0            # tags and changelog need history
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: true
 
@@ -428,14 +432,13 @@ jobs:
 
       - name: Build, sign and upload to the internal track
         env:
-          BUILD_NUMBER: ${{ github.run_number }}
           UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
           UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
           UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
         run: ./gradlew :app:bundleRelease :app:publishReleaseBundle
 
       - name: Keep the bundle, mapping and symbols
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-${{ github.run_number }}
           path: |
@@ -447,7 +450,8 @@ jobs:
       - name: Tag the commit
         run: |
           VERSION=$(./gradlew -q :app:printVersion)
-          git tag "android/$VERSION"
+          git -c user.name="ci-bot" -c user.email="ci-bot@users.noreply.example.com" \
+            tag -a "android/$VERSION" -m "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           git push origin "android/$VERSION"
 ```
 
@@ -458,7 +462,7 @@ jobs:
 ```toml
 # gradle/libs.versions.toml
 [versions]
-playPublisher = "3.12.1"   # check the plugin's releases for AGP 9 support before upgrading AGP
+playPublisher = "4.1.2"   # check the plugin's supported AGP versions before upgrading AGP
 
 [plugins]
 play-publisher = { id = "com.github.triplet.play", version.ref = "playPublisher" }
@@ -474,8 +478,8 @@ plugins {
 }
 
 play {
-    // A service account JSON decoded from a CI secret into a temporary file. Where the plugin
-    // version supports Application Default Credentials, workload identity federation can
+    // A service account JSON decoded from a CI secret into a temporary file. With
+    // useApplicationDefaultCredentials = true instead, workload identity federation can
     // replace the JSON key entirely.
     providers.environmentVariable("PLAY_CREDENTIALS_PATH").orNull?.let {
         serviceAccountCredentials.set(file(it))
@@ -513,8 +517,7 @@ platform :android do
     gradle(
       task: "bundle",
       build_type: "Release",
-      project_dir: ".",
-      properties: { "BUILD_NUMBER" => ENV.fetch("BUILD_NUMBER") }
+      project_dir: "."               # the build reads BUILD_NUMBER from the environment
     )
     upload_to_play_store(
       track: "internal",
@@ -552,26 +555,26 @@ Teams that already run fastlane for iOS often choose it for Android too, so rele
 ```kotlin
 // build-logic/convention/src/main/kotlin/AndroidQualityConventionPlugin.kt
 import com.android.build.api.dsl.CommonExtension
-import io.gitlab.arturbosch.detekt.extensions.DetektExtension
+import dev.detekt.gradle.extensions.DetektExtension
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
 
 class AndroidQualityConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) = with(target) {
-        pluginManager.apply("io.gitlab.arturbosch.detekt")
+        pluginManager.apply("dev.detekt")   // 2.0, still a pre-release; 1.23.x (io.gitlab.arturbosch.detekt) predates Kotlin 2.1+ and AGP 9
         pluginManager.apply("org.jlleitschuh.gradle.ktlint")
 
         extensions.configure<DetektExtension> {
-            buildUponDefaultConfig = true
+            buildUponDefaultConfig.set(true)
             config.setFrom(rootProject.file("config/detekt/detekt.yml"))
-            baseline = file("detekt-baseline.xml")   // per module, existing findings frozen
-            parallel = true
+            baseline.set(file("detekt-baseline.xml"))   // per module, existing findings frozen
+            parallel.set(true)
         }
 
         pluginManager.withPlugin("com.android.base") {
             extensions.configure(CommonExtension::class.java) {
-                lint {
+                lint.apply {                         // AGP 9 removed the block methods from CommonExtension
                     baseline = file("lint-baseline.xml")
                     warningsAsErrors = false
                     abortOnError = true
@@ -598,14 +601,15 @@ BASE_REF="${1:-origin/main}"
 CHANGED=$(git diff --name-only "$BASE_REF"...HEAD)
 
 # Build-wide inputs change everything: run the full suite.
-if echo "$CHANGED" | grep -qE '^(gradle/|build-logic/|settings.gradle.kts|gradle.properties)'; then
+if echo "$CHANGED" | grep -qE '^(gradle/|build-logic/|(build|settings)\.gradle\.kts|gradle\.properties)'; then
   echo "testDebugUnitTest lintDebug"
   exit 0
 fi
 
 # Map each changed file to its module path, for example feature/checkout -> :feature:checkout.
+# "|| true": grep exits 1 when nothing matches (a docs-only PR), which pipefail would turn into a failure.
 MODULES=$(echo "$CHANGED" \
-  | grep -E '^(app|core|feature)/' \
+  | { grep -E '^(app|core|feature)/' || true; } \
   | awk -F/ '{ if ($1 == "app") print ":app"; else print ":" $1 ":" $2 }' \
   | sort -u)
 
@@ -626,7 +630,7 @@ This simple version tests only the changed modules. Production setups also inclu
 > **"We rebuild the release for production after QA approved the internal build."** A rebuild can differ (a dependency resolved differently, a changed environment), and QA did not test it. Build once, upload once, then **promote** the same version code from internal to closed, open and production.
 
 > [!WARNING]
-> Two upload jobs running at once against the same app open competing Play edits; one fails or, worse, one commits the other's half-finished changes. Serialise uploads per app with a concurrency group, and never run uploads from PR builds.
+> Two upload jobs running at once against the same app open competing Play edits: one invalidates the other, whose commit then fails, sometimes after a long build. Serialise uploads per app with a concurrency group, and never run uploads from PR builds.
 
 > [!TRAP]
 > **"Flaky instrumented tests? Turn on retries."** Retries hide real race conditions and make the suite slower. Track pass rates per test, quarantine flaky tests with an owner and a deadline, fix the usual causes (waiting with `Thread.sleep` instead of idling or `waitUntil`, animations on, shared state between tests, real network), and keep blocking checks to a stable smoke set.
@@ -635,7 +639,7 @@ This simple version tests only the changed modules. Production setups also inclu
 > `pull_request_target` with `actions/checkout` of the PR head gives code from a fork access to your secrets and a write token. Use `pull_request` for untrusted code, and if a privileged workflow must react to PRs, make it read only metadata, never execute the PR's code.
 
 > [!TRAP]
-> **"Our version code is the Unix timestamp in minutes."** It changes on every build, breaks task caching for anything that reads it, does not tie the build to a commit, and is about to overflow 2,100,000,000 for most timestamp formats. Derive it from the version and a CI build number.
+> **"Our version code is the Unix timestamp in minutes."** It changes on every build, breaks task caching for anything that reads it and does not tie the build to a commit. Date-style timestamps with minutes (`yyMMddHHmm`) are already over the 2,100,000,000 limit. Derive it from the version and a CI build number.
 
 > [!TRAP]
 > **"The pipeline secret store makes the API key in the app safe."** Anything injected into `BuildConfig` or resources ships in the APK and can be extracted in minutes. The pipeline protects secrets used **to build and upload**, not secrets embedded in the product.
@@ -649,7 +653,7 @@ This simple version tests only the changed modules. Production setups also inclu
 
 On every pull request: validate the Gradle wrapper, then format and static analysis (ktlint, detekt, Android Lint with baselines), unit and Robolectric tests, screenshot tests, and assembling debug and test APKs, followed by a small instrumented smoke suite on emulators. The target is under about 15 minutes, with caches restored and only affected modules checked. Failing checks block the merge, and reports are uploaded as artefacts.
 
-On merge to `main`: the same checks write the build cache, a nightly job runs the full instrumented suite on several API levels and screenshot goldens are refreshed if needed. On a release branch or tag: `bundleRelease` with R8, signed with the upload key from a protected environment, uploaded to the internal track with the Play Developer API, then promoted (not rebuilt) through closed testing to a staged production rollout. Every upload is tagged in Git and its mapping, symbols and AAB are archived.
+On merge to `main`: the same checks write the build cache, a nightly job runs the full instrumented suite on several API levels. On a release branch or tag: `bundleRelease` with R8, signed with the upload key from a protected environment, uploaded to the internal track with the Play Developer API, then promoted (not rebuilt) through closed testing to a staged production rollout. Every upload is tagged in Git and its mapping, symbols and AAB are archived.
 
 > [!SENIOR]
 > I describe the pipeline by its contracts: what blocks a merge, how long a developer waits, what is guaranteed about any build on `main` (releasable), and who can push to production. Tools are interchangeable; those contracts are what the team relies on.
@@ -785,7 +789,7 @@ import javax.inject.Inject
 
 /**
  * Reads version.properties (versionName=5.12.0), creates release/5.12 from main,
- * then bumps main to 5.13.0. Run from a CI job with push rights to main and release/*.
+ * then bumps main to 5.13.0. Run from a CI job with push rights to main and the release branches.
  */
 abstract class ReleaseCutTask @Inject constructor(
     private val exec: ExecOperations,
@@ -796,16 +800,16 @@ abstract class ReleaseCutTask @Inject constructor(
 
     @TaskAction
     fun cut() {
-        val file = versionFile.get().asFile
+        git("fetch", "origin", "main")
+        git("checkout", "-B", "main", "origin/main")
+
+        val file = versionFile.get().asFile   // read after the checkout, so the version is main's latest
         val current = file.readLines()
             .first { it.startsWith("versionName=") }
             .substringAfter("=")
         val (major, minor, _) = current.split(".").map(String::toInt)
         val branch = "release/$major.$minor"
         val next = "$major.${minor + 1}.0"
-
-        git("fetch", "origin", "main")
-        git("checkout", "-B", "main", "origin/main")
 
         // 1. The release branch keeps the current version.
         git("checkout", "-b", branch)
@@ -834,7 +838,7 @@ tasks.register<ReleaseCutTask>("cutRelease") {
 }
 ```
 
-A scheduled CI job runs `./gradlew cutRelease`. The push to `release/5.12` triggers the release workflow, which builds, signs and uploads to the internal track with version codes derived from 5.12.0. Hotfixes later bump the patch number on the release branch only. The task is marked incompatible with the configuration cache because it mutates the repository, which is honest and avoids surprising cache behaviour.
+A scheduled CI job runs `./gradlew cutRelease`. The push to `release/5.12` triggers the release workflow (on GitHub only if the job pushes with a GitHub App or deploy key credential, because pushes made with the default `GITHUB_TOKEN` start no workflows), which builds, signs and uploads to the internal track with version codes derived from 5.12.0. Hotfixes later bump the patch number on the release branch only. The task is marked incompatible with the configuration cache because it mutates the repository, which is honest and avoids surprising cache behaviour.
 
 Trade-off: this could equally be a shell script or a fastlane lane. Keeping it in Gradle means one toolchain and testable Kotlin; keeping it in fastlane makes sense if iOS cuts its train the same way.
 

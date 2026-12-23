@@ -723,7 +723,7 @@ Pipeline rules:
 - **Two-tier memory cache**: strongly held LRU sized in bytes, plus weakly held active images so on-screen images do not count twice.
 - **Lists**: Paging with placeholders and a bounded number of pages in memory; Compose `LazyColumn` with stable keys (state follows the item) and `contentType` (compositions are reused between similar items).
 - **Pressure**: trim on `UI_HIDDEN` and `BACKGROUND`, and cancel prefetch work when the screen stops.
-- **Observability**: PSS per journey in benchmark CI (Macrobenchmark with memory metrics), exit reasons in production broken down by device RAM, and the Android 17 memory-limiter reason as its own metric.
+- **Observability**: RSS per journey in benchmark CI (Macrobenchmark with memory metrics), exit reasons in production broken down by device RAM, and the Android 17 memory-limiter reason as its own metric.
 
 The trade-off to state: more aggressive caching gives smoother scrolling on high-end devices but more background kills and limiter kills on low-end ones, so the budget must scale with the device, not be one number.
 

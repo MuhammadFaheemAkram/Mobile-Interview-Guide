@@ -33,7 +33,7 @@ The scheduler only moves when asked:
 | --- | --- |
 | `runCurrent()` | Runs every task scheduled at the current virtual time, including tasks those tasks schedule at the same time. Time does not move |
 | `advanceTimeBy(n)` | Runs tasks scheduled **strictly before** `currentTime + n`, then sets the time to `currentTime + n`. Tasks scheduled exactly at that moment are not run |
-| `advanceUntilIdle()` | Runs tasks, jumping time forward to each next task, until the queue is empty |
+| `advanceUntilIdle()` | Runs tasks, jumping time forward to each next task, until nothing is left except work in `backgroundScope`, which it does not wait for |
 | `currentTime` | The virtual time in milliseconds |
 | `timeSource` / `testTimeSource` | A `TimeSource` backed by virtual time, for code that measures durations |
 
@@ -71,8 +71,8 @@ Both take a `scheduler` parameter. **All test dispatchers in one test must share
 
 1. Creates a `TestScope` with a `StandardTestDispatcher` (unless you pass a dispatcher), a fresh scheduler, and an exception handler that collects uncaught exceptions.
 2. Runs the body as a coroutine on that dispatcher. Whenever the body suspends and nothing is ready at the current time, the scheduler **automatically advances virtual time** to the next task. So inside `runTest`, a `delay(10_000)` in the body itself returns instantly with `currentTime == 10_000`.
-3. When the body finishes, it runs the scheduler until idle and **waits for all child coroutines of the test scope** to complete.
-4. Cancels `backgroundScope`.
+3. When the body finishes, it keeps running the scheduler and **waits for all child coroutines of the test scope** to complete.
+4. Cancels `backgroundScope`, then runs whatever other scopes (such as `viewModelScope`) still have queued on the scheduler.
 5. Rethrows the first failure, with others attached as suppressed: from the body, from children, or uncaught exceptions from other coroutines that reached the handler while the test ran.
 6. Fails if the whole test does not finish within a **real-time timeout**, 60 seconds by default, configurable with `runTest(timeout = 10.seconds)` or the `kotlinx.coroutines.test.default_timeout` system property. The error lists the coroutines that were still active.
 
@@ -87,8 +87,8 @@ sequenceDiagram
   B->>S: launch and delay enqueue tasks
   S-->>B: run tasks, auto advance time when body waits
   B-->>RT: body returns
-  RT->>S: run until idle
-  RT->>RT: wait for children, cancel backgroundScope
+  RT->>S: run tasks until all children complete
+  RT->>RT: cancel backgroundScope, run remaining tasks
   RT-->>T: rethrow collected failures or pass
 ```
 
@@ -106,7 +106,7 @@ Rules that follow from this:
 
 ### `Dispatchers.Main` in tests
 
-On a JVM test there is no Android main looper, so touching `Dispatchers.Main` fails with "Module with the Main dispatcher had failed to initialize". `viewModelScope` and `lifecycleScope` use `Dispatchers.Main.immediate`, so every ViewModel test needs a replacement.
+On a JVM test there is no Android main looper, so touching `Dispatchers.Main` throws an `IllegalStateException` that tells you to call `Dispatchers.setMain`. `viewModelScope` and `lifecycleScope` use `Dispatchers.Main.immediate`, so every ViewModel test needs a replacement.
 
 `Dispatchers.setMain(dispatcher)` installs a `TestMainDispatcher` that delegates to your dispatcher; `Dispatchers.resetMain()` removes it. Two important details:
 
@@ -127,8 +127,8 @@ The same applies to **scopes**: a repository that launches into an application-l
 
 **StateFlow conflates and skips equal values.** If the ViewModel sets `Loading` then `Success` before the collector gets a chance to run, the collector only sees `Success`. Whether intermediate states are observable depends on the dispatchers:
 
-- With the code under test on `StandardTestDispatcher` and a collector on `UnconfinedTestDispatcher`, the collector runs immediately on each value as it is set, so it sees every distinct state, as long as the code under test suspends between them.
-- If the fake repository returns synchronously (no suspension), `Loading` and `Success` are set in the same task, and no collector can see `Loading`. Make the fake controllable (a `CompletableDeferred`, a `MutableSharedFlow` the test drives) so the test decides when the data arrives.
+- With the code under test on `StandardTestDispatcher` and a collector on `UnconfinedTestDispatcher`, the collector runs immediately on each value as it is set, so it sees every distinct state, even two set in the same task. Turbine collects this way.
+- If the collector cannot run in between, it only sees the last value. That happens when it is queued itself, and also when the ViewModel runs on an `UnconfinedTestDispatcher` as Main and the fake repository returns synchronously (no suspension): the resumed collector waits until the eager coroutine is done, so `Loading` is lost. Make the fake controllable (a `CompletableDeferred`, a `MutableSharedFlow` the test drives) so the test decides when the data arrives.
 
 **`stateIn(scope, WhileSubscribed(...), initial)` only runs its upstream while there is a subscriber.** Reading `value` without any collector returns the initial value forever. A test must subscribe: collect in `backgroundScope` (with an unconfined dispatcher so it subscribes at once), or use Turbine.
 
@@ -170,9 +170,9 @@ What is **not** virtual: `Thread.sleep`, `System.currentTimeMillis()`, real disp
 
 ### Old APIs and recent changes
 
-The 1.5-era API (`runBlockingTest`, `TestCoroutineDispatcher`, `TestCoroutineScope`) was replaced in 1.6 by `runTest`, `StandardTestDispatcher`, `UnconfinedTestDispatcher` and `TestScope`, mainly because `runBlockingTest` ran everything eagerly (hiding ordering) and advanced time in surprising ways. 1.7 replaced `dispatchTimeoutMs` with a whole-test `timeout`, and later versions settled its default at 60 seconds. kotlinx.coroutines 1.11 raised the deprecation levels of the test module's deprecated APIs, so code still on the old API is out of time: migrate to `runTest`.
+The 1.5-era API (`runBlockingTest`, `TestCoroutineDispatcher`, `TestCoroutineScope`) was replaced in 1.6 by `runTest`, `StandardTestDispatcher`, `UnconfinedTestDispatcher` and `TestScope`, mainly because `runBlockingTest` ran everything eagerly (hiding ordering) and advanced time in surprising ways. 1.7 replaced `dispatchTimeoutMs` with a whole-test `timeout`, and 1.8 set its default to 60 seconds. The old API was deprecated step by step and is no longer in the 1.11 artifact, so code that still uses it does not compile: migrate to `runTest`.
 
-Compose UI tests are also moving their effect dispatching from `UnconfinedTestDispatcher` to `StandardTestDispatcher` (opt in with `createComposeRule(effectContext = ...)`), which surfaces the same ordering assumptions there; *Compose UI Tests & Espresso* covers it.
+Compose UI tests made the same move: the v2 test rules (package `androidx.compose.ui.test.junit4.v2`) run effects on a `StandardTestDispatcher`, while the deprecated original rules use an `UnconfinedTestDispatcher`. That surfaces the same ordering assumptions there; *Compose UI Tests & Espresso* covers it.
 
 ## Code examples
 
@@ -353,7 +353,7 @@ class ArticleViewModelTest {
 }
 ```
 
-With a fake that returned immediately, `Loading` would be overwritten in the same task and the second `awaitItem()` would receive `Content`. The controllable fake makes the test express the real sequence.
+With a fake that returned immediately (and Main unconfined, as here), `Loading` would be overwritten before the collector ran and the second `awaitItem()` would receive `Content`. The controllable fake makes the test express the real sequence.
 
 ### Testing `stateIn(WhileSubscribed)` without Turbine
 
@@ -634,7 +634,7 @@ fun `polling stops when the scope is cancelled`() = runTest {
 > **"I used `runTest`, so my `Dispatchers.IO` call is virtual too."** Only work on test dispatchers sharing the test scheduler is virtual. Hard-coded `Dispatchers.IO` or `Default` runs on real threads with real delays and races the assertions. Inject dispatchers and pass `StandardTestDispatcher(testScheduler)`.
 
 > [!TRAP]
-> **"My test never sees `Loading`, so the ViewModel is broken."** StateFlow conflates. If the fake returns synchronously, `Loading` and the result are set in the same task and no collector can observe `Loading`. Make the fake suspend until the test completes it, or assert only on the final state.
+> **"My test never sees `Loading`, so the ViewModel is broken."** StateFlow conflates. If the fake returns synchronously, `Loading` and the result are set in the same task, and a collector that does not get to run in between never sees `Loading`. Make the fake suspend until the test completes it, or assert only on the final state.
 
 > [!TRAP]
 > **"`vm.uiState.value` is still the initial value, the mapping must be wrong."** With `stateIn(WhileSubscribed)` the upstream runs only while someone collects. Subscribe in `backgroundScope` with an `UnconfinedTestDispatcher`, or use Turbine.
@@ -643,7 +643,7 @@ fun `polling stops when the scope is cancelled`() = runTest {
 > **"My test hangs for a minute and then fails."** A child coroutine of the test scope never completes (collecting a hot flow, an infinite loop with `delay`, `awaitCancellation`). `runTest` waits for children until its real-time timeout. Launch long-lived collectors in `backgroundScope`.
 
 > [!TRAP]
-> **"Two `StandardTestDispatcher()` instances are fine."** Each one created inside `runTest` without arguments picks up the current scheduler only when `Dispatchers.Main` is a test dispatcher. Otherwise each gets its own clock, and `advanceUntilIdle()` on one does not drive the other. Always pass `testScheduler` explicitly.
+> **"Two `StandardTestDispatcher()` instances are fine."** One created inside `runTest` without arguments shares the scheduler only when `Dispatchers.Main` is a test dispatcher. Otherwise it gets its own clock: launching on it from the test scope throws "Detected use of different schedulers", and a class that uses it in its own scope never runs when you call `advanceUntilIdle()`. Always pass `testScheduler` explicitly.
 
 > [!WARNING]
 > Forgetting `Dispatchers.resetMain()` leaves a test dispatcher installed for later tests in the same JVM fork, which then share or reference a finished scheduler and fail in confusing, order-dependent ways. Always set and reset Main through a rule or an extension.
@@ -667,7 +667,7 @@ It runs on real time and real ordering. A `delay(5_000)` takes five seconds, so 
 
 ### Q2. What is virtual time and how does `TestCoroutineScheduler` implement it?
 
-Virtual time is a counter, not a clock. The scheduler keeps a queue of tasks ordered by their virtual due time and insertion order. A `delay(n)` on a test dispatcher enqueues the continuation at `currentTime + n` and returns control. The scheduler moves time only when told: `runCurrent()` runs what is due now, `advanceTimeBy(n)` runs tasks strictly before `currentTime + n` and sets the time, and `advanceUntilIdle()` jumps from task to task until the queue is empty. Inside `runTest`, whenever the body suspends with nothing due, time advances automatically.
+Virtual time is a counter, not a clock. The scheduler keeps a queue of tasks ordered by their virtual due time and insertion order. A `delay(n)` on a test dispatcher enqueues the continuation at `currentTime + n` and returns control. The scheduler moves time only when told: `runCurrent()` runs what is due now, `advanceTimeBy(n)` runs tasks strictly before `currentTime + n` and sets the time, and `advanceUntilIdle()` jumps from task to task until only `backgroundScope` work is left. Inside `runTest`, whenever the body suspends with nothing due, time advances automatically.
 
 So a test can simulate an hour of backoff in microseconds and assert exactly when each attempt happened.
 
@@ -682,7 +682,7 @@ Use Standard for the code under test, which is also what `runTest` uses by defau
 
 ### Q4. What does `runTest` do when the body finishes?
 
-It runs the scheduler until idle, so pending tasks and delays complete in virtual time. It then waits for all children of the test scope to complete; if they do not (an infinite collector), it keeps waiting until the real-time timeout, 60 seconds by default, and fails with an error listing the active coroutines. It cancels `backgroundScope`. Finally it throws the first exception it collected (from the body, from children, or uncaught exceptions from other coroutines during the test), with the rest attached as suppressed.
+It keeps running the scheduler, so pending tasks and delays complete in virtual time, and waits for all children of the test scope to complete; if they do not (an infinite collector), it keeps waiting until the real-time timeout, 60 seconds by default, and fails with an error listing the active coroutines. It then cancels `backgroundScope` and runs what other scopes still have queued. Finally it throws the first exception it collected (from the body, from children, or uncaught exceptions from other coroutines during the test), with the rest attached as suppressed.
 
 That is why a test can launch work, return, and still have its failures reported, and why long-lived collectors belong in `backgroundScope`.
 
@@ -712,9 +712,9 @@ Replace Main with a rule because `viewModelScope` uses it. The 5 second stop tim
 
 ### Q9. Why might a test fail to observe an intermediate state such as Loading?
 
-Because StateFlow is conflated and a collector only sees values that are current when it runs. If the ViewModel sets `Loading` and then, without suspending, sets `Success` (because the fake returned synchronously), both happen in one task and `Loading` is overwritten before any collector runs.
+Because StateFlow is conflated and a collector only sees values that are current when it runs. If the ViewModel sets `Loading` and then, without suspending, sets `Success` (because the fake returned synchronously), both happen in one task, and `Loading` is overwritten before a collector that is queued, or nested inside an unconfined Main, gets to run.
 
-Fixes: make the fake suspend until the test releases it (`CompletableDeferred`, a `MutableSharedFlow`, or `coAnswers { delay(100); ... }` with virtual time), and collect with an unconfined dispatcher or Turbine so the collector runs on each change. Or decide that only the final state matters and assert just that. What you should not do is add `delay` in production code to make a test pass.
+Fixes: make the fake suspend until the test releases it (`CompletableDeferred`, a `MutableSharedFlow`, or `coAnswers { delay(100); ... }` with virtual time), and collect with an unconfined dispatcher or Turbine so the collector runs as soon as a value changes. Or decide that only the final state matters and assert just that. What you should not do is add `delay` in production code to make a test pass.
 
 ### Q10. What is Turbine and what does it add over collecting into a list?
 
@@ -754,15 +754,15 @@ To test that an error is handled, assert on the resulting state (`Error` UI stat
 
 ### Q16. What changed between the old `runBlockingTest` API and `runTest`, and what should a codebase on old versions do?
 
-`runBlockingTest` with `TestCoroutineDispatcher` ran coroutines eagerly, advanced time implicitly in ways that were hard to predict, and could not support multiplatform tests. Version 1.6 introduced `runTest`, `TestScope`, `StandardTestDispatcher` (queued by default) and `UnconfinedTestDispatcher` (explicitly eager), plus `backgroundScope` later. Version 1.7 replaced the per-dispatch `dispatchTimeoutMs` with a whole-test `timeout`, now 60 seconds by default. kotlinx.coroutines 1.11 raised the deprecation levels of the old test APIs.
+`runBlockingTest` with `TestCoroutineDispatcher` ran coroutines eagerly, advanced time implicitly in ways that were hard to predict, and could not support multiplatform tests. Version 1.6 introduced `runTest`, `TestScope`, `StandardTestDispatcher` (queued by default) and `UnconfinedTestDispatcher` (explicitly eager), plus `backgroundScope` later. Version 1.7 replaced the per-dispatch `dispatchTimeoutMs` with a whole-test `timeout`, 60 seconds by default since 1.8. The old API is no longer in the 1.11 artifact.
 
 Migration: replace `runBlockingTest` with `runTest`, `TestCoroutineDispatcher` with `StandardTestDispatcher` (or `UnconfinedTestDispatcher` where tests relied on eagerness), pass `testScheduler` to every test dispatcher, move infinite collectors to `backgroundScope`, and fix the tests that now fail, because they were relying on eager execution that hid real ordering bugs.
 
 ### Q17. How would you test a repository that launches work into an application-lifetime scope?
 
-Make the scope a constructor parameter (an injected `@ApplicationScope CoroutineScope` with a `SupervisorJob`), and in the test pass `backgroundScope` or a `TestScope` built on the test scheduler. Then the work the repository launches runs on the virtual clock, its failures are reported, and it is cancelled when the test ends.
+Make the scope a constructor parameter (an injected `@ApplicationScope CoroutineScope` with a `SupervisorJob`), and in the test pass `backgroundScope`. Then the work the repository launches runs on the virtual clock, its failures are reported, and it is cancelled when the test ends.
 
-For example a sync repository that does `appScope.launch { outbox.flush() }` on `save()` can be tested by calling `save()`, `advanceUntilIdle()`, and asserting the fake API received the request. Without injection, the launch would go to a real scope, run on real threads, and outlive the test.
+For example a sync repository that does `appScope.launch { outbox.flush() }` on `save()` can be tested by calling `save()`, then `runCurrent()`, and asserting the fake API received the request. Use `runCurrent()` or `advanceTimeBy` here, because `advanceUntilIdle()` does not wait for work in `backgroundScope`. Without injection, the launch would go to a real scope, run on real threads, and outlive the test.
 
 ### Q18. Your team's coroutine tests are slow and flaky. How do you fix it across a large codebase?
 
@@ -859,13 +859,13 @@ class PricePoller(private val api: PriceApi) {
         errorInterval: Duration = 2.minutes,
     ): Flow<Price> = flow {
         while (true) {
-            val next = try {
-                emit(api.latest())
-                interval
+            val price = try {
+                api.latest()
             } catch (e: IOException) {
-                errorInterval
+                null
             }
-            delay(next)
+            if (price != null) emit(price)            // outside the try: never catch the collector's errors
+            delay(if (price != null) interval else errorInterval)
         }
     }
 }
@@ -927,7 +927,7 @@ class OrderViewModel(private val repo: OrderRepository) : ViewModel() {
 @Test
 fun `second tap is ignored`() = runTest {
     val repo = mockk<OrderRepository>()
-    coEvery { repo.place() } just Runs
+    coEvery { repo.place() } coAnswers { delay(1_000) }
     val vm = OrderViewModel(repo)            // Main replaced with UnconfinedTestDispatcher
 
     vm.placeOrder()
@@ -941,9 +941,9 @@ fun `second tap is ignored`() = runTest {
 
 The guard and the state change are in different places with a dispatch in between: `placeOrder()` checks `_state.value`, but `Saving` is only set once the launched coroutine runs. The guard works only if that coroutine starts before the next tap is handled, which is true for `viewModelScope.launch` called on the main thread (`Main.immediate` runs it in place) and false whenever the launch is dispatched. In the reported case, taps reach `placeOrder()` from a flow of click events collected off the main thread, so both taps read `Idle` and two coroutines each call `place()`. Correctness depended on a dispatcher detail nobody wrote down.
 
-The test passes for the wrong reasons. `UnconfinedTestDispatcher` starts the first coroutine eagerly, so `Saving` is set before the second call, and the mock's `place()` returns instantly, so the first coroutine has already reached `Done` by the time the second call arrives. The test never models "a second tap while the first save is still in flight".
+The test passes for the wrong reason. `UnconfinedTestDispatcher` starts the first coroutine eagerly, so `Saving` is already set when the second call checks it. The test never models "a second tap before the first launched coroutine has started".
 
-A test that catches it uses a queued dispatcher and a repository that suspends:
+A test that catches it uses a queued dispatcher and a repository that suspends until released:
 
 ```kotlin
 @get:Rule val main = MainDispatcherRule(StandardTestDispatcher())
@@ -968,7 +968,7 @@ fun `double tap while saving places one order`() = runTest {
 }
 ```
 
-Fix: make the state transition atomic and synchronous, before launching, and keep the job:
+Fix: change the state synchronously, before launching, keep the job, and call `placeOrder()` only from the main thread (collect the clicks there), because a check followed by a set is not safe from several threads:
 
 ```kotlin
 private var placeJob: Job? = null
@@ -980,24 +980,26 @@ fun placeOrder() {
         _state.value = try {
             repo.place()
             OrderState.Done
-        } catch (e: IOException) {                  // never catch CancellationException here
-            OrderState.Failed
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {                    // IOException, HttpException
+            OrderState.Failed                      // after a timeout the outcome is unknown: check before retrying
         }
     }
 }
 ```
 
-The lessons: unconfined dispatchers and instant mocks make tests pass for the wrong reason; controllable fakes and `StandardTestDispatcher` expose real ordering. For money, the server should also be idempotent (an idempotency key per order attempt), because a client-side guard does not cover retries after process death.
+The lessons: an eager dispatcher can make a test pass for the wrong reason; controllable fakes and `StandardTestDispatcher` expose real ordering. For money, the server should also be idempotent (one idempotency key per order, saved before the first send and reused on every retry), because a client-side guard does not cover retries after process death.
 
 ## Recap
 
 - `kotlinx-coroutines-test` gives a scheduler with virtual time, test dispatchers that run only when the scheduler says so, and `runTest`, which skips delays, waits for children, cancels `backgroundScope` and rethrows failures.
-- `runCurrent` runs what is due now, `advanceTimeBy(n)` runs tasks strictly before `now + n`, `advanceUntilIdle` runs everything. Inside `runTest`, time auto-advances when the body waits.
+- `runCurrent` runs what is due now, `advanceTimeBy(n)` runs tasks strictly before `now + n`, `advanceUntilIdle` runs everything except pending `backgroundScope` work. Inside `runTest`, time auto-advances when the body waits.
 - `StandardTestDispatcher` queues (realistic ordering, default for code under test); `UnconfinedTestDispatcher` starts eagerly (collectors, Main replacement). All must share `testScheduler`.
 - Replace `Dispatchers.Main` with a rule or extension; when Main is a test dispatcher, `runTest` shares its scheduler.
 - Inject dispatchers and long-lived scopes; hard-coded `Dispatchers.IO` escapes virtual time and makes tests race.
-- StateFlow conflates: use controllable fakes to observe intermediate states; `stateIn(WhileSubscribed)` needs a subscriber; replay-0 SharedFlow needs subscription before the action.
+- StateFlow conflates: use controllable fakes and an eager collector to observe intermediate states; `stateIn(WhileSubscribed)` needs a subscriber; replay-0 SharedFlow needs subscription before the action.
 - Turbine: `test {}`, `awaitItem`, `expectNoEvents`, `cancelAndIgnoreRemainingEvents`, `turbineScope` and `testIn` for several flows, standalone `Turbine<T>()` in fakes; its 3 second timeout is wall-clock.
 - Timeouts, debounce and backoff are all `delay`: assert exact schedules with `currentTime`.
 - A hanging test means a child never completed: move collectors to `backgroundScope` or cancel them.
-- The old `runBlockingTest` API is deprecated with raised levels in 1.11: migrate to `runTest` and fix the tests that relied on eager execution.
+- The old `runBlockingTest` API is gone from the 1.11 artifact: migrate to `runTest` and fix the tests that relied on eager execution.

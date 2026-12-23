@@ -102,7 +102,7 @@ Useful when:
 | Situation | Example |
 | --- | --- |
 | Combines several repositories | Feed items joined with user bookmarks and followed topics |
-| Logic reused by several ViewModels | Price formatting rules with currency and tax shared by cart, checkout and order history |
+| Logic reused by several ViewModels | Price calculation rules (tax, discounts) shared by cart, checkout and order history |
 | Non-trivial business rule | Eligibility for a promotion based on account age, region and order history |
 | A multi-step operation with ordering | Validate cart, reserve stock, create payment intent, place order |
 | Shared with iOS via KMP | Domain rules in `commonMain` used by both apps |
@@ -133,9 +133,9 @@ Conventions for good use cases:
 | Network DTO | Remote data source | Backend JSON contract | `NetworkOrder(@SerialName("order_id") val id: String, ...)` |
 | Database entity | Local data source | Table schema, indices, relations | `OrderEntity` with `@Entity` and `@PrimaryKey` |
 | Domain or external model | Domain or `core:model` | Business meaning | `Order(id, items, total: Money, status: OrderStatus)` |
-| UI model | UI layer | What the screen renders | `OrderRowUi(title, formattedTotal, statusColorRole)` |
+| UI model | UI layer | What the screen renders | `OrderRowUi(id, title, total, statusColorRole)` |
 
-Separate models cost mappers, but they decouple change: a backend rename does not reach the UI, a schema migration does not reach the domain. The pragmatic middle ground used by NiA is a shared `core:model` module with plain Kotlin models used across data and UI, plus DTOs and entities kept private to their data sources. UI-specific formatting then happens in the ViewModel or in a UI mapper.
+Separate models cost mappers, but they decouple change: a backend rename does not reach the UI, a schema migration does not reach the domain. The pragmatic middle ground used by NiA is a shared `core:model` module with plain Kotlin models used across data and UI, plus DTOs and entities that only the data modules can see. Locale-dependent formatting then happens in the UI or a UI mapper, so it stays correct after a language change.
 
 ### Now in Android as a reference
 
@@ -239,21 +239,22 @@ data class Order(
     val placedAt: Instant,
 )
 
-enum class OrderStatus { PENDING, PREPARING, ON_THE_WAY, DELIVERED, CANCELLED }
+enum class OrderStatus { PENDING, PREPARING, ON_THE_WAY, DELIVERED, CANCELLED, UNKNOWN }
 
-// core:network (internal to the data side)
+// core:network: not `internal`, because core:data is another module; only core:data depends on this one
 @Serializable
-internal data class NetworkOrder(
+data class NetworkOrder(
     @SerialName("order_id") val id: String,
     val items: List<NetworkOrderItem>,
     @SerialName("total_minor") val totalMinor: Long,
     val currency: String,
     val status: String,
     @SerialName("placed_at") val placedAt: String,
+    @SerialName("updated_at") val updatedAt: String,
 )
 
 interface OrdersNetworkDataSource {
-    suspend fun fetchOrders(since: Instant?): List<NetworkOrder>
+    suspend fun fetchOrders(updatedSince: Instant?): List<NetworkOrder>
     suspend fun cancel(orderId: String)
 }
 
@@ -269,11 +270,21 @@ data class OrderEntity(
 
 @Dao
 interface OrderDao {
+    @Transaction // OrderWithItems is a @Relation, so two queries must see the same data
     @Query("SELECT * FROM orders ORDER BY placedAtEpochMs DESC")
     fun observeAll(): Flow<List<OrderWithItems>>
 
     @Upsert
     suspend fun upsert(orders: List<OrderEntity>)
+
+    @Upsert
+    suspend fun upsertItems(items: List<OrderItemEntity>)
+
+    @Transaction
+    suspend fun upsertWithItems(rows: List<OrderWithItems>) {
+        upsert(rows.map { it.order })
+        upsertItems(rows.flatMap { it.items })
+    }
 
     @Query("UPDATE orders SET status = :status WHERE id = :id")
     suspend fun updateStatus(id: String, status: String)
@@ -281,7 +292,7 @@ interface OrderDao {
 ```
 
 ```kotlin
-// core:data
+// core:data (mapping transport errors to domain errors is left out for brevity)
 interface OrdersRepository {
     fun observeOrders(): Flow<List<Order>>         // reads: a stream from the source of truth
     suspend fun refresh()                           // writes and sync: suspend, main-safe
@@ -302,7 +313,8 @@ internal class OfflineFirstOrdersRepository @Inject constructor(
         val since = syncState.lastOrdersSync()
         val fresh = network.fetchOrders(since)
         dao.upsertWithItems(fresh.map(NetworkOrder::asEntityWithItems))
-        syncState.setLastOrdersSync(fresh.maxOfOrNull { Instant.parse(it.placedAt) } ?: since)
+        // Cursor on updated_at: with placed_at, later status changes to old orders would be missed.
+        syncState.setLastOrdersSync(fresh.maxOfOrNull { Instant.parse(it.updatedAt) } ?: since)
     }
 
     override suspend fun cancel(orderId: String) = withContext(io) {
@@ -316,7 +328,8 @@ internal fun OrderWithItems.asExternalModel() = Order(
     id = order.id,
     items = items.map { it.asExternalModel() },
     total = Money(order.totalMinor, Currency.getInstance(order.currency)),
-    status = OrderStatus.valueOf(order.status),
+    // valueOf() would throw, and break the stream, when the backend adds a status.
+    status = OrderStatus.entries.firstOrNull { it.name == order.status } ?: OrderStatus.UNKNOWN,
     placedAt = Instant.ofEpochMilli(order.placedAtEpochMs),
 )
 ```
@@ -407,7 +420,8 @@ If name validation rules later appear (length, profanity filter, uniqueness chec
 ```kotlin
 // :domain (pure Kotlin JVM module, no Android plugin)
 interface PaymentGateway {
-    suspend fun authorise(amount: Money, method: PaymentMethodId): AuthorisationResult
+    // A retry sends the same key, so an unknown outcome (a timeout) cannot charge twice.
+    suspend fun authorise(amount: Money, method: PaymentMethodId, idempotencyKey: String): AuthorisationResult
 }
 
 sealed interface AuthorisationResult {
@@ -426,7 +440,8 @@ class PlaceOrderUseCase(
         if (snapshot.items.isEmpty()) return PlaceOrderResult.EmptyCart
         if (!snapshot.allInStock) return PlaceOrderResult.OutOfStock(snapshot.unavailable)
 
-        return when (val auth = gateway.authorise(snapshot.total, method)) {
+        // checkoutId is created and saved once per checkout, before the first attempt.
+        return when (val auth = gateway.authorise(snapshot.total, method, idempotencyKey = snapshot.checkoutId)) {
             is AuthorisationResult.Authorised -> PlaceOrderResult.Placed(orders.submit(snapshot, auth.reference))
             is AuthorisationResult.Declined -> PlaceOrderResult.PaymentDeclined(auth.reason)
             AuthorisationResult.NeedsChallenge -> PlaceOrderResult.ChallengeRequired
@@ -438,8 +453,12 @@ class PlaceOrderUseCase(
 internal class CardPaymentGateway @Inject constructor(
     private val sdk: PaymentSdkWrapper,
 ) : PaymentGateway {
-    override suspend fun authorise(amount: Money, method: PaymentMethodId): AuthorisationResult =
-        sdk.confirm(amount.minorUnits, amount.currency.currencyCode, method.value).toDomain()
+    override suspend fun authorise(
+        amount: Money,
+        method: PaymentMethodId,
+        idempotencyKey: String,
+    ): AuthorisationResult =
+        sdk.confirm(amount.minorUnits, amount.currency.currencyCode, method.value, idempotencyKey).toDomain()
 }
 ```
 
@@ -505,7 +524,7 @@ class ModuleBoundaryConventionPlugin : Plugin<Project> {
                     val selfIsFeatureImpl = self.startsWith(":feature:") && self.endsWith(":impl")
                     val otherIsFeatureImpl = other.startsWith(":feature:") && other.endsWith(":impl")
                     when {
-                        selfIsFeatureImpl && otherIsFeatureImpl ->
+                        selfIsFeatureImpl && otherIsFeatureImpl && other != self ->
                             throw GradleException("$self must not depend on $other. Depend on its :api module.")
                         self.startsWith(":core:") && other.startsWith(":feature:") ->
                             throw GradleException("Core module $self must not depend on feature $other.")
@@ -563,7 +582,7 @@ class GetActiveOrdersWithEtaUseCaseTest {
 }
 ```
 
-The fake implements the real interface, so it breaks at compile time when the interface changes, unlike a mock configured with strings of `every {}` calls. This is the NiA approach.
+The fake implements the real interface, so when the interface changes, one class stops compiling and is fixed once, and its behaviour is written once instead of being stubbed again with `every {}` calls in each test. This is the NiA approach.
 
 ### An ADR in the repository
 
@@ -604,7 +623,7 @@ The ADR is written with plain headings so it renders anywhere; in the repository
 > **"The domain layer is mandatory in Google's architecture."** It is explicitly optional. Google recommends it for complex or reused logic. Saying "every app needs use cases" signals template thinking.
 
 > [!TRAP]
-> **Putting `@Entity` or `@Serializable` on domain models to avoid mappers.** It saves a mapper and couples the business model to a table schema and a JSON contract. Then a backend field rename forces a database migration. Mapping at the boundary is cheap insurance; the pragmatic alternative is one shared model module with DTOs and entities kept private.
+> **Putting `@Entity` or `@Serializable` on domain models to avoid mappers.** It saves a mapper and couples the business model to a table schema and a JSON contract. Then a change to the backend contract can force a database migration. Mapping at the boundary is cheap insurance; the pragmatic alternative is one shared model module with DTOs and entities kept private.
 
 > [!TRAP]
 > **Repositories returning `LiveData` or exposing `MutableStateFlow`.** `LiveData` is a UI-layer, Android-bound type; repositories should expose `Flow` and `suspend` functions. Exposing a mutable flow lets any caller write the source of truth.
@@ -619,7 +638,7 @@ The ADR is written with plain headings so it renders anywhere; in the repository
 > **Feature modules depending on each other's `impl`.** It starts with one shortcut ("I just need that composable") and ends in cycles, slow builds and features that cannot be removed. Navigate through `api` keys and move shared UI into `core:ui` or a design system.
 
 > [!TRAP]
-> **A `core:common` or `utils` module that everything depends on.** It becomes a dumping ground; any change recompiles the whole app, and it pulls dependencies into modules that do not need them. Split by purpose (`core:coroutines`, `core:time`) or move code to its user.
+> **A `core:common` or `utils` module that everything depends on.** It becomes a dumping ground; a change to its public API recompiles every module that depends on it, and it pulls dependencies into modules that do not need them. Split by purpose (`core:coroutines`, `core:time`) or move code to its user.
 
 > [!TRAP]
 > **Architecture by diagram only.** Rules not enforced by Gradle visibility, module dependencies or tests are broken within weeks under deadline pressure. Interviewers like candidates who mention fitness functions.
@@ -670,7 +689,7 @@ The risk is business logic creeping into ViewModels. I guard against it with a c
 
 Separate models isolate change. A network DTO follows the backend contract, a Room entity follows the schema, a domain model follows business meaning, and a UI model follows what the screen renders. When the backend renames a field, only the DTO and its mapper change.
 
-The cost is mapping code and allocation, which is small compared to the coupling it removes. I use a pragmatic setup: DTOs and entities are internal to their data sources, one shared `core:model` set is used by data, domain and UI, and UI-specific models only where formatting or display logic justifies them.
+The cost is mapping code and allocation, which is small compared to the coupling it removes. I use a pragmatic setup: DTOs and entities are visible only to the data modules, one shared `core:model` set is used by data, domain and UI, and UI-specific models only where formatting or display logic justifies them.
 
 ### Q7. What does "single source of truth" mean in the data layer?
 
@@ -786,7 +805,7 @@ Assign each responsibility to its layer:
 | Product cache | Room table as the source of truth, `ProductRepository.observeProduct(id)` |
 | Favourites | `FavouritesRepository` over DataStore, exposing `Flow<Set<String>>` |
 | Discount eligibility rule | `IsEligibleForWelcomeDiscountUseCase` in the domain, with an injected `Clock` |
-| Price formatting | UI mapper using the locale, in the feature's UI layer |
+| Price formatting | In the feature's UI, with the current locale; the ViewModel passes the raw `Money` |
 | Screen state and events | Thin `ProductViewModel` combining streams into `ProductUiState` |
 
 ```kotlin
@@ -815,25 +834,34 @@ class ProductViewModel @Inject constructor(
     private val products: ProductRepository,
     private val favourites: FavouritesRepository,
     isEligibleForDiscount: IsEligibleForWelcomeDiscountUseCase,
-    private val priceFormatter: PriceFormatter,
 ) : ViewModel() {
     private val id: String = checkNotNull(savedStateHandle["productId"])
+    private val refreshFailed = MutableStateFlow(false)
 
     val uiState: StateFlow<ProductUiState> = combine(
         products.observeProduct(id),
         favourites.favourites,
         isEligibleForDiscount(),
-    ) { product, favs, eligible ->
-        if (product == null) ProductUiState.Loading
-        else ProductUiState.Content(
-            title = product.title,
-            price = priceFormatter.format(product.price),
-            isFavourite = product.id in favs,
-            showDiscountBanner = eligible,
-        )
+        refreshFailed,
+    ) { product, favs, eligible, failed ->
+        when {
+            product == null && failed -> ProductUiState.Error
+            product == null -> ProductUiState.Loading
+            else -> ProductUiState.Content(
+                title = product.title,
+                price = product.price, // Money, formatted by the composable in the current locale
+                isFavourite = product.id in favs,
+                showDiscountBanner = eligible,
+            )
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProductUiState.Loading)
 
-    init { viewModelScope.launch { runCatchingNonCancellable { products.refresh(id) } } }
+    init {
+        viewModelScope.launch {
+            // Without this flag, a first open that is offline would show Loading forever.
+            refreshFailed.value = runCatchingNonCancellable { products.refresh(id) }.isFailure
+        }
+    }
 
     fun onFavouriteClicked() = viewModelScope.launch { favourites.toggle(id) }
 }

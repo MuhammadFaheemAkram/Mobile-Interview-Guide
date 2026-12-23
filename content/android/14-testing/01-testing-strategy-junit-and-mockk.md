@@ -40,7 +40,7 @@ The modern twist is that **Robolectric and Compose tests on the JVM blur the lin
 
 ### How local tests run
 
-Local tests in `src/test` compile against an `android.jar` whose method bodies are **stubs that throw** `RuntimeException("Method ... not mocked.")`. The Android framework does not exist on the JVM. Gradle runs them with the JUnit platform on the build machine's JDK through the `test<Variant>UnitTest` task.
+Local tests in `src/test` compile against an `android.jar` whose method bodies are **stubs that throw** `RuntimeException("Method ... not mocked.")`. The Android framework does not exist on the JVM. Gradle runs them on the build machine's JDK through the `test<Variant>UnitTest` task, with JUnit 4 by default (JUnit 5 and 6 need the JUnit Platform, see below).
 
 Consequences:
 
@@ -385,6 +385,8 @@ class CheckoutUseCaseTest {
     @Test
     fun `transient failure is retried once, then succeeds`() = runTest {
         every { clock.instant() } returns Instant.EPOCH
+        // The cart id doubles as the idempotency key. After a timeout the first charge may have
+        // gone through, so both attempts must send the same key or the user could pay twice.
         coEvery { payments.charge(any(), any()) } throws IOException("timeout") andThen PaymentResult.Success("tx-2")
 
         val result = useCase.checkout("c1", 500)
@@ -479,10 +481,10 @@ class EmailValidatorJUnit4Test(
         @JvmStatic
         @Parameterized.Parameters(name = "{0} -> {1}")
         fun cases() = listOf(
-            arrayOf("sam@example.com", true),
-            arrayOf("sam@", false),
-            arrayOf("", false),
-            arrayOf("a@b.co", true),
+            arrayOf<Any>("sam@example.com", true),   // <Any> is required: the types are mixed
+            arrayOf<Any>("sam@", false),
+            arrayOf<Any>("", false),
+            arrayOf<Any>("a@b.co", true),
         )
     }
 
@@ -602,7 +604,7 @@ class SessionManagerTest {
 }
 ```
 
-Wall-clock time (`System.currentTimeMillis()`, `Instant.now()`) inside logic is untestable without sleeping. Inject `java.time.Clock` or `kotlin.time.TimeSource`; coroutine delays are handled by virtual time in `runTest`.
+Wall-clock time (`System.currentTimeMillis()`, `Instant.now()`) inside logic is untestable without sleeping. Inject `java.time.Clock` or `kotlin.time.TimeSource`. On a device, measure an age like this session's with a source built on `SystemClock.elapsedRealtime()`: the user can change the wall clock, and `TimeSource.Monotonic` stops in deep sleep. Coroutine delays are handled by virtual time in `runTest`.
 
 ## Pitfalls and interview traps
 
@@ -737,7 +739,7 @@ At team scale: CI records per-test results and flags tests that fail then pass o
 
 ### Q14. How do you test code that depends on the current time?
 
-Inject time. For wall-clock logic (session expiry, "posted 5 minutes ago", daily limits) depend on `java.time.Clock` or `kotlin.time.Clock` and `TimeSource`, and pass a fixed or mutable clock in tests. For coroutine delays and timeouts (`delay`, `withTimeout`, `debounce`), use `runTest`, whose virtual time skips delays and lets you advance time deterministically.
+Inject time. For wall-clock logic ("posted 5 minutes ago", daily limits) depend on `java.time.Clock` or `kotlin.time.Clock` and `TimeSource`, and pass a fixed or mutable clock in tests. For elapsed time such as a session timeout, inject a source built on `SystemClock.elapsedRealtime()`, which a changed device clock does not affect. For coroutine delays and timeouts (`delay`, `withTimeout`, `debounce`), use `runTest`, whose virtual time skips delays and lets you advance time deterministically.
 
 Never call `System.currentTimeMillis()` or `Instant.now()` directly inside logic you want to test, and never sleep in tests. Also pin the time zone, because date boundaries ("today") depend on it.
 
@@ -793,7 +795,7 @@ fun loadsArticles() = runTest {
 
 #### Solution
 
-The test verifies the sequence of calls, not the outcome. The stubbed `observeAll()` returns a fixed list that has nothing to do with what was upserted, so the test would pass even if `refresh()` wrote the wrong data. And the relaxed DAO hides any other call.
+The test verifies the sequence of calls, not the outcome. The stubbed `observeAll()` returns a fixed list that has nothing to do with what was upserted, so the test never proves that a refreshed article comes back out of the repository. Harmless refactors (batching the write, wrapping it in a transaction, reading the DAO lazily) break it, and the relaxed DAO hides any other call, such as one that wipes the table.
 
 A behaviour test uses a fake API and a working store (a fake DAO or in-memory Room) and asserts on what the repository exposes:
 

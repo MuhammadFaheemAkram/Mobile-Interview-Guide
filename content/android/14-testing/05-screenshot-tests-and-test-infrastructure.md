@@ -75,7 +75,7 @@ It requires `@GraphicsMode(GraphicsMode.Mode.NATIVE)` and works best with device
 
 Google's tool takes previews you already have. You put `@Preview` functions annotated with `@PreviewTest` in a `screenshotTest` source set, run an update task to record references, and a validate (or test) task to compare, with an HTML report. Because it uses the same LayoutLib renderer as Android Studio previews, what you see in the IDE is what the test captures.
 
-It is still alpha and experimental. The standalone Gradle plugin (`com.android.compose.screenshot`, last at 0.0.1-alpha16) is marked as no longer maintained; Google now recommends **AGP test suites** with AGP 9.5 or later, where you declare a screenshot test suite in `testOptions` and get tasks such as `updateScreenshotTestDefaultDebugTestSuite` and `testScreenshotTestDefaultDebugTestSuite`, with Configuration Cache support. A module-level `imageDifferenceThreshold` sets the tolerance.
+It is still alpha and experimental. The standalone Gradle plugin (`com.android.compose.screenshot`, last at 0.0.1-alpha16) is marked as no longer maintained; Google now recommends **AGP test suites** with AGP 9.5 or later, where you declare a screenshot test suite in `testOptions` and get tasks such as `updateDebugScreenshotTestDefaultTestSuite` and `testDebugScreenshotTestDefaultTestSuite`, with Configuration Cache support. A module-level `imageDifferenceThreshold` sets the tolerance.
 
 ### Determinism: why screenshot tests flake
 
@@ -95,7 +95,7 @@ The single most important rule: **goldens must be produced by the same environme
 
 ### Thresholds
 
-A threshold of zero is the strictest and catches one-pixel regressions, but turns renderer noise into failures. A large threshold hides real changes: a 1% threshold on a full screen ignores a whole button changing colour. Practical approach: keep a small threshold (a fraction of a percent of pixels) and make the environment deterministic, rather than raising the threshold to absorb noise. Screenshot components and small regions rather than whole screens where possible, because the same pixel change is a larger percentage of a small image.
+A threshold of zero is the strictest and catches one-pixel regressions, but turns renderer noise into failures. A large threshold hides real changes: a 1% threshold on a full screen can ignore a small button changing colour. Practical approach: keep a small threshold (a fraction of a percent of pixels) and make the environment deterministic, rather than raising the threshold to absorb noise. Screenshot components and small regions rather than whole screens where possible, because the same pixel change is a larger percentage of a small image.
 
 ### Storing goldens
 
@@ -134,7 +134,7 @@ In a modular app every feature needs the same fakes, rules and builders. Options
 
 | Approach | What it is | Strengths | Weaknesses |
 | --- | --- | --- | --- |
-| Gradle `testFixtures` | A `testFixtures` source set next to `main`; consumers use `testImplementation(testFixtures(project(":core:data")))` | Fakes live next to the interface they fake; can see `internal` types of the same module | Android support arrived late; Kotlin sources needed an experimental flag in AGP 8.x, so check your AGP version |
+| Gradle `testFixtures` | A `testFixtures` source set next to `main`; consumers use `testImplementation(testFixtures(project(":core:data")))` | Fakes live next to the interface they fake; can see `internal` types of the same module with recent Kotlin plugins | Android support arrived late; Kotlin sources needed an experimental flag in AGP 8.x, so check your AGP version |
 | `core:testing` module | A normal library module with rules, runners, `@TestInstallIn` modules | Simple, works everywhere, used by Now in Android | One big module tends to depend on everything |
 | `core:data-test` style modules | A test module per production module (`:core:data` plus `:core:data-test`) | Fine-grained dependencies, fakes beside their interfaces | More modules to maintain |
 
@@ -294,6 +294,8 @@ roborazzi {
     generateComposePreviewRobolectricTests {
         enable = true
         packages = listOf("com.example.designsystem")   // previews in these packages become tests
+        // Private previews are skipped unless includePrivatePreviews = true. The generated tests also need
+        // the roborazzi-compose-preview-scanner-support and ComposablePreviewScanner test dependencies.
     }
 }
 ```
@@ -303,7 +305,7 @@ roborazzi {
 @Preview(name = "Dark", uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Preview(name = "Font 200%", fontScale = 2f)
 @Composable
-private fun TagChipPreview(@PreviewParameter(TagChipStates::class) state: TagChipState) {
+fun TagChipPreview(@PreviewParameter(TagChipStates::class) state: TagChipState) {
     AppTheme { TagChip(state) }
 }
 
@@ -354,8 +356,8 @@ fun PrimaryButtonPreviewTest() {
 ```
 
 ```bash
-./gradlew :designsystem:updateScreenshotTestDefaultDebugTestSuite   # record references
-./gradlew :designsystem:testScreenshotTestDefaultDebugTestSuite     # verify, HTML report under build/reports/tests
+./gradlew :designsystem:updateDebugScreenshotTestDefaultTestSuite   # record references
+./gradlew :designsystem:testDebugScreenshotTestDefaultTestSuite     # verify, HTML report under build/reports/tests
 ```
 
 The older standalone setup applied the `com.android.compose.screenshot` plugin and used `updateDebugScreenshotTest` and `validateDebugScreenshotTest`; it still appears in many projects but is no longer maintained. Because the whole tool is alpha, pin versions and expect DSL changes.
@@ -363,7 +365,7 @@ The older standalone setup applied the `com.android.compose.screenshot` plugin a
 ### A deterministic screenshot wrapper
 
 ```kotlin
-/** Wrap every screenshot in fixed theme, font scale, locale, layout direction and time. */
+/** Wrap every screenshot in fixed theme, font scale, layout direction and time. Set the locale in the test's device configuration. */
 @Composable
 fun ScreenshotHost(
     darkTheme: Boolean = false,
@@ -396,7 +398,7 @@ fun Avatar(url: String?, modifier: Modifier = Modifier) {
 }
 ```
 
-Every source of variation in the table above becomes a parameter with a fixed default. Image loaders are the most common cause of "blank on CI, fine locally" screenshots; image libraries such as Coil also offer preview or test hooks that return a fixed image in inspection mode.
+The content-side sources of variation in the table above become parameters with fixed defaults; fix the locale in the tool's configuration (a Robolectric qualifier or Paparazzi's `DeviceConfig`). Image loaders are the most common cause of "blank on CI, fine locally" screenshots; image libraries such as Coil also offer preview or test hooks that return a fixed image in inspection mode.
 
 ### Running screenshot tests in CI
 
@@ -418,15 +420,15 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           lfs: true                   # goldens are stored in Git LFS
           ref: ${{ github.head_ref || github.ref }}
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "21"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       - name: Verify
         if: ${{ !inputs.record }}
@@ -444,13 +446,13 @@ jobs:
 
       - name: Upload diffs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: screenshot-diffs
           path: "**/build/outputs/roborazzi/**"
 ```
 
-The design point is in the comments: recording happens on the same Linux image that verifies, triggered by a developer on their branch, and the bot's commit puts the new goldens into the pull request for review. Use the current major versions of these actions in a real pipeline.
+The design point is in the comments: recording happens on the same Linux image that verifies, triggered by a developer on their branch, and the bot's commit puts the new goldens into the pull request for review. One GitHub detail: a push made with the default `GITHUB_TOKEN` does not start another workflow run, so push with a GitHub App token (or re-run the checks) to get verify to run on the new goldens.
 
 ### Test data builders
 
@@ -573,7 +575,7 @@ android {
 ./gradlew :app:createDebugAndroidTestCoverageReport   # needs a connected device or emulator
 ```
 
-JaCoCo is the choice when the organisation already has JaCoCo-based tooling, or when device test coverage must be merged with JVM coverage, which AGP's tasks handle. Kover is usually nicer for Kotlin-heavy, multi-module JVM test coverage.
+JaCoCo is the choice when the organisation already has JaCoCo-based tooling, or when you need coverage from device tests, which Kover does not support. AGP reports each kind of test separately; one merged number usually takes a `JacocoReport` task of your own. Kover is usually nicer for Kotlin-heavy, multi-module JVM test coverage.
 
 ### Shared test code: test fixtures and a testing module
 
@@ -711,7 +713,7 @@ Variation comes from the environment and from the content:
 - **Async content**: images loaded after capture. Use placeholders in inspection mode or a fake image loader.
 - **System-derived theming**: dynamic colour from the wallpaper, system locale. Use static schemes and explicit locales.
 
-A shared host composable (fixed theme, density, locale, clock, inspection mode) applied to every screenshot removes most of these in one place.
+A shared host composable (fixed theme, font scale, layout direction, clock, inspection mode) applied to every screenshot, plus a locale pinned in the test configuration, removes most of these in one place.
 
 ### Q6. How do you choose a diff threshold?
 
@@ -897,7 +899,7 @@ Design notes:
 - Eight images per component is affordable because components are small images; screens would use a reduced list (`configs = listOf(default, darkLargeFont)`).
 - Names are stable and human-readable, so a reviewer sees `primary_button_dark_font200_rtl.png` change and knows exactly which configuration regressed.
 - All variability is in `ScreenshotHost`, so a new dimension (a tablet width, high contrast) is added in one place and the matrix decides where it applies.
-- The helper hides the tool. Switching to Paparazzi would change `captureMatrix` to call `paparazzi.snapshot(name)`, and every component test stays the same.
+- The helper hides the tool. Switching to Paparazzi would change `captureMatrix` to call `paparazzi.snapshot(name)` and add its rule to the test classes; the component test bodies stay the same.
 
 Trade-off: one test method produces many images, so a failure report must list which configurations failed. Some teams prefer one parameterised test per configuration (for example with TestParameterInjector) for clearer reporting at the cost of more test cases.
 

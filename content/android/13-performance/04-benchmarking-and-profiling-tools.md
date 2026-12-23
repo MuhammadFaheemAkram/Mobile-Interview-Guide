@@ -47,7 +47,7 @@ flowchart LR
 
 Macrobenchmark (`androidx.benchmark:benchmark-macro-junit4`) measures **end-user interactions** of a real, release-like build: startup, scrolling, navigation, animations. The key design point is that the benchmark runs in a **separate test APK** (a `com.android.test` module) that controls your app from the outside through UiAutomator and shell commands. Your app is a separate process that it kills, starts and inspects.
 
-For every iteration Macrobenchmark:
+Macrobenchmark works in this order; step 1 happens once per test, steps 2 to 4 repeat for every iteration:
 
 1. Prepares the compilation state of the target app according to `CompilationMode` (it can reset ART profiles and recompile with `cmd package compile`).
 2. Runs your `setupBlock` (for example, pressing home or killing the process for a cold start). Setup is not measured.
@@ -81,10 +81,10 @@ Since 1.5, `MacrobenchmarkScope` extends UiAutomator's `UiAutomatorTestScope`, s
 | Metric | What it extracts | Notes |
 | --- | --- | --- |
 | `StartupTimingMetric` | `timeToInitialDisplayMs`, `timeToFullDisplayMs` | TTFD only if the app calls `reportFullyDrawn` (or Compose `ReportDrawn*`) |
-| `FrameTimingMetric` | `frameDurationCpuMs`, `frameOverrunMs`, `frameCount` as percentiles | `frameOverrunMs` (time past the deadline, negative means headroom) needs API 31+ |
-| `TraceSectionMetric` | Duration of a named trace section you added | Mode `Sum` (default since 1.3), `First`, `Min`, `Max`, `Average`, `Count` |
+| `FrameTimingMetric` | `frameDurationCpuMs`, `frameOverrunMs` as percentiles, plus `frameCount` | `frameOverrunMs` (time past the deadline, negative means headroom) needs API 31+ |
+| `TraceSectionMetric` | Duration of a named trace section you added | Mode `Sum` (default since 1.3), `First`, `Min`, `Max`, `Average`, `Count`; experimental, needs `@OptIn(ExperimentalMetricApi::class)` |
 | `ArtMetric` | JIT activity and classes loaded without verification | Good for proving a Baseline Profile covers a journey (added in 1.4) |
-| `PowerMetric` | Energy or power per rail | Needs a device with on-device power rails (for example recent Pixels); experimental |
+| `PowerMetric` | Energy or power per subsystem, for the whole device | Needs a device with on-device power rails (for example recent Pixels); experimental |
 | `MemoryUsageMetric` | Memory counters from the trace | Experimental |
 
 `FrameTimingMetric` deserves care. `frameDurationCpuMs` is how long the UI thread and render thread spent on the frame. `frameOverrunMs` is how far past its deadline the frame finished, which is what users perceive as jank. A frame can take 12 ms of CPU and still overrun if it started late.
@@ -97,11 +97,11 @@ On Android, how fast your code runs depends on **how ART compiled it**, which de
 | --- | --- | --- |
 | `CompilationMode.None()` | Profiles reset, nothing AOT compiled; JIT still runs | Worst case: first run after a fresh install without any profile |
 | `CompilationMode.Partial()` (default `BaselineProfileMode.Require`) | AOT compiled using the Baseline Profile shipped in the APK | A Play install with your Baseline Profile, before cloud profiles arrive |
-| `CompilationMode.Partial(warmupIterations = N)` | Compiled from a profile gathered by running the journey N times | Roughly a "warmed" device with JIT profile data |
+| `CompilationMode.Partial(BaselineProfileMode.Disable, warmupIterations = N)` | Compiled from a profile gathered by running the journey N times (without `Disable`, on top of the Baseline Profile) | Roughly a "warmed" device with JIT profile data |
 | `CompilationMode.Full()` | Whole app compiled with the `speed` filter | Best case; not what users get, useful as an upper bound |
 | `CompilationMode.Ignore()` | Leave whatever state the app is in | Debugging only |
 
-The classic Baseline Profile proof is to run the same startup benchmark with `None()` and `Partial()` and compare. If `Partial()` is not better, the profile is missing, not installed (no `profileinstaller` dependency), or does not cover the code that runs at startup. Since benchmark 1.5 the `requireAot` safety default is true, so a run that cannot confirm AOT compilation fails rather than silently producing misleading numbers.
+The classic Baseline Profile proof is to run the same startup benchmark with `None()` and `Partial()` and compare. If `Partial()` is not better, the profile does not cover the code that runs at startup. A profile that is missing or cannot be installed (no `profileinstaller` dependency) shows up earlier: the default `BaselineProfileMode.Require` fails the run instead of silently producing misleading numbers.
 
 ### `StartupMode`
 
@@ -229,7 +229,7 @@ The hard part of a CI gate is not running benchmarks, it is **noise**. Even on a
 
 Principles that work:
 
-1. **Real devices, always the same ones.** Emulators are fine for functional tests and Baseline Profile generation, not for timing. Macrobenchmark warns when it runs on an emulator.
+1. **Real devices, always the same ones.** Emulators are fine for functional tests and Baseline Profile generation, not for timing. Macrobenchmark fails with an `EMULATOR` error there unless you suppress it.
 2. **Release-like build**: minified, non-debuggable, profileable, signed with the debug key so CI can install it.
 3. **Enough iterations** (say 10 to 20 for startup) and compare **medians**, with a look at p90 for frame metrics.
 4. **Compare against history, not one previous run.** Keep results in a time series (a database, BigQuery, even CSVs in a bucket) and detect *step changes* rather than reacting to every point. AndroidX's own benchmark CI uses step-fitting over history for this reason.
@@ -316,6 +316,7 @@ android {
 ### A startup benchmark across compilation modes
 
 ```kotlin
+@OptIn(ExperimentalMetricApi::class)        // for TraceSectionMetric
 @RunWith(AndroidJUnit4::class)
 class StartupBenchmark {
 
@@ -440,7 +441,9 @@ The `TraceSectionMetric("HomeRepository.load")` in the startup benchmark above r
 
 ```bash
 # Record 10 s of a system trace with common categories for app work.
+# -a turns on your app's own custom sections; without it they are missing.
 adb shell perfetto -o /data/misc/perfetto-traces/trace.perfetto-trace -t 10s \
+  -a com.example.app \
   sched freq idle am wm gfx view binder_driver hal dalvik input res memory
 
 adb pull /data/misc/perfetto-traces/trace.perfetto-trace .
@@ -516,7 +519,8 @@ fun traceCheckout(context: Context, stop: CancellationSignal) {
         .setCancellationSignal(stop)            // cancel to stop early and keep the result
         .build()
 
-    requestProfiling(context, request, Executors.newSingleThreadExecutor()) { result ->
+    // Only logging here; hand real work (an upload) to WorkManager.
+    requestProfiling(context, request, context.mainExecutor) { result ->
         if (result.errorCode == ProfilingResult.ERROR_NONE) {
             Log.i("Perf", "Trace at ${result.resultFilePath}")
         }
@@ -532,14 +536,17 @@ class SearchViewModel(
     private val perf: FirebasePerformance,
 ) : ViewModel() {
 
+    private var searchJob: Job? = null
+
     fun search(query: String) {
-        viewModelScope.launch {
+        searchJob?.cancel()                         // an older search must not overwrite this one
+        searchJob = viewModelScope.launch {
             val trace = perf.newTrace("search_to_first_result")
             trace.putAttribute("source", "home_bar")    // low cardinality only
             trace.start()
             val results = repo.search(query)
             trace.putMetric("result_count", results.size.toLong())
-            trace.stop()
+            trace.stop()                            // never reached on failure or cancel: nothing is reported
             _state.value = SearchState.Results(results)
         }
     }
@@ -647,7 +654,7 @@ Choice by question: "why is this frame or interaction slow" is a system trace. "
 
 When I need to compare implementations of a hot function or guard it against regression: parsing, sorting, diffing, a custom layout's measure pass, image transformations.
 
-Trustworthiness comes from what the library enforces: warm-up until JIT stabilises, locked clocks on rooted devices to remove frequency scaling and thermal effects, failing the run on a debuggable build or emulator unless you explicitly suppress it, method tracing in a separate phase so it does not affect timing, and allocation counting. Since 1.5 safety defaults such as requiring AOT compilation are on.
+Trustworthiness comes from what the library enforces: warm-up until JIT stabilises, locked clocks on rooted devices to remove frequency scaling and thermal effects, failing the run on a debuggable build or emulator unless you explicitly suppress it, method tracing in a separate phase so it does not affect timing, and allocation counting. Since 1.5 it also requires AOT compilation by default (`requireAot`).
 
 What it cannot tell you is how the code behaves in the app, with cold caches and competing threads. A 2x micro win can be invisible in a journey, so confirm with a macro measurement when the change is meant to help users.
 
@@ -721,7 +728,7 @@ With JankStats the useful metric is a jank percentage per screen and state, for 
 
 ### Q18. What changed for profiling on Android 17?
 
-ProfilingManager gained new triggers for apps on API 37: cold start and OOM, which start a new capture, excessive CPU usage kills, and anomaly and app-compatibility triggers whose capture depends on the anomaly. Combined with Android 17's strict per-device memory limits (process exits with reason `MemoryLimiter:AnonSwap` in `ApplicationExitInfo`), the OOM trigger is the practical way to get a heap profile of what pushed real users over the limit.
+ProfilingManager gained new triggers for apps on API 37: cold start and OOM, which start a new capture, excessive CPU usage kills, and anomaly and app-compatibility triggers whose capture depends on the anomaly. The OOM trigger covers a Java `OutOfMemoryError`. Android 17's new memory limiter is a different death: it kills a process that exceeds a RAM-based limit without throwing anything, and `ApplicationExitInfo` shows `REASON_OTHER` with a description containing `MemoryLimiter:AnonSwap` (a dedicated `REASON_MEMORY_LIMITER` from API 37.2). For that one, the anomaly trigger is the practical way to get a heap dump from just before the kill.
 
 ART on Android 17 uses a generational Concurrent Mark-Compact collector, which changes GC pause patterns in traces. And Android Studio now integrates LeakCanary-style leak detection, which the memory topics cover.
 
@@ -760,6 +767,7 @@ Five problems, each enough to invalidate the result:
 A fixed version:
 
 ```kotlin
+@OptIn(ExperimentalMetricApi::class)
 @Test
 fun coldStartup() = rule.measureRepeated(
     packageName = "com.example.app",
@@ -783,8 +791,8 @@ Then run before and after on the same physical device, compare medians and P90 w
 A Macrobenchmark shows `frameOverrunMs` P90 of 22 ms on the product list. In the trace of a slow iteration, the long frames show this on the main thread:
 
 - `Choreographer#doFrame` 38 ms
-- inside it, `RV OnBindView` 31 ms, repeated for one item
-- under `RV OnBindView`, thread state is mostly **Sleeping**, with a slice `monitor contention with owner DefaultDispatcher-worker-3`
+- inside it, one `RV onBindViewHolder type=0x0` slice of 31 ms (`RV OnBindView` before RecyclerView 1.4)
+- under that slice, thread state is mostly **Sleeping**, with a slice `monitor contention with owner DefaultDispatcher-worker-3`
 
 What is happening, and how do you fix and verify it?
 
@@ -869,7 +877,7 @@ Design notes:
 
 - **Baseline as a median of history** absorbs a single noisy `main` run. Comparing against "the last run" makes the gate flap.
 - **Three limits, take the loosest**: a relative threshold catches real regressions on slow metrics, an absolute floor avoids failing on 3 ms changes in a 25 ms metric, and a noise-based limit (3 times the median absolute deviation) adapts to metrics that are naturally noisy.
-- **Require both runs to breach**: the rerun halves false failures at the cost of a few minutes only when the first run breached.
+- **Require both runs to breach**: if noise alone breaches 5% of the time, two independent runs both breach about 0.25% of the time, at the cost of a few minutes only when the first run breached.
 - **Trade-off**: a looser gate misses small regressions (2% per PR adds up over a quarter). That is why the nightly suite stores every result and runs step detection over the series, catching slow drift that no single PR gate would.
 - **Complexity** is trivial (sorting 10 values); the real cost is device time, so keep the PR suite small.
 

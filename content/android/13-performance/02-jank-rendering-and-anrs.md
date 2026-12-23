@@ -39,7 +39,7 @@ The vitals slow-frame definition uses a fixed 16 ms, but on a 120 Hz display a f
 
 | Source | Level | What you get | Use |
 | --- | --- | --- | --- |
-| `FrameTimingMetric` in Macrobenchmark | Lab | `frameDurationCpuMs` and `frameOverrunMs` percentiles for a journey | Regression tests for scroll and animation |
+| `FrameTimingMetric` in Macrobenchmark | Lab | `frameDurationCpuMs` and `frameOverrunMs` (Android 12+) percentiles for a journey | Regression tests for scroll and animation |
 | Perfetto FrameTimeline (Android 12+) | Lab, deep | Expected and actual timeline per frame, jank type, which layer was late | Root-causing a specific janky frame |
 | `FrameMetrics` (`Window.addOnFrameMetricsAvailableListener`, API 24+) | In-app | Per-frame durations by stage (input, animation, layout, draw, sync, GPU) | Building your own telemetry |
 | JankStats (`androidx.metrics:metrics-performance`) | In-app, production | Per-frame duration, a jank flag, and the UI state you tagged | Field jank by screen and interaction |
@@ -95,7 +95,7 @@ Most jank falls into a short list. Matching the symptom to the list is faster th
 | Cause | Typical symptom in a trace | Views example | Compose example |
 | --- | --- | --- | --- |
 | Expensive work on the main thread | Long Running slice under `doFrame` with your own code | JSON parsing or sorting in `onBindViewHolder` | Sorting or formatting inside a composable body |
-| Inflation and first-time binding | `inflate`, `RV OnBindView`, `RV CreateView` slices during scroll | New view types created mid-scroll, deep XML | Heavy item composition when a new item scrolls in |
+| Inflation and first-time binding | `inflate`, `RV onBindViewHolder`, `RV onCreateViewHolder` slices during scroll | New view types created mid-scroll, deep XML | Heavy item composition when a new item scrolls in |
 | Layout storms | Repeated `measure` and `layout`, `requestLayout` in a loop | `wrap_content` text in a list item changing size each bind, nested weights | Reading scroll state in composition, backwards writes, `SubcomposeLayout` in items |
 | Image decode and upload | Decode slices on main, long `Upload` or texture work on RenderThread | Decoding full-size bitmaps synchronously | Images loaded without a size, so full-resolution decode |
 | Waiting | Main thread Sleeping on a lock or binder | Synchronous `ContentResolver.query` in an adapter | `runBlocking` in a ViewModel getter |
@@ -115,7 +115,7 @@ An ANR is the system deciding that your app is not making progress on something 
 | --- | --- | --- | --- |
 | Input dispatching timed out | `InputDispatcher` in system_server | No response to an input event within 5 s | Yes, if the app is in the foreground |
 | No focused window | `InputDispatcher` | An input event arrives, the app is focused but has no focused window for 5 s, typically a slow activity start | Yes |
-| Broadcast receiver | ActivityManager broadcast queue | `onReceive` not finished: 10 s when the app has a foreground activity, longer (60 s in AOSP) in the background | Background: usually not; the process is killed |
+| Broadcast receiver | ActivityManager broadcast queue | `onReceive` not finished: 10 s for an intent sent with `FLAG_RECEIVER_FOREGROUND`, 60 s for other intents; from Android 14 each can stretch to double when the process is starved of CPU | Background: usually not; the process is killed |
 | Executing service | ActivityManager | `onCreate`, `onStartCommand` or `onBind` not finished within "a few seconds" (AOSP: 20 s foreground, 200 s background) | Depends on perceptibility |
 | Foreground service start | ActivityManager | `startForeground` not called within 5 s of `startForegroundService` (documented value) | ANR, and the app is crashed |
 | Job | JobScheduler | `onStartJob` or `onStopJob` not returning within a few seconds; user-initiated job not calling `setNotification` in time | Silent for apps targeting 13 and lower; explicit from targeting 14 |
@@ -148,7 +148,7 @@ The dump is a snapshot taken **after** the timeout, not at the moment the proble
 - **Blocked on a monitor**: the stack shows `waiting to lock <0x0a1b2c3d> held by thread 47`. Find thread 47 in the same dump; its stack shows what it does while holding the lock (usually I/O or network). The fix is to stop holding that lock across slow work, or stop the main thread from needing it.
 - **In a binder call**: the main thread's top frames are `BinderProxy.transactNative`. The app waited for another process (a system service or another app's provider). Identify which interface from the frames below.
 - **In your code, Running**: a genuine long computation on the main thread. Rare in practice but easy to fix.
-- **`QueuedWork.waitToFinish`** under `handleStopActivity`, `handleServiceArgs` or a broadcast finish: the main thread waits for pending `SharedPreferences.apply()` writes to reach disk. `apply` is asynchronous, but the framework flushes pending writes at these lifecycle points on the main thread.
+- **`QueuedWork.waitToFinish`** under `handleStopActivity`, `handleServiceArgs` or `handleStopService`: the main thread waits for pending `SharedPreferences.apply()` writes to reach disk. `apply` is asynchronous, but the framework flushes pending writes at these lifecycle points on the main thread.
 
 Thread states in the dump (`Runnable`, `Native`, `Waiting`, `TimedWaiting`, `Blocked`, `Sleeping`) map to what the thread was doing; `Blocked` is the one that points at lock contention.
 
@@ -216,6 +216,7 @@ class JankTracker(private val aggregator: JankAggregator) {
 
     fun attach(activity: Activity, sampled: Boolean) {
         if (!sampled) return // e.g. 10% of sessions, decided once per session
+        // Call after setContentView or setContent: the window needs a decor view.
         // The listener is called for every frame: keep it cheap and allocation-light.
         val stats = JankStats.createAndTrack(activity.window) { frame ->
             aggregator.record(frame)
@@ -251,7 +252,6 @@ class JankTracker(private val aggregator: JankAggregator) {
 ```kotlin
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalView
@@ -260,10 +260,10 @@ import androidx.metrics.performance.PerformanceMetricsState
 @Composable
 fun TrackScreen(name: String) {
     val view = LocalView.current
-    DisposableEffect(view, name) {
-        val holder = PerformanceMetricsState.getHolderForHierarchy(view)
-        holder.state?.putState("screen", name)
-        onDispose { holder.state?.removeState("screen") }
+    LaunchedEffect(view, name) {
+        // The next screen overwrites the value. Removing it on dispose would be a bug: the old
+        // screen leaves after the transition and would erase the new screen's tag.
+        PerformanceMetricsState.getHolderForHierarchy(view).state?.putState("screen", name)
     }
 }
 
@@ -273,9 +273,13 @@ fun TrackScrolling(listState: LazyListState, listName: String) {
     LaunchedEffect(listState, listName) {
         val holder = PerformanceMetricsState.getHolderForHierarchy(view)
         // snapshotFlow reads scroll state outside composition: no recomposition per frame.
-        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if (scrolling) holder.state?.putState("scrolling", listName)
-            else holder.state?.removeState("scrolling")
+        try {
+            snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+                if (scrolling) holder.state?.putState("scrolling", listName)
+                else holder.state?.removeState("scrolling")
+            }
+        } finally {
+            holder.state?.removeState("scrolling") // the list left the screen mid-scroll
         }
     }
 }
@@ -391,17 +395,20 @@ class AnrReporter(
     private fun extractMainThread(trace: String): String =
         trace.split("\n\n").firstOrNull { it.startsWith("\"main\"") } ?: "main thread not found"
 
-    // Group ANRs by the first few app frames, ignoring framework idle frames.
+    // Group ANRs by the top frames and lock lines. Lock addresses and thread ids differ in
+    // every dump, so strip them or identical ANRs would never share a signature.
     private fun signatureOf(mainThread: String): String =
         mainThread.lineSequence()
             .map { it.trim() }
             .filter { it.startsWith("at ") || it.startsWith("- waiting to lock") }
             .take(6)
-            .joinToString(" > ")
+            .joinToString(" > ") { it.replace(lockIds, "") }
+
+    private val lockIds = Regex("<0x[0-9a-f]+>|held by thread \\d+")
 }
 ```
 
-The signature puts "waiting to lock" lines first in the grouping, so contention ANRs cluster together. When the main thread is in `nativePollOnce`, flag the report separately: it means the culprit had already finished when the dump was taken.
+The signature includes the "waiting to lock" line without its address and thread id, so contention ANRs on the same code cluster together. When the main thread is in `nativePollOnce`, flag the report separately: it means the culprit had already finished when the dump was taken.
 
 ### StrictMode wired for a team
 
@@ -440,7 +447,11 @@ class DebugApp : Application() {
     }
 
     private fun onViolation(v: Violation) {
-        val signature = v.stackTrace.take(8).joinToString(" > ") { "${it.className}.${it.methodName}" }
+        // The top frames are always StrictMode and file APIs: skip them to reach the caller.
+        val signature = v.stackTrace
+            .filterNot { f -> listOf("android.", "java.", "libcore.").any(f.className::startsWith) }
+            .take(8)
+            .joinToString(" > ") { "${it.className}.${it.methodName}" }
         if (StrictModeAllowList.matches(signature)) return
         Log.w("StrictMode", "${v.javaClass.simpleName}: $signature", v)
         // Instrumented test runs read this registry and fail on new signatures.
@@ -467,16 +478,16 @@ object StrictModeRegistry {
 > **"The main thread is in `nativePollOnce`, so the ANR is a system bug."** The dump is taken after the timeout. An idle main thread means the slow work already finished, or the ANR type was a broadcast or service timeout caused by earlier slow messages. Look at the ANR type, other threads, CPU usage in the report and your breadcrumbs.
 
 > [!TRAP]
-> **"`apply()` is asynchronous, so SharedPreferences cannot cause ANRs."** The framework waits for pending `apply()` writes on the main thread when an activity stops, a service handles a command, and in some broadcast paths. Slow storage plus many writes produces ANRs whose stacks show `QueuedWork.waitToFinish`. Move to DataStore or write less often.
+> **"`apply()` is asynchronous, so SharedPreferences cannot cause ANRs."** The framework waits for pending `apply()` writes on the main thread when an activity stops, a service handles a command or a service stops. Slow storage plus many writes produces ANRs whose stacks show `QueuedWork.waitToFinish`. Move to DataStore or write less often.
 
 > [!TRAP]
 > **Treating every ANR type as user-perceived.** Play's user-perceived ANR rate counts only `Input dispatching timed out`. Broadcast and service ANRs still matter (they kill work and often the process), but the core vital moves with input ANRs, so prioritise those first.
 
 > [!TRAP]
-> **Measuring jank in a debug build.** Debug builds run interpreted with extra checks, and Compose in debug is much slower than in release. Jank findings from a debug build are often fiction. Use a minified release-like build with a Baseline Profile.
+> **Measuring jank in a debug build.** Debug builds skip R8 and run less optimised code with extra checks, and Compose in debug is much slower than in release. Jank findings from a debug build are often fiction. Use a minified release-like build with a Baseline Profile.
 
 > [!TRAP]
-> **Using a fixed 16 ms threshold on a 120 Hz device.** At 120 Hz the deadline is about 8.3 ms. JankStats and FrameTimeline use the real frame interval; a homegrown "frame > 16 ms" counter misses most jank on high refresh rate devices.
+> **Using a fixed 16 ms threshold on a 120 Hz device.** At 120 Hz the deadline is about 8.3 ms. FrameTimeline uses the real deadline; a homegrown "frame > 16 ms" counter misses every late frame between 8.3 and 16 ms. JankStats starts from the real interval too, but its default multiplier of 2 also flags only frames over about 16.7 ms at 120 Hz, so lower `jankHeuristicMultiplier` if you want to count single missed deadlines.
 
 > [!TRAP]
 > **Fixing Buffer Stuffing frames.** Buffer Stuffing is usually a consequence of an earlier late frame. Find the first App Deadline Missed frame in the sequence and fix that.
@@ -522,8 +533,8 @@ The output is "janky frame percentage by screen and interaction, by version and 
 
 ### Q6. Name the most common causes of jank in a RecyclerView, and how you would confirm each.
 
-- **Expensive binding**: formatting, parsing or diffing in `onBindViewHolder`. Confirmed by long `RV OnBindView` slices. Fix by precomputing in the ViewModel and using `DiffUtil` off the main thread (`ListAdapter`).
-- **Inflation during scroll**: `RV CreateView` slices when new view types appear. Fix with fewer view types, a shared `RecycledViewPool` for nested lists, and relying on RecyclerView's prefetch.
+- **Expensive binding**: formatting, parsing or diffing in `onBindViewHolder`. Confirmed by long `RV onBindViewHolder` slices (`RV OnBindView` before RecyclerView 1.4). Fix by precomputing in the ViewModel and using `DiffUtil` off the main thread (`ListAdapter`).
+- **Inflation during scroll**: `RV onCreateViewHolder` slices when new view types appear. Fix with fewer view types, a shared `RecycledViewPool` for nested lists, and relying on RecyclerView's prefetch.
 - **Layout storms**: `wrap_content` items that change size on bind, causing `requestLayout` up the tree. Fix with fixed sizes where possible and `setHasFixedSize(true)` when the list's size does not depend on its content.
 - **Image decode**: full-size decodes or decodes on the main thread. Fix with an image library loading at the target size.
 - **Allocation churn**: GC slices during scroll. Fix by avoiding per-bind allocations.
@@ -535,8 +546,8 @@ Reading fast-changing state (scroll offset, animation value) in composition inst
 ### Q8. What ANR types exist, and what are their thresholds?
 
 - **Input dispatching timed out**: no response to a key or touch within 5 s. Includes the "no focused window" case, where the app is focused but its window is not ready, often a slow activity start.
-- **Broadcast receiver**: `onReceive` not finished in time: 10 s when the app has a foreground activity, longer in the background (60 s in AOSP defaults).
-- **Executing service**: `onCreate`, `onStartCommand` or `onBind` not finishing within a few seconds of the documented budget (AOSP defaults of 20 s foreground and 200 s background).
+- **Broadcast receiver**: `onReceive` not finished in time (AOSP defaults): 10 s for foreground-priority intents (`FLAG_RECEIVER_FOREGROUND`), 60 s for the rest. From Android 14 each can stretch to double when the process is starved of CPU.
+- **Executing service**: `onCreate`, `onStartCommand` or `onBind` not finishing in time (AOSP defaults of 20 s foreground and 200 s background).
 - **Foreground service start**: `startForeground` not called within 5 s of `startForegroundService`, which also crashes the app.
 - **Job**: `onStartJob` or `onStopJob` not returning within a few seconds, or a user-initiated job not calling `setNotification` in time. Explicit for apps targeting Android 14 and higher.
 
@@ -653,7 +664,7 @@ class AccountRepository(private val api: AccountApi) {
     // Non-blocking read for any thread.
     fun currentAccount(): Account? = _account.value
 
-    // Single-flight: concurrent callers share one in-flight sync instead of queueing on a lock.
+    // One sync at a time: a caller that finds one running skips instead of queueing.
     private val syncMutex = Mutex()
 
     suspend fun sync() {
@@ -706,7 +717,7 @@ Cost: one system call and a small read per launch, off the main thread. The trad
 - In Perfetto, start from FrameTimeline's App Deadline Missed frames, then read thread states: Running is work, Sleeping is a wait, Uninterruptible Sleep is I/O, Runnable is starvation.
 - JankStats in production with state tags (screen, interaction) tells you where users see jank; aggregate in the app and sample.
 - Common jank causes: main-thread work, inflation or first composition, layout storms, image decode, waiting on locks or binder, GC churn, uncompiled code, CPU starvation, GPU-heavy layers. "Only the first time" points at compilation and cold caches.
-- ANR types: input (5 s, the only user-perceived type), broadcast (10 s foreground), service (a few seconds), foreground service start (5 s), jobs. Background ANRs usually kill the process silently.
+- ANR types: input (5 s, the only user-perceived type), broadcast (10 s for foreground-priority intents, 60 s otherwise), service (20 s foreground, 200 s background), foreground service start (5 s), jobs. Background ANRs usually kill the process silently.
 - ANR traces are taken after the timeout: `nativePollOnce` means the culprit already finished; `waiting to lock ... held by thread N` means find thread N; `QueuedWork.waitToFinish` means `SharedPreferences.apply()`.
 - User-perceived ANR rate thresholds: 0.47% overall, 8% per device model. Review by device model.
 - StrictMode belongs in debug builds and CI with `penaltyListener`, signatures and an allow-list. Design rules (no locks across I/O, lock-free reads on the main thread) prevent more ANRs than any profiler.

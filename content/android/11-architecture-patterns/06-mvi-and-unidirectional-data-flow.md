@@ -164,7 +164,7 @@ Navigation after a successful payment, a snackbar, a haptic tick: these happen o
 > [!SENIOR]
 > The senior position is: most "events" are really state. "Navigate to receipt" is "payment state = Completed(receiptId)"; the UI navigates when it sees that state and then tells the ViewModel it has done so. Keep a small effect channel for things that genuinely have no state (haptics, opening a share sheet), collect it on `Main.immediate` within the lifecycle, and accept that it is not durable.
 
-Why `Main.immediate` matters for a Channel: when the producer sends on the main thread and the collector runs on `Dispatchers.Main`, the receiving coroutine can take the element and then be dispatched later. If the lifecycle stops in between, the collector is cancelled after the element left the channel, and it is lost. With `Main.immediate`, the collector resumes in the same frame without a dispatch, which closes that window when producer and consumer are both on the main thread.
+Why `Main.immediate` matters for a Channel: when the producer sends on the main thread and the collector runs on `Dispatchers.Main`, the receiving coroutine can take the element and then be dispatched later. If the lifecycle stops in between, the collector is cancelled after the element left the channel, and it is lost. With `Main.immediate`, the collector resumes inline without a dispatch, which closes that window when producer and consumer are both on the main thread.
 
 ### Compose and UDF
 
@@ -176,14 +176,14 @@ Compose is UDF at the language level. A composable is a function of its paramete
 
 Two Compose specifics:
 
-1. **Stability**: a state class containing `List<T>` is treated as unstable unless you use kotlinx immutable collections, a stability configuration file, or rely on strong skipping (the default since the Compose compiler moved into Kotlin 2.0.20, which compares unstable parameters by instance identity). Because MVI produces a new state object per change, passing sub-objects that keep their identity across copies gives cheap skipping.
-2. **One callback**: `onIntent` is a single lambda. A method reference such as `viewModel::onIntent` is stable, so it does not cause recomposition. Many small lambdas (`onRetry`, `onLike`, `onShare`) are equally valid and some teams prefer them for readability; under strong skipping both are memoised.
+1. **Stability**: a state class containing `List<T>` is treated as unstable unless you use kotlinx immutable collections, a stability configuration file, or rely on strong skipping (the default since Kotlin 2.0.20, which compares unstable parameters by instance identity). Because MVI produces a new state object per change, passing sub-objects that keep their identity across copies gives cheap skipping.
+2. **One callback**: `onIntent` is a single lambda. A method reference such as `viewModel::onIntent` is remembered by the Compose compiler (keyed on the receiver), so it does not cause recomposition. Many small lambdas (`onRetry`, `onLike`, `onShare`) are equally valid and some teams prefer them for readability; under strong skipping both are memoised.
 
 ### Libraries at a glance
 
 | Library | Origin | Model | Notes |
 | --- | --- | --- | --- |
-| Orbit MVI | Community (originally Babylon Health) | `ContainerHost` with `intent { reduce { } ; postSideEffect() }` | Light, coroutine-based, KMP support, a test module for state and side-effect assertions |
+| Orbit MVI | Community (originally Babylon Health) | `OrbitContainerHost` with `intent { reduce { } ; postSideEffect() }` | Light, coroutine-based, KMP support, a test module for state and side-effect assertions |
 | Mavericks | Airbnb | `MavericksViewModel<S>`, `setState { copy() }`, `execute` with `Async<T>` | Mature, View-era roots, built-in `Async` loading model, state persistence helpers |
 | Circuit | Slack | `Presenter` is a `@Composable` that returns `UiState`; `Ui` renders it; `eventSink` inside the state | Compose runtime used for presentation logic, built-in navigation, KMP |
 | Molecule | Cash App | Runs a `@Composable` function to produce a `StateFlow` | Not an architecture, a tool: write presenters with `remember`, `LaunchedEffect` and `collectAsState` |
@@ -199,7 +199,8 @@ The Compose **runtime** is a general incremental computation engine, not only a 
 ```kotlin
 @Composable
 fun profilePresenter(events: Flow<ProfileEvent>, repo: ProfileRepository): ProfileState {
-    val user by repo.observeUser().collectAsState(initial = null)
+    // Remember the flow: a new instance on each recomposition would restart the collection.
+    val user by remember(repo) { repo.observeUser() }.collectAsState(initial = null)
     var editing by remember { mutableStateOf(false) }
     LaunchedEffect(events) {
         events.collect { event ->
@@ -369,6 +370,7 @@ object SearchReducer {
                 )
             },
             onFailure = { error ->
+                // The repository reports offline, timeouts and 5xx responses as IOException.
                 state.copy(results = SearchState.Results.Error(retryable = error is java.io.IOException))
             },
         )
@@ -463,8 +465,9 @@ The double-submit guard (`if (state.submitting)`) is a business rule expressed i
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
@@ -475,10 +478,11 @@ import kotlinx.coroutines.withContext
 @Composable
 fun <T> ObserveAsEvents(flow: Flow<T>, key: Any? = null, onEvent: (T) -> Unit) {
     val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnEvent by rememberUpdatedState(onEvent) // the effect outlives this composition's lambda
     LaunchedEffect(lifecycleOwner.lifecycle, flow, key) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             withContext(Dispatchers.Main.immediate) {
-                flow.collect(onEvent)
+                flow.collect { currentOnEvent(it) }
             }
         }
     }
@@ -550,17 +554,18 @@ class CheckoutViewModel(private val orders: OrderRepository) : ViewModel() {
         if (_state.value.placing) return
         _state.update { it.copy(placing = true) }
         viewModelScope.launch {
-            orders.place()
+            orders.place() // sends one saved idempotency key per order, so a retry cannot pay twice
                 .onSuccess { id -> _state.update { it.copy(placing = false, completedOrderId = id) } }
                 .onFailure {
-                    _state.update { s ->
-                        s.copy(placing = false, messages = s.messages + UserMessage(text = "Payment failed"))
-                    }
+                    // Built outside update {}: the random id must not be generated in a retried lambda.
+                    // After a timeout the outcome is unknown, so do not claim that the payment failed.
+                    val message = UserMessage(text = "Order not confirmed yet. Try again to check it.")
+                    _state.update { s -> s.copy(placing = false, messages = s.messages + message) }
                 }
         }
     }
 
-    /** The UI acknowledges: the event is consumed exactly once, even across rotation. */
+    /** The UI acknowledges: the event is cleared once handled and survives rotation until then. */
     fun onNavigatedToReceipt() = _state.update { it.copy(completedOrderId = null) }
 
     fun onMessageShown(id: String) = _state.update { s -> s.copy(messages = s.messages.filterNot { it.id == id }) }
@@ -596,8 +601,8 @@ If the user rotates while the snackbar is visible, the `LaunchedEffect` is cance
 
 ```kotlin
 import androidx.lifecycle.ViewModel
-import org.orbitmvi.orbit.ContainerHost
-import org.orbitmvi.orbit.viewmodel.container
+import org.orbitmvi.orbit.OrbitContainerHost
+import org.orbitmvi.orbit.viewmodel.orbitContainer
 
 data class CartState(val items: List<CartItem> = emptyList(), val total: Money = Money.ZERO)
 
@@ -607,12 +612,13 @@ sealed interface CartSideEffect {
 
 class CartViewModel(
     private val cart: CartRepository,
-) : ViewModel(), ContainerHost<CartState, CartSideEffect> {
+) : ViewModel(), OrbitContainerHost<CartState, CartState, CartSideEffect> {
 
-    override val container = container<CartState, CartSideEffect>(CartState()) {
+    // Orbit 12 names; before it: ContainerHost<State, SideEffect> and container(...).
+    override val container = orbitContainer<CartState, CartSideEffect>(CartState()) {
         // onCreate: runs once when the container is first accessed
         cart.observe().collect { items ->
-            reduce { state.copy(items = items, total = items.sumOf { it.price }) }
+            reduce { state.copy(items = items, total = items.fold(Money.ZERO) { sum, item -> sum + item.price }) }
         }
     }
 
@@ -646,10 +652,13 @@ import kotlinx.coroutines.flow.receiveAsFlow
 
 class SettingsViewModel(private val prefs: SettingsRepository) : ViewModel() {
     private val events = Channel<SettingsEvent>(Channel.UNLIMITED)
+    // One instance: receiveAsFlow() inside the lambda would restart LaunchedEffect(events)
+    // on every recomposition and cancel an event that is still being handled.
+    private val eventFlow = events.receiveAsFlow()
 
     // Immediate mode recomposes as soon as an input changes; no frame clock needed.
     val state: StateFlow<SettingsState> = viewModelScope.launchMolecule(RecompositionMode.Immediate) {
-        settingsPresenter(events.receiveAsFlow(), prefs)
+        settingsPresenter(eventFlow, prefs)
     }
 
     fun onEvent(event: SettingsEvent) { events.trySend(event) }
@@ -657,7 +666,7 @@ class SettingsViewModel(private val prefs: SettingsRepository) : ViewModel() {
 
 @Composable
 fun settingsPresenter(events: Flow<SettingsEvent>, prefs: SettingsRepository): SettingsState {
-    val settings by prefs.observe().collectAsState(initial = Settings.Default)
+    val settings by remember(prefs) { prefs.observe() }.collectAsState(initial = Settings.Default)
     var confirmingReset by remember { mutableStateOf(false) }
 
     LaunchedEffect(events) {
@@ -735,7 +744,7 @@ Reducer tests are the bulk of the suite: they run in milliseconds and cover ever
 > **"MVI means one big state class for the whole app."** No. Redux on the web popularised a global store, but on Android MVI is normally per screen (or per feature flow). App-wide state (session, settings) lives in repositories exposed as Flows, which screens combine into their own state.
 
 > [!TRAP]
-> **Using `MutableSharedFlow()` with default parameters for navigation events.** `replay = 0` and no buffer means `emit` suspends until a subscriber receives it and `tryEmit` returns false; if no subscriber is active (during rotation, while in the back stack) the event is lost. Use state with acknowledgement, or a buffered `Channel` collected on `Main.immediate` within the lifecycle.
+> **Using `MutableSharedFlow()` with default parameters for navigation events.** `replay = 0` and no buffer means that with a subscriber `emit` suspends until it has received the value and `tryEmit` returns false. With no active subscriber (during rotation, while in the back stack) `emit` returns at once, `tryEmit` even returns true, and the event is lost. Use state with acknowledgement, or a buffered `Channel` collected on `Main.immediate` within the lifecycle.
 
 > [!TRAP]
 > **Side effects inside `update {}` or the reducer.** `MutableStateFlow.update` retries the lambda on contention, so a log call, analytics event or `send` inside it can run twice. Reducers return values; effects are emitted after the state change.
@@ -806,7 +815,7 @@ A `Channel` is a queue: each element is received by exactly one receiver, and wi
 
 | | `Channel(BUFFERED)` | `MutableSharedFlow(replay = 0)` |
 | --- | --- | --- |
-| No collector at emit time | Buffered, delivered later | Dropped (`tryEmit` without buffer fails) |
+| No collector at emit time | Buffered, delivered later | Dropped silently (`emit` returns, `tryEmit` returns true) |
 | Two collectors | Elements split between them | Both receive every element |
 | Survives rotation | Yes (lives in the ViewModel) | Only if a collector is active |
 | Survives process death | No | No |
@@ -839,7 +848,7 @@ The Elm style moves even the decision "should I call the network now?" into the 
 
 ### Q9. How do you prevent a stale response from overwriting newer state?
 
-Cancel and check. For "latest wins" work like search, keep the `Job` and cancel it before launching a new one, or express the stream as `queries.debounce(300).flatMapLatest { repo.search(it) }`. That handles cooperative, cancellable calls.
+Cancel and check. For "latest wins" work like search, keep the `Job` and cancel it before launching a new one, or express the stream as `queries.debounce(300).mapLatest { repo.search(it) }` (`flatMapLatest` if the search returns a `Flow`). That handles cooperative, cancellable calls.
 
 As a second line of defence, tag results with the request that produced them (query string, request ID, page number) and have the reducer ignore results that do not match the current state. That protects against non-cancellable work such as a blocking SDK call or a callback API that ignores cancellation.
 
@@ -895,7 +904,7 @@ Teams also over-apply it: putting scroll position or text field cursor state int
 
 Split by independence. The feed content is a sealed type (`Loading`, `Loaded(items, nextPage, appendState)`, `Failed`); filters are a separate data class; inline action status (a like in flight) is a map from item ID to pending action; transient UI messages are a list.
 
-Then the screen state is a data class of those parts, and each section of the UI receives only its part. The ViewModel builds it by combining flows: `combine(filters, repo.feed(filters), pendingActions, messages) { ... }.stateIn(viewModelScope, WhileSubscribed(5_000), initial)`.
+Then the screen state is a data class of those parts, and each section of the UI receives only its part. The ViewModel builds it by combining flows: `combine(filters, filters.flatMapLatest { repo.feed(it) }, pendingActions, messages) { ... }.stateIn(viewModelScope, WhileSubscribed(5_000), initial)`.
 
 Optimistic actions live in the pending map and are reconciled when the repository Flow emits the server truth, which keeps the database as the source of truth rather than the ViewModel.
 
@@ -966,10 +975,18 @@ object LikeReducer {
     fun confirmed(state: FeedState, id: String): FeedState =
         state.copy(inFlight = state.inFlight - id)
 
-    fun failed(state: FeedState, original: Post): FeedState = state.copy(
-        posts = state.posts.map { if (it.id == original.id) original else it },   // rollback
+    /** The message is passed in, because creating its random id here would make the reducer impure. */
+    fun failed(state: FeedState, original: Post, message: UserMessage): FeedState = state.copy(
+        posts = state.posts.map { post ->
+            // Undo only our own change, so a count that moved meanwhile is kept.
+            if (post.id == original.id && post.liked != original.liked) {
+                post.copy(liked = original.liked, likes = post.likes + if (original.liked) 1 else -1)
+            } else {
+                post
+            }
+        },
         inFlight = state.inFlight - original.id,
-        messages = state.messages + UserMessage(text = "Could not update like"),
+        messages = state.messages + message,
     )
 }
 
@@ -995,14 +1012,15 @@ class FeedViewModel(private val api: PostApi) : ViewModel() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.update { LikeReducer.failed(it, before) }
+                val message = UserMessage(text = "Could not update like")
+                _state.update { LikeReducer.failed(it, before, message) }
             }
         }
     }
 }
 ```
 
-The local variables assigned inside `update` are overwritten on every retry, so after the loop they reflect the attempt that succeeded; the lambda itself still has no external side effects. Rollback restores the exact original post rather than toggling again, which stays correct even if the count changed meanwhile from another source. For a feed backed by a database, the better design writes the optimistic value to a local "pending likes" table and lets the repository Flow merge it, so it survives process death.
+The local variables assigned inside `update` are overwritten on every retry, so after the loop they reflect the attempt that succeeded; the lambda itself still has no external side effects. Rollback undoes only this tap (the flag and its plus or minus one) on the current post rather than putting the old copy back, so a count that another source changed meanwhile is not overwritten. For a feed backed by a database, the better design writes the optimistic value to a local "pending likes" table and lets the repository Flow merge it, so it survives process death.
 
 Complexity: each tap is O(n) over the visible posts for the `map`; with a `Map<String, Post>` or an index it is O(1), which only matters for very long in-memory lists.
 
@@ -1044,10 +1062,14 @@ class PaymentViewModel(
     val state: StateFlow<PaymentState> = _state.asStateFlow()
 
     fun pay() {
-        if (_state.value.status == PaymentState.Status.Processing) return
+        val current = _state.value.status
+        if (current is PaymentState.Status.Processing || current is PaymentState.Status.Completed) return
+        // Set before the first send: a retry after a timeout reuses it and cannot charge twice.
+        val key = handle.get<String>(KEY_ATTEMPT)
+            ?: UUID.randomUUID().toString().also { handle[KEY_ATTEMPT] = it }
         _state.update { it.copy(status = PaymentState.Status.Processing) }
         viewModelScope.launch {
-            payments.pay()
+            payments.pay(idempotencyKey = key)
                 .onSuccess { receipt ->
                     handle[KEY_RECEIPT] = receipt          // survives process death
                     _state.update { it.copy(status = PaymentState.Status.Completed(receipt)) }
@@ -1064,7 +1086,10 @@ class PaymentViewModel(
         }
     }
 
-    private companion object { const val KEY_RECEIPT = "pending_receipt" }
+    private companion object {
+        const val KEY_RECEIPT = "pending_receipt"
+        const val KEY_ATTEMPT = "payment_attempt"
+    }
 }
 ```
 
@@ -1083,7 +1108,7 @@ fun PaymentRoute(vm: PaymentViewModel, openReceipt: (String) -> Unit) {
 }
 ```
 
-Why it works: the event is state, so it cannot be dropped by a missing collector. `collectAsStateWithLifecycle` only collects while started, so navigation never happens while stopped. The `handled` flag is set right after navigation in the same effect, so returning to this screen does not trigger it again. `SavedStateHandle` covers process death between success and navigation. The remaining narrow window (navigation done, process killed before `onReceiptOpened`) is acceptable if the receipt destination is idempotent: navigating with `launchSingleTop` or checking the back stack top prevents a duplicate.
+Why it works: the event is state, so it cannot be dropped by a missing collector. `collectAsStateWithLifecycle` only collects while started, so a payment that completes while the app is stopped navigates when the user returns. The `handled` flag is set right after navigation in the same effect, so returning to this screen does not trigger it again. `SavedStateHandle` covers process death between success and navigation, and the saved idempotency key means that paying again after a timeout returns the first payment instead of charging twice (a definite decline should start a new key, a timeout must not). The handle is written out only when the app stops, so an order id created on the server first is safer still against a crash. The remaining narrow window (navigation done, process killed before `onReceiptOpened`) is acceptable if the receipt destination is idempotent: navigating with `launchSingleTop` or checking the back stack top prevents a duplicate.
 
 ### Problem 3: Write a generic, testable reducer store and prove ordering
 
