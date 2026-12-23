@@ -1,11 +1,13 @@
 /**
  * Quick structural check for content files. Run with `npm run check:content`.
  *
- * Checks every topic for: frontmatter with a title, closed code fences with a language,
- * question numbering without gaps, and no level-1 headings.
+ * Checks every topic and `_section.md` for frontmatter the site can read, with a title and a summary.
+ * Checks every topic for: closed code fences with a language, question numbering without gaps,
+ * and no level-1 headings.
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { parse as parseYaml } from 'yaml';
 
 const root = path.resolve('content');
 const problems = [];
@@ -16,7 +18,29 @@ function walk(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory()) walk(full);
+    else if (entry.name === '_section.md') checkFrontmatter(full);
     else if (entry.name.endsWith('.md') && !entry.name.startsWith('_')) check(full);
+  }
+}
+
+/** The site shows the file name when it can't read the frontmatter, so catch that here. */
+function checkFrontmatter(file) {
+  const report = (message) => problems.push(`${path.relative(root, file)}: ${message}`);
+  const front = fs.readFileSync(file, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  if (!front) {
+    report('missing frontmatter');
+    return;
+  }
+  let data;
+  try {
+    data = parseYaml(front[1]) ?? {};
+  } catch (error) {
+    const line = (error.linePos?.[0].line ?? 0) + 1;
+    report(`line ${line}: frontmatter can't be read. Put a title or summary that contains a colon in double quotes.`);
+    return;
+  }
+  for (const field of ['title', 'summary']) {
+    if (typeof data[field] !== 'string' || !data[field].trim()) report(`frontmatter has no ${field} text`);
   }
 }
 
@@ -26,9 +50,7 @@ function check(file) {
   const text = fs.readFileSync(file, 'utf8');
   const report = (message) => problems.push(`${rel}: ${message}`);
 
-  const front = text.match(/^---\r?\n([\s\S]*?)\r?\n---/);
-  if (!front) report('missing frontmatter');
-  else if (!/^title:\s*\S/m.test(front[1])) report('frontmatter has no title');
+  checkFrontmatter(file);
 
   let inFence = false;
   let fenceLine = 0;

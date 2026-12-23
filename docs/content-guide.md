@@ -50,6 +50,8 @@ tags: [dart, async, event-loop]
 ---
 ```
 
+Put a title or summary that contains a colon in double quotes, like `title: "Lists: when to use each"`. Without them the site can't read the frontmatter, and `npm run check:content` fails.
+
 Then the body follows the same order in every topic, so a reader always knows where they are. Skip a part only when it truly does not apply.
 
 1. `## Overview`: what it is and why interviewers ask about it. Short.
