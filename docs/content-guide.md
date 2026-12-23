@@ -6,7 +6,7 @@ Everything the site shows comes from Markdown files in `content/`. The site find
 
 ```
 content/
-  platforms.json                 # the four platforms, their order, colour and status
+  platforms.json                 # the tracks, their order, group, colour and status
   flutter/
     01-dart-language/
       _section.md                # section title and one-line summary
@@ -17,7 +17,10 @@ content/
   ios/
   android/
   react-native/
+  python/
 ```
+
+Each folder next to `platforms.json` is one **track**: a mobile platform, or another field such as Python. The code calls every track a "platform".
 
 - **Order** comes from the number prefix on folders and files (`01-`, `02-`, ...). The prefix is not shown.
 - **URL** comes from the file name without the prefix: `content/flutter/02-async-concurrency/01-event-loop.md` is `/flutter/async-concurrency/event-loop`.
@@ -110,7 +113,7 @@ A `#### Solution` (or `#### Answer`) heading becomes a block that starts collaps
 
 ## Code
 
-Use fenced blocks with a language: `dart`, `swift`, `kotlin`, `objectivec`, `tsx`, `typescript`, `javascript`, `yaml`, `json`, `bash`, `groovy`, `xml`, `toml`, `ruby`, `sql`, `diff`, `text`. Blocks get syntax colours and a Copy button.
+Use fenced blocks with a language: `dart`, `swift`, `kotlin`, `objectivec`, `python`, `tsx`, `typescript`, `javascript`, `yaml`, `json`, `bash`, `groovy`, `xml`, `toml`, `ruby`, `sql`, `dockerfile`, `nginx`, `ini`, `http`, `diff`, `text`. Blocks get syntax colours and a Copy button.
 
 ## Diagrams
 
@@ -127,8 +130,8 @@ Keep labels in double quotes and avoid parentheses inside unquoted labels. If a 
 
 GitHub-style tables work and scroll sideways on small screens.
 
-## Adding a new platform
+## Adding a new track
 
-1. Add or edit the entry in `content/platforms.json` and set `"status": "ready"`.
-2. Create `content/<platform-id>/NN-section/_section.md` and topic files.
-3. Run `npm run dev` and open the platform.
+1. Add an entry to `content/platforms.json`. `group` is the heading it appears under on the home page (`Mobile`, `Backend`, or a new one). Set `"status": "ready"` once it has content.
+2. Create `content/<track-id>/NN-section/_section.md` and topic files.
+3. Run `npm run dev` and open the track.

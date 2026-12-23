@@ -37,8 +37,8 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!platform) document.title = 'Mobile Interview Guide';
-    else if (!sectionSlug) document.title = `${platform.name} · Mobile Interview Guide`;
+    if (!platform) document.title = 'Interview Guide';
+    else if (!sectionSlug) document.title = `${platform.name} · Interview Guide`;
   }, [platform, sectionSlug]);
 
   let page;

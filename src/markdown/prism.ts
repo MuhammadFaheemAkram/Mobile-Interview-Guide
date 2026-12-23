@@ -21,6 +21,11 @@ import 'prismjs/components/prism-sql';
 import 'prismjs/components/prism-diff';
 import 'prismjs/components/prism-graphql';
 import 'prismjs/components/prism-toml';
+import 'prismjs/components/prism-python';
+import 'prismjs/components/prism-docker';
+import 'prismjs/components/prism-nginx';
+import 'prismjs/components/prism-ini';
+import 'prismjs/components/prism-http';
 
 const ALIASES: Record<string, string> = {
   sh: 'bash',
@@ -40,6 +45,11 @@ const ALIASES: Record<string, string> = {
   gradle: 'groovy',
   'c++': 'cpp',
   cxx: 'cpp',
+  py: 'python',
+  python3: 'python',
+  dockerfile: 'docker',
+  systemd: 'ini',
+  env: 'bash',
 };
 
 const NAMES: Record<string, string> = {
@@ -63,6 +73,11 @@ const NAMES: Record<string, string> = {
   graphql: 'GraphQL',
   cpp: 'C++',
   toml: 'TOML',
+  python: 'Python',
+  docker: 'Dockerfile',
+  nginx: 'Nginx',
+  ini: 'INI',
+  http: 'HTTP',
   text: 'Text',
 };
 

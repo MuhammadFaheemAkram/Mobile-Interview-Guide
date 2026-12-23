@@ -3,6 +3,14 @@ import type { Platform, Section, Topic, TopicRef } from './types';
 
 export const platforms = manifest as Platform[];
 
+/** Tracks under their group heading, in the order they appear in `platforms.json`. */
+export const platformGroups = platforms.reduce<{ name: string; platforms: Platform[] }[]>((groups, platform) => {
+  const group = groups.find((item) => item.name === platform.group);
+  if (group) group.platforms.push(platform);
+  else groups.push({ name: platform.group, platforms: [platform] });
+  return groups;
+}, []);
+
 /** One lazy loader per Markdown file. Each topic becomes its own small chunk. */
 const loaders = import.meta.glob<string>(['/content/**/*.md', '!/content/**/_*.md'], {
   query: '?raw',

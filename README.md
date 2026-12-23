@@ -1,23 +1,31 @@
-# Mobile Interview Guide
+# Interview Guide
 
-A senior-level interview preparation guide for mobile engineers, built as a fast static site. It covers concepts, internals, interview questions with full answers, design patterns, concurrency, testing, CI/CD and mobile system design.
+A senior-level interview preparation guide for mobile and backend engineers, built as a fast static site. It covers concepts, internals, interview questions with full answers, design patterns, concurrency, testing, CI/CD and system design.
 
-| Platform | Status |
+### Mobile
+
+| Track | Status |
 | --- | --- |
 | Flutter | Ready: 16 sections, 70 topics, about 980 interview questions |
 | iOS (Swift, SwiftUI, UIKit, Objective-C) | Ready: 17 sections, 86 topics, about 1,450 interview questions |
 | Android (Kotlin, Java, Coroutines, Compose) | Ready: 19 sections, 114 topics, about 2,250 interview questions |
 | React Native (TypeScript, React, New Architecture, Expo) | Ready: 19 sections, 95 topics, about 1,960 interview questions |
 
+### Backend
+
+| Track | Status |
+| --- | --- |
+| Python (asyncio, FastAPI, SQLAlchemy, Postgres) | Ready: 17 sections, 104 topics, about 1,480 interview questions |
+
 ## Reading features
 
 - **Comfortable on any screen:** phone, tablet and laptop layouts, a slide-out menu on small screens, adjustable text size and dark mode.
 - **Light to load:** each topic is its own small file that loads only when opened, so the site stays fast however much content is added.
 - **Offline:** once a page has been opened, it stays readable without a connection.
-- **Search:** full-text search across titles, headings and questions (`Ctrl K`, `⌘K` or `/`). On a platform's pages it searches that platform, with one tap to search all of them. Each platform has its own index, which loads the first time search needs it.
+- **Search:** full-text search across titles, headings and questions (`Ctrl K`, `⌘K` or `/`). On a track's pages it searches that track, with one tap to search all of them. Each track has its own index, which loads the first time search needs it.
 - **Practice mode:** hides every answer so you can test yourself, then reveal answers one by one. Problem solutions start collapsed.
 - **Progress:** mark topics as done and pick up where you left off. Progress is stored in the browser on your device.
-- **Diagrams and code:** Mermaid diagrams, syntax colours for Dart, Swift, Kotlin, TypeScript, C++ and more, with a copy button on every code block.
+- **Diagrams and code:** Mermaid diagrams, syntax colours for Dart, Swift, Kotlin, TypeScript, Python, SQL and more, with a copy button on every code block.
 
 ## Run it locally
 
@@ -52,7 +60,7 @@ content/
 
 The full format, including callouts (`> [!TRAP]`, `> [!SENIOR]`, ...), diagrams and the standard topic structure, is in [docs/content-guide.md](docs/content-guide.md).
 
-To start a new platform, add its folders under `content/<platform-id>/` and set its `status` to `ready` in `content/platforms.json`.
+To start a new track, add its entry to `content/platforms.json` and its folders under `content/<track-id>/`.
 
 ## Deploy
 
@@ -74,7 +82,7 @@ The workflow builds with `BASE_PATH=/<repository-name>/` so links work under the
 ## How it is built
 
 - **Vite + React + TypeScript + Tailwind CSS.**
-- `plugins/content.ts` scans `content/` at build time and produces a small manifest (navigation, reading time, question counts) and one search index per platform, each loaded on demand.
+- `plugins/content.ts` scans `content/` at build time and produces a small manifest (navigation, reading time, question counts) and one search index per track, each loaded on demand.
 - Topic files are loaded with `import.meta.glob`, so each topic becomes its own chunk.
 - Markdown is rendered with `react-markdown` and `remark-gfm`, plus small plugins in `src/markdown/remark.ts` for callouts, question cards and collapsible solutions.
 - Code is highlighted with Prism; Mermaid loads only on pages that contain a diagram.
@@ -86,7 +94,7 @@ src/
   content/                manifest types and topic loading
   markdown/               renderer, remark plugins, code blocks, diagrams
   components/             header, sidebar, search
-  pages/                  home, platform, section and topic pages
+  pages/                  home, track, section and topic pages
   lib/                    router and local storage
 plugins/                  content scanner and service worker template
 content/                  all guide content

@@ -89,15 +89,15 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
         )}
         <Link to="/" className="flex min-w-0 items-center gap-2.5 rounded-lg pr-2 font-extrabold tracking-tight text-slate-900 dark:text-white">
           <LogoMark />
-          <span className="hidden truncate sm:inline">Mobile Interview Guide</span>
+          <span className="hidden truncate sm:inline md:hidden lg:inline">Interview Guide</span>
         </Link>
 
-        <nav className="ml-4 hidden items-center gap-1 md:flex" aria-label="Platforms">
+        <nav className="hidden items-center gap-0.5 md:flex lg:ml-4 lg:gap-1" aria-label="Tracks">
           {platforms.map((platform) => (
             <Link
               key={platform.id}
               to={`/${platform.id}`}
-              className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${
+              className={`whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-semibold transition-colors ${
                 platform.id === platformId
                   ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
@@ -112,7 +112,7 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
           <button
             type="button"
             onClick={onSearch}
-            className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200 sm:w-56"
+            className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200 sm:w-44 lg:w-56"
             aria-label="Search"
           >
             <SearchIcon width={18} height={18} />

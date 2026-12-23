@@ -113,7 +113,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
     setError(false);
     setRendered(false);
     setTocOpen(false);
-    document.title = `${topic.title} · ${platform.name} · Mobile Interview Guide`;
+    document.title = `${topic.title} · ${platform.name} · Interview Guide`;
     rememberTopic(platform.id, topic.id);
     loadTopicBody(topic).then(
       (text) => !cancelled && setBody(text),

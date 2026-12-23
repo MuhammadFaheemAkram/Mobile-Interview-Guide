@@ -2,7 +2,7 @@
   "name": "mobile-interview-guide",
   "version": "1.0.0",
   "private": true,
-  "description": "A senior-level mobile interview preparation guide for iOS, Android, Flutter and React Native.",
+  "description": "A senior-level interview preparation guide for iOS, Android, Flutter, React Native and Python.",
   "author": "Faheem Akram",
   "license": "MIT",
   "type": "module",

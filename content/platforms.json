@@ -2,6 +2,7 @@
   {
     "id": "ios",
     "name": "iOS",
+    "group": "Mobile",
     "tagline": "Swift, SwiftUI, UIKit, Objective-C, structured concurrency and GCD",
     "accent": "#F05138",
     "status": "ready"
@@ -9,6 +10,7 @@
   {
     "id": "android",
     "name": "Android",
+    "group": "Mobile",
     "tagline": "Kotlin, Coroutines, Flow, Jetpack Compose and modern architecture",
     "accent": "#3DDC84",
     "status": "ready"
@@ -16,6 +18,7 @@
   {
     "id": "flutter",
     "name": "Flutter",
+    "group": "Mobile",
     "tagline": "Dart, the three trees, rendering, state, isolates and system design",
     "accent": "#0468D7",
     "status": "ready"
@@ -23,8 +26,17 @@
   {
     "id": "react-native",
     "name": "React Native",
+    "group": "Mobile",
     "tagline": "The New Architecture, JSI, Fabric, TurboModules, Hermes and Expo",
     "accent": "#61DAFB",
+    "status": "ready"
+  },
+  {
+    "id": "python",
+    "name": "Python",
+    "group": "Backend",
+    "tagline": "The language and its internals, asyncio, FastAPI, SQLAlchemy and Postgres, testing, deployment and system design",
+    "accent": "#3776AB",
     "status": "ready"
   }
 ]

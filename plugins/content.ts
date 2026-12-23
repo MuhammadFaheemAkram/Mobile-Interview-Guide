@@ -66,6 +66,7 @@ interface SectionMeta {
 interface PlatformMeta {
   id: string;
   name: string;
+  group: string;
   tagline: string;
   accent: string;
   status: 'ready' | 'planned';

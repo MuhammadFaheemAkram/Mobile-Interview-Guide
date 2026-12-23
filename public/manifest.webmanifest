@@ -1,7 +1,7 @@
 {
-  "name": "Mobile Interview Guide",
+  "name": "Interview Guide",
   "short_name": "Interview Guide",
-  "description": "Senior-level mobile interview preparation for iOS, Android, Flutter and React Native.",
+  "description": "Senior-level interview preparation for iOS, Android, Flutter, React Native and Python.",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",

@@ -88,6 +88,8 @@ body {
 }
 .article :not(pre) > code {
   @apply rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[0.86em] font-medium text-slate-800 dark:bg-slate-800 dark:text-slate-100;
+  /* A long call breaks onto the next line instead of widening the page on a phone. */
+  overflow-wrap: break-word;
 }
 .article :not(pre) > code::before,
 .article :not(pre) > code::after {

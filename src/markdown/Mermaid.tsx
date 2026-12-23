@@ -21,6 +21,17 @@ function normalise(source: string): string {
   return trimmed;
 }
 
+/**
+ * A wide diagram squeezed into a phone screen is unreadable, so it never shrinks below about 70% of
+ * its natural size (labels stay near 11px). Beyond that the figure scrolls sideways.
+ */
+const SMALLEST_SCALE = 0.7;
+
+function smallestWidth(svg: string): number | undefined {
+  const width = Number(svg.match(/viewBox="[-\d.]+ [-\d.]+ ([\d.]+)/)?.[1]);
+  return width ? Math.round(width * SMALLEST_SCALE) : undefined;
+}
+
 export function Mermaid({ code }: { code: string }) {
   const id = 'mmd-' + useId().replace(/[^a-zA-Z0-9]/g, '');
   const [svg, setSvg] = useState<string | null>(null);
@@ -65,7 +76,7 @@ export function Mermaid({ code }: { code: string }) {
   return (
     <figure className="mermaid-diagram not-prose" aria-label="Diagram">
       {svg ? (
-        <div dangerouslySetInnerHTML={{ __html: svg }} />
+        <div style={{ minWidth: smallestWidth(svg) }} dangerouslySetInnerHTML={{ __html: svg }} />
       ) : (
         <div className="mermaid-diagram__loading">Loading diagram…</div>
       )}

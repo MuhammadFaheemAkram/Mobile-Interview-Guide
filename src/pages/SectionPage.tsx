@@ -13,7 +13,7 @@ export function SectionPage({ platform, section }: { platform: Platform; section
   const next = platform.sections[index + 1];
 
   useEffect(() => {
-    document.title = `${section.title} · ${platform.name} · Mobile Interview Guide`;
+    document.title = `${section.title} · ${platform.name} · Interview Guide`;
   }, [platform, section]);
 
   return (

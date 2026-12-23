@@ -24,9 +24,12 @@ export interface Section {
   topics: Topic[];
 }
 
+/** One track of the guide: a mobile platform, or another field such as Python. */
 export interface Platform {
   id: string;
   name: string;
+  /** Heading it appears under on the home page, e.g. `Mobile` or `Backend`. */
+  group: string;
   tagline: string;
   accent: string;
   status: 'ready' | 'planned';

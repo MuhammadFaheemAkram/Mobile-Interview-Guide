@@ -20,12 +20,12 @@ export function PlatformPage({ platform }: { platform: Platform }) {
         <h1 className="mt-4 text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">{platform.name}</h1>
         <p className="mt-3 text-lg text-slate-600 dark:text-slate-300">{platform.tagline}</p>
         <p className="mt-6 leading-relaxed text-slate-600 dark:text-slate-400">
-          This platform follows the same structure as Flutter: the language, concurrency, framework internals, UI, state
-          and architecture, data, platform integration, performance, testing, delivery, system design, problem solving
-          and senior questions. Its content is on the way.
+          This track will follow the same structure as the others: the language, internals, concurrency, architecture,
+          data, performance, testing, delivery, system design, problem solving and senior questions. Its content is on
+          the way.
         </p>
-        <Link to="/flutter" className="mt-8 inline-flex items-center gap-1 rounded-xl bg-slate-900 px-5 py-3 font-bold text-white hover:bg-slate-700 dark:bg-white dark:text-slate-900">
-          Read the Flutter guide <ChevronRight width={18} height={18} />
+        <Link to="/" className="mt-8 inline-flex items-center gap-1 rounded-xl bg-slate-900 px-5 py-3 font-bold text-white hover:bg-slate-700 dark:bg-white dark:text-slate-900">
+          Choose another track <ChevronRight width={18} height={18} />
         </Link>
       </div>
     );

@@ -66,8 +66,9 @@ const searchable = platforms.filter((platform) => platform.status === 'ready' &&
 const EXAMPLES: Record<string, string[]> = {
   flutter: ['isolates', 'keys', 'riverpod', 'ride hailing'],
   ios: ['actors', 'retain cycle', 'diffable', 'ride hailing'],
+  python: ['asyncio', 'GIL', 'N+1', 'dependency injection'],
 };
-const DEFAULT_EXAMPLES = ['concurrency', 'retain cycle', 'isolates', 'system design'];
+const DEFAULT_EXAMPLES = ['concurrency', 'dependency injection', 'testing', 'system design'];
 
 interface Hit {
   id: string;
@@ -238,7 +239,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
             <span className="text-slate-500 dark:text-slate-400">Search in</span>
             {[
               { value: false, label: current.name },
-              { value: true, label: 'All platforms' },
+              { value: true, label: 'All tracks' },
             ].map((option) => (
               <button
                 key={option.label}
