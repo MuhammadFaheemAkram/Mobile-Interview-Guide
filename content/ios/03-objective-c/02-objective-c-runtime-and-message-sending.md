@@ -103,7 +103,7 @@ KVC (`valueForKey:`, `setValue:forKey:`) reads and writes properties by string n
 
 KVO is built on the runtime with **isa-swizzling**. The first time an object is observed for a key:
 
-1. The runtime creates (once per class) a dynamic subclass named `NSKVONotifying_ClassName`.
+1. Foundation creates (once per class) a dynamic subclass named `NSKVONotifying_ClassName`.
 2. In that subclass it overrides the setter of the observed property so it calls `willChangeValueForKey:`, the original setter, then `didChangeValueForKey:`, which notifies observers.
 3. It also overrides `class` to return the original class (hiding the trick), `dealloc` for cleanup, and a private `_isKVOA`.
 4. It sets the observed object's `isa` to the new subclass.
@@ -117,7 +117,7 @@ So `[obj class]` still says `Person`, but `object_getClass(obj)` reveals `NSKVON
 | When | When the image is loaded, before `main` | Lazily, before the first message to the class |
 | Called for | Every class **and every category** that implements it | Once per class; if a subclass does not implement it, the superclass's runs again for the subclass |
 | Inheritance | Not inherited; superclasses before subclasses, classes before categories | Normal message, so inherited; a category's version replaces the class's |
-| Environment | Other classes may not be loaded yet; no autorelease pool guarantees | Runtime fully set up; thread-safe, blocks other threads messaging the class |
+| Environment | Very early: other classes' `+load` and your C++ static initialisers may not have run yet | Runtime fully set up; thread-safe, blocks other threads messaging the class |
 | Cost | Adds to launch time for every launch | Paid on first use |
 | Typical use | Swizzling (carefully) | One-time setup of statics; guard with `if (self == [MyClass class])` |
 
@@ -125,7 +125,7 @@ So `[obj class]` still says `Person`, but `object_getClass(obj)` reveals `NSKVON
 
 Swift uses static dispatch where it can and **vtable** dispatch for overridable class methods: the call site loads a function pointer at a fixed offset in the class metadata and calls it. Protocol requirements go through **witness tables**. Neither involves a selector, a cache or a runtime lookup, and both allow inlining and specialisation when the compiler can see the concrete type (`final`, `private`, whole-module optimisation).
 
-On Apple platforms Swift classes still have Objective-C-compatible metadata, and `NSObject` subclasses are real Objective-C classes. But a method only appears in the Objective-C method list if it is `@objc`, and Swift call sites still use the vtable even then. Only `dynamic` forces Swift callers through `objc_msgSend`, which is why KVO and swizzling need `@objc dynamic`.
+On Apple platforms Swift classes still have Objective-C-compatible metadata, and `NSObject` subclasses are real Objective-C classes. But a method only appears in the Objective-C method list if it is `@objc`, and Swift call sites still use the vtable even then (the exception is an `@objc` member declared in a class extension, which has no vtable slot and uses message dispatch). For members in the class body, only `@objc dynamic` forces Swift callers through `objc_msgSend`, which is why KVO and swizzling need `@objc dynamic`.
 
 ## Code examples
 
@@ -249,6 +249,8 @@ The method is added on first use and cached like any other, so the resolution co
 @end
 
 // scrollView.delegate = (id<UIScrollViewDelegate>)multicast;  now several objects receive scroll callbacks
+// Keep a strong reference to multicast (delegate is weak), and add the delegates before assigning it:
+// UIKit caches which optional methods the delegate responds to.
 ```
 
 This only makes sense for `void` delegate methods: with several targets, a return value would come from whichever ran last.
@@ -400,7 +402,7 @@ Because a `SEL` has no type, two unrelated classes declaring the same selector w
 
 ### Q4. What happens when an object receives a message it does not implement?
 
-The runtime gives it four chances before crashing:
+The runtime gives it three chances before crashing:
 
 1. **Dynamic method resolution**: `+resolveInstanceMethod:` (or `+resolveClassMethod:`) is called. If it adds an implementation with `class_addMethod` and returns `YES`, the lookup is retried.
 2. **Fast forwarding**: `-forwardingTargetForSelector:`. Returning another object resends the same message to it, almost as cheaply as a normal send.
@@ -467,7 +469,7 @@ Consequences: only changes through the setter or KVC notify; direct ivar writes 
 
 For `valueForKey:@"name"`, the default `NSObject` implementation tries accessor methods first (`getName`, `name`, `isName`, `_name`), then indexed collection accessors (`countOfName` and friends), then, if `+accessInstanceVariablesDirectly` returns `YES`, instance variables `_name`, `_isName`, `name`, `isName`. Failing all, it calls `valueForUndefinedKey:`, which throws `NSUnknownKeyException`. Setting works similarly, and `setNilValueForKey:` handles `nil` for scalar properties.
 
-It is powerful (bindings, collection operators like `@sum.price`, generic serialisers) but risky: keys are strings, so typos and renames are runtime crashes; it can reach private instance variables, which is fragile and, against system classes, may break with any OS update; and it boxes scalars. A classic crash is a storyboard outlet connection left pointing to a removed property, which is a KVC `setValue:forUndefinedKey:` exception at load time. In Swift, `KeyPath` gives the same flexibility with compile-time checking.
+It is powerful (bindings, collection operators like `@sum.price`, generic serialisers) but risky: keys are strings, so typos and renames are runtime crashes; it can reach private instance variables, which is fragile and, against system classes, may break with any OS update; and it boxes scalars. A classic crash is a storyboard outlet connection left pointing to a removed property, which is a KVC `setValue:forUndefinedKey:` exception at load time. In Swift, `KeyPath` covers most of these uses with compile-time checking.
 
 ### Q11. Compare `+load` and `+initialize`.
 
@@ -481,7 +483,7 @@ Prefer `+initialize` (or a `dispatch_once` static) for one-time setup, because i
 
 `isKindOfClass:` returns `YES` if the receiver is an instance of the class or any subclass. `isMemberOfClass:` returns `YES` only for that exact class. `respondsToSelector:` asks whether the object can handle a message, including through dynamic resolution or forwarding if the class overrides it (proxies do).
 
-Class clusters make `isMemberOfClass:` almost always the wrong choice: `[[NSArray array] isMemberOfClass:[NSArray class]]` is `NO` because the object is a private subclass, and `[@"x" isMemberOfClass:[NSString class]]` is `NO` too. KVO subclasses affect `object_getClass` but not `isKindOfClass:` or `class`, because KVO overrides `class`.
+Class clusters make `isMemberOfClass:` almost always the wrong choice: `[[NSArray array] isMemberOfClass:[NSArray class]]` is `NO` because the object is a private subclass, and `[@"x" isMemberOfClass:[NSString class]]` is `NO` too. KVO changes what `object_getClass` returns, but `class` and `isMemberOfClass:` are unaffected because KVO overrides `class`, and `isKindOfClass:` still works because the KVO class is a subclass.
 
 In practice, prefer `respondsToSelector:` for optional protocol methods and capability checks, `isKindOfClass:` for type checks, and `conformsToProtocol:` for protocol checks, which only reports declared conformance, not whether the methods are implemented.
 
@@ -501,7 +503,7 @@ Options when profiling shows message sends matter:
 
 - Move the hot loop into C or Swift operating on plain data.
 - Cache the `IMP` with `methodForSelector:` and call it as a typed function pointer (old but valid).
-- Mark Objective-C methods `__attribute__((objc_direct))` (Clang, Xcode 12+), or the class with `objc_direct_members`: the method is compiled as a direct C function call, invisible to the runtime, which also saves metadata size. Direct methods cannot be overridden, swizzled, called via `performSelector:` or KVO-observed.
+- Mark Objective-C methods `__attribute__((objc_direct))` (Clang, Xcode 12+), or a whole `@implementation` with `objc_direct_members`: the method is compiled as a direct C function call, invisible to the runtime, which also saves metadata size. Direct methods cannot be overridden, swizzled, called via `performSelector:` or KVO-observed.
 - In Swift, avoid `dynamic` and `@objc` on hot members and mark classes `final`.
 
 For almost all UI code, message sending is not a bottleneck and none of this is needed.
@@ -583,7 +585,6 @@ Without using Foundation's KVO, write a function `ObserveSetter(id object, NSStr
 #import <objc/message.h>
 
 static const void *HandlerKey = &HandlerKey;
-static const void *SetterNameKey = &SetterNameKey;
 
 static void ObservedSetter(id self, SEL _cmd, id newValue) {
     // Call the original setter on the real superclass (the class before we swizzled isa).

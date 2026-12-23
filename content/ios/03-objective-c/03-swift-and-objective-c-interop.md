@@ -55,7 +55,7 @@ flowchart LR
 | `NSArray<NSString *> *`, `NSDictionary<K, V> *` | `[String]`, `[K: V]` |
 | `id`, `id<Protocol>` | `Any`, `any Protocol` |
 
-Unsigned `NSUInteger` usually becomes `Int`, `BOOL` becomes `Bool`, and C structs and functions import as Swift structs and global functions.
+`NSUInteger` becomes `Int` in Apple's system frameworks but `UInt` in your own headers, `BOOL` becomes `Bool`, and C structs and functions import as Swift structs and global functions.
 
 ### What crosses from Swift to Objective-C
 
@@ -73,7 +73,7 @@ Unsigned `NSUInteger` usually becomes `Int`, `BOOL` becomes `Bool`, and C struct
 
 `@objcMembers` on a class infers `@objc` for all of its members that can be represented. Since Swift 4 (SE-0160), members of `NSObject` subclasses are **not** `@objc` by default, which reduced binary size; you opt in where needed.
 
-`dynamic` is separate: it tells Swift callers to dispatch through `objc_msgSend` instead of the vtable, so runtime changes (KVO, swizzling) affect Swift callers too. `@objc` alone exposes the member but Swift code still calls it statically.
+`dynamic` is separate: combined with `@objc`, it tells Swift callers to dispatch through `objc_msgSend` instead of the vtable, so runtime changes (KVO, swizzling) affect Swift callers too. `@objc` alone exposes the member, but Swift code still calls it through the vtable, or directly if it is `final` (an `@objc` member declared in a class extension is the exception: it uses message dispatch).
 
 Objective-C **cannot subclass** a Swift class. The generated header marks Swift classes with `objc_subclassing_restricted`. Swift subclassing Objective-C classes works normally.
 
@@ -109,7 +109,7 @@ Any Swift `Error` can become an `NSError`. By default its domain is derived from
 
 ### Completion handlers and `async`
 
-Since Swift 5.5, an Objective-C method whose last parameter is a completion block (with conventional names such as `completion`, `completionHandler` or `reply`), that returns `void`, and that calls the block exactly once, is imported twice: the original completion-handler form and an `async` form. If the block has an `NSError *` parameter, the `async` version `throws`. The other direction works too: an `@objc` Swift `async` method is exported to Objective-C as a method taking a completion handler.
+Since Swift 5.5, an Objective-C method whose last parameter is a completion block (with conventional names such as `completion`, `completionHandler` or `reply`) and that returns `void` is imported twice: the original completion-handler form and an `async` form. If the block has an `NSError *` parameter, the `async` version `throws`. The other direction works too: an `@objc` Swift `async` method is exported to Objective-C as a method taking a completion handler.
 
 The bridge uses a continuation internally, so the Objective-C contract matters: if the implementation never calls the block, the Swift `await` never resumes; if it calls it twice, the program traps or misbehaves.
 
@@ -129,7 +129,7 @@ The header stays the source of truth for Objective-C callers, so nothing changes
 
 A **module map** describes a set of C or Objective-C headers as a Clang module: a name, an umbrella header, and what it exports. Frameworks generate one when `DEFINES_MODULE` is on, which is what lets Swift `import` them and Objective-C use `@import`. Modules make header parsing cacheable and avoid the textual-include problems of large bridging headers.
 
-Swift Package Manager targets are single-language: a target is either Swift or C-family. Objective-C code goes in its own target with public headers in `include/`, SwiftPM generates the module map, and a Swift target depends on it. If Objective-C needs to call Swift in a package, you depend on the Swift target's generated header or invert the dependency through a protocol, which is one reason packages push you to clean layering.
+Up to Swift 6.4, Swift Package Manager targets are single-language: a target is either Swift or C-family (SE-0541 lifts this in Swift 6.5, for packages that adopt the new tools version). Objective-C code goes in its own target with public headers in `include/`, SwiftPM generates the module map, and a Swift target depends on it. If Objective-C needs to call Swift in a package, you depend on the Swift target's generated header or invert the dependency through a protocol, which is one reason packages push you to clean layering.
 
 ## Code examples
 
@@ -377,7 +377,7 @@ module LegacyCore {
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "Marking a method `@objc` makes Swift dispatch it dynamically." `@objc` only adds an Objective-C entry point. Swift callers still use the vtable unless the member is also `dynamic`.
+> "Marking a method `@objc` makes Swift dispatch it dynamically." `@objc` only adds an Objective-C entry point. Swift callers still use the vtable unless the member is also `dynamic` (or is declared in a class extension).
 
 > [!TRAP]
 > "Objective-C can subclass any `NSObject`-derived Swift class." It cannot: Swift classes are marked as not subclassable from Objective-C. This shapes migrations: a base class with Objective-C subclasses must stay Objective-C (or use `@objc @implementation`) until those subclasses move.
@@ -417,7 +417,7 @@ The pattern: in `.h` files, forward-declare Swift types with `@class SwiftThing;
 
 - `@objc` gives one declaration an Objective-C entry point: a selector, an entry in the class's method list, and a thunk that bridges argument types. It is required for `#selector`, target-action, `@objc` protocols and Objective-C callers. It fails to compile if the types are not representable in Objective-C.
 - `@objcMembers` on a class applies `@objc` to every member that can be represented, which is convenient for classes used heavily from Objective-C but increases binary size and metadata.
-- `dynamic` changes how **Swift** calls the member: through `objc_msgSend` instead of the vtable or a direct call. That is needed when the Objective-C runtime modifies behaviour at runtime: KVO-observed properties and swizzled methods. Without it, Swift callers would bypass the change.
+- `dynamic`, used with `@objc`, changes how **Swift** calls the member: through `objc_msgSend` instead of the vtable or a direct call. That is needed when the Objective-C runtime modifies behaviour at runtime: KVO-observed properties and swizzled methods. Without it, Swift callers would bypass the change.
 
 So `@objc` is about visibility, `dynamic` is about dispatch. `@objc dynamic var progress` is the typical combination for KVO.
 
@@ -480,7 +480,7 @@ It solves two old migration pains. Normally, rewriting a class in Swift changes 
 
 A framework target cannot use a bridging header. Instead, its public Objective-C headers are listed in the umbrella header, `DEFINES_MODULE` produces a module map, and the framework's own Swift code sees those headers through the module. Private Objective-C headers can be exposed to the framework's Swift through a private module map, though it is simpler to keep the Objective-C surface small. Objective-C code inside or outside the framework sees Swift through the framework's generated header, and only `public` or `open` `@objc` declarations appear there.
 
-Swift Package Manager targets are single-language. Objective-C lives in its own target with public headers in an `include/` directory (SwiftPM generates the module map if you do not provide one), and the Swift target depends on it. Objective-C code calling Swift in the same package therefore needs a separate dependency direction, often a protocol declared on the Objective-C side and implemented in Swift. This forces cleaner layering, which is useful during migrations.
+Swift Package Manager targets are single-language up to Swift 6.4 (SE-0541 allows mixed-source targets from Swift 6.5). Objective-C lives in its own target with public headers in an `include/` directory (SwiftPM generates the module map if you do not provide one), and the Swift target depends on it. Objective-C code calling Swift in the same package therefore needs a separate dependency direction, often a protocol declared on the Objective-C side and implemented in Swift. This forces cleaner layering, which is useful during migrations.
 
 ### Q12. Can you subclass between the two languages?
 
@@ -492,7 +492,7 @@ This has migration consequences: if `BaseViewController` has fifty Objective-C s
 
 ### Q13. How does Swift 6 concurrency checking interact with Objective-C code?
 
-Objective-C has no `Sendable` or actor isolation, so the importer needs annotations. `NS_SWIFT_UI_ACTOR` marks a class or method as `@MainActor`; Apple's UIKit headers use it, which is why `UIView` is main-actor isolated in Swift. `NS_SWIFT_SENDABLE` and `NS_SWIFT_NONSENDABLE` declare whether a type is `Sendable`. Unannotated Objective-C classes are treated as non-`Sendable`, so passing them across actors produces errors in Swift 6 mode.
+Objective-C has no `Sendable` or actor isolation, so the importer needs annotations. `NS_SWIFT_UI_ACTOR` marks a class or method as `@MainActor`; Apple's UIKit headers use it, which is why `UIView` is main-actor isolated in Swift. `NS_SWIFT_SENDABLE` and `NS_SWIFT_NONSENDABLE` declare whether a type is `Sendable`. Unannotated Objective-C classes are treated as non-`Sendable`, so passing them across actors is an error in Swift 6 mode unless the compiler can prove the value is no longer used on the sending side.
 
 Practical approach in a mixed codebase:
 
@@ -662,7 +662,8 @@ extension LegacyGeocoder {
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 once.install(continuation)
-                lookupAddress(for: location) { address, error in
+                // @Sendable: the block may be called on any thread, so it must not inherit main-actor isolation.
+                lookupAddress(for: location) { @Sendable address, error in
                     if let address { once.finish(.success(address)) }
                     else { once.finish(.failure(error ?? GeocodeError.noResult)) }
                 }
@@ -680,7 +681,7 @@ extension LegacyGeocoder {
 }
 ```
 
-The imported `async` variant trusts the Objective-C contract, so the wrapper uses its own continuation. `OneShot` makes sure it is resumed exactly once, whichever happens first: the completion, the timeout or task cancellation, and it also handles cancellation that arrives before the continuation is installed. Late or duplicate completions are ignored instead of crashing. The class is main-actor isolated (from `NS_SWIFT_UI_ACTOR`), so `self` is `Sendable` and can be captured by the cancellation handler. Once the Objective-C side always calls its completion, the timeout can go and callers can use the generated `async` method directly.
+The imported `async` variant trusts the Objective-C contract, so the wrapper uses its own continuation. `OneShot` makes sure it is resumed exactly once, whichever happens first: the completion, the timeout or task cancellation, and it also handles cancellation that arrives before the continuation is installed. Late or duplicate completions are ignored instead of crashing. `cancelAllLookups` also stops other callers' lookups on the same instance, so give each concurrent lookup its own geocoder. The class is main-actor isolated (from `NS_SWIFT_UI_ACTOR`), so `self` is `Sendable` and can be captured by the cancellation handler. Once the Objective-C side always calls its completion, the timeout can go and callers can use the generated `async` method directly.
 
 ## Recap
 

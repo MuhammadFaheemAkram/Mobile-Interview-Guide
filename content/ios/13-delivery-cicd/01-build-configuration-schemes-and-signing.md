@@ -57,7 +57,7 @@ Three common ways to model dev, staging and production:
 Most teams combine the first two: an xcconfig per environment, a configuration that includes it, and a shared scheme per environment. Values such as `API_BASE_URL` are exposed to Swift through `Info.plist` with `$(API_BASE_URL)` and read once at launch into a typed `AppConfig`.
 
 > [!NOTE]
-> Swift packages only know two configurations, debug and release. Xcode maps a custom configuration to a package configuration by name: anything not called Debug builds packages as release. If a package must behave differently per environment, pass that through your app's config at runtime, not through package build settings.
+> Swift packages only know two configurations, debug and release. Xcode maps a custom configuration to a package configuration by name: a name containing "debug" or "development" (`Debug-Dev`) builds packages as debug, and any other name (`Staging`) builds them as release. If a package must behave differently per environment, pass that through your app's config at runtime, not through package build settings.
 
 ### Info.plist and generated plists
 
@@ -284,12 +284,15 @@ struct AppConfig: Sendable {
 ### Inspecting a signed build
 
 ```bash
+# An .ipa is a zip archive, so unpack it first.
+unzip -q build/export/Rides.ipa -d build/export
+
 # Which certificate signed it, and is the signature valid?
 codesign -dvvv build/export/Payload/Rides.app
 codesign --verify --deep --strict --verbose=2 build/export/Payload/Rides.app
 
 # Which entitlements does the binary actually claim?
-codesign -d --entitlements :- build/export/Payload/Rides.app
+codesign -d --entitlements - --xml build/export/Payload/Rides.app
 
 # What does the embedded profile allow? (decode the CMS envelope)
 security cms -D -i build/export/Payload/Rides.app/embedded.mobileprovision | plutil -p -
@@ -366,7 +369,7 @@ With bitcode, Apple recompiled your app on its servers, so the binary users ran 
 
 ### Q9. How does symbolication work, and what do you do when a crash is unsymbolicated?
 
-The crash report lists each frame as an image name plus address, and each loaded image with its UUID and load address. The symbolicator finds the dSYM whose UUID matches, subtracts the load address (the image slide), and looks up the address in the DWARF data to get function, file and line, including inlined frames.
+The crash report lists each frame as an image name plus address, and each loaded image with its UUID and load address. The symbolicator finds the dSYM whose UUID matches, subtracts the image's load address, adds the dSYM's own base address, and looks up the result in the DWARF data to get function, file and line, including inlined frames.
 
 When frames are unsymbolicated I check, in order: is a dSYM for that UUID uploaded (`dwarfdump --uuid` on the archive); was `DEBUG_INFORMATION_FORMAT` set to `dwarf-with-dsym` for that configuration and target; is the frame from a third-party binary that shipped without dSYMs; and did the build come from a CI run whose archive was discarded. To fix the process, the dSYM upload step runs in the same job that uploads the build, and fails the job if any UUID is missing.
 

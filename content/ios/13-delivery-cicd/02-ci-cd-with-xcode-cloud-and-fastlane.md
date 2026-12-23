@@ -53,7 +53,7 @@ Xcode Cloud is Apple's hosted CI, configured from Xcode or App Store Connect and
 - **Custom scripts** live in a `ci_scripts` folder next to the project or workspace. Three names are hooks: `ci_post_clone.sh` (install tools, generate code), `ci_pre_xcodebuild.sh` (per action, before `xcodebuild`), `ci_post_xcodebuild.sh` (after the action: upload dSYMs, notify, tag). They must be executable and committed.
 - **Environment variables** describe the run: `CI_WORKFLOW`, `CI_XCODEBUILD_ACTION`, `CI_BUILD_NUMBER`, `CI_BRANCH`, `CI_TAG`, `CI_PULL_REQUEST_NUMBER`, `CI_ARCHIVE_PATH`, `CI_PRIMARY_REPOSITORY_PATH`. Variables marked secret are redacted in logs.
 - **Build numbers** come from Xcode Cloud's own counter (`CI_BUILD_NUMBER`), which you can move forward in settings to stay above previous uploads.
-- Swift packages must have a committed `Package.resolved`; Xcode Cloud does not resolve versions freely. Packages that contain macros need trust: either approve them in Xcode before the first cloud build or skip fingerprint validation in `ci_post_clone.sh` for packages you vet.
+- Swift packages must have a committed `Package.resolved`; Xcode Cloud does not resolve versions freely. Packages that contain macros need trust, and approving them in Xcode is stored only on your Mac, so skip fingerprint validation in `ci_post_clone.sh` once you have vetted the packages.
 
 Xcode Cloud's strengths are zero signing setup and tight integration with TestFlight and App Store Connect. Its limits are less control over machines and caching, a compute-hours budget, and fewer integrations than general CI, so large teams often use it for archives and TestFlight and keep complex checks elsewhere, or use self-managed CI end to end.
 
@@ -159,7 +159,7 @@ platform :ios do
       workspace: WORKSPACE,
       scheme: "Rides-Dev",
       testplan: "UnitAndSnapshot",
-      devices: ["iPhone 16"],
+      devices: ["iPhone 17"],
       result_bundle: true,
       output_types: "junit",
       number_of_retries: 1,
@@ -170,7 +170,8 @@ platform :ios do
   desc "Archive the production app and send it to TestFlight"
   lane :beta do |options|
     api_key = asc_key
-    match(type: "appstore", app_identifier: APP_ID, readonly: true, api_key: api_key)
+    # Bundle IDs (app and widget) come from the Matchfile.
+    match(type: "appstore", readonly: true, api_key: api_key)
 
     build = (latest_testflight_build_number(api_key: api_key, app_identifier: APP_ID) + 1).to_s
     increment_build_number(build_number: build, xcodeproj: "Rides.xcodeproj")
@@ -280,7 +281,7 @@ jobs:
 
   test:
     needs: lint
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -318,9 +319,11 @@ jobs:
   beta:
     if: github.event_name == 'push'
     needs: test
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 60
     environment: testflight          # requires approval rules and scopes the secrets
+    permissions:
+      contents: write                # the lane pushes a git tag
     steps:
       - uses: actions/checkout@v4
         with:
@@ -550,19 +553,20 @@ Your PR pipeline does a clean build, runs 2,400 unit tests, 300 snapshot tests a
 # Job 1: build
 xcodebuild build-for-testing \
   -workspace Rides.xcworkspace -scheme Rides-Dev \
-  -destination 'platform=iOS Simulator,name=iPhone 16' \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
   -derivedDataPath build/DerivedData \
   -clonedSourcePackagesDirPath SourcePackages
 
-# Jobs 2 to 4: test, each with its own -only-testing or test plan
+# Jobs 2 to 4: test, each with its own -only-testing or test plan.
+# The .xctestrun name includes the SDK version and architecture, so look it up in CI.
 xcodebuild test-without-building \
-  -xctestrun build/DerivedData/Build/Products/Rides-Dev_UnitTests_iphonesimulator.xctestrun \
-  -destination 'platform=iOS Simulator,name=iPhone 16' \
+  -xctestrun build/DerivedData/Build/Products/Rides-Dev_UnitTests_iphonesimulator27.0-arm64.xctestrun \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
   -parallel-testing-enabled YES \
   -resultBundlePath build/UnitTests.xcresult
 ```
 
-Expected time: about 1 minute lint, 6 to 8 minutes build, 4 to 6 minutes for the slowest test shard, so roughly 12 to 15 minutes, at a similar macOS cost because the clean build no longer repeats per shard and UI tests mostly moved to nightly.
+Expected time: about 1 minute lint, 6 to 8 minutes build, 4 to 6 minutes for the slowest test shard, so roughly 12 to 15 minutes, at a similar macOS cost because the shards reuse one build and most UI tests moved to nightly.
 
 ### Problem 2: Automate the release train cut
 

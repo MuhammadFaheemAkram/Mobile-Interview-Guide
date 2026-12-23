@@ -64,7 +64,7 @@ The iOS track has seventeen sections, numbered 00 to 16. They build on each othe
 | 03 | Objective-C & Interop | Messaging, the runtime, categories, swizzling, bridging, mixed codebases | Deep dive |
 | 04 | Concurrency | GCD, operation queues, locks, async/await, actors, `Sendable`, Swift 6 data-race safety, approachable concurrency | Deep dive, coding, code review |
 | 05 | UIKit | View and controller lifecycle, Auto Layout, the render loop, collection views, diffable data sources | Deep dive, live coding |
-| 06 | SwiftUI | View identity and lifetime, the attribute graph, state, Observation, layout, navigation, performance | Deep dive, live coding |
+| 06 | SwiftUI | View identity and lifetime, the attribute graph, state, Observation, layout, navigation, performance, UIKit interop, accessibility | Deep dive, live coding |
 | 07 | Combine & RxSwift | Publishers, operators, schedulers, back pressure, RxSwift, migration to `AsyncSequence` | Deep dive, code review |
 | 08 | Networking, Data & Persistence | `URLSession`, caching, Codable, Core Data, SwiftData, sync, offline | Design, deep dive |
 | 09 | App Lifecycle & Platform | Scenes, background execution, push, extensions, widgets, deep links, permissions | Deep dive, design |
@@ -88,7 +88,7 @@ Every topic page uses the same parts in the same order. Knowing the order lets y
 | How it works under the hood | The compiler, runtime or framework mechanism behind the API | Read carefully, then explain it out loud without looking |
 | Code examples | Compiling, idiomatic Swift 6 code, with older APIs where interviewers still expect them | Type the important ones yourself in a playground or test target |
 | Pitfalls and interview traps | The answers that sound right but are wrong | Re-read the day before |
-| Interview questions | 12 to 16 questions, fundamentals first, senior last | Practise in Practice mode |
+| Interview questions | Usually 14 to 16 questions, fundamentals first, senior last | Practise in Practice mode |
 | Problem solving | Exercises with collapsed solutions | Attempt before opening |
 | Recap | 6 to 10 bullets | Final revision |
 
@@ -157,7 +157,7 @@ Plan for about 90 minutes on weekdays and 3 hours on one weekend day. Each week 
 | 15 | Networking, caching, Codable, persistence, Core Data vs SwiftData | Design a retry, caching and pagination policy |
 | 16 | App lifecycle, background tasks, push, extensions, deep links | Explain what happens to your app 30 seconds after backgrounding |
 | 17 | Architecture: MVVM, TCA, coordinators, DI, modularisation with SPM | Sketch the module graph of your current app |
-| 18 | Performance: launch, scrolling, memory, Instruments | Profile one real hitch with the Time Profiler and Hangs instrument |
+| 18 | Performance: launch, scrolling, memory, Instruments | Profile one real scroll hitch with the Animation Hitches template and Time Profiler |
 | 19 | Testing: Swift Testing, XCTest, doubles, snapshot and UI tests | Write a test pyramid for a 20-person iOS team |
 | 20 | Build, signing, CI/CD, release, security and privacy manifests | Draw your release pipeline from merge to phased release |
 | 21 | Mock: SwiftUI or UIKit live-coding task from section 15, timed | Review against "what the interviewer looks for" |
@@ -170,7 +170,7 @@ Plan for about 90 minutes on weekdays and 3 hours on one weekend day. Each week 
 | 23 | Two design case studies | Draw both on paper in 40 minutes each |
 | 24 | Two more design case studies | Add offline, background and rollout to each |
 | 25 | Senior engineering questions | Answer 10 out loud |
-| 26 | Behavioral: prepare 8 core STAR stories | One page per story with numbers |
+| 26 | Behavioral: prepare the 9 core STAR stories | One page per story with numbers |
 | 27 | Full mock loop with a friend or a recorded session | List the three weakest answers |
 | 28 | Rapid-fire revision, rest | Sleep well |
 
@@ -185,7 +185,7 @@ Use this when the interview is already booked. Skip anything you use daily and g
 | 3 | UIKit lifecycle and render loop, SwiftUI identity and state, Observation | Two Swift problems and one UI live-coding task, timed |
 | 4 | Architecture, DI, modularisation, networking and persistence | Testing strategy, CI/CD, release and security |
 | 5 | System design framework and two case studies | One more case study, drawn under time |
-| 6 | Senior engineering questions and 8 STAR stories | Mock behavioral round, recorded |
+| 6 | Senior engineering questions and the 9 core STAR stories | Mock behavioral round, recorded |
 | 7 | Rapid-fire revision sheet, all TRAP callouts | Rest. No new material |
 
 > [!WARNING]
@@ -204,8 +204,8 @@ Here is the structure applied to a question that comes up in almost every loop.
 
 **Question:** What is the difference between `Task { }` and `DispatchQueue.global().async { }`?
 
-- **Direct answer:** `DispatchQueue.global().async` submits a closure to a GCD queue that runs on a thread from the dispatch thread pool. `Task { }` creates an unstructured Swift task that inherits the current actor isolation, priority and task-local values, and runs on the Swift concurrency runtime, not on a dispatch queue you chose.
-- **Mechanism:** GCD can create more threads when work blocks, which leads to thread explosion if many blocks wait on locks or I/O. The Swift cooperative pool is limited to roughly one thread per CPU core. A task runs until it reaches an `await`, where it suspends and frees the thread instead of blocking it. If you start `Task { }` inside a `@MainActor` method, the task body is main-actor isolated, so it runs on the main thread between suspension points. Use `Task.detached` or a `@concurrent` function when you need to leave the actor.
+- **Direct answer:** `DispatchQueue.global().async` submits a closure to a GCD queue that runs on a thread from the dispatch thread pool. `Task { }` creates an unstructured Swift task that inherits the current actor isolation (inside an `actor`, only if the body uses `self`), priority and task-local values, and runs on the Swift concurrency runtime, not on a dispatch queue you chose.
+- **Mechanism:** GCD can create more threads when work blocks, which leads to thread explosion if many blocks wait on locks or I/O. The Swift cooperative pool is limited to roughly one thread per CPU core. A task runs until an `await` actually has to wait; there it suspends and frees the thread instead of blocking it. If you start `Task { }` inside a `@MainActor` method, the task body is main-actor isolated, so it runs on the main thread between suspension points. Use `Task.detached` or a `@concurrent` function when you need to leave the actor.
 - **Trade-off:** `Task` gives you cancellation, priority propagation, compile-time data-race checking and `await` instead of nested callbacks. It also makes it easy to run heavy synchronous work on the main actor by accident, because the task inherits isolation. GCD is still the right tool for some low-level work and for code bridging to C APIs, but blocking inside a Swift task (a semaphore, a synchronous network call) starves the cooperative pool and can deadlock.
 - **Example:** "We replaced a `DispatchQueue.global().async` image decoding path with `Task { }` inside a view model and scrolling got worse. The view model was `@MainActor`, so the decode now ran on the main thread. We moved decoding into a `@concurrent` function, kept only the state update on the main actor, and hitches dropped back below our threshold."
 
@@ -230,7 +230,7 @@ Here is the structure applied to a question that comes up in almost every loop.
 > **Treating the system design round as a UIKit round.** The interviewer wants requirements, API contracts, data flow, persistence, offline behaviour, background execution, failure handling and rollout. View controllers and modifiers come last, if at all.
 
 > [!WARNING]
-> Outdated answers cost credibility. Know what is current in December 2026: Swift 6.4 ships with Xcode 27 and iOS 27. Swift 6 language mode turns data races into compile-time errors, and Swift 6.2 "approachable concurrency" lets a module default to `MainActor` isolation and makes nonisolated async functions run on the caller's actor (`nonisolated(nonsending)`), with `@concurrent` to opt into the concurrent pool. New code uses `@Observable` (iOS 17+) rather than `ObservableObject` and `@Published`, and new unit tests use Swift Testing (`@Test`, `#expect`) while UI and performance tests still use XCTest. Combine is supported but receives no new features. Privacy manifests are required for App Store submissions. If your answer still says "use `DispatchQueue.main.async` to update the UI" as the default, update it.
+> Outdated answers cost credibility. Know what is current in December 2026: Swift 6.4 ships in Xcode 27, alongside the iOS 27 SDK. Swift 6 language mode turns data races into compile-time errors, and Swift 6.2 added opt-in settings, on by default in new Xcode app projects: a module can default to `MainActor` isolation, and "approachable concurrency" makes nonisolated async functions run on the caller's actor (`nonisolated(nonsending)`), with `@concurrent` to opt into the concurrent pool. New code uses `@Observable` (iOS 17+) rather than `ObservableObject` and `@Published`, and new unit tests use Swift Testing (`@Test`, `#expect`) while UI and performance tests still use XCTest. Combine is supported but receives no new features. App Store submissions need a privacy manifest that declares any required-reason API use. If your answer still says "use `DispatchQueue.main.async` to update the UI" as the default, update it.
 
 ## Interview questions
 
@@ -254,7 +254,7 @@ Answer for the product first, then for the engineering, then admit the costs.
 
 **Product:** native gets new platform features on day one: widgets, Live Activities, App Intents, new design languages such as Liquid Glass, accessibility behaviour and system integrations. Users get controls that behave exactly as the rest of the system does, which matters for apps where trust and polish drive retention.
 
-**Engineering:** Swift compiles ahead of time to native code with no bridge or second runtime. You profile with Instruments against the real stack, you debug into the frameworks you call, and Swift 6 gives compile-time data-race safety that cross-platform runtimes do not have in the same form. Binary size and launch time are easier to keep low.
+**Engineering:** Swift compiles ahead of time to native code with no bridge or second runtime. You profile with Instruments against the real stack, you see your code and the system frameworks in one stack trace, and Swift 6 gives compile-time data-race safety that cross-platform runtimes do not have in the same form. Binary size and launch time are easier to keep low.
 
 **Honest costs:** you need a second team or a shared-logic strategy for Android, features can drift between platforms, and hiring two specialised teams is expensive. A senior answer names the mitigation you have used: shared API contracts and design tokens, a shared Kotlin Multiplatform or Swift module for business logic, or a cross-platform framework for selected feature areas.
 
@@ -287,7 +287,7 @@ Then give the example: "When Observation shipped I tried it on one feature first
 
 ### Q6. UIKit or SwiftUI for a new app in 2026?
 
-For most new apps with a minimum of iOS 17 or later, start with SwiftUI and Observation, and drop into UIKit where SwiftUI is still weaker. The default has shifted because SwiftUI now covers navigation, lists, rich text editing, web content and the current design language, and `@Observable` removed most of the invalidation problems of `ObservableObject`.
+For most new apps with a minimum of iOS 17 or later, start with SwiftUI and Observation, and drop into UIKit where SwiftUI is still weaker. The default has shifted because SwiftUI now covers navigation, lists, rich text editing and web content (both from iOS 26) and the current design language, and `@Observable` removed most of the invalidation problems of `ObservableObject`.
 
 The mechanism behind the choice: SwiftUI views are value descriptions diffed by the framework, so you write less state-synchronisation code and get accessibility, Dynamic Type and dark mode largely for free. UIKit gives you direct control of the view hierarchy and lifecycle, which still matters for very complex scrolling, custom text layout, camera and media UIs, and precise animation choreography.
 
@@ -319,7 +319,7 @@ Always ask two or three. Prepare questions that show seniority and help you deci
 
 - "What does the iOS architecture look like today, and what is the biggest technical constraint you want this role to fix?"
 - "What is your minimum iOS version, how much is SwiftUI versus UIKit, and where are you on the Swift 6 migration?"
-- "How do you release: cadence, feature flags, phased release, how fast can you roll back a bad build?"
+- "How do you release: cadence, feature flags, phased release, how fast can you contain and fix a bad build?"
 - "How do iOS, Android, backend and design make decisions together? Who owns API contracts?"
 - "What would success look like for this role after six months?"
 
@@ -332,7 +332,7 @@ The behavioral page in section 16 has a longer list grouped by interviewer type.
 - The iOS track has 17 sections, from Swift and memory through concurrency, UIKit, SwiftUI, data, architecture, performance, testing and delivery to system design and leadership.
 - Every topic follows the same structure: overview, mechanism, code, traps, questions, problems, recap.
 - Use Practice mode as flashcards: answer out loud first, then reveal, and verify puzzles in a playground.
-- The 4-week plan goes language and memory, concurrency and UI, engineering at scale, then design and leadership. The 1-week plan keeps the order at double speed.
+- The 4-week plan goes language and memory, concurrency and UI, engineering at scale, then design and leadership. The 1-week plan keeps the same order, compressed.
 - Answer every technical question with: direct answer, mechanism, trade-off, real example.
 - Stay current: Swift 6.4, iOS 27, approachable concurrency, `@Observable`, Swift Testing.
 - Know when not to use SwiftUI and when not to go native. Honest trade-offs score higher than enthusiasm.

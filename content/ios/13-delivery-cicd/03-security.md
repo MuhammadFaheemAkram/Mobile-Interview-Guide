@@ -259,7 +259,7 @@ struct Keychain: Sendable {
 }
 ```
 
-`SecItemCopyMatching` with a biometric item blocks while the prompt is up, so call it off the main actor.
+`SecItemCopyMatching` with a biometric item blocks its thread while the prompt is up, so call it on a dispatch queue: not on the main thread, and not directly in an `async` function or actor, where it would hold a thread of the cooperative pool.
 
 ### A Secure Enclave signing key for device binding
 
@@ -379,6 +379,9 @@ final class PinningDelegate: NSObject, URLSessionDelegate, Sendable {
         case (kSecAttrKeyTypeRSA as String, 2048):
             header = [0x30, 0x82, 0x01, 0x22, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86,
                       0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x82, 0x01, 0x0f, 0x00]
+        case (kSecAttrKeyTypeRSA as String, 4096): // common for CA keys
+            header = [0x30, 0x82, 0x02, 0x22, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86,
+                      0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x82, 0x02, 0x0f, 0x00]
         case (kSecAttrKeyTypeECSECPrimeRandom as String, 256):
             header = [0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02,
                       0x01, 0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07, 0x03,
@@ -435,11 +438,20 @@ actor AttestationClient {
     private let service = DCAppAttestService.shared
     private let api: AttestationAPI          // your backend client
     private var keyID: String?               // persist in the Keychain in a real app
+    private var attesting: Task<String, Error>? // shared, so concurrent callers create one key
 
     init(api: AttestationAPI) { self.api = api }
 
     func ensureAttested() async throws -> String {
         if let keyID { return keyID }
+        if let attesting { return try await attesting.value }
+        let task = Task { try await self.attestNewKey() }
+        attesting = task
+        defer { attesting = nil }
+        return try await task.value
+    }
+
+    private func attestNewKey() async throws -> String {
         guard service.isSupported else { throw AttestationError.unsupported } // simulator, old devices
         let newKey = try await service.generateKey()
         let challenge = try await api.fetchChallenge()            // single use, short-lived
@@ -606,7 +618,7 @@ Store the secret as a Keychain item with an access control created with `kSecAtt
 
 ### Q5. What is the Secure Enclave and when do you use it directly?
 
-It is a separate secure coprocessor with its own boot and memory encryption. It stores keys that never leave it, performs biometric matching, and protects Data Protection class keys. You use it directly through CryptoKit's `SecureEnclave.P256` types or `kSecAttrTokenIDSecureEnclave` in `SecKeyCreateRandomKey` when you need a **non-exportable private key**: device binding, signing requests or challenges, or a key that unwraps local data only after biometrics. You store the encrypted key blob in the Keychain and send the public key to your server. Limits: P-256 keys in the classic APIs, no export or backup (a new device needs a new key and re-enrolment), and it is not available on the simulator.
+It is a separate secure coprocessor with its own boot and memory encryption. It stores keys that never leave it, performs biometric matching, and protects Data Protection class keys. You use it directly through CryptoKit's `SecureEnclave.P256` types or `kSecAttrTokenIDSecureEnclave` in `SecKeyCreateRandomKey` when you need a **non-exportable private key**: device binding, signing requests or challenges, or a key that unwraps local data only after biometrics. You store the encrypted key blob in the Keychain and send the public key to your server. Limits: P-256 keys in the classic APIs, no export or backup (a new device needs a new key and re-enrolment), and the simulator is no substitute for testing on a real device.
 
 ### Q6. What does App Transport Security enforce, and how do you handle a domain that cannot meet it?
 
@@ -681,7 +693,7 @@ final class SessionStore {
 
 1. Tokens in `UserDefaults`: a plaintext plist in the container, included in backups. Use the Keychain.
 2. The access token is persisted at all; it should live in memory only.
-3. `print` writes both tokens to the console and device logs. Remove it or log an event without values through `Logger`.
+3. `print` writes both tokens in plain text to standard output, where Xcode's console or any tool that captures output shows them. Remove it or log an event without values through `Logger`.
 4. Face ID protection is a boolean in app code, which a hook can flip, and the secret is not actually protected by biometrics.
 5. The completion is called on an arbitrary queue.
 
@@ -698,8 +710,16 @@ actor SessionStore {
     }
 
     /// The Secure Enclave releases the token only after a successful Face ID match.
-    func unlockRefreshToken() throws -> String {
-        let data = try keychain.read(account: "refresh", reason: "Unlock your account")
+    func unlockRefreshToken() async throws -> String {
+        let keychain = keychain
+        // The read blocks while the prompt is up, so keep it off the cooperative pool.
+        let data = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Data, Error>) in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Result {
+                    try keychain.read(account: "refresh", reason: "Unlock your account")
+                })
+            }
+        }
         return String(decoding: data, as: UTF8.self)
     }
 }

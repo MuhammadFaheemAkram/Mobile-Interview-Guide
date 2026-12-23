@@ -56,7 +56,7 @@ A property declares a pair of accessor methods. The compiler **auto-synthesises*
 | Accessor names | `getter=isEnabled`, `setter=...` | derived from the name |
 | Class property | `class` | instance |
 
-**atomic** does not mean thread-safe. A synthesised atomic object getter calls `objc_getProperty`, which takes a small spin lock from a striped lock table, retains the value and autoreleases it; the setter uses `objc_setProperty` with the same lock. This guarantees you never read a half-written pointer or an object freed mid-read. It does nothing for compound operations (`self.count = self.count + 1`), for invariants across two properties, or for mutating a mutable collection the property returns. Almost all iOS code uses `nonatomic` and protects state explicitly.
+**atomic** does not mean thread-safe. A synthesised atomic object getter calls `objc_getProperty`, which takes a small lock from a striped lock table, retains the value and autoreleases it; the setter uses `objc_setProperty` with the same lock. This guarantees you never read a half-written pointer or an object freed mid-read. It does nothing for compound operations (`self.count = self.count + 1`), for invariants across two properties, or for mutating a mutable collection the property returns. Almost all iOS code uses `nonatomic` and protects state explicitly.
 
 **readonly in the header, readwrite in the class extension** is the standard way to expose a property that only the class itself may set:
 
@@ -91,7 +91,7 @@ A block is a closure: a C function pointer plus captured state, laid out as an O
 
 A stack block dies with its frame, so any block that escapes must be copied to the heap. Under ARC the compiler does that for you when a block is assigned to a strong variable or property, or returned. Properties of block type are still declared `copy` by convention, which documents the intent.
 
-Captured variables are copied **by value** into the block when it is created, and captured object pointers are retained when the block is copied to the heap. To let a block modify a local variable, declare it `__block`: the variable moves into a small shared heap box that both the scope and the block point to. Under ARC a `__block` object variable is retained (unlike manual reference counting, where `__block` was a trick to avoid retains), so it does not break cycles. Use `__weak` for that.
+Captured variables are copied **by value** into the block when it is created, and captured object pointers are retained when the block is copied to the heap. To let a block modify a local variable, declare it `__block`: the variable lives in a small shared box, moved to the heap when the block is copied, that both the scope and the block point to. Under ARC a `__block` object variable is retained (unlike manual reference counting, where `__block` was a trick to avoid retains), so it does not break cycles. Use `__weak` for that.
 
 ### Categories and class extensions
 
@@ -116,7 +116,7 @@ Lightweight generics (`NSArray<NSString *> *`, `NSDictionary<NSString *, NSNumbe
 | `NS_ENUM(NSInteger, Name)` | Non-frozen `enum` with raw values; `switch` needs `@unknown default` | Mutually exclusive cases |
 | `NS_CLOSED_ENUM` | Frozen `enum`; exhaustive `switch` | Cases that will never grow |
 | `NS_OPTIONS(NSUInteger, Name)` | `struct` conforming to `OptionSet` | Bit masks combined with `\|` |
-| `NS_TYPED_ENUM` / `NS_STRING_ENUM` | `struct` with static constants | Typed string constants, like notification names |
+| `NS_TYPED_ENUM` / `NS_STRING_ENUM` | `struct` with static constants | Typed string constants, like file attribute keys |
 
 Constants are declared `extern` in the header and defined once in a `.m` file. `#define` has no type and no scope, so prefer real constants.
 
@@ -339,7 +339,7 @@ That is convenient: `[self.delegate didFinish]` needs no check, and chains like 
 
 No. `atomic` guarantees that a single read or write of that property is indivisible: a reader never sees a torn pointer, and the synthesised getter retains and autoreleases the value under a lock so it cannot be freed mid-read. That is all.
 
-It does not protect read-modify-write sequences (`self.count = self.count + 1` can lose updates), consistency between two properties (`firstName` and `lastName` updated separately), or the contents of a mutable object returned by the getter. It also costs a lock on every access. Thread safety needs a design: confine the state to one queue or actor, or protect a whole operation with a lock. That is why almost everything in UIKit and in app code is `nonatomic`.
+It does not protect read-modify-write sequences (`self.count = self.count + 1` can lose updates), consistency between two properties (`firstName` and `lastName` updated separately), or the contents of a mutable object returned by the getter. For object properties it also costs a lock on every access. Thread safety needs a design: confine the state to one queue or actor, or protect a whole operation with a lock. That is why almost everything in UIKit and in app code is `nonatomic`.
 
 ### Q3. Why are `NSString` properties declared `copy`? What does this print?
 
@@ -360,11 +360,11 @@ With `copy`, the setter stores `[m copy]`, an immutable snapshot, and the log pr
 
 `id` is "any object", with static type checking switched off: the compiler accepts any message that some visible class declares. `NSObject *` is a real static type: only `NSObject` methods are allowed without a cast, and objects that are not `NSObject` subclasses (like `NSProxy`) do not match.
 
-`instancetype` is only valid as a method return type and means "an instance of the class that received this message". With `+ (instancetype)userWithName:`, calling it on `AdminUser` gives an expression typed `AdminUser *`. If the method returned `id`, you would lose type checking; if it returned `User *`, a subclass would need a cast. The compiler infers `instancetype` automatically for `alloc`, `new` and `init` families, so you write it explicitly for factory methods. Swift imports such factories as initialisers, for example `+[UIColor colorWithRed:green:blue:alpha:]` becomes `UIColor(red:green:blue:alpha:)`.
+`instancetype` is only valid as a method return type and means "an instance of the class that received this message". With `+ (instancetype)userWithName:`, calling it on `AdminUser` gives an expression typed `AdminUser *`. If the method returned `id`, you would lose type checking; if it returned `User *`, a subclass would need a cast. The compiler infers `instancetype` automatically for `alloc`, `new` and `init` families, so you write it explicitly for factory methods. Swift imports such factories as initialisers, for example `+[UIImage imageNamed:]` becomes `UIImage(named:)`.
 
 ### Q5. Categories versus class extensions: what can each do?
 
-A **category** adds methods to any class, including system classes, and is compiled separately. The runtime attaches its methods when the image loads. It cannot add instance variables: a property declared in a category gets no backing storage, so you implement its accessors yourself, usually with associated objects. Categories are good for splitting a large class into files, adding helpers to system types, and declaring private methods of a framework class you need to call.
+A **category** adds methods to any class, including system classes, and is compiled separately. The runtime attaches its methods when the image loads. It cannot add instance variables: a property declared in a category gets no backing storage, so you implement its accessors yourself, usually with associated objects. Categories are good for splitting a large class into files, adding helpers to system types, and declaring internal methods of your own class for the few files that need them.
 
 A **class extension** is the anonymous `@interface ClassName ()`. It must be compiled together with the class's `@implementation`, so it can add instance variables, private properties and private method declarations, and redeclare a public `readonly` property as `readwrite`. It is how Objective-C does encapsulation: the header is the public interface, the extension in the `.m` file is the private one.
 
@@ -402,7 +402,7 @@ A stack block is valid only until its frame returns. If you store it in an ivar 
 
 Ask the object first: `if ([delegate respondsToSelector:@selector(uploader:didProgress:)]) { [delegate uploader:self didProgress:p]; }`. Without the check, a delegate that does not implement the method throws "unrecognized selector sent to instance". Hot paths sometimes cache the result in a bit field when the delegate is set, because `respondsToSelector:` is a runtime lookup.
 
-In Swift, optional requirements exist only in `@objc` protocols: `@objc optional func uploader(_:didProgress:)`, and the caller writes `delegate?.uploader?(self, didProgress: p)`, which performs the same runtime check. Pure Swift protocols have no optional requirements; the idiomatic replacement is a protocol extension that provides a default (empty) implementation, which is resolved at compile time and has no runtime check.
+In Swift, optional requirements exist only in `@objc` protocols: `@objc optional func uploader(_:didProgress:)`, and the caller writes `delegate?.uploader?(self, didProgress: p)`, which performs the same runtime check. Pure Swift protocols have no optional requirements; the idiomatic replacement is a protocol extension that provides a default (empty) implementation, which the compiler puts in the conforming type's witness table, so there is no `respondsToSelector:` check.
 
 ### Q11. What do nullability annotations do, and what happens without them?
 
@@ -421,7 +421,7 @@ They are type parameters on Objective-C collections and classes, such as `NSArra
 - `NS_ENUM(NSInteger, Name)` declares a C enum with a fixed underlying type and mutually exclusive values. Swift imports it as an `enum` with raw values, treated as **non-frozen**, so a `switch` over it should include `@unknown default`: the library may add cases later, and the compiler warns when it does.
 - `NS_CLOSED_ENUM` is the same but promises no new cases, so Swift imports a frozen enum and an exhaustive `switch` needs no default.
 - `NS_OPTIONS(NSUInteger, Name)` declares bit flags combined with `|`. Swift imports an `OptionSet` struct, so you write `[.card, .wallet]` and `contains(.cash)`.
-- `NS_TYPED_ENUM` (and the older `NS_STRING_ENUM`) applies to a typedef of a type like `NSString *`, and its constants become static members of a Swift struct, as with `NSNotification.Name` and `NSAttributedString.Key`. Use `NS_TYPED_EXTENSIBLE_ENUM` when other modules may add values.
+- `NS_TYPED_ENUM` (and the older `NS_STRING_ENUM`) applies to a typedef of a type like `NSString *`, and its constants become static members of a Swift struct, as with `FileAttributeKey`. Use `NS_TYPED_EXTENSIBLE_ENUM` when other modules may add values, as with `NSNotification.Name` and `NSAttributedString.Key`.
 
 Always give the enum a fixed underlying type through these macros; a plain C `enum` has a compiler-chosen size and imports poorly.
 
@@ -470,7 +470,7 @@ I design it to import well into Swift, because Swift is where it will mostly be 
 
 Four problems:
 
-1. `copy` on `NSMutableArray`: the setter stores an immutable `NSArray`, so `addObject:` crashes with an unrecognized selector.
+1. `copy` on `NSMutableArray`: the setter stores an immutable `NSArray`, so `addObject:` crashes with an unrecognized selector. Until someone sets `items` it is `nil`, and `addItem:` silently stores nothing.
 2. `strong` on `NSString`: a caller passing an `NSMutableString` can change the currency later. Use `copy`.
 3. The block uses `_items` and `_currency`, which capture `self` strongly; `self` stores the block, so this is a retain cycle.
 4. The properties are `atomic` by default, which adds locking without making `addItem:` thread-safe.

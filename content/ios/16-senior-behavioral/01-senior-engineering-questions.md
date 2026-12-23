@@ -147,6 +147,7 @@ import XCTest
 
 final class LaunchBudgetTests: XCTestCase {
     // Runs on a dedicated reference device in CI; baselines are stored in the .xcbaseline file.
+    @MainActor
     func testColdLaunchStaysWithinBudget() {
         let options = XCTMeasureOptions()
         options.iterationCount = 5
@@ -155,6 +156,7 @@ final class LaunchBudgetTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testFeedScrollMemoryAndHitches() {
         let app = XCUIApplication()
         app.launch()
@@ -174,8 +176,9 @@ Mechanical review rules belong in tooling, not in human comments. A small Danger
 # Dangerfile: runs on every pull request in CI.
 warn("Large PR: consider splitting it. Reviews of 400+ changed lines catch fewer bugs.") if git.lines_of_code > 400
 
-has_app_changes = !git.modified_files.grep(/Sources\//).empty?
-has_test_changes = !git.modified_files.grep(/Tests\//).empty?
+changed_files = git.modified_files + git.added_files
+has_app_changes = !changed_files.grep(/Sources\//).empty?
+has_test_changes = !changed_files.grep(/Tests\//).empty?
 warn("Source changed but no tests changed. Add tests or say why in the description.") if has_app_changes && !has_test_changes
 
 fail("Please add a description with screenshots for UI changes.") if github.pr_body.length < 30
@@ -188,7 +191,7 @@ fail("Please add a description with screenshots for UI changes.") if github.pr_b
 | Do we need it? | Our own code would take more than a few days and carry real maintenance |
 | Maintenance | Releases in the last six months, issues answered, more than one maintainer |
 | Distribution | Swift Package Manager supported; source or signed XCFramework |
-| Privacy | Ships a privacy manifest; signed if it is on Apple's list of commonly used SDKs |
+| Privacy | Ships a privacy manifest; signed if it is a binary on Apple's list of commonly used SDKs |
 | Concurrency | Builds cleanly in Swift 6 mode, public types are `Sendable` where they should be |
 | Footprint | Binary size, launch cost (static initialisers, `+load`, swizzling), transitive dependencies |
 | Licence | Compatible with a closed-source commercial app |
@@ -257,7 +260,7 @@ Measure first, then fix the biggest item, then stop regressions.
 | Run-script phases running on every build | Input and output files declared, skipped in debug where possible |
 | Third-party code compiled from source on every clean build | Prebuilt XCFrameworks or a build cache such as Tuist or Bazel remote cache |
 | Debug settings copied from release | `dwarf` instead of `dwarf-with-dsym`, incremental compilation mode, only the active architecture |
-| Macro packages | Each macro built from source pulls in swift-syntax; count that cost before adopting one |
+| Macro packages | Macros depend on swift-syntax, which is slow to build from source; use a toolchain with prebuilt swift-syntax and count the cost before adopting one |
 
 **On CI** the levers differ: cache resolved packages and derived data where safe, split tests across simulators with test plans, and run only the tests of changed modules on pull requests.
 
@@ -306,8 +309,8 @@ I treat it as a business decision with technical inputs, not as an engineering p
 **Inputs:**
 
 - **Our own usage data**, by OS version, weighted by revenue or active use, not Apple's global numbers. Users on old OS versions often behave differently.
-- **What we unlock.** iOS 17 gives `@Observable`, SwiftData and modern `NavigationStack` behaviour; iOS 18 gives `Mutex`, `Atomic` and `@Entry`. I estimate the engineering cost of the `#available` branches, back-ported workarounds and extra testing we carry today.
-- **Device support.** Each major iOS release drops some devices; raising the minimum can drop users who cannot upgrade at all.
+- **What we unlock.** iOS 17 gives `@Observable`, SwiftData and `scrollPosition`; iOS 18 gives `Mutex`, `Atomic` and `onScrollGeometryChange`. I estimate the engineering cost of the `#available` branches, back-ported workarounds and extra testing we carry today.
+- **Device support.** Many major iOS releases drop some devices; raising the minimum can drop users who cannot upgrade at all.
 - **Dependencies** that are raising their own minimum, and the cost of staying on old SDK versions.
 
 **Process:** propose it with numbers, for example "2.1 percent of active users, 0.9 percent of revenue, and about one engineer-week per quarter saved". Agree with product, announce it in advance, show a soft prompt to affected users, then raise it in a normal release. Users who cannot upgrade keep the last compatible version through the App Store, so the backend must keep supporting that app version for an agreed period.
@@ -429,7 +432,7 @@ A performance budget is a limit on something users feel, measured automatically 
 - **Hangs**: main-thread unresponsiveness of 250 ms or more, tracked as hang rate in the Xcode Organizer and MetricKit.
 - **Scrolling hitches** on key lists, as a hitch-time ratio.
 - **Memory** on heavy screens, because memory terminations look like crashes to users but often do not appear in crash reporters.
-- **App size**, both download and install size, checked from the App Store Connect size report or an App Thinning report.
+- **App size**, both download and install size, checked from the App Thinning size report that Xcode writes on export, or the per-device sizes App Store Connect lists for each build.
 
 **Enforcement:** XCTest performance tests with `XCTApplicationLaunchMetric`, `XCTMemoryMetric` and signpost metrics run nightly on a dedicated device; a size check runs on every pull request and needs an explicit approval above a threshold; production numbers from MetricKit feed a dashboard with alerts. When a budget is broken, the change that broke it is investigated before more work lands on that area.
 
@@ -445,7 +448,7 @@ I put it in the definition of done and in the tools, so it does not depend on on
 - **Automation**: UI tests call `performAccessibilityAudit()` (Xcode 15+), snapshot tests render key screens at the largest text size, and a lint rule flags images without labels.
 - **Manual checks**: one VoiceOver and Switch Control pass per release on critical journeys such as sign-up and checkout.
 
-The business case is real. Laws such as the European Accessibility Act now apply to many consumer apps, and the App Store shows Accessibility Nutrition Labels, so accessibility support is visible on the product page. It also improves the app for everyone: larger text, clearer labels and better contrast help users in sunlight or in a hurry.
+The business case is real. Laws such as the European Accessibility Act now apply to many consumer apps, and the App Store can show Accessibility Nutrition Labels, so declared accessibility support is visible on the product page. It also improves the app for everyone: larger text, clearer labels and better contrast help users in sunlight or in a hurry.
 
 ### Q17. How do you run a security review for an iOS app?
 
@@ -491,7 +494,7 @@ I start from the business constraints, not the technology: team size and skills 
 | Option | Shares | Best when | Costs from the iOS side |
 | --- | --- | --- | --- |
 | Native Swift and Kotlin | Nothing but APIs and design | Platform-heavy product, large teams, highest polish | Two implementations of every feature |
-| Kotlin Multiplatform | Business logic, optionally UI with Compose Multiplatform | Strong Android team, want native UI on iOS | Swift interop through generated Objective-C headers, Kotlin build in the iOS pipeline |
+| Kotlin Multiplatform | Business logic, optionally UI with Compose Multiplatform | Strong Android team, want native UI on iOS | Swift interop mostly through generated Objective-C headers, Kotlin build in the iOS pipeline |
 | Flutter | UI and logic | One team, brand-driven UI, fast iteration | Own rendering, platform features through plugins and channels, Dart skills |
 | React Native | UI and logic in TypeScript | Strong web and React team, OTA updates for JavaScript | Native modules for platform features, New Architecture migration for older apps |
 

@@ -82,7 +82,7 @@ There is no code in this round, but there are artifacts worth building before th
 
 ### The nine core stories
 
-Prepare these nine. Each one should answer three or four different themes, so nine stories cover almost any question.
+Prepare these nine. Each one should answer two or three different themes, so nine stories cover almost any question.
 
 | No. | Story | Themes it covers | iOS shapes that work well |
 | --- | --- | --- | --- |
@@ -331,7 +331,7 @@ The model answers below are templates. Square brackets mark the facts you replac
 
 ### Q1. Opening: Tell me about yourself.
 
-**What they assess:** whether you can summarise your career in a way that is relevant to this role, in about 90 seconds.
+**What they assess:** whether you can summarise your career in a way that is relevant to this role, in 90 seconds to two minutes.
 
 **Model answer (fill in):** "I am an iOS engineer with [N] years of experience, the last [N] as a [senior engineer or lead] at [type of company]. I work mostly in Swift and SwiftUI, with a solid UIKit and Objective-C background from [older codebase context]. Recently I [one headline achievement with a number, for example led the modularisation that cut incremental builds from 90 to 20 seconds]. I also [a leadership fact: run the release process, mentor three engineers, own the design system]. Before that, I [one earlier role in one sentence]. I am looking for [what this role offers: a larger product, a platform focus, a lead role], which is why this position interested me."
 
@@ -465,7 +465,7 @@ The model answers below are templates. Square brackets mark the facts you replac
 
 - Use STAR(R): about 30 seconds of situation and task, half the answer on your actions, then a number and a reflection.
 - Say "I" for your actions and "we" only for context.
-- Prepare nine core stories with the templates; each one should answer three or four themes.
+- Prepare nine core stories with the templates; each one should answer two or three themes.
 - Map every theme in the question bank to a story before the interview; a theme with no story is your gap.
 - Prepare for the follow-ups: your specific part, options considered, the other person's view, how you measured, what you would change.
 - Match story scope to the level: lead stories show impact beyond your own code.

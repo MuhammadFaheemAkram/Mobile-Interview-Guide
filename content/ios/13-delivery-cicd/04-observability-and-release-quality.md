@@ -37,7 +37,7 @@ sequenceDiagram
 2. The kernel raises a **Mach exception** (`EXC_BAD_ACCESS`, `EXC_BREAKPOINT`, `EXC_CRASH`), which is also translated into a **Unix signal** (`SIGSEGV`, `SIGBUS`, `SIGTRAP`, `SIGABRT`).
 3. Third-party crash SDKs install handlers for both. Inside the handler the process is in an unknown state, so the SDK may only use async-signal-safe operations: it walks thread stacks and writes raw addresses to a pre-opened file. No allocation, no locks, no Objective-C.
 4. The process dies. The system's crash reporter writes its own report (`.ips`, JSON since iOS 15) with exception type, codes, termination reason, every thread's backtrace and the list of **binary images with UUIDs and load addresses**.
-5. On next launch the SDK uploads its report; the server symbolicates with your dSYMs. Apple's report reaches the Xcode Organizer (and MetricKit) for users who share analytics with developers.
+5. On next launch the SDK uploads its report; the server symbolicates with your dSYMs. Apple's report reaches the Xcode Organizer for users who share analytics with developers, and your app through MetricKit.
 
 Some terminations produce no report a third-party SDK can catch: watchdog kills (`SIGKILL` cannot be handled), jetsam memory kills and user force-quits. You see those only through system data: Organizer, MetricKit exit metrics and device logs.
 
@@ -56,9 +56,9 @@ Some terminations produce no report a third-party SDK can catch: watchdog kills 
 
 | Type | Typical cause in iOS apps |
 | --- | --- |
-| `EXC_BREAKPOINT (SIGTRAP)` | Swift runtime trap: force unwrap of `nil`, array index out of range, integer overflow, failed `as!`, `fatalError`, `preconditionFailure`, reading an `unowned` reference after deallocation, misuse of libdispatch |
+| `EXC_BREAKPOINT (SIGTRAP)` | Swift runtime trap: force unwrap of `nil`, array index out of range, integer overflow, failed `as!`, `fatalError`, `preconditionFailure`, misuse of libdispatch |
 | `EXC_BAD_ACCESS (SIGSEGV or SIGBUS)` | Invalid memory: use after free via `unowned(unsafe)` or unsafe pointers, data races corrupting objects, Objective-C messages to deallocated objects, stack overflow from deep recursion |
-| `EXC_CRASH (SIGABRT)` | `abort()`: uncaught `NSException` (`NSInvalidArgumentException`, `NSInternalInconsistencyException` from table or collection view batch updates), C++ exceptions, failed assertions in system frameworks |
+| `EXC_CRASH (SIGABRT)` | `abort()`: uncaught `NSException` (`NSInvalidArgumentException`, `NSInternalInconsistencyException` from table or collection view batch updates), C++ exceptions, reading a Swift `unowned` reference after deallocation, failed assertions in system frameworks |
 | `EXC_CRASH (SIGKILL)` with `0x8badf00d` | **Watchdog**: the main thread did not respond in time during launch, scene creation, backgrounding or foregrounding |
 | `0xdead10cc` | App suspended while holding a file lock or SQLite lock on a file in a **shared App Group container** |
 | `0xc00010ff` | Killed for thermal reasons |
@@ -76,9 +76,11 @@ Jetsam deserves attention because it is invisible to crash SDKs. A photo-heavy a
 | Payload | Delivered | Contents |
 | --- | --- | --- |
 | `MXMetricPayload` | About once a day, aggregated over 24 hours | Launch time histograms, hang time (`MXAppResponsivenessMetric`), scroll hitch ratio (`MXAnimationMetric`), memory, CPU, disk writes, network, exit counts by reason (`MXAppExitMetric`), custom signpost metrics |
-| `MXDiagnosticPayload` | On the next launch after the event (iOS 15+) | `MXCrashDiagnostic`, `MXHangDiagnostic`, `MXCPUExceptionDiagnostic`, `MXDiskWriteExceptionDiagnostic`, `MXAppLaunchDiagnostic`, each with a call stack tree of binary UUIDs and offsets |
+| `MXDiagnosticPayload` | Promptly on iOS 15+; a crash arrives on the next launch | `MXCrashDiagnostic`, `MXHangDiagnostic`, `MXCPUExceptionDiagnostic`, `MXDiskWriteExceptionDiagnostic`, `MXAppLaunchDiagnostic`, each with a call stack tree of binary UUIDs and offsets |
 
-Call stacks in MetricKit are **unsymbolicated**: you send `jsonRepresentation()` to your backend and symbolicate with the dSYMs you uploaded. MetricKit's biggest value is the **exit metrics**: it is the one API that tells you how often the app was killed by the watchdog or by memory limits, which crash SDKs cannot see.
+These `MX` types are the older API: in the iOS 27 SDK, `MetricManager` replaces `MXMetricManager` and delivers `MetricReport` and `DiagnosticReport` values as async sequences.
+
+Call stacks in MetricKit are **unsymbolicated**: you send the payload's JSON to your backend and symbolicate with the dSYMs you uploaded. MetricKit's biggest value is the **exit metrics**: it is the one API that tells you how often the app was killed by the watchdog or by memory limits, which crash SDKs cannot see.
 
 ### Logging and signposts
 
@@ -195,7 +197,7 @@ final class MetricsCollector: NSObject, MXMetricManagerSubscriber {
         }
     }
 
-    // On the next launch after a crash, hang or exception (iOS 15+).
+    // Soon after a hang or exception (iOS 15+); on the next launch after a crash.
     func didReceive(_ payloads: [MXDiagnosticPayload]) {
         for payload in payloads {
             for crash in payload.crashDiagnostics ?? [] {
@@ -211,6 +213,8 @@ protocol TelemetryUploader: Sendable {
     func enqueue(kind: String, json: Data)
 }
 ```
+
+This is the API for iOS 26 and earlier. On iOS 27, keep one `MetricManager` for the app's lifetime and iterate `metricReports` and `diagnosticReports` in long-lived tasks; reports are `Codable`.
 
 MetricKit calls these methods on a background queue. The uploader should persist to disk first and send later, because the app may be terminated soon after launch.
 
@@ -249,7 +253,6 @@ struct FlagDefinition: Sendable, Decodable {
     let key: String
     let enabled: Bool
     let rolloutPercent: Double   // 0...100
-    let minAppVersion: String?
 }
 
 actor FeatureFlags {
@@ -279,7 +282,8 @@ actor FeatureFlags {
     }
 
     func receive(_ definitions: [FlagDefinition]) {
-        pending = Dictionary(uniqueKeysWithValues: definitions.map { ($0.key, $0) })
+        // Not uniqueKeysWithValues: that traps if the server sends a duplicate key.
+        pending = Dictionary(definitions.map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
     }
 
     /// Call at launch or when entering a screen boundary, not mid-interaction.
@@ -324,7 +328,7 @@ func updateRequirement(current: String, policy: VersionPolicy) -> UpdateRequirem
 // returns .required
 ```
 
-Comparing version strings with `<` would say `"5.9.0" > "5.10.0"`; the `.numeric` option compares the numbers.
+Comparing version strings with `<` would say `"5.9.0" > "5.10.0"`; the `.numeric` option compares the numbers. Always use the same number of components, because `"5.10"` still counts as lower than `"5.10.0"`.
 
 ### Pausing a phased release from a health check
 
@@ -374,7 +378,7 @@ The faulting thread raises a Mach exception in the kernel, such as `EXC_BAD_ACCE
 
 `EXC_BAD_ACCESS` means the CPU tried to access memory it could not: an address that is unmapped or not allowed. Typical causes are use after free (an `unowned(unsafe)` reference, unsafe pointer misuse, a message to a deallocated Objective-C object), data races corrupting memory, and stack overflow. The exception codes include the faulting address, and an address close to zero hints at a nil base pointer plus an offset.
 
-`EXC_BREAKPOINT` on arm64 means the code executed a trap instruction on purpose. Swift inserts these for runtime checks: force unwrapping `nil`, index out of range, arithmetic overflow, failed `as!`, `fatalError`, and reading an `unowned` reference after its object died. So it is usually a precondition failure with a clear message in the report, not memory corruption.
+`EXC_BREAKPOINT` on arm64 means the code executed a trap instruction on purpose. Swift inserts these for runtime checks: force unwrapping `nil`, index out of range, arithmetic overflow, failed `as!` and `fatalError`. (Reading an `unowned` reference after its object died also stops the app on purpose, but through `abort()`, so it shows as `SIGABRT`.) So it is usually a precondition failure with a clear message in the report, not memory corruption.
 
 ### Q3. What is 0x8badf00d and how do you fix it?
 
@@ -388,7 +392,7 @@ To reduce it: profile peak memory with Instruments (Allocations, VM Tracker), do
 
 ### Q5. What do Xcode Organizer and MetricKit give you that a crash SDK does not?
 
-They report data from the **system**, not from inside your process, so they include terminations a crash SDK cannot catch: watchdog kills, memory limit exits, CPU resource exceptions and suspended-with-locked-file exits. They also report performance from real devices: launch time histograms, hang rate, scroll hitch ratio, disk writes and energy, broken down by version and percentile. Organizer requires no code and is good for trends and version comparisons. MetricKit delivers the same family of data to your app as daily metric payloads and per-event diagnostic payloads, so you can join them with your own dimensions (feature flags, experiments) in your backend. The limit is that both only cover users who share analytics with developers, and MetricKit stacks are unsymbolicated.
+They report data from the **system**, not from inside your process, so they include terminations a crash SDK cannot catch: watchdog kills, memory limit exits, CPU resource exceptions and suspended-with-locked-file exits. They also report performance from real devices: launch time histograms, hang rate, scroll hitch ratio, disk writes and energy, broken down by version and percentile. Organizer requires no code and is good for trends and version comparisons. MetricKit delivers the same family of data to your app as daily metric payloads and per-event diagnostic payloads, so you can join them with your own dimensions (feature flags, experiments) in your backend. The limits: Organizer data covers only users who share analytics with developers, and MetricKit stacks are unsymbolicated.
 
 ### Q6. How do you choose log levels and keep logs useful in production?
 
@@ -521,7 +525,7 @@ Actions: on `pause`, call the App Store Connect API to set the phased release st
 - `EXC_BREAKPOINT` is a Swift runtime trap; `EXC_BAD_ACCESS` is invalid memory; `SIGABRT` is usually an uncaught exception.
 - `0x8badf00d` is a watchdog kill for a blocked main thread during lifecycle transitions; `0xdead10cc` is a lock held in a shared container at suspension.
 - Jetsam and watchdog kills are invisible to crash SDKs: use Organizer terminations and MetricKit exit metrics.
-- MetricKit: daily metric payloads and next-launch diagnostic payloads, unsymbolicated stacks.
+- MetricKit: daily metric payloads and prompt diagnostic payloads (crashes on the next launch), unsymbolicated stacks; `MetricManager` replaces `MXMetricManager` in the iOS 27 SDK.
 - `os.Logger` levels and privacy; `OSSignposter` for intervals; keep analytics and telemetry separate.
 - Flags with binary defaults, stable bucketing, safe activation, owners and expiry; kill switches for risky features and SDKs.
 - Phased release limits auto-update spread; flags are the real rollback; there is no binary rollback.
