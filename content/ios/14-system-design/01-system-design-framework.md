@@ -112,7 +112,7 @@ Choose the transport **per interaction**, using the iOS APIs you would actually 
 | Reach the user when the app is not running | APNs alert push; Notification Service Extension to modify or decrypt | Best effort, coalesced, 4 KB |
 | Wake the app quietly | APNs background push (`content-available: 1`, priority 5) | Throttled and not guaranteed; never the only path for data |
 | Lock screen status | ActivityKit Live Activity updated by `liveactivity` pushes | Budgeted updates; content state must be small |
-| Incoming calls only | PushKit VoIP push plus CallKit | Every VoIP push must report a call, or the system terminates the app and eventually stops delivering |
+| Incoming calls only | PushKit VoIP push plus CallKit | A VoIP push must report a call at once, or the system terminates the app and eventually stops delivering (from iOS 26.4 the push metadata's `mustReport` can say it is not required) |
 | Deferred background work | `BGTaskScheduler` with `BGAppRefreshTask` and `BGProcessingTask` | System picks the time; register identifiers at launch |
 | User-started long work that continues in background | `BGContinuedProcessingTask` (iOS 26) | System shows progress; must report progress or be cancelled |
 
@@ -220,7 +220,7 @@ Name where each kind of state lives:
 - **Value types crossing boundaries are `Sendable`**: DTOs, domain models, snapshots. Swift 6 language mode makes non-`Sendable` crossings compile errors.
 - **CPU-heavy work off the main actor**: JSON decoding of large payloads, image decode and downsampling, encryption. In Swift 6.2, a `nonisolated` async function runs on the caller's actor by default when `NonisolatedNonsendingByDefault` is on, so mark heavy functions `@concurrent` to send them to the global pool.
 - **Structured concurrency for fan-out**: `async let` or a task group to load a screen's parallel parts; cancellation propagates.
-- **Lifetime-bound tasks**: SwiftUI's `.task` modifier cancels when the view disappears; in UIKit, store the `Task` and cancel it in `viewDidDisappear` or `deinit`. Unstructured `Task {}` scattered through code is the main source of leaks and races.
+- **Lifetime-bound tasks**: SwiftUI's `.task` modifier cancels when the view disappears; in UIKit, store the `Task` and cancel it in `viewDidDisappear` or `deinit` (`deinit` only runs if the task does not hold `self` strongly). Unstructured `Task {}` scattered through code is a common source of leaks and races.
 - **Locks where they fit**: `Mutex` from the Synchronization module (iOS 18+) or `OSAllocatedUnfairLock` (iOS 16+) for tiny synchronous critical sections that cannot be async, such as a counter read from a delegate callback.
 - **Legacy and SDK callbacks**: bridge delegate and completion-handler APIs with `withCheckedThrowingContinuation` or `AsyncStream`, and note which queue the SDK calls back on.
 
@@ -234,7 +234,7 @@ Almost every prompt reuses the same eight blocks. Know each one well enough to d
 - Request middleware: auth header, version and capability headers, idempotency key, request ID for tracing.
 - **Single-flight token refresh**: an actor that holds one refresh `Task`, so twenty requests that get a 401 at the same time trigger one refresh, not twenty.
 - Retries only for idempotent requests or requests with an idempotency key; exponential backoff with jitter; honour `Retry-After`.
-- `URLSessionConfiguration`: `waitsForConnectivity = true` for user-initiated reads, `timeoutIntervalForRequest` short, `allowsConstrainedNetworkAccess` respected for Low Data Mode (prefetching off), HTTP/3 where the server supports it.
+- `URLSessionConfiguration`: `waitsForConnectivity = true` for reads that may wait, with a `timeoutIntervalForResource` you choose, because the wait is limited only by that value (default 7 days); a short `timeoutIntervalForRequest` (an idle timeout); `allowsConstrainedNetworkAccess = false` on prefetch requests so they stop in Low Data Mode; HTTP/3 where the server supports it.
 - `NWPathMonitor` to react to path changes (`isExpensive`, `isConstrained`, interface switches) instead of guessing "reachability" before a request.
 
 #### Persistence
@@ -285,7 +285,7 @@ User writes go to the local store and an **outbox** table in one transaction. A 
 
 - A small `Analytics` protocol with typed events; batched uploads; a sampling switch.
 - `Logger` from OSLog with privacy annotations (`\(value, privacy: .private)`), signposts for performance intervals.
-- **MetricKit** (`MXMetricManager`) for launch time, hangs, memory, disk writes, battery and crash diagnostics from the field, delivered daily and on next launch.
+- **MetricKit** (`MetricManager` in the iOS 27 SDK, `MXMetricManager` before) for launch time, hangs, memory, disk writes and battery in daily reports, plus crash and hang diagnostics from the field.
 
 #### Feature flags and remote config
 
@@ -323,7 +323,7 @@ Every realtime client needs: authentication on connect, application-level heartb
 
 ### Step 9: Security and privacy
 
-- Tokens and keys in the **Keychain** with the right accessibility: `kSecAttrAccessibleAfterFirstUnlock` when extensions or background tasks need them, `WhenUnlocked` otherwise; `ThisDeviceOnly` variants for keys that must not move to backups.
+- Tokens and keys in the **Keychain** with the right accessibility: `kSecAttrAccessibleAfterFirstUnlock` when extensions or background tasks need them, `WhenUnlocked` otherwise; `ThisDeviceOnly` variants for keys that must not reach another device through a backup.
 - **Data protection classes** on files and databases: `NSFileProtectionComplete` for sensitive data that background work never touches, `CompleteUntilFirstUserAuthentication` (the default) when it does.
 - **App Transport Security** on; certificate pinning only with backup pins, a rotation plan and a remote kill switch.
 - **App Attest** (`DCAppAttestService`) for high-value actions so the server can tell a genuine app instance from a script.
@@ -471,18 +471,19 @@ final class APIClient: Sendable {
     }
 
     func send<R>(_ endpoint: Endpoint<R>) async throws -> R {
-        let token = try await tokens.validToken()
-        let (data, response) = try await transport.send(makeRequest(endpoint, token: token))
+        var token = try await tokens.validToken()
+        var (data, response) = try await transport.send(makeRequest(endpoint, token: token))
+        if response.statusCode == 401 {
+            // One refresh for every concurrent 401, then a single retry.
+            await tokens.invalidate(token)
+            token = try await tokens.validToken()
+            (data, response) = try await transport.send(makeRequest(endpoint, token: token))
+        }
         switch response.statusCode {
         case 200..<300:
             return try JSONDecoder().decode(R.self, from: data)
-        case 401:
-            // One refresh for every concurrent 401, then a single retry.
-            await tokens.invalidate(token)
-            let fresh = try await tokens.validToken()
-            let (retryData, retryResponse) = try await transport.send(makeRequest(endpoint, token: fresh))
-            guard (200..<300).contains(retryResponse.statusCode) else { throw APIError.unauthorized }
-            return try JSONDecoder().decode(R.self, from: retryData)
+        case 401: // rejected even with a fresh token; a 5xx on the retry is not a log out
+            throw APIError.unauthorized
         case 426:
             throw APIError.upgradeRequired
         default:

@@ -58,7 +58,7 @@ The interviewer is also checking whether you know Apple's own building blocks we
 - Heavy user: 5,000 notes, average 2 KB of text, so about 10 MB of text plus metadata. Median user far less.
 - Edit rate: a typing user generates a save every few seconds. If every save became a network write, one hour of writing would be over a thousand requests. **Debounce**: persist locally on every pause (300 to 500 ms), but sync at most every few seconds and only the latest state of each changed note.
 - Attachments: heavy users 2 to 5 GB. You cannot keep all of it on every device, so attachments are fetched lazily and evicted.
-- Server side: 10M users x maybe 20 sync round trips a day = 200M sync calls a day, about 2,300 per second on average. Not a hard backend problem, but the client must not make it 10x worse with chatty sync.
+- Server side, as an upper bound (every monthly user active every day): 10M users x maybe 20 sync round trips a day = 200M sync calls a day, about 2,300 per second on average. Not a hard backend problem, but the client must not make it 10x worse with chatty sync.
 
 ### Out of scope
 
@@ -139,7 +139,7 @@ Entities: `Folder`, `Note` (title, body, folder, pinned, checklist items as a re
 > [!NOTE]
 > **Dirty flags versus a change log.** A dirty flag per row is simple: on sync, send the current state of every dirty row. It naturally coalesces a hundred edits of one note into one upload. An append-only change log records each operation; it is needed for operation-based sync (CRDTs, operational transform) and for features like "undo across devices", but it grows and must be compacted. For a notes app with field-level merge, **dirty flags plus a stored base snapshot** are enough. SwiftData history (iOS 18+) and Core Data persistent history tracking give you a change log for free if you need one, mainly to notice changes made by other processes.
 
-Checklist item order is its own small problem. Storing an integer index means moving one item rewrites many rows, which produces conflicts on every reorder. Use **fractional indexing** (a sortable string or `Double` between the neighbours) so a move changes one item.
+Checklist item order is its own small problem. Storing an integer index means moving one item rewrites many rows, which produces conflicts on every reorder. Use **fractional indexing** (a sortable string or `Double` between the neighbours, with the item ID as tie-breaker when two devices pick the same value) so a move changes one item.
 
 ### API contract
 
@@ -168,12 +168,12 @@ POST /v1/attachments { "id": "uuid", "sha256": "…", "size": 1048576, "contentT
 Rules that make it work:
 
 - **`baseVersion` on every push** makes the server do optimistic concurrency: if the server's version is not the one you started from, it returns `conflict` with its copy instead of overwriting. The client merges and pushes again.
-- **The pull cursor is opaque** and encodes the position in the server's change feed for this user. It is stored only after the pulled batch is committed locally, in the same transaction.
-- **Pushes are idempotent per record version**: re-sending the same change after a timeout either returns `accepted` with the same version or a conflict that merges to the same result.
-- **Attachments are content-addressed** by SHA-256, so the same PDF attached twice uploads once, and an interrupted upload can be retried or resumed safely.
+- **The pull cursor is opaque** and encodes the position in the server's change feed for this user. It is stored in the same local transaction as the pulled batch, never before it.
+- **Pushes are safe to repeat**: re-sending the same change after a timeout either returns `accepted` with the same version or a conflict that merges to the same result. The client also keeps the snapshot it sent: if the server copy in a conflict equals that snapshot, it is our own lost push, so it becomes the new base. Otherwise a user who kept typing would get a conflict copy against themselves.
+- **Attachments are content-addressed** by SHA-256 within one user's account (never across users: a hash must not be enough to claim someone else's file), so the same PDF attached twice uploads once, and an interrupted upload can be retried or resumed safely.
 - **Server time** is returned in responses; the client never orders changes by its own clock.
 
-With **CloudKit**, the same roles map onto CloudKit concepts: records in a custom zone in the private database, a change token per zone instead of a cursor, `recordChangeTag` instead of `baseVersion` (a save with a stale tag fails with `serverRecordChanged` and gives you the server record), `CKAsset` for attachments, and a `CKShare` for sharing.
+With **CloudKit**, the same roles map onto CloudKit concepts: records in a custom zone in the private database, a change token per zone instead of a cursor, `recordChangeTag` instead of `baseVersion` (a save with a stale tag fails with `serverRecordChanged` and gives you the server record), `CKAsset` for attachments, and a `CKShare` for sharing. A `CKRecord` holds at most 1 MB of data outside its assets, so the longest note bodies must also go into a `CKAsset`.
 
 ### Client data flow and state
 
@@ -211,12 +211,12 @@ The editor is a special case. If a remote change arrives for the note being edit
 
 ### Concurrency model
 
-- **UI and screen models are `@MainActor`** (and with Swift 6.2 default main-actor isolation, that is the default for the app target anyway).
-- **`NoteStore` is a `@ModelActor` actor** owning its own `ModelContext` on its own executor. All writes go through it. SwiftData `@Model` instances are **not `Sendable`** and must not cross actors; pass `PersistentIdentifier` (which is `Sendable`) or value snapshots.
+- **UI and screen models are `@MainActor`** (and with main-actor default isolation, which new Xcode app targets use since Xcode 26, that is the default there anyway).
+- **`NoteStore` is a `@ModelActor` actor** owning its own `ModelContext` on its own executor (create it off the main thread, or its work can end up running there). All writes go through it. SwiftData `@Model` instances are **not `Sendable`** and must not cross actors; pass `PersistentIdentifier` (which is `Sendable`) or value snapshots.
 - **The main actor reads through its own context** (`@Query`, or `container.mainContext`). Saves from the store actor's context become visible to the main context after save; SwiftData merges them.
 - **`SyncCoordinator` is a plain actor** that runs one sync pass at a time. Because actors are re-entrant, "one at a time" is not automatic: two callers can both enter `sync()` and interleave at every `await`. You coalesce explicitly with an in-flight `Task` and a "run again" flag (see the code).
 - **Merge logic is pure and synchronous**: no actor, no I/O, trivially testable.
-- **Background execution**: a `BGAppRefreshTask` for opportunistic pulls, silent pushes to trigger a pull, and a background `URLSession` for attachments. A sync pass started in the foreground that is still running when the app moves to the background is wrapped in `beginBackgroundTask` so it can finish cleanly (you get roughly 30 seconds, not minutes).
+- **Background execution**: a `BGAppRefreshTask` for opportunistic pulls, silent pushes to trigger a pull, and a background `URLSession` for attachments. A sync pass started in the foreground that is still running when the app moves to the background is wrapped in `beginBackgroundTask` so it can finish cleanly (you get roughly 30 seconds, not minutes). This matters more with an App Group store: iOS terminates an app that is suspended while holding a lock on a file in the shared container (`0xdead10cc`).
 
 ### Offline and caching
 
@@ -235,17 +235,17 @@ Name the policy per field. This is the heart of the interview.
 
 | Field | Concurrent edit policy | Reason |
 | --- | --- | --- |
-| `title` | Three-way merge; if both changed, last writer by server time wins, loser preserved in history | Short field; users rarely edit both copies |
+| `title` | Three-way merge; if both changed, the server copy wins and the losing title is kept in the note's history | Short field; users rarely edit both copies |
 | `body` | Three-way merge; if both changed, try a line-level text merge; if that conflicts, keep the server version and save the local version as a **conflict copy** note ("Shopping (conflict from iPad)") | Never lose typed text |
-| `pinned`, `folderID` | Three-way merge; if both changed, last writer wins | Cheap to fix by hand |
-| Checklist items | Merge as a set keyed by item ID; per item, tick state uses last writer wins; order uses fractional index | Two people ticking different items must both stick |
-| Delete versus edit | **Edit wins**: an edit on a deleted note restores it | Losing edits is worse than resurrecting a note |
+| `pinned`, `folderID` | Three-way merge; if both moved the note, the server copy wins (a Bool cannot clash: two changes from the same base are equal) | Cheap to fix by hand |
+| Checklist items | Merge as a set keyed by item ID; per item, a three-way merge of text and tick state; order uses fractional index | Two people ticking different items must both stick |
+| Delete versus edit | **Edit wins**: an edit on one device beats a delete on another and restores the note. An edit followed by a delete on the same device is still a delete | Losing edits is worse than resurrecting a note |
 | Delete versus delete | No conflict | |
 
 Three-way merge per field: with the base (what both sides started from), local and remote values, if local equals base take remote; if remote equals base take local; if both changed and are equal, no conflict; only if both changed differently is there a real conflict. Most "conflicts" in a last-writer-wins design are not conflicts at all: device A changed the title and device B moved the note to another folder. Field-level merge keeps both; whole-record last writer wins loses one of them.
 
 > [!SENIOR]
-> Explain when you would move to CRDTs. If the product grows into real-time co-editing of the same paragraph, field-level merge with conflict copies stops being acceptable. Text CRDTs (for example an RGA or Fugue-style sequence CRDT, as implemented by libraries such as Automerge or Yjs) merge concurrent character edits deterministically without a server arbiter. The cost: every character carries metadata, documents grow and need compaction, the server must store and relay operations, and debugging is harder. For a personal notes app with occasional sharing, conflict copies are cheaper and honest. Say that you would measure the conflict-copy rate first and only adopt CRDTs if it is high enough to hurt.
+> Explain when you would move to CRDTs. If the product grows into real-time co-editing of the same paragraph, field-level merge with conflict copies stops being acceptable. Text CRDTs (sequence CRDTs such as RGA or YATA, available in libraries such as Automerge and Yjs) merge concurrent character edits deterministically without a server arbiter. The cost: every character carries metadata, documents grow and need compaction, the server must store and relay operations, and debugging is harder. For a personal notes app with occasional sharing, conflict copies are cheaper and honest. Say that you would measure the conflict-copy rate first and only adopt CRDTs if it is high enough to hurt.
 
 ### CloudKit with CKSyncEngine versus your own backend
 
@@ -256,12 +256,12 @@ Three-way merge per field: with the base (what both sides started from), local a
 | **`CKSyncEngine` (iOS 17+)** with your own store | Apple handles scheduling, change tokens, push subscriptions, batching, retries, account changes. You own the local store, record mapping and merge | You still write mapping and conflict code; Apple platforms only; CloudKit quotas and limits; server-side logic is impossible (no server code runs in CloudKit) |
 | Own backend (REST or gRPC sync API) | Any platform, server-side merge, search, history, admin tools, analytics, E2E designs you control | You build and run the whole sync service, auth, push, blob storage, and pay for storage that CloudKit gives users from their own iCloud quota |
 
-My recommendation for an Apple-only product: **`CKSyncEngine` with a local SwiftData or GRDB store**. It costs the user nothing in server bills (data counts against their iCloud storage), Apple runs the infrastructure, and you still own merge policy and the store. Choose your own backend as soon as Android or web is a real requirement, or if you need server-side features such as shared workspaces with permissions, server search, or business analytics on content.
+My recommendation for an Apple-only product: **`CKSyncEngine` with a local SwiftData or GRDB store**. It costs you nothing in server bills (data counts against their iCloud storage), Apple runs the infrastructure, and you still own merge policy and the store. Choose your own backend as soon as Android or web is a real requirement, or if you need server-side features such as shared workspaces with permissions, server search, or business analytics on content.
 
 How `CKSyncEngine` works, in the depth an interviewer wants:
 
 1. You create one engine per database (private, and a second for shared) with a `Configuration` holding the database, the **last state serialisation** you persisted, and a delegate.
-2. When a local record changes, you tell the engine: `state.add(pendingRecordZoneChanges: [.saveRecord(id)])` or `.deleteRecord(id)`. The engine persists that intent inside its state.
+2. When a local record changes, you tell the engine: `state.add(pendingRecordZoneChanges: [.saveRecord(id)])` or `.deleteRecord(id)`. The engine keeps that intent in its state, which you persist.
 3. When the engine decides to send (soon after changes, respecting system conditions), it calls `nextRecordZoneChangeBatch`, and you build `CKRecord`s on demand from your store.
 4. It calls `handleEvent` with events such as `stateUpdate` (persist the new serialisation), `fetchedRecordZoneChanges` (apply remote modifications and deletions), `sentRecordZoneChanges` (mark saved, handle failures like `serverRecordChanged` with the server record attached), and `accountChange` (sign-in, sign-out, switch account: wipe or re-upload local data).
 5. It registers CloudKit subscriptions and handles the silent pushes that say "something changed", then fetches automatically. You need the remote notifications background mode.
@@ -272,14 +272,14 @@ How `CKSyncEngine` works, in the depth an interviewer wants:
 
 ### Real-time and push
 
-- **Foreground**: after each local save, a debounced sync (2 to 5 s). For your own backend, a WebSocket or SSE channel while the app is foregrounded can carry "user X changed record Y" hints; for a notes app a silent push is usually enough.
+- **Foreground**: after each local save, a debounced sync (2 to 5 s). For your own backend, a WebSocket or SSE channel while the app is foregrounded can carry "user X changed record Y" hints; for a notes app a silent push is usually enough, but its timing is not guaranteed, so a strict 5 s target needs the socket.
 - **Background**: the server sends a **silent push** (`content-available: 1`, `apns-push-type: background`, priority 5) when the user's data changes. iOS wakes the app for about 30 seconds to pull. Silent pushes are **throttled and best effort**: the system may coalesce or drop them, especially in Low Power Mode or when the user force-quits the app. So you also pull on launch, on foreground and from a `BGAppRefreshTask`.
 - **Never put note content in a push.** It is a hint to fetch.
 - **Mac and iPad**: same code paths; on the Mac, the app may stay running for days, so periodic foreground sync matters more than background tasks.
 
 ### Sharing and collaboration basics
 
-- With CloudKit: move the note (and its attachments) into its own record zone and create a `CKShare` for the zone (zone-wide sharing, iOS 15+), or share a root record. Present `UICloudSharingController` or SwiftUI's `ShareLink` with a CloudKit transfer representation. The recipient accepts through the system, and their app syncs it from the **shared database** with a second sync engine.
+- With CloudKit: copy the note (and its attachments) into its own record zone (a record cannot change zone, so you save new records and delete the old ones) and create a `CKShare` for the zone (zone-wide sharing, iOS 15+), or share a root record. Present `UICloudSharingController` or SwiftUI's `ShareLink` with a CloudKit transfer representation. The recipient accepts through the system, and their app syncs it from the **shared database** with a second sync engine.
 - With your own backend: notes belong to a "space" with an ACL; sharing adds a member; the pull feed includes changes to all spaces the user belongs to. Invitations are links with server-side tokens.
 - Concurrent edits from two people use the same merge policy. Show presence ("Ana is editing") only if you add a realtime channel; it is optional.
 - Permissions are enforced on the server. The client hides the edit UI for read-only shares, but a modified client must still be rejected.
@@ -295,27 +295,27 @@ How `CKSyncEngine` works, in the depth an interviewer wants:
 
 ### Search
 
-- SwiftData `#Predicate` with `localizedStandardContains` works for small data but scans; it is not ranked, has no prefix matching and gets slow at thousands of long bodies.
+- SwiftData `#Predicate` with `localizedStandardContains` works for small data but scans; it is not ranked, matches substrings rather than words, and gets slow at thousands of long bodies.
 - Use **SQLite FTS5** in a separate database file (directly or through GRDB) keyed by note ID: tokenised, ranked with `bm25`, prefix queries, snippets for highlighting. Update the index in the same store actor after each committed change, including changes from sync.
-- Rebuild the index from the store if its schema version changes or it is missing; it is derived data and can always be regenerated.
+- The index is a separate file, so it is not in the same transaction as the note: record the last indexed change and catch up at launch (this also picks up notes written by the widget or an intent). Rebuild the index from the store if its schema version changes or it is missing; it is derived data and can always be regenerated.
 
 ### Failure modes and edge cases
 
 | Scenario | Handling |
 | --- | --- |
 | App killed mid-sync | Dirty flags stay set until the server confirms; the pull cursor is saved in the same transaction as the pulled data. Next launch resumes safely |
-| Push succeeded but response lost | Re-push with same base version: server sees the same content and returns accepted, or returns conflict which merges to identical fields |
+| Push succeeded but response lost | Re-push with same base version: server sees the same content and returns accepted, or returns a conflict whose copy equals what we sent, which becomes the new base |
 | Clock skew between devices | Ordering uses server versions; device time only for display and final tie-break |
 | User signs out of iCloud or switches account | `accountChange` event: stop sync, ask whether to keep local data on device, never upload one account's notes into another account |
 | iCloud storage full | `quotaExceeded`: pause uploads, show a clear banner, keep working locally |
-| Schema migration while another device is on the old version | Additive record fields only; old clients ignore unknown fields but must **preserve** them on re-upload (keep the raw record or system fields), or they will wipe new fields |
+| Schema migration while another device is on the old version | Additive record fields only; old clients ignore unknown fields but must **preserve** them on re-upload (keep the raw JSON; CloudKit leaves keys you did not set alone), or they will wipe new fields |
 | Huge first sync on a new device | Paginated pull with progress, list usable as soon as the first pages land, attachments lazy |
 | Corrupt local store | Detect on open, move aside, rebuild from server; never silently start empty while dirty data might exist |
-| Device offline longer than tombstone retention | Server answers "full resync required"; client compares ID sets and keeps local-only items as new |
+| Device offline longer than tombstone retention | Server answers "full resync required"; client compares ID sets, deletes clean local rows the server no longer has, and keeps local-only dirty rows as new |
 | Widget writes while app is mid-sync | Both go through the store; dirty flag set by widget is picked up by the next pass because the coordinator re-reads dirty rows each pass |
 
 > [!TRAP]
-> **Dropping unknown fields.** Version 3 of the app adds `colour` to notes. A device still on version 2 edits the title and uploads its whole record, without `colour`, and the server stores it: the colour is gone on every device. Old clients must round-trip what they do not understand. With CloudKit, keep the full `CKRecord` (or its encoded system fields plus unknown keys) and modify it, rather than building a fresh record from your model.
+> **Dropping unknown fields.** Version 3 of the app adds `colour` to notes. A device still on version 2 edits the title and uploads its whole record, without `colour`, and the server stores it: the colour is gone on every device. Old clients must round-trip what they do not understand. With your own backend, keep the raw record and modify it, or send only the changed fields. CloudKit saves only the keys you set on the record, so an unknown key survives there, but not if you pack all fields into one encoded blob.
 
 ### Performance
 
@@ -498,34 +498,36 @@ import Foundation
 struct MergeResult: Sendable, Equatable {
     var fields: NoteFields
     var conflictCopyBody: String?   // local body preserved as a new note when both changed it
+    var discardedTitle: String?     // losing title, kept in the note's history
 }
 
 /// Pure function: no I/O, no actors, exhaustively testable.
 func merge(base: NoteFields?, local: NoteFields, remote: NoteFields) -> MergeResult {
-    // Without a base (first sync of a note created on two devices), treat remote as base.
-    let base = base ?? remote
-
-    func pick<T: Equatable>(_ b: T, _ l: T, _ r: T) -> (value: T, clash: Bool) {
+    func pick<T: Equatable>(_ field: KeyPath<NoteFields, T>) -> (value: T, clash: Bool) {
+        let l = local[keyPath: field], r = remote[keyPath: field]
         if l == r { return (l, false) }
-        if l == b { return (r, false) }   // only remote changed
-        if r == b { return (l, false) }   // only local changed
-        return (r, true)                  // both changed differently: remote wins by default
+        if let base {
+            if l == base[keyPath: field] { return (r, false) }   // only remote changed
+            if r == base[keyPath: field] { return (l, false) }   // only local changed
+        }
+        return (r, true)   // both changed, or no base to compare with: remote wins by default
     }
 
-    let title = pick(base.title, local.title, remote.title)
-    let body = pick(base.body, local.body, remote.body)
-    let folder = pick(base.folderID, local.folderID, remote.folderID)
-    let pinned = pick(base.isPinned, local.isPinned, remote.isPinned)
+    let title = pick(\.title)
+    let body = pick(\.body)
 
-    // Edit beats delete: any content change on either side resurrects the note.
-    let someoneEdited = local.body != base.body || remote.body != base.body
-        || local.title != base.title || remote.title != base.title
-    let deleted = (local.isDeleted || remote.isDeleted) && !someoneEdited
+    // Edit beats delete, but only an edit on a side that did not delete the note itself.
+    func isLiveEdit(_ side: NoteFields) -> Bool {
+        let before = base ?? remote
+        return !side.isDeleted && (side.title != before.title || side.body != before.body)
+    }
+    let deleted = pick(\.isDeleted).value && !isLiveEdit(local) && !isLiveEdit(remote)
 
     return MergeResult(
-        fields: NoteFields(title: title.value, body: body.value, folderID: folder.value,
-                           isPinned: pinned.value, isDeleted: deleted),
-        conflictCopyBody: body.clash ? local.body : nil   // never lose typed text
+        fields: NoteFields(title: title.value, body: body.value, folderID: pick(\.folderID).value,
+                           isPinned: pick(\.isPinned).value, isDeleted: deleted),
+        conflictCopyBody: body.clash ? local.body : nil,   // never lose typed text
+        discardedTitle: title.clash ? local.title : nil
     )
 }
 ```
@@ -577,11 +579,14 @@ actor SyncCoordinator {
         }
         let task = Task { try await self.runPasses() }
         inFlight = task
-        defer { inFlight = nil }
         try await task.value
     }
 
+    func cancel() { inFlight?.cancel() }     // for a background task's expiration handler
+
     private func runPasses() async throws {
+        // Cleared here, with no await after the last rerun check, so no request is missed.
+        defer { inFlight = nil }
         repeat {
             rerunRequested = false
             try await pushAll()
@@ -595,6 +600,7 @@ actor SyncCoordinator {
             guard !batch.isEmpty else { return }
             let results = try await api.push(batch)
             try await store.apply(results, sent: batch)   // conflicts are merged and stay dirty
+            for case .conflict in results { rerunRequested = true }   // push the merged rows next pass
             if batch.count < 100 { return }
         }
     }
@@ -614,7 +620,7 @@ actor SyncCoordinator {
 ```
 
 > [!NOTE]
-> `pushAll` stops when a batch comes back smaller than the limit. If a conflict leaves a row dirty after merging, the next pass picks it up; the `rerunRequested` loop and the debounce stop that from turning into a hot loop. In production you also cap attempts per row and surface rows that keep conflicting.
+> `pushAll` stops when a batch comes back smaller than the limit. A conflict leaves the merged row dirty, so it asks for one more pass, which pushes it with the new base version. In production you also cap attempts per row, so a row that keeps conflicting cannot turn this into a hot loop, and surface such rows.
 
 ### `CKSyncEngine` delegate in outline
 
@@ -633,10 +639,15 @@ actor CloudNotesSync: CKSyncEngineDelegate {
             stateSerialization: savedState,
             delegate: self
         )
-        engine = CKSyncEngine(configuration)
+        let engine = CKSyncEngine(configuration)
+        if savedState == nil {                       // first run: the custom zone must exist
+            engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: NotesZone.id))])
+        }
+        self.engine = engine
     }
 
-    /// Called by the store after a local commit.
+    /// Called by the store after a local commit. Moving a note to the trash is a save that
+    /// sets `deletedAt`; pass `deleted: true` only when the trash purges it.
     func noteChanged(_ recordName: String, deleted: Bool) {
         let id = CKRecord.ID(recordName: recordName, zoneID: NotesZone.id)
         engine?.state.add(pendingRecordZoneChanges: [deleted ? .deleteRecord(id) : .saveRecord(id)])
@@ -812,7 +823,7 @@ For a notes app I use a dirty flag on each syncable row plus the server version 
 
 ### Q3. Walk me through resolving a conflict when two devices edit the same note offline.
 
-Both devices have the same base version, say 41. Device A uploads first and the server moves to version 42. Device B uploads with base 41; the server sees the mismatch and returns a conflict with its version 42. Device B now has three copies: the base (stored when it last synced), its local copy, and the server copy. It merges per field: a field changed only on one side takes that side's value; a field changed identically on both is fine; a field changed differently on both is a real conflict. For the title and flags I let the server copy win. For the body I first try a line-level merge and, if that fails, keep the server body and save the local body as a conflict copy note, because typed text must never disappear. Then it uploads the merged result with base 42.
+Both devices have the same base version, say 41. Device A uploads first and the server moves to version 42. Device B uploads with base 41; the server sees the mismatch and returns a conflict with its version 42. Device B now has three copies: the base (stored when it last synced), its local copy, and the server copy. It merges per field: a field changed only on one side takes that side's value; a field changed identically on both is fine; a field changed differently on both is a real conflict. For the title and folder I let the server copy win and keep the losing title in the note's history. For the body I first try a line-level merge and, if that fails, keep the server body and save the local body as a conflict copy note, because typed text must never disappear. Then it uploads the merged result with base 42.
 
 ### Q4. Why do you need tombstones, and how long do you keep them?
 
@@ -828,7 +839,7 @@ You create an engine per database with a configuration containing the database, 
 
 ### Q7. How do the widget and App Intents share data with the app, and what goes wrong?
 
-The store lives in the App Group container and every process opens the same SQLite file through the same store API. SQLite's locking and write-ahead log make concurrent access safe; the problems are elsewhere. First, the app's context does not see writes from the widget's process automatically, so on becoming active it consumes persistent history or refetches. Second, the widget extension has a tight memory budget, so its timeline provider fetches only what it renders with a fetch limit. Third, widgets show archived snapshots; after the app changes data it must call `reloadTimelines`. Fourth, interactive widget buttons run an `AppIntent` in the extension, which writes to the store and marks rows dirty; the app syncs them later. And with SwiftData, I set `cloudKitDatabase: .none` so no process tries to mirror the store on its own.
+The store lives in the App Group container and every process opens the same SQLite file through the same store API. SQLite's locking and write-ahead log keep concurrent access consistent, as long as no process is suspended while holding a lock, because iOS then terminates it. The other problems are elsewhere. First, the app's context does not see writes from the widget's process automatically, so on becoming active it consumes persistent history or refetches. Second, the widget extension has a tight memory budget, so its timeline provider fetches only what it renders with a fetch limit. Third, widgets show archived snapshots; after the app changes data it must call `reloadTimelines`. Fourth, interactive widget buttons run an `AppIntent` in the extension, which writes to the store and marks rows dirty; the app syncs them later. And with SwiftData, I set `cloudKitDatabase: .none` so no process tries to mirror the store on its own.
 
 ### Q8. Your sync function can be called from a save, a push, a timer and a background task at the same time. How do you keep it safe?
 
@@ -844,7 +855,7 @@ First it pushes its dirty rows. Many will conflict because the server moved on, 
 
 ### Q11. How do you evolve the schema when devices run different app versions?
 
-Changes are additive and shipped in two steps. The first release reads the new field and, critically, preserves it when uploading, so older and newer clients do not erase each other's data. With CloudKit that means modifying the stored record rather than building a new one from my model; with my own backend, the server merges partial updates or the client round-trips unknown fields. Only when most active devices are on that release does a second release start writing the field. Locally, SwiftData migrations use a `VersionedSchema` and a `SchemaMigrationPlan`, and I test opening fixtures from every shipped schema version. A breaking change gets a new record type and a dual-write period.
+Changes are additive and shipped in two steps. The first release reads the new field and, critically, preserves it when uploading, so older and newer clients do not erase each other's data. CloudKit saves only the keys I set, so unknown keys survive as long as I don't pack all fields into one blob; with my own backend, the server merges partial updates or the client round-trips unknown fields. Only when most active devices are on that release does a second release start writing the field. Locally, SwiftData migrations use a `VersionedSchema` and a `SchemaMigrationPlan`, and I test opening fixtures from every shipped schema version. A breaking change gets a new record type and a dual-write period.
 
 ### Q12. Would you use CRDTs here?
 

@@ -52,8 +52,8 @@ The organising idea: **the server owns ride state, matching and price; the rider
 
 ### Back-of-envelope numbers
 
-- **Driver location updates** on the way to pickup and during the trip: every 3 to 5 s. One update in compact JSON is about 100 bytes (coordinates to 5 decimals, about 1 m, plus heading, speed, accuracy, timestamp); 40 bytes in protobuf.
-- **Rider tracking session**: 10 minutes waiting plus 20 minutes riding at one update every 4 s is about 450 updates, **about 45 KB**. Bandwidth is irrelevant; what matters is keeping the socket healthy and the map smooth.
+- **Driver location updates** on the way to pickup and during the trip: every 3 to 5 s. One update in compact JSON is about 160 bytes (coordinates to 5 decimals, about 1 m, plus heading, speed, accuracy, timestamp); 40 bytes in protobuf.
+- **Rider tracking session**: 10 minutes waiting plus 20 minutes riding at one update every 4 s is about 450 updates, **about 70 KB**. Bandwidth is irrelevant; what matters is keeping the socket healthy and the map smooth.
 - **Live Activity pushes per trip**: state changes (assigned, arriving, arrived, on trip, completed) plus ETA changes of a minute or more, so roughly **10 to 25 pushes per trip**. That is well within budget if routine ETA updates use low priority.
 - **Booking request** payload under 1 KB, but on a 3G link with 400 ms RTT and 2 percent loss, TLS setup plus a request can take 2 to 4 s and occasionally time out **after** the server committed. Idempotency is not optional.
 - **Server fan-out** (backend concern, but shapes the contract): hundreds of thousands of active trips each producing a position every 4 s is tens of thousands of messages per second; the gateway sends only the **latest** position per ride, dropping intermediate ones under load.
@@ -133,7 +133,7 @@ What to say while drawing:
 | `Quote` | `quoteId`, options (product, price, currency, pickup ETA), `expiresAt` | Server object; the ride request references it so the rider pays what they saw |
 | `PendingRideRequest` | `clientRequestId`, `quoteId`, `paymentMethodId`, `quoteExpiresAt`, `createdAt` | Persisted before the first network call |
 | `RideSnapshot` | `rideId`, `version`, `status`, `driver`, `vehicle`, `pickup`, `dropoff`, `etaSeconds`, `fare`, `paymentStatus`, `cancelReason` | Full state; every channel carries it or enough of it to apply |
-| `DriverPosition` | `rideId`, `lat`, `lng`, `heading`, `speed`, `accuracy`, `recordedAt` (driver device time), `seq` | Latest-value-wins; never replayed |
+| `DriverPosition` | `rideId`, `lat`, `lng`, `heading`, `speed`, `accuracy`, `recordedAt` (driver device time), `seq` (set by the server, increasing per ride) | Latest-value-wins; never replayed |
 | `TripActivityAttributes.ContentState` | `status`, `etaMinutes`, `pickupAt`, `driverName`, `plate` | Small: the whole push payload must stay under 4 KB |
 
 ### API contract
@@ -143,8 +143,8 @@ What to say while drawing:
 | Place search | `GET /places/autocomplete?q=&session=` | Debounced 250 to 300 ms; session token for provider billing |
 | Quote | `POST /quotes {pickup, dropoff}` | Returns options and `expiresAt` |
 | Request | `POST /rides {quoteId, product, paymentMethodId}` with `Idempotency-Key: clientRequestId` | Returns a snapshot in `searching`; conflict returns the existing active ride |
-| Active ride | `GET /rides/active` | On launch, on foreground, after reconnect |
-| Cancel | `POST /rides/{id}/cancel` with its own idempotency key | Server validates the transition and fee rules |
+| Active ride | `GET /rides/active` | On launch, on foreground, after reconnect. If it returns none while the cache still shows a trip, `GET /rides/{id}` fetches the final state |
+| Cancel | `POST /rides/{id}/cancel` with its own idempotency key | Server validates the transition and fee rules. Before a ride ID is known, cancel by `clientRequestId`, and the server refuses a booking with that key that lands later |
 | Live Activity token | `PUT /rides/{id}/live-activity {token}` | Called every time ActivityKit reports a new token |
 | Tip and rating | `POST /rides/{id}/tip` with idempotency key | After completion |
 | Realtime | `wss://rt.example.com/v1`, then `{"type":"subscribe","rideId":"r_1","lastVersion":7}` | Frames: `ride_snapshot`, `driver_position`, `pong` |
@@ -168,6 +168,7 @@ flowchart LR
   S --> C["cancelled"]
   A --> AR["driver_arrived"]
   A --> C
+  A --> S
   AR --> T["on_trip"]
   AR --> C
   T --> F["completed"]
@@ -177,7 +178,7 @@ flowchart LR
 Rules:
 
 - **`requesting` is the only local state.** It exists between the tap and the first server answer. Everything after that comes from server snapshots.
-- **Versioned snapshots**: the client applies a snapshot only if its `version` is greater than the one it holds for the same ride. Socket frames, push payloads and HTTP responses all go through one reducer, so duplicates and reordering are harmless.
+- **Versioned snapshots**: the client applies a snapshot only if its `version` is greater than the one it holds for the same ride, and drops late snapshots of a ride that a newer one has replaced. Socket frames, push payloads and HTTP responses all go through one reducer, so duplicates and reordering are harmless.
 - **Intents, not writes**: "cancel" is a request; the server may answer with a snapshot showing the driver already started the trip, and the client shows that.
 - **Exhaustive Swift `switch`** over an enum with associated values means every screen handles every state; an `unknown` case catches statuses added after this version shipped, and its screen says "Updating your trip" while it keeps fetching.
 - **Recovery**: on launch and on every foreground, `GET /rides/active` runs before deciding what the home screen shows, so a rider whose app was killed mid-trip lands back in the trip.
@@ -187,7 +188,7 @@ Rules:
 The sequence that must never produce two rides:
 
 1. The rider taps Request. The `RideRequester` actor creates a `clientRequestId`, writes the pending request to disk, and only then sends it. The UI shows "Requesting".
-2. The request goes out with `Idempotency-Key`. On a timeout or a 5xx, it retries with exponential backoff and full jitter, **same key**, for up to about 45 seconds. A second tap joins the same in-flight task.
+2. The request goes out with `Idempotency-Key`. On a timeout or a 5xx, it retries with exponential backoff and full jitter, **same key**, for up to about 45 seconds, with a short timeout of about 10 s per attempt. A second tap joins the same in-flight task.
 3. The server stores the key with the created ride. A repeat returns the same ride. It also enforces **one active ride per rider**: a different key while a ride is active returns a conflict that carries the existing ride, and the client adopts it.
 4. If the deadline passes with no answer, the outcome is **unknown**, not failed. The client keeps the pending record, shows "Checking your request", and asks `GET /rides/active`.
 5. If the app is killed at any point, the next launch finds the pending record, checks the active ride, and resends with the same key only if there is none and the quote has not expired.
@@ -205,13 +206,13 @@ The sequence that must never produce two rides:
 | Server-sent events | Sub-second, one direction | Plain HTTP streaming through `URLSession.bytes(for:)` | Reasonable for tracking only |
 | Push for every position | Seconds, best effort, throttled | Not viable; APNs is not a telemetry channel | Never |
 
-**Throttling happens in three places.** The driver app sends every 3 to 5 s. The gateway forwards to the rider only the latest position per ride, at most every 2 to 3 s, and drops intermediate positions under load. The rider app consumes positions through an `AsyncStream` with the `.bufferingNewest(1)` policy, so if the main actor is busy (a sheet animation, a slow frame), stale positions are discarded instead of queued and replayed. Latest wins at every hop.
+**Throttling happens in three places.** The driver app sends every 3 to 5 s. The gateway forwards to the rider only the latest position per ride, never more than one every 2 to 3 s (this matters when a batch arrives after a tunnel), and drops intermediate positions under load. The rider app consumes positions through an `AsyncStream` with the `.bufferingNewest(1)` policy, so if the main actor is busy (a sheet animation, a slow frame), stale positions are discarded instead of queued and replayed. Latest wins at every hop.
 
 **Interpolation on the map** makes a sampled stream look continuous:
 
 1. **Animate from the displayed position to the new one** over roughly the time between the two fixes' `recordedAt` timestamps, clamped to 0.5 to 6 s, with linear timing. The car is always slightly behind reality, which users never notice, and it never jumps.
 2. **Rotate the heading along the shortest arc**: 350 to 10 degrees turns 20 degrees, not 340.
-3. **Drop out-of-order and duplicate fixes** by `recordedAt` and `seq`.
+3. **Drop out-of-order and duplicate fixes** by `seq`. The driver's clock is only good for spacing: it can jump, and a re-dispatched ride has a new driver with another clock.
 4. **Teleport on large gaps**: over 15 s since the last fix or over 500 m of movement, jump instead of driving the car through buildings.
 5. **Snap to road on the server** with map matching; the server has the road graph and does it once for everyone.
 6. **Short dead reckoning** if an update is late: continue along heading and speed for at most one interval, then stop and show the age of the position.
@@ -241,8 +242,8 @@ The sequence that must never produce two rides:
 
 | Event | Foreground | Background or terminated |
 | --- | --- | --- |
-| Driver position | Socket every 2 to 3 s | Not sent; the Live Activity shows ETA and status |
-| Driver assigned, arriving, arrived, trip started, completed | Socket snapshot | `liveactivity` push with new content state, plus an alert push for assigned and arrived |
+| Driver position | Socket every 3 to 5 s | Not sent; the Live Activity shows ETA and status |
+| Driver assigned, arriving, arrived, trip started, completed | Socket snapshot | `liveactivity` push with new content state, with an `alert` in it for assigned and arrived; a normal alert push instead when no activity is running |
 | ETA change of a minute or more | Socket | Low-priority `liveactivity` push |
 | Receipt | In-app | Alert push and email |
 
@@ -254,8 +255,8 @@ The trip is the textbook Live Activity: a bounded event the rider glances at.
 
 - **Attributes and content state**: static attributes (ride ID, pickup name) are set at start; the `ContentState` (status, ETA, pickup time, driver name, plate) changes. Both live in a package shared by the app and the widget extension.
 - **Starting**: when the ride enters `searching`, the app (in the foreground) calls `Activity.request(attributes:content:pushType: .token)`. From iOS 17.2, the server can also **push-to-start** an activity with a push-to-start token, which helps when the ride was booked from another device or the app was not in the foreground.
-- **Push token**: the app iterates `activity.pushTokenUpdates` and sends each token to the server for that ride. Tokens can change during the activity, so registration is a stream, not a one-off.
-- **Updating by push**: the server sends APNs requests with `apns-push-type: liveactivity` and topic `<bundle id>.push-type.liveactivity`. The payload's `aps` contains `timestamp`, `event` (`update` or `end`), `content-state`, optionally `stale-date`, `dismissal-date` and an `alert` that lights up the screen for important moments. Routine ETA updates use priority 5; driver arrived uses priority 10 with an alert. High-priority updates are budgeted by the system; apps that need frequent updates add `NSSupportsLiveActivitiesFrequentUpdates`, and users can still turn that off.
+- **Push token**: the app iterates `activity.pushTokenUpdates` and sends each token to the server for that ride. Tokens can change during the activity, so registration is a stream, not a one-off. After a relaunch mid-trip, find the running activity in `Activity.activities` and observe it again instead of starting a second one.
+- **Updating by push**: the server sends APNs requests with `apns-push-type: liveactivity` and topic `<bundle id>.push-type.liveactivity`. The payload's `aps` contains `timestamp` (the current time, so the system always shows the newest update), `event` (`update` or `end`), `content-state`, optionally `stale-date`, `dismissal-date` and an `alert` that lights up the screen for important moments. Routine ETA updates use priority 5; driver arrived uses priority 10 with an alert. High-priority updates are budgeted by the system; apps that need frequent updates add `NSSupportsLiveActivitiesFrequentUpdates`, and users can still turn that off.
 - **Countdowns without pushes**: `Text(timerInterval:countsDown:)` in the view counts down to `pickupAt` on its own, so the server only pushes when the estimate actually changes.
 - **Stale data**: each update sets a `staleDate`; the view shows a "Waiting for update" style when `context.isStale` is true, rather than an ETA that may be wrong.
 - **Dynamic Island**: compact leading (car icon), compact trailing (minutes), minimal (icon), and an expanded view with driver, plate and status. Keep it legible at a glance; the plate is what the rider needs at pickup.
@@ -268,9 +269,9 @@ The trip is the textbook Live Activity: a bounded event the rider glances at.
 ### Payment handoff
 
 - **Physical services do not use In-App Purchase.** Rides are paid with Apple Pay, cards or cash through a payment provider.
-- **Apple Pay**: build a `PKPaymentRequest` with the merchant identifier, supported networks, `merchantCapabilities` including 3-D Secure, and summary items. Because the final fare is not known at request time, the summary items use the `.pending` type with the estimate. The token goes to the server, which asks the provider for an **authorisation hold**; the final amount is **captured** at completion. For charges after the trip (tips, adjustments), use what the provider supports for merchant-initiated payments; Apple Pay added deferred and recurring payment requests and merchant tokens in iOS 16 for exactly this family of cases.
+- **Apple Pay**: build a `PKPaymentRequest` with the merchant identifier, supported networks, `merchantCapabilities` including 3-D Secure, and summary items. Because the final fare is not known at request time, the summary items use the `.pending` type with the estimate; the sheet can then show the amount as pending, so show the estimate on your own screen too. The one-time token is exchanged with the provider for a `paymentMethodId` before booking (never persist the token itself); the booking request carries that ID, and the server asks the provider for an **authorisation hold**; the final amount is **captured** at completion. For charges after the trip (tips, adjustments), use what the provider supports for merchant-initiated payments; Apple Pay added recurring payment requests and merchant tokens in iOS 16, and deferred payment requests in iOS 16.4, for exactly this family of cases.
 - **Cards**: tokenised by the provider's SDK sheet so card numbers never reach app code or your servers, which keeps PCI scope small. A 3-D Secure challenge is presented by the SDK (usually in an `ASWebAuthenticationSession` or an in-app web view) and returns through a universal link or callback; the booking flow waits in a "Verifying payment" state that survives the app being backgrounded while the bank app is open.
-- **Ordering**: payment authorisation happens as part of the booking request on the server, keyed by the same idempotency key, so a retried booking cannot place two holds.
+- **Ordering**: payment authorisation happens as part of the booking request on the server, keyed by the same idempotency key, so a retried booking cannot place two holds. If the bank wants a 3-D Secure challenge, the server answers with a specific code and creates no ride; after the challenge the app books again with a new key.
 - **After the trip**: capture failures do not block the rider; they become an outstanding balance settled before the next ride. Payment status is server-driven like ride status.
 - **Cash**: the driver confirms the amount; the rider app shows the fare and a receipt.
 
@@ -281,7 +282,7 @@ The trip is the textbook Live Activity: a bounded event the rider glances at.
 - **Timeouts that match reality**: `waitsForConnectivity = true` for user reads so a request waits for a path instead of failing instantly; short `timeoutIntervalForRequest` with retries for idempotent calls; a longer overall budget for booking.
 - **Captive portals and fake connectivity**: `NWPathMonitor` can report a satisfied path when hotel Wi-Fi blocks traffic. Treat the app's own health check as the truth for the "offline" banner.
 - **Cache what does not change**: city configuration, product list, saved and recent places, map style. The home screen works from cache.
-- **Old devices and storage**: keep the app small (asset catalogs, on-demand resources for rarely used assets), avoid heavy frameworks at launch, test on the oldest supported iPhone.
+- **Old devices and storage**: keep the app small (asset catalogs, Background Assets or a CDN for rarely used assets), avoid heavy frameworks at launch, test on the oldest supported iPhone.
 - **Data cost**: no autoplaying media, no prefetching beyond the quote screen, respect Low Data Mode.
 - **Fallback channels**: in some markets the business keeps booking by phone or SMS for when data fails entirely; the app can surface it after repeated failures.
 
@@ -289,7 +290,7 @@ The trip is the textbook Live Activity: a bounded event the rider glances at.
 
 - `RideRepository` (actor) merges HTTP snapshots, socket snapshots and push hints through the versioned reducer and exposes an `AsyncStream<TripState>`.
 - `TripViewModel` (`@MainActor @Observable`) holds screen state: the current `TripState`, the displayed driver annotation, camera mode, banners such as "Reconnecting" (shown after 3 to 5 s, not instantly).
-- Driver positions do not go through the view model's observable state at 1 Hz; a dedicated marker animator receives the latest position stream and drives the annotation directly, so SwiftUI does not re-evaluate the screen for every fix.
+- Driver positions do not go through the view model's observable state; a dedicated marker animator receives the latest position stream and drives the annotation directly, so SwiftUI does not re-evaluate the screen for every fix.
 - The active ride snapshot is cached on disk so a cold start shows the trip immediately, then confirms with `GET /rides/active`.
 
 ### Concurrency model
@@ -312,7 +313,7 @@ The trip is the textbook Live Activity: a bounded event the rider glances at.
 | Double tap on Request | Second tap joins the in-flight task |
 | Quote expired between screen and tap | Server error code; client re-quotes and shows the new price |
 | No drivers | `no_drivers` state with retry; authorisation hold released by the server |
-| Driver cancels | Snapshot `cancelled` with reason; server may re-dispatch, producing `searching` with a higher version |
+| Driver cancels | Server re-dispatches, producing `searching` with a higher version, or ends the ride with `cancelled` and a reason |
 | Rider cancels while the driver starts the trip | Server decides; client shows whichever snapshot wins |
 | App killed mid-trip | Cold start shows cached trip, then `GET /rides/active` confirms |
 | Socket silently dropped | Heartbeat detects silence, reconnect with jitter, subscribe with `lastVersion`, snapshot fetch |
@@ -320,7 +321,7 @@ The trip is the textbook Live Activity: a bounded event the rider glances at.
 | Location permission denied or approximate | Pin-based pickup; temporary full accuracy prompt |
 | Live Activities disabled or token missing | Alert pushes only; server tolerates no token |
 | Payment needs 3-D Secure while rider switches to bank app | Booking state persisted; returns through universal link; server is the source of truth |
-| Device clock wrong | Only server times and versions are used for logic |
+| Device clock wrong | Versions and server-side checks decide; local expiry checks are only hints, and countdowns use a server clock offset |
 | Unknown status from a newer server | `unknown` state with a generic screen and polling |
 
 ### Performance
@@ -347,7 +348,7 @@ The trip is the textbook Live Activity: a bounded event the rider glances at.
 - **Marker animation**: unit tests for shortest-arc heading, teleport thresholds and out-of-order drops.
 - **Location**: GPX files in Xcode and the simulator's location simulation to replay drives; field tests in target markets.
 - **Network**: Network Link Conditioner profiles for 3G, high latency and loss; chaos interceptor that drops sockets.
-- **Live Activity**: send pushes to the simulator with `xcrun simctl push` and verify Lock Screen and Dynamic Island rendering, including stale and unknown states.
+- **Live Activity**: send real sandbox pushes to the activity's token, from the Push Notifications Console or `curl`, to a device or a simulator (Apple silicon or T2 Mac), and verify Lock Screen and Dynamic Island rendering, including stale and unknown states.
 - **UI tests**: request, cancel, complete, tip.
 
 ### Observability
@@ -384,9 +385,9 @@ The trip is the textbook Live Activity: a bounded event the rider glances at.
 Driver specifics:
 
 - **Background location**: the location background mode in `UIBackgroundModes`, updates started from the Go Online tap while the app is in the foreground, and a `CLBackgroundActivitySession` (iOS 17) held while online so updates continue in the background under When In Use with the system indicator shown. With the classic API: `allowsBackgroundLocationUpdates = true`, `pausesLocationUpdatesAutomatically = false` while online, `activityType = .automotiveNavigation`, `showsBackgroundLocationIndicator = true`. Ask for Always only if a feature truly needs to start location when the driver did not open the app.
-- **Relaunch**: if the system terminates the app while the driver is online, the server notices missing heartbeats and marks the driver offline after a timeout. If the system relaunches the app for location events, recreate the background activity session and restart the update loop early in launch.
-- **Adaptive cadence**: every 3 to 5 s with best accuracy en route and on trip; 10 to 20 s while available and moving; 30 s or distance-based when stationary (`CLLocationUpdate` reports stationary); lower when `ProcessInfo.thermalState` is serious or Low Power Mode is on. All values in remote config.
-- **Upload pipeline**: samples go into a bounded on-disk ring buffer (for example 10 minutes); the uploader sends batches over the socket when connected or by HTTP otherwise; the server uses batches for distance and fare and fans out only the newest point to the rider.
+- **Relaunch**: if the system terminates the app while the driver is online, the server notices missing heartbeats and marks the driver offline after a timeout (a longer one for a driver who reported being stationary). If the system relaunches the app for location events, recreate the background activity session and restart the update loop early in launch.
+- **Adaptive cadence**: every 3 to 5 s with best accuracy en route and on trip; 10 to 20 s while available and moving; 30 s or distance-based when stationary (`CLLocationUpdate` reports it, then pauses, and the app may be suspended until the car moves, so send one "stationary" sample and let the server keep that driver available); lower when `ProcessInfo.thermalState` is serious or Low Power Mode is on. All values in remote config.
+- **Upload pipeline**: samples go into a bounded on-disk ring buffer (for example 10 minutes); the uploader sends batches over the socket when connected or by HTTP otherwise; the server uses batches for distance and fare and fans out only the newest point to the rider. A batch that timed out is sent again, so the server drops samples it already has (same driver and `recordedAt`).
 - **Offers**: on the socket in the foreground; when backgrounded (for example during navigation in another app) as alert pushes with the `time-sensitive` interruption level (needs the Time Sensitive Notifications capability) so they break through Focus. The accept deadline is server-authoritative; the countdown uses a server clock offset, not the device clock; accept is an idempotent intent and the first valid accept wins.
 - **Navigation handoff**: in-app turn-by-turn with an SDK keeps offers and safety prompts visible but costs money and size; handoff to Apple Maps or another navigation app through its URL scheme is cheap and familiar, but the driver app is then in the background and offers must arrive by notification.
 - **Long shifts**: bounded caches, no accumulating observers, idle timer disabled only on the trip screen, dark map style at night, and monitoring of battery drain per online hour.
@@ -470,11 +471,15 @@ struct TripMachine: Sendable {
     private(set) var state: TripState = .idle
     private(set) var rideId: String?
     private(set) var version = 0
+    private var replaced: Set<String> = []            // older rides: late news about them is dropped
 
     /// Returns true if the snapshot changed the state.
     mutating func apply(_ snapshot: RideSnapshot) -> Bool {
-        if snapshot.rideId == rideId, snapshot.version <= version {
-            return false                              // duplicate or out of order
+        if snapshot.rideId == rideId {
+            guard snapshot.version > version else { return false } // duplicate or out of order
+        } else {
+            guard !replaced.contains(snapshot.rideId) else { return false }
+            forgetCurrentRide()
         }
         rideId = snapshot.rideId                      // a new ride starts again at version 1
         version = snapshot.version
@@ -484,8 +489,18 @@ struct TripMachine: Sendable {
         return true
     }
 
-    mutating func beginRequest() { state = .requesting }
+    mutating func beginRequest() {
+        forgetCurrentRide()
+        state = .requesting
+    }
+
     mutating func requestAbandoned() { if state == .requesting { state = .idle } }
+
+    private mutating func forgetCurrentRide() {
+        if let rideId { replaced.insert(rideId) }
+        rideId = nil
+        version = 0
+    }
 }
 ```
 
@@ -546,12 +561,13 @@ actor RideRequester {
 
     /// On launch and on foreground: resolve a request from a previous process.
     func resumePendingIfNeeded() async throws -> RideSnapshot? {
+        if let inFlight { return try await inFlight.value } // this process is still trying
         guard let pending = await store.load() else { return nil }
         if let active = try await api.activeRide() {
             await store.clear()
             return active                        // the earlier attempt reached the server
         }
-        guard pending.quoteExpiresAt > .now else {
+        guard pending.quoteExpiresAt > .now else { // a hint: the server enforces the expiry
             await store.clear()
             return nil                           // tell the rider the request did not go through
         }
@@ -577,7 +593,7 @@ actor RideRequester {
                 // so the caller can resolve it with resumePendingIfNeeded().
                 guard clock.now < deadline else { throw RideRequestError.transient }
                 attempt += 1
-                let cap = min(8.0, 0.5 * pow(2.0, Double(attempt)))
+                let cap = min(4.0, 0.5 * pow(2.0, Double(attempt)))
                 try await Task.sleep(for: .seconds(Double.random(in: 0.1...cap))) // full jitter
             } catch {
                 await store.clear()              // quote expired or rejected: a definite answer
@@ -595,11 +611,11 @@ import MapKit
 import UIKit
 
 struct DriverPosition: Decodable, Sendable {
-    let seq: Int64
+    let seq: Int64          // set by the server, increasing per ride
     let lat: Double
     let lng: Double
-    let heading: Double     // degrees, 0 to 360
-    let recordedAt: Date    // driver device time, used only for spacing and staleness
+    let heading: Double     // degrees, 0 to 360; negative when unknown (standing still)
+    let recordedAt: Date    // driver device time, used only for spacing
 }
 
 enum PositionChannel {
@@ -632,7 +648,7 @@ final class DriverMarkerAnimator {
     }
 
     func apply(_ fix: DriverPosition) {
-        if let last, fix.seq <= last.seq || fix.recordedAt <= last.recordedAt { return } // stale
+        if let last, fix.seq <= last.seq { return } // duplicate or out of order
         let target = CLLocationCoordinate2D(latitude: fix.lat, longitude: fix.lng)
         let gap = last.map { fix.recordedAt.timeIntervalSince($0.recordedAt) } ?? 0
         let from = CLLocation(latitude: annotation.coordinate.latitude, longitude: annotation.coordinate.longitude)
@@ -641,7 +657,10 @@ final class DriverMarkerAnimator {
         let duration = teleport ? 0 : min(max(gap, 0.5), 6)
         last = fix
 
-        displayedHeading += shortestTurn(from: displayedHeading, to: fix.heading)
+        if fix.heading >= 0 { // otherwise keep the last heading
+            displayedHeading += shortestTurn(from: displayedHeading, to: fix.heading)
+        }
+        // Correct for a north-up map; subtract the camera heading if the map can rotate.
         let rotation = CGAffineTransform(rotationAngle: displayedHeading * .pi / 180)
         UIView.animate(withDuration: duration, delay: 0,
                        options: [.curveLinear, .beginFromCurrentState, .allowUserInteraction]) {
@@ -671,8 +690,8 @@ struct TripActivityAttributes: ActivityAttributes {
         var status: Status
         var etaMinutes: Int?
         var pickupAtUnix: Double?   // plain number: no Date decoding surprises
-        var driverName: String
-        var plate: String
+        var driverName: String?     // nil while searching
+        var plate: String?
 
         enum Status: String, Codable, Hashable {
             case searching, assigned, arriving, arrived, onTrip, completed, cancelled, unknown
@@ -686,8 +705,8 @@ struct TripActivityAttributes: ActivityAttributes {
         var headline: String {
             switch status {
             case .searching: "Finding your driver"
-            case .assigned, .arriving: "\(driverName) is on the way"
-            case .arrived: "\(driverName) has arrived"
+            case .assigned, .arriving: "\(driverName ?? "Your driver") is on the way"
+            case .arrived: "\(driverName ?? "Your driver") has arrived"
             case .onTrip: "On your way"
             case .completed: "You have arrived"
             case .cancelled: "Trip cancelled"
@@ -710,23 +729,34 @@ final class TripLiveActivityController {
         self.registerToken = registerToken
     }
 
+    /// Called when a ride enters `searching`, and on launch when a ride is active.
     func start(rideId: String, pickupTitle: String, initial: TripActivityAttributes.ContentState) {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled, activity == nil else { return }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled,
+              activity?.attributes.rideId != rideId else { return }
+        // The activity outlives the app process: pick it up, do not start a second one.
+        if let running = Activity<TripActivityAttributes>.activities.first(where: { $0.attributes.rideId == rideId }) {
+            observe(running)
+            return
+        }
         do {
-            let activity = try Activity.request(
+            observe(try Activity.request(
                 attributes: TripActivityAttributes(rideId: rideId, pickupTitle: pickupTitle),
                 content: ActivityContent(state: initial, staleDate: .now.addingTimeInterval(10 * 60)),
-                pushType: .token)                                   // server updates it by APNs
-            self.activity = activity
-            tokenTask = Task { [registerToken] in
-                // Tokens can change during the activity: register every one.
-                for await token in activity.pushTokenUpdates {
-                    let hex = token.map { String(format: "%02x", $0) }.joined()
-                    await registerToken(rideId, hex)
-                }
-            }
+                pushType: .token))                                  // server updates it by APNs
         } catch {
             // Disabled by the user or too many activities: notifications still work.
+        }
+    }
+
+    private func observe(_ activity: Activity<TripActivityAttributes>) {
+        self.activity = activity
+        tokenTask?.cancel()
+        tokenTask = Task { [registerToken] in
+            // Tokens can change during the activity: register every one.
+            for await token in activity.pushTokenUpdates {
+                let hex = token.map { String(format: "%02x", $0) }.joined()
+                await registerToken(activity.attributes.rideId, hex)
+            }
         }
     }
 
@@ -744,7 +774,7 @@ The server then updates it with an APNs request using `apns-push-type: liveactiv
 ```json
 {
   "aps": {
-    "timestamp": 1766135662,
+    "timestamp": 1797671662,
     "event": "update",
     "content-state": {
       "status": "arrived",
@@ -752,7 +782,7 @@ The server then updates it with an APNs request using `apns-push-type: liveactiv
       "driverName": "Sam",
       "plate": "LEA-1234"
     },
-    "stale-date": 1766136262,
+    "stale-date": 1797672262,
     "alert": { "title": "Your driver has arrived", "body": "White Corolla, LEA-1234" }
   }
 }
@@ -773,8 +803,9 @@ struct TripLiveActivity: Widget {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(context.isStale ? "Waiting for an update" : context.state.headline)
                         .font(.headline)
-                    Text("\(context.state.driverName), \(context.state.plate)")
-                        .font(.subheadline)
+                    if let name = context.state.driverName, let plate = context.state.plate {
+                        Text("\(name), \(plate)").font(.subheadline)
+                    }
                 }
                 Spacer()
                 PickupCountdown(state: context.state)
@@ -783,7 +814,7 @@ struct TripLiveActivity: Widget {
         } dynamicIsland: { context in
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Image(systemName: "car.fill") }
-                DynamicIslandExpandedRegion(.trailing) { Text(context.state.plate).bold() }
+                DynamicIslandExpandedRegion(.trailing) { Text(context.state.plate ?? "").bold() }
                 DynamicIslandExpandedRegion(.bottom) { Text(context.state.headline) }
             } compactLeading: {
                 Image(systemName: "car.fill")
@@ -833,8 +864,8 @@ func ridePaymentRequest(estimate: Decimal, currencyCode: String, countryCode: St
     ]
     return request
 }
-// The payment token goes to the server inside the idempotent booking request;
-// the server places a hold with the provider and captures at completion.
+// The payment token is exchanged with the provider for a paymentMethodId; the idempotent
+// booking request carries that ID, and the server places a hold with the provider and captures at completion.
 ```
 
 ### Driver app: background location with adaptive cadence and batching
@@ -860,7 +891,6 @@ actor DriverLocationReporter {
     private var loop: Task<Void, Never>?
     private var buffer: [LocationSample] = []        // also persisted to disk in production
     private var lastKept: Date?
-    private var lastFlush = Date.distantPast
     private var mode: DriverMode = .available
     private let maxBuffered = 150                    // about 10 minutes at one sample per 4 s
 
@@ -904,13 +934,11 @@ actor DriverLocationReporter {
                                      heading: location.course, speed: location.speed,
                                      accuracy: location.horizontalAccuracy, recordedAt: location.timestamp))
         if buffer.count > maxBuffered { buffer.removeFirst(buffer.count - maxBuffered) } // ring buffer
-        guard Date.now.timeIntervalSince(lastFlush) >= interval else { return }
-        let batch = buffer
+        let batch = buffer // normally one sample; more after a failed upload
         do {
             try await uploader.upload(batch)
             // Drop only what was sent; see the note below about reentrancy.
             buffer.removeFirst(min(batch.count, buffer.count))
-            lastFlush = .now
         } catch {
             // Keep the buffer; the next sample retries. The server fans out only the newest point.
         }
@@ -950,7 +978,7 @@ Other misses:
 
 ### Q1. How does the rider see the driver move smoothly when updates arrive every few seconds?
 
-Over a WebSocket while the tracking screen is open, the gateway sends the latest position for the ride every 2 to 3 seconds. The app consumes positions through an `AsyncStream` with `.bufferingNewest(1)`, so stale ones are dropped if the main actor is busy. Each new fix is animated from the displayed position over roughly the time between the fixes' timestamps, clamped to a sensible range, with linear timing and shortest-arc heading. Out-of-order fixes are dropped, large gaps teleport, and a late update gets at most one interval of dead reckoning. With `MKMapView`, changing a KVO-compliant annotation coordinate inside `UIView.animate` animates it.
+Over a WebSocket while the tracking screen is open, the gateway forwards the driver's latest position every 3 to 5 seconds. The app consumes positions through an `AsyncStream` with `.bufferingNewest(1)`, so stale ones are dropped if the main actor is busy. Each new fix is animated from the displayed position over roughly the time between the fixes' timestamps, clamped to a sensible range, with linear timing and shortest-arc heading. Out-of-order fixes are dropped, large gaps teleport, and a late update gets at most one interval of dead reckoning. With `MKMapView`, changing a KVO-compliant annotation coordinate inside `UIView.animate` animates it.
 
 ### Q2. WebSocket, polling or push for driver positions?
 
@@ -986,7 +1014,7 @@ The location background mode is declared, and updates start from the Go Online t
 
 ### Q10. How do you hand off payment in this flow?
 
-Rides are a physical service, so no In-App Purchase. Apple Pay builds a payment request whose summary items use the pending type with the estimated fare, and the token goes to the server inside the idempotent booking request. The server places an authorisation hold through the payment provider and captures the final amount at completion; later charges like tips use the provider's merchant-initiated payments. Cards are tokenised by the provider's SDK, which also runs 3-D Secure; the booking state survives the rider switching to the bank app and returns through a universal link. Capture failures after the trip become a balance, not a blocked rider.
+Rides are a physical service, so no In-App Purchase. Apple Pay builds a payment request whose summary items use the pending type with the estimated fare, and the token is exchanged with the provider for a payment method ID that the idempotent booking request carries. The server places an authorisation hold through the payment provider and captures the final amount at completion; later charges like tips use the provider's merchant-initiated payments. Cards are tokenised by the provider's SDK, which also runs 3-D Secure; the booking state survives the rider switching to the bank app and returns through a universal link. Capture failures after the trip become a balance, not a blocked rider.
 
 ### Q11. What changes in markets with slow, unreliable networks?
 

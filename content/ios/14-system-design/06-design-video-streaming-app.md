@@ -57,9 +57,9 @@ The core idea to say early: **the player (AVPlayer) owns adaptive streaming; the
 
 - 30 million daily active users, average 70 minutes of viewing a day.
 - Bitrate ladder (assumption): 240p around 0.3 Mbps, 720p around 2.5 to 3 Mbps, 1080p around 5 to 6 Mbps, 4K HDR around 12 to 16 Mbps. One hour at 5 Mbps is about 2.25 GB, so data cost on cellular is a user-visible concern and needs settings.
-- A 45-minute episode downloaded at a 3 Mbps 720p variant is about 1 GB; 25 downloads can be 20 GB, so storage management is a feature, not an afterthought.
+- A 45-minute episode downloaded at a 3 Mbps 720p variant is about 1 GB; 25 downloads can be about 25 GB, so storage management is a feature, not an afterthought.
 - Home screen: 15 to 25 rows of 20 titles each, about 400 artwork images, but only 15 to 20 visible at first. Each poster at display size is 30 to 80 KB in HEIC or WebP. Prefetch aggressively in the visible direction only.
-- Playback telemetry: a heartbeat every 30 to 60 s per playing session. At peak, millions of concurrent sessions means the analytics ingest is the second largest backend after the CDN. Batch and sample.
+- Playback telemetry: a heartbeat every 30 to 60 s per playing session. At peak, millions of concurrent sessions means the analytics ingest is one of the largest write loads in the backend. Batch and sample.
 
 ### Out of scope
 
@@ -131,7 +131,13 @@ struct TitleSummary: Codable, Sendable, Identifiable {
     let name: String
     let artwork: ArtworkSet          // sizes and formats, not a single URL
     let kind: Kind                   // film, series, unknown
-    enum Kind: String, Codable, Sendable { case film, series, unknown }
+    enum Kind: String, Codable, Sendable {
+        case film, series, unknown
+        init(from decoder: any Decoder) throws {   // a new server value must not fail the whole row
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            self = Kind(rawValue: raw) ?? .unknown
+        }
+    }
 }
 
 // Playback session descriptor (from the playback API, never cached long)
@@ -157,7 +163,7 @@ POST /v1/playback/grant                     # body: titleId, profileId, device c
      → { manifestUrl, licenseUrl, resumeAt, expiresAt, cdn, skipIntro, credits }
 POST /v1/license/fairplay                   # body: SPC bytes (base64), asset id, persistable flag
      → CKC bytes (base64), lease and rental durations
-PUT  /v1/bookmarks/{titleId}                # body: profileId, position, duration, clientTime, deviceSeq
+PUT  /v1/bookmarks/{titleId}                # body: profileId, position, duration, ageSeconds, deviceSeq
 POST /v1/downloads/{titleId}/register       # enforces per-account download limits
 POST /v1/telemetry/batch                    # QoE events, sampled
 ```
@@ -173,7 +179,7 @@ Rules:
 1. The app gives AVPlayer a **multivariant playlist** (often called the master playlist). It lists variants: each `EXT-X-STREAM-INF` has bandwidth, resolution, codecs and the URI of a media playlist. Audio and subtitle renditions are separate groups.
 2. AVPlayer chooses a starting variant using its estimate of the network and the device, downloads that **media playlist**, then fetches **segments** (typically 4 to 6 seconds of fMP4/CMAF each).
 3. While playing, AVPlayer's **adaptive bitrate logic** combines measured throughput and buffer level to switch variants at segment boundaries. You cannot pick a variant directly for streaming; you **constrain** the choice with `preferredPeakBitRate`, `preferredMaximumResolution` and, since iOS 15, their `ForExpensiveNetworks` variants for cellular and hotspots.
-4. For encrypted content, a segment playlist contains `EXT-X-KEY` with an `skd://` URI. AVFoundation pauses to ask your `AVContentKeySession` delegate for the key, which you obtain from your license server.
+4. For encrypted content, the media playlist contains `EXT-X-KEY` with an `skd://` URI. AVFoundation pauses to ask your `AVContentKeySession` delegate for the key, which you obtain from your license server.
 5. Decoding is done by hardware (VideoToolbox) and frames are composited by the render server. That is why video on iOS is cheap on the CPU but still heavy on memory bandwidth, the GPU and the thermal budget, especially at 4K HDR.
 
 ```mermaid
@@ -257,10 +263,10 @@ sequenceDiagram
 
 Details:
 
-- **`AVAssetDownloadURLSession` with a background configuration.** Downloads continue while the app is suspended or terminated. On completion the system relaunches the app in the background and calls `application(_:handleEventsForBackgroundURLSession:completionHandler:)`; recreate the session with the same identifier and call the completion handler when events are drained.
+- **`AVAssetDownloadURLSession` with a background configuration.** Downloads continue while the app is suspended or terminated by the system (if the user force-quits the app, they are cancelled). On completion the system relaunches the app in the background and calls `application(_:handleEventsForBackgroundURLSession:completionHandler:)`; recreate the session with the same identifier and call the completion handler when events are drained.
 - **Choose the variant** with `AVAssetDownloadConfiguration` (iOS 15+): set `variantQualifiers` on the primary content configuration, for example `peakBitRate <= 3000000`, and select audio and subtitle media selections for the user's languages. Offer "Standard" and "High" quality in settings.
 - **The download is a `.movpkg` bundle** in a location the system picks. Store only `location.relativePath` and resolve it against the home directory at play time, because the absolute path of the app container can change between launches and updates.
-- **Persistable FairPlay keys**: before or during download, request a persistable key (`respondByRequestingPersistableContentKeyRequest`), get the CKC from the license server with the offline flag, convert it with `persistableContentKey(fromKeyVendorResponse:options:)` and save that data in your container. At offline play time, answer the key request from the saved data. The key carries the rental window (for example 30 days to start, 48 hours after first play); the server sends renewal or the app re-fetches when online.
+- **Persistable FairPlay keys**: before or during download, request a persistable key (`respondByRequestingPersistableContentKeyRequestAndReturnError()`), get the CKC from the license server with the offline flag, convert it with `persistableContentKey(fromKeyVendorResponse:options:)` and save that data in your container. At offline play time, answer the key request from the saved data. The key carries the rental window (for example 30 days to start, 48 hours after first play); when playback starts the shorter window, AVFoundation hands you an updated key in `contentKeySession(_:didUpdatePersistableContentKey:forContentKeyIdentifier:)`, which must replace the stored one. The app requests a new key when online.
 - **Cellular and storage**: `allowsCellularAccess` from user settings; check free space with `volumeAvailableCapacityForImportantUsage` before starting; show storage used per title.
 - **Expiry**: an expired key means AVFoundation refuses to play; check expiry before showing "Play" offline and offer "Renew" when online.
 - **Deleting** removes the `.movpkg`, the persisted key, and tells the server to free the download slot.
@@ -270,7 +276,7 @@ Details:
 - **Audio session**: category `.playback`, mode `.moviePlayback`, activated when playback starts. Without `.playback`, PiP and background audio do not work.
 - **Background mode**: "Audio, AirPlay, and Picture in Picture" in `UIBackgroundModes`.
 - **PiP**: `AVPlayerViewController` handles it with `allowsPictureInPicturePlayback`. With a custom player UI, use `AVPictureInPictureController(contentSource: .init(playerLayer:))` and `canStartPictureInPictureAutomaticallyFromInline` (iOS 14.2+) so going home starts PiP. Implement the restore delegate to rebuild the player screen when the user taps back from PiP; the player must survive the screen being dismissed, which is another reason it lives in `PlaybackCore`, not in a view.
-- **AirPlay**: `allowsExternalPlayback` is on by default; `AVRoutePickerView` shows the picker. With AirPlay video, the Apple TV fetches the stream itself; your app sends it the URL and keys, so make sure the license server accepts AirPlay requests. Keep the phone app's controls in sync with the remote playback.
+- **AirPlay**: `allowsExternalPlayback` is on by default; `AVRoutePickerView` shows the picker. With AirPlay video, the Apple TV fetches the stream itself, but its key requests come through your app, which relays the SPC and CKC. That SPC describes the Apple TV, so make sure the license server accepts AirPlay requests. Keep the phone app's controls in sync with the remote playback.
 - **Now Playing and remote commands**: `MPNowPlayingInfoCenter` (title, artwork, duration, elapsed time, rate) and `MPRemoteCommandCenter` handlers (play, pause, skip forward 10 s, change position) for the lock screen and Control Centre.
 - **Interruptions and routes**: observe `AVAudioSession.interruptionNotification` (a phone call pauses playback) and `routeChangeNotification` (unplugging headphones should pause).
 
@@ -278,7 +284,7 @@ Details:
 
 - During playback, record the position **locally every 10 s** and on pause, seek, background and end.
 - **Upload to the server every 30 to 60 s** while playing and on stop, coalesced per title. Offline plays queue updates in the actor and flush when online.
-- The server keeps one bookmark per profile and title. **Conflicts**: the most recent by server receive time wins, except that a "completed" mark from any device is sticky until a new play starts. A per-device sequence number lets the server discard reordered updates from the same device.
+- The server keeps one bookmark per profile and title. **Conflicts**: the most recent viewing wins. Each update says how long ago it was recorded, and the server subtracts that from its receive time, so a queued offline update cannot overwrite newer viewing and device clocks do not matter. The exception is that a "completed" mark from any device is sticky until a new play starts. A per-device sequence number lets the server discard reordered updates from the same device.
 - **Completion rule**: past the credits start (from the grant) or past 95 percent of duration, mark as watched, clear the resume point and surface "Next episode".
 - On another device, the grant returns the resume position, so the player seeks before starting. "Continue watching" rows read bookmarks through the home API.
 
@@ -289,10 +295,10 @@ Video on demand needs little realtime. Push is used for "new episode available" 
 ### CDN considerations from the client
 
 - **Multi-CDN**: the grant names a CDN, chosen by the server from region and recent QoE. The client reports CDN and server address (from the access log) in telemetry so the server can steer away from a bad CDN.
-- **Failover**: HLS supports redundant variant streams (the same variant listed with different URIs). AVPlayer fails over to the backup when one stops responding. Ask the packaging team to include a backup CDN in the playlist. The HLS specification also defines Content Steering, letting a server tell the player which pathway to prefer; check player support for your minimum OS before relying on it.
+- **Failover**: HLS supports redundant variant streams (the same variant listed with different URIs). AVPlayer fails over to the backup when one stops responding. Ask the packaging team to include a backup CDN in the playlist. The HLS specification also defines Content Steering, letting a server tell the player which pathway to prefer; AVPlayer supports it since iOS 15.
 - **Token expiry**: signed URLs or cookies on segments expire. If a token expires mid-session (a long pause, a three-hour film), segment requests fail with 403. Handle it by requesting a fresh grant and replacing the item at the current time, which looks like a short buffering event to the user.
 - **Caching**: playlists for VOD are cacheable; segments are immutable and cached at the edge. The client does not need its own segment cache for streaming; AVFoundation buffers ahead in memory (`preferredForwardBufferDuration` lets you change the default, rarely needed).
-- **Startup**: preconnect to the CDN host (a `HEAD` on the playlist URL from the detail page) so the TLS handshake is done when the user presses Play. HTTP/2 or HTTP/3 between client and CDN removes head-of-line blocking between playlist and segment requests.
+- **Startup**: warm up through the player: create the `AVPlayerItem` on the detail page and attach it to a paused player, so connections, playlists and first segments are ready when the user presses Play. A `HEAD` from your own `URLSession` helps little, because AVPlayer does not share your session's connections. HTTP/2 multiplexes playlist and segment requests on one connection, and HTTP/3 also removes TCP head-of-line blocking.
 
 ### Failure modes and edge cases
 
@@ -304,7 +310,7 @@ Video on demand needs little realtime. Push is used for "new episode available" 
 | Network drops during playback | AVPlayer keeps playing from buffer, then waits; show spinner after a short delay; resume automatically when the network returns |
 | Persistent stalls on cellular | Policy lowers the peak bitrate cap after repeated stalls in a session |
 | Device too hot (`thermalState` `.serious`) | Cap to 1080p or 720p, disable autoplay previews, reduce frame-rate-heavy UI |
-| Download interrupted, app killed | Background session continues; on relaunch, reconcile tasks with `getAllTasks` and the database |
+| Download interrupted, app killed | Background session continues if the system killed the app, a user force-quit cancels it; on relaunch, reconcile tasks with `getAllTasks` and the database |
 | Offline key expired | Block offline play with "Renew when online"; renew automatically when online |
 | AirPlay receiver cannot decode HDR | Server-side manifest for AirPlay route, or AVFoundation picks a compatible variant from the same playlist |
 | User switches profile mid-download | Downloads belong to the profile that started them; others see them only if product allows |
@@ -326,7 +332,7 @@ Video on demand needs little realtime. Push is used for "new episode available" 
 - **Screen capture**: FairPlay-protected video shows as black in screenshots and screen recordings by system design; you do not need your own detection for the video layer. Some services also hide controls when capture is active.
 - **Account sharing and concurrent streams**: heartbeat plus license policy.
 - **Privacy**: viewing history is personal data. Telemetry uses pseudonymous session IDs, respects the user's tracking choice for any cross-app use, and the privacy manifest declares the data collected.
-- **Jailbroken devices**: studios may require limiting HD on compromised devices; FairPlay itself refuses to work in some compromised environments. Treat it as a policy the license server applies, not a client-only check.
+- **Jailbroken devices**: studios may require limiting HD on compromised devices. Treat it as a policy the license server applies, not a client-only check.
 
 ### Quality of experience analytics
 
@@ -339,7 +345,7 @@ Video on demand needs little realtime. Push is used for "new episode available" 
 | Delivered bitrate and switches | `AVPlayerItemAccessLog` events: `indicatedBitrate`, `observedBitrate`, `switchBitrate`, `numberOfStalls` |
 | Dropped frames | `numberOfDroppedVideoFrames` in the access log |
 | Errors | `AVPlayerItemErrorLog` events and failure notifications |
-| CDN and server | `serverAddress` and `URI` from access log events |
+| CDN and server | `serverAddress` and `uri` from access log events |
 
 Send a session start event, periodic heartbeats with deltas, and a session end summary. Sample heartbeats (for example 10 percent of sessions get full detail) but send start, failure and end for every session, because failures are rare and you need them all.
 
@@ -370,7 +376,7 @@ Send a session start event, periodic heartbeats with deltas, and a session end s
 ### What a senior answer adds
 
 - Knows that the app **constrains** AVPlayer's ABR rather than implementing it, and names the exact knobs.
-- Splits start-up time into its parts and attacks each: grant prefetch, key prefetch, preconnect, seek before play.
+- Splits start-up time into its parts and attacks each: grant prefetch, key prefetch, a warmed-up player item, seek before play.
 - Explains FairPlay's SPC and CKC flow, persistable keys and why AirPlay needs license server support.
 - Knows the operational side: CDN steering from QoE, token expiry in long sessions, and how a kill switch on previews or caps can save an incident.
 - Brings device constraints: decoder sessions, thermal state, Low Data Mode, and the cost of multiple players in a feed.
@@ -442,29 +448,42 @@ final class PlaybackController {
     @ObservationIgnored private var statusTask: Task<Void, Never>?
     @ObservationIgnored private var timeObserver: Any?
     private let bookmarks: ResumePositionStore
+    private let keyLoader: FairPlayKeyLoader
     @ObservationIgnored private var titleID: String?
+    @ObservationIgnored private var currentRequest: UUID?
     @ObservationIgnored private var playRequestedAt: ContinuousClock.Instant?
-    @ObservationIgnored var onFirstFrame: ((Duration) -> Void)?   // QoE: video start time
+    @ObservationIgnored var onFirstFrame: ((Duration) -> Void)?   // QoE: player part of start time
 
-    init(bookmarks: ResumePositionStore) { self.bookmarks = bookmarks }
+    init(bookmarks: ResumePositionStore, keyLoader: FairPlayKeyLoader) {
+        self.bookmarks = bookmarks
+        self.keyLoader = keyLoader
+    }
 
     func play(_ grant: PlaybackGrant, caps: StreamingCaps) async {
         stop()
+        let request = UUID()
+        currentRequest = request
         state = .loading
-        titleID = grant.titleID
         playRequestedAt = .now
         let asset = AVURLAsset(url: grant.manifestURL)
+        keyLoader.attach(asset)                      // before loading, so key requests reach us
         do {
-            guard try await asset.load(.isPlayable) else { state = .failed("not playable"); return }
+            let isPlayable = try await asset.load(.isPlayable)
+            guard currentRequest == request else { return }   // stopped or replaced while loading
+            guard isPlayable else { state = .failed("not playable"); return }
         } catch {
-            state = .failed(error.localizedDescription); return
+            if currentRequest == request { state = .failed(error.localizedDescription) }
+            return
         }
+        titleID = grant.titleID
         let item = AVPlayerItem(asset: asset)
         item.preferredPeakBitRate = caps.peakBitRate
         item.preferredMaximumResolution = caps.maxResolution
+        // Seek before playing so segments from 0 are not fetched. No completion handler:
+        // passing one before the item is ready to play raises an exception.
+        item.seek(to: CMTime(seconds: grant.resumeAtSeconds, preferredTimescale: 600),
+                  completionHandler: nil)
         player.replaceCurrentItem(with: item)
-        // Seek before playing so segments from 0 are never fetched.
-        _ = await player.seek(to: CMTime(seconds: grant.resumeAtSeconds, preferredTimescale: 600))
         observe(titleID: grant.titleID)
         player.play()
     }
@@ -475,6 +494,7 @@ final class PlaybackController {
     }
 
     func stop() {
+        currentRequest = nil
         statusTask?.cancel()
         statusTask = nil
         if let timeObserver { player.removeTimeObserver(timeObserver) }
@@ -483,6 +503,7 @@ final class PlaybackController {
             let seconds = player.currentTime().seconds
             Task { await bookmarks.record(titleID: titleID, seconds: seconds, flush: true) }
         }
+        titleID = nil
         player.replaceCurrentItem(with: nil)     // releases buffers and the decoder
         state = .idle
     }
@@ -522,7 +543,7 @@ final class PlaybackController {
 ```
 
 > [!NOTE]
-> Measuring start time at the first `.playing` is a good approximation. For more precision, add an `AVPlayerItemVideoOutput` or observe `isReadyForDisplay` on the `AVPlayerLayer`, which flips when the first frame is actually on screen.
+> Measuring start time at the first `.playing` is a good approximation. For more precision, add an `AVPlayerItemVideoOutput` or observe `isReadyForDisplay` on the `AVPlayerLayer`, which flips when the first frame is ready to show. The example leaves out two observers you need: the item's `status` (for `.failed`) and `AVPlayerItem.didPlayToEndTimeNotification` (for `.ended`).
 
 ### Resume position store with throttled uploads
 
@@ -533,14 +554,17 @@ protocol BookmarksAPI: Sendable {
     func put(titleID: String, seconds: Double, deviceSequence: Int) async throws
 }
 
-actor ResumePositionStore {
+actor ResumePositionStore {                             // one per profile
     private let api: any BookmarksAPI
     private var latest: [String: Double] = [:]          // title -> seconds, also persisted locally
     private var lastUpload: [String: ContinuousClock.Instant] = [:]
-    private var sequence = 0
+    private var sequence: Int                           // persisted: must keep growing after a relaunch
     private let uploadInterval: Duration = .seconds(30)
 
-    init(api: any BookmarksAPI) { self.api = api }
+    init(api: any BookmarksAPI, lastSequence: Int) {
+        self.api = api
+        sequence = lastSequence
+    }
 
     func record(titleID: String, seconds: Double, flush: Bool) async {
         guard seconds.isFinite, seconds > 0 else { return }
@@ -548,12 +572,12 @@ actor ResumePositionStore {
         let now = ContinuousClock.now
         if !flush, let last = lastUpload[titleID], now - last < uploadInterval { return }
         lastUpload[titleID] = now
-        sequence += 1
+        sequence += 1                                    // save it with the local record
         let seq = sequence
         do {
             try await api.put(titleID: titleID, seconds: seconds, deviceSequence: seq)
         } catch {
-            // Keep it locally; a later record or the next launch retries.
+            // Keep it locally with its time; a later record or the next launch retries.
             lastUpload[titleID] = nil
         }
     }
@@ -586,7 +610,7 @@ final class DownloadManager: NSObject {
     }
 
     func download(titleID: String, manifestURL: URL, title: String, maxBitRate: Int) {
-        let asset = AVURLAsset(url: manifestURL)
+        let asset = AVURLAsset(url: manifestURL)          // attach to the FairPlay key session too
         let configuration = AVAssetDownloadConfiguration(asset: asset, title: title)
         let qualifier = AVAssetVariantQualifier(
             predicate: NSPredicate(format: "peakBitRate <= %ld", maxBitRate))
@@ -619,7 +643,7 @@ extension DownloadManager: AVAssetDownloadDelegate {
 }
 ```
 
-Progress comes from the task's `progress` object (iOS 15+), which you can observe for the downloads screen. On relaunch, call `session.getAllTasks()` and reconcile running tasks with the database by `taskDescription`.
+The `willDownloadTo` callback for this task type needs iOS 18; on earlier versions save the location in `urlSession(_:assetDownloadTask:didFinishDownloadingTo:)`, which is deprecated in iOS 27. Progress comes from the task's `progress` object (iOS 15+), which you can observe for the downloads screen. On relaunch, call `session.getAllTasks()` and reconcile running tasks with the database by `taskDescription`.
 
 ### FairPlay key loading
 
@@ -678,7 +702,7 @@ final class FairPlayKeyLoader: NSObject, AVContentKeySessionDelegate, @unchecked
 }
 ```
 
-For downloads, the delegate answers with `respondByRequestingPersistableContentKeyRequestAndReturnError()`, then receives an `AVPersistableContentKeyRequest` in `contentKeySession(_:didProvide:)` for persistable requests, converts the CKC with `persistableContentKey(fromKeyVendorResponse:options:)` and stores the result. Calling `processContentKeyRequest(withIdentifier:initializationData:options:)` from the detail page prefetches the key before the user presses Play.
+For downloads, the delegate answers with `respondByRequestingPersistableContentKeyRequestAndReturnError()`, then receives an `AVPersistableContentKeyRequest` in `contentKeySession(_:didProvide:)` for persistable requests, converts the CKC with `persistableContentKey(fromKeyVendorResponse:options:)` and stores the result. Calling `processContentKeyRequest(withIdentifier:initializationData:options:)` from the detail page prefetches the key before the user presses Play; the grant must then include the `skd://` identifier.
 
 ### Reacting to thermal state changes
 
@@ -708,7 +732,7 @@ final class DeviceConditionsMonitor {
 }
 ```
 
-The controller feeds the new thermal state into `streamingCaps(for:)` and calls `apply(_:)`; AVPlayer switches variants at the next segment boundary.
+The controller feeds the new thermal state into `streamingCaps(for:)` and calls `apply(_:)`; AVPlayer uses the new caps for the segments it has not fetched yet.
 
 ## Pitfalls and interview traps
 
@@ -736,7 +760,7 @@ Other common misses:
 - Forgetting `handleEventsForBackgroundURLSession` so completed downloads are never recorded.
 - Treating offline keys as permanent; rental windows expire.
 - No telemetry for exits before video start, which are often the largest quality loss.
-- Not removing periodic time observers, which keeps the controller alive.
+- Not removing periodic time observers: releasing the token without `removeTimeObserver` is undefined behaviour, and a block that captures the controller strongly keeps it alive.
 
 ## Interview questions
 
@@ -746,7 +770,7 @@ The app hands AVPlayer a multivariant playlist listing variants with bandwidth, 
 
 ### Q2. How do you make video start fast?
 
-I split start time into its parts and attack each. The grant call happens while the user is on the detail page, so the manifest URL and resume point are ready. The FairPlay key is prefetched by asking the content key session to process the key request early. I preconnect to the CDN host so TLS is done. I seek to the resume position before calling `play()` so segments from the start are not fetched and discarded. I let the server order variants so the first one is a sensible middle bitrate. And I measure each part separately in telemetry, along with exits before video start, because a slow start often shows up as users giving up rather than as a long average.
+I split start time into its parts and attack each. The grant call happens while the user is on the detail page, so the manifest URL and resume point are ready. The FairPlay key is prefetched by asking the content key session to process the key request early. I attach the item to a paused player early, so connections and the first segments are ready. I seek to the resume position before calling `play()` so segments from the start are not fetched and discarded. AVPlayer picks the starting variant itself; if I want to control it, the server lists a sensible middle bitrate first and I set `startsOnFirstEligibleVariant` on the item. And I measure each part separately in telemetry, along with exits before video start, because a slow start often shows up as users giving up rather than as a long average.
 
 ### Q3. Walk me through FairPlay Streaming.
 
@@ -754,15 +778,15 @@ Segments are encrypted, and the playlist's key tag has an `skd://` URI. When AVF
 
 ### Q4. How do offline downloads work, and what can go wrong?
 
-I use an `AVAssetDownloadURLSession` with a background configuration and an `AVAssetDownloadConfiguration` whose variant qualifiers pick the quality, plus media selections for the user's audio and subtitle languages. The system downloads in a separate process, so it continues when my app is suspended or killed, and relaunches the app to deliver completion. I store the relative path from `willDownloadTo` and a persistable FairPlay key. Things that go wrong: storing absolute paths, not handling the background session events on relaunch, running out of space mid-download, keys expiring, the server's download limit being reached, and users deleting downloads from Settings. On launch I reconcile the database with `getAllTasks` and with what exists on disk.
+I use an `AVAssetDownloadURLSession` with a background configuration and an `AVAssetDownloadConfiguration` whose variant qualifiers pick the quality, plus media selections for the user's audio and subtitle languages. The system downloads in a separate process, so it continues when my app is suspended or terminated by the system, and relaunches the app to deliver completion; a user force-quit cancels it. I store the relative path from `willDownloadTo` and a persistable FairPlay key. Things that go wrong: storing absolute paths, not handling the background session events on relaunch, running out of space mid-download, keys expiring, the server's download limit being reached, and users deleting downloads from Settings. On launch I reconcile the database with `getAllTasks` and with what exists on disk.
 
 ### Q5. How do you sync the resume position across devices?
 
-The player records the position locally every 10 seconds and on pause, seek and exit, and an actor uploads it at most every 30 seconds while playing and immediately on stop, with a per-device sequence number. The server keeps one bookmark per profile and title, ordered by server receive time, and discards older sequence numbers from the same device. A completed mark is sticky until the next play. Offline plays queue updates and flush later. The playback grant on any device returns the resume position, so the next device seeks before it starts. Past the credits or 95 percent, the title counts as watched and the app offers the next episode.
+The player records the position locally every 10 seconds and on pause, seek and exit, and an actor uploads it at most every 30 seconds while playing and immediately on stop, with a per-device sequence number. The server keeps one bookmark per profile and title, ordered by when the viewing happened (server receive time minus the age the client reports, so late offline updates don't win), and discards older sequence numbers from the same device. A completed mark is sticky until the next play. Offline plays queue updates and flush later. The playback grant on any device returns the resume position, so the next device seeks before it starts. Past the credits or 95 percent, the title counts as watched and the app offers the next episode.
 
 ### Q6. What do you need for picture in picture and AirPlay?
 
-An audio session with the `.playback` category and the audio, AirPlay and picture in picture background mode. With `AVPlayerViewController`, PiP is a property. With a custom UI on `AVPlayerLayer`, I create an `AVPictureInPictureController` with a player-layer content source and enable automatic start from inline. The player must live outside the view controller, because the screen is dismissed during PiP and must be rebuilt when the user taps restore. For AirPlay, external playback is on by default and `AVRoutePickerView` shows routes; the receiving device fetches the stream and requests keys itself, so the license server must allow it. I also publish Now Playing info and handle remote commands for the lock screen and Control Centre.
+An audio session with the `.playback` category and the audio, AirPlay and picture in picture background mode. With `AVPlayerViewController`, PiP is a property. With a custom UI on `AVPlayerLayer`, I create an `AVPictureInPictureController` with a player-layer content source and enable automatic start from inline. The player must live outside the view controller, because the screen is dismissed during PiP and must be rebuilt when the user taps restore. For AirPlay, external playback is on by default and `AVRoutePickerView` shows routes; the receiving device fetches the stream itself, while its key requests are relayed by my app, so the license server must accept requests made for that device. I also publish Now Playing info and handle remote commands for the lock screen and Control Centre.
 
 ### Q7. Which quality-of-experience metrics would you collect, and how?
 
@@ -774,15 +798,15 @@ Because each `AVPlayer` with an item holds network buffers, decoded frames and a
 
 ### Q9. How does the app react to heat and poor networks?
 
-A pure policy function turns conditions into caps: expensive network without the user's HD permission caps at 720p, Low Data Mode caps lower and disables previews and prefetch, serious thermal state caps at 1080p, critical at 720p, Low Power Mode caps and disables previews, and three or more stalls in a session caps bitrate to stop oscillation. The controller observes `NWPathMonitor`, thermal state notifications and Low Power Mode changes, recomputes caps and applies them to the current item, and AVPlayer switches at the next segment. Because the thresholds come from remote config, I can tune them per device class from QoE data.
+A pure policy function turns conditions into caps: expensive network without the user's HD permission caps at 720p, Low Data Mode caps lower and disables previews and prefetch, serious thermal state caps at 1080p, critical at 720p, Low Power Mode caps and disables previews, and three or more stalls in a session caps bitrate to stop oscillation. The controller observes `NWPathMonitor`, thermal state notifications and Low Power Mode changes, recomputes caps and applies them to the current item, and AVPlayer uses them for the next segments it fetches. Because the thresholds come from remote config, I can tune them per device class from QoE data.
 
 ### Q10. What happens when the network drops for 20 seconds during playback?
 
-AVPlayer keeps playing from its forward buffer, usually tens of seconds for VOD. If the network returns before the buffer runs out, the user notices nothing, and the ABR may drop a variant for a while. If the buffer empties, `timeControlStatus` becomes waiting, I show a spinner after a short delay to avoid flicker, and AVPlayer resumes on its own when data arrives. If segment requests fail repeatedly, the item can fail; I catch that, request a fresh grant if the error suggests token expiry, and replace the item at the current time, which the user sees as a longer buffering moment. All of it is counted as rebuffering in telemetry, segmented by network type.
+AVPlayer keeps playing from its forward buffer, usually tens of seconds for VOD. If the network returns before the buffer runs out, the user notices nothing, and the ABR may drop a variant for a while. If the buffer empties, `timeControlStatus` becomes waiting, I show a spinner after a short delay to avoid flicker, and AVPlayer resumes on its own when data arrives. If segment requests fail repeatedly, the item can fail; I catch that, request a fresh grant if the error suggests token expiry, and replace the item at the current time, which the user sees as a longer buffering moment. The time spent waiting is counted as rebuffering in telemetry, segmented by network type.
 
 ### Q11. How do you handle CDN problems from the client side?
 
-The server picks the CDN in the grant based on region and QoE data, and the client reports the CDN and server address for every session so that steering is data-driven. Within a session, HLS redundant streams list the same variant at two CDNs, and AVPlayer fails over when one stops responding; the HLS specification also defines content steering for server-directed pathway changes. If a whole CDN degrades, remote config can lower bitrate caps or the server can route new grants elsewhere. Expired segment tokens show up as 403s; the client refreshes the grant and replaces the item at the current time rather than showing an error.
+The server picks the CDN in the grant based on region and QoE data, and the client reports the CDN and server address for every session so that steering is data-driven. Within a session, HLS redundant streams list the same variant at two CDNs, and AVPlayer fails over when one stops responding; content steering (iOS 15+) lets a server direct pathway changes. If a whole CDN degrades, remote config can lower bitrate caps or the server can route new grants elsewhere. Expired segment tokens show up as 403s; the client refreshes the grant and replaces the item at the current time rather than showing an error.
 
 ### Q12. How would you structure the code so playback works in the app, PiP, downloads and tvOS?
 
@@ -790,7 +814,7 @@ A `PlaybackCore` package with no UI dependencies: the main-actor controller and 
 
 ### Q13. How do you enforce concurrent stream limits and download limits?
 
-On the server. The playback grant registers a stream for the account; the license server checks the number of active streams before issuing a CKC; the client sends a heartbeat every 30 to 60 seconds, and the server can reply "stop" when another device starts and the account is over its limit, after which the client ends playback with a clear message. Downloads are registered with the server before they start and released when deleted, and persistable keys carry rental windows the license server enforces. Client checks are only there to give good messages early; a modified client must still be blocked by the license server.
+On the server. The first heartbeat after playback starts registers a stream for the account (not the grant, which may be prefetched on a detail page); the license server checks the number of active streams before issuing a CKC; the client sends a heartbeat every 30 to 60 seconds, and the server can reply "stop" when another device starts and the account is over its limit, after which the client ends playback with a clear message. Downloads are registered with the server before they start and released when deleted, and persistable keys carry rental windows the license server enforces. Client checks are only there to give good messages early; a modified client must still be blocked by the license server.
 
 ### Q14. What would you change to support live events?
 
@@ -800,10 +824,10 @@ Live uses rolling media playlists that the player reloads, and low-latency HLS w
 
 - AVPlayer owns HLS adaptive bitrate; the app constrains it with peak bitrate and resolution caps and observes it.
 - Separate the playback grant (entitlement, signed manifest, license URL, resume point) from the catalogue API.
-- Start time: prefetch grant and key on the detail page, preconnect, seek before play, measure each phase and exits before start.
+- Start time: prefetch grant and key on the detail page, warm up a paused player, seek before play, measure each phase and exits before start.
 - FairPlay: SPC from the device, CKC from the KSM, keys never in app code; persistable keys with rental windows for downloads.
 - Downloads: background `AVAssetDownloadURLSession`, variant qualifiers, relative paths, background session relaunch handling, storage checks.
 - PiP and AirPlay need the `.playback` audio session and a player that outlives its screen; publish Now Playing info.
-- Resume: local every 10 s, upload every 30 s and on stop, sequence numbers, server time ordering, sticky completion.
+- Resume: local every 10 s, upload every 30 s and on stop, sequence numbers, ordering by viewing time, sticky completion.
 - QoE from your state machine plus access and error logs, segmented by device, network and CDN; sample heartbeats, never failures.
 - One preview player at a time; caps and previews follow thermal state, Low Power Mode and Low Data Mode, all remotely tunable.

@@ -9,7 +9,7 @@ tags: [system-design, feed, images, video, avfoundation, prefetching, background
 
 > "Design the home feed of a photo-sharing app on iOS. Users scroll an endless, ranked feed of posts with photos, carousels and short videos. They can like posts and see counts. They can also publish a post with several photos or a video. The feed must open fast, scroll smoothly on every iPhone, and uploads must not be lost if the user leaves the app. Focus on the client."
 
-The feed prompt looks simple and is not. It tests three things that sink real apps. **Memory**: a decoded full-screen photo on a modern iPhone is around 7 MB, so careless caching gets the app killed by jetsam after a few minutes of scrolling, with no crash report. **Smoothness**: at 120 Hz a frame is 8.3 ms, so image decoding, layout and cell configuration must happen off the critical path. **Reliability of writes**: likes must feel instant but converge with the server, and a 200 MB video upload must survive the user switching apps.
+The feed prompt looks simple and is not. It tests three things that sink real apps. **Memory**: a decoded full-screen photo on a modern iPhone is around 7 MB, so careless caching gets the app killed by jetsam after a few minutes of scrolling, with no crash report. **Smoothness**: at 120 Hz a frame is 8.3 ms, so image decoding, layout and cell configuration must happen off the critical path. **Reliability of writes**: likes must feel instant but converge with the server, and a video upload of 100 MB or more must survive the user switching apps.
 
 The idea that holds a good answer together: **the server ranks, the client renders a normalised cache of posts as fast as the hardware allows, and every expensive resource (bytes, decoded pixels, video decoders, radio time) is pooled, bounded and scheduled by visibility.**
 
@@ -53,8 +53,8 @@ The idea that holds a good answer together: **the server ranks, the client rende
 
 - A post's JSON (IDs, author, caption, media descriptors, counts) is about 1.5 KB. A page of 20 posts is about 30 KB, 8 KB compressed. **Metadata is cheap; media is the cost.**
 - An iPhone with a 393-point-wide screen at 3x scale shows a full-width 4:5 photo at 1179 x 1474 pixels. Decoded at 4 bytes per pixel that is **about 7 MB per image**. Twenty decoded full-width images are 140 MB. **The decoded memory cache must be bounded by bytes, and images must be decoded at display size, never larger.**
-- Over the wire the same image is 120 to 250 KB as HEIC or AVIF, a bit more as JPEG. A session of 150 posts with carousels is 30 to 50 MB of image data. **A compressed disk cache of a few hundred MB holds several sessions.**
-- A 15 s feed video at 1.5 Mbps is about 3 MB. Autoplaying every video on cellular would dominate data use. **Prefetch only the first seconds, and only on unconstrained networks.**
+- Over the wire the same image is 120 to 250 KB as HEIC or AVIF, and up to twice that as JPEG. A session of 150 posts with carousels is 30 to 50 MB of image data. **A compressed disk cache of a few hundred MB holds several sessions.**
+- A 15 s feed video at 1.5 Mbps is about 3 MB. Autoplaying every video on cellular would dominate data use. **Prefetch only the first seconds, and only on Wi-Fi.**
 - Hardware video decoders are limited and each `AVPlayer` with an attached item holds buffers. **One or two players for the whole feed, reused.**
 - A 3-minute 4K video from the camera is 500 MB or more; after transcoding to 1080p at 6 Mbps it is about 135 MB. **Transcode before upload, and upload in a background session with resumability.**
 
@@ -134,9 +134,9 @@ struct MediaDescriptor: Sendable { // one photo or video in a post
 ```
 
 - **Post**: `id`, `author` (id, name, avatar template), `media: [MediaDescriptor]`, `caption`, `likeCount`, `commentCount`, `viewerHasLiked`, `createdAt`, `version`.
-- **Feed item**: a reference with its own `itemId` (unique per slot), a `kind` (`post`, `suggestedAccounts`, `ad`, `unknown`) and a `postId` when it is a post. The same post can appear twice as two items, so the list identity is the item ID, while the state identity is the post ID.
+- **Feed item**: a reference with its own `itemId` (unique per slot), a `kind` (`post`, `suggestedAccounts`, `ad`, `unknown`) and a `postId` when it shows a post. The same post can appear as two items (once organically and once as an ad, for example), so the list identity is the item ID, while the state identity is the post ID.
 - **Aspect ratio in the API** is essential: cells get their final height before any bytes arrive, so nothing jumps when images load.
-- **Width template**: the client asks the CDN for a specific width bucket (for example 320, 640, 1080, 1440). Buckets keep CDN cache hit rates high; arbitrary widths would fragment the cache.
+- **Width template**: the client asks the CDN for a specific width bucket (for example 320, 640, 1080, 1440). Buckets keep CDN cache hit rates high; arbitrary widths would fragment the cache. For signed URLs, the signature must cover the path and allow any bucket width.
 
 ### API contract
 
@@ -175,8 +175,8 @@ The third item has a kind this app version does not know. It is decoded as `unkn
 
 - The server ranks once per **ranking session** and serves pages from that session. The cursor encodes the session and position, so the next page is consistent with what the user has seen, even though new posts arrive constantly.
 - **Offset pagination would break here**: new posts inserted at the top shift every offset, so the user sees repeats or misses posts.
-- The client still **de-duplicates by item ID** and drops posts it has already shown in this session, because ranking services occasionally re-serve an item.
-- **Pull to refresh** starts a new ranking session and replaces the list. That is the only time the client replaces content above the user.
+- The client still **de-duplicates by item ID** and drops organic posts it has already shown in this session, because ranking services occasionally re-serve an item.
+- **Pull to refresh**, like tapping the "New posts" pill, starts a new ranking session and replaces the list. The client never replaces content above a user who has scrolled down.
 - **Impressions** (post visible at least 50 percent for at least 1 s, plus total dwell) are batched and sent every 30 seconds or on backgrounding. They feed the ranking and are how "seen" posts are not re-served.
 - Client-side filtering is limited to immediate user actions the server has not processed yet: hide, block, report. The client removes those items from the snapshot immediately.
 
@@ -196,7 +196,7 @@ flowchart LR
 - **The diffable data source holds item IDs only.** Changing a like count does not touch the snapshot structure; the cell observes its `PostState` object (Observation, iOS 17) and updates the button and label. If you hold whole post values in the snapshot, use `reconfigureItems` (iOS 15+) for content changes, which reuses the existing cell instead of reloading it.
 - **One `PostState` per post ID**, owned by `PostStore` on the main actor. Feed, detail and profile all resolve the same instance. A refresh upserts server values into it without touching pending user intents.
 - **The view model** holds screen state: the ordered item IDs, loading flags, the error banner, whether "New posts" is available.
-- **Pagination trigger**: when the item five positions from the end will be displayed (`willDisplay` in UIKit, `onAppear` of that row in SwiftUI). Five posts is about two screens, enough to hide a 300 ms page load. The repository de-duplicates concurrent triggers with a single in-flight task.
+- **Pagination trigger**: when the item five positions from the end will be displayed (`willDisplay` in UIKit, `onAppear` of that row in SwiftUI). Five full-width posts are three to four screens, enough to hide a 300 ms page load. The repository de-duplicates concurrent triggers with a single in-flight task.
 
 > [!TIP]
 > UIKit or SwiftUI for the feed? On an iOS 17 floor both work. `UICollectionView` with compositional layout, diffable data sources, prefetching and explicit cell reuse gives the most control over memory and video, which is why many large apps keep their main feed in UIKit and host it in a SwiftUI shell. SwiftUI `LazyVStack` and `List` are fine for simpler feeds; you lose explicit prefetching and reuse control, and you must be careful with view identity and with heavy work in `body`. Say which you would choose and why, rather than presenting one as obviously right.
@@ -207,9 +207,9 @@ Three layers, each bounded:
 
 1. **Next page** of metadata, triggered five items before the end.
 2. **Images for the next few cells**, through `UICollectionViewDataSourcePrefetching`. `prefetchItemsAt` starts low-priority image loads for the media the upcoming cells will show; `cancelPrefetchingForItemsAt` cancels them when the user reverses direction. Prefetch loads go into the disk cache and, if close enough, into the memory cache as decoded images.
-3. **First seconds of the next video**: create the `AVURLAsset` early and load `isPlayable` asynchronously, or set a small `preferredForwardBufferDuration` on a preloading item, so playback starts almost instantly when the cell arrives.
+3. **First seconds of the next video**: create the `AVURLAsset` early and load `isPlayable` asynchronously, which warms up the playlist only. To buffer real media, attach the item to the second, paused player with a small `preferredForwardBufferDuration`, so playback starts almost instantly when the cell arrives.
 
-Policy depends on the network, read from `NWPathMonitor`:
+Policy depends on the network, read from `NWPathMonitor`, and on Low Power Mode, read from `ProcessInfo`:
 
 | Network state | Images ahead | Video preload | Autoplay |
 | --- | --- | --- | --- |
@@ -238,18 +238,18 @@ flowchart LR
 
 The stages and the decisions inside them:
 
-1. **Request key** is the URL plus the target pixel size bucket. The same photo at avatar size and full width are two entries.
+1. **Request key** is the media ID and CDN width plus the decode size. It is not the signed URL: signatures change on every refresh, so the cache would always miss. The same photo at avatar size and full width are two entries.
 2. **Memory cache lookup is synchronous** on the main thread, so a cell scrolled back into view shows its image in the same frame, with no flicker. `NSCache` is thread-safe, so a small wrapper can be read from anywhere.
 3. **De-duplication**: an actor holds a dictionary of in-flight tasks keyed by request. Ten cells asking for the same avatar produce one download and one decode.
 4. **Priority**: visible requests run at high priority (`URLSessionTask.priority`), prefetches at low. A production pipeline also reference-counts waiters and cancels the shared download when the last waiter goes away.
 5. **Disk cache** stores compressed bytes in `Library/Caches` with an LRU index by last access and a size cap (for example 300 MB). `URLCache` can serve as the disk layer, but its eviction is opaque and it ignores responses above a fraction of its size, so most large apps keep their own.
-6. **Decode and downsample with ImageIO**: `CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceThumbnailMaxPixelSize` set to the bucket, `kCGImageSourceCreateThumbnailFromImageAlways`, `kCGImageSourceCreateThumbnailWithTransform` (respects EXIF orientation) and `kCGImageSourceShouldCacheImmediately` (forces decoding now, on the background thread, instead of lazily at first draw on the main thread). This runs in a `@concurrent` function.
+6. **Decode and downsample with ImageIO**: `CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceThumbnailMaxPixelSize` set to the longest edge in display pixels (not the CDN bucket, which can be larger), `kCGImageSourceCreateThumbnailFromImageAlways`, `kCGImageSourceCreateThumbnailWithTransform` (respects EXIF orientation) and `kCGImageSourceShouldCacheImmediately` (forces decoding now, on the background thread, instead of lazily at first draw on the main thread). This runs in a `@concurrent` function.
 7. **Memory cache** of decoded images with `totalCostLimit` in bytes, cost computed as `bytesPerRow x height`. Size the limit from the device: `os_proc_available_memory()` reports how much the process can still allocate before the jetsam limit, so a fixed number is wrong across an iPhone SE and a Pro Max.
 8. **Formats**: ask the CDN for HEIC or AVIF (iOS 16+ decodes AVIF) with a JPEG fallback through the `Accept` header; they are 30 to 50 percent smaller than JPEG at similar quality.
 9. **Placeholders**: the blurhash from the API is decoded to a tiny image instantly, and the cell has its final size from the aspect ratio.
 
 > [!WARNING]
-> `UIImage(data:)` followed by setting a 1179-point-wide image into a 100-point avatar view decodes the full image on the main thread at first render and keeps the full bitmap in memory. Downsampling at decode time, off the main actor, is the single biggest memory and smoothness win in a feed.
+> `UIImage(data:)` followed by setting a 1179-pixel-wide image into a 100-point avatar view decodes the full image on the main thread at first render and keeps the full bitmap in memory. Downsampling at decode time, off the main actor, is the single biggest memory and smoothness win in a feed.
 
 You can use Nuke, Kingfisher or SDWebImage, which implement most of this. In the interview, say what the library does for you (de-duplication, progressive decoding, disk cache, prefetching) so the interviewer knows you are not treating it as magic.
 
@@ -269,11 +269,11 @@ The requirements conflict: the heart must fill instantly, the count must not dri
 
 1. **State = server state + pending intent.** `PostState` stores `serverLiked`, `serverLikeCount` and `pendingLiked`. The UI shows `pendingLiked ?? serverLiked`, and the count adjusted by one when they differ.
 2. **Tap**: set `pendingLiked` to the opposite of what is shown. The UI updates in the same frame.
-3. **Coalesce**: debounce per post for about 400 ms. Three quick taps become one request for the final state, or no request if the final state equals the server state.
+3. **Coalesce**: debounce per post for about 400 ms. Three quick taps become one request for the final state, or no request if the final state equals the server state. Only the timer is cancelled by a new tap, never a request already sent, and each post has one request in flight at a time, so an older `PUT` cannot race a newer `DELETE`.
 4. **Set, do not toggle**: send `PUT` for liked and `DELETE` for unliked. A retried `PUT` is harmless; a retried "toggle" would undo itself.
-5. **Reconcile**: the response returns the authoritative `liked` and `count`. Store them as server values and clear `pendingLiked` only if it still equals what was sent (the user may have tapped again meanwhile).
+5. **Reconcile**: the response returns the authoritative `liked` and `count`. Store them as server values and clear `pendingLiked` only if it still equals what was sent (the user may have tapped again meanwhile, and then the newer intent is sent next).
 6. **Failure**: clear the pending intent, so the UI falls back to the server truth, and show a light, non-blocking message. For a like, losing one tap on a hard failure is acceptable; for money it would not be.
-7. **Refreshes do not clobber intents**: when a feed page or batch refresh brings new server values, they update `serverLiked` and `serverLikeCount` only.
+7. **Refreshes do not clobber intents**: when a feed page or batch refresh brings new server values, they update `serverLiked` and `serverLikeCount` only, and only if their `version` is not older than the one held. A refresh that left the server before the like was stored must not undo it.
 8. **Offline**: likes are not queued across launches in this design. If the product wants that, they go into the same kind of outbox used for posts, keyed by post ID with last-intent-wins.
 
 ### Upload flow with background URLSession and resumable uploads
@@ -305,10 +305,10 @@ Step by step:
 1. **Pick** with `PhotosPicker` (no photo library permission prompt) and load each item as a **file** through a `FileRepresentation`, never as `Data` or `UIImage`, so a 48 MP photo or a 4K video is not loaded into memory.
 2. **Export**: photos resized to the maximum the product serves (for example 2048 px on the long edge), encoded as HEIC or JPEG, with location metadata removed unless the user opted in. Videos transcoded with `AVAssetExportSession` to 1080p HEVC or H.264. On iOS 26, `BGContinuedProcessingTask` lets a long export that the user started continue in the background with system-visible progress; on earlier versions, `beginBackgroundTask` covers short exports and the export restarts on return otherwise.
 3. **Pending post**: a record with `clientPostId` (UUID v7), caption, local file URLs and per-file state goes into a small persistent store. It appears at the top of the user's own profile and feed with local thumbnails and a progress bar.
-4. **Request upload slots**: `POST /uploads` per file with size and SHA-256 returns an `uploadId` and a URL.
-5. **Upload from file in a background session**. `URLSessionConfiguration.background(withIdentifier:)` hands the transfer to the system daemon, so it continues while the app is suspended and even after it is terminated by the system. Rules: uploads must come from a file, the session needs a delegate (no completion handlers or async methods), `sessionSendsLaunchEvents` relaunches the app in the background when tasks finish, `isDiscretionary` stays false because the user is waiting, and `taskDescription` stores the `uploadId` so tasks can be matched to records after a relaunch.
+4. **Request upload slots**: `POST /uploads` per file with size and SHA-256 returns an `uploadId` and a URL. The URL must stay valid for hours, because a background transfer can wait; on a 403 the client asks for a new one.
+5. **Upload from file in a background session**. `URLSessionConfiguration.background(withIdentifier:)` hands the transfer to the system daemon, so it continues while the app is suspended and even after it is terminated by the system. Rules: uploads must come from a file, the session needs a delegate (no completion handlers or async methods), `sessionSendsLaunchEvents` relaunches the app in the background when tasks finish, `isDiscretionary` stays false because the user is waiting (transfers started while the app is in the background are discretionary anyway, so create every task, chunks included, while it is in the foreground), and `taskDescription` stores the `uploadId` so tasks can be matched to records after a relaunch.
 6. **Resumability**: from iOS 17, `URLSession` supports resumable uploads automatically when the server implements the IETF resumable upload protocol; an interrupted upload continues from the last acknowledged byte, and you can pause with `cancel(byProducingResumeData:)` and continue with `uploadTask(withResumeData:)`. Without server support, use chunked multipart uploads (for example 8 MB parts, each its own background task) so a failure costs one chunk.
-7. **Relaunch handling**: when transfers finish while the app is not running, iOS relaunches it and calls `application(_:handleEventsForBackgroundURLSession:completionHandler:)`. The app recreates the session with the same identifier, receives the delegate events, updates records, and calls the stored completion handler on the main thread in `urlSessionDidFinishEvents(forBackgroundURLSession:)` so the system can snapshot the UI and suspend it again.
+7. **Relaunch handling**: when transfers finish while the app is not running, iOS relaunches it and calls `application(_:handleEventsForBackgroundURLSession:completionHandler:)`. The app recreates the session with the same identifier, receives the delegate events, saves the records, sends the publish call if every file is done, and only then calls the stored completion handler on the main thread in `urlSessionDidFinishEvents(forBackgroundURLSession:)` so the system can snapshot the UI and suspend it again.
 8. **Publish**: once every file is uploaded, `POST /posts` with `Idempotency-Key: clientPostId`. This call is small and can retry freely. If the app is in the background, it runs inside the relaunch window or on the next foreground.
 9. **Limits**: a force-quit by the user cancels background transfers; the pending record detects this on next launch and resumes from resume data or restarts the chunk.
 
@@ -316,7 +316,7 @@ Step by step:
 
 | Layer | Freshness rule |
 | --- | --- |
-| Feed snapshot (first two pages and their posts, on disk) | Shown instantly on cold start; replaced in the background; discarded if older than a few hours |
+| Feed snapshot (first two pages and their posts, on disk) | Shown instantly on cold start, also offline; refreshed at once, under the "New posts" rule below; deleted after about a week |
 | Feed list in memory | Never reordered above the user; new content goes behind a "New posts" pill |
 | Post counts | Refreshed in batches for visible posts when older than a few minutes |
 | Images on disk | Immutable by URL (new media gets a new URL); evicted by LRU at the size cap |
@@ -359,15 +359,15 @@ The most common concurrency bug in feeds is the **reused cell race**: cell A sta
 | --- | --- |
 | Page request fails | Keep the list; show a retry row at the end; exponential backoff on automatic retries |
 | Item kind unknown to this version | Skipped silently; logged as a metric by kind and app version |
-| Same post twice in a session | Second occurrence dropped by post ID |
+| Same organic post served twice in a session | Second occurrence dropped by post ID |
 | Image 403 on a private account | Refresh the post for new signed URLs, retry once, then show a placeholder |
 | Image decode fails (corrupt bytes) | Delete the disk entry, show placeholder, report the URL |
-| Rapid like taps then airplane mode | Final intent sent when online if still pending in memory; otherwise revert and show the server state |
+| Rapid like taps then airplane mode | The request fails, the heart reverts to the last known server state with a light message; the next refresh corrects it if the request did land |
 | Upload interrupted at 80 percent | Resume from the last acknowledged byte or chunk |
 | App terminated by the system during upload | Background session continues; app relaunched in background on completion |
 | User force-quits during upload | Transfers cancelled; resumed or restarted from the pending record on next launch |
 | Publish call times out after server created the post | Retry with the same `clientPostId` returns the same post |
-| Memory warning | Decoded cache cleared, preloads released, visible images reloaded from disk |
+| Memory warning | Decoded cache cleared, preloads released, visible images stay in their views, others reload from disk when scrolled back |
 | Very fast fling | Prefetches cancelled, no video starts until dwell, cells show blurhash |
 
 ### Performance
@@ -467,11 +467,16 @@ func downsample(_ data: Data, maxPixelSize: Int) async throws -> UIImage {
     return UIImage(cgImage: cgImage)
 }
 
-/// Maps a view's size to a CDN width bucket, so the CDN cache stays effective.
-func pixelBucket(for pointSize: CGSize, scale: CGFloat) -> Int {
-    let needed = Int((max(pointSize.width, pointSize.height) * scale).rounded(.up))
+/// Maps a view's width to a CDN width bucket, so the CDN cache stays effective.
+func cdnWidth(for pointSize: CGSize, scale: CGFloat) -> Int {
+    let needed = Int((pointSize.width * scale).rounded(.up))
     let buckets = [160, 320, 640, 1080, 1440, 2048]
     return buckets.first { $0 >= needed } ?? buckets[buckets.count - 1]
+}
+
+/// Longest edge on screen, for `downsample`: a 1440-wide download is decoded at 1179 x 1474.
+func decodePixelSize(for pointSize: CGSize, scale: CGFloat) -> Int {
+    Int((max(pointSize.width, pointSize.height) * scale).rounded(.up))
 }
 ```
 
@@ -481,9 +486,10 @@ func pixelBucket(for pointSize: CGSize, scale: CGFloat) -> Int {
 import UIKit
 
 struct ImageRequest: Hashable, Sendable {
-    let url: URL            // already contains the width bucket, e.g. ?w=1080
-    let maxPixelSize: Int
-    var cacheKey: NSString { "\(url.absoluteString)#\(maxPixelSize)" as NSString }
+    let url: URL            // already contains the width bucket, e.g. ?w=1080; may be signed
+    let diskKey: String     // media ID and width, e.g. "m_1-1080": stable when the signature changes
+    let maxPixelSize: Int   // longest edge in display pixels
+    var cacheKey: NSString { "\(diskKey)#\(maxPixelSize)" as NSString }
 }
 
 /// NSCache is documented as thread-safe, which justifies @unchecked Sendable.
@@ -503,8 +509,8 @@ final class DecodedImageCache: @unchecked Sendable {
 }
 
 protocol CompressedImageStore: Sendable {   // LRU files in Library/Caches
-    func data(for url: URL) async -> Data?
-    func store(_ data: Data, for url: URL) async
+    func data(for key: String) async -> Data?
+    func store(_ data: Data, for key: String) async
 }
 
 actor ImagePipeline {
@@ -525,7 +531,7 @@ actor ImagePipeline {
         let task = Task { [session, disk] in
             // Captures only Sendable values; the decode itself runs on the global pool.
             let data: Data
-            if let cached = await disk.data(for: request.url) {
+            if let cached = await disk.data(for: request.diskKey) {
                 data = cached
             } else {
                 var urlRequest = URLRequest(url: request.url)
@@ -534,7 +540,7 @@ actor ImagePipeline {
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                     throw URLError(.badServerResponse)
                 }
-                await disk.store(bytes, for: request.url)
+                await disk.store(bytes, for: request.diskKey)
                 data = bytes
             }
             return try await downsample(data, maxPixelSize: request.maxPixelSize)
@@ -573,6 +579,7 @@ final class PhotoCell: UICollectionViewCell {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     func configure(request: ImageRequest, placeholder: UIImage?, pipeline: ImagePipeline) {
+        loadTask?.cancel() // configure can run again without prepareForReuse (reconfigureItems)
         currentRequest = request
         // Synchronous memory hit: no flicker when scrolling back.
         if let hit = pipeline.memory.image(for: request) {
@@ -608,12 +615,14 @@ final class PostState {
     let id: String
     var serverLiked: Bool
     var serverLikeCount: Int
+    var version: Int          // of the server values; grows with every change to the post
     var pendingLiked: Bool?   // the user's latest intent, not yet confirmed
 
-    init(id: String, liked: Bool, likeCount: Int) {
+    init(id: String, liked: Bool, likeCount: Int, version: Int) {
         self.id = id
         self.serverLiked = liked
         self.serverLikeCount = likeCount
+        self.version = version
     }
 
     var liked: Bool { pendingLiked ?? serverLiked }
@@ -621,6 +630,14 @@ final class PostState {
     var likeCount: Int {
         guard let pendingLiked, pendingLiked != serverLiked else { return serverLikeCount }
         return max(0, serverLikeCount + (pendingLiked ? 1 : -1))
+    }
+
+    /// Server values only: a pending intent survives, and an older response is ignored.
+    func applyServer(liked: Bool, count: Int, version: Int) {
+        guard version >= self.version else { return }
+        serverLiked = liked
+        serverLikeCount = count
+        self.version = version
     }
 }
 
@@ -631,11 +648,10 @@ final class PostStore {
     /// Feed pages, detail screens and profiles all resolve the same instance.
     func state(for dto: PostDTO) -> PostState {
         if let existing = posts[dto.id] {
-            existing.serverLiked = dto.viewerHasLiked  // server values only:
-            existing.serverLikeCount = dto.likeCount   // pending intents survive refreshes
+            existing.applyServer(liked: dto.viewerHasLiked, count: dto.likeCount, version: dto.version)
             return existing
         }
-        let created = PostState(id: dto.id, liked: dto.viewerHasLiked, likeCount: dto.likeCount)
+        let created = PostState(id: dto.id, liked: dto.viewerHasLiked, likeCount: dto.likeCount, version: dto.version)
         posts[dto.id] = created
         return created
     }
@@ -645,39 +661,49 @@ struct PostDTO: Decodable, Sendable {
     let id: String
     let likeCount: Int
     let viewerHasLiked: Bool
+    let version: Int
 }
 
 protocol LikesAPI: Sendable {
     /// PUT when liked is true, DELETE when false. Idempotent: set, never toggle.
-    func setLiked(_ liked: Bool, postId: String) async throws -> (liked: Bool, count: Int)
+    func setLiked(_ liked: Bool, postId: String) async throws -> (liked: Bool, count: Int, version: Int)
 }
 
 @MainActor
 final class LikeCoordinator {
     private let api: any LikesAPI
-    private var pending: [String: Task<Void, Never>] = [:]
+    private var debounce: [String: Task<Void, Never>] = [:]
+    private var sending: Set<String> = []
 
     init(api: any LikesAPI) { self.api = api }
 
     func tap(_ post: PostState) {
         post.pendingLiked = !post.liked            // UI updates in this frame
-        pending[post.id]?.cancel()
-        pending[post.id] = Task { [weak self, api] in
+        debounce[post.id]?.cancel()                // stops the timer, never a request already sent
+        debounce[post.id] = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400)) // coalesce rapid taps
-            guard !Task.isCancelled, let desired = post.pendingLiked else { return }
-            // A cancelled task has been replaced by a newer one: leave its entry alone.
-            defer { if !Task.isCancelled { self?.pending[post.id] = nil } }
-            guard desired != post.serverLiked else {   // tapped back to where we started
-                post.pendingLiked = nil
-                return
+            guard !Task.isCancelled, let self else { return }
+            self.debounce[post.id] = nil
+            await self.sync(post)
+        }
+    }
+
+    /// One request per post at a time, so an older PUT does not race a newer DELETE.
+    private func sync(_ post: PostState) async {
+        guard sending.insert(post.id).inserted else { return } // the running loop sees the new intent
+        defer { sending.remove(post.id) }
+        var outcomeUnknown = false
+        while let desired = post.pendingLiked {
+            if desired != post.serverLiked || outcomeUnknown { // else: tapped back to where we started
+                do {
+                    let result = try await api.setLiked(desired, postId: post.id)
+                    post.applyServer(liked: result.liked, count: result.count, version: result.version)
+                    outcomeUnknown = false
+                } catch {
+                    outcomeUnknown = true // a timed-out request may still have reached the server
+                }
             }
-            do {
-                let result = try await api.setLiked(desired, postId: post.id)
-                post.serverLiked = result.liked
-                post.serverLikeCount = result.count
-            } catch {
-                // Fall back to server truth; a light toast is enough for a like.
-            }
+            // After a failure this falls back to the server values; a light toast is enough for a like.
             if post.pendingLiked == desired { post.pendingLiked = nil } // keep newer taps
         }
     }
@@ -695,6 +721,8 @@ import Observation
 final class FeedAutoplay {
     let player = AVPlayer()
     private(set) var activePostId: String?   // the cell with this ID attaches `player` to its layer
+    @ObservationIgnored var isLowDataMode = false   // set from NWPathMonitor (path.isConstrained)
+    @ObservationIgnored private var candidateId: String?
     @ObservationIgnored private var dwell: Task<Void, Never>?
 
     init() {
@@ -708,7 +736,8 @@ final class FeedAutoplay {
         let candidate = fractions
             .filter { $0.value >= 0.6 && videoURLs[$0.key] != nil }
             .max { $0.value < $1.value }?.key
-        guard candidate != activePostId else { return }
+        guard candidate != candidateId else { return } // same cell still leads: let its dwell run
+        candidateId = candidate
         dwell?.cancel()
         player.pause()
         activePostId = nil
@@ -728,11 +757,13 @@ final class FeedAutoplay {
         dwell?.cancel()
         player.pause()
         player.replaceCurrentItem(with: nil)
+        candidateId = nil
         activePostId = nil
     }
 
     private var autoplayAllowed: Bool {
-        UIAccessibility.isVideoAutoplayEnabled && !ProcessInfo.processInfo.isLowPowerModeEnabled
+        UIAccessibility.isVideoAutoplayEnabled && !isLowDataMode
+            && !ProcessInfo.processInfo.isLowPowerModeEnabled
     }
 }
 ```
@@ -754,10 +785,12 @@ final class UploadManager: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     private var session: URLSession!                    // set once in init
     private let events: @Sendable (UploadEvent) -> Void // forwards into the Publishing actor
+    private let drain: @Sendable () async -> Void       // returns when those events are saved and ready posts published
     @MainActor var systemCompletionHandler: (() -> Void)?
 
-    init(events: @escaping @Sendable (UploadEvent) -> Void) {
+    init(events: @escaping @Sendable (UploadEvent) -> Void, drain: @escaping @Sendable () async -> Void) {
         self.events = events
+        self.drain = drain
         super.init()
         let configuration = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
         configuration.isDiscretionary = false           // the user is waiting
@@ -799,6 +832,7 @@ final class UploadManager: NSObject, URLSessionDataDelegate, @unchecked Sendable
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         Task { @MainActor in
+            await self.drain() // keep it short: background time is limited
             // Lets the system take a new snapshot and suspend the app again.
             self.systemCompletionHandler?()
             self.systemCompletionHandler = nil
@@ -843,15 +877,15 @@ Other misses:
 
 ### Q1. How do you paginate a ranked feed?
 
-With an opaque cursor that the server ties to a ranking session. The server ranks once per session and serves consistent pages from it, so new posts arriving at the top do not shift what the next page returns. The client sends back the cursor, never an offset, and still de-duplicates by item and post ID because ranking services occasionally re-serve items. The next page is requested about five items before the end so the load is hidden. Pull to refresh starts a new session and is the only operation that replaces content above the user.
+With an opaque cursor that the server ties to a ranking session. The server ranks once per session and serves consistent pages from it, so new posts arriving at the top do not shift what the next page returns. The client sends back the cursor, never an offset, and still de-duplicates by item ID, and organic posts by post ID, because ranking services occasionally re-serve items. The next page is requested about five items before the end so the load is hidden. Pull to refresh, or tapping the "New posts" pill, starts a new session; nothing else replaces content above a user who has scrolled down.
 
 ### Q2. How much memory does a feed image take, and what does that mean for your design?
 
-Decoded size is width times height times 4 bytes. A full-width 4:5 photo on a 3x iPhone is about 1179 by 1474 pixels, roughly 7 MB, while the compressed file is 150 to 250 KB. So I keep compressed bytes on disk with an LRU cap, decode only at display size using ImageIO downsampling, and keep decoded images in an `NSCache` bounded by a byte cost derived from `os_proc_available_memory()`. On memory warnings and on backgrounding I trim the decoded cache. Without this, the app is terminated by jetsam after a few minutes of scrolling, and the crash reporter shows nothing.
+Decoded size is width times height times 4 bytes. A full-width 4:5 photo on a 3x iPhone is about 1179 by 1474 pixels, roughly 7 MB, while the compressed file is 120 to 250 KB. So I keep compressed bytes on disk with an LRU cap, decode only at display size using ImageIO downsampling, and keep decoded images in an `NSCache` bounded by a byte cost derived from `os_proc_available_memory()`. On memory warnings and on backgrounding I trim the decoded cache. Without this, the app is terminated by jetsam after a few minutes of scrolling, and the crash reporter shows nothing.
 
 ### Q3. Walk me through your image pipeline.
 
-A cell asks for a URL at a pixel size bucket. The pipeline first checks a decoded memory cache synchronously, so cells scrolled back show instantly. On a miss, an actor checks whether the same request is in flight and joins it, so ten cells asking for one avatar cause one download. Otherwise it reads the disk cache or downloads with a priority (high for visible, low for prefetch), writes the bytes to disk, and decodes and downsamples on a `@concurrent` function with `kCGImageSourceShouldCacheImmediately` so decoding does not happen lazily on the main thread at first draw. The result goes into the memory cache with its byte cost. The CDN serves HEIC or AVIF at bucketed widths for good cache hit rates.
+A cell asks for an image at a target pixel size. The pipeline first checks a decoded memory cache synchronously, so cells scrolled back show instantly. On a miss, an actor checks whether the same request is in flight and joins it, so ten cells asking for one avatar cause one download. Otherwise it reads the disk cache or downloads with a priority (high for visible, low for prefetch), writes the bytes to disk, and decodes and downsamples on a `@concurrent` function with `kCGImageSourceShouldCacheImmediately` so decoding does not happen lazily on the main thread at first draw. The result goes into the memory cache with its byte cost. The CDN serves HEIC or AVIF at bucketed widths for good cache hit rates.
 
 ### Q4. How do you stop the wrong image appearing in a reused cell?
 
@@ -867,11 +901,11 @@ One shared `AVPlayer` owned by a main-actor controller, with cells only hosting 
 
 ### Q7. How do optimistic likes stay correct?
 
-Each post's state holds the server values and a pending intent; the UI shows the intent if present. A tap flips the intent immediately. A per-post debounce of about 400 ms coalesces rapid taps into one request for the final state, or none if it matches the server. The request sets state with `PUT` or `DELETE`, so retries are harmless. The response becomes the new server state, and the intent is cleared only if it still equals what was sent. On failure the intent is cleared so the UI falls back to the truth. Feed refreshes update server values without touching intents, so a refresh never undoes a tap.
+Each post's state holds the server values and a pending intent; the UI shows the intent if present. A tap flips the intent immediately. A per-post debounce of about 400 ms coalesces rapid taps into one request for the final state, or none if it matches the server. The request sets state with `PUT` or `DELETE`, so retries are harmless. The response becomes the new server state, and the intent is cleared only if it still equals what was sent. Only one request per post is in flight, and a new tap never cancels it, so requests cannot overtake each other. On failure the intent is cleared so the UI falls back to the last server state. Feed refreshes update server values without touching intents and are ignored if their version is older, so a refresh never undoes a tap.
 
 ### Q8. Why separate item IDs from post IDs?
 
-Because they identify different things. The list is a sequence of slots, and the same post can legitimately appear in two slots, or a slot can be an ad or a suggestion with no post. The diffable data source uses item IDs for structure. The state of a post, such as likes, lives once per post ID in a normalised store that every screen reads. Changing a like then updates one observable object, the visible cells reading it re-render, and the snapshot is not touched. It also keeps memory flat when the same post is shown on several screens.
+Because they identify different things. The list is a sequence of slots, and the same post can legitimately appear in two slots (organic and promoted), or a slot can be an ad or a suggestion with no post. The diffable data source uses item IDs for structure. The state of a post, such as likes, lives once per post ID in a normalised store that every screen reads. Changing a like then updates one observable object, the visible cells reading it re-render, and the snapshot is not touched. It also keeps memory flat when the same post is shown on several screens.
 
 ### Q9. How do you make a 3-minute video upload reliable?
 
@@ -879,7 +913,7 @@ Load it from the picker as a file, never as `Data`. Transcode to 1080p HEVC or H
 
 ### Q10. What happens when a background upload finishes while the app is not running?
 
-The system relaunches the app in the background and calls `application(_:handleEventsForBackgroundURLSession:completionHandler:)`. The app stores the completion handler and recreates the background session with the same identifier; the session then delivers the delegate callbacks for the finished tasks, which I match to records through `taskDescription`. After the last event, `urlSessionDidFinishEvents(forBackgroundURLSession:)` is called, and I call the stored handler on the main thread so the system can update the snapshot and suspend the app. Forgetting the handler or using a different identifier means the events are never delivered.
+The system relaunches the app in the background and calls `application(_:handleEventsForBackgroundURLSession:completionHandler:)`. The app stores the completion handler and recreates the background session with the same identifier; the session then delivers the delegate callbacks for the finished tasks, which I match to records through `taskDescription`. After the last event, `urlSessionDidFinishEvents(forBackgroundURLSession:)` is called, and once my records are saved I call the stored handler on the main thread so the system can update the snapshot and suspend the app. With a different identifier the events never arrive; forgetting to call the handler means the system is never told that the app is done.
 
 ### Q11. How do you keep the feed fresh without disrupting the user?
 

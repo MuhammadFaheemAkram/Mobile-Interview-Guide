@@ -53,7 +53,7 @@ A senior answer also states what this costs: more modules mean more build config
 ### Scale estimates
 
 - 120 engineers, 15 teams, around 1.5 million lines of Swift, 250 to 400 modules at maturity.
-- 150 to 250 pull requests a day; each needs a build and tests, so CI runs thousands of builds a day. Without caching and affected-only testing, CI cost and queue time grow linearly with headcount; with them, they grow with change size.
+- 150 to 250 pull requests a day; each is pushed two or three times and built again in the merge queue, so CI runs roughly 450 to 1,000 validations a day. Without caching and affected-only testing, CI cost and queue time grow linearly with headcount; with them, they grow with change size.
 - 4 mini-apps, each with 30 to 80 screens, each with its own entry points and deep links.
 - Startup: each mini-app wants "just a little" initialisation at launch. Fifteen teams times 30 ms is 450 ms, which is why launch needs a budget and a mechanism, not good intentions.
 
@@ -131,7 +131,7 @@ Splitting big features further (`RidesBooking`, `RidesTracking`, `RidesHistory`)
 - **Local packages in the monorepo**, one package per team or per feature, referenced by path from the app project. SPM gives each module its own access control (`public` is the API, `package` (Swift 5.9+) for sharing inside a package without making it public), its own resources bundle, and its own test target.
 - **Static linking by default.** SPM library products are linked statically unless declared dynamic, which avoids per-dylib launch cost. If you need dynamic frameworks for some reason (shared between an app and extensions to save size), Xcode 15+ **mergeable libraries** let you build dynamic for debug speed and merge them into the binary for release.
 - **Generated projects at scale**: with hundreds of modules, hand-maintained Xcode project files become merge-conflict machines. Tools like Tuist or XcodeGen generate the project from a manifest; Bazel (with `rules_apple` and `rules_swift`) is the step beyond, giving hermetic builds and remote caching at the cost of a dedicated build team. Say which you would pick and why: SPM plus Tuist for 100 engineers, Bazel when CI cost or build times justify a team to run it.
-- **Third-party dependencies** go through one platform-owned package that pins versions, so two teams cannot pull different versions of the same library.
+- **Third-party dependencies** go through one platform-owned package that pins versions, so two teams cannot declare conflicting requirements for the same library (SPM allows only one version in the graph).
 
 ### Navigation and deep link routing across modules
 
@@ -202,7 +202,7 @@ Design rules for the part you do make server-driven:
 - **Unknown components are skipped or rendered as a fallback**, never crash; the client sends its catalogue version so the server only sends what it can render.
 - **Actions are typed and limited** (open route, track event, dismiss), mapped through the router; the server cannot invoke arbitrary code.
 - **Cache the last layout** for instant launch, with a compiled-in default for first run.
-- App Review allows changing content and layout server-side; it does not allow downloading code that changes the app's purpose. Keep SDUI as data, not logic.
+- App Review allows changing content and layout server-side; guideline 2.5.2 does not allow downloading code that introduces or changes features. HTML5 and JavaScript mini apps are the exception, under the extra rules of guideline 4.7. Keep SDUI as data, not logic.
 
 > [!SENIOR]
 > SDUI moves complexity from release management to schema management. It is worth it for the few surfaces where product iterates weekly and the cost of a release is the bottleneck. Making the whole app server-driven tends to produce a slow, hard-to-debug lowest common denominator. Say where you draw the line and why.
@@ -259,7 +259,7 @@ flowchart LR
 
 ### Ownership and governance
 
-- **CODEOWNERS** maps module paths to teams; changes to an interface module require approval from the owner and are visible to consumers.
+- **CODEOWNERS** maps module paths to teams; changes to an interface module need a code owner's approval and are visible to consumers.
 - **Module manifest** per module: owning team, on-call channel, size budget, launch budget, test coverage expectations, public API stability (stable, experimental).
 - **Architecture decision records** for cross-cutting choices (navigation pattern, DI approach) so new teams do not re-litigate them.
 - **Platform team as a product team**: it has users (feature teams), a roadmap, office hours, migration guides and deprecation windows. Breaking platform APIs come with automated migrations where possible.
@@ -269,7 +269,7 @@ flowchart LR
 
 App size:
 
-- Measure per module using the linker map file and an App Store Connect thinned size report on each release build; CI posts the size delta on every PR and fails above a threshold without approval from the owner.
+- Measure per module using the linker map file and Xcode's app thinning size report on each release build; CI posts the size delta on every PR and fails above a threshold without approval from the owner.
 - Big contributors: assets (use asset catalogs, vectors where possible, HEIC), embedded fonts, duplicated third-party SDKs, Swift generic specialisation bloat, and localisation files.
 - Large rarely used content (map data, ML models, video) downloads on demand with the Background Assets framework or your own CDN, not in the binary.
 - Every team has a size budget; going over needs an ADR or a trade elsewhere.
@@ -278,7 +278,7 @@ Launch:
 
 - **Pre-main**: dynamic library loading, Objective-C class realisation and `+load`, static initialisers. Mitigation: static linking or mergeable libraries, no `+load` or heavy static initialisers in any module (lint for it), fewer third-party SDKs initialised at launch.
 - **Post-main to first frame**: the composition root. Rule: **registration is cheap and lazy**. A feature registers routes, deep link patterns and factories as closures; nothing is constructed until used. A mini-app's own initialisation runs when its tab is first opened or after first frame on a low-priority task.
-- **Measurement**: MetricKit (`MXAppLaunchMetric`) and Xcode Organizer launch metrics in production, `XCTApplicationLaunchMetric` performance tests in CI with a regression threshold, and signposts per module's startup work. iOS can prewarm apps, running launch steps before the user taps, so measure from process start with system metrics, not from your own `main` timestamp.
+- **Measurement**: MetricKit (`MXAppLaunchMetric`) and Xcode Organizer launch metrics in production, `XCTApplicationLaunchMetric` performance tests in CI with a regression threshold, and signposts per module's startup work. iOS can prewarm apps, creating the process and running early launch steps long before the user taps, so a timer that starts at process start or in `main` can include idle time. Trust the system metrics, which account for this.
 - **A launch budget per team** (for example 20 ms after first frame for background initialisation, 0 ms before first frame by default) enforced by a test that reads signposts.
 
 ### Evolving a monolith into this
@@ -324,7 +324,7 @@ Do not stop the world. A practical sequence over 12 to 18 months:
 ### Observability
 
 - Crashes, hangs and errors attributed to owning teams through module maps; dashboards and alerts per team.
-- Launch time, hang rate (MetricKit `MXHangDiagnostic`), memory and disk writes per release, with breakdown by mini-app usage.
+- Launch time, hang time (MetricKit `MXAppResponsivenessMetric`, with `MXHangDiagnostic` for the stacks), memory and disk writes per release, with breakdown by mini-app usage.
 - Build and CI metrics: local incremental build times (collected from developers' machines with consent), CI queue time, cache hit rate, flaky test rate. These are the platform team's product metrics.
 - Business metrics per mini-app, segmented by app version, so a release's impact on each team is visible during the phased rollout.
 
@@ -334,13 +334,13 @@ Do not stop the world. A practical sequence over 12 to 18 months:
 - Shared Keychain access only through the platform's secure storage interface with per-feature namespaces.
 - **Privacy manifests**: each module that uses required-reason APIs or third-party SDKs carries its own `PrivacyInfo.xcprivacy` contribution, and the release process aggregates and reviews the app's privacy report. SDK additions need platform and privacy review.
 - Permissions (location, camera, notifications) requested through a platform permissions service, so prompts are timed well and not duplicated across mini-apps.
-- Web-based mini-apps or partner content run in `WKWebView` with a restricted JavaScript bridge that exposes a small, versioned, permission-checked API.
+- Web-based mini-apps or partner content run in `WKWebView` with a restricted JavaScript bridge that exposes a small, versioned, permission-checked API. Under guideline 4.7, exposing native APIs to such mini-apps needs Apple's permission first.
 
 ### Trade-offs to state
 
 | Decision | Chosen | Alternative |
 | --- | --- | --- |
-| Module system | SPM local packages plus a project generator | Bazel: faster at very large scale, needs a build team; CocoaPods: in maintenance mode, avoid for new work |
+| Module system | SPM local packages plus a project generator | Bazel: faster at very large scale, needs a build team; CocoaPods: its trunk is read-only since December 2026, avoid for new work |
 | Feature isolation | Interface modules | Direct feature-to-feature imports: simpler now, build fan-out and coupling later |
 | Navigation | Typed routes in interfaces, shell-owned containers | URL strings everywhere: stringly typed, no compile-time safety; global coordinator: becomes a monolith |
 | DI | Constructor injection plus composition root with verification | Global service locator: easy, hidden dependencies, runtime crashes |
@@ -567,7 +567,7 @@ struct SuperApp: App {
 }
 ```
 
-`RidesRoute`, the views, `RidesAPI`, `PaymentsModule` and `AppGraph` are the teams' own types. The pattern to notice: registration stores closures and value types only, so it costs microseconds at launch, and the shell knows nothing about the screens it hosts.
+`RidesRoute`, the views, `RidesAPI`, `PaymentsModule` and `AppGraph` are the teams' own types. The pattern to notice: registration stores closures and value types only, so it costs microseconds at launch, and the shell knows nothing about the screens it hosts. The sample leaves out login: in the real app the registry belongs to the session scope, so a new login registers features again in a new registry instead of keeping closures that hold the last user's services.
 
 ### Typed flags with owners and expiry
 
@@ -638,7 +638,8 @@ enum HomeAction: Decodable, Sendable {
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
-        let raw = try container.decode([String: String].self)
+        // A newer server may send a shape we do not know: that is .unknown, not an error.
+        let raw = (try? container.decode([String: String].self)) ?? [:]
         if raw["kind"] == "open", let link = raw["url"].flatMap(URL.init(string:)) {
             self = .openURL(link)
         } else {
@@ -666,7 +667,7 @@ violations=$(swift package dump-package | jq -r '
   .targets[]
   | select(.name | endswith("Feature")) as $t
   | $t.dependencies[]
-  | (.byName[0] // .target[0] // empty) as $dep
+  | (.byName[0] // .target[0] // .product[0] // empty) as $dep
   | select($dep | endswith("Feature"))
   | "\($t.name) -> \($dep)"')
 
@@ -687,7 +688,7 @@ echo "Dependency rules OK"
 /Modules/Rides/                   @superapp/rides
 /Modules/Food/                    @superapp/food
 /Modules/Payments/                @superapp/payments
-# Interface changes need the owner; consumers are notified through review requests
+# Both teams are asked to review; with required code owner review, one approval from either is enough
 /Modules/Payments/PaymentsInterface/  @superapp/payments @superapp/platform
 /App/                             @superapp/platform @superapp/release
 ```
@@ -700,7 +701,7 @@ on: pull_request
 
 jobs:
   validate:
-    runs-on: macos-15
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
         with:
@@ -719,7 +720,7 @@ jobs:
         run: |
           for module in ${{ steps.affected.outputs.modules }}; do
             xcodebuild test -scheme "${module}Tests" \
-              -destination 'platform=iOS Simulator,name=iPhone 16' \
+              -destination 'platform=iOS Simulator,name=iPhone 17' \
               -resultBundlePath "results/${module}.xcresult"
           done
       - name: Size check
@@ -731,7 +732,7 @@ jobs:
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"We will split the app into frameworks per feature."** Without interface modules and enforced rules, features import each other, a change in one rebuilds all of them, and you have a distributed monolith with slower builds than before. The value comes from the dependency rules, not the number of modules.
+> **"We will split the app into frameworks per feature."** Without interface modules and enforced rules, features import each other, a change to one's public API can rebuild all of them, and you have a distributed monolith with slower builds than before. The value comes from the dependency rules, not the number of modules.
 
 > [!TRAP]
 > **Hundreds of dynamic frameworks.** Each one is loaded by dyld at launch. Use static linking (the SPM default) or mergeable libraries for release builds, and keep dynamic linking only where it saves size across extensions.
@@ -760,7 +761,7 @@ Other common misses:
 
 ### Q1. Why use interface modules instead of letting features import each other?
 
-Two reasons: build fan-out and coupling. When rides imports the payments implementation, every change in payments recompiles rides and everything else that imports it, and rides can reach any public type in payments, so teams couple to internals. With a small `PaymentsInterface` containing only protocols, routes and value types, rides depends on that, and the payments implementation can change freely without rebuilding rides. Only the composition root imports implementations. Interface changes become deliberate API reviews between teams. The cost is an extra module per feature and some indirection, which is cheap compared with build time and coordination at 100 engineers.
+Two reasons: build fan-out and coupling. When rides imports the payments implementation, rides cannot build until payments has, a change to the payments public API recompiles rides and everything else that imports it, and rides can reach any public type in payments, so teams couple to internals. With a small `PaymentsInterface` containing only protocols, routes and value types, rides depends on that, and the payments implementation can change freely without rebuilding rides. Only the composition root imports implementations. Interface changes become deliberate API reviews between teams. The cost is an extra module per feature and some indirection, which is cheap compared with build time and coordination at 100 engineers.
 
 ### Q2. How does navigation work between mini-apps that cannot import each other?
 
@@ -792,7 +793,7 @@ Each module has an owner in a manifest and in CODEOWNERS. Crash reports are symb
 
 ### Q9. How do you keep launch time from creeping up as teams add features?
 
-Make the cheap thing the default and enforce a budget. Feature registration stores closures and value types only, so registering routes, deep links and factories costs microseconds. A mini-app's real initialisation runs when its tab is first opened, or after first frame at low priority. No `+load` or heavy static initialisers, enforced by lint. Third-party SDKs initialise lazily where their vendors allow it. Each team has a launch budget measured with signposts in a CI performance test, and production launch is tracked with MetricKit and Xcode Organizer, knowing that prewarming means process-start metrics are more reliable than timestamps taken in `main`.
+Make the cheap thing the default and enforce a budget. Feature registration stores closures and value types only, so registering routes, deep links and factories costs microseconds. A mini-app's real initialisation runs when its tab is first opened, or after first frame at low priority. No `+load` or heavy static initialisers, enforced by lint. Third-party SDKs initialise lazily where their vendors allow it. Each team has a launch budget measured with signposts in a CI performance test, and production launch is tracked with MetricKit and Xcode Organizer, knowing that prewarming makes home-made timers wrong: the process, and even `main`, can start long before the user taps.
 
 ### Q10. When would you use server-driven UI in a super app?
 

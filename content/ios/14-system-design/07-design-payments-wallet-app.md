@@ -57,8 +57,8 @@ The core idea to say early: **the server's ledger is the only truth about money.
 
 - 20 million users, 6 million daily active, 4 million transfers and card payments a day, peaks around 200 per second (salary days, evenings, Black Friday are much higher, so design for 10x).
 - A history item is about 300 to 500 bytes of JSON; a heavy user has thousands a year. The client caches the most recent few hundred and pages older ones on demand.
-- Push volume: every money event sends a notification, so tens of millions a day. Push is a hint to refresh; content is minimal.
-- Each sensitive request carries a signature (about 70 bytes DER for P-256) and sometimes an App Attest assertion (a few hundred bytes). Negligible for bandwidth, meaningful for server CPU at peak, which is why assertions are used for high-risk calls, not every call.
+- Push volume: every money event sends a notification, so roughly 5 to 10 million a day (a P2P transfer notifies both sides). Push is a hint to refresh; content is minimal.
+- Each sensitive request carries a signature (about 70 bytes DER for P-256) and sometimes an App Attest assertion (roughly 150 bytes). Negligible for bandwidth, meaningful for server CPU at peak, which is why assertions are used for high-risk calls, not every call.
 
 ### Out of scope
 
@@ -139,7 +139,7 @@ enum TransferState: String, Codable, Sendable {
 }
 ```
 
-Local entities: `TransferIntent` (idempotency key, recipient, amount, note, state, server ID, failure code, signed envelope, timestamps), `HistoryItem` (server ID, type, amount, counterparty, status, created and settled times, merchant info), `CachedBalance` (available, pending, as-of time), `DeviceBinding` (key reference, attest key ID, registration state).
+Local entities: `TransferIntent` (idempotency key, recipient, amount, note, state, server ID, failure code, signed envelope, pending step-up challenge, timestamps), `HistoryItem` (server ID, type, amount, counterparty, status, created and settled times, merchant info), `CachedBalance` (available, pending, as-of time), `DeviceBinding` (key reference, attest key ID, registration state).
 
 ### API contract
 
@@ -154,13 +154,14 @@ POST /v1/challenges         { purpose: "transfer" }
 
 # Create a transfer: idempotent on the key, signed by the device key
 POST /v1/transfers
-Idempotency-Key: 0193f5a2-…         # UUIDv7 created when the user tapped Confirm
+Idempotency-Key: 0193f5a2-…         # UUIDv7 created on the first Confirm tap
 X-Device-Id: …
 X-Signature: base64(DER ECDSA P-256 over the canonical body)
-{ recipientId, amount: { minorUnits, currency }, note, challenge, clientCreatedAt }
+{ idempotencyKey, deviceId, recipientId, amount: { minorUnits, currency }, note, challenge }
+  # key and device are repeated in the signed body; the server checks they match the headers
 → 201 { transferId, state: "pending" | "completed", ledgerEntryId }
 → 200 same body if the key was already used with the same payload
-→ 422 { code: "idempotency_key_reused" } if the key was used with a different payload
+→ 422 { code: "idempotency_key_reused" } if the key was used for a different transfer
 → 403 { code: "step_up_required", stepUp: { type: "biometric_signature" | "otp" | "selfie" , challenge } }
 → 409 { code: "insufficient_funds" | "limit_exceeded" | "recipient_blocked" }
 
@@ -175,7 +176,8 @@ GET /v1/balance
 Rules:
 
 - **The idempotency key is created when the user confirms**, stored with the intent before the first request, and reused on every retry, including after relaunch.
-- **The server stores (key, request hash) with the result** for a retention window (for example 7 days). Same key and same payload returns the stored result; same key with a different payload is a client bug and returns 422.
+- **The server stores (key, request hash) with the result** for a retention window (for example 7 days). Same key and same payload returns the stored result; same key with a different payload is a client bug and returns 422. The hash covers what the user agreed to (recipient, amount, currency, note), not the challenge, signature or step-up proof, so a step-up retry is not a mismatch. `step_up_required` is not stored as a final result.
+- **The key is looked up before the single-use challenge is checked.** Otherwise a resend of the same signed bytes would be refused as a used challenge after the money had already moved. The key also stays on the transfer record for good, so status by key still works after the retention window.
 - **Responses distinguish definitive outcomes from transient ones.** A 4xx with a code means "definitely not done". A timeout, 5xx or dropped connection means "unknown"; the client must reconcile, not assume failure.
 - **Amounts in minor units as integers**, currency always explicit, FX rates quoted with an ID and expiry so the confirmed rate is the charged rate.
 
@@ -204,12 +206,12 @@ sequenceDiagram
   A-->>U: Sent
 ```
 
-Server side, the idempotency record and the ledger entries are written in **one database transaction**, or the key is locked first and the record completed after the ledger commits, so a crash between them cannot leave a debit without a record. Client side, the rules are:
+Server side, the idempotency record and the ledger entries are written in **one database transaction**, or the key is locked first, the ledger entries carry the key, and a recovery job completes the record after a crash between the two. Either way a debit can always be found by its key. While K is locked, status by key answers `pending`, not 404. Client side, the rules are:
 
-1. One intent per Confirm tap; the button is disabled while an intent for this screen is in flight.
+1. One intent per review screen: the first Confirm tap creates it, any later tap reuses it, and the button is disabled while it is in flight.
 2. The intent and its key are persisted before the first byte is sent.
 3. Timeouts and transport errors move the intent to `unknown`, never to `failed`.
-4. `unknown` intents are reconciled by querying by key: found means apply the server's state; "never received" within a short window means resend the same signed envelope; still nothing after the window means mark failed and tell the user nothing was sent.
+4. `unknown` intents are reconciled by querying by key: found means apply the server's state; "never received" within a short window means resend the same signed envelope; still nothing after the window means mark failed and tell the user nothing was sent. The window must be at least as long as the challenge's lifetime, so that a late copy of the request, still travelling, is refused as expired and cannot execute after we said "nothing was sent".
 5. On launch and on foreground, the outbox reconciles every `submitting` and `unknown` intent before showing a "Send" success or failure.
 
 > [!SENIOR]
@@ -226,7 +228,7 @@ Server side, the idempotency record and the ledger entries are written in **one 
 
 - UI and screen models on the `@MainActor`.
 - **`TransferService` is an actor** owning the outbox. Re-entrancy matters: two concurrent `reconcile()` calls (launch plus a push) could resend the same intent twice. That is harmless thanks to the key, but wasteful, so reconciliation is coalesced with an in-flight task, as in the offline sync design.
-- **Biometric signing blocks the calling thread** while the system shows Face ID, so it runs off the main actor (an `async` function on a non-main executor), and the UI awaits it.
+- **Biometric signing blocks the calling thread** while the system shows Face ID, so it must not run on the main thread or on Swift's cooperative pool. Run it on its own dispatch queue behind a continuation, or first await `LAContext.evaluateAccessControl(_:operation:localizedReason:)` and then sign with that already authenticated context.
 - **Keychain calls are synchronous and can be slow** (tens of milliseconds, more on first unlock). Never call them in `body` or on the main thread in a hot path; read tokens once into the session actor.
 - **Network calls are `async`**, with typed errors that separate definitive outcomes from transport failures (`throws(TransferAPIError)` in Swift 6 makes the switch exhaustive).
 
@@ -236,7 +238,7 @@ What each tool protects against, stated honestly:
 
 | Tool | What it protects | What it does not |
 | --- | --- | --- |
-| Keychain (`ThisDeviceOnly`, `AfterFirstUnlock` or `WhenUnlocked`) | Tokens at rest, excluded from backups and device migration | A compromised, unlocked device or a hooked app process |
+| Keychain (`ThisDeviceOnly`, `AfterFirstUnlock` or `WhenUnlocked`) | Tokens at rest; items cannot be restored onto another device | A compromised, unlocked device or a hooked app process |
 | Secure Enclave key (P-256) with `.privateKeyUsage` and `.biometryCurrentSet` | Private key cannot be extracted; each signature needs a fresh biometric match; adding a new fingerprint or face invalidates the key | A user coerced into authenticating; malware that tricks the user into confirming |
 | LocalAuthentication alone (`evaluatePolicy`) | UX gate | Anything, on its own: the boolean result can be hooked. Only bind it to a key operation or a Keychain item |
 | App Attest (`DCAppAttestService`, iOS 14+) | Proves to your server that requests come from your genuine app on a genuine Apple device; assertions per request with a counter | Jailbroken devices with a genuine app instance under instrumentation in some cases; it is one signal |
@@ -251,15 +253,15 @@ What each tool protects against, stated honestly:
 
 This gives **two factors in one action**, which is how a wallet meets strong customer authentication: possession (a key that cannot leave this device) and inherence (biometric required to use it). The server, not the client, decides the action was authenticated.
 
-**Tokens**: short-lived access token in memory, refresh token in the Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (so background refresh works) and rotated on every use. Refresh requests are signed by the device key, so a stolen refresh token alone is useless on another device.
+**Tokens**: short-lived access token in memory, refresh token in the Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (so background refresh works) and rotated on every use. Refresh requests are signed by a second Secure Enclave key that needs no biometric match (the payment key would show Face ID on every refresh and cannot work in the background), so a stolen refresh token alone is useless on another device.
 
-**Pinning**: pin the SPKI hash of your intermediate CA plus a backup, never only the leaf. Prefer the declarative `NSPinnedDomains` in Info.plist (iOS 14+) with `NSPinnedCAIdentities`; use a delegate only when you need custom behaviour. Always keep a remote way to add pins (signed config) and a plan for the day a CA rotates.
+**Pinning**: pin the SPKI hash of your intermediate CA plus a backup, never only the leaf. The declarative `NSPinnedDomains` in Info.plist (iOS 14+) with `NSPinnedCAIdentities` needs no code, but its pins change only with an app update. A remote way to add pins (signed config) needs the delegate version, which is what this wallet uses. Either way, have a plan for the day a CA rotates.
 
 **Other client hygiene**:
 
 - Hide sensitive screens in the app switcher snapshot (overlay when the scene is not active).
 - Card number reveal requires a fresh biometric signature, shows for a limited time, and is fetched just in time, never cached.
-- Disable third-party keyboards on amount and passcode fields (`UITextContentType` and `isSecureTextEntry`, and the `application(_:shouldAllowExtensionPointIdentifier:)` hook for keyboards).
+- Keep third-party keyboards away from sensitive input: iOS never uses them for `isSecureTextEntry` fields such as the passcode, and the app delegate's `application(_:shouldAllowExtensionPointIdentifier:)` turns them off for the whole app.
 - Detect screen recording on screens that show card details (`UIScreen.isCaptured` or the `sceneCaptureState` trait on iOS 17+) and blur them.
 - No secrets in the binary: API keys for providers are publishable keys only; anything secret stays server-side.
 - Logs: never log amounts with names, card numbers, tokens or full account numbers. Redact at the logger, not at each call site.
@@ -286,7 +288,7 @@ Collect signals and send them with sensitive requests; let the risk engine decid
 
 - Card details are shown inside a view rendered from data fetched just in time, after step-up, or (better for scope) inside the issuer's secure display component.
 - **Add to Apple Wallet** with in-app provisioning (`PKAddPaymentPassViewController`), which requires a special entitlement from Apple and an issuer that supports it. After provisioning, in-store payments go through Apple Pay and the card is a device-specific token, not the real card number.
-- In some regions (starting with the European Economic Area in iOS 17.4), Apple allows eligible apps to make contactless NFC payments themselves with host card emulation, under an entitlement and agreements. Elsewhere, Apple Pay is the path for in-store contactless.
+- Eligible apps can also make contactless NFC payments themselves, under an entitlement and an agreement with Apple: with host card emulation in the European Economic Area (iOS 17.4+), and with the Secure Element through the NFC & SE Platform in the UK, the US and a growing list of other countries (iOS 18.1+). Where neither applies, Apple Pay is the path for in-store contactless.
 
 > [!NOTE]
 > App Review rules matter here. Apple Pay is for physical goods and services and for funding stored value; digital goods and content unlocked in the app use In-App Purchase. Money transfer apps must be offered by appropriately licensed entities. Say that you would check the current guidelines with your compliance team rather than quote them from memory.
@@ -307,7 +309,7 @@ flowchart TD
 
 - **Signals the client contributes**: device ID and binding age, App Attest result, integrity signals, app version, locale and time zone, whether the recipient is new, whether the amount was typed or pasted, time spent on the review screen, whether a call is active (social engineering scams often happen during a phone call; a warning interstitial for new recipients during a call is a common mitigation).
 - **Step-up is generic**: the server returns a type and a challenge; the client has handlers for each type, and an unknown type falls back to "update the app or contact support". The retry uses the **same idempotency key**, now with the proof attached.
-- **Scam friction**: for first-time recipients and large amounts, a confirmation that asks what the payment is for and shows warnings. This is product work, but naming it shows you understand where fraud losses actually come from: authorised push payment scams, not broken cryptography.
+- **Scam friction**: for first-time recipients and large amounts, a confirmation that asks what the payment is for and shows warnings. This is product work, but naming it shows you understand where fraud losses actually come from: authorised push payment scams and other social engineering, not broken cryptography.
 - **Velocity limits** and cooling-off periods after sensitive changes (new device, new phone number, password reset) are enforced server-side; the client shows them clearly.
 
 ### Offline transaction history
@@ -330,7 +332,7 @@ flowchart TD
 | Scenario | Correct handling |
 | --- | --- |
 | Timeout after server executed transfer | `unknown`, reconcile by key, show "Confirming" then "Sent" |
-| User taps Confirm twice | Button disabled; even if two requests leave, same key yields one transfer |
+| User taps Confirm twice | Button disabled and the screen's intent is reused; even if two requests leave, same key yields one transfer |
 | App killed during submit | Outbox has the intent; reconcile on launch before showing results |
 | Same key reused with different amount (bug) | Server 422; client logs a high-severity event, shows a generic error, creates a new intent only after user re-confirms |
 | Step-up required | Show challenge, retry same key with proof |
@@ -396,7 +398,7 @@ flowchart TD
 | --- | --- | --- |
 | Device binding | Secure Enclave key with biometric access control | Biometric boolean from `LAContext` alone is bypassable |
 | Integrity | Signals to risk engine | Hard blocking on jailbreak loses real users and is bypassed by attackers |
-| Pinning | Intermediate SPKI plus backup, declarative, remote-updatable | Leaf pinning breaks on every certificate renewal |
+| Pinning | Intermediate public key plus backup, in a delegate with a signed remote pin set | `NSPinnedDomains` needs no code but cannot be updated remotely; leaf pinning breaks when a renewal changes the key |
 | Offline | Read-only history and balance | Offline transfers need stored value on device and offline risk models |
 | Retries | Same idempotency key, reconcile unknowns | Blind retries risk duplicates; no retries cause false failures |
 | Card data | Provider SDK and Apple Pay tokens | Own card form puts the app and backend in full PCI scope |
@@ -424,6 +426,7 @@ struct Money: Codable, Hashable, Sendable {
     enum MoneyError: Error { case currencyMismatch, overflow }
 
     /// Number of decimal places for the currency (JPY 0, GBP 2, KWD 3).
+    /// Shortened: ship the ISO 4217 table for every currency you support.
     static func exponent(for currency: String) -> Int {
         switch currency {
         case "JPY", "KRW", "VND": 0
@@ -475,7 +478,8 @@ enum DeviceKey {
         // and send key.publicKey.derRepresentation to the server during device binding.
     }
 
-    /// Blocks while Face ID or Touch ID runs, so call it off the main actor.
+    /// Blocks while Face ID or Touch ID runs: call it on its own dispatch queue,
+    /// not on the main thread or the cooperative pool.
     static func sign(_ payload: Data, keyHandle: Data, reason: String) throws -> Data {
         let context = LAContext()
         context.localizedReason = reason
@@ -486,10 +490,12 @@ enum DeviceKey {
 }
 
 /// The exact bytes the server will verify. Sorted keys make the encoding canonical.
+/// (CodingKeys for the API's JSON names are left out.)
 struct TransferEnvelope: Codable, Sendable {
     let idempotencyKey: UUID
     let recipientID: String
     let amount: Money
+    let note: String?
     let challenge: String                     // single-use, from the server
     let deviceID: String
 
@@ -513,7 +519,8 @@ import Foundation
 
 protocol AttestAPI: Sendable {
     func challenge() async throws -> Data
-    func registerAttestation(keyID: String, attestation: Data, challenge: Data) async throws
+    func registerAttestation(keyID: String, attestation: Data, challenge: Data,
+                             devicePublicKey: Data) async throws
 }
 
 actor AppAttestManager {
@@ -523,14 +530,16 @@ actor AppAttestManager {
 
     init(api: any AttestAPI) { self.api = api }
 
-    func ensureAttested() async throws {
+    /// Call once after login. `devicePublicKey` is the Secure Enclave signing key's public half.
+    func ensureAttested(devicePublicKey: Data) async throws {
         guard service.isSupported, keyID == nil else { return }
         let newKeyID = try await service.generateKey()
         let challenge = try await api.challenge()
-        let clientDataHash = Data(SHA256.hash(data: challenge))
+        // Hashing both ties the device key to this genuine app instance.
+        let clientDataHash = Data(SHA256.hash(data: challenge + devicePublicKey))
         let attestation = try await service.attestKey(newKeyID, clientDataHash: clientDataHash)
         try await api.registerAttestation(keyID: newKeyID, attestation: attestation,
-                                          challenge: challenge)
+                                          challenge: challenge, devicePublicKey: devicePublicKey)
         keyID = newKeyID
     }
 
@@ -557,13 +566,18 @@ enum TransferAPIError: Error, Sendable {
 
 struct TransferResult: Sendable {
     let transferID: String
-    let state: TransferState                  // pending or completed
+    let state: TransferState                  // pending or completed; a status call may say failed
 }
 
 protocol TransfersAPI: Sendable {
     func create(envelope: Data, signature: Data, assertion: Data?) async throws(TransferAPIError) -> TransferResult
     /// nil means the server never received a request with this key.
     func status(idempotencyKey: UUID) async throws -> TransferResult?
+}
+
+struct StepUpChallenge: Codable, Sendable {
+    let type: String
+    let challenge: String
 }
 
 struct TransferIntent: Codable, Sendable, Identifiable {
@@ -573,6 +587,7 @@ struct TransferIntent: Codable, Sendable, Identifiable {
     var state: TransferState
     var transferID: String?
     var failureCode: String?
+    var stepUp: StepUpChallenge?
     let createdAt: Date
 }
 
@@ -584,7 +599,8 @@ protocol OutboxStore: Sendable {
 actor TransferService {
     private let api: any TransfersAPI
     private let outbox: any OutboxStore
-    private let resendWindow: TimeInterval = 120
+    private let resendWindow: TimeInterval = 120   // at least the challenge's lifetime
+    private var inFlight: Set<UUID> = []
 
     init(api: any TransfersAPI, outbox: any OutboxStore) {
         self.api = api
@@ -592,6 +608,8 @@ actor TransferService {
     }
 
     func submit(_ intent: TransferIntent, assertion: Data?) async -> TransferIntent {
+        guard inFlight.insert(intent.id).inserted else { return intent }   // already being sent
+        defer { inFlight.remove(intent.id) }
         var intent = intent
         intent.state = .submitting
         await outbox.save(intent)             // persisted before any byte is sent
@@ -606,8 +624,9 @@ actor TransferService {
             case .rejected(let code):
                 intent.state = .failed
                 intent.failureCode = code
-            case .stepUpRequired:
+            case .stepUpRequired(let type, let challenge):
                 intent.state = .needsStepUp   // UI runs the challenge, resubmits same key
+                intent.stepUp = StepUpChallenge(type: type, challenge: challenge)
             case .transport:
                 intent.state = .unknown       // never "failed" without the server saying so
             }
@@ -618,28 +637,32 @@ actor TransferService {
 
     /// Run on launch, on foreground and after connectivity returns.
     func reconcile() async {
-        for var intent in await outbox.unresolved() {
-            guard let found = try? await api.status(idempotencyKey: intent.id) else {
-                // Not found, or the status call itself failed.
-                if Date().timeIntervalSince(intent.createdAt) < resendWindow {
-                    intent = await submit(intent, assertion: nil)   // same key: safe
-                } else {
-                    intent.state = .failed     // server never got it; nothing was sent
-                    intent.failureCode = "not_received"
-                    await outbox.save(intent)
-                }
-                continue
+        for var intent in await outbox.unresolved() where !inFlight.contains(intent.id) {
+            let found: TransferResult?
+            do {
+                found = try await api.status(idempotencyKey: intent.id)
+            } catch {
+                continue                       // could not ask: leave it as it is, try later
             }
-            intent.state = found.state
-            intent.transferID = found.transferID
-            await outbox.save(intent)
+            if let found {
+                intent.state = found.state
+                intent.transferID = found.transferID
+                await outbox.save(intent)
+            } else if Date().timeIntervalSince(intent.createdAt) < resendWindow {
+                // Same key, same bytes: safe. Attach a fresh assertion if the server requires one.
+                _ = await submit(intent, assertion: nil)
+            } else {
+                intent.state = .failed         // server never got it; nothing was sent
+                intent.failureCode = "not_received"
+                await outbox.save(intent)
+            }
         }
     }
 }
 ```
 
 > [!WARNING]
-> The `try?` above treats "status call failed" like "not found" to keep the example short. In production, separate them: if the status call itself fails, leave the intent `unknown` and try later; only a definitive 404 from the server allows the resend-or-fail decision.
+> Do not shorten the status call to `try?`: that treats "status call failed" like "not found", and an offline phone would then report a false failure. If the status call itself fails, the intent stays unresolved and is tried later; only a definitive 404 from the server allows the resend-or-fail decision.
 
 ### Certificate pinning with a delegate
 
@@ -681,7 +704,7 @@ final class PinningDelegate: NSObject, URLSessionDelegate, Sendable {
 }
 ```
 
-This hashes the raw public key bytes, so the backend team must compute pins the same way. The declarative `NSPinnedDomains` configuration uses SPKI hashes and needs no code; prefer it when it fits.
+This hashes the raw public key bytes, so the backend team must compute pins the same way. The declarative `NSPinnedDomains` configuration uses SPKI hashes and needs no code; prefer it when pins may change only with an app update.
 
 ### Apple Pay top-up
 
@@ -689,7 +712,13 @@ This hashes the raw public key bytes, so the backend team must compute pins the 
 import Foundation
 import PassKit
 
+enum TopUpOutcome: Sendable {
+    case completed, declined, cancelled
+    case unknown(key: UUID)                   // may have been charged: ask the server by key
+}
+
 protocol TopUpAPI: Sendable {
+    /// true: charged, false: definitely declined, throws: outcome unknown.
     func chargeApplePay(token: Data, amount: Money, idempotencyKey: UUID) async throws -> Bool
 }
 
@@ -698,12 +727,12 @@ final class ApplePayTopUp: NSObject {
     private let api: any TopUpAPI
     private var amount: Money?
     private var key = UUID()
-    private var completion: ((Bool) -> Void)?
-    private var succeeded = false
+    private var completion: ((TopUpOutcome) -> Void)?
+    private var outcome = TopUpOutcome.cancelled
 
     init(api: any TopUpAPI) { self.api = api }
 
-    func start(amount: Money, onFinish: @escaping (Bool) -> Void) async {
+    func start(amount: Money, onFinish: @escaping (TopUpOutcome) -> Void) async {
         let request = PKPaymentRequest()
         request.merchantIdentifier = "merchant.com.example.wallet"
         request.supportedNetworks = [.visa, .masterCard, .amex]
@@ -716,40 +745,52 @@ final class ApplePayTopUp: NSObject {
             PKPaymentSummaryItem(label: "Example Wallet", amount: total)   // last item is the total
         ]
         self.amount = amount
-        self.key = UUID()                     // one key per authorisation sheet
+        self.key = UUID()
         self.completion = onFinish
-        self.succeeded = false
+        self.outcome = .cancelled
         let controller = PKPaymentAuthorizationController(paymentRequest: request)
         controller.delegate = self
-        _ = await controller.present()
+        if await !controller.present() { finish() }   // no sheet, so no delegate callback
+    }
+
+    private func charge(token: Data) async -> Bool {
+        guard let amount else { return false }
+        do {
+            // The token is encrypted for the payment provider; we only relay it.
+            let approved = try await api.chargeApplePay(token: token, amount: amount,
+                                                        idempotencyKey: key)
+            outcome = approved ? .completed : .declined
+            if !approved { key = UUID() }     // definitive no: the next try is a new charge
+            return approved
+        } catch {
+            outcome = .unknown(key: key)      // keep the key: a retry must not charge twice
+            return false
+        }
+    }
+
+    private func finish() {
+        completion?(outcome)
+        completion = nil
     }
 }
 
-// Isolated conformance (Swift 6.2): PassKit calls these on the main thread.
-extension ApplePayTopUp: @MainActor PKPaymentAuthorizationControllerDelegate {
-    func paymentAuthorizationController(_ controller: PKPaymentAuthorizationController,
-                                        didAuthorizePayment payment: PKPayment) async
+// PassKit does not document which thread it calls these on, so hop to the main actor explicitly.
+extension ApplePayTopUp: PKPaymentAuthorizationControllerDelegate {
+    nonisolated func paymentAuthorizationController(_ controller: PKPaymentAuthorizationController,
+                                                    didAuthorizePayment payment: PKPayment) async
         -> PKPaymentAuthorizationResult {
-        guard let amount else { return .init(status: .failure, errors: nil) }
-        do {
-            // The token is encrypted for the payment provider; we only relay it.
-            succeeded = try await api.chargeApplePay(token: payment.token.paymentData,
-                                                      amount: amount, idempotencyKey: key)
-        } catch {
-            succeeded = false
-        }
-        return .init(status: succeeded ? .success : .failure, errors: nil)
+        let approved = await charge(token: payment.token.paymentData)
+        return PKPaymentAuthorizationResult(status: approved ? .success : .failure, errors: nil)
     }
 
-    func paymentAuthorizationControllerDidFinish(_ controller: PKPaymentAuthorizationController) {
+    nonisolated func paymentAuthorizationControllerDidFinish(_ controller: PKPaymentAuthorizationController) {
         controller.dismiss()
-        completion?(succeeded)
-        completion = nil
+        Task { @MainActor in finish() }
     }
 }
 ```
 
-Before Swift 6.2, write the delegate methods as `nonisolated` and hop with `MainActor.assumeIsolated`, or keep the coordinator non-isolated and protect its state.
+The sheet can show only success or failure, so for `.unknown` the app says "We are confirming your top-up" and checks by key before it offers another try. If the user authorises again on the same sheet, the server sees the same key with a new single-use token, so its payload hash must leave the token out. Do not use `MainActor.assumeIsolated` in the `async` method: a `nonisolated async` method may run off the main thread, and the call would trap.
 
 ### Hiding sensitive content in the app switcher
 
@@ -776,7 +817,7 @@ extension View {
 }
 ```
 
-The system snapshot for the app switcher is taken as the scene becomes inactive, so the overlay must already be on screen at that point; `scenePhase` changes early enough for this.
+The app switcher shows the live screen while the scene is only inactive, and the system takes its stored snapshot after the scene moves to the background. Covering on every phase except `.active` handles both. An overlay does not cover sheets presented above it, so apply the modifier inside those too.
 
 ## Pitfalls and interview traps
 
@@ -793,7 +834,7 @@ The system snapshot for the app switcher is taken as the scene becomes inactive,
 > **Creating the idempotency key in the HTTP layer.** A key generated per request protects only transport retries in the same process. The key belongs to the user's intent and must be persisted before the first attempt so a relaunch can reuse it.
 
 > [!WARNING]
-> **Pinning the leaf certificate with no backup and no remote update.** The day the certificate is renewed, every installed app version stops working and the fix needs a release that users cannot download through a broken app's in-app flow. Pin intermediates plus a backup, and keep a signed remote pin set.
+> **Pinning the leaf certificate with no backup and no remote update.** The day the certificate is renewed with a new key, every installed app version stops working and the fix needs a release that users cannot download through a broken app's in-app flow. Pin intermediates plus a backup, and keep a signed remote pin set.
 
 > [!WARNING]
 > **Crashing or refusing to start on jailbreak detection.** False positives lock out real customers, and attackers patch the check out in minutes. Send signals to the risk engine and adapt limits.
@@ -810,7 +851,7 @@ Other common misses:
 
 ### Q1. How do you guarantee a transfer happens exactly once?
 
-Exactly-once delivery is impossible over a network, so I aim for exactly-once effect: at-least-once delivery plus idempotent processing. When the user taps Confirm, the app creates a UUIDv7 idempotency key, signs the transfer envelope that includes it, and persists the intent before sending anything. Every retry, including after a relaunch, sends the same key and the same signed bytes. The server stores the key with a hash of the payload and the result in the same transaction as the ledger entries, so a retry returns the stored result instead of moving money again, and a reused key with a different payload is rejected as a client bug. The client never marks a timeout as failed; it reconciles by asking the server for the transfer by key.
+Exactly-once delivery is impossible over a network, so I aim for exactly-once effect: at-least-once delivery plus idempotent processing. On the first Confirm tap, the app creates a UUIDv7 idempotency key, signs the transfer envelope that includes it, and persists the intent before sending anything. Every retry, including after a relaunch, sends the same key and the same signed bytes. The server stores the key with a hash of the payload and the result in the same transaction as the ledger entries, so a retry returns the stored result instead of moving money again, and a reused key with a different payload is rejected as a client bug. The client never marks a timeout as failed; it reconciles by asking the server for the transfer by key.
 
 ### Q2. What does the client do when it does not know whether a transfer succeeded?
 
@@ -830,7 +871,7 @@ Because it only returns a boolean inside our process. On a jailbroken device, or
 
 ### Q6. How would you do certificate pinning without causing an outage?
 
-Pin public key hashes, not certificates, and pin the intermediate CA plus at least one backup key from a different CA, not only the leaf. Prefer the declarative `NSPinnedDomains` in Info.plist where it fits; otherwise a `URLSessionDelegate` that first runs normal trust evaluation and then requires a pinned key in the chain. Keep a remotely updatable, signed pin set so we can add a new CA before rotating. Report pinning failures to a telemetry endpoint so we see interception or misconfiguration by country and network. And agree the rotation process with the infrastructure team in advance, because the failure mode of bad pinning is every installed app version going dark at once.
+Pin public key hashes, not certificates, and pin the intermediate CA plus at least one backup key from a different CA, not only the leaf. The declarative `NSPinnedDomains` in Info.plist is simplest, but its pins change only with an app update. For a wallet I would use a `URLSessionDelegate` that first runs normal trust evaluation and then requires a pinned key in the chain, because it can read a remotely updatable, signed pin set, so we can add a new CA before rotating. Report pinning failures to a telemetry endpoint so we see interception or misconfiguration by country and network. And agree the rotation process with the infrastructure team in advance, because the failure mode of bad pinning is every installed app version going dark at once.
 
 ### Q7. Should the app refuse to run on a jailbroken device?
 
@@ -838,7 +879,7 @@ No. I collect integrity signals such as jailbreak artefacts, unexpected dynamic 
 
 ### Q8. How do you integrate Apple Pay for top-ups?
 
-Check `canMakePayments(usingNetworks:)` and show the system Apple Pay button. Build a `PKPaymentRequest` with the merchant ID, networks, 3-D Secure capability, country, currency and summary items whose last item is our company name with the total. Present `PKPaymentAuthorizationController`; when the user authorises, the delegate receives a `PKPayment` whose token is encrypted for our payment provider. I send it to our server with an idempotency key created for this sheet; the server charges via the provider and only then credits the wallet ledger. The delegate returns success or failure to PassKit while the sheet is still visible. Our code never sees card numbers. For the wallet's own card, in-app provisioning adds it to Apple Wallet, which needs an Apple entitlement and issuer support.
+Check `canMakePayments(usingNetworks:)` and show the system Apple Pay button. Build a `PKPaymentRequest` with the merchant ID, networks, 3-D Secure capability, country, currency and summary items whose last item is our company name with the total. Present `PKPaymentAuthorizationController`; when the user authorises, the delegate receives a `PKPayment` whose token is encrypted for our payment provider. I send it to our server with an idempotency key that stays the same until there is a definitive answer; the server charges via the provider and only then credits the wallet ledger. The delegate returns success or failure to PassKit while the sheet is still visible. Our code never sees card numbers. For the wallet's own card, in-app provisioning adds it to Apple Wallet, which needs an Apple entitlement and issuer support.
 
 ### Q9. How does step-up authentication work in your design?
 
