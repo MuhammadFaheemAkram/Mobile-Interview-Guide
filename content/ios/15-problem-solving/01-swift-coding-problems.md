@@ -208,7 +208,7 @@ func longestSubstringWithoutRepeats(input: String, expected: Int) {
 > **Mutating a copy in a `for` loop.** `for var item in items { item.count += 1 }` changes a copy of each element, and the array is unchanged. Use `for i in items.indices { items[i].count += 1 }`.
 
 > [!WARNING]
-> **Deep recursion.** Secondary threads on iOS have small stacks (512 KB by default; the main thread has more). A recursive DFS on a 10,000-node path, or deallocating a very long linked list whose nodes release each other recursively, can overflow the stack. Mention the iterative version when input can be large.
+> **Deep recursion.** Secondary threads on iOS have small stacks (512 KB by default; the main thread has more). A recursive DFS on a 10,000-node path, or deallocating a very deep tree whose nodes release each other recursively, can overflow the stack. Mention the iterative version when input can be large.
 
 ## Interview questions
 
@@ -254,11 +254,11 @@ Overflow traps rather than wrapping, so sums and products of large inputs need c
 
 ### Q11. Should tree and linked-list nodes be classes, structs or indirect enums?
 
-Nodes that are shared, mutated in place, or compared by identity should be classes: linked lists where you rewire `next`, graphs with cycles, LRU cache nodes. A struct cannot contain itself directly, and copying a struct tree would copy the whole tree on mutation. An `indirect enum` is a good fit for immutable recursive values such as an expression tree or a persistent list, and it gives you exhaustive pattern matching. In interviews, use `final class` for mutable structures and say why. Mention the cost: classes mean ARC traffic and possible deep recursive deallocation for very long chains.
+Nodes that are shared, mutated in place, or compared by identity should be classes: linked lists where you rewire `next`, graphs with cycles, LRU cache nodes. A struct cannot contain itself directly, and copying a struct tree would copy the whole tree on mutation. An `indirect enum` is a good fit for immutable recursive values such as an expression tree or a persistent list, and it gives you exhaustive pattern matching. In interviews, use `final class` for mutable structures and say why. Mention the cost: classes mean ARC traffic and possible deep recursive deallocation for very deep structures.
 
 ### Q12. Is Swift's sort stable, and how do you sort by several keys?
 
-The current standard library sort is a stable, merge-based algorithm. If your answer depends on stability, say so, and preferably make it explicit by breaking ties on a secondary key, so the result does not depend on an implementation detail. For multiple keys, compare tuples, which compare element by element: `items.sorted { ($0.priority, $0.name) < ($1.priority, $1.name) }`. To reverse one key, swap the sides for that key only. Use `sort()` to sort in place without allocating and `sorted()` to get a new array.
+Yes. The standard library sort is a merge-based algorithm, and its documentation guarantees that it is stable: elements that compare equal keep their relative order. If your answer depends on stability, say so, or make the order explicit by breaking ties on a secondary key. For multiple keys, compare tuples, which compare element by element: `items.sorted { ($0.priority, $0.name) < ($1.priority, $1.name) }`. To reverse one key, swap the sides for that key only. Use `sort()` to sort in place (it still needs a temporary merge buffer, so it is not O(1) space) and `sorted()` to get a new array.
 
 ### Q13. How would you make a coding answer safe to call from several threads?
 
@@ -270,7 +270,7 @@ Write one parameterised test that covers your hand-worked examples and edge case
 
 ### Q15. When is recursion a risk on iOS, and what do you do about it?
 
-When recursion depth grows with input size: DFS on a long path, recursive tree height on a degenerate tree, recursive descent over deeply nested JSON. Secondary threads have 512 KB stacks by default, so tens of thousands of frames can crash. The fix is an explicit stack (an array of nodes or of `(node, state)` pairs) or a BFS. A subtle Swift case is deallocation: releasing the head of a million-node linked list releases each next node recursively inside `deinit`, which can overflow. A custom `deinit` that unlinks nodes in a loop avoids it.
+When recursion depth grows with input size: DFS on a long path, recursive tree height on a degenerate tree, recursive descent over deeply nested JSON. Secondary threads have 512 KB stacks by default, so tens of thousands of frames can crash. The fix is an explicit stack (an array of nodes or of `(node, state)` pairs) or a BFS. A subtle Swift case is deallocation: releasing the root of a very deep tree releases its children recursively, which can overflow. Recent compilers free a simple singly linked chain (one strong `next` of the node's own type) in a loop, but not a node with two strong links or an array of children. For those, detach the nodes in a loop, using an explicit stack, before releasing the root.
 
 ### Q16. What do you say about swift-collections in a coding round?
 
@@ -308,7 +308,8 @@ func reverseWordsInPlace(_ sentence: String) -> String {
     while start < bytes.count {
         var end = start
         while end < bytes.count, bytes[end] != space { end += 1 }
-        bytes[start..<end].reverse() // Reverses the slice in place.
+        var i = start, j = end - 1
+        while i < j { bytes.swapAt(i, j); i += 1; j -= 1 } // Un-reverse this word.
         start = end + 1
     }
     return String(decoding: bytes, as: UTF8.self)
@@ -318,7 +319,7 @@ print(reverseWords("  hello   world  "))       // "world hello"
 print(reverseWordsInPlace("the sky is blue"))   // "blue is sky the"
 ```
 
-**Swift notes.** `split` returns `[Substring]`, which shares storage with the input, and `joined(separator:)` builds one new string. `reversed()` on an array is a lazy view, so it allocates nothing. In the in-place version, `bytes[start..<end].reverse()` mutates the slice through the array's subscript without copying. `String(decoding:as:)` repairs invalid UTF-8 with replacement characters instead of failing, which is the right default here.
+**Swift notes.** `split` returns `[Substring]`, which shares storage with the input, and `joined(separator:)` builds one new string. `reversed()` on an array is a lazy view, so it allocates nothing. The in-place version swaps bytes by index because `bytes[start..<end].reverse()` would copy: the slice shares the array's buffer, so mutating it triggers copy-on-write for that word. `String(decoding:as:)` repairs invalid UTF-8 with replacement characters instead of failing, which is the right default here.
 
 ### Problem 2: Valid anagram
 
@@ -443,7 +444,7 @@ print(productExceptSelf([1, 2, 3, 4])) // [24, 12, 8, 6]
 print(productExceptSelf([2, 0, 3]))    // [0, 6, 0]
 ```
 
-**Swift notes.** Use `nums.indices` rather than `0..<nums.count`: it is correct for slices whose indices do not start at zero, and it reads as intent. Products overflow quickly and Swift traps on overflow; if inputs can be large, say you would use `multipliedReportingOverflow(by:)` or a wider type. Division is excluded because of zeros, which the prefix-suffix approach handles with no special case.
+**Swift notes.** Use `nums.indices` rather than `0..<nums.count`: it reads as intent, and `indices.reversed()` gives the backward pass. Products overflow quickly and Swift traps on overflow; if inputs can be large, say you would use `multipliedReportingOverflow(by:)` or a wider type. Division is excluded because of zeros, which the prefix-suffix approach handles with no special case.
 
 ### Hashing
 
@@ -516,7 +517,7 @@ print(groupAnagramsInOrder(["eat", "tea", "tan", "ate", "nat", "bat"]))
 // [["eat", "tea", "ate"], ["tan", "nat"], ["bat"]]
 ```
 
-**Swift notes.** `word.sorted()` returns `[Character]`; wrapping it in `String(...)` gives a hashable key. `groups[index].append(word)` mutates the inner array in place because the outer array's subscript yields it through a modify accessor, so there is no copy. In a test of the first version, compare `Set(result.map { Set($0) })` against the expected groups, because dictionary order varies between runs.
+**Swift notes.** `word.sorted()` returns `[Character]`; wrapping it in `String(...)` gives a hashable key. `groups[index].append(word)` mutates the inner array in place because the outer array's subscript yields it through a modify accessor, so there is no copy. In a test of the first version, compare `Set(result.map { $0.sorted() })` against the expected groups, because dictionary order varies between runs.
 
 ### Problem 7: First unique character
 
@@ -605,7 +606,7 @@ print(isPalindrome("A man, a plan, a canal: Panama")) // true
 print(isPalindromeUnicode("Été, été"))                 // true
 ```
 
-**Swift notes.** The byte version is the one to write first for an ASCII problem; it never allocates per character. An empty string gives `right == -1`, the loop never runs, and the answer is `true`, which is the conventional result. The Unicode version is shorter but allocates a lowercased copy and a filtered copy; it is correct for accented letters and emoji, where byte reversal would break multi-byte characters.
+**Swift notes.** The byte version is the one to write first for an ASCII problem; it never allocates per character. An empty string gives `right == -1`, the loop never runs, and the answer is `true`, which is the conventional result. The Unicode version is shorter but allocates a lowercased copy and a filtered copy; it handles accented letters, which the byte version skips as non-alphanumeric. Emoji are neither letters nor numbers, so both versions ignore them.
 
 ### Problem 9: Longest substring without repeating characters
 
@@ -687,7 +688,7 @@ For each day, return how many days you wait for a warmer temperature, or `0` if 
 
 - `[73, 74, 75, 71, 69, 72, 76, 73]` returns `[1, 1, 4, 2, 1, 1, 0, 0]`.
 
-**Approach.** A monotonic stack of indices whose temperatures are strictly decreasing. A warmer day resolves every colder day on top of the stack.
+**Approach.** A monotonic stack of indices whose temperatures never increase from bottom to top. A warmer day resolves every colder day on top of the stack.
 
 **Complexity.** O(n) time, because each index is pushed and popped at most once. O(n) space.
 
@@ -696,7 +697,7 @@ For each day, return how many days you wait for a warmer temperature, or `0` if 
 ```swift
 func daysUntilWarmer(_ temperatures: [Int]) -> [Int] {
     var answer = [Int](repeating: 0, count: temperatures.count)
-    var waiting: [Int] = [] // Indices of days still waiting, temperatures decreasing.
+    var waiting: [Int] = [] // Indices of days still waiting, temperatures never increasing.
     for (day, temperature) in temperatures.enumerated() {
         while let last = waiting.last, temperatures[last] < temperature {
             waiting.removeLast()
@@ -809,7 +810,7 @@ print(reverseList(ListNode.make([1, 2, 3, 4]))?.values ?? []) // [4, 3, 2, 1]
 print(reverseList(nil)?.values ?? [])                         // []
 ```
 
-**Swift notes.** Nodes are a `final class` because the algorithm rewires references in place; a struct would copy. `while let node = current` binds a non-optional each time round, which removes every force unwrap. Mention the deallocation trap: when the last reference to a very long list's head goes away, each node's release triggers the next node's release recursively, and a list of a few hundred thousand nodes can overflow the stack. A `deinit` that walks and unlinks the chain iteratively fixes it in production code.
+**Swift notes.** Nodes are a `final class` because the algorithm rewires references in place; a struct would copy. `while let node = current` binds a non-optional each time round, which removes every force unwrap. Mention deallocation: releasing the head of a very long list used to release every next node recursively and could overflow the stack. Recent Swift compilers free a simple chain like this one in a loop; with older compilers, or nodes with more than one strong link, you unlink the nodes iteratively yourself.
 
 ### Problem 14: Detect a cycle and find where it starts
 
@@ -1029,7 +1030,7 @@ print(courseOrder(4, [(1, 0), (2, 0), (3, 1), (3, 2)]) as Any) // Optional([0, 1
 print(courseOrder(2, [(0, 1), (1, 0)]) as Any)                 // nil
 ```
 
-**Swift notes.** The labelled tuple parameter documents the edge direction at the call site, which is where most bugs in this problem come from. The `order` array is both the output and the queue. Connect it to iOS work: resolving a dependency-injection graph, ordering module builds, or detecting a circular dependency between feature modules uses exactly this algorithm.
+**Swift notes.** The labelled tuple parameter documents the edge direction in the signature; getting that direction wrong is the most common bug in this problem. The `order` array is both the output and the queue. Connect it to iOS work: resolving a dependency-injection graph, ordering module builds, or detecting a circular dependency between feature modules uses exactly this algorithm.
 
 ### Heaps
 
@@ -1159,7 +1160,7 @@ print(fewestCoins([1, 2, 5], amount: 11) as Any) // Optional(3)
 print(fewestCoins([2], amount: 3) as Any)        // nil
 ```
 
-**Swift notes.** The `best[value - coin] != unreachable` check is not only a speed-up: without it, `Int.max + 1` traps on overflow. That is a Swift-specific bug that a C or Java solution would hide by wrapping. A greedy "largest coin first" answer is wrong for coin sets like `[1, 3, 4]` and amount `6` (greedy gives 4 + 1 + 1, optimal is 3 + 3); have that counterexample ready.
+**Swift notes.** The `best[value - coin] != unreachable` check is not only a speed-up: without it, `Int.max + 1` traps on overflow. A Java solution would silently wrap to a negative number instead. A greedy "largest coin first" answer is wrong for coin sets like `[1, 3, 4]` and amount `6` (greedy gives 4 + 1 + 1, optimal is 3 + 3); have that counterexample ready.
 
 ### Problem 21: Longest increasing subsequence
 
@@ -1203,7 +1204,7 @@ print(lengthOfLIS([10, 9, 2, 5, 3, 7, 101, 18]))          // 4
 print(lengthOfLISQuadratic([10, 9, 2, 5, 3, 7, 101, 18])) // 4
 ```
 
-**Swift notes.** `tails` is not itself a valid subsequence; it only has the right length. Say that before the interviewer asks. Using `lowerBound` gives a strictly increasing subsequence; an upper bound would allow equal elements. `longestEndingAt.max()` returns an optional because the array could be empty, which is why the guard comes first.
+**Swift notes.** `tails` is not itself a valid subsequence; it only has the right length. Say that before the interviewer asks. Using `lowerBound` gives a strictly increasing subsequence; an upper bound would allow equal elements. `longestEndingAt.max()` returns an optional because the array could be empty; `?? 0` unwraps it, and the guard only makes the empty case explicit.
 
 ### Intervals
 
@@ -1233,8 +1234,9 @@ func mergeIntervals(_ intervals: [ClosedRange<Int>]) -> [ClosedRange<Int>] {
     return merged
 }
 
-print(mergeIntervals([1...3, 2...6, 8...10, 15...18])) // [1...6, 8...10, 15...18]
-print(mergeIntervals([1...4, 4...5]))                   // [1...5]
+print(mergeIntervals([1...3, 2...6, 8...10, 15...18]))
+// [ClosedRange(1...6), ClosedRange(8...10), ClosedRange(15...18)]
+print(mergeIntervals([1...4, 4...5])) // [ClosedRange(1...5)]
 ```
 
 **Swift notes.** `ClosedRange<Int>` is a natural interval type with `lowerBound` and `upperBound`, and it can never be built with a start after its end (that traps), which removes a class of invalid input. Use `Range<Int>` (half-open) for time slots where a meeting ending at 10:00 does not overlap one starting at 10:00, and say which one you chose. A follow-up is "insert a new interval into an already sorted, non-overlapping list" in O(n) without re-sorting.
@@ -1456,7 +1458,7 @@ print([bucket.allow(at: start), bucket.allow(at: start), bucket.allow(at: start)
 print(bucket.allow(at: start + .seconds(1)))                                      // true
 ```
 
-**Swift notes.** `ContinuousClock.Instant` is monotonic, so changing the device clock cannot open or close the window, unlike `Date`. `Instant - Instant` gives a `Duration`, and dividing two durations gives a `Double`. The structs take `now` as a parameter, which keeps them pure and trivially testable; the actor injects a `@Sendable` closure so a test can pass a controllable time source. `limiters[key, default: ...].allow(at:)` calls a mutating method on the dictionary's stored value in place. The explicit `init` on `SlidingWindowLimiter` is needed because the memberwise initialiser of a struct with private stored properties is itself private.
+**Swift notes.** `ContinuousClock.Instant` is monotonic, so changing the device clock cannot open or close the window, unlike `Date`. `Instant - Instant` gives a `Duration`, and dividing two durations gives a `Double`. The structs take `now` as a parameter, which keeps them pure and trivially testable; the actor injects a `@Sendable` closure so a test can pass a controllable time source. `limiters[key, default: ...].allow(at:)` calls a mutating method on the dictionary's stored value in place. The explicit `init` on `SlidingWindowLimiter` is needed before Swift 6.4, where a private stored property makes the memberwise initialiser private; Swift 6.4 (SE-0502) leaves private properties with default values out of it.
 
 > [!SENIOR]
 > In an app, a client-side limiter protects your own backend from a bug (a retry loop, a scroll handler firing requests) and smooths analytics bursts. It never replaces the server's limit. Mention what happens when a request is refused: queue it, drop it, or surface an error, and honour `Retry-After` from HTTP 429 responses. For a limiter shared across app extensions, the state would need to live in a shared container, which is usually not worth it.
@@ -1468,7 +1470,7 @@ print(bucket.allow(at: start + .seconds(1)))                                    
 - Arrays: `append` and `popLast` are O(1), `removeFirst` and `insert(at: 0)` are O(n); use a head index, two stacks or `Deque` for queues.
 - Count with `dict[key, default: 0] += 1`, group with `Dictionary(grouping:by:)`, and never rely on dictionary or set iteration order.
 - Use `inout` for mutable state in recursion to avoid copy-on-write copies, and offer an iterative version when depth can be large.
-- Mutable linked structures are `final class` nodes compared with `===`; make back links `weak` and watch for recursive deallocation of long chains.
+- Mutable linked structures are `final class` nodes compared with `===`; make back links `weak` and watch for recursive deallocation of very deep trees.
 - Swift has no built-in heap; a 40-line array heap with a stored comparator covers top K, meeting rooms and Dijkstra.
 - Overflow traps: guard sentinel values like `Int.max` and use `low + (high - low) / 2`.
 - Inject time into rate limiters and caches, use `ContinuousClock` for intervals, and make shared state an actor or protect it with a `Mutex`.

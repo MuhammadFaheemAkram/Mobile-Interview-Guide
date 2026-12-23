@@ -46,8 +46,8 @@ Layout starts at the root, which proposes the window or scene size minus safe ar
 
 | View | Behaviour |
 | --- | --- |
-| `Text` | Fits within the proposed width by wrapping and then truncating; height follows. Never larger than its ideal size |
-| `Image` (not resizable) | Fixed: its pixel size, ignores the proposal |
+| `Text` | Fits within the proposed width by wrapping and then truncating; height follows. Never wider than its ideal width |
+| `Image` (not resizable) | Fixed: its size in points (pixels divided by scale), ignores the proposal |
 | `Image().resizable()` | Takes the whole proposal (aspect ratio modifiers adjust) |
 | `Color`, `Rectangle`, shapes | Take the whole proposal; ideal size is small |
 | `Spacer` | Takes all space along the stack axis, minimum length configurable |
@@ -73,7 +73,7 @@ An `HStack` with a proposed width `W`:
 
 1. Subtracts spacing between children.
 2. Measures each child's flexibility by asking for its minimum and maximum widths.
-3. Groups children by `layoutPriority`, highest first.
+3. Groups children by `layoutPriority`, highest first, after reserving the minimum widths of the lower-priority children.
 4. Within a priority group, sorts children from **least flexible to most flexible** and offers each one an equal share of the remaining width. A fixed child takes what it needs; the leftover goes back into the pool for the more flexible ones.
 5. Height: proposes the stack's height to each child, then sizes itself to the tallest child and aligns the others with its vertical alignment.
 
@@ -133,7 +133,7 @@ Optional parts: a `Cache` type with `makeCache` and `updateCache` to avoid repea
 
 ### `ViewThatFits`
 
-`ViewThatFits` takes several candidate views and shows the **first one whose ideal size fits** the proposal along the chosen axes. It is the declarative answer to "show the full label if there is room, otherwise the short one", and it adapts to Dynamic Type automatically. It measures candidates with `fixedSize` semantics, so text in candidates does not wrap to fit; it either fits at its ideal size or the next candidate is tried.
+`ViewThatFits` takes several candidate views and shows the **first one whose ideal size fits** the proposal along the chosen axes, or the last one if none fits. It is the declarative answer to "show the full label if there is room, otherwise the short one", and it adapts to Dynamic Type automatically. It measures candidates with `fixedSize` semantics, so text in candidates does not wrap to fit; it either fits at its ideal size or the next candidate is tried.
 
 ### `containerRelativeFrame` (iOS 17)
 
@@ -425,11 +425,11 @@ Every view exposes alignment guides: named positions within its dimensions, such
 
 ### Q9. What is the difference between `VStack`, `LazyVStack` and `List` for a long list?
 
-`VStack` creates and lays out every child immediately; with thousands of rows inside a `ScrollView` that means slow initial rendering and high memory. `LazyVStack` creates rows only as they approach the viewport and measures only visible ones, estimating the rest; it gives full styling control but no cell reuse in the UIKit sense, no built-in swipe actions on older OS versions, and scroll position estimates can jump with variable heights. `List` is backed by the platform's collection views with cell reuse, offers selection, swipe actions, edit mode and sections, and handles very large data well, but is harder to style. For huge, uniform data I prefer `List`; for custom, moderately long feeds `LazyVStack`.
+`VStack` creates and lays out every child immediately; with thousands of rows inside a `ScrollView` that means slow initial rendering and high memory. `LazyVStack` creates rows only as they approach the viewport and measures only visible ones, estimating the rest; it gives full styling control but no cell reuse in the UIKit sense, no built-in swipe actions before iOS 27, and scroll position estimates can jump with variable heights. `List` is backed by the platform's collection views with cell reuse, offers selection, swipe actions, edit mode and sections, and handles very large data well, but is harder to style. For huge, uniform data I prefer `List`; for custom, moderately long feeds `LazyVStack`.
 
 ### Q10. How does `ViewThatFits` decide which view to show?
 
-It asks each candidate, in order, for its ideal size along the constrained axes and shows the first one that fits within the proposal. Text candidates are measured unwrapped, so a long label does not "fit" by wrapping; it fits only if its ideal width fits. That makes it well suited to "full layout, compact layout, minimal layout" progressions such as a horizontal button row that becomes vertical with large Dynamic Type. Each candidate is a separate structural position, so switching between them is an identity change: state inside the candidates is not shared. If you need to keep state while switching arrangement, use `AnyLayout` with `HStackLayout` and `VStackLayout` instead.
+It asks each candidate, in order, for its ideal size along the constrained axes and shows the first one that fits within the proposal; if none fits, it shows the last. Text candidates are measured unwrapped, so a long label does not "fit" by wrapping; it fits only if its ideal width fits. That makes it well suited to "full layout, compact layout, minimal layout" progressions such as a horizontal button row that becomes vertical with large Dynamic Type. Each candidate is a separate structural position, so switching between them is an identity change: state inside the candidates is not shared. If you need to keep state while switching arrangement, use `AnyLayout` with `HStackLayout` and `VStackLayout` instead.
 
 ### Q11. How do you handle the safe area and the keyboard in SwiftUI?
 

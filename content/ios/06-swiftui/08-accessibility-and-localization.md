@@ -89,7 +89,7 @@ The WCAG contrast guideline used by most teams is at least **4.5:1** for normal 
 
 - **Accessibility Inspector** (Xcode, Open Developer Tool) inspects any element's label, value, traits and frame on a simulator or device, and runs an **audit** that flags missing descriptions, small hit regions, contrast issues and clipped text.
 - **`performAccessibilityAudit`** (Xcode 15, iOS 17+) runs similar audits inside XCUITest. Audit types include `.contrast`, `.elementDetection`, `.hitRegion`, `.sufficientElementDescription`, `.dynamicType`, `.textClipped` and `.trait`. An issue handler can ignore known, accepted issues. Running audits on key screens in CI turns accessibility regressions into failing tests.
-- Automated audits catch maybe a third of real problems. Reading order, meaningful labels and whether a flow makes sense still need a human with VoiceOver on.
+- Automated audits catch only part of the real problems. Reading order, meaningful labels and whether a flow makes sense still need a human with VoiceOver on.
 
 ### Localisation with String Catalogs
 
@@ -250,7 +250,7 @@ struct TripRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(trip.destination)
         .accessibilityValue(Text(trip.price, format: .currency(code: trip.currencyCode)))
-        .accessibilityAddTraits(.isButton)
+        .accessibilityAddTraits(.isButton)               // the parent makes the row tappable
         .accessibilityAction(named: "Share", onShare)
         .accessibilityAction(named: "Report a problem", onReport)
     }
@@ -722,7 +722,6 @@ struct BookingCard: View {
             fareText.font(.body.monospacedDigit())
             Button("Cancel ride", systemImage: "xmark", action: onCancel)
                 .labelStyle(.iconOnly)
-                .accessibilityIdentifier("booking.cancel")
         }
         .padding(.vertical, 8)              // no fixed height
         .accessibilityElement(children: .ignore)
@@ -734,7 +733,7 @@ struct BookingCard: View {
 }
 ```
 
-Changes: the photo is decorative; text uses text styles and the photo a scaled size; the layout stacks at accessibility sizes and has no fixed height; strings are localisable literals with interpolation (so "Arrives in %lld min" can vary by plural); the fare uses `FormatStyle` with the fare's own currency; VoiceOver hears one element, "Ali, Arrives in 4 min, fare $12.50", with Cancel as a custom action; and identifiers support UI tests.
+Changes: the photo is decorative; text uses text styles and the photo a scaled size; the layout stacks at accessibility sizes and has no fixed height; strings are localisable literals with interpolation (so "Arrives in %lld min" can vary by plural); the fare uses `FormatStyle` with the fare's own currency; VoiceOver hears one element, "Ali, Arrives in 4 min, fare $12.50", with Cancel as a custom action; and the card has an identifier for UI tests. The Cancel button gets none, because `.ignore` removes the children from the accessibility tree, so a UI test could not find it by identifier.
 
 ### Problem 2: Fix the localisation bugs
 

@@ -20,7 +20,7 @@ Senior interviews here are practical. "This feed stutters on older devices, what
 | Backing | Platform collection view (UICollectionView on iOS 16+) with cell reuse | SwiftUI lazy layout | Eager SwiftUI layout |
 | Row creation | On demand, reused | On demand, not reused in the UIKit sense | All rows at once |
 | Built-in features | Selection, edit mode, swipe actions, sections, separators, refresh | Pinned headers, full styling freedom | Full styling freedom |
-| Scroll metrics | Accurate | Estimated for unseen rows | Accurate |
+| Scroll metrics | Estimated for unseen self-sizing rows | Estimated for unseen rows | Accurate |
 | Good for | Very large data, standard list UX | Custom feeds of moderate size | Short, fixed content |
 
 Practical rules:
@@ -29,7 +29,7 @@ Practical rules:
 - **`LazyVStack`** creates row views when they near the viewport. It does not recycle them like a collection view, so very long sessions with complex rows use more memory than `List`. Variable row heights make scroll position estimates jump; giving rows predictable heights helps.
 - **`VStack`** in a `ScrollView` builds everything. With 500 rows, the first frame lays out 500 rows.
 
-Since iOS 17, `ScrollView` gained `scrollPosition(id:)`, `scrollTargetLayout()`, `scrollTargetBehavior(.paging / .viewAligned)`, `defaultScrollAnchor` and `contentMargins`; iOS 18 added `onScrollGeometryChange` and `onScrollVisibilityChange`. Xcode 27 adds `.reorderable()` on `ForEach` and allows `.swipeActions` on any view inside a scroll container, which removes two classic reasons to force `List`.
+Since iOS 17, `ScrollView` gained `scrollPosition(id:)`, `scrollTargetLayout()`, `scrollTargetBehavior(.paging / .viewAligned)`, `defaultScrollAnchor` and `contentMargins`; iOS 18 added `onScrollGeometryChange` and `onScrollVisibilityChange`. iOS 27 adds `.reorderable()` on `ForEach` (inside a `.reorderContainer`) and lets `.swipeActions` work on rows outside `List` (add `.swipeActionsContainer()` to the scroll view so only one row is open at a time), which removes two classic reasons to force `List`.
 
 ### Identity in `ForEach`
 
@@ -88,14 +88,14 @@ Animatable properties interpolate when a view **changes**. When a view is **inse
 - **`PhaseAnimator`** / `.phaseAnimator(phases)` cycles through a sequence of phases, animating between them, either continuously or each time a trigger changes. Good for multi-step effects such as a pulse or a shake.
 - **`KeyframeAnimator`** / `.keyframeAnimator(initialValue:trigger:content:keyframes:)` drives several properties along independent timelines of keyframes (`LinearKeyframe`, `SpringKeyframe`, `CubicKeyframe`, `MoveKeyframe`). Values are computed per frame, and only the content closure re-runs, not the surrounding body.
 
-### `Animatable` and the `@Animatable` macro (iOS 26)
+### `Animatable` and the `@Animatable` macro (Xcode 26)
 
-Any view or shape can expose `animatableData`, a value conforming to `VectorArithmetic`, and SwiftUI interpolates it. Multiple values are combined with `AnimatablePair`, which gets verbose. iOS 26 adds the `@Animatable` macro, which synthesises `animatableData` from the type's animatable stored properties; mark properties to exclude with `@AnimatableIgnored`.
+Any view or shape can expose `animatableData`, a value conforming to `VectorArithmetic`, and SwiftUI interpolates it. Multiple values are combined with `AnimatablePair`, which gets verbose. Xcode 26 adds the `@Animatable` macro, which synthesises `animatableData` from the type's animatable stored properties; mark properties to exclude with `@AnimatableIgnored`. The macro generates ordinary code, so it back-deploys to iOS 13.
 
 ### Measuring: `_printChanges` and the SwiftUI instrument
 
 - `Self._printChanges()` in a body prints why the body ran. Fast feedback during development, never shipped.
-- **The SwiftUI instrument** (Instruments in Xcode 26 and later) records every update on a device. Its lanes show update groups, **long view body updates**, **long representable updates** and other long updates, coloured by severity, and a **Cause and Effect Graph** that explains which state change caused which bodies to update. This is the tool to answer "why did this view update?" in a release build.
+- **The SwiftUI instrument** (Instruments in Xcode 26 and later) records every update on a device running iOS 26 or later. Its lanes show update groups, **long view body updates**, **long representable updates** and other long updates, coloured by severity, and a **Cause and Effect Graph** that explains which state change caused which bodies to update. This is the tool to answer "why did this view update?" in a release build.
 - Pair it with the **Hitches** and **Time Profiler** instruments: a hitch tells you a frame was late; the SwiftUI lanes tell you which updates ran in that frame; Time Profiler tells you what the expensive body was doing.
 
 Always measure on a real, older device in a release configuration. Debug builds and simulators distort SwiftUI performance heavily.
@@ -107,11 +107,11 @@ Image work is the most common cause of scroll hitches in feeds:
 - **Decode off the main thread.** `UIImage(data:)` decodes lazily, at first render, on the main thread. Use `byPreparingForDisplay()` or `preparingThumbnail(of:)` (iOS 15+) in a background task, then hand the ready image to the view.
 - **Downsample to display size.** A 4000 by 3000 photo shown at 120 points still costs about 48 MB decoded. Use ImageIO thumbnails (`CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceThumbnailMaxPixelSize`) or `preparingThumbnail(of:)` at the target pixel size.
 - **Cache** decoded thumbnails in memory (`NSCache`) and raw data on disk; cancel loads for rows that scroll away (a `.task` on the row does that automatically).
-- **`AsyncImage`** is fine for simple cases. Historically it did not respect HTTP caching well; in Xcode 27 it respects cache headers and accepts a `URLRequest`. It still does not downsample, so large images in a feed still need your own pipeline or a library.
+- **`AsyncImage`** is fine for simple cases. Historically it did not respect HTTP caching well; from iOS 27 it respects HTTP cache headers by default and accepts a `URLRequest`. It still does not downsample, so large images in a feed still need your own pipeline or a library.
 
 ### Type-checking time
 
-Large `body` expressions with many nested builders, generic modifiers and literals can take seconds to type-check, which slows builds and SwiftUI previews. Mitigations: split bodies into small subviews and `@ViewBuilder` properties, add explicit types to complex expressions, avoid long chains of ternaries inside modifiers, and use `-Xfrontend -warn-long-function-bodies=100` and `-warn-long-expression-type-checking=100` to find offenders. Xcode 27 unifies result builders into a single `@ContentBuilder`, which reduces type-checking time for SwiftUI code, but splitting views remains good practice for readability and invalidation scope.
+Large `body` expressions with many nested builders, generic modifiers and literals can take seconds to type-check, which slows builds and SwiftUI previews. Mitigations: split bodies into small subviews and `@ViewBuilder` properties, add explicit types to complex expressions, avoid long chains of ternaries inside modifiers, and use `-Xfrontend -warn-long-function-bodies=100` and `-Xfrontend -warn-long-expression-type-checking=100` to find offenders. Xcode 27 unifies result builders into a single `@ContentBuilder`, which reduces type-checking time for SwiftUI code, but splitting views remains good practice for readability and invalidation scope.
 
 ## Code examples
 
@@ -153,7 +153,8 @@ struct FeedRow: View, Equatable {
     let thumbnailURL: URL?
     let like: () -> Void
 
-    static func == (lhs: FeedRow, rhs: FeedRow) -> Bool {
+    // View makes the type @MainActor; Equatable needs a nonisolated == in Swift 6 mode.
+    nonisolated static func == (lhs: FeedRow, rhs: FeedRow) -> Bool {
         lhs.author == rhs.author && lhs.text == rhs.text &&
         lhs.likeCount == rhs.likeCount && lhs.isLiked == rhs.isLiked &&
         lhs.thumbnailURL == rhs.thumbnailURL
@@ -185,10 +186,11 @@ import UIKit
 
 actor ThumbnailLoader {
     static let shared = ThumbnailLoader()
-    private let cache = NSCache<NSURL, UIImage>()
+    private let cache = NSCache<NSString, UIImage>()
 
     func thumbnail(for url: URL, maxPixel: Int) async throws -> UIImage {
-        if let cached = cache.object(forKey: url as NSURL) { return cached }
+        let key = "\(maxPixel)|\(url.absoluteString)" as NSString   // the size is part of the key
+        if let cached = cache.object(forKey: key) { return cached }
         let (data, _) = try await URLSession.shared.data(from: url)
         try Task.checkCancellation()
         let options: [CFString: Any] = [
@@ -201,7 +203,7 @@ actor ThumbnailLoader {
               let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
         else { throw URLError(.cannotDecodeContentData) }
         let image = UIImage(cgImage: cgImage)
-        cache.setObject(image, forKey: url as NSURL)
+        cache.setObject(image, forKey: key)
         return image
     }
 }
@@ -212,16 +214,16 @@ struct Thumbnail: View {
     @Environment(\.displayScale) private var scale
 
     var body: some View {
-        ZStack {
-            Color.secondary.opacity(0.1)
-            if let image { Image(uiImage: image).resizable().scaledToFill() }
-        }
-        .clipShape(.rect(cornerRadius: 8))
-        .task(id: url) {                         // cancelled when the row scrolls away
-            image = nil
-            guard let url else { return }
-            image = try? await ThumbnailLoader.shared.thumbnail(for: url, maxPixel: Int(56 * scale))
-        }
+        Color.secondary.opacity(0.1)
+            .overlay {                           // an overlay never changes the size, so a filled image is clipped
+                if let image { Image(uiImage: image).resizable().scaledToFill() }
+            }
+            .clipShape(.rect(cornerRadius: 8))
+            .task(id: url) {                     // cancelled when the row scrolls away
+                image = nil
+                guard let url else { return }
+                image = try? await ThumbnailLoader.shared.thumbnail(for: url, maxPixel: Int(56 * scale))
+            }
     }
 }
 ```
@@ -245,15 +247,17 @@ struct DetailsCard: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
             }
             ProgressView(value: progress)
-                .animation(.linear(duration: 0.2), value: progress) // implicit, scoped to progress
-                .transaction { t in
+                .transaction { t in                                  // closest to the view, so it has the last word
                     if isExpanded { t.animation = nil }               // no progress animation while expanded
                 }
+                .animation(.linear(duration: 0.2), value: progress) // implicit, scoped to progress
         }
         .clipped()
     }
 }
 ```
+
+A transaction flows from the outer modifiers in towards the view, so the innermost modifier wins. With the two modifiers the other way round, `.animation` would put the animation back.
 
 ### Hero transition with `matchedGeometryEffect`
 
@@ -310,18 +314,19 @@ struct ShakeOnError: ViewModifier {
     }
 }
 
-@Animatable                                // iOS 26: synthesises animatableData
+@Animatable                                // Xcode 26: synthesises animatableData
 struct Ring: Shape {
     var progress: Double
     var thickness: Double
     @AnimatableIgnored var clockwise = true
 
     func path(in rect: CGRect) -> Path {
-        Path { p in
+        let sweep = 360 * progress * (clockwise ? 1 : -1)
+        return Path { p in
             p.addArc(center: CGPoint(x: rect.midX, y: rect.midY),
                      radius: min(rect.width, rect.height) / 2 - thickness / 2,
                      startAngle: .degrees(-90),
-                     endAngle: .degrees(-90 + 360 * progress),
+                     endAngle: .degrees(-90 + sweep),
                      clockwise: !clockwise)
         }
         .strokedPath(.init(lineWidth: thickness, lineCap: .round))
@@ -329,7 +334,7 @@ struct Ring: Shape {
 }
 ```
 
-Before iOS 26 the ring needs `var animatableData: AnimatablePair<Double, Double>` with a getter and setter mapping to `progress` and `thickness`.
+Without the macro, the ring needs `var animatableData: AnimatablePair<Double, Double>` with a getter and setter mapping to `progress` and `thickness`.
 
 ## Pitfalls and interview traps
 
@@ -358,7 +363,7 @@ Before iOS 26 the ring needs `var animatableData: AnimatablePair<Double, Double>
 
 ### Q1. When do you choose `List`, `LazyVStack` or a plain `VStack`?
 
-`List` for large or unbounded data with standard list behaviour: it is backed by a collection view with cell reuse, so memory stays flat with tens of thousands of rows, and it gives selection, swipe actions, sections and edit mode. `ScrollView` with `LazyVStack` when I need full control of styling and the data is moderate, accepting that rows are created on demand but not recycled and that scroll metrics are estimated. A plain `VStack` only for short, bounded content, because it creates and lays out every row up front. In Xcode 27, `.swipeActions` on any view in a scroll container and `.reorderable()` on `ForEach` narrow the gap, but for very large data I still start with `List` and measure.
+`List` for large or unbounded data with standard list behaviour: it is backed by a collection view with cell reuse, so memory stays flat with tens of thousands of rows, and it gives selection, swipe actions, sections and edit mode. `ScrollView` with `LazyVStack` when I need full control of styling and the data is moderate, accepting that rows are created on demand but not recycled and that scroll metrics are estimated. A plain `VStack` only for short, bounded content, because it creates and lays out every row up front. On iOS 27, `.swipeActions` outside `List` and `.reorderable()` on `ForEach` narrow the gap, but for very large data I still start with `List` and measure.
 
 ### Q2. Why do IDs matter so much in `ForEach`?
 
@@ -392,16 +397,16 @@ Within one screen, `matchedGeometryEffect` with a shared `@Namespace` and the it
 
 Both arrived in iOS 17 for multi-step animations that used to require chains of `DispatchQueue.asyncAfter` and state flags. A phase animator steps through a list of phases, animating between each, either continuously or once per trigger change: a pulse, a breathing glow, an attention wiggle. A keyframe animator gives several properties independent timelines (`LinearKeyframe`, `SpringKeyframe`, `CubicKeyframe`) and evaluates them per frame, with only the content closure re-running, so the rest of the body is not re-evaluated each frame. I use keyframes for a shake on invalid input or a celebratory bounce, and phases for repeating, state-like loops.
 
-### Q10. How do you make a custom shape animate, and what did iOS 26 change?
+### Q10. How do you make a custom shape animate, and what did Xcode 26 change?
 
-SwiftUI interpolates a view's `animatableData`. For a shape with one animatable value, I implement `animatableData` as a get and set computed property mapping to that value; for several, I combine them with `AnimatablePair`, which nests awkwardly beyond two values. iOS 26 adds the `@Animatable` macro, which synthesises `animatableData` from the type's animatable stored properties, and `@AnimatableIgnored` to exclude properties such as a direction flag. The mechanism is unchanged: SwiftUI interpolates `animatableData` between the old and new values and calls `path(in:)` (or `body`) for each frame, so the per-frame work must be cheap.
+SwiftUI interpolates a view's `animatableData`. For a shape with one animatable value, I implement `animatableData` as a get and set computed property mapping to that value; for several, I combine them with `AnimatablePair`, which nests awkwardly beyond two values. Xcode 26 adds the `@Animatable` macro (it back-deploys to iOS 13), which synthesises `animatableData` from the type's animatable stored properties, and `@AnimatableIgnored` to exclude properties such as a direction flag. The mechanism is unchanged: SwiftUI interpolates `animatableData` between the old and new values and calls `path(in:)` (or `body`) for each frame, so the per-frame work must be cheap.
 
 ### Q11. A feed stutters when scrolling on older iPhones. How do you investigate and fix it?
 
 Measure first: release build on the oldest supported device, Instruments with the Hitches and SwiftUI instruments (Xcode 26+), plus Time Profiler. The SwiftUI lanes show long body updates and which views updated in the hitching frames; the cause-and-effect graph shows what triggered them. Typical findings and fixes: images decoded or downscaled on the main thread (decode and downsample off the main actor, cache thumbnails); rows that re-run for unrelated changes (narrow inputs, `Equatable` rows, Observation); expensive work in `body` such as formatting or filtering (move to the model); unstable IDs causing reinsertions; deep stacks of shadows and blurs (simplify, `compositingGroup`, or pre-render). I fix one cause at a time and re-measure, and I add a performance test with `XCTOSSignpostMetric.scrollDecelerationMetric` or a hitch-rate check in CI so it does not regress.
 
 > [!SENIOR]
-> Tie performance work to a user-facing metric the team agrees on, such as hitch time ratio during feed scrolling, and track it in production with MetricKit's animation and hitch diagnostics. Without that, performance fixes get reverted by the next feature. With it, you can show the before and after in a release note and justify the time spent.
+> Tie performance work to a user-facing metric the team agrees on, such as hitch time ratio during feed scrolling, and track it in production with MetricKit's `MXAnimationMetric`, which reports the scroll hitch time ratio. Without that, performance fixes get reverted by the next feature. With it, you can show the before and after in a release note and justify the time spent.
 
 ### Q12. What does the SwiftUI instrument show that `_printChanges` does not?
 
@@ -423,11 +428,11 @@ struct Demo: View {
 }
 ```
 
-Both shapes animate. The rectangle animates with the explicit spring from `withAnimation`, because the transaction carries that animation to every affected view. The circle animates with the linear one-second animation: an implicit `.animation(_:value:)` modifier overrides the transaction's animation for its subtree when its value changes. So the rectangle settles in about 0.3 seconds and the circle takes a full second. If you wanted the circle to follow the explicit animation, remove the implicit modifier; if you wanted it not to animate, use `.transaction { $0.animation = nil }` or `.animation(nil, value: on)`.
+Both shapes animate. The rectangle animates with the explicit spring from `withAnimation`, because the transaction carries that animation to every affected view. The circle animates with the linear one-second animation: an implicit `.animation(_:value:)` modifier overrides the transaction's animation for its subtree when its value changes. So the rectangle settles in about 0.3 seconds and the circle takes a full second. If you wanted the circle to follow the explicit animation, remove the implicit modifier; if you wanted it not to animate, replace it with `.transaction { $0.animation = nil }` or `.animation(nil, value: on)`.
 
 ### Q14. How do you load images efficiently in a SwiftUI list?
 
-Do the expensive parts off the main actor and only once. Download with `URLSession`, decode and downsample to the displayed pixel size using ImageIO thumbnails or `preparingThumbnail(of:)`, cache the decoded thumbnail in memory and raw data on disk, and give the row a ready-to-draw `UIImage`. Start the load in `.task(id: url)` on the row so it is cancelled when the row scrolls away and restarted if the URL changes. `AsyncImage` is acceptable for simple screens, and in Xcode 27 it honours HTTP cache headers and takes a `URLRequest`, but it does not downsample, so for feeds I use a dedicated loader or a mature library. Reserve a fixed frame for the image so loading does not change row height and make the list jump.
+Do the expensive parts off the main actor and only once. Download with `URLSession`, decode and downsample to the displayed pixel size using ImageIO thumbnails or `preparingThumbnail(of:)`, cache the decoded thumbnail in memory and raw data on disk, and give the row a ready-to-draw `UIImage`. Start the load in `.task(id: url)` on the row so it is cancelled when the row scrolls away and restarted if the URL changes. `AsyncImage` is acceptable for simple screens, and from iOS 27 it honours HTTP cache headers and takes a `URLRequest`, but it does not downsample, so for feeds I use a dedicated loader or a mature library. Reserve a fixed frame for the image so loading does not change row height and make the list jump.
 
 ### Q15. Does a large SwiftUI view body slow down the build, and what do you do about it?
 
@@ -533,15 +538,13 @@ struct ExpandingCard: View {
                     .rotationEffect(.degrees(isExpanded ? 180 : 0))
             }
             .contentShape(.rect)
-            .onTapGesture {
-                withAnimation(.snappy) { isExpanded.toggle() }   // spring: retargets smoothly
-            }
+            .onTapGesture { toggle() }
 
             if isExpanded {
                 Text(details)
                     .fixedSize(horizontal: false, vertical: true)
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                    .transaction { $0.animation = $0.animation?.speed(1.5) }
+                    .transition(.opacity.combined(with: .move(edge: .top))
+                        .animation(.snappy.speed(1.5)))          // only the details run faster
             }
         }
         .padding()
@@ -550,11 +553,16 @@ struct ExpandingCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
+        .accessibilityAction { toggle() }        // VoiceOver taps the card's centre, not the header
+    }
+
+    private func toggle() {
+        withAnimation(.snappy) { isExpanded.toggle() }           // spring: retargets smoothly
     }
 }
 ```
 
-The spring from `.snappy` preserves velocity, so a second tap mid-animation reverses smoothly instead of jumping. The chevron's rotation interpolates because its identity persists. The details use a transition because they are inserted and removed. `fixedSize(horizontal: false, vertical: true)` makes the text lay out at its final height immediately, so only position and opacity animate rather than the text reflowing. The `.transaction` speeds up only the details' animation, showing per-subtree transaction control, and `clipShape` keeps the moving text inside the card's rounded corners during the transition.
+The spring from `.snappy` preserves velocity, so a second tap mid-animation reverses smoothly instead of jumping. The chevron's rotation interpolates because its identity persists. The details use a transition because they are inserted and removed. `fixedSize(horizontal: false, vertical: true)` makes the text lay out at its final height immediately, so only position and opacity animate rather than the text reflowing. The `.animation` attached to the transition gives the details their own, faster timing while the card keeps the spring from `withAnimation`, and `clipShape` keeps the moving text inside the card's rounded corners during the transition.
 
 ## Recap
 
@@ -564,6 +572,6 @@ The spring from `.snappy` preserves velocity, so a second tap mid-animation reve
 - `.equatable()` lets your `==` skip bodies; use it on expensive leaves with uncomparable inputs.
 - Animations ride on transactions: explicit with `withAnimation`, implicit with `.animation(_:value:)`, controlled with `.transaction`.
 - Transitions handle insertion and removal; `matchedGeometryEffect` and iOS 18 zoom transitions handle hero effects.
-- Phase and keyframe animators (iOS 17) handle multi-step effects; `@Animatable` (iOS 26) synthesises `animatableData`.
+- Phase and keyframe animators (iOS 17) handle multi-step effects; `@Animatable` (Xcode 26) synthesises `animatableData`.
 - Measure with `_printChanges` in development and the SwiftUI instrument plus Hitches on a real device in release.
 - Decode and downsample images off the main actor, cache them, and cancel with `.task(id:)`.

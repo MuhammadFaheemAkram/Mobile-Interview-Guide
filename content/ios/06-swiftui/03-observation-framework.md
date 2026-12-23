@@ -26,7 +26,7 @@ You write:
 ```swift
 import Observation
 
-@Observable
+@Observable @MainActor
 final class Player {
     var title = ""
     var position: Duration = .zero
@@ -37,6 +37,7 @@ final class Player {
 The `@Observable` macro rewrites the class roughly into this (simplified from the real expansion):
 
 ```swift
+@MainActor
 final class Player {
     // Each tracked stored property becomes a computed property with hidden storage.
     @ObservationTracked var title: String {
@@ -79,7 +80,7 @@ Key points:
 
 - **`ObservationRegistrar`** is the per-instance bookkeeping object. It is thread-safe internally and stores, for each key path, the observers interested in it.
 - **`access(keyPath:)`** does nothing unless a tracking scope is active on the current thread. If one is, it records "this scope read `\.title` on this instance".
-- **`withMutation(keyPath:_:)`** calls `willSet` on the registrar (notifying observers of that key path), performs the mutation, then calls `didSet`.
+- **`withMutation(keyPath:_:)`** calls `willSet` on the registrar (notifying observers of that key path), performs the mutation, then calls `didSet`. With current toolchains the generated setter first compares old and new values, and skips the notification when an `Equatable` value is unchanged.
 - **`@ObservationIgnored`** opts a property out: no `access`, no `withMutation`, no updates.
 - `Observable` itself is a marker protocol with no requirements. The work is all in the generated code.
 
@@ -123,7 +124,7 @@ sequenceDiagram
 | What invalidates a view | Any `@Published` change on any observed object | Change of a property this body actually read |
 | Nested objects | Changes in a child object do not propagate unless you forward them | Reads through `parent.child.name` are tracked on the child instance |
 | Collections | `@Published var items` fires on any mutation | Same: the property `items` changes as a whole |
-| Optional and computed | Must publish manually | Computed properties are tracked through the stored properties they read |
+| Computed properties | Work when derived from `@Published` storage, because the whole object fires | Computed properties are tracked through the stored properties they read |
 | Wrappers in views | `@StateObject`, `@ObservedObject`, `@EnvironmentObject` | `@State`, plain property, `@Bindable`, `@Environment` |
 | Dependency | Combine | Swift standard library module, no Combine |
 
@@ -324,6 +325,7 @@ final class PlaybackAnalytics {
     private var task: Task<Void, Never>?
 
     func start(observing player: Player) {
+        task?.cancel()
         task = Task {
             let positions = Observations { player.position }
             for await position in positions {
@@ -568,6 +570,7 @@ final class SearchModel {
 
     private func scheduleSearch() {
         searchTask?.cancel()
+        isSearching = false                // a cancelled search no longer owns the flag
         let term = query.trimmingCharacters(in: .whitespaces)
         guard !term.isEmpty else { results = []; return }
 
@@ -575,14 +578,10 @@ final class SearchModel {
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
             isSearching = true
-            defer { isSearching = false }
-            do {
-                let found = try await api.search(term)
-                guard !Task.isCancelled else { return }
-                results = found
-            } catch {
-                // Cancellation or network error: keep previous results in this sketch.
-            }
+            let found = try? await api.search(term)
+            guard !Task.isCancelled else { return } // a newer search owns the state now
+            isSearching = false
+            if let found { results = found }        // on a network error keep the previous results
         }
     }
 }
@@ -597,7 +596,7 @@ struct SearchScreen: View {
 }
 ```
 
-The side effect lives in the setter of a computed property over tracked storage. That avoids relying on `didSet` on a macro-rewritten property, whose behaviour has changed between toolchains, and keeps the binding working because reads of `query` are tracked through `storedQuery`. The task is cancelled on each keystroke, so only the last query survives the sleep. Both the cancellation check after the sleep and after the network call prevent a stale response from overwriting newer results. On iOS 26 you could instead iterate `Observations { self.query }` and apply a debounce from AsyncAlgorithms.
+The side effect lives in the setter of a computed property over tracked storage. A `didSet` on a tracked property also works; the explicit setter makes the side effect easier to see, and it keeps the binding working because reads of `query` are tracked through `storedQuery`. The task is cancelled on each keystroke, so only the last query survives the sleep. Both the cancellation check after the sleep and after the network call prevent a stale task from overwriting newer results or the `isSearching` flag. On iOS 26 you could instead iterate `Observations { self.query }` and apply a debounce from AsyncAlgorithms.
 
 ## Recap
 

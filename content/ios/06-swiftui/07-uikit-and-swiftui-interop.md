@@ -37,9 +37,9 @@ flowchart LR
 
 - **Child containment.** When embedding, use the full containment dance: `addChild(hosting)`, add `hosting.view` with constraints, `hosting.didMove(toParent: self)`. Skipping it breaks appearance callbacks, trait propagation and safe area.
 - **Updating content.** Assigning `hosting.rootView = NewView(...)` replaces the root value, which SwiftUI diffs like a parent re-render. Better: give the root view an `@Observable` model and mutate the model, so only dependent views update.
-- **Sizing.** By default the hosting view fills whatever frame UIKit gives it. `sizingOptions` (iOS 16) controls how SwiftUI's ideal size flows back to UIKit:
+- **Sizing.** By default the hosting view fills whatever frame UIKit gives it, and UIKit is not told when the SwiftUI content's size changes. `sizingOptions` (iOS 16) controls how SwiftUI's ideal size flows back to UIKit:
   - `.intrinsicContentSize`: the hosting view's `intrinsicContentSize` tracks the SwiftUI content's ideal size and invalidates automatically when it changes, so Auto Layout can size it.
-  - `.preferredContentSize`: the controller's `preferredContentSize` tracks the content, which popovers, sheets with custom detents and container controllers read.
+  - `.preferredContentSize`: the controller's `preferredContentSize` tracks the content, which popovers, form sheets and container controllers read.
 - **Safe area.** The hosting view applies safe area insets to SwiftUI content. For a hosting view inside a cell or a small inline container, safe area insets are usually wrong; `safeAreaRegions` (iOS 16.4) lets you remove them (`hosting.safeAreaRegions = []`).
 - **Navigation bridging.** Inside a `UINavigationController`, the root SwiftUI view's `navigationTitle`, `toolbar` and related modifiers configure the hosting controller's `navigationItem`. Do not add a `NavigationStack` inside it.
 - **Background.** The hosting view has an opaque system background by default; set `hosting.view.backgroundColor = .clear` for overlays and inline components.
@@ -99,7 +99,7 @@ By default SwiftUI asks the UIKit view's `intrinsicContentSize` and respects its
 
 SwiftUI's environment is not UIKit's trait collection, but they are bridged:
 
-- A hosting controller derives SwiftUI environment values (colour scheme, Dynamic Type size, size classes, layout direction, locale) from its trait collection.
+- A hosting controller derives SwiftUI environment values (colour scheme, Dynamic Type size, size classes, layout direction) from its trait collection.
 - A representable sees the SwiftUI environment in `context.environment`, and its UIKit view gets traits from the hosting view hierarchy.
 - **Custom** SwiftUI environment values do not cross automatically. A `UIHostingController` created inside a representable starts a new SwiftUI root, so custom values, `@Observable` objects injected with `.environment(_:)` and environment objects must be passed in again. Since iOS 17, `UITraitBridgedEnvironmentKey` lets a custom UIKit trait and a custom SwiftUI environment value mirror each other.
 
@@ -107,7 +107,7 @@ SwiftUI's environment is not UIKit's trait collection, but they are bridged:
 
 Options, best first:
 
-1. **An `@Observable` model shared by both sides.** SwiftUI tracks reads automatically. UIKit in iOS 26 also tracks reads automatically in `updateProperties()`, `layoutSubviews()`, `viewWillLayoutSubviews()` and similar methods, and invalidates them when tracked properties change (available on iOS 18 with the `UIObservationTrackingEnabled` Info.plist key). One model, no glue code.
+1. **An `@Observable` model shared by both sides.** SwiftUI tracks reads automatically. UIKit in iOS 26 also tracks reads automatically in `updateProperties()`, `layoutSubviews()`, `viewWillLayoutSubviews()` and similar methods, and invalidates them when tracked properties change (available on iOS 18 with the `UIObservationTrackingEnabled` Info.plist key, but `updateProperties()` itself is iOS 26 only, so use the layout methods there). One model, no glue code.
 2. On earlier OS versions, observe the model from UIKit with `withObservationTracking` and re-register after each change, or expose an `AsyncStream` from the model.
 3. **Closures and delegates** for events from SwiftUI to UIKit (`onSelect`, `onClose`), injected when the hosting controller is created.
 4. `ObservableObject` with Combine `sink` in UIKit: still common in iOS 15 and 16 code bases.
@@ -276,7 +276,7 @@ struct PhotoPicker: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: PHPickerViewController, context: Context) {
-        context.coordinator.parent = self   // configuration is immutable after creation
+        context.coordinator.parent = self   // the configuration was copied at creation
     }
 
     @MainActor
@@ -293,7 +293,7 @@ struct PhotoPicker: UIViewControllerRepresentable {
 }
 ```
 
-The coordinator does not read `@Environment(\.dismiss)` from the stored struct: environment values are only valid while SwiftUI is updating the view, so the presenter clears its sheet binding inside `onPick` instead. SwiftUI's own `PhotosPicker` (iOS 16) is preferable for most uses; the wrapper shows the pattern for any delegate-based controller. Changing `selectionLimit` after creation has no effect because `PHPickerConfiguration` is fixed at creation; give the representable a new identity (`.id(limit)`) if that must change.
+The coordinator does not read `@Environment(\.dismiss)` from the stored struct: environment values are only valid while SwiftUI is updating the view, so the presenter clears its sheet binding inside `onPick` instead. SwiftUI's own `PhotosPicker` (iOS 16) is preferable for most uses; the wrapper shows the pattern for any delegate-based controller. Changing `selectionLimit` later has no effect in this wrapper, because the picker copies its `PHPickerConfiguration` at creation. If the limit must change, call `updatePicker(using:)` in `updateUIViewController` (iOS 17+), or give the representable a new identity (`.id(limit)`).
 
 ### SwiftUI cells in a diffable collection view
 
@@ -382,11 +382,11 @@ Implement `sizeThatFits(_:uiView:context:)` (iOS 16). SwiftUI passes its `Propos
 
 ### Q6. What do `sizingOptions` on `UIHostingController` do?
 
-They decide how the SwiftUI content's ideal size is reported to UIKit. With `.intrinsicContentSize`, the hosting view's intrinsic content size follows the SwiftUI content and is invalidated automatically when it changes, so Auto Layout can size the hosting view from its content, which is what you want for inline components like banners. With `.preferredContentSize`, the controller's `preferredContentSize` follows the content, which matters for popovers, form sheets and custom containers that read it. Without either, the hosting view just fills the frame UIKit gives it, and you have to manage height yourself.
+They decide how the SwiftUI content's ideal size is reported to UIKit. With `.intrinsicContentSize`, the hosting view's intrinsic content size follows the SwiftUI content and is invalidated automatically when it changes, so Auto Layout can size the hosting view from its content, which is what you want for inline components like banners. With `.preferredContentSize`, the controller's `preferredContentSize` follows the content, which matters for popovers, form sheets and custom containers that read it. Without either, the hosting view just fills the frame UIKit gives it and UIKit is not told when the content's size changes, so you have to manage height yourself.
 
 ### Q7. How do you share state between a UIKit screen and a SwiftUI screen?
 
-The cleanest way is one `@Observable`, main-actor model that both use. SwiftUI tracks reads automatically. On iOS 26 UIKit does as well, in `updateProperties()`, `layoutSubviews()` and similar update methods, invalidating them when tracked properties change; on iOS 18 the same tracking can be enabled with an Info.plist key. On older versions, UIKit observes with `withObservationTracking` and re-registers after each change, or the model exposes an async stream. Events from SwiftUI to UIKit are closures or a coordinator protocol injected when the hosting controller is created. I avoid notifications and singletons as glue because they hide dependencies and ordering.
+The cleanest way is one `@Observable`, main-actor model that both use. SwiftUI tracks reads automatically. On iOS 26 UIKit does as well, in `updateProperties()`, `layoutSubviews()` and similar update methods, invalidating them when tracked properties change; on iOS 18 the same tracking can be enabled with an Info.plist key, for the layout methods only, because `updateProperties()` does not exist there. On older versions, UIKit observes with `withObservationTracking` and re-registers after each change, or the model exposes an async stream. Events from SwiftUI to UIKit are closures or a coordinator protocol injected when the hosting controller is created. I avoid notifications and singletons as glue because they hide dependencies and ordering.
 
 ### Q8. What is `updateProperties()` in iOS 26 UIKit?
 
@@ -443,8 +443,8 @@ struct PlacesMap: UIViewRepresentable {
 
     func makeUIView(context: Context) -> MKMapView {
         let map = MKMapView()
+        map.setRegion(region, animated: false)   // before the delegate, so it cannot write state during make
         map.delegate = context.coordinator
-        map.setRegion(region, animated: false)
         return map
     }
 
@@ -454,7 +454,9 @@ struct PlacesMap: UIViewRepresentable {
 
         // Move the map only for programmatic changes, never while the user drives it.
         if !coordinator.isUserInteracting, !region.isApproximatelyEqual(to: map.region) {
+            coordinator.isApplyingRegion = true  // the delegate may be called synchronously
             map.setRegion(region, animated: !context.transaction.disablesAnimations)
+            coordinator.isApplyingRegion = false
         }
 
         // Diff annotations by ID.
@@ -469,6 +471,7 @@ struct PlacesMap: UIViewRepresentable {
     final class Coordinator: NSObject, MKMapViewDelegate {
         var parent: PlacesMap
         var isUserInteracting = false
+        var isApplyingRegion = false
         init(parent: PlacesMap) { self.parent = parent }
 
         func mapView(_ mapView: MKMapView, regionWillChangeAnimated animated: Bool) {
@@ -479,6 +482,7 @@ struct PlacesMap: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView, regionDidChangeAnimated animated: Bool) {
             isUserInteracting = false
+            guard !isApplyingRegion else { return }   // never write state during a view update
             parent.region = mapView.region       // write back once the movement settles
         }
     }
@@ -505,7 +509,7 @@ extension MKCoordinateRegion {
 }
 ```
 
-The binding is written back only when movement settles, which avoids a write-update-write feedback loop. `updateUIView` compares before calling `setRegion` and skips it while the user is interacting, so the map never snaps back. Annotations are diffed by ID instead of being replaced wholesale, which keeps selection and avoids flicker. The gesture check is a pragmatic heuristic; a dedicated pan gesture recogniser added in `makeUIView` with `shouldRecognizeSimultaneouslyWith` is more robust. On iOS 17+, also consider SwiftUI's `Map` with `MapCameraPosition`, which removes the need for this wrapper in many apps.
+The binding is written back only when movement settles, which avoids a write-update-write feedback loop. `updateUIView` compares before calling `setRegion` and skips it while the user is interacting, so the map never snaps back. Annotations are diffed by ID instead of being replaced wholesale, which keeps selection and avoids flicker. If an existing place can move or be renamed, also compare those values and update its annotation (with `@objc dynamic var` properties, so MapKit sees the change). The gesture check is a pragmatic heuristic; a dedicated pan gesture recogniser added in `makeUIView` with `shouldRecognizeSimultaneouslyWith` is more robust. On iOS 17+, also consider SwiftUI's `Map` with `MapCameraPosition`, which removes the need for this wrapper in many apps.
 
 ### Problem 2: A SwiftUI row inside an existing UIKit table, with height changes
 
@@ -523,7 +527,6 @@ final class ExpandableRowModel {
 
 struct ExpandableOrderRow: View {
     let model: ExpandableRowModel
-    let onHeightChange: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -531,8 +534,7 @@ struct ExpandableOrderRow: View {
                 Text(model.order.title).font(.headline)
                 Spacer()
                 Button(model.isExpanded ? "Less" : "More") {
-                    model.isExpanded.toggle()
-                    onHeightChange()
+                    model.isExpanded.toggle()     // the cell resizes itself
                 }
             }
             if model.isExpanded {
@@ -553,10 +555,7 @@ final class OrdersTableViewController: UITableViewController {
         let model = models[order.id] ?? ExpandableRowModel(order: order)
         models[order.id] = model                           // state survives cell reuse
         cell.contentConfiguration = UIHostingConfiguration {
-            ExpandableOrderRow(model: model) { [weak tableView] in
-                // Ask the table to re-measure self-sizing cells, animated, without reloading.
-                tableView?.performBatchUpdates(nil)
-            }
+            ExpandableOrderRow(model: model)
         }
         .margins(.horizontal, 16)
         return cell
@@ -564,7 +563,7 @@ final class OrdersTableViewController: UITableViewController {
 }
 ```
 
-Expansion state lives in a per-order model kept by the controller, keyed by ID, so it survives cell reuse and scrolling. `UIHostingConfiguration` makes the cell self-size from the SwiftUI content. Calling `performBatchUpdates(nil)` asks the table to re-query self-sizing heights and animate the change without reloading data or recreating cells. The `[weak tableView]` capture avoids a cycle between the table, its cells and their configurations. Register the cell class for the `"order"` identifier and set `rowHeight = UITableView.automaticDimension` for self-sizing.
+Expansion state lives in a per-order model kept by the controller, keyed by ID, so it survives cell reuse and scrolling. `UIHostingConfiguration` makes the cell self-size from the SwiftUI content. Since iOS 16, self-sizing cells are also self-resizing: when the SwiftUI content changes size, the table resizes the row, animated by default, without reloading data or recreating cells. This is controlled by the table's `selfSizingInvalidation` property, which is enabled by default. If you disable it, or host SwiftUI in a cell some other way, call `performBatchUpdates(nil)` after the change to make the table ask for heights again. Register the cell class for the `"order"` identifier and set `rowHeight = UITableView.automaticDimension` for self-sizing.
 
 ## Recap
 

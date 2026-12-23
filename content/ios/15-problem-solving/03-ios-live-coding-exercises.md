@@ -11,7 +11,7 @@ An iOS live-coding round asks you to build a small, realistic feature in 45 to 6
 
 Each exercise below has the brief, the requirements, what the interviewer is scoring, a timed plan, a complete solution with tests, and the follow-ups you should expect. The solutions are deliberately close to what you can type in the time: one file, small types, no third-party packages.
 
-All code targets the Swift 6 language mode with Xcode 26 or later. View models are marked `@MainActor` explicitly, so the code compiles the same whether or not your target uses default main-actor isolation. Tests use Swift Testing. Exercise 1 uses `@concurrent` (Swift 6.2+); on Swift 6.0 or 6.1, remove the attribute, because a plain `nonisolated` async function already runs off the actor there.
+All code targets the Swift 6 language mode with Xcode 26 or later. View models are marked `@MainActor` explicitly, and everything else assumes the language default of `nonisolated`. New Xcode app projects default to main-actor isolation instead; there, mark the models, networking code, caches and free functions `nonisolated`, or they will not compile when used off the main actor. Tests use Swift Testing. Exercise 1 uses `@concurrent` (Swift 6.2+); on Swift 6.0 or 6.1, remove the attribute, because a plain `nonisolated` async function already runs off the actor there.
 
 ## How live-coding rounds are run
 
@@ -49,13 +49,13 @@ Five mechanisms carry most of these solutions. Interviewers probe them with foll
 
 **Observation tracking.** With `@Observable` (iOS 17+), the macro rewrites each stored property to go through an observation registrar. When SwiftUI evaluates a view's `body`, it records which properties were read; only a later change to one of those properties invalidates that view. Reading a property in a closure that runs later (a button action) does not create a dependency. Mark properties that should never trigger updates, such as stored tasks and injected closures, with `@ObservationIgnored`.
 
-**View model ownership.** A view creates and owns its model with `@State`. Before the iOS 27 SDK, the `@State` initial value expression was evaluated every time the parent re-created the view struct, even though SwiftUI kept the first instance, so expensive initialisers ran needlessly. With the iOS 27 SDK, `@State` is a macro and an `@Observable` object in `@State` is created once per view lifetime, back-deployed to iOS 17. Either way, keep model initialisers cheap and start work in `.task`, not in `init`.
+**View model ownership.** A view creates and owns its model with `@State`. Before the iOS 27 SDK, the `@State` initial value expression was evaluated every time the parent re-created the view struct, even though SwiftUI kept the first instance, so expensive initialisers ran needlessly. With the iOS 27 SDK, `@State` is a macro and an `@Observable` object written as the property's default value is created once per view lifetime, back-deployed to iOS 17. A model built inside the view's `init`, as in `_model = State(initialValue: ...)`, is still constructed on every `init`. Either way, keep model initialisers cheap and start work in `.task`, not in `init`.
 
 **Task lifetimes.** `.task { }` starts when the view appears and is cancelled when it disappears. `.task(id:)` also cancels and restarts when the id changes, which gives you "latest value wins" for free. A `Task { }` you create yourself lives until it finishes, so if you store it in a view model you must cancel it yourself. `Task { }` created on the main actor inherits the main actor: its synchronous parts run on the main thread, and only its `await`s leave it.
 
 **Actors and reentrancy.** An actor serialises access to its state, but it is reentrant: at every `await`, other calls may run. Any logic that checks state, awaits, then acts must re-check after the await, or reserve the state before suspending. In-flight request deduplication is the standard pattern: store a `Task` in a dictionary and let later callers await the same task.
 
-**Cooperative cancellation.** Cancelling sets a flag and runs cancellation handlers. `Task.sleep` and `URLSession` respond by throwing; your own loops must check `Task.isCancelled`. After a cancelled `await`, never write UI state: a newer task owns the screen now.
+**Cooperative cancellation.** Cancelling sets a flag and runs cancellation handlers. `Task.sleep` responds by throwing `CancellationError` and `URLSession` by throwing `URLError.cancelled`; your own loops must check `Task.isCancelled`. After a cancelled `await`, never write UI state: a newer task owns the screen now.
 
 ```mermaid
 sequenceDiagram
@@ -79,7 +79,7 @@ sequenceDiagram
 > **Starting work in a view's `init` or in `body`.** Both run many times. Start async work in `.task`, and create the view model once with `@State`.
 
 > [!TRAP]
-> **Async images in reused cells.** In UIKit, a cell reused for row 40 can receive the image requested for row 3. Cancel the cell's task in `prepareForReuse` and check that the cell still represents the same item before setting the image. In SwiftUI, `.task(id: url)` handles this.
+> **Async images in reused cells.** In UIKit, a cell reused for row 40 can receive the image requested for row 3. Cancel the cell's task in `prepareForReuse` and check that the cell still represents the same item before setting the image. In SwiftUI, `.task(id: url)` does the cancelling, but still check for cancellation before writing the image.
 
 > [!TRAP]
 > **Sprinkling `@unchecked Sendable` or `nonisolated(unsafe)` to silence errors.** Under time pressure it is tempting. Interviewers notice. Prefer `@MainActor` view models, `Sendable` value types for models, actors for shared mutable state, and `Mutex` for synchronous shared state. If you must use an escape hatch, say why it is safe.
@@ -253,6 +253,7 @@ actor ImageLoader {
         let task = Task { [fetcher = self.fetcher] in
             let data = try await fetcher.data(from: url)
             let image = try await ImageLoader.decode(data)
+            try Task.checkCancellation() // An abandoned download must not overwrite a newer entry.
             self.store(image, for: url)
             return image
         }
@@ -321,7 +322,9 @@ struct RemoteImage: View {
         }
         phase = .loading
         do {
-            phase = .loaded(try await loader.image(for: url))
+            let image = try await loader.image(for: url)
+            try Task.checkCancellation() // Another waiter may have kept the old URL's download alive.
+            phase = .loaded(image)
         } catch {
             if !Task.isCancelled { phase = .failed } // Cancelled means the row went away.
         }
@@ -486,6 +489,7 @@ final class FeedModel {
     @ObservationIgnored private var nextCursor: String?
     @ObservationIgnored private var seenIDs: Set<Int> = []
     @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var isRefreshing = false
     private let service: any FeedService
     private let prefetchDistance = 5
 
@@ -513,7 +517,10 @@ final class FeedModel {
     func refresh() async {
         generation += 1 // Any page load in flight is now stale.
         loadTask?.cancel()
+        if status == .loading { status = .idle } // The cancelled page load will not reset it.
         let current = generation
+        isRefreshing = true // Page loads wait until the refresh ends.
+        defer { if current == generation { isRefreshing = false } }
         do {
             let page = try await service.page(after: nil)
             guard current == generation else { return }
@@ -527,6 +534,7 @@ final class FeedModel {
     }
 
     private func loadNextPage() {
+        guard !isRefreshing else { return }
         status = .loading
         let current = generation
         let cursor = nextCursor
@@ -597,9 +605,10 @@ struct FeedView: View {
 }
 ```
 
-Rows only report that they appeared; the model decides whether that means "load more". The status guard makes repeated appearances and fast scrolling harmless, and the `.failed` status stops automatic retries until the user taps Retry. The generation counter lets refresh invalidate an in-flight page load even if the service ignores cancellation.
+Rows only report that they appeared; the model decides whether that means "load more". The status guard makes repeated appearances and fast scrolling harmless, and the `.failed` status stops automatic retries until the user taps Retry. The generation counter lets refresh invalidate an in-flight page load even if the service ignores cancellation, and `isRefreshing` stops a new page load from starting with the old cursor while the refresh is running.
 
 ```swift
+import Foundation
 import Testing
 @testable import FeedApp
 
@@ -755,6 +764,7 @@ final class SearchModel {
         searchTask = Task {
             do {
                 try await Task.sleep(for: debounce) // Throws at once if a newer keystroke cancelled us.
+                try Task.checkCancellation()        // Cancelled just after the sleep finished.
                 state = .loading
                 let results = try await api.search(trimmed)
                 try Task.checkCancellation()        // A newer query started while the request was in flight.
@@ -803,7 +813,7 @@ struct SearchView: View {
 }
 ```
 
-Debounce and staleness are two different guards. Cancelling the previous task before its sleep finishes is the debounce. Checking cancellation after the network call is the staleness guard, which matters when the API returns late regardless of cancellation. For a screen without a view model, the compact version is `.task(id: query) { try? await Task.sleep(for: .milliseconds(300)); ... }`: SwiftUI cancels the previous task whenever the id changes, which gives both guards as long as you check `Task.isCancelled` before writing state.
+Debounce and staleness are two different guards. Cancelling the previous task before its sleep finishes is the debounce. Checking cancellation after the network call is the staleness guard, which matters when the API returns late regardless of cancellation. For a screen without a view model, the compact version is `.task(id: query) { try? await Task.sleep(for: .milliseconds(300)); guard !Task.isCancelled else { return }; ... }`: SwiftUI cancels the previous task whenever the id changes, which gives both guards as long as you check `Task.isCancelled` after the sleep (`try?` swallows the cancellation error) and again before writing state.
 
 ```swift
 import Foundation
@@ -1436,19 +1446,23 @@ actor TodoStore {
     var pendingChanges: Int { snapshot.outbox.count }
 
     func save(_ todo: Todo) throws {
-        if let index = snapshot.todos.firstIndex(where: { $0.id == todo.id }) {
-            snapshot.todos[index] = todo
+        var next = snapshot
+        if let index = next.todos.firstIndex(where: { $0.id == todo.id }) {
+            next.todos[index] = todo
         } else {
-            snapshot.todos.append(todo)
+            next.todos.append(todo)
         }
-        snapshot.outbox.append(.upsert(todo))
-        try persist()
+        next.outbox.append(.upsert(todo))
+        try persist(next)
+        snapshot = next // Only after the write succeeded, so memory never runs ahead of disk.
     }
 
     func delete(id: UUID) throws {
-        snapshot.todos.removeAll { $0.id == id }
-        snapshot.outbox.append(.delete(id))
-        try persist()
+        var next = snapshot
+        next.todos.removeAll { $0.id == id }
+        next.outbox.append(.delete(id))
+        try persist(next)
+        snapshot = next
     }
 
     /// Sends queued changes in order. Stops at the first failure and keeps the rest.
@@ -1465,14 +1479,15 @@ actor TodoStore {
             }
             // Reentrancy: other calls ran during the await. Remove only what was sent.
             if snapshot.outbox.first == change { snapshot.outbox.removeFirst() }
-            try? persist()
+            try? persist(snapshot) // If this fails, a relaunch resends the change.
         }
         return true
     }
 
-    private func persist() throws {
+    private func persist(_ snapshot: Snapshot) throws {
         let data = try JSONEncoder().encode(snapshot)
-        try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+        // Not `.completeFileProtection`: the file must stay readable for background sync while locked.
+        try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }
 
@@ -1495,7 +1510,6 @@ final class TodoListModel {
 
     func load() async {
         todos = await store.todos
-        pendingChanges = await store.pendingChanges
         await sync()
     }
 
@@ -1524,6 +1538,7 @@ final class TodoListModel {
     }
 
     func sync() async {
+        pendingChanges = await store.pendingChanges // Show the queue before the network answers.
         await store.sync(using: api)
         pendingChanges = await store.pendingChanges
     }
@@ -1592,7 +1607,7 @@ struct TodoListView: View {
 }
 ```
 
-The UI never waits for the network: every change goes to the actor, which writes atomically (a crash mid-write cannot leave a half-written file) with complete file protection, then the outbox is flushed in order. `isSyncing` closes the reentrancy hole where a second `sync` call, made while the first is suspended in `api.apply`, would send the same change twice.
+The UI never waits for the network: every change goes to the actor, which writes atomically (a crash mid-write cannot leave a half-written file) with file protection, then the outbox is flushed in order. `isSyncing` closes the reentrancy hole where a second `sync` call, made while the first is suspended in `api.apply`, would send the same change twice.
 
 ```swift
 import Foundation

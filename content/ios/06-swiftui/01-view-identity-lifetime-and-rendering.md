@@ -31,7 +31,7 @@ struct Greeting: View {
 }
 ```
 
-`Greeting` is a struct with one stored property. Creating it allocates nothing on the heap and does nothing on screen. `body` is a computed property: a pure function from the view's inputs to another description. The `some View` it returns has a concrete static type, here `ModifiedContent<Text, _PaddingLayout>`. Larger bodies produce deeply nested generic types such as `VStack<TupleView<(Text, _ConditionalContent<Image, Text>)>>`.
+`Greeting` is a struct with one stored property. Creating it allocates nothing on the heap and does nothing on screen. `body` is a computed property: a pure function from the view's inputs to another description. The `some View` it returns has a concrete static type, here `ModifiedContent<Text, _PaddingLayout>`. Larger bodies produce deeply nested generic types such as `VStack<TupleView<(Text, _ConditionalContent<Image, Text>)>>` (with an iOS 27 target the multi-child type is `TupleContent` instead of `TupleView`).
 
 That static type matters. It tells SwiftUI the **shape** of the UI at compile time: how many children, which positions are conditional, which branch is which. SwiftUI uses it to assign identity without you writing any IDs.
 
@@ -57,7 +57,7 @@ flowchart TD
 The important consequences:
 
 - **Reads create dependencies.** If `body` reads `@State var count`, the body depends on that state. If it reads `model.title` on an `@Observable` model, it depends on `title` and nothing else on that model.
-- **Unread inputs do not cause updates.** If an environment value changes and your body never read it, your body does not re-run.
+- **Unread state does not cause updates.** If a `@State` value or an `@Observable` property changes and your body never read it, your body does not re-run. Two wrappers are coarser: a view that declares `@Environment(\.key)` re-runs when that key changes, and a view that holds an `ObservableObject` re-runs on any `objectWillChange`, whether or not `body` reads the value.
 - **Dirty propagation stops at equal values.** When a parent's body produces a new child value, SwiftUI compares it with the previous one. If all stored properties compare equal, the child's body is not called.
 
 ### When does `body` run?
@@ -66,7 +66,7 @@ The important consequences:
 
 | Trigger | Example | Notes |
 | --- | --- | --- |
-| A dynamic property the body read has changed | `@State`, the source behind a `@Binding`, an `@Environment` key, a tracked `@Observable` property, `objectWillChange` of an `ObservableObject` | This is the "self-invalidation" path |
+| A dynamic property the view depends on has changed | `@State`, the source behind a `@Binding`, an `@Environment` key, a tracked `@Observable` property, `objectWillChange` of an `ObservableObject` | This is the "self-invalidation" path |
 | The parent produced a new view value that differs from the old one | Parent passes `name: "Ann"` instead of `"Bob"` | SwiftUI compares field by field; equal values skip the child |
 
 And **not** in these cases:
@@ -94,7 +94,7 @@ var body: some View {
 }
 ```
 
-the result type is `_ConditionalContent<HomeView, LoginView>`. The "true" branch and the "false" branch are two different positions. Flipping `isLoggedIn` does not update one view into the other: it **removes** one identity and **inserts** another. All state in the removed branch is destroyed, and the transition (by default a fade) animates removal and insertion.
+the result type is `_ConditionalContent<HomeView, LoginView>`. The "true" branch and the "false" branch are two different positions. Flipping `isLoggedIn` does not update one view into the other: it **removes** one identity and **inserts** another. All state in the removed branch is destroyed, and if the change is animated, a transition (by default a fade) plays for the removal and the insertion.
 
 **Explicit identity** is an identifier you supply:
 
@@ -110,13 +110,13 @@ Explicit identity is layered on top of structural identity. A view with `.id(use
 | --- | --- | --- |
 | View value | Your struct | Very short. Created by the parent's body, compared, then dropped |
 | View identity | The node in the graph, its render resources | From insertion until the identity is removed (branch flip, `.id` change, `ForEach` element removed) |
-| State | `@State`, `@StateObject`, `@FocusState`, `.task` | Exactly the same as identity |
+| State | `@State`, `@StateObject`, `@FocusState` | Exactly the same as identity |
 
 The rule to say out loud: **state is tied to identity, not to the struct**. The struct is re-created hundreds of times; the `@State` storage is created once when the identity appears and destroyed when the identity goes away.
 
 ### How `@State` actually stores data
 
-`@State` is a `DynamicProperty`. The struct holds only a lightweight handle. When SwiftUI installs the view in the graph, it allocates storage for the value and links the handle to it. On later re-creations of the struct, the initial value you wrote (`= 0`) is ignored because storage already exists for that identity. Reading `wrappedValue` registers a dependency; writing it marks dependents dirty.
+`@State` is a `DynamicProperty`. The struct holds only the initial value and a lightweight handle. When SwiftUI installs the view in the graph, it allocates storage for the value and links the handle to it. On later re-creations of the struct, the initial value you wrote (`= 0`) is ignored because storage already exists for that identity. Reading `wrappedValue` registers a dependency; writing it marks dependents dirty.
 
 Until Xcode 27, `@State` was a property wrapper, and the expression in `@State private var model = Model()` was evaluated **every time the struct was initialised**, even though only the first instance was kept. For `@Observable` classes with expensive or side-effecting initialisers this was a real cost and a source of bugs (duplicate subscriptions, duplicate analytics events, extra network calls).
 
@@ -289,10 +289,10 @@ When `articleID` changes, SwiftUI cancels the running task and starts a new one,
 > "Putting work in a view's `init` is fine because it runs once." The parent re-creates the struct on every body run. Anything in `init` (formatters, network calls, subscriptions) runs again and again. Keep `init` trivial; put work in `.task` or in a model owned by state.
 
 > [!TRAP]
-> "`.id(UUID())` makes a view refresh." It gives the view a new identity on every parent body run, which destroys its state and restarts its tasks each time. Use a stable ID that changes only when you want a reset.
+> "`.id(UUID())` makes a view refresh." It gives the view a new identity every time the enclosing body runs, which destroys its state and restarts its tasks each time. Use a stable ID that changes only when you want a reset.
 
 > [!WARNING]
-> `ForEach` with `id: \.self` over values that are not unique, or with indices (`ForEach(0..<items.count, id: \.self)`), ties identity to position. Deleting or inserting rows then shifts state to the wrong rows and animations target the wrong cells.
+> `ForEach` over indices (`ForEach(0..<items.count, id: \.self)`) ties identity to position: deleting or inserting rows shifts state to the wrong rows and animations target the wrong cells. `id: \.self` over values that are not unique gives several rows the same identity, and the results are undefined.
 
 > [!TRAP]
 > "`onAppear` is SwiftUI's `viewDidLoad`." It is closer to `viewWillAppear`. It can fire many times for one identity, and in lazy containers it fires when rows come near the viewport.
@@ -311,15 +311,15 @@ A view value is a lightweight, immutable description of UI, not the UI itself. S
 
 ### Q2. When does a view's `body` run?
 
-In two situations. First, when a dynamic property the body **read** during its last evaluation changes: a `@State` value, the source behind a `@Binding`, an environment key, a tracked property of an `@Observable` model, or `objectWillChange` of an `ObservableObject` held by `@ObservedObject` or `@StateObject`. Second, when the parent re-runs and produces a new value for this view whose stored properties differ from the previous value. If the new value compares equal, SwiftUI skips the body. Body does **not** run just because the struct was initialised, and it does not run when state it never read changes. This is why narrowing what a body reads is the main performance tool in SwiftUI.
+In two situations. First, when a dynamic property the view depends on changes: a `@State` value, a `@Binding`'s source or a tracked `@Observable` property that the body **read**, an environment key the view declares, or any `objectWillChange` of an `ObservableObject` held by `@ObservedObject` or `@StateObject`, even if the changed property was not read. Second, when the parent re-runs and produces a new value for this view whose stored properties differ from the previous value. If the new value compares equal, SwiftUI skips the body. Body does **not** run just because the struct was initialised, and it does not run when `@State` or `@Observable` data it never read changes. This is why narrowing what a body reads is the main performance tool in SwiftUI.
 
 ### Q3. Explain structural identity versus explicit identity.
 
-Structural identity comes from a view's position in the static type that `body` returns. Each branch of an `if` or `switch` is a different position in a `_ConditionalContent`, and each child of a `TupleView` is a separate slot. SwiftUI uses that to match views across updates without IDs. Explicit identity is a value you supply: the `id` of elements in `ForEach`, or `.id(_:)` on any view. It is used where position is not enough, mainly dynamic collections, and to force a reset. Explicit identity sits on top of structural identity: a view with `.id(x)` inside an `if` branch is identified by both. The practical rule is to keep structure stable (prefer inert modifiers) and to make IDs stable and unique.
+Structural identity comes from a view's position in the static type that `body` returns. Each branch of an `if` or `switch` is a different position in a `_ConditionalContent`, and each child of a `TupleView` (`TupleContent` with an iOS 27 target) is a separate slot. SwiftUI uses that to match views across updates without IDs. Explicit identity is a value you supply: the `id` of elements in `ForEach`, or `.id(_:)` on any view. It is used where position is not enough, mainly dynamic collections, and to force a reset. Explicit identity sits on top of structural identity: a view with `.id(x)` inside an `if` branch is identified by both. The practical rule is to keep structure stable (prefer inert modifiers) and to make IDs stable and unique.
 
 ### Q4. What are the three lifetimes in SwiftUI?
 
-The **view value** lifetime is the life of your struct: created in a parent body, compared, discarded, often within microseconds. The **identity** lifetime runs from when SwiftUI inserts a view at a given identity until that identity is removed, for example when an `if` branch flips, an `.id` changes or a `ForEach` element is deleted. The **state** lifetime equals the identity lifetime: `@State`, `@StateObject`, `@FocusState` and `.task` are created when the identity appears and destroyed when it goes away. Most "my state reset" bugs are identity changes you did not intend, and most "my state did not reset" bugs are identity that stayed the same when you expected a new one.
+The **view value** lifetime is the life of your struct: created in a parent body, compared, discarded, often within microseconds. The **identity** lifetime runs from when SwiftUI inserts a view at a given identity until that identity is removed, for example when an `if` branch flips, an `.id` changes or a `ForEach` element is deleted. The **state** lifetime equals the identity lifetime: `@State`, `@StateObject` and `@FocusState` storage is created when the identity appears and destroyed when it goes away. (`.task` is shorter: it follows appearance, so it is cancelled on disappear and restarts on the next appearance.) Most "my state reset" bugs are identity changes you did not intend, and most "my state did not reset" bugs are identity that stayed the same when you expected a new one.
 
 ### Q5. What does this code do when `isEditing` toggles, and how would you fix it?
 
@@ -342,7 +342,7 @@ struct NoteRow: View {
 }
 ```
 
-The `@State` lives on `NoteRow`, so `isExpanded` survives. But the `Text` inside moves between the two branches of `_ConditionalContent`, so it gets a new identity on every toggle: it animates out and in instead of updating, and any state inside `content` (if it were a stateful subview, a text field's focus, a running `.task`) would reset. The fix is one branch with an inert modifier: `content.background(isEditing ? Color.yellow : Color.clear)`. The general rule: when the same thing should merely look different, change a parameter, not the structure.
+The `@State` lives on `NoteRow`, so `isExpanded` survives. But the `Text` inside moves between the two branches of `_ConditionalContent`, so it gets a new identity on every toggle: it is removed and re-inserted instead of updated, and any state inside `content` (if it were a stateful subview, a text field's focus, a running `.task`) would reset. The fix is one branch with an inert modifier: `content.background(isEditing ? Color.yellow : Color.clear)`. The general rule: when the same thing should merely look different, change a parameter, not the structure.
 
 ### Q6. Why is `AnyView` discouraged?
 
@@ -350,7 +350,7 @@ The `@State` lives on `NoteRow`, so `isExpanded` survives. But the `Text` inside
 
 ### Q7. What is the attribute graph?
 
-It is SwiftUI's internal dependency graph, implemented in the private AttributeGraph framework. Each live view identity owns attributes: inputs such as the view value, environment and dynamic property values, and outputs such as the evaluated body, layout geometry and display list. Rules compute outputs from inputs, and the graph records which inputs each rule actually read. When an input changes, SwiftUI marks dependent attributes dirty and, on the next update before the frame commits, recomputes only those. That is how SwiftUI can re-evaluate a single small view after a state change without touching its siblings. It also explains why reading a property is what subscribes you: dependencies are discovered from reads, not declared.
+It is SwiftUI's internal dependency graph, implemented in the private AttributeGraph framework. Each live view identity owns attributes: inputs such as the view value, environment and dynamic property values, and outputs such as the evaluated body, layout geometry and display list. Rules compute outputs from inputs, and the graph records which inputs each rule actually read. When an input changes, SwiftUI marks dependent attributes dirty and, on the next update before the frame commits, recomputes only those. That is how SwiftUI can re-evaluate a single small view after a state change without touching its siblings. It also explains why reading a `@State` or `@Observable` property is what subscribes you: those dependencies are discovered from reads, not declared.
 
 ### Q8. What does `Self._printChanges()` print, and when would you use it?
 
@@ -362,11 +362,11 @@ Called inside `body`, it prints the reasons the body was evaluated: `@self` if t
 
 ### Q10. A parent re-renders 60 times a second during an animation. Does every child's body also run 60 times?
 
-Not necessarily. Each time the parent's body runs, SwiftUI creates new child values and compares them with the previous ones. Children whose inputs did not change are skipped. Children whose inputs change on each frame (an animated value passed down, a closure created in the parent's body, a non-equatable reference) will re-run. So the answer depends on what you pass down. The fix for an expensive child is to pass it only the stable data it needs, extract it into its own view, avoid capturing changing values in closures, and, if needed, make it `Equatable` with `.equatable()` so SwiftUI uses your comparison.
+Not necessarily. Each time the parent's body runs, SwiftUI creates new child values and compares them with the previous ones. Children whose inputs did not change are skipped. Children whose inputs change on each frame (a value computed per frame, a closure created in the parent's body, a newly created object) will re-run. So the answer depends on what you pass down. A plain `withAnimation` change is different again: the parent's body runs once and SwiftUI interpolates the values without re-running bodies. The fix for an expensive child is to pass it only the stable data it needs, extract it into its own view, avoid capturing changing values in closures, and, if needed, make it `Equatable` with `.equatable()` so SwiftUI uses your comparison.
 
 ### Q11. How does SwiftUI keep `@State` when the struct is re-created?
 
-The struct holds only a handle. When the view's identity is installed in the graph, SwiftUI allocates the actual storage and binds the handle to it before calling `body`. Later structs for the same identity are bound to the same storage, and the initial value expression is ignored because storage already exists. Reading through the handle registers a dependency; writing marks dependents dirty and schedules an update. This is also why reading `@State` in `init` gives the initial value rather than the live one: the handle is not yet connected to storage. And it explains why `@State` should be `private`: external code that passes a value in can only ever set the initial value.
+The struct holds only the initial value and a handle. When the view's identity is installed in the graph, SwiftUI allocates the actual storage and binds the handle to it before calling `body`. Later structs for the same identity are bound to the same storage, and the initial value expression is ignored because storage already exists. Reading through the handle registers a dependency; writing marks dependents dirty and schedules an update. This is also why reading `@State` in `init` gives the initial value rather than the live one: the handle is not yet connected to storage. And it explains why `@State` should be `private`: external code that passes a value in can only ever set the initial value.
 
 ### Q12. What changed about `@State` in Xcode 27?
 
@@ -385,7 +385,7 @@ First I make sure the field's state is local to the smallest view that needs it,
 
 ### Q15. What happens to a view's state when its row is scrolled out of a `LazyVStack` and back?
 
-The lazy stack may discard the rendering resources of off-screen rows, but SwiftUI keeps state for identities that are still part of the data: the identity is the `ForEach` element's ID, and that element still exists, so `@State` in the row is generally preserved. `onDisappear` and `onAppear` fire as the row leaves and returns, and `.task` is cancelled and restarted, because those track appearance, not identity. So never use `onAppear` as "created" or `onDisappear` as "destroyed" in lazy containers. If a row holds expensive state such as a decoded image, keep it in a shared cache rather than in the row so memory stays bounded.
+Do not count on all of it. The lazy stack may discard off-screen row content. The identity is the `ForEach` element's ID and that element still exists, so `@State` declared directly on the row view is generally kept, but state in views nested deeper inside the row can be reset when the row comes back. `onDisappear` and `onAppear` fire as the row leaves and returns, and `.task` is cancelled and restarted, because those track appearance, not identity. So never use `onAppear` as "created" or `onDisappear` as "destroyed" in lazy containers. State that must survive scrolling belongs in the model or on the top-level row view, passed down as a binding. Keep expensive data such as decoded images in a shared cache so memory stays bounded.
 
 ## Problem solving
 
@@ -441,7 +441,7 @@ struct PromoField: View {
 }
 ```
 
-One branch, one identity, and only the stroke colour changes. The explicit focus binding is a bonus that keeps the keyboard up after validation.
+One branch, one identity, and only the stroke colour changes. The explicit focus binding is needed too: pressing Return in a single-line field ends editing by default, so it puts focus back when validation fails.
 
 ### Problem 2: Reset the right amount
 
@@ -476,7 +476,9 @@ struct ConversationView: View {
         }
         .task(id: conversationID) {
             messages = []
-            messages = (try? await ChatAPI.recent(in: conversationID)) ?? []
+            guard let recent = try? await ChatAPI.recent(in: conversationID),
+                  !Task.isCancelled else { return } // a cancelled load must not overwrite the new one
+            messages = recent
         }
     }
 }
@@ -487,7 +489,7 @@ Drafts live outside view identity, keyed by conversation, and loading follows th
 ## Recap
 
 - A `View` is a cheap value that describes UI. The live parts sit in SwiftUI's attribute graph, keyed by identity.
-- Bodies re-run when a dynamic property they read changes, or when the parent passes a value that differs. Initialising a struct is not rendering.
+- Bodies re-run when a dynamic property they depend on changes, or when the parent passes a value that differs. Initialising a struct is not rendering.
 - Reads create dependencies. Narrow reads mean narrow invalidation.
 - Structural identity comes from position in the static type; explicit identity from `ForEach` IDs and `.id`.
 - State lives exactly as long as identity. Branch flips and `.id` changes destroy it.

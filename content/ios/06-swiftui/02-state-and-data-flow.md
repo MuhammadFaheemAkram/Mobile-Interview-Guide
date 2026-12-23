@@ -48,7 +48,7 @@ All SwiftUI data wrappers conform to `DynamicProperty`. Before SwiftUI calls `bo
 
 `@State` declares storage owned by this view identity. Use it for local, transient UI state: whether a section is expanded, the text in a search field, the selected tab, a sheet's presentation flag. Mark it `private`, because only the initial value can come from outside, and only the first time.
 
-The projected value `$name` is a `Binding<Value>`: a pair of get and set closures that read and write the same storage.
+The projected value `$name` is a `Binding<Value>`: a get and set pair that reads and writes the same storage. Passing `$name` on does not count as reading the value: a body that only hands out the binding does not re-run when the value changes.
 
 ### `@Binding`: borrowed read-write access
 
@@ -92,9 +92,9 @@ extension EnvironmentValues {
 // Read:    @Environment(\.analytics) private var analytics
 ```
 
-`@Entry` also works for `FocusValues`, `Transaction` and `ContainerValues`. Because the macro just generates code, it back-deploys to older OS versions.
+`@Entry` also works for `FocusedValues`, `Transaction` and `ContainerValues`. Because the macro just generates code, it back-deploys to older OS versions.
 
-Environment lookups are tracked per key path: a view that reads `\.colorScheme` re-runs when the colour scheme changes, not when `\.locale` changes.
+Environment lookups are tracked per key path: a view that declares `@Environment(\.colorScheme)` re-runs when the colour scheme changes, not when `\.locale` changes.
 
 ### Preferences: data flowing up
 
@@ -114,7 +114,7 @@ Preference updates run after layout, so writing to `@State` inside `onPreference
 - `@AppStorage("key")` reads and writes `UserDefaults` and invalidates the view when that key changes. Good for small settings: theme, onboarding flag. Not for secrets (use the Keychain) or large data.
 - `@SceneStorage("key")` stores small values per **scene** for state restoration: selected tab, navigation path data, a draft. The system saves and restores it with the scene. It is not shared across scenes and not guaranteed to survive if the user force-quits.
 
-Both support `Bool`, `Int`, `Double`, `String`, `URL`, `Data` and `RawRepresentable` types with those raw values.
+Both support `Bool`, `Int`, `Double`, `String`, `URL`, `Data` and `RawRepresentable` types whose raw value is `Int` or `String`.
 
 ### `@FocusState`
 
@@ -185,7 +185,8 @@ struct Screen: View {
     @State private var query = ""
     var body: some View {
         VStack {
-            TextField("Search", text: $query) // every keystroke re-runs Screen.body
+            TextField("Search", text: $query)
+            Text("Results for \(query)")      // reads query: every keystroke re-runs Screen.body
             TimerBadge()                       // new struct, new TimerModel with @ObservedObject
         }
     }
@@ -351,12 +352,12 @@ struct Child: View {
 struct Parent: View {
     @State private var text = ""
     var body: some View {
-        VStack { TextField("x", text: $text); Child() }
+        VStack { TextField("x", text: $text); Text(text); Child() }
     }
 }
 ```
 
-It prints `init` once, when `Child` first appears. Each keystroke re-runs `Parent.body`, which creates a new `Child` struct, but `@StateObject` ignores the autoclosure because storage already exists for that identity. If you change it to `@ObservedObject var model = Model()`, it prints `init` once at first appearance and once per keystroke, four times in total, and the instances are discarded each time. The same question with `@State private var model = Model()` on an `@Observable` class used to print four times with older toolchains (only the first instance kept), and prints once with Xcode 27's `@State` macro.
+It prints `init` once, when `Child` first appears. Each keystroke re-runs `Parent.body` (it reads `text`; passing only `$text` would not make it depend on the value), which creates a new `Child` struct, but `@StateObject` ignores the autoclosure because storage already exists for that identity. If you change it to `@ObservedObject var model = Model()`, it prints `init` once at first appearance and once per keystroke, four times in total, and the instances are discarded each time. The same question with `@State private var model = Model()` on an `@Observable` class used to print four times with older toolchains (only the first instance kept), and prints once with Xcode 27's `@State` macro.
 
 ### Q5. How do you initialise `@StateObject` or `@State` from an initialiser parameter, and what is the catch?
 
@@ -364,7 +365,7 @@ Assign the underscored storage in `init`: `_model = StateObject(wrappedValue: Mo
 
 ### Q6. What is the environment, and how do you add a custom environment value?
 
-The environment is a set of values that flows down the view hierarchy. Every view inherits its parent's environment, and modifiers such as `.environment(\.locale, ...)`, `.font(...)` or `.tint(...)` change it for the subtree. Views read values with `@Environment(\.keyPath)`, and SwiftUI tracks reads per key, so only views that read a changed key re-run. To add a custom value since Xcode 16, write `extension EnvironmentValues { @Entry var analytics: AnalyticsClient = .noop }`. The macro generates the `EnvironmentKey` type and the accessor. Before that you wrote the key struct with a `defaultValue` and a computed property by hand. The environment is excellent for dependencies such as clients, formatters and feature flags because it gives you dependency injection without passing parameters through every level.
+The environment is a set of values that flows down the view hierarchy. Every view inherits its parent's environment, and modifiers such as `.environment(\.locale, ...)`, `.font(...)` or `.tint(...)` change it for the subtree. Views read values with `@Environment(\.keyPath)`, and SwiftUI tracks dependencies per key, so only views that declare a changed key re-run. To add a custom value since Xcode 16, write `extension EnvironmentValues { @Entry var analytics: AnalyticsClient = .noop }`. The macro generates the `EnvironmentKey` type and the accessor. Before that you wrote the key struct with a `defaultValue` and a computed property by hand. The environment is excellent for dependencies such as clients, formatters and feature flags because it gives you dependency injection without passing parameters through every level.
 
 ### Q7. When would you use `@EnvironmentObject` (or `@Environment` with an `@Observable` type) instead of passing a model down?
 
@@ -419,6 +420,7 @@ struct RootTabs: View {
             SearchScreen(query: $query).tabItem { Label("Search", systemImage: "magnifyingglass") }
             CartScreen().tabItem { CartTabLabel() }
         }
+        .onChange(of: query) { SearchLog.record(query) }
     }
 }
 
@@ -432,7 +434,7 @@ Fix it for iOS 17+ and explain why the fix works.
 
 #### Solution
 
-`RootTabs.body` re-runs on every keystroke because it reads `query`. That re-creates `CartTabLabel`, and `@ObservedObject` with an inline initialiser creates a new `CartBadgeModel` each time, which starts a new subscription and starts at zero.
+`RootTabs.body` re-runs on every keystroke because it reads `query` for `.onChange(of:)`. That re-creates `CartTabLabel`, and `@ObservedObject` with an inline initialiser creates a new `CartBadgeModel` each time, which starts a new subscription and starts at zero.
 
 The fix moves ownership to a stable place and uses Observation:
 

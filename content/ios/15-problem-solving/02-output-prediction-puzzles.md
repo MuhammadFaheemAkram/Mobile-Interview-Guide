@@ -142,19 +142,19 @@ Three. First, `??` has lower precedence than arithmetic, so `count ?? 0 + 10` me
 
 ### Q9. When exactly does `deinit` run, and can you rely on scope end?
 
-`deinit` runs synchronously when the last strong reference is released, on the thread that released it. In a debug build, a local variable's reference is usually released at the end of its scope. The language only guarantees that the object lives until its last use; the optimiser may release it earlier, although in practice it is conservative about moving a release past calls with side effects. If correctness depends on an object staying alive (a token, an observation, a lock owner), use `withExtendedLifetime(object) { ... }` or keep a stored reference. Never put work in `deinit` that must happen at a precise moment or that touches main-actor UI state from another thread.
+`deinit` runs synchronously when the last strong reference is released, on the thread that released it (an `isolated deinit`, Swift 6.2, runs on its actor instead). In a debug build, a local variable's reference is usually released at the end of its scope. The language only guarantees that the object lives until its last use; the optimiser may release it earlier, although in practice it is conservative about moving a release past calls with side effects. If correctness depends on an object staying alive (a token, an observation, a lock owner), use `withExtendedLifetime(object) { ... }` or keep a stored reference. Never put work in `deinit` that must happen at a precise moment or that touches main-actor UI state from another thread.
 
 ### Q10. What is the difference between `weak`, `unowned` and `unowned(unsafe)`?
 
-All three avoid a strong reference. `weak` is always an optional variable and becomes `nil` automatically when the object is freed; it costs a side-table entry and an atomic load. `unowned` is non-optional and assumes the object outlives the reference; accessing it after the object is freed traps deterministically with a clear error. `unowned(unsafe)` skips the check entirely, so a use after free is undefined behaviour, like `__unsafe_unretained` in Objective-C. Use `weak` by default for delegates and closure captures, `unowned` only when the lifetimes are tied by design (a child that cannot outlive its parent), and `unowned(unsafe)` almost never.
+All three avoid a strong reference. `weak` is always optional and becomes `nil` automatically when the object is freed; it costs a side-table entry and an atomic load. `unowned` is usually non-optional and assumes the object outlives the reference; accessing it after the object is freed traps deterministically with a clear error. `unowned(unsafe)` skips the check entirely, so a use after free is undefined behaviour, like `__unsafe_unretained` in Objective-C. Use `weak` by default for delegates and closure captures, `unowned` only when the lifetimes are tied by design (a child that cannot outlive its parent), and `unowned(unsafe)` almost never.
 
 ### Q11. What are the rules for property observers?
 
-`willSet` and `didSet` run on every assignment, even when the new value equals the old one, except during the declaring type's own initialiser (they do run when a subclass initialiser assigns an inherited property after `super.init`). Mutating a collection property in place, such as `items.append(x)` or `items[0] = y`, counts as an assignment of the whole property, so observers fire once per mutation with the full old value. Passing an observed property as `inout` uses copy-in copy-out: the function works on a temporary, and observers fire once when the value is written back. `lazy` properties cannot have observers and their initialisation is not thread-safe.
+`willSet` and `didSet` run on every assignment, even when the new value equals the old one, except during the declaring type's own initialiser (they do run when a subclass initialiser assigns an inherited property after `super.init`). Mutating a collection property in place, such as `items.append(x)` or `items[0] = y`, counts as an assignment of the whole property, so observers fire once per mutation with the full old value. Passing an observed property as `inout` uses copy-in copy-out: the function works on a temporary, and observers fire once when the value is written back. `lazy` properties can have observers with current compilers (old ones rejected them), and their initialisation is not thread-safe.
 
 ### Q12. What is the difference between `sync` and `async`, and when does `sync` deadlock?
 
-`async` enqueues the block and returns immediately. `sync` enqueues the block and blocks the calling thread until the block has run; as an optimisation, the block usually runs on the calling thread. On a serial queue, a block submitted with `sync` waits for every block already queued, so ordering is still FIFO. `sync` deadlocks when the calling code is itself running on the target serial queue, because the queue cannot start the new block until the current one finishes, and the current one is waiting for the new one. The classic case is `DispatchQueue.main.sync` from the main thread. Modern libdispatch detects the simple case and crashes with "dispatch_sync called on queue already owned by current thread"; indirect cycles between two queues simply hang.
+`async` enqueues the block and returns immediately. `sync` enqueues the block and blocks the calling thread until the block has run; as an optimisation, the block usually runs on the calling thread. On a serial queue, a block submitted with `sync` waits for every block already queued, so ordering is still FIFO. `sync` deadlocks when the calling code is itself running on the target serial queue, because the queue cannot start the new block until the current one finishes, and the current one is waiting for the new one. The classic case is `DispatchQueue.main.sync` from the main thread. Modern libdispatch detects the simple case and crashes with "dispatch_sync called on queue already owned by current thread", even when the same thread gets back to the queue through another queue's `sync`. A cycle across two threads (one on A syncs to B while one on B syncs to A) is not detected and hangs.
 
 ### Q13. How do `Task { }`, `Task.detached { }` and `Task.immediate { }` differ?
 
@@ -170,7 +170,7 @@ An `async let` starts a child task immediately. If the scope exits without await
 
 ### Q16. Is cancellation in Swift concurrency preemptive?
 
-No, it is cooperative. Calling `cancel()` sets a flag on the task and its child tasks and runs any cancellation handlers; it does not stop running code. The task's code must check `Task.isCancelled`, call `try Task.checkCancellation()`, or await an API that responds to cancellation. `Task.sleep` throws `CancellationError` immediately, `URLSession` async methods cancel the request and throw `URLError(.cancelled)`, and task groups stop accepting new work. A CPU-bound loop that never checks keeps running to completion. For cleanup that must finish even when cancelled, Swift 6.4 adds `withTaskCancellationShield`.
+No, it is cooperative. Calling `cancel()` sets a flag on the task and its child tasks and runs any cancellation handlers; it does not stop running code. The task's code must check `Task.isCancelled`, call `try Task.checkCancellation()`, or await an API that responds to cancellation. `Task.sleep` throws `CancellationError` immediately, `URLSession` async methods cancel the request and throw `URLError(.cancelled)`, and `addTaskUnlessCancelled` adds nothing to a cancelled group (plain `addTask` still adds a child, already marked cancelled). A CPU-bound loop that never checks keeps running to completion. For cleanup that must finish even when cancelled, Swift 6.4 adds `withTaskCancellationShield`.
 
 ## Problem solving
 
@@ -954,7 +954,7 @@ print(watcher.owner.name)
 
 #### Solution
 
-It prints `owner freed` and then crashes with a fatal error similar to "Attempted to read an unowned reference but object 0x... was already deallocated".
+It prints `owner freed` and then crashes with a fatal error similar to "Attempted to read an unowned reference but object 0x... was already destroyed" (older runtimes say "deallocated").
 
 `unowned` does not keep the owner alive, so setting `owner` to `nil` frees it. Unlike `weak`, an `unowned` reference does not become `nil`; reading it after the object is gone traps deterministically. That is safer than undefined behaviour, but still a crash. Use `unowned` only when the referenced object is guaranteed to outlive the reference; otherwise use `weak` and handle `nil`.
 
@@ -1033,7 +1033,8 @@ final class Model {
 let model = Model()
 model.items.append(2)
 model.items[0] = 9
-model.items = model.items
+let same = model.items
+model.items = same
 ```
 
 #### Solution
@@ -1044,7 +1045,7 @@ model.items = model.items
 // didSet 2 -> 2
 ```
 
-Observers do not fire for assignments in the class's own initialiser, so `items = [1]` is silent. Appending and assigning through a subscript mutate the array in place, but for observers that counts as setting the whole property, so each fires once with the complete old array. Assigning a property its own value still fires: observers do not compare values. If you need "only on real change", compare `oldValue` with the new value inside `didSet`.
+Observers do not fire for assignments in the class's own initialiser, so `items = [1]` is silent. Appending and assigning through a subscript mutate the array in place, but for observers that counts as setting the whole property, so each fires once with the complete old array. Assigning an equal value still fires: observers do not compare values. (Writing `model.items = model.items` directly is a compile error, "assigning a property to itself".) If you need "only on real change", compare `oldValue` with the new value inside `didSet`.
 
 ### Problem 32: An observed property passed inout
 
@@ -1140,7 +1141,7 @@ queue.async {
 
 Case 1 prints `before` and then crashes. Case 2 prints `outer` and then crashes.
 
-Both are self-deadlocks. `sync` waits for its block to run, and a serial queue cannot start that block until the currently running block finishes, which is the one that is waiting. Modern libdispatch detects this exact situation and terminates with "BUG IN CLIENT OF LIBDISPATCH: dispatch_sync called on queue already owned by current thread", which is better than a silent hang. When the cycle is indirect (queue A syncs to B, which syncs back to A), it simply hangs. Fixes: use `async`, or check where you are with `dispatchPrecondition(condition: .onQueue(queue))` during development, or move the state to an actor.
+Both are self-deadlocks. `sync` waits for its block to run, and a serial queue cannot start that block until the currently running block finishes, which is the one that is waiting. Modern libdispatch detects this exact situation and terminates with "BUG IN CLIENT OF LIBDISPATCH: dispatch_sync called on queue already owned by current thread", which is better than a silent hang. It also catches A syncing to B and back to A on one thread. When two threads are involved (one on A syncs to B while another on B syncs to A), nothing detects the cycle and both hang. Fixes: use `async`, or assert `dispatchPrecondition(condition: .notOnQueue(queue))` before the `sync`, or move the state to an actor.
 
 ### Problem 36: DispatchGroup with notify
 
@@ -1439,7 +1440,7 @@ do {
 
 `client 404`.
 
-Catch clauses are checked top to bottom, and the first matching pattern wins. The first clause matches the case but its `where` condition fails for 404, so matching continues. The second clause matches. A final bare `catch` makes the `do` statement exhaustive, which is required unless the enclosing function itself throws or the `do` uses typed throws whose cases are all covered.
+Catch clauses are checked top to bottom, and the first matching pattern wins. The first clause matches the case but its `where` condition fails for 404, so matching continues. The second clause matches. A final bare `catch` makes the `do` statement exhaustive, which is required unless the enclosing function itself throws. Even with typed throws, listing every case as its own `catch` clause does not count as exhaustive; use a plain `catch` and `switch` over the typed `error`.
 
 ## Recap
 

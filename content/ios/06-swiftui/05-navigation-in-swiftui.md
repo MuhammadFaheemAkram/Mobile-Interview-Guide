@@ -92,9 +92,9 @@ Other destination forms:
 
 Sheet details worth knowing: `.presentationDetents([.medium, .large])` (iOS 16) for half-height sheets, `.presentationDragIndicator`, `.interactiveDismissDisabled(isDirty)` to protect unsaved changes, `.presentationBackgroundInteraction(.enabled(upThrough: .medium))` (iOS 16.4) for map-style sheets, and `@Environment(\.dismiss)` inside the content to close it.
 
-**Item-based presentation** avoids a whole class of bugs. With `isPresented` plus a separate `selectedItem`, you can present a sheet before the item is set, or show stale content. With `.sheet(item: $selectedOrder) { order in OrderView(order) }`, the sheet exists exactly when there is an item, and changing the item while the sheet is up replaces the sheet's content with the new identity.
+**Item-based presentation** avoids a whole class of bugs. With `isPresented` plus a separate `selectedItem`, you can present a sheet before the item is set, or show stale content. With `.sheet(item: $selectedOrder) { order in OrderView(order) }`, the sheet exists exactly when there is an item, and changing the item to one with a different ID while the sheet is up makes SwiftUI dismiss the sheet and present a new one.
 
-Presentations are **one per view**: two `.sheet` modifiers on the same view compete, and only one can present at a time. A router that models "the current sheet" as one optional enum makes that explicit.
+Presentations happen **one at a time**: a view that already presents a sheet cannot present a second one, so several `.sheet` modifiers driven by separate booleans compete (before iOS 14.5, two on the same view did not even work). A router that models "the current sheet" as one optional enum makes that explicit.
 
 ### Tabs
 
@@ -368,7 +368,7 @@ struct CheckoutButton: View {
 > "Put `navigationDestination` next to the link that uses it." If the link is inside a `List` or `LazyVStack` row, the modifier is inside a lazy container and may not be registered when the stack needs it. SwiftUI logs a warning. Register destinations on a view that is always loaded, typically the root of the stack.
 
 > [!WARNING]
-> Registering two `navigationDestination(for:)` modifiers for the same type in one stack makes only one of them win, with a runtime warning. Keep one mapping per type per stack.
+> Registering two `navigationDestination(for:)` modifiers for the same type in one stack means only the one declared closest to the root is used, with a runtime warning. Keep one mapping per type per stack.
 
 > [!TRAP]
 > "Navigation is the `NavigationLink`'s job." With `NavigationStack`, navigation is the path's job. Links only append values. Anything that changes the path, a button, a deep link, a test, navigates.
@@ -412,7 +412,7 @@ It is an observable object, usually main-actor isolated and owned per scene, tha
 
 ### Q6. Why is `.sheet(item:)` preferable to `.sheet(isPresented:)` with a separate selected value?
 
-With a boolean plus a separate optional, the two can disagree: the sheet can present while the selection is still `nil` (a common race when both are set in one action), or it can show a previous selection. `.sheet(item:)` makes the sheet's existence and its content the same state: when the binding is non-nil the sheet shows content built from that value, and when the user dismisses it SwiftUI sets the binding to `nil`. Changing the item while presented swaps the content for the new item's identity. Modelling all sheets of a screen as one optional enum with `Identifiable` also prevents two sheets from fighting.
+With a boolean plus a separate optional, the two can disagree: the sheet can present while the selection is still `nil` (a common race when both are set in one action), or it can show a previous selection. `.sheet(item:)` makes the sheet's existence and its content the same state: when the binding is non-nil the sheet shows content built from that value, and when the user dismisses it SwiftUI sets the binding to `nil`. Changing the item while presented replaces the sheet with one for the new item. Modelling all sheets of a screen as one optional enum with `Identifiable` also prevents two sheets from fighting.
 
 ### Q7. What is the difference between `sheet`, `fullScreenCover` and `popover`?
 
@@ -432,7 +432,7 @@ In compact width it collapses its columns into a single navigation stack. Select
 
 ### Q11. A deep link arrives while a sheet is presented. What do you do?
 
-The destination is usually behind the sheet, so navigating without dismissing gives the user no visible change, and presenting a second sheet fails because only one presentation per view is allowed. In the router I set `sheet = nil` and apply the new tab and path in the same update; SwiftUI dismisses the sheet and the stack underneath is already in the right state when it becomes visible. If the link itself needs a sheet, I dismiss first and present in the sheet's `onDismiss` (or after a short task hop) to avoid the "attempt to present while a presentation is in progress" class of bugs. If the sheet holds unsaved work, the product decision may be to queue the link and ask the user first.
+The destination is usually behind the sheet, so navigating without dismissing gives the user no visible change, and presenting a second sheet fails because a view can present only one thing at a time. In the router I set `sheet = nil` and apply the new tab and path in the same update; SwiftUI dismisses the sheet and the stack underneath is already in the right state when it becomes visible. If the link itself needs a sheet and both go through one `.sheet(item:)`, I just assign the new item and SwiftUI swaps the sheets. If a different modifier presents it, I dismiss first and present in the first sheet's `onDismiss`, to avoid the "attempt to present while a presentation is in progress" class of bugs. If the sheet holds unsaved work, the product decision may be to queue the link and ask the user first.
 
 ### Q12. How do tabs and navigation stacks fit together?
 
@@ -505,6 +505,11 @@ final class AuthAwareRouter {
         apply(link)                    // same update as the dismissal: stack is ready underneath
     }
 
+    // Call from the sheet's onDismiss: covers a swipe down, where signInFinished never runs.
+    func sheetDismissed() {
+        if sheet == nil { pendingLink = nil }
+    }
+
     private func apply(_ link: DeepLink) {
         sheet = nil
         switch link {
@@ -539,7 +544,7 @@ extension DeepLink {
 // }
 ```
 
-The pending link is stored outside observation because no view renders it. Success applies the link in the same update that dismisses the sheet, so the orders stack is already built when the sheet slides away. Cancellation clears the pending link and changes nothing else.
+The pending link is stored outside observation because no view renders it. Success applies the link in the same update that dismisses the sheet, so the orders stack is already built when the sheet slides away. Cancellation clears the pending link and changes nothing else. A swipe down only sets the sheet binding to `nil`, so pass `onDismiss: router.sheetDismissed` to the `.sheet`; otherwise the old link would be replayed after a later, unrelated sign-in.
 
 ### Problem 2: Pop to root on tab reselection
 
