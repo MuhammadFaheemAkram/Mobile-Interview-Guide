@@ -1,0 +1,255 @@
+# Follow-up questions: what an interviewer asks next, in order. Each one is an existing question of this
+# track, copied word for word. See docs/content-guide.md#follow-up-questions.
+- building-blocks/safe-retries: "A payment request timed out. What do you know, and what do you do?"
+  then:
+    - building-blocks/safe-retries: "Where should an idempotency key be created, and why does it matter so much?"
+    - building-blocks/safe-retries: "The server calls a payment provider. The provider times out. What does your server tell the app?"
+    - app-and-server-cases/payments-and-wallet: "When may an app say \"payment failed\"?"
+- the-method/the-45-minute-method: "How do you spend the 45 minutes of a system design round?"
+  then:
+    - the-method/the-45-minute-method: "Which requirements questions change a joined design the most?"
+    - the-method/the-45-minute-method: "How do you choose a deep dive when the interviewer gives you no hint?"
+    - the-method/the-45-minute-method: "You are 30 minutes in and still drawing. How do you recover?"
+- app-and-server-cases/chat-app: "Ana's phone sent a message but got no answer. What happens next, on both sides?"
+  then:
+    - app-and-server-cases/chat-app: "What does \"sent\" mean, and when may the app show one tick?"
+    - building-blocks/safe-retries: "When does the user get a new key?"
+    - building-blocks/safe-retries: "How long should the server remember a key?"
+- the-method/the-45-minute-method: "What belongs in the contract between an app and its server?"
+  then:
+    - building-blocks/api-design: "How does an app survive an error code that it has never seen?"
+    - building-blocks/api-design: "A product manager wants to rename a field because the name is confusing. What do you say?"
+    - building-blocks/api-design: "The app team and the server team want to work in parallel. How does the contract help?"
+- building-blocks/sync: "A phone was offline for three days. What exactly happens when it comes back?"
+  then:
+    - building-blocks/sync: "Why is a change number better than a timestamp for finding what's new?"
+    - building-blocks/sync: "How does a phone learn that something was deleted?"
+    - building-blocks/sync: "How do you load an account with 50,000 records on a new phone?"
+- app-and-server-cases/chat-app: "The socket is open and working. Why do you still need a catch-up call?"
+  then:
+    - building-blocks/real-time-and-push: "The app has a socket and a catch-up call. In which order does it use them at start, and why?"
+    - app-and-server-cases/chat-app: "A gateway with 20,000 connections restarts. What do you expect, and what have you prepared?"
+- building-blocks/real-time-and-push: "How do you choose between polling, SSE, a WebSocket and push?"
+  then:
+    - the-method/the-45-minute-method: "When is a live connection the wrong choice?"
+    - building-blocks/real-time-and-push: "When would you send the full data over the live path, and when only a hint?"
+    - building-blocks/real-time-and-push: "What does real-time cost the user, and how do you keep that low?"
+- building-blocks/caching: "Where would you put caches between an app and its database, and what does each one give you?"
+  then:
+    - building-blocks/caching: "How do you choose how long a value may stay in a cache?"
+    - building-blocks/caching: "A user changes their name, goes back, and sees the old one. Where do you look?"
+    - building-blocks/caching: "When is adding a cache the wrong answer?"
+- building-blocks/estimates: "How do you estimate requests per second when you only get a number of users?"
+  then:
+    - building-blocks/estimates: "How do you choose the peak factor?"
+    - building-blocks/estimates: "Which estimates matter for a mobile app, besides the server's numbers?"
+    - the-method/the-45-minute-method: "The interviewer says \"what if you had ten times the users?\" How do you answer?"
+- the-method/the-45-minute-method: "Why should the server decide the order, and not the phone's clock?"
+  then:
+    - app-and-server-cases/chat-app: "Why do you need three different numbers: a message id, a sequence number and a cursor?"
+    - building-blocks/sync: "Why is a change number better than a timestamp for finding what's new?"
+- building-blocks/api-design: "Why is a page number wrong for a list that changes?"
+  then:
+    - building-blocks/api-design: "How big should a page be?"
+    - app-and-server-cases/social-feed: "You scroll to page three while hundreds of new posts arrive. Why do you see no repeats?"
+- building-blocks/safe-retries: "Which errors do you retry, and which not?"
+  then:
+    - building-blocks/safe-retries: "Your app has a million users, and the server was down for ten minutes. What happens when it comes back?"
+    - building-blocks/safe-retries: "A colleague wants to retry three times in every service \"to be safe\". What do you say?"
+- building-blocks/sync: "The server answers 409. What should the app do, and what should the user see?"
+  then:
+    - app-and-server-cases/offline-first-app: "The office cancels a job while a technician, offline, completes it. What does the system do?"
+    - app-and-server-cases/offline-first-app: "When would you use a hybrid logical clock instead of a base version?"
+- building-blocks/queues: "When do you put work into a queue instead of doing it in the request?"
+  then:
+    - building-blocks/queues: "What does \"at least once\" mean for the code of a worker?"
+    - building-blocks/queues: "The queue is growing. What do you check first?"
+    - building-blocks/queues: "Would you start with Kafka, a managed queue, or a table in Postgres?"
+- app-and-server-cases/payments-and-wallet: "Someone taps Send, gets no answer and closes the app. They open it the next morning. What happens?"
+  then:
+    - app-and-server-cases/payments-and-wallet: "When may an app say \"payment failed\"?"
+    - app-and-server-cases/payments-and-wallet: "How do you test that nobody pays twice?"
+- app-and-server-cases/social-feed: "A singer with five million followers posts. What happens on the server and on the phones?"
+  then:
+    - app-and-server-cases/social-feed: "How do you choose the number of followers where copying stops?"
+    - app-and-server-cases/social-feed: "The phone shows 129 likes, then 128, then 129. What is happening?"
+- app-and-server-cases/ride-hailing: "How do you keep the rider's phone, the driver's phone and the server in agreement?"
+  then:
+    - app-and-server-cases/ride-hailing: "A rider's request times out, and the rider starts the app again. What must have been prepared for this?"
+    - app-and-server-cases/ride-hailing: "The rider cancels in the same second as the driver starts the trip. Who wins?"
+- building-blocks/real-time-and-push: "Why can't you rely on push notifications to deliver data?"
+  then:
+    - app-and-server-cases/ride-hailing: "How does a rider with the phone in a pocket learn that the driver is there?"
+    - building-blocks/real-time-and-push: "How do you avoid showing the same news twice, once live and once as a push?"
+- the-method/the-45-minute-method: "How is designing an app and its server together different from designing each one alone?"
+  then:
+    - the-method/the-45-minute-method: "What belongs in the contract between an app and its server?"
+    - building-blocks/safe-retries: "A payment request timed out. What do you know, and what do you do?"
+- building-blocks/storage: "How do you decide where a piece of data lives on the phone?"
+  then:
+    - building-blocks/storage: "When would you choose something other than SQLite for data on the phone?"
+    - building-blocks/storage: "The phone's disk is full. What does your app do?"
+    - building-blocks/caching: "How do you keep a cached response on the phone from reaching the wrong user?"
+- app-and-server-cases/chat-app: "A group has 500 members. How do you show \"read by\" without killing the server?"
+  then:
+    - app-and-server-cases/chat-app: "What changes when the group becomes a channel with a million readers?"
+    - app-and-server-cases/social-feed: "The phone shows 129 likes, then 128, then 129. What is happening?"
+- app-and-server-cases/offline-first-app: "A technician corrects a value while the first one is still being sent. How do you make sure the correction arrives?"
+  then:
+    - building-blocks/sync: "Two triggers start a sync at the same moment. What can go wrong?"
+    - app-and-server-cases/offline-first-app: "How would you test that sync never loses an edit?"
+- building-blocks/api-design: "The home screen needs data from five services. How do you design the API for it?"
+  then:
+    - app-and-server-cases/super-app: "Your home screen shows parts from eight teams. One team's service becomes slow. What happens?"
+    - app-and-server-cases/super-app: "Why do you have both a gateway and a home service? Isn't that the same thing?"
+    - building-blocks/api-design: "When would you choose GraphQL for a mobile app?"
+- building-blocks/caching: "A user changes their name, goes back, and sees the old one. Where do you look?"
+  then:
+    - building-blocks/caching: "How do you keep a cached response on the phone from reaching the wrong user?"
+    - app-and-server-cases/social-feed: "A post is deleted because it shows somebody's address. How fast is it gone everywhere?"
+- app-and-server-cases/ride-hailing: "Can one driver end up with two riders? Show me where you stop it."
+  then:
+    - app-and-server-cases/ride-hailing: "A driver swears that they tapped Accept in time, but lost the ride. What happened, and what do you change?"
+    - app-and-server-cases/ride-hailing: "Why not send every command over the socket that is already open?"
+- building-blocks/queues: "What does \"at least once\" mean for the code of a worker?"
+  then:
+    - building-blocks/safe-retries: "Can you ever get \"exactly once\"?"
+    - building-blocks/queues: "How do you keep the order when you have 20 workers?"
+- the-method/the-45-minute-method: "The interviewer says \"what if you had ten times the users?\" How do you answer?"
+  then:
+    - building-blocks/estimates: "Your estimate says one database is enough. The interviewer looks disappointed. What now?"
+    - building-blocks/storage: "What makes a good split key, and how do you find it?"
+- app-and-server-cases/chat-app: "Why do you need three different numbers: a message id, a sequence number and a cursor?"
+  then:
+    - app-and-server-cases/chat-app: "How do you decide between a cursor per device and a change number per conversation?"
+    - building-blocks/sync: "What is the difference between a cursor and a version?"
+- more-cases/feature-flags-and-experiments: "A feature behind a flag is losing orders right now. How fast can you turn it off on phones?"
+  then:
+    - more-cases/feature-flags-and-experiments: "The flag service is down for an hour. What happens in the apps and in the backend?"
+    - more-cases/feature-flags-and-experiments: "How do you stop flags from making the code impossible to maintain?"
+- building-blocks/storage: "Walk me through an upload of a large video from a phone."
+  then:
+    - app-and-server-cases/video-streaming: "A creator uploads 2 GB from a train. Which part does the app do, and which part the server?"
+    - building-blocks/storage: "A signed URL leaks. How bad is it, and how do you limit the damage?"
+- app-and-server-cases/social-feed: "You scroll to page three while hundreds of new posts arrive. Why do you see no repeats?"
+  then:
+    - building-blocks/api-design: "Why is a page number wrong for a list that changes?"
+    - app-and-server-cases/social-feed: "How does the server know what I have really seen, and why does it matter?"
+- building-blocks/safe-retries: "When does the user get a new key?"
+  then:
+    - app-and-server-cases/payments-and-wallet: "A request arrives with a known key but a different amount. What does the server do?"
+    - building-blocks/safe-retries: "How would you test that retries are safe?"
+- building-blocks/sync: "How does a phone learn that something was deleted?"
+  then:
+    - app-and-server-cases/offline-first-app: "How does a phone learn that a job was deleted or given to somebody else?"
+    - more-cases/file-sync: "How do you delete a file safely when some devices are offline?"
+- building-blocks/real-time-and-push: "A gateway with 20,000 phones on it restarts during a deploy. How do you keep it harmless?"
+  then:
+    - app-and-server-cases/chat-app: "A gateway with 20,000 connections restarts. What do you expect, and what have you prepared?"
+    - building-blocks/safe-retries: "Your app has a million users, and the server was down for ten minutes. What happens when it comes back?"
+    - building-blocks/real-time-and-push: "Which numbers tell you that the live path is healthy?"
+- building-blocks/queues: "How is an outbox on the phone different from a queue on the server?"
+  then:
+    - building-blocks/queues: "The user deletes a note that is still in the outbox. What happens?"
+    - building-blocks/queues: "What may the app show while the work is still in a queue?"
+- building-blocks/api-design: "A product manager wants to rename a field because the name is confusing. What do you say?"
+  then:
+    - building-blocks/api-design: "How do you know when an old API version can be removed?"
+    - building-blocks/api-design: "How does an app survive an error code that it has never seen?"
+- app-and-server-cases/video-streaming: "Who decides the quality of a video, the app or the server?"
+  then:
+    - app-and-server-cases/video-streaming: "People say that videos start slowly. How do you find the reason and make it faster?"
+    - app-and-server-cases/video-streaming: "Would you use the same design for 15-second clips in a social feed?"
+- app-and-server-cases/offline-first-app: "How does a phone learn that a job was deleted or given to somebody else?"
+  then:
+    - app-and-server-cases/offline-first-app: "A phone was in a drawer for three weeks and has unsent reports. What is your order of steps?"
+    - app-and-server-cases/offline-first-app: "How can a phone skip a change even though it always asks for everything after its cursor?"
+- more-cases/live-prices: "A price changes 20 times a second. What do you send to the phone?"
+  then:
+    - more-cases/live-prices: "How is this different from a chat, where the socket also sends events?"
+    - more-cases/live-prices: "One coin goes viral, and 100,000 phones watch it. What breaks?"
+- building-blocks/caching: "Marketing sends a push to a million people at eight o'clock. What happens to your caches?"
+  then:
+    - building-blocks/caching: "Redis is down. What should the user notice?"
+    - building-blocks/safe-retries: "Your app has a million users, and the server was down for ten minutes. What happens when it comes back?"
+- building-blocks/storage: "What makes a good split key, and how do you find it?"
+  then:
+    - building-blocks/storage: "Why not simply store everything in one Postgres?"
+    - building-blocks/estimates: "How do you estimate storage for five years?"
+- more-cases/autocomplete-search: "The user types quickly and sees suggestions for an old text. What went wrong, and how do you fix it?"
+  then:
+    - more-cases/autocomplete-search: "When may the phone answer a longer text without asking?"
+    - more-cases/autocomplete-search: "How long should the app wait after a letter before it asks the server?"
+- app-and-server-cases/super-app: "Your home screen shows parts from eight teams. One team's service becomes slow. What happens?"
+  then:
+    - app-and-server-cases/super-app: "A mini-app crashes the whole app during start, for everybody on the new version. How do you save them?"
+    - app-and-server-cases/super-app: "App start became 400 ms slower in a year, and no team did anything wrong. How do you get it back and keep it?"
+- more-cases/feature-flags-and-experiments: "How do you make sure that one person always sees the same variant?"
+  then:
+    - more-cases/feature-flags-and-experiments: "The dashboard shows variant B winning by eight percent, but B has 47 percent of the people instead of 50. What do you do?"
+    - more-cases/feature-flags-and-experiments: "How do you run 30 experiments at once without mixing them up?"
+- app-and-server-cases/payments-and-wallet: "Two phones are logged in to one wallet with 20 euros. Both send 20 euros at the same moment. What happens?"
+  then:
+    - app-and-server-cases/payments-and-wallet: "The bank asks for approval in its own app, and the phone stops our app in the meantime. How does the payment continue?"
+    - app-and-server-cases/payments-and-wallet: "A customer says that the card was charged twice for one top-up. How do you find out what happened?"
+- building-blocks/estimates: "Which estimates matter for a mobile app, besides the server's numbers?"
+  then:
+    - building-blocks/estimates: "Why is a small request each minute worse than one big request each hour?"
+    - building-blocks/real-time-and-push: "What does real-time cost the user, and how do you keep that low?"
+- more-cases/file-sync: "Why do you split a file sync product into metadata and content?"
+  then:
+    - more-cases/file-sync: "A 5 GB upload is cut at 80 percent. What happens when the network returns?"
+    - more-cases/file-sync: "How does a laptop that was closed for two weeks catch up?"
+- building-blocks/safe-retries: "Your app has a million users, and the server was down for ten minutes. What happens when it comes back?"
+  then:
+    - building-blocks/safe-retries: "A colleague wants to retry three times in every service \"to be safe\". What do you say?"
+    - building-blocks/estimates: "What does Little's law tell you about a slow dependency?"
+- more-cases/analytics-sdk: "What is the most important difference between writing an app and writing an SDK for other apps?"
+  then:
+    - more-cases/analytics-sdk: "Your SDK has a bug that crashes the apps of 40 customers. What happens in the first hour?"
+    - more-cases/analytics-sdk: "How do you stop one customer from hurting the others?"
+- more-cases/shared-editing: "Two people type in the same document at the same moment. How do both end up with the same text?"
+  then:
+    - more-cases/shared-editing: "Would you choose operational transformation or a CRDT?"
+    - more-cases/shared-editing: "How does undo work when others are typing too?"
+- building-blocks/sync: "How do you test sync, when the bugs only appear in strange orders?"
+  then:
+    - app-and-server-cases/offline-first-app: "How would you test that sync never loses an edit?"
+    - more-cases/file-sync: "How do you check that sync is correct before you ship a new version of the app?"
+    - building-blocks/sync: "What do you watch in production to know that sync is healthy?"
+- building-blocks/api-design: "Should the app calculate the total price, or the server?"
+  then:
+    - building-blocks/api-design: "What do you return when somebody asks for something that they may not see?"
+    - app-and-server-cases/super-app: "Food needs to take a payment. How do you let it use the wallet without giving it the wallet?"
+- more-cases/file-sync: "Two people change the same spreadsheet offline. Walk me through what each of them sees."
+  then:
+    - building-blocks/sync: "The server answers 409. What should the app do, and what should the user see?"
+    - more-cases/shared-editing: "When is a simple lock better than real-time merging?"
+- building-blocks/caching: "What does an ETag save, and what doesn't it save?"
+  then:
+    - building-blocks/caching: "How do you know that a cache is worth keeping?"
+    - building-blocks/caching: "How do you choose how long a value may stay in a cache?"
+- more-cases/analytics-sdk: "How can the same event arrive twice, and how do you count it once?"
+  then:
+    - more-cases/analytics-sdk: "The phone's clock is wrong. How do you find out when an event happened?"
+    - more-cases/analytics-sdk: "A customer says your numbers are 8% lower than their own server's. How do you investigate?"
+- more-cases/feature-flags-and-experiments: "When exactly do you count a person as part of an experiment, and why does it matter?"
+  then:
+    - more-cases/feature-flags-and-experiments: "The dashboard shows variant B winning by eight percent, but B has 47 percent of the people instead of 50. What do you do?"
+    - more-cases/feature-flags-and-experiments: "Should a flag be evaluated on the phone or on the server?"
+- building-blocks/storage: "How do you change the local database when old versions of the app are still out there?"
+  then:
+    - building-blocks/queues: "A new worker version is deployed while old items are still waiting. What can go wrong?"
+    - building-blocks/api-design: "How do you know when an old API version can be removed?"
+- more-cases/shared-editing: "When is a simple lock better than real-time merging?"
+  then:
+    - more-cases/shared-editing: "Ana types for an hour on a train. What happens when she is online again?"
+    - more-cases/shared-editing: "A company meeting has 5,000 people with the same document open. What changes?"
+- the-method/the-45-minute-method: "How do you show staff-level thinking in 45 minutes without losing the design?"
+  then:
+    - the-method/the-45-minute-method: "What do you do when you don't know a technology the interviewer mentions?"
+    - the-method/the-45-minute-method: "What is the most useful sentence in a trade-off?"
+- more-cases/live-prices: "The app sends an order and gets no answer. What do you do?"
+  then:
+    - more-cases/live-prices: "The user tapped Buy at 64,210 and the trade happened at 64,260. Is that a bug?"
+    - building-blocks/safe-retries: "A payment request timed out. What do you know, and what do you do?"

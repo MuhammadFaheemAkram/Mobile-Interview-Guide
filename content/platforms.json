@@ -32,6 +32,14 @@
     "status": "ready"
   },
   {
+    "id": "system-design",
+    "name": "System Design",
+    "group": "System design",
+    "tagline": "The app and its server in one answer: a 45-minute method, eight building blocks, 13 cases and a timed round to practise with",
+    "accent": "#0F9D8A",
+    "status": "ready"
+  },
+  {
     "id": "python",
     "name": "Python",
     "group": "Backend",

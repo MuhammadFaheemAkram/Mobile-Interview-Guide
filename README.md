@@ -7,13 +7,14 @@ Say when your interview is and how many hours you have, and it gives you a list 
 ## Short on time
 
 - **Plan by days left:** from one day to a month or more. If the hours don't fit, the least important work is dropped, and the plan says what.
-- **Must-know topics and critical questions:** about 25 topics and 100 questions for each track, ranked, with a ★ wherever they appear.
+- **Must-know topics and critical questions:** about 25 topics and 100 questions for most tracks (13 and 60 for system design), ranked, with a ★ wherever they appear.
 - **Short and full versions:** every topic has a short version of a few minutes, cut from the same page: overview, traps, critical questions and recap.
 - **Quick drill:** ten questions, one at a time, with a 90-second timer. Missed questions return at the end of the round and again the next day.
 - **Follow-up questions:** after a critical question, on its page or in the drill, open the two or three an interviewer would ask next.
 - **Weak spots:** the drill shows which sections you keep missing, with one button to drill them.
 - **Share ten questions:** a link opens the same ten questions for a friend, with no account.
 - **One question, four platforms:** 12 questions answered side by side for iOS, Android, Flutter and React Native, for lead roles and for anyone changing platform.
+- **Timed design round:** 45 minutes, six steps and one of 13 cases. The sample answer stays hidden while you type notes, then you score yourself against what a mid-level, senior and staff answer covers.
 - **Save and restore:** progress moves to another phone or computer in one small file.
 
 ### Mobile
@@ -24,6 +25,12 @@ Say when your interview is and how many hours you have, and it gives you a list 
 | iOS (Swift, SwiftUI, UIKit, Objective-C) | Ready: 17 sections, 86 topics, about 1,450 interview questions |
 | Android (Kotlin, Java, Coroutines, Compose) | Ready: 19 sections, 114 topics, about 2,250 interview questions |
 | React Native (TypeScript, React, New Architecture, Expo) | Ready: 19 sections, 95 topics, about 1,960 interview questions |
+
+### System design
+
+| Track | Status |
+| --- | --- |
+| System Design (the app and its server in one answer) | Ready: 4 sections, 22 topics, about 225 interview questions, 13 timed cases |
 
 ### Backend
 
@@ -84,7 +91,7 @@ To start a new track, add its entry to `content/platforms.json` and its folders 
 
 ### Must-know marks
 
-`content/<track>/_must-know.yaml` holds each track's ranked topics, ranked critical questions and two design cases. `_follow-ups.yaml` next to it holds what an interviewer asks after each critical question, and `content/_compare/` the pages that compare four platforms. See [docs/content-guide.md](docs/content-guide.md#must-know-marks).
+`content/<track>/_must-know.yaml` holds each track's ranked topics, ranked critical questions and two design cases. `_follow-ups.yaml` next to it holds what an interviewer asks after each critical question, and `content/_compare/` the pages that compare four platforms. Design cases in `content/system-design/` open as timed rounds. See [docs/content-guide.md](docs/content-guide.md#must-know-marks).
 
 ## Deploy
 
@@ -123,7 +130,7 @@ src/
   content/                manifest types, topic loading, short versions
   markdown/               renderer, remark plugins, code blocks, diagrams
   components/             header, sidebar, search, plan form and lists
-  pages/                  home, plan, drill, must-know, progress, track, section and topic pages
+  pages/                  home, plan, drill, timed round, must-know, progress, track, section and topic pages
   lib/                    router, local storage, plan and drill logic
 plugins/                  content scanner, ready-made pages and service worker template
 content/                  all guide content
