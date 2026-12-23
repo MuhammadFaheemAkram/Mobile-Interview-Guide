@@ -105,10 +105,10 @@ Records created offline need an ID before the server sees them. Use client-gener
 An outbox table holds pending operations: an ID, the entity and record IDs, the operation (`create`, `update`, `delete`, or a domain command such as `completeJob`), the payload, an idempotency key, the attempt count and the last error.
 
 - **Atomic with the local write**: if the app crashes after updating the record but before queueing the outbox entry, the change would never reach the server. One transaction prevents that.
-- **Ordered**: process in creation order, at least per record, because "create task" must reach the server before "update task".
+- **Ordered**: process in creation order (an auto-increment column, not the device clock), at least per record, because "create task" must reach the server before "update task". Entries behind a failed one of the same record wait too.
 - **Idempotent**: the server deduplicates by the idempotency key, so retrying after a timeout cannot apply the change twice.
 - **Retry with backoff** on transient failures; on a permanent rejection (validation error, permission denied), mark the entry failed, stop retrying it, and surface it to the user, rather than blocking the queue forever or silently dropping it.
-- **Coalescing** is optional: ten edits to the same field while offline can be merged into one, but only if the server API is state-based (`PATCH` with the final value), not command-based.
+- **Coalescing** is optional: ten edits to the same field while offline can be merged into one, but only entries that were never sent, and only if the server API is state-based (`PATCH` with the final value), not command-based. An entry that may have reached the server keeps its body and key unchanged.
 - **Single runner**: only one sync process at a time, or two runners send the same entry concurrently.
 
 Commands versus state: sending "set quantity to 7" (state) is simple but loses intent when two devices edit; sending "decrement stock by 2" (command or operation) merges naturally on the server. Choose per entity.
@@ -166,7 +166,8 @@ import type { PropsWithChildren } from 'react';
 const DATABASE_VERSION = 3;
 
 async function migrateDbIfNeeded(db: SQLiteDatabase) {
-  // WAL lets the UI read while sync writes; foreign keys are off by default in SQLite.
+  // WAL lets the UI read while sync writes. Foreign keys are off by default in SQLite and set per connection:
+  // withExclusiveTransactionAsync opens its own connection, so they are not enforced inside it.
   await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
 
   const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
@@ -186,6 +187,7 @@ async function migrateDbIfNeeded(db: SQLiteDatabase) {
           deleted INTEGER NOT NULL DEFAULT 0      -- soft delete until the server confirms
         );
         CREATE INDEX idx_jobs_status ON jobs(status, updated_at);
+        PRAGMA user_version = 1;                  -- same transaction: a crash never repeats a finished step
       `);
     });
     version = 1;
@@ -194,7 +196,8 @@ async function migrateDbIfNeeded(db: SQLiteDatabase) {
     await db.withExclusiveTransactionAsync(async (txn) => {
       await txn.execAsync(`
         CREATE TABLE outbox (
-          id TEXT PRIMARY KEY NOT NULL,
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,  -- queue order; the device clock can jump back
+          id TEXT NOT NULL UNIQUE,                -- idempotency key
           entity TEXT NOT NULL,
           record_id TEXT NOT NULL,
           op TEXT NOT NULL,                       -- create | update | delete | command name
@@ -205,19 +208,22 @@ async function migrateDbIfNeeded(db: SQLiteDatabase) {
           status TEXT NOT NULL DEFAULT 'pending', -- pending | failed
           last_error TEXT
         );
-        CREATE INDEX idx_outbox_pending ON outbox(status, created_at);
+        CREATE INDEX idx_outbox_pending ON outbox(status, seq);
+        CREATE INDEX idx_outbox_record ON outbox(entity, record_id);
+        PRAGMA user_version = 2;
       `);
     });
     version = 2;
   }
   if (version === 2) {
     await db.withExclusiveTransactionAsync(async (txn) => {
-      await txn.execAsync(`CREATE TABLE sync_state (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);`);
+      await txn.execAsync(`
+        CREATE TABLE sync_state (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+        PRAGMA user_version = 3;
+      `);
     });
     version = 3;
   }
-  // PRAGMA does not accept bound parameters; the value is our own constant.
-  await db.execAsync(`PRAGMA user_version = ${DATABASE_VERSION}`);
 }
 
 export function DatabaseProvider({ children }: PropsWithChildren) {
@@ -239,6 +245,18 @@ import { randomUUID } from 'expo-crypto';
 
 export type Job = { id: string; title: string; status: string; notes: string | null; version: number; updated_at: number };
 
+let lastWrite: Promise<unknown> = Promise.resolve();
+
+/**
+ * Every write in the app goes through here, one after another. Each exclusive transaction has its own
+ * connection, and a second writer would fail at once with "database is locked".
+ */
+export function writeTransaction(db: SQLiteDatabase, task: (txn: SQLiteDatabase) => Promise<void>): Promise<void> {
+  const run = lastWrite.then(() => db.withExclusiveTransactionAsync(task));
+  lastWrite = run.catch(() => undefined);        // a failed write must not block the next one
+  return run;
+}
+
 export function createJobsRepository(db: SQLiteDatabase) {
   return {
     listByStatus(status: string, limit = 50) {
@@ -253,7 +271,7 @@ export function createJobsRepository(db: SQLiteDatabase) {
     async updateNotes(jobId: string, notes: string) {
       const now = Date.now();
       // Exclusive transaction: only statements on `txn` are part of it.
-      await db.withExclusiveTransactionAsync(async (txn) => {
+      await writeTransaction(db, async (txn) => {
         const job = await txn.getFirstAsync<Pick<Job, 'version'>>('SELECT version FROM jobs WHERE id = ?', jobId);
         if (!job) throw new Error(`Job ${jobId} not found`);
         await txn.runAsync('UPDATE jobs SET notes = ?, updated_at = ? WHERE id = ?', notes, now, jobId);
@@ -272,13 +290,13 @@ export function createJobsRepository(db: SQLiteDatabase) {
 }
 ```
 
-Note the two transaction APIs in expo-sqlite: `withTransactionAsync` is not exclusive, so other async queries issued elsewhere during it can become part of the transaction; `withExclusiveTransactionAsync` runs on its own connection and includes only the statements you run on the `txn` object. For sync and outbox writes, use the exclusive form.
+Note the two transaction APIs in expo-sqlite: `withTransactionAsync` is not exclusive, so other async queries issued elsewhere during it can become part of the transaction; `withExclusiveTransactionAsync` runs on its own connection and includes only the statements you run on the `txn` object, while other writers fail with `database is locked` until it commits. For sync and outbox writes, use the exclusive form behind a small queue like `writeTransaction` above. (It is not supported on web.)
 
 ### Observing data in the UI
 
 ```tsx
 // features/jobs/OpenJobsList.tsx
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FlatList, Text } from 'react-native';
 import { addDatabaseChangeListener, useSQLiteContext } from 'expo-sqlite';
 import { createJobsRepository } from '../../db/jobsRepository';
@@ -287,24 +305,41 @@ export function OpenJobsList() {
   const db = useSQLiteContext();
   const [jobs, setJobs] = useState<{ id: string; title: string }[]>([]);
 
-  const load = useCallback(async () => {
-    setJobs(await createJobsRepository(db).listByStatus('open'));
-  }, [db]);
-
   useEffect(() => {
-    load();
-    // Requires enableChangeListener: true. Fires for writes from this app, including sync.
+    let active = true;
+    let latest = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const load = async () => {
+      const id = ++latest;
+      try {
+        const rows = await createJobsRepository(db).listByStatus('open');
+        if (active && id === latest) setJobs(rows);      // an older, slower read must not win
+      } catch (e) {
+        console.error('Loading jobs failed', e);
+      }
+    };
+
+    void load();
+    // Requires enableChangeListener: true. Events fire once per row and before the transaction commits,
+    // so wait until they stop, then read once.
     const subscription = addDatabaseChangeListener((change) => {
-      if (change.tableName === 'jobs') load();
+      if (change.tableName !== 'jobs') return;
+      clearTimeout(timer);
+      timer = setTimeout(load, 100);
     });
-    return () => subscription.remove();
-  }, [load]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [db]);
 
   return <FlatList data={jobs} keyExtractor={(j) => j.id} renderItem={({ item }) => <Text>{item.title}</Text>} />;
 }
 ```
 
-In production I debounce `load` (a sync that writes 500 rows would otherwise reload 500 times) or use Drizzle's `useLiveQuery`, below.
+Without the debounce, a sync that writes 500 rows would reload 500 times, and the last reload could still read the data from before the commit. Drizzle's `useLiveQuery`, below, saves the boilerplate, but it re-runs per change event without a debounce and watches only the query's main table, not joined ones.
 
 ### The same with Drizzle: typed schema, generated migrations, live queries
 
@@ -369,7 +404,7 @@ import { db } from '../../app/_layout';
 import { jobs } from '../../db/schema';
 
 export function OpenJobsLive() {
-  // Re-runs automatically when the jobs table changes; fully typed rows.
+  // Re-runs on every change event of the jobs table; fully typed rows.
   const { data } = useLiveQuery(
     db.select({ id: jobs.id, title: jobs.title })
       .from(jobs)
@@ -390,6 +425,7 @@ Drizzle's migrations need Metro and Babel to load the generated `.sql` files (th
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { apiClient } from '../api';
 import { ApiException } from '../api/errors';
+import { writeTransaction } from '../db/jobsRepository';
 import { z } from 'zod';
 
 type OutboxRow = {
@@ -399,12 +435,18 @@ type OutboxRow = {
 
 const AckSchema = z.object({ id: z.string(), version: z.number().int() });
 
+// Oldest first. Entries behind a failed one of the same record wait until the failure is resolved.
+const NEXT_ENTRY = `
+  SELECT * FROM outbox AS o
+  WHERE o.status = 'pending' AND NOT EXISTS (
+    SELECT 1 FROM outbox AS f
+    WHERE f.entity = o.entity AND f.record_id = o.record_id AND f.status = 'failed')
+  ORDER BY o.seq LIMIT 1`;
+
 export async function pushOutbox(db: SQLiteDatabase): Promise<'done' | 'retry-later'> {
   for (;;) {
-    // Oldest first; ordering per record is preserved because we stop on the first transient failure.
-    const entry = await db.getFirstAsync<OutboxRow>(
-      "SELECT * FROM outbox WHERE status = 'pending' ORDER BY created_at LIMIT 1",
-    );
+    // Ordering is preserved because we stop on the first transient failure.
+    const entry = await db.getFirstAsync<OutboxRow>(NEXT_ENTRY);
     if (!entry) return 'done';
 
     try {
@@ -415,27 +457,38 @@ export async function pushOutbox(db: SQLiteDatabase): Promise<'done' | 'retry-la
         schema: AckSchema,
       });
 
-      await db.withExclusiveTransactionAsync(async (txn) => {
+      await writeTransaction(db, async (txn) => {
         await txn.runAsync('DELETE FROM outbox WHERE id = ?', entry.id);
-        // Adopt the server's version so the next edit is checked against it.
+        // Adopt the server's version, also for edits queued after this one: they were made on top of it.
         await txn.runAsync('UPDATE jobs SET version = ? WHERE id = ?', ack.version, entry.record_id);
+        await txn.runAsync(
+          "UPDATE outbox SET base_version = ? WHERE entity = ? AND record_id = ? AND status = 'pending'",
+          ack.version, entry.entity, entry.record_id,
+        );
       });
     } catch (e) {
       const err = e instanceof ApiException ? e.error : null;
+      if (entry.op === 'delete' && err?.kind === 'http' && err.status === 404) {
+        await writeTransaction(db, async (txn) => {      // already gone on the server: done
+          await txn.runAsync('DELETE FROM outbox WHERE id = ?', entry.id);
+          await txn.runAsync('DELETE FROM jobs WHERE id = ? AND deleted = 1', entry.record_id);
+        });
+        continue;
+      }
       const permanent =
         err?.kind === 'decoding' ||
-        (err?.kind === 'http' && [400, 403, 404, 409, 422].includes(err.status));
+        (err?.kind === 'http' && err.status >= 400 && err.status < 500 && ![401, 408, 429].includes(err.status));
 
-      if (permanent) {
-        // 409 means a conflict: keep the entry visible for resolution instead of retrying forever.
-        await db.runAsync(
-          "UPDATE outbox SET status = 'failed', attempts = attempts + 1, last_error = ? WHERE id = ?",
-          JSON.stringify(err),
+      // A permanent failure stays visible for the user; 409 means a conflict to resolve, not to retry forever.
+      await writeTransaction(db, async (txn) => {
+        await txn.runAsync(
+          'UPDATE outbox SET status = ?, attempts = attempts + 1, last_error = ? WHERE id = ?',
+          permanent ? 'failed' : 'pending',
+          err ? JSON.stringify(err) : String(e),
           entry.id,
         );
-        continue;                               // other records can still sync
-      }
-      await db.runAsync('UPDATE outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?', String(e), entry.id);
+      });
+      if (permanent) continue;                  // other records can still sync
       return 'retry-later';                     // network or server trouble: stop and back off
     }
   }
@@ -451,6 +504,7 @@ Stopping at the first transient failure keeps ordering simple. A refinement for 
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { z } from 'zod';
 import { apiClient } from '../api';
+import { writeTransaction } from '../db/jobsRepository';
 
 const ChangeSchema = z.discriminatedUnion('type', [
   z.object({
@@ -468,25 +522,23 @@ export async function pullChanges(db: SQLiteDatabase) {
     const page = await apiClient.send('/v1/sync/jobs', { query: { after: cursor, limit: 500 }, schema: PageSchema });
 
     // Apply the page and save its cursor in ONE transaction: a crash can never skip changes.
-    await db.withExclusiveTransactionAsync(async (txn) => {
-      const pendingIds = new Set(
+    await writeTransaction(db, async (txn) => {
+      const queuedIds = new Set(
         (await txn.getAllAsync<{ record_id: string }>(
-          "SELECT DISTINCT record_id FROM outbox WHERE entity = 'job' AND status = 'pending'",
+          "SELECT DISTINCT record_id FROM outbox WHERE entity = 'job'",
         )).map((r) => r.record_id),
       );
 
       for (const change of page.changes) {
+        // Local edits not yet accepted (pending or failed): keep them, and keep their old base version.
+        // If the server's record changed, the push is rejected with 409 and the conflict step loads the server's
+        // record; discarding a failed edit must reload it too.
+        if (queuedIds.has(change.type === 'delete' ? change.id : change.job.id)) continue;
         if (change.type === 'delete') {
           await txn.runAsync('DELETE FROM jobs WHERE id = ?', change.id);
           continue;
         }
         const j = change.job;
-        if (pendingIds.has(j.id)) {
-          // Local edits not yet pushed: keep them visible, only adopt the server version.
-          // The push will be checked against it and may come back as a 409 conflict.
-          await txn.runAsync('UPDATE jobs SET version = MAX(version, ?) WHERE id = ?', j.version, j.id);
-          continue;
-        }
         await txn.runAsync(
           `INSERT INTO jobs (id, title, status, notes, version, updated_at, deleted)
            VALUES (?, ?, ?, ?, ?, ?, 0)
@@ -524,6 +576,7 @@ import { pullChanges } from './pullChanges';
 export function createSyncEngine(db: SQLiteDatabase) {
   let running: Promise<void> | null = null;
   let rerunRequested = false;
+  let stopped = false;
   let backoffMs = 0;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -545,9 +598,10 @@ export function createSyncEngine(db: SQLiteDatabase) {
         do {
           rerunRequested = false;
           await runOnce();
-        } while (rerunRequested);
+        } while (rerunRequested && !stopped);
         backoffMs = 0;
       } catch {
+        if (stopped) return;
         backoffMs = Math.min(60_000, backoffMs ? backoffMs * 2 : 2_000);
         if (retryTimer) clearTimeout(retryTimer);
         retryTimer = setTimeout(() => void sync(), backoffMs * (0.5 + Math.random() / 2));
@@ -567,8 +621,10 @@ export function createSyncEngine(db: SQLiteDatabase) {
   function start() {
     const appState = AppState.addEventListener('change', (s) => { if (s === 'active') void sync(); });
     const net = NetInfo.addEventListener((n) => { if (n.isConnected) void sync(); });
+    stopped = false;
     void sync();
     return () => {
+      stopped = true;                           // a run that is still going must not schedule a retry
       appState.remove();
       net();
       if (retryTimer) clearTimeout(retryTimer);
@@ -585,37 +641,47 @@ export function createSyncEngine(db: SQLiteDatabase) {
 ```typescript
 // sync/resolveConflict.ts
 import type { SQLiteDatabase } from 'expo-sqlite';
+import { randomUUID } from 'expo-crypto';
+import { writeTransaction } from '../db/jobsRepository';
 
 type ServerJob = { id: string; notes: string | null; status: string; version: number };
 
 /**
  * Policy for jobs: status is server-authoritative; notes are merged by keeping both texts.
- * Called for outbox entries marked failed with a 409, after fetching the current server record.
+ * Called for a job whose outbox entry failed with a 409, after fetching the current server record.
  */
-export async function resolveJobConflict(db: SQLiteDatabase, outboxId: string, server: ServerJob) {
-  const entry = await db.getFirstAsync<{ payload: string }>('SELECT payload FROM outbox WHERE id = ?', outboxId);
-  if (!entry) return;
-  const local = JSON.parse(entry.payload) as { notes?: string };
+export async function resolveJobConflict(db: SQLiteDatabase, server: ServerJob) {
+  await writeTransaction(db, async (txn) => {
+    // Every queued edit of this job, also those made after the rejected one: later values win.
+    const entries = await txn.getAllAsync<{ payload: string }>(
+      "SELECT payload FROM outbox WHERE entity = 'job' AND record_id = ? AND op = 'update' ORDER BY seq",
+      server.id,
+    );
+    if (entries.length === 0) return;
+    const local = Object.assign({}, ...entries.map((e) => JSON.parse(e.payload))) as { notes?: string };
 
-  const mergedNotes =
-    local.notes !== undefined && local.notes !== server.notes
-      ? [server.notes, `Offline edit: ${local.notes}`].filter(Boolean).join('\n\n')
-      : server.notes;
+    const mergedNotes =
+      local.notes !== undefined && local.notes !== server.notes
+        ? [server.notes, `Offline edit: ${local.notes}`].filter(Boolean).join('\n\n')
+        : server.notes;
 
-  await db.withExclusiveTransactionAsync(async (txn) => {
     await txn.runAsync('UPDATE jobs SET status = ?, notes = ?, version = ? WHERE id = ?', server.status, mergedNotes, server.version, server.id);
-    // Re-queue the merged result against the new base version, as a fresh pending entry.
+    // Replace the queued edits by one new entry against the new base version.
+    await txn.runAsync("DELETE FROM outbox WHERE entity = 'job' AND record_id = ? AND op = 'update'", server.id);
     await txn.runAsync(
-      "UPDATE outbox SET payload = ?, base_version = ?, status = 'pending', attempts = 0, last_error = NULL WHERE id = ?",
-      JSON.stringify({ notes: mergedNotes }),
+      `INSERT INTO outbox (id, entity, record_id, op, payload, base_version, created_at)
+       VALUES (?, 'job', ?, 'update', ?, ?, ?)`,
+      randomUUID(),
+      server.id,
+      JSON.stringify({ ...local, notes: mergedNotes }),
       server.version,
-      outboxId,
+      Date.now(),
     );
   });
 }
 ```
 
-The idempotency key (the outbox ID) is reused for the re-queued entry only if the server treats a 409 as "not applied". If the server records the key even on rejection, generate a new ID for the retry.
+The merged entry gets a new idempotency key because its body is new: under the old key the server could answer with the stored 409, or reject the key because the body differs.
 
 ### WatermelonDB's built-in sync protocol
 
@@ -661,7 +727,7 @@ export async function searchProducts(term: string) {
   // FTS5 virtual table, filtered and limited in SQL; runs off the JS thread.
   const result = await db.execute(
     'SELECT rowid, name, price FROM products_fts WHERE products_fts MATCH ? ORDER BY rank LIMIT 30',
-    [`${term}*`],
+    [`"${term.replace(/"/g, '""')}"*`],       // quoted: user input must not be read as FTS5 syntax
   );
   return result.rows;
 }
@@ -746,7 +812,7 @@ The second device then resolves: for fields where the server is authoritative (s
 
 Because a record created offline needs an identity before the server sees it. Other local records reference it (photos attached to a job created offline), the outbox refers to it, and the UI navigates to it. With server-generated IDs you would need a temporary ID and a remapping step after the create succeeds, updating every reference across tables, outbox entries and maybe navigation state, which is complex and error-prone.
 
-Client-generated UUIDs avoid all of that, and they make creates idempotent: retrying "create job 018f..." twice is safe if the server upserts by ID. UUIDv7 is a good choice because it is time-ordered, which keeps SQLite's B-tree indexes compact compared with random UUIDv4. The server must validate that the client is allowed to create that ID and reject collisions, which are practically impossible with 122 random bits.
+Client-generated UUIDs avoid all of that, and they make creates idempotent: retrying "create job 018f..." twice is safe if the server upserts by ID. UUIDv7 is a good choice because it is time-ordered, which keeps SQLite's B-tree indexes compact compared with random UUIDv4. The server must validate that the client is allowed to create that ID and reject collisions, which are practically impossible (a UUIDv4 has 122 random bits, a UUIDv7 a millisecond timestamp plus 74). `randomUUID()` in `expo-crypto` creates v4; v7 needs a small library.
 
 ### Q9. How do you run schema migrations safely on the device?
 
@@ -771,7 +837,7 @@ The fix: one exclusive transaction that updates the job and inserts an outbox ro
 
 ### Q11. How do you keep the UI in sync with the local database?
 
-The UI should observe queries rather than load once. Options: Drizzle's `useLiveQuery` with expo-sqlite (with `enableChangeListener` on), which re-runs a typed query when its tables change; expo-sqlite's `addDatabaseChangeListener` with my own reload logic; op-sqlite's reactive queries; WatermelonDB's observable queries; or a store (TanStack Query with local query functions, or Zustand) that the repository invalidates after each write.
+The UI should observe queries rather than load once. Options: Drizzle's `useLiveQuery` with expo-sqlite (with `enableChangeListener` on), which re-runs a typed query when its main table changes (not joined tables); expo-sqlite's `addDatabaseChangeListener` with my own reload logic; op-sqlite's reactive queries; WatermelonDB's observable queries; or a store (TanStack Query with local query functions, or Zustand) that the repository invalidates after each write.
 
 Performance details: debounce reloads, because a sync that writes 500 rows fires 500 change events; select only rendered columns and limit rows; and scope observation to the tables a screen uses. For very large lists I page from SQL (keyset pagination on an indexed column) rather than observing a query that returns everything.
 
@@ -789,7 +855,7 @@ On the client I insert in large transactions with prepared statements (thousands
 
 ### Q14. How do you test offline-first sync?
 
-The sync logic is mostly pure: given a local database state, an outbox and a server response, what is the new state. I test it with a real SQLite database in tests (expo-sqlite and op-sqlite have Node-compatible options, or I test the SQL with a Node SQLite driver behind the same repository interface) and a fake server that can delay, fail, return 409, or return pages out of the ideal order.
+The sync logic is mostly pure: given a local database state, an outbox and a server response, what is the new state. I test it with a real SQLite database in tests (a Node SQLite driver such as `node:sqlite` or `better-sqlite3` behind the same interface, because the native modules do not run in Jest) and a fake server that can delay, fail, return 409, or return pages out of the ideal order.
 
 Scenarios I always cover: crash between local write and push (simulate by stopping after the transaction), crash in the middle of applying a pull page, duplicate delivery of the same page, push timeout followed by retry (assert one server-side effect thanks to the idempotency key), concurrent edits on two simulated devices, delete versus update conflicts, a tombstone for a record with pending local edits, and a migration from every shipped schema version with data in the outbox. End to end, I toggle airplane mode on real devices in Maestro or Detox flows.
 
@@ -798,7 +864,7 @@ Scenarios I always cover: crash between local write and push (simulate by stoppi
 
 ### Q15. How do you encrypt an on-device database?
 
-Use SQLCipher: expo-sqlite supports it through the `useSQLCipher` config plugin option (followed by a rebuild, not available in Expo Go), and op-sqlite has a SQLCipher build. After opening the database, run `PRAGMA key` with a key generated randomly per install and stored in the Keychain or Keystore. Verify that SQLCipher is actually linked (expo-sqlite documents `PRAGMA cipher_version`), because with plain SQLite `PRAGMA key` silently does nothing, which means you think you are encrypted when you are not.
+Use SQLCipher: expo-sqlite supports it through the `useSQLCipher` config plugin option (followed by a rebuild, not available in Expo Go), and op-sqlite has a SQLCipher build. After opening the database, run `PRAGMA key` with a key generated randomly per install and stored in the Keychain or Keystore. Verify that SQLCipher is actually linked (expo-sqlite documents `PRAGMA cipher_version`), because with plain SQLite `PRAGMA key` silently does nothing, which means you think you are encrypted when you are not. The key belongs to a connection, and `withExclusiveTransactionAsync` opens a new one, so test your transactions with encryption switched on.
 
 Costs: some CPU overhead for page encryption, a larger binary, and key management: if the key is lost (Keystore invalidated, Keychain item deleted), the data is unrecoverable, so the app must be able to rebuild the database from the server, which is another reason to keep unsynced data small and pushed often.
 
@@ -884,34 +950,28 @@ The user edits the same job's title five times offline. The server API is state-
 type Entry = { id: string; recordId: string; op: 'create' | 'update' | 'delete'; payload: Record<string, unknown>; createdAt: number };
 
 export function coalesce(entries: readonly Entry[]): Entry[] {
-  const byRecord = new Map<string, Entry>();
-  const order: string[] = [];
+  const byRecord = new Map<string, Entry>();       // a Map keeps the position of the first insert
 
   for (const e of [...entries].sort((a, b) => a.createdAt - b.createdAt)) {
     const prev = byRecord.get(e.recordId);
     if (!prev) {
       byRecord.set(e.recordId, { ...e });
-      order.push(e.recordId);
-      continue;
-    }
-    if (e.op === 'delete') {
+    } else if (e.op === 'delete') {
       if (prev.op === 'create') {
         byRecord.delete(e.recordId);                 // created and deleted offline: nothing to send
       } else {
         byRecord.set(e.recordId, { ...e, payload: {} });
       }
-      continue;
-    }
-    if (e.op === 'update') {
+    } else if (e.op === 'update') {
       // create + update => create with merged fields; update + update => one update.
       byRecord.set(e.recordId, { ...prev, payload: { ...prev.payload, ...e.payload } });
     }
   }
-  return order.filter((id) => byRecord.has(id)).map((id) => byRecord.get(id)!);
+  return [...byRecord.values()];
 }
 ```
 
-The merged entry keeps the first entry's ID (its idempotency key) and position, so ordering across records is preserved. This is only valid for state-based APIs; for command-based APIs ("increment by 2"), entries must not be merged this way. Run it inside the same transaction that rewrites the outbox, and never on entries already in flight.
+The merged entry keeps the first entry's ID (its idempotency key) and position. An edit that refers to another record created later (a job that now points to a new task) would therefore be sent too early, so do not merge across such an entry. This is only valid for state-based APIs; for command-based APIs ("increment by 2"), entries must not be merged this way. Run it inside the same transaction that rewrites the outbox, and never on entries that were already sent, even once: after a timeout the server may have applied them.
 
 ### Problem 3: Design review
 

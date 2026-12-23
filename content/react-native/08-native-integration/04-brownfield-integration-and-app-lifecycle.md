@@ -90,7 +90,7 @@ React Native brings native dependencies (Folly, Hermes, fbjni, OkHttp and others
 
 **`AppState`** reports `active`, `background`, `inactive` (iOS only: transitions, Control Centre, an incoming call, the app switcher), `extension` or `unknown`. Subscribe with `AppState.addEventListener('change', handler)`; there are also `memoryWarning`, and on Android `focus` and `blur`. React Native 0.89 adds `useAppState()`, built on `useSyncExternalStore`, which returns the current value and re-renders on change.
 
-In a brownfield app `AppState` describes the **whole app**, not your surface. A React Native screen that is covered by a native screen is still `active`. Use navigation focus events or a visibility signal from the host for "is this screen visible".
+In a brownfield app `AppState` does not describe your surface. On iOS it is the state of the **whole app**, so a React Native screen covered by a native screen is still `active`. On Android it follows the host's resume and pause calls: a fragment or sheet over the surface changes nothing, but when another native `Activity` covers the React Native one, `AppState` turns to `background` although the app is still in the foreground. Use navigation focus events or a visibility signal from the host for "is this screen visible".
 
 **JavaScript in the background.** When an iOS app goes to the background, it gets a few seconds and is then suspended: timers stop, network requests may fail, and JavaScript does not run until the app returns (unless a background mode such as audio, location or a background task keeps it alive). Android does not suspend immediately, but Doze, app standby buckets and the system killing the process mean the same rule applies: never rely on `setInterval` or a pending promise to finish work in the background.
 
@@ -346,6 +346,7 @@ import android.app.Activity
 import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -376,6 +377,7 @@ fun ReactNativeSurface(
       when (event) {
         Lifecycle.Event.ON_RESUME -> reactHost.onHostResume(activity)
         Lifecycle.Event.ON_PAUSE -> reactHost.onHostPause(activity)
+        Lifecycle.Event.ON_DESTROY -> reactHost.onHostDestroy(activity)
         else -> Unit
       }
     }
@@ -386,12 +388,15 @@ fun ReactNativeSurface(
     }
   }
 
-  AndroidView(factory = { checkNotNull(surface.view) }, modifier = modifier)
+  // key: the factory runs once, so a new surface needs a new AndroidView.
+  key(surface) {
+    AndroidView(factory = { checkNotNull(surface.view) }, modifier = modifier)
+  }
 }
 ```
 
 > [!WARNING]
-> If several composables forward `onHostResume`/`onHostPause` for the same activity, move the forwarding to the activity itself (one observer) and keep only surface start and stop in the composable. Pausing the host from one screen while another surface is visible breaks `AppState` and modules that pause work on host pause.
+> If several composables forward `onHostResume`/`onHostPause` for the same activity, move the forwarding to the activity itself (one observer) and keep only surface start and stop in the composable. Pausing the host from one screen while another surface is visible breaks `AppState` and modules that pause work on host pause, and once this composable leaves the screen nobody forwards the activity's later pause or destroy.
 
 ### 6. JavaScript: registering entry points and the host bridge
 
@@ -466,13 +471,13 @@ export function HelpCentre({tripId, entryPoint}: Props) {
 import {useEffect, useRef} from 'react';
 import {useAppState} from 'react-native';  // React Native 0.89+
 
-/** Calls `refresh` when the app returns to the foreground, not on first mount. */
+/** Calls `refresh` when the app returns from the background, not on first mount or after iOS `inactive`. */
 export function useRefreshOnForeground(refresh: () => void) {
   const appState = useAppState();
   const previous = useRef(appState);
 
   useEffect(() => {
-    if (previous.current !== 'active' && appState === 'active') {
+    if (previous.current === 'background' && appState === 'active') {
       refresh();
     }
     previous.current = appState;
@@ -498,7 +503,10 @@ export function useCameraPermission() {
   // Re-check whenever the app becomes active: the user may have changed it in Settings.
   useEffect(() => {
     if (appState === 'active') {
-      check(CAMERA).then(setStatus);
+      check(CAMERA).then(next =>
+        // On Android `check` never returns "blocked" (it says "denied"), so keep what `request` told us.
+        setStatus(prev => (prev === RESULTS.BLOCKED && next === RESULTS.DENIED ? prev : next)),
+      );
     }
   }, [appState]);
 
@@ -516,19 +524,23 @@ export function useCameraPermission() {
 
 ```tsx
 // src/linking/useIncomingLinks.ts
-import {useEffect} from 'react';
+import {useEffect, useEffectEvent} from 'react';
 import {Linking} from 'react-native';
 
 export function useIncomingLinks(onLink: (url: string) => void) {
+  // Always calls the latest onLink without re-running the effect, which would
+  // deliver the launch URL again.
+  const handleLink = useEffectEvent(onLink);
+
   useEffect(() => {
     // Cold start: the URL that launched the app (read once).
     Linking.getInitialURL().then(url => {
-      if (url) onLink(url);
+      if (url) handleLink(url);
     });
     // Warm: URLs that arrive while the app is running.
-    const sub = Linking.addEventListener('url', ({url}) => onLink(url));
+    const sub = Linking.addEventListener('url', ({url}) => handleLink(url));
     return () => sub.remove();
-  }, [onLink]);
+  }, []);
 }
 ```
 
@@ -583,7 +595,7 @@ class HostApplication : Application() {
 > Letting the factory's delegate deallocate on iOS. `RCTReactNativeFactory` holds its delegate weakly. A delegate created as a local variable in `viewDidLoad` disappears, and the next surface fails to load the bundle or crashes. Store both the factory and the delegate.
 
 > [!TRAP]
-> "AppState tells me my React Native screen is visible." In a brownfield app it reports the whole app. A React Native screen covered by a native modal is still `active`. Use navigation focus (`useFocusEffect`) inside the surface and a visibility event from the host for anything screen-specific.
+> "AppState tells me my React Native screen is visible." It does not. On iOS it reports the whole app, so a React Native screen covered by a native modal is still `active`; on Android it follows the hosting activity, so another native activity on top reports `background`. Use navigation focus (`useFocusEffect`) inside the surface and a visibility event from the host for anything screen-specific.
 
 > [!TRAP]
 > Relying on JavaScript timers or pending promises in the background. iOS suspends the process a few seconds after backgrounding and Android may kill it at any time. Work that must finish belongs in a platform scheduler or a native background session, with JavaScript observing the result.
@@ -761,7 +773,7 @@ export function Wallet() {
 
 #### Solution
 
-The native payment sheet is presented inside the same app, so `AppState` never leaves `active`: the effect does not re-run and nothing refetches. `AppState` describes the app, not whether the React Native surface is visible or whether something changed underneath it.
+The native payment sheet is presented inside the same app, so `AppState` never leaves `active` (on iOS always, on Android unless the sheet is a separate activity): the effect does not re-run and nothing refetches. `AppState` does not say whether the React Native surface is visible or whether something changed underneath it.
 
 Fix the cause rather than polling: the native payment flow knows when a top-up succeeds, so the host should tell JavaScript.
 
@@ -820,10 +832,8 @@ export function useNotificationRouting() {
 
   useEffect(() => {
     // 1. Cold start: read the response that launched the app, once.
-    Notifications.getLastNotificationResponseAsync().then(response => {
-      const tripId = tripIdOf(response);
-      if (tripId) setPendingTripId(tripId);
-    });
+    const launchTripId = tripIdOf(Notifications.getLastNotificationResponse());
+    if (launchTripId) setPendingTripId(launchTripId);
     // 2. Warm: taps while running.
     const sub = Notifications.addNotificationResponseReceivedListener(response => {
       const tripId = tripIdOf(response);
@@ -854,7 +864,7 @@ Deduplicate by notification identifier if the library can deliver the launch res
 - Android: `ReactApplication` with `getDefaultReactHost`, `loadReactNative(this)` once, `ReactActivity` with launch options, `ReactFragment` or `reactHost.createSurface` for embedding; forward lifecycle when the host activity is not a `ReactActivity`.
 - Deliver by source integration or as XCFramework and AAR artefacts (for example with `@callstack/react-native-brownfield`); budget for native dependency conflicts.
 - Cross the boundary with initial properties (IDs only), a typed host bridge Turbo Native Module, and events.
-- `AppState`: `active`, `inactive` (iOS), `background`; `useAppState()` in 0.89; it describes the app, not a surface. JavaScript does not run reliably in the background; use platform schedulers and native background sessions.
+- `AppState`: `active`, `inactive` (iOS), `background`; `useAppState()` in 0.89; it does not tell you whether a surface is visible (whole app on iOS, hosting activity on Android). JavaScript does not run reliably in the background; use platform schedulers and native background sessions.
 - Push: native APNs and FCM underneath, Android 13 runtime permission, read the launch notification on cold start, never depend on silent pushes.
 - Permissions: usage strings, check-explain-request-blocked-settings, re-check on foreground. Links: `getInitialURL` for cold start, `addEventListener('url')` while running.
 - Versus Flutter Add-to-App: same engine and view model, but one React Native host serves many simultaneous surfaces from one runtime.

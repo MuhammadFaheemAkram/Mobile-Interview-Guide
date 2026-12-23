@@ -20,7 +20,7 @@ This topic covers the transport, the API client, errors, timeouts, cancellation,
 
 ### From `fetch` to the native stack
 
-React Native does not ship a native implementation of `fetch`. The global `fetch` is a JavaScript polyfill (based on the `whatwg-fetch` package) built on top of React Native's own `XMLHttpRequest`. `XMLHttpRequest` in turn calls a native module, `Networking`, which performs the request with the platform's HTTP stack and sends progress and completion events back to JavaScript.
+React Native itself does not ship a native implementation of `fetch`. In core, the global `fetch` is a JavaScript polyfill (based on the `whatwg-fetch` package) built on top of React Native's own `XMLHttpRequest`. `XMLHttpRequest` in turn calls a native module, `Networking`, which performs the request with the platform's HTTP stack and sends progress and completion events back to JavaScript. (Expo is different: since SDK 56 it replaces the global `fetch` with its own natively implemented `expo/fetch`, see below. The diagram and the table describe core React Native.)
 
 ```mermaid
 sequenceDiagram
@@ -46,8 +46,8 @@ Consequences you should be able to name in an interview:
 | The actual I/O runs on native background threads | The network itself never blocks the JS thread. Waiting is free. |
 | The body arrives in JavaScript as a whole string (or a blob handle) | `response.json()` runs `JSON.parse` on the JS thread. A 4 MB response can cost tens of milliseconds and drop frames on a mid-range Android phone. |
 | `response.body` is not a readable stream in core React Native | You cannot read a response chunk by chunk with `getReader()` from the built-in `fetch`. Streaming (for example server-sent events or token-by-token responses) needs another path, see below. |
-| `fetch` has no timeout option | A request that never answers waits as long as the native stack lets it. iOS `NSURLSession` has a default request timeout of 60 seconds; the OkHttp client React Native creates on Android has historically had no read timeout at all. Always set your own. |
-| Cookies live in the native cookie store | They are stored and sent automatically, and survive app restarts. There is no browser origin, so `credentials: 'same-origin'` has no real meaning. Logging out must clear cookies too. |
+| `fetch` has no timeout option | A request that never answers waits as long as the native stack lets it. On iOS `NSURLSession`'s default of about 60 seconds without data normally ends it; on Android React Native creates its OkHttp client with the connect, read and write timeouts set to 0, which means none. Always set your own. |
+| Cookies live in the native cookie store | They are stored and sent automatically, and those with an expiry date survive app restarts. There is no browser origin, so `credentials: 'same-origin'` has no real meaning. Logging out must clear cookies too. |
 | HTTP/2, TLS, proxies, the system trust store | All handled by the native stack. HTTP/2 multiplexing and connection reuse are free. |
 | Cleartext HTTP is blocked by default | iOS App Transport Security and Android's network security config (API 28+) reject `http://` URLs in release builds. Debug builds allow the Metro server. |
 
@@ -61,33 +61,33 @@ Because `fetch` is built on it, `XMLHttpRequest` exposes things `fetch` does not
 
 ### Streaming and `expo/fetch`
 
-If you need streaming you have three options in 2026:
+If you need streaming you have three options:
 
-1. **`expo/fetch`**: Expo ships a WinterCG-compliant `fetch` in the `expo` package, implemented natively, whose `Response.body` is a real `ReadableStream`, so `getReader()` works. It is a drop-in import (`import { fetch } from 'expo/fetch'`) and works in bare React Native apps that install the `expo` package.
+1. **`expo/fetch`**: Expo ships a WinterCG-compliant `fetch` in the `expo` package, implemented natively, whose `Response.body` is a real `ReadableStream`, so `getReader()` works. Since SDK 56 it is also the global `fetch` in Expo apps (unless `EXPO_PUBLIC_USE_RN_FETCH=1` is set). You can import it explicitly (`import { fetch } from 'expo/fetch'`), also in bare React Native apps that install Expo modules. Two differences matter: an abort rejects with a `FetchError` whose name is not `AbortError`, and `{ uri, name, type }` file parts throw.
 2. **`XMLHttpRequest` with `onprogress`**: read the growing `responseText` and keep a cursor. Works everywhere with no dependency.
 3. **A dedicated library** such as `react-native-sse` for server-sent events, or a WebSocket.
 
-Do not assume a library written for browsers or Node (an SDK that calls `response.body.getReader()`) will work with the built-in `fetch`. Check, and swap the `fetch` it uses where it allows that.
+Do not assume a library written for browsers or Node (an SDK that calls `response.body.getReader()`) will work with React Native's own `fetch`. Check, and swap the `fetch` it uses where it allows that.
 
 > [!WARNING]
-> Some web APIs that newer code takes for granted are not guaranteed in a bare React Native runtime: `AbortSignal.timeout()` and `AbortSignal.any()` are the common ones. Recent Expo SDKs patch both in when they are missing; a bare app may not have them. Write a small helper (shown below) instead of relying on them, or feature-detect.
+> `AbortSignal.timeout()`, `AbortSignal.any()` and `signal.reason` are in React Native core only since 0.87; older apps need a small helper (shown below) or a polyfill. Even with them, the error `fetch` rejects with does not tell you whether a timeout or the user aborted: look at the signals, not at the error's name.
 
 ### `FormData`, files and binary data
 
-React Native's `FormData` accepts a file part as an object with `uri`, `name` and `type`, which the native side streams from disk. You never read the file into JavaScript memory:
+With React Native's own `fetch` and `XMLHttpRequest`, `FormData` accepts a file part as an object with `uri`, `name` and `type`, which the native side streams from disk. You never read the file into JavaScript memory:
 
 ```typescript
 const form = new FormData();
 form.append('avatar', { uri: localFileUri, name: 'avatar.jpg', type: 'image/jpeg' } as unknown as Blob);
 ```
 
-The cast is needed because the TypeScript DOM types do not know this React Native extension. For downloads of large files, use a file-system API (`expo-file-system` or a background download library) that writes straight to disk, rather than `fetch` plus a base64 string, which doubles the memory and blocks the JS thread.
+The cast is only needed when your `FormData` type comes from the DOM types, which do not know this extension. Expo's `fetch` throws on such a part: there you append a `File` from `expo-file-system` (`form.append('avatar', new File(localFileUri))`). For downloads of large files, use a file-system API (`expo-file-system` or a background download library) that writes straight to disk, rather than `fetch` plus a base64 string, which doubles the memory and blocks the JS thread.
 
 ### Where errors come from
 
 A `fetch` promise rejects only for **transport failures**: no connectivity, DNS failure, TLS failure, the request was aborted, or a timeout on the native side. An HTTP 404 or 500 **resolves** normally with `response.ok === false`. This is the single most common bug in junior code, and the reason every API layer needs its own error model.
 
-The rejection itself is a `TypeError` with a message such as "Network request failed", which tells you almost nothing. Classify by what you know: an `AbortError` means you cancelled it (or your timeout did), anything else is "network". If you need finer detail (DNS versus TLS), it is only available on the native side.
+The rejection itself is a `TypeError` with a message such as "Network request failed" (a `FetchError` with Expo's `fetch`), which tells you almost nothing. Classify by what you know: if your own signal is aborted, you cancelled it (or your timeout did), anything else is "network". Do not test only for `error.name === 'AbortError'`, because Expo's `fetch` uses another name. If you need finer detail (DNS versus TLS), it is only available on the native side.
 
 ### Layers of a production API client
 
@@ -110,8 +110,8 @@ flowchart TB
 
 | | `fetch` | axios (1.x) | ky |
 | --- | --- | --- | --- |
-| Size | Built in | About 13 KB gzipped | About 4 KB |
-| Underlying transport in RN | XHR polyfill | XHR adapter by default (fetch adapter available) | `fetch` |
+| Size | Built in | Over 20 KB gzipped | About 4 KB |
+| Underlying transport in RN | XHR polyfill (native module with Expo) | XHR adapter by default (fetch adapter available) | `fetch` |
 | JSON | Manual `response.json()` | Automatic | `.json()` helper |
 | Non-2xx | Resolves, check `ok` | Rejects with `AxiosError` | Rejects with `HTTPError` |
 | Timeout | None, use `AbortController` | `timeout` option | `timeout` option |
@@ -143,7 +143,7 @@ sequenceDiagram
   M-->>B: token ready, retry B
 ```
 
-Other details worth saying: refresh proactively shortly before expiry when you know it (decode the `exp` claim), but keep the 401 path because clocks drift; never retry the refresh call itself on 401 (that means the session is over: sign out); and mark retried requests so a second 401 does not loop.
+Other details worth saying: refresh proactively shortly before expiry when you know it (decode the `exp` claim), but keep the 401 path because clocks drift; never retry the refresh call itself when it is rejected with 400 or 401 (that means the session is over: sign out); let a request that failed with an old token use the newer one if a refresh has finished in the meantime; and mark retried requests so a second 401 does not loop.
 
 ### Retries, idempotency and backoff
 
@@ -195,8 +195,8 @@ export const isApiException = (e: unknown): e is ApiException => e instanceof Ap
 
 ```typescript
 // api/abort.ts
-// Combines an optional caller signal with a timeout, without relying on
-// AbortSignal.timeout or AbortSignal.any, which a bare React Native runtime may lack.
+// Combines an optional caller signal with a timeout and remembers which one fired.
+// It also works before React Native 0.87, which added AbortSignal.timeout and AbortSignal.any.
 export function withTimeout(timeoutMs: number, outer?: AbortSignal) {
   const controller = new AbortController();
   let timedOut = false;
@@ -245,14 +245,23 @@ export interface RequestOptions<T> {
 export interface ClientConfig {
   baseUrl: string;
   getAccessToken: () => Promise<string | null>;
-  onUnauthorized: () => Promise<string | null>;   // single-flight refresh, returns new token
+  // Single-flight refresh: gets the token the server rejected, returns the one to retry with.
+  onUnauthorized: (rejectedToken: string | null) => Promise<string | null>;
   defaultTimeoutMs?: number;
+}
+
+// Seconds or an HTTP date. A missing header must not become 0 (Number(null) is 0).
+function parseRetryAfter(value: string | null): number | undefined {
+  if (!value) return undefined;
+  const seconds = Number(value);
+  const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(ms) ? Math.max(0, ms) : undefined;
 }
 
 export function createApiClient(config: ClientConfig) {
   const defaultTimeout = config.defaultTimeoutMs ?? 15_000;
 
-  async function send<T>(path: string, options: RequestOptions<T>, isRetryAfterRefresh = false): Promise<T> {
+  async function send<T>(path: string, options: RequestOptions<T>, refreshedToken?: string): Promise<T> {
     const url = new URL(path, config.baseUrl);
     for (const [key, value] of Object.entries(options.query ?? {})) {
       if (value !== undefined) url.searchParams.set(key, String(value));
@@ -261,15 +270,16 @@ export function createApiClient(config: ClientConfig) {
     const headers: Record<string, string> = { Accept: 'application/json' };
     if (options.body !== undefined) headers['Content-Type'] = 'application/json';
     if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey;
-    if (options.auth !== false) {
-      const token = await config.getAccessToken();
-      if (token) headers.Authorization = `Bearer ${token}`;
-    }
+    // Never send the token to another host (path could be an absolute URL).
+    const useAuth = options.auth !== false && url.origin === new URL(config.baseUrl).origin;
+    const token = useAuth ? (refreshedToken ?? (await config.getAccessToken())) : null;
+    if (token) headers.Authorization = `Bearer ${token}`;
 
     const timeoutMs = options.timeoutMs ?? defaultTimeout;
     const timeout = withTimeout(timeoutMs, options.signal);
 
     let response: Response;
+    let text: string;
     try {
       response = await fetch(url.toString(), {
         method: options.method ?? 'GET',
@@ -277,6 +287,8 @@ export function createApiClient(config: ClientConfig) {
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
         signal: timeout.signal,
       });
+      text = await response.text();        // inside the try: the timeout must cover the body too
+      if (timeout.signal.aborted) throw new Error('aborted while reading the body');
     } catch (e) {
       // fetch rejects only for transport problems and aborts.
       if (timeout.didTimeOut()) throw new ApiException({ kind: 'timeout', afterMs: timeoutMs });
@@ -287,35 +299,32 @@ export function createApiClient(config: ClientConfig) {
     }
 
     // 401: refresh once, then repeat the request with the new token.
-    if (response.status === 401 && options.auth !== false && !isRetryAfterRefresh) {
-      const newToken = await config.onUnauthorized();
-      if (newToken) return send(path, options, true);
+    if (response.status === 401 && useAuth && !refreshedToken) {
+      const newToken = await config.onUnauthorized(token);
+      if (newToken) return send(path, options, newToken);
+    }
+
+    // Error bodies are not guaranteed to be JSON, and 204 No Content has no body at all.
+    let json: unknown;
+    let isJson = true;
+    try {
+      json = text === '' ? undefined : JSON.parse(text);
+    } catch {
+      isJson = false;
     }
 
     if (!response.ok) {
-      // Error bodies are not guaranteed to be JSON: read text, then try to parse.
-      const text = await response.text().catch(() => '');
-      let code: string | undefined;
-      let message: string | undefined;
-      try {
-        const parsed = JSON.parse(text) as { code?: string; message?: string };
-        code = parsed.code;
-        message = parsed.message;
-      } catch {
-        message = text.slice(0, 200) || undefined;
-      }
-      const retryAfter = Number(response.headers.get('Retry-After'));
+      const body = (json ?? {}) as { code?: string; message?: string };
       throw new ApiException({
         kind: 'http',
         status: response.status,
-        code,
-        message,
-        retryAfterMs: Number.isFinite(retryAfter) ? retryAfter * 1000 : undefined,
+        code: body.code,
+        message: body.message ?? (text.slice(0, 200) || undefined),
+        retryAfterMs: parseRetryAfter(response.headers.get('Retry-After')),
       });
     }
+    if (!isJson) throw new ApiException({ kind: 'decoding', endpoint: path, issues: 'The body is not JSON' });
 
-    // 204 No Content has no body to parse.
-    const json: unknown = response.status === 204 ? undefined : await response.json();
     const result = options.schema.safeParse(json);
     if (!result.success) {
       throw new ApiException({ kind: 'decoding', endpoint: path, issues: result.error.message });
@@ -363,53 +372,86 @@ export function createRidesApi(client: ReturnType<typeof createApiClient>) {
 ```typescript
 // auth/refreshManager.ts
 import * as SecureStore from 'expo-secure-store';
+import { withTimeout } from '../api/abort';
 
 type Tokens = { accessToken: string; refreshToken: string };
 
 let accessTokenInMemory: string | null = null;     // hot path: never read secure storage per request
 let refreshInFlight: Promise<string | null> | null = null;
+let session = 0;                                   // grows on sign-in and sign-out, so late results are dropped
 
 export async function getAccessToken(): Promise<string | null> {
   if (accessTokenInMemory) return accessTokenInMemory;
-  accessTokenInMemory = await SecureStore.getItemAsync('accessToken');
+  const startedIn = session;
+  const stored = await SecureStore.getItemAsync('accessToken');
+  // A refresh, a sign-in or a sign-out may have finished during the read: its value wins.
+  if (session === startedIn) accessTokenInMemory ??= stored;
   return accessTokenInMemory;
 }
 
-export function refreshAccessToken(signOut: () => void): Promise<string | null> {
+/** Sign-in passes the new tokens, sign-out passes null. */
+export async function setSession(tokens: Tokens | null): Promise<void> {
+  session += 1;
+  accessTokenInMemory = tokens?.accessToken ?? null;
+  refreshInFlight = null;
+  if (tokens) await saveTokens(tokens);
+  else await Promise.all([SecureStore.deleteItemAsync('refreshToken'), SecureStore.deleteItemAsync('accessToken')]);
+}
+
+const saveTokens = (tokens: Tokens) =>
+  Promise.all([
+    SecureStore.setItemAsync('refreshToken', tokens.refreshToken),
+    SecureStore.setItemAsync('accessToken', tokens.accessToken),
+  ]);
+
+export function refreshAccessToken(signOut: () => void, rejectedToken: string | null): Promise<string | null> {
+  // Another request refreshed while this one was on its way: just use the newer token.
+  if (rejectedToken && accessTokenInMemory && accessTokenInMemory !== rejectedToken) {
+    return Promise.resolve(accessTokenInMemory);
+  }
   // Every caller that hits a 401 while a refresh runs shares this one promise.
   if (refreshInFlight) return refreshInFlight;
+  const run = doRefresh(signOut).finally(() => {
+    if (refreshInFlight === run) refreshInFlight = null;   // the next expiry starts a fresh refresh
+  });
+  refreshInFlight = run;
+  return run;
+}
 
-  refreshInFlight = (async () => {
-    try {
-      const refreshToken = await SecureStore.getItemAsync('refreshToken');
-      if (!refreshToken) {
-        signOut();
-        return null;
-      }
-      const response = await fetch('https://api.example.com/v1/auth/refresh', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
-      });
-      if (response.status === 401 || response.status === 403) {
-        signOut();                       // refresh token revoked or expired: session is over
-        return null;
-      }
-      if (!response.ok) return null;     // server trouble: let the original call fail, keep the session
-      const tokens = (await response.json()) as Tokens;
-      // Persist the rotated refresh token before anyone can use the old one again.
-      await SecureStore.setItemAsync('refreshToken', tokens.refreshToken);
-      await SecureStore.setItemAsync('accessToken', tokens.accessToken);
-      accessTokenInMemory = tokens.accessToken;
-      return tokens.accessToken;
-    } catch {
-      return null;                       // offline: do not sign out because of a network error
-    } finally {
-      refreshInFlight = null;            // the next expiry starts a fresh refresh
+async function doRefresh(signOut: () => void): Promise<string | null> {
+  const startedIn = session;
+  const timeout = withTimeout(15_000);               // a hanging refresh would block every request
+  try {
+    const refreshToken = await SecureStore.getItemAsync('refreshToken');
+    if (session !== startedIn) return null;
+    if (!refreshToken) {
+      signOut();
+      return null;
     }
-  })();
-
-  return refreshInFlight;
+    const response = await fetch('https://api.example.com/v1/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+      signal: timeout.signal,
+    });
+    const tokens = response.ok ? ((await response.json()) as Tokens) : null;
+    if (session !== startedIn) return null;          // the user signed out meanwhile: drop the result
+    if (response.status === 400 || response.status === 401) {
+      await setSession(null);                        // refresh token revoked or expired: session is over
+      signOut();
+      return null;
+    }
+    if (!tokens) return null;                        // server trouble: let the original call fail, keep the session
+    // Persist the rotated refresh token before the new access token is used: the old one is dead.
+    await saveTokens(tokens);
+    if (session !== startedIn) return null;
+    accessTokenInMemory = tokens.accessToken;
+    return tokens.accessToken;
+  } catch {
+    return null;                                     // offline or timed out: do not sign out
+  } finally {
+    timeout.dispose();
+  }
 }
 ```
 
@@ -425,7 +467,7 @@ import { createRidesApi } from '../features/rides/ridesApi';
 export const apiClient = createApiClient({
   baseUrl: process.env.EXPO_PUBLIC_API_URL ?? 'https://api.example.com',
   getAccessToken,
-  onUnauthorized: () => refreshAccessToken(() => authStore.getState().signOut()),
+  onUnauthorized: (rejected) => refreshAccessToken(() => authStore.getState().signOut(), rejected),
 });
 
 export const ridesApi = createRidesApi(apiClient);
@@ -471,6 +513,7 @@ export async function withRetry<T>(
     } catch (e) {
       if (attempt >= attempts || !isRetryable(e)) throw e;
       const serverHint = e instanceof ApiException && e.error.kind === 'http' ? e.error.retryAfterMs : undefined;
+      if (serverHint !== undefined && serverHint > maxMs) throw e;   // too long to wait here: let the caller decide
       // "Full jitter": a random delay between 0 and the exponential cap.
       const exponential = Math.min(maxMs, baseMs * 2 ** (attempt - 1));
       const delay = serverHint ?? Math.random() * exponential;
@@ -495,6 +538,7 @@ type RetriableConfig = InternalAxiosRequestConfig & { _retriedAfterRefresh?: boo
 
 export const http = axios.create({
   baseURL: 'https://api.example.com',
+  allowAbsoluteUrls: false,             // an absolute URL must not carry our token to another host
   timeout: 15_000,                      // axios has a real timeout option
   headers: { Accept: 'application/json' },
 });
@@ -511,11 +555,9 @@ http.interceptors.response.use(
     const original = error.config as RetriableConfig | undefined;
     if (error.response?.status === 401 && original && !original._retriedAfterRefresh) {
       original._retriedAfterRefresh = true;    // guard against an infinite 401 loop
-      const token = await refreshAccessToken(() => authStore.getState().signOut());
-      if (token) {
-        original.headers.set('Authorization', `Bearer ${token}`);
-        return http(original);
-      }
+      const rejected = String(original.headers.get('Authorization') ?? '').replace('Bearer ', '');
+      const token = await refreshAccessToken(() => authStore.getState().signOut(), rejected || null);
+      if (token) return http(original);        // the request interceptor adds the new token
     }
     return Promise.reject(error);
   },
@@ -534,7 +576,9 @@ export function uploadFile(
   signal?: AbortSignal,
 ): Promise<{ id: string }> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new Error('Upload cancelled'));
     const xhr = new XMLHttpRequest();
+    const onAbort = () => xhr.abort();
     const form = new FormData();
     // React Native streams the file from disk natively; it never enters JS memory.
     form.append('file', file as unknown as Blob);
@@ -547,20 +591,25 @@ export function uploadFile(
       if (event.lengthComputable) onProgress(event.loaded / event.total);
     };
     xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve(JSON.parse(xhr.responseText) as { id: string });
-      else reject(new Error(`Upload failed with ${xhr.status}`));
+      if (xhr.status < 200 || xhr.status >= 300) return reject(new Error(`Upload failed with ${xhr.status}`));
+      try {
+        resolve(JSON.parse(xhr.responseText) as { id: string });
+      } catch (e) {
+        reject(e);                              // thrown inside an event handler it would never settle the promise
+      }
     };
     xhr.onerror = () => reject(new Error('Network error during upload'));
     xhr.ontimeout = () => reject(new Error('Upload timed out'));
     xhr.onabort = () => reject(new Error('Upload cancelled'));
 
-    signal?.addEventListener('abort', () => xhr.abort(), { once: true });
+    xhr.onloadend = () => signal?.removeEventListener('abort', onAbort);
+    signal?.addEventListener('abort', onAbort);
     xhr.send(form);
   });
 }
 ```
 
-For uploads that must finish while the app is in the background (videos, large photo batches), a JavaScript upload is the wrong tool: the OS suspends the JS runtime. Use a native background upload (`expo-file-system`'s upload task or a library on top of `NSURLSession` background sessions and Android WorkManager).
+For uploads that must finish while the app is in the background (videos, large photo batches), a JavaScript upload is the wrong tool: the OS suspends the JS runtime. Use a native background upload: a library on top of `NSURLSession` background sessions and Android WorkManager. `expo-file-system`'s upload task uses a background session on iOS by default, but its JavaScript promise is lost if the app is terminated, and it gives no such guarantee on Android.
 
 ### Reading a streamed response with `expo/fetch`
 
@@ -582,7 +631,8 @@ export async function streamText(url: string, prompt: string, onChunk: (text: st
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    onChunk(decoder.decode(value, { stream: true }));  // may split a multi-byte char: stream: true handles it
+    // Raw text: one chunk can hold several SSE events or half of one, so the caller buffers and parses.
+    onChunk(decoder.decode(value, { stream: true }));  // a chunk may split a multi-byte char: stream: true handles it
   }
 }
 ```
@@ -608,8 +658,9 @@ api.use(authMiddleware);
 
 // Path, params and response are all checked against the schema at compile time.
 export async function loadRide(id: string) {
-  const { data, error } = await api.GET('/v1/rides/{rideId}', { params: { path: { rideId: id } } });
-  if (error) throw error;
+  const { data, error, response } = await api.GET('/v1/rides/{rideId}', { params: { path: { rideId: id } } });
+  // `error` is undefined when a failed response has an empty body, so check the status.
+  if (!response.ok) throw error ?? new Error(`HTTP ${response.status}`);
   return data;   // typed from the OpenAPI response schema
 }
 ```
@@ -634,14 +685,14 @@ function messageFor(error: ApiError): string {
 }
 
 export function RideScreen({ rideId }: { rideId: string }) {
-  // TanStack Query passes an AbortSignal and cancels it when the query is no longer needed.
+  // TanStack Query passes an AbortSignal and aborts it when the query is no longer needed.
   const query = useQuery({
     queryKey: ['ride', rideId],
     queryFn: ({ signal }) => ridesApi.getRide(rideId, signal),
   });
 
   if (query.isPending) return <ActivityIndicator />;
-  if (query.isError) {
+  if (query.isError && query.data === undefined) {   // a failed background refetch keeps showing the old data
     const text = isApiException(query.error) ? messageFor(query.error.error) : 'Unexpected error.';
     return (
       <View>
@@ -660,10 +711,10 @@ export function RideScreen({ rideId }: { rideId: string }) {
 > "`fetch` throws on a 500." It does not. `fetch` resolves for every HTTP response, including 404 and 500, and rejects only for transport failures and aborts. Always check `response.ok` (or use a client that rejects on non-2xx, like axios or ky).
 
 > [!TRAP]
-> "`fetch` in React Native is the native browser implementation." It is a JavaScript polyfill over React Native's `XMLHttpRequest`, which calls the native `Networking` module (`NSURLSession` on iOS, OkHttp on Android). That is why there is no streaming `response.body` in core, no timeout option, and why cookies come from the native cookie store.
+> "`fetch` in React Native is the native browser implementation." In core it is a JavaScript polyfill over React Native's `XMLHttpRequest`, which calls the native `Networking` module (`NSURLSession` on iOS, OkHttp on Android). That is why there is no streaming `response.body` in core, no timeout option, and why cookies come from the native cookie store. Expo apps get Expo's own native `fetch` as the global since SDK 56, which does stream.
 
 > [!WARNING]
-> No timeout means a request can hang. On Android the default OkHttp client in React Native has historically had no read timeout, so a server that accepts the connection and never answers leaves a spinner forever. Every request goes through a client with a timeout.
+> No timeout means a request can hang. On Android React Native's default OkHttp client has no read timeout (it is set to 0), so a server that accepts the connection and never answers leaves a spinner forever. Every request goes through a client with a timeout.
 
 > [!TRAP]
 > Refreshing the token separately for every 401. With refresh token rotation, parallel refreshes invalidate each other and log the user out at random. Use a single in-flight refresh promise that every 401 awaits.
@@ -672,7 +723,7 @@ export function RideScreen({ rideId }: { rideId: string }) {
 > Retrying a `POST` because "it timed out". A timeout means you do not know whether the server processed it. Retrying a payment or an order without an idempotency key can charge twice. Retry non-idempotent calls only with a server-supported idempotency key generated once per user action.
 
 > [!WARNING]
-> Logging the user out on any refresh failure. If the refresh call fails because the device is offline or the server returns 503, the session is still valid. Sign out only on an explicit 401 or 403 from the refresh endpoint.
+> Logging the user out on any refresh failure. If the refresh call fails because the device is offline or the server returns 503, the session is still valid. Sign out only when the refresh endpoint explicitly rejects the refresh token (400 or 401).
 
 > [!TRAP]
 > Trusting TypeScript types for server data. `as Ride` is a promise to the compiler, not a check. Validate at the boundary or accept that a backend change will surface as a crash far from its cause.
@@ -687,11 +738,11 @@ export function RideScreen({ rideId }: { rideId: string }) {
 
 ### Q1. How does `fetch` work in React Native, from your call down to the network?
 
-The global `fetch` in React Native is a JavaScript polyfill, derived from the `whatwg-fetch` package, implemented on top of React Native's own `XMLHttpRequest`. When I call `fetch`, it creates an XHR, sets the method, headers and body, and sends it. React Native's XHR implementation calls a native module called `Networking` with a request ID. On iOS that module runs the request with `NSURLSession`; on Android with OkHttp. The actual I/O happens on native background threads.
+In core React Native the global `fetch` is a JavaScript polyfill, derived from the `whatwg-fetch` package, implemented on top of React Native's own `XMLHttpRequest`. When I call `fetch`, it creates an XHR, sets the method, headers and body, and sends it. React Native's XHR implementation calls a native module called `Networking` with a request ID. On iOS that module runs the request with `NSURLSession`; on Android with OkHttp. The actual I/O happens on native background threads.
 
 As the response comes in, the native side emits events (response received, data, completion, error) back to the JavaScript thread. The XHR collects the body and fires `onload`, the polyfill resolves the `Response`, and `response.json()` parses the string with `JSON.parse` on the JS thread.
 
-Three practical consequences follow: waiting on the network is free for the UI, but parsing a large body is not; `response.body` is not a readable stream in core React Native; and timeouts, cookies, TLS and HTTP/2 are whatever the native stack does, so they can differ between platforms.
+Three practical consequences follow: waiting on the network is free for the UI, but parsing a large body is not; `response.body` is not a readable stream in core React Native; and timeouts, cookies, TLS and HTTP/2 are whatever the native stack does, so they can differ between platforms. In an Expo app I would add that since SDK 56 the global `fetch` is Expo's own native implementation, which skips `XMLHttpRequest` and does have a streaming body.
 
 ### Q2. What does this code print if the server returns a 500 with a JSON body?
 
@@ -713,15 +764,15 @@ The fix is to check `res.ok` first and turn non-2xx responses into a typed error
 
 ### Q3. How do you implement timeouts and cancellation with `fetch`?
 
-`fetch` accepts an `AbortSignal`. I create an `AbortController`, pass `controller.signal` to `fetch`, and call `controller.abort()` to cancel; the promise rejects with an `AbortError` and the native request is cancelled too, so no bandwidth is wasted.
+`fetch` accepts an `AbortSignal`. I create an `AbortController`, pass `controller.signal` to `fetch`, and call `controller.abort()` to cancel; the promise rejects (with an `AbortError` in core, a `FetchError` with Expo's `fetch`) and the native request is cancelled too, so no more bandwidth is wasted. In the `catch` I check `signal.aborted` rather than the error's name.
 
-A timeout is the same mechanism driven by a timer: start a `setTimeout` that aborts, and clear it when the request settles. If the caller also passes its own signal (for example TanStack Query's signal when the component unmounts), I combine them: abort the inner controller when either fires, and remember which one fired so I can report `timeout` versus `cancelled` correctly. On the web I would use `AbortSignal.timeout()` and `AbortSignal.any()`, but I do not rely on them in a bare React Native runtime because they may be missing; Expo patches them in recent SDKs.
+A timeout is the same mechanism driven by a timer: start a `setTimeout` that aborts, and clear it when the body has been read, not already when the headers arrive. If the caller also passes its own signal (for example TanStack Query's signal when the component unmounts), I combine them: abort the inner controller when either fires, and remember which one fired so I can report `timeout` versus `cancelled` correctly. `AbortSignal.timeout()` and `AbortSignal.any()` do the same and are in React Native core since 0.87; on older versions I write the helper by hand.
 
 Cancellation is not only for performance. Without it, a slow response for an old search query can arrive after the newer one and overwrite the screen. That race is covered in the async patterns topic.
 
 ### Q4. Your app sometimes shows an infinite spinner on Android but never on iOS. What do you suspect?
 
-A request with no timeout. iOS `NSURLSession` applies a default request timeout (60 seconds), so a stuck request eventually fails and the error UI shows. The OkHttp client that React Native configures on Android has historically used no read timeout, so if the server or a middlebox accepts the connection and never sends a response, the request waits forever and the promise never settles.
+A request with no timeout. iOS `NSURLSession` applies a default request timeout (about 60 seconds without data), so a stuck request eventually fails and the error UI shows. The OkHttp client that React Native configures on Android has its timeouts set to 0, which means none, so if the server or a middlebox accepts the connection and never sends a response, the request waits forever and the promise never settles.
 
 I confirm it in the Network panel of React Native DevTools or with a proxy such as Charles or Proxyman: the request stays pending. The fix is structural: every request goes through the API client, which applies a default timeout with `AbortController` and maps it to a `timeout` error the UI can render with a retry button. For uploads I set a longer timeout per call rather than none.
 
@@ -735,11 +786,11 @@ The fixes, in order: paginate and request only the fields the screen needs (a ba
 
 ### Q6. `fetch` versus axios in React Native: what would you choose and why?
 
-Both end up on the same native networking module, so neither is faster at the network level. The difference is ergonomics and size.
+In core React Native both end up on the same native networking module, so neither is faster at the network level (in Expo apps the global `fetch` has its own native module, while axios still uses XHR by default). The difference is ergonomics and size.
 
 `fetch` is built in, standard, and works with modern libraries like openapi-fetch and TanStack Query without adapters. Its gaps are that it resolves on HTTP errors, has no timeout option, no interceptors and no upload progress; I fill those with a thin client wrapper.
 
-axios rejects on non-2xx with a rich `AxiosError`, has a `timeout` option, request and response interceptors, and `onUploadProgress`. It costs roughly 13 KB gzipped, and its interceptor model makes some flows (such as single-flight refresh) slightly awkward because the retried request goes back through the request interceptors.
+axios rejects on non-2xx with a rich `AxiosError`, has a `timeout` option, request and response interceptors, and `onUploadProgress`. It costs over 20 KB gzipped, and its interceptor model makes some flows (such as single-flight refresh) slightly awkward because the retried request goes back through the request interceptors.
 
 My default is a small wrapper over `fetch`, or ky if the team wants retries and hooks out of the box, plus generated types. I pick axios when the team already has a mature axios layer or needs upload progress without XHR code. The decision that actually matters is that all calls go through one client.
 
@@ -750,8 +801,9 @@ With a single-flight refresh. The first request that receives a 401 starts the r
 Details that make it production-ready:
 
 - Mark retried requests so a second 401 does not loop.
+- A 401 for an old token that arrives after the refresh has finished retries with the new token instead of refreshing again.
 - Persist the rotated refresh token before using the new access token, because with rotation the old refresh token is now invalid.
-- Sign out only when the refresh endpoint itself returns 401 or 403. A network error or a 503 during refresh is not a reason to destroy the session.
+- Sign out only when the refresh endpoint itself rejects the refresh token (400 or 401). A network error, a timeout or a 503 during refresh is not a reason to destroy the session.
 - Optionally refresh proactively a minute before the access token's `exp`, but keep the 401 path because device clocks are often wrong.
 - Keep the access token in memory for the hot path; reading the Keychain on every request is slow and can fail when the device is locked.
 
@@ -813,13 +865,13 @@ Generation solves the "compile time" half. The other half is that mobile apps li
 
 ### Q13. How do you upload a large file and show progress?
 
-I do not read the file into JavaScript. React Native's `FormData` accepts `{ uri, name, type }` for a file part, and the native networking module streams it from disk. For progress, `fetch` has no upload progress event, so I use `XMLHttpRequest` directly and listen to `xhr.upload.onprogress`, or axios with `onUploadProgress`, which uses XHR underneath. I set a long, explicit timeout and wire an `AbortSignal` to `xhr.abort()` for a cancel button.
+I do not read the file into JavaScript. With `XMLHttpRequest`, React Native's `FormData` accepts `{ uri, name, type }` for a file part, and the native networking module streams it from disk (Expo's `fetch` rejects such a part and wants an `expo-file-system` `File`). For progress, `fetch` has no upload progress event, so I use `XMLHttpRequest` directly and listen to `xhr.upload.onprogress`, or axios with `onUploadProgress`, which uses XHR underneath. I set a long, explicit timeout and wire an `AbortSignal` to `xhr.abort()` for a cancel button.
 
-If the upload is large or must survive the user leaving the app, a JavaScript-driven upload is the wrong tool, because iOS suspends the app and the JS runtime shortly after it goes to the background. Then I use a native background transfer: `NSURLSession` background sessions on iOS and WorkManager on Android, through `expo-file-system`'s upload task or a dedicated library, and I make the server side resumable (chunked or tus-style uploads) so a lost connection restarts from the last chunk, not from zero.
+If the upload is large or must survive the user leaving the app, a JavaScript-driven upload is the wrong tool, because iOS suspends the app and the JS runtime shortly after it goes to the background. Then I use a native background transfer: `NSURLSession` background sessions on iOS and WorkManager on Android, usually through a dedicated library (`expo-file-system`'s upload task covers the iOS session, not WorkManager), and I make the server side resumable (chunked or tus-style uploads) so a lost connection restarts from the last chunk, not from zero.
 
 ### Q14. How would you implement streaming, for example a chat answer that arrives token by token?
 
-First I check the transport: server-sent events over HTTP, a WebSocket, or chunked HTTP. In core React Native the built-in `fetch` does not give me a readable `response.body`, so the usual web code with `getReader()` does not work.
+First I check the transport: server-sent events over HTTP, a WebSocket, or chunked HTTP. In core React Native the built-in `fetch` does not give me a readable `response.body`, so the usual web code with `getReader()` does not work; in an Expo app on SDK 56 or later the global `fetch` does.
 
 Options: `expo/fetch`, which is a natively implemented, WinterCG-compliant `fetch` whose body is a real `ReadableStream`; `XMLHttpRequest` with `onprogress`, reading the growing `responseText` with a cursor and splitting on SSE event boundaries; or an SSE library such as `react-native-sse`. If the conversation is bidirectional and long-lived, a WebSocket is better.
 
@@ -833,7 +885,7 @@ Problems: logging out does not clear them unless you do it explicitly (`@react-n
 
 ### Q16. How do you detect offline and react to connectivity changes?
 
-`@react-native-community/netinfo` (or `expo-network`) reports connection type and `isInternetReachable`, which it determines by probing a URL. I treat it as a hint, not truth: a device can be "connected" to a captive portal Wi-Fi with no internet, and reachability can change between the check and the request. So the real signal is the request result: a `network` or `timeout` error.
+`@react-native-community/netinfo` (or `expo-network`) reports connection type and `isInternetReachable`, which comes from the operating system's own check or from probing a URL. I treat it as a hint, not truth: a device can be "connected" to a captive portal Wi-Fi with no internet, and reachability can change between the check and the request. So the real signal is the request result: a `network` or `timeout` error.
 
 Integration: TanStack Query's `onlineManager` can be wired to NetInfo so queries pause while offline and refetch when the connection returns, and `focusManager` to `AppState` so data refreshes when the app returns to the foreground (both covered in the TanStack Query topic). Writes made while offline go into an outbox and are sent when connectivity returns, which is covered in the databases and offline-first sync topic. In the UI, an offline banner driven by NetInfo is fine, but disabling every button because NetInfo said "offline" is not, because it is often wrong.
 
@@ -896,12 +948,18 @@ export async function mapWithConcurrency<T, R>(
 ): Promise<R[]> {
   const results = new Array<R>(items.length);
   let next = 0;
+  let failed = false;                      // one failure stops the other lanes too
 
   async function runLane(): Promise<void> {
-    while (next < items.length) {
+    while (next < items.length && !failed) {
       if (signal?.aborted) throw new Error('Aborted');
       const index = next++;                // safe: JavaScript is single-threaded between awaits
-      results[index] = await worker(items[index], index);
+      try {
+        results[index] = await worker(items[index], index);
+      } catch (e) {
+        failed = true;
+        throw e;
+      }
     }
   }
 
@@ -933,24 +991,28 @@ List the bugs and fix them.
 
 #### Solution
 
-Bugs: (1) every concurrent 401 starts its own refresh, and with rotation they invalidate each other; (2) the refresh call itself goes through `http`, so if refresh returns 401 the interceptor calls refresh again, recursively; (3) a retried request that still gets 401 loops forever, because nothing marks it as retried; (4) any refresh failure (offline) throws from inside the interceptor without signing out on a real auth failure or preserving the session on a network failure.
+Bugs: (1) every concurrent 401 starts its own refresh, and with rotation they invalidate each other; (2) the refresh call itself goes through `http`, so if refresh returns 401 the interceptor calls refresh again, recursively; (3) a retried request that still gets 401 loops forever, because nothing marks it as retried; (4) a failed refresh rejects with the refresh call's own error, so the caller never sees the original 401, and nothing tells a rejected session (sign out) from a network failure (keep it).
 
 ```typescript
 import axios from 'axios';
 
 const authHttp = axios.create({ baseURL: 'https://api.example.com', timeout: 10_000 });  // no interceptors
 let refreshing: Promise<string | null> | null = null;
+let latest: string | null = null;     // set to null again on sign-out
 
-function refreshOnce(): Promise<string | null> {
+function refreshOnce(sentHeader: unknown): Promise<string | null> {
+  // Refreshed while this request was on its way: retry with the newer token.
+  if (latest && sentHeader !== `Bearer ${latest}`) return Promise.resolve(latest);
   refreshing ??= (async () => {
     try {
       const { data } = await authHttp.post<{ accessToken: string; refreshToken: string }>('/auth/refresh', {
         token: await getRefreshToken(),
       });
       await saveTokens(data);
-      return data.accessToken;
+      return (latest = data.accessToken);
     } catch (e) {
-      if (axios.isAxiosError(e) && (e.response?.status === 401 || e.response?.status === 403)) signOut();
+      // 400 or 401: the refresh token is rejected. Offline, a timeout or a 5xx keeps the session.
+      if (axios.isAxiosError(e) && (e.response?.status === 400 || e.response?.status === 401)) signOut();
       return null;
     } finally {
       refreshing = null;
@@ -963,7 +1025,7 @@ http.interceptors.response.use(undefined, async (error) => {
   const config = error.config;
   if (error.response?.status === 401 && config && !config._retried) {
     config._retried = true;
-    const token = await refreshOnce();
+    const token = await refreshOnce(config.headers.Authorization);
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
       return http(config);
@@ -975,12 +1037,12 @@ http.interceptors.response.use(undefined, async (error) => {
 
 ## Recap
 
-- React Native's `fetch` is a polyfill over `XMLHttpRequest`, which calls the native `Networking` module (`NSURLSession` on iOS, OkHttp on Android). I/O is native and off the JS thread; parsing is not.
+- React Native's own `fetch` is a polyfill over `XMLHttpRequest` (Expo replaces it with a native one since SDK 56), which calls the native `Networking` module (`NSURLSession` on iOS, OkHttp on Android). I/O is native and off the JS thread; parsing is not.
 - `fetch` resolves on HTTP errors and rejects only on transport failures and aborts. Always check `ok`, ideally once, in a client.
-- No timeout by default, and Android has historically had none at the native level: apply timeouts with `AbortController`, and do not rely on `AbortSignal.timeout` or `AbortSignal.any` in a bare runtime.
-- No streaming `response.body` in core: use `expo/fetch`, XHR `onprogress`, an SSE library or a WebSocket.
+- No timeout by default, and none at the native level on Android: apply timeouts with `AbortController`; `AbortSignal.timeout` and `AbortSignal.any` exist in core since 0.87.
+- No streaming `response.body` in core's `fetch`: use `expo/fetch`, XHR `onprogress`, an SSE library or a WebSocket.
 - One API client owns base URL, auth, timeouts, retries, validation and error mapping. Model errors as a discriminated union (`network`, `timeout`, `cancelled`, `http`, `decoding`).
 - Token refresh is single-flight; sign out only when the refresh endpoint says the session is invalid.
 - Retry only idempotent requests (or POSTs with an idempotency key) on transient failures, with exponential backoff, jitter and `Retry-After`.
 - Validate responses at the boundary (zod) and generate types from OpenAPI or GraphQL schemas; evolve the API backward-compatibly because old app versions live for months.
-- Large JSON costs frames; uploads stream from disk with `FormData` `{ uri, name, type }`, and background transfers belong to native code.
+- Large JSON costs frames; uploads stream from disk with `FormData` `{ uri, name, type }` over XHR, and background transfers belong to native code.

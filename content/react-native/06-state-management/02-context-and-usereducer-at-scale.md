@@ -228,7 +228,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
   usePersist('cart.v1', durable);
 
   return (
-    <CartDispatchContext value={dispatch}>          {/* stable forever */}
+    // dispatch is stable forever, so readers of the outer context never re-render because of it.
+    <CartDispatchContext value={dispatch}>
       <CartStateContext value={state}>{children}</CartStateContext>
     </CartDispatchContext>
   );
@@ -264,43 +265,62 @@ Now an "Add to cart" button that only calls `useCartDispatch()` never re-renders
 
 ```tsx
 // cart/useCheckout.ts
-import { useCallback, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
+import { randomUUID } from 'expo-crypto';
 import { useCartDispatch, useCartState } from './CartProvider';
 import { api } from '../api/client';
+
+type Order = { key: string; lines: { productId: string; quantity: number }[]; couponCode: string | null };
 
 // The reducer stays pure; this hook orchestrates the side effects and dispatches events.
 export function useCheckout() {
   const state = useCartState();
   const dispatch = useCartDispatch();
-  const inFlight = useRef<AbortController | null>(null);
+  const running = useRef(false);
+  const order = useRef<Order | null>(null);          // production code also saves this to disk before sending
 
   // Keep the latest state in a ref so the callback can stay stable.
   const latest = useRef(state);
-  latest.current = state;
+  useLayoutEffect(() => {
+    latest.current = state;
+  }, [state]);
 
   return useCallback(async () => {
+    if (running.current) return;                     // set synchronously: a double tap beats the re-render
+    running.current = true;
     const s = latest.current;
-    if (s.status === 'checkingOut') return;          // double-tap guard
-    inFlight.current?.abort();
-    const controller = new AbortController();
-    inFlight.current = controller;
+    // Frozen at the first send. A retry repeats the same order with the same key.
+    order.current ??= {
+      key: randomUUID(),
+      lines: Object.values(s.lines).map(({ productId, quantity }) => ({ productId, quantity })),
+      couponCode: s.couponCode,
+    };
+    const { key, ...body } = order.current;
 
     dispatch({ type: 'checkoutStarted' });
     try {
-      await api.post('/checkout', {
-        lines: Object.values(s.lines).map(({ productId, quantity }) => ({ productId, quantity })),
-        couponCode: s.couponCode,
-      }, { signal: controller.signal });
+      await api.post('/checkout', body, { headers: { 'Idempotency-Key': key } });
+      order.current = null;
       dispatch({ type: 'checkoutSucceeded' });
     } catch (e) {
-      if (controller.signal.aborted) return;          // screen left or a newer attempt started
-      dispatch({ type: 'checkoutFailed', message: e instanceof Error ? e.message : 'Checkout failed' });
+      if (isDefiniteRejection(e)) {
+        order.current = null;                        // the server said no: the next tap is a new order
+        dispatch({ type: 'checkoutFailed', message: e instanceof Error ? e.message : 'Checkout failed' });
+      } else {
+        // Timeout, lost connection or 5xx: the order may exist, so never say "failed" here.
+        dispatch({ type: 'checkoutFailed', message: 'Not confirmed yet. Tap again to check your order.' });
+      }
+    } finally {
+      running.current = false;
     }
   }, [dispatch]);
 }
+
+// True only for an answer that settles it: a 4xx other than 408, 409 and 429.
+declare function isDefiniteRejection(e: unknown): boolean;
 ```
 
-Writing to `latest.current` during render is the "latest ref" pattern. React 19.2's `useEffectEvent` covers the same need for effects, but it is not meant for event handlers passed as props, so the ref remains the common choice here. Both patterns are covered in the useEffect and Custom Hooks topics.
+The guard is a ref, not `state.status`: two quick taps can both run before the next render, when `status` is still `'idle'`. The latest-state ref is updated in a layout effect because writing a ref during render breaks the rules of React (and the compiler's lint rule reports it). React 19.2's `useEffectEvent` covers the same need for effects, but it is not meant for event handlers passed as props, so the ref remains the common choice here. Both patterns are covered in the useEffect and Custom Hooks topics.
 
 ### An auth state machine with a reducer
 
@@ -359,10 +379,12 @@ import type { ReactNode } from 'react';
 // Ordered from rarely changing (outside) to frequently changing (inside), and split by domain.
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
-    <ThemeProvider>             {/* changes on system setting change */}
-      <AuthProvider>            {/* changes on sign-in and sign-out */}
-        <FeatureFlagsProvider>  {/* changes once after fetch */}
-          <CartProvider>        {/* changes on cart edits */}
+    // Theme changes with the system setting, auth on sign-in and sign-out,
+    // flags once after the fetch, the cart on every edit.
+    <ThemeProvider>
+      <AuthProvider>
+        <FeatureFlagsProvider>
+          <CartProvider>
             {children}
           </CartProvider>
         </FeatureFlagsProvider>
@@ -385,7 +407,7 @@ When a context's value changes often and consumers need different slices, keep t
 
 ```tsx
 // cart/cartStore.tsx
-import { createContext, use, useCallback, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, use, useCallback, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { cartReducer, initialCartState, type CartAction, type CartState } from './cartReducer';
 
 function createCartStore(initial: CartState) {
@@ -410,10 +432,9 @@ type CartStore = ReturnType<typeof createCartStore>;
 const CartStoreContext = createContext<CartStore | null>(null);
 
 export function CartStoreProvider({ children, initial = initialCartState }: { children: ReactNode; initial?: CartState }) {
-  // Create once per provider instance; the context value never changes.
-  const storeRef = useRef<CartStore | null>(null);
-  if (storeRef.current === null) storeRef.current = createCartStore(initial);
-  return <CartStoreContext value={storeRef.current}>{children}</CartStoreContext>;
+  // The initialiser runs once per provider instance; the context value never changes.
+  const [store] = useState(() => createCartStore(initial));
+  return <CartStoreContext value={store}>{children}</CartStoreContext>;
 }
 
 function useCartStore(): CartStore {
@@ -571,7 +592,7 @@ function Counter() {
 }
 ```
 
-It logs `0`, and the screen shows `2` after the render. `state` is the snapshot captured by this render's closure; dispatches only enqueue actions. Unlike `setN(n + 1)` twice, which would give `1` because both read the same snapshot, a reducer receives the latest queued state for each action, so two `inc` actions really produce `2`. That is one practical advantage of reducers and updater functions over passing computed values.
+It logs `0`, and after the render `state.n` is `2`. `state` is the snapshot captured by this render's closure; dispatches only enqueue actions. Unlike `setN(n + 1)` twice, which would give `1` because both read the same snapshot, a reducer receives the latest queued state for each action, so two `inc` actions really produce `2`. That is one practical advantage of reducers and updater functions over passing computed values.
 
 ### Q9. Where should side effects go when you use `useReducer`?
 

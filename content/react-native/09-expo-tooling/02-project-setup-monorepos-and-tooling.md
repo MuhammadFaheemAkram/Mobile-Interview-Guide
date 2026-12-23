@@ -48,7 +48,7 @@ Metro and React Native's native build scripts read the file system: they walk `n
 | npm | Hoisted, flat `node_modules` | Works out of the box; `overrides` to force versions |
 | Yarn Classic (v1) | Hoisted | Works; in maintenance mode |
 | Yarn Berry (v2+) | Plug'n'Play by default | Metro does not support PnP: set `nodeLinker: node-modules` in `.yarnrc.yml`. `resolutions` to force versions |
-| pnpm | Isolated: symlinks into a content-addressed store | Fast and strict about undeclared dependencies. Expo supports isolated installs since SDK 54; if a native library misbehaves, `nodeLinker: hoisted` (in `pnpm-workspace.yaml`) gives a flat layout. `pnpm.overrides` to force versions |
+| pnpm | Isolated: symlinks into a content-addressed store | Fast and strict about undeclared dependencies. Expo supports isolated installs since SDK 54; if a native library misbehaves, `nodeLinker: hoisted` (in `pnpm-workspace.yaml`) gives a flat layout. `overrides` in `pnpm-workspace.yaml` to force versions |
 | Bun | Hoisted by default, isolated option | Supported by Expo; check native libraries the same way as with pnpm |
 
 Isolated layouts are stricter: a package can only import what it declares. That catches real bugs (a package relying on a dependency it never listed) but also exposes libraries with sloppy `package.json` files and native build scripts that assume `../../node_modules/react-native` exists. The decision is "strictness and disk efficiency" versus "fewest surprises with native tooling".
@@ -107,7 +107,7 @@ Workspaces link packages; they do not decide what to rebuild. **Turborepo** and 
 
 ### Linting and formatting
 
-- **ESLint 9 with flat config** (`eslint.config.js`) is the current format. Expo projects run `npx expo lint`, which installs and configures `eslint-config-expo`. Community CLI apps use `@react-native/eslint-config`.
+- **ESLint with flat config** (`eslint.config.js`) is the current format: the default since ESLint 9 and the only one in ESLint 10. Expo projects run `npx expo lint`, which installs and configures `eslint-config-expo`. Community CLI apps use `@react-native/eslint-config`.
 - **React hooks rules** (`eslint-plugin-react-hooks`): rules of hooks and exhaustive dependencies are not optional in a React codebase. Recent versions also include rules that flag code the React Compiler cannot optimise (covered in the Memoization and React Compiler topic).
 - **TypeScript-aware rules** (`typescript-eslint`) catch floating promises and unsafe `any` flows that the compiler allows.
 - **Architecture rules.** `no-restricted-imports` (or a boundaries plugin) enforces "features do not import each other's internals" and "screens do not import native module specs directly" (covered in the Dependency Injection and Modularisation topic).
@@ -132,7 +132,7 @@ If the two disagree, type-checking passes and the bundle fails, or the opposite.
 
 React Native upgrades are two upgrades in one: JavaScript dependencies and native project files.
 
-- **Expo with CNG:** `npx expo install expo@^59.0.0 --fix` updates the SDK and aligns every Expo-managed dependency to compatible versions; read the SDK changelog, run `npx expo-doctor`, regenerate with `npx expo prebuild --clean`, build and test. Expo also documents a native project upgrade helper for projects that commit native folders.
+- **Expo with CNG:** `npx expo install expo@^59.0.0 --fix` updates the SDK and aligns every Expo-managed dependency to compatible versions (`expo@next` while the SDK is in beta, as SDK 59 is now); read the SDK changelog, run `npx expo-doctor`, regenerate with `npx expo prebuild --clean`, build and test. Expo also documents a native project upgrade helper for projects that commit native folders.
 - **Community CLI apps:** the **Upgrade Helper** (react-native-community.github.io/upgrade-helper) shows the diff of the app template between two versions, file by file, including `AppDelegate`, `MainApplication`, Gradle and Podfile changes. Apply it by hand, then update libraries.
 - **Go one minor version at a time** if you are behind, reading each release's breaking changes: 0.87's Strict TypeScript API and `InteractionManager` removal, 0.88's event dispatching and `SceneDelegate`, 0.89's Swift Package Manager default, Metro 0.88 `exports` resolution and removed bridge APIs.
 - **Check native libraries first.** React Native Directory shows New Architecture support and maintenance status. A library that has not shipped in a year is the most common upgrade blocker.
@@ -152,7 +152,7 @@ React Native upgrades are two upgrades in one: JavaScript dependencies and nativ
 {
   "name": "acme",
   "private": true,
-  "packageManager": "pnpm@10.20.0",
+  "packageManager": "pnpm@11.29.0",
   "engines": { "node": ">=22.13" },
   "scripts": {
     "lint": "turbo run lint",
@@ -162,12 +162,7 @@ React Native upgrades are two upgrades in one: JavaScript dependencies and nativ
   },
   "devDependencies": {
     "turbo": "^2.5.0",
-    "typescript": "~5.9.0"
-  },
-  "pnpm": {
-    "overrides": {
-      "react": "19.3.0"
-    }
+    "typescript": "~6.0.0"
   }
 }
 ```
@@ -177,6 +172,9 @@ React Native upgrades are two upgrades in one: JavaScript dependencies and nativ
 packages:
   - "apps/*"
   - "packages/*"
+# One version everywhere. pnpm 11 no longer reads a "pnpm" field in package.json.
+overrides:
+  react: "19.3.0"
 # Uncomment if a native library cannot cope with isolated installs:
 # nodeLinker: hoisted
 ```
@@ -431,7 +429,7 @@ I avoid aliases for code shared across apps in a monorepo. An alias like `@share
 
 ### Q7. What does a good ESLint setup for a React Native team include?
 
-The framework base config (`eslint-config-expo` via `npx expo lint`, or `@react-native/eslint-config`), in ESLint 9 flat config. React hooks rules, including exhaustive dependencies, treated as errors; recent versions of the hooks plugin also report code the React Compiler cannot optimise. TypeScript-aware rules for floating promises and unsafe `any`. Architecture rules with `no-restricted-imports` or a boundaries plugin: no deep imports into other packages, no direct imports of native module specs from screens, no `react-native/Libraries` deep imports, which are type errors since the 0.87 Strict TypeScript API anyway.
+The framework base config (`eslint-config-expo` via `npx expo lint`, or `@react-native/eslint-config`), in flat config. React hooks rules, including exhaustive dependencies, treated as errors; recent versions of the hooks plugin also report code the React Compiler cannot optimise. TypeScript-aware rules for floating promises and unsafe `any`. Architecture rules with `no-restricted-imports` or a boundaries plugin: no deep imports into other packages, no direct imports of native module specs from screens, no `react-native/Libraries` deep imports, which are type errors since the 0.87 Strict TypeScript API anyway.
 
 Prettier handles formatting, with stylistic lint rules turned off. Lint runs in the editor, in a pre-commit hook on staged files for speed, and in CI on everything.
 
@@ -451,7 +449,7 @@ There is a temporary opt-out through `customConditions` in `tsconfig.json` to ke
 
 Read the SDK 59 changelog and the React Native 0.89 release notes first, noting breaking changes that touch us: Metro 0.88 `exports` resolution, the Babel preset no longer transforming destructuring and defaulting to the `hermes-stable` profile, `kotlinOptions` becoming an error in Kotlin 2.3, deprecated APIs such as `expo-file-system/legacy`, and the Swift Package Manager default for new projects (existing projects stay on CocoaPods unless they opt in).
 
-Then on a branch: `npx expo install expo@^59.0.0 --fix` to move the SDK and align dependencies, update third-party libraries to versions that support 0.89, run `npx expo-doctor`, update our config plugins if they touched changed templates, regenerate with `npx expo prebuild --clean`, build development builds for both platforms, run unit and end-to-end tests, and test flows known to be sensitive (deep links, push, startup). Release it as a normal binary release, because a new SDK changes native code and cannot be shipped as an OTA update to old binaries.
+Then on a branch: `npx expo install expo@^59.0.0 --fix` (`expo@next` while it is in beta) to move the SDK and align dependencies, update third-party libraries to versions that support 0.89, run `npx expo-doctor`, update our config plugins if they touched changed templates, regenerate with `npx expo prebuild --clean`, build development builds for both platforms, run unit and end-to-end tests, and test flows known to be sensitive (deep links, push, startup). Release it as a normal binary release, because a new SDK changes native code and cannot be shipped as an OTA update to old binaries.
 
 ### Q11. How do you upgrade a Community CLI app that is three minor versions behind?
 
@@ -531,7 +529,7 @@ If `@acme/charts` declares `react` (or `react-native`) as a dependency, the pack
 Fix:
 
 1. In `packages/charts/package.json`, move `react` and `react-native` to `peerDependencies` (and `devDependencies` for local tests).
-2. Enforce one version at the root with `pnpm.overrides`, `resolutions` (Yarn) or `overrides` (npm).
+2. Enforce one version at the root with `overrides` (in `pnpm-workspace.yaml` for pnpm, in `package.json` for npm) or `resolutions` (Yarn).
 3. Reinstall, confirm a single version with the `why` command, and restart Metro with a clean cache.
 4. Prevent recurrence: a CI step that fails if more than one version of `react` or `react-native` is installed, and a lint rule (or package template) that makes peer dependencies the default for shared UI packages.
 

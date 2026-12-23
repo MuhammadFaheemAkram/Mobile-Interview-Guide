@@ -212,10 +212,8 @@ const linking: LinkingOptions<RootStackParamList> = {
             initialRouteName: 'OrderList',      // so back works after a deep link
             screens: {
               OrderList: 'orders',
-              OrderDetails: {
-                path: 'orders/:orderId',
-                parse: { orderId: (value: string) => decodeURIComponent(value) },
-              },
+              // Params arrive already URL-decoded. Use `parse` to convert, never to decode again.
+              OrderDetails: { path: 'orders/:orderId', parse: { orderId: (value: string) => value.trim() } },
             },
           },
         },
@@ -228,15 +226,16 @@ const linking: LinkingOptions<RootStackParamList> = {
   async getInitialURL() {
     const url = await Linking.getInitialURL();
     if (url) return url;
-    const response = await Notifications.getLastNotificationResponseAsync();
-    return urlFromNotification(response?.notification);
+    const response = Notifications.getLastNotificationResponse();
+    Notifications.clearLastNotificationResponse();   // a JS reload must not replay the tap
+    return urlFromResponse(response);
   },
 
   // Warm start: link events and notification taps while running.
   subscribe(listener) {
     const linkSubscription = Linking.addEventListener('url', ({ url }) => listener(url));
     const notificationSubscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      const url = urlFromNotification(response.notification);
+      const url = urlFromResponse(response);
       if (url) listener(url);
     });
     return () => {
@@ -246,8 +245,13 @@ const linking: LinkingOptions<RootStackParamList> = {
   },
 };
 
-function urlFromNotification(notification: Notifications.Notification | undefined): string | null {
-  const url = notification?.request.content.data?.url;
+// The tap that launched the app can reach both paths above: handle each notification once.
+let handledId: string | null = null;
+
+function urlFromResponse(response: Notifications.NotificationResponse | null): string | null {
+  if (!response || response.notification.request.identifier === handledId) return null;
+  handledId = response.notification.request.identifier;
+  const url = response.notification.request.content.data?.url;
   // Only accept our own URLs from push payloads.
   return typeof url === 'string' && url.startsWith('https://app.example.com/') ? url : null;
 }
@@ -285,13 +289,19 @@ export function RootNavigator() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
+      let restored: Session | null = null;
       try {
         const token = await SecureStore.getItemAsync('refreshToken');
-        if (token && !cancelled) setSession(await refreshSession(token));
-      } finally {
-        if (!cancelled) setRestoring(false);
-        SplashScreen.hideAsync();       // hide the native splash only when we know
+        if (token && !cancelled) restored = await refreshSession(token);   // has its own timeout
+      } catch (error) {
+        // Only a refresh token the server rejects (400/401) means signed out. Offline, a timeout
+        // or a 5xx keeps the cached session, and the API layer refreshes later.
+        if (!isTokenRejected(error)) restored = await loadCachedSession().catch(() => null);
       }
+      if (cancelled) return;
+      setSession(restored);
+      setRestoring(false);
+      void SplashScreen.hideAsync();    // hide the native splash only when we know
     })();
     return () => {
       cancelled = true;
@@ -326,7 +336,7 @@ export function RootNavigator() {
 }
 ```
 
-`<AuthContext value>` uses React 19's context-as-provider syntax. Sign-in calls `setSession`, and the navigator swaps groups on its own. `TabsScreen`, `CheckoutScreen`, `SignInScreen`, `VerifyCodeScreen` and `refreshSession` are app code defined elsewhere.
+`<AuthContext value>` uses React 19's context-as-provider syntax. Sign-in calls `setSession`, and the navigator swaps groups on its own. The screens, `refreshSession`, `isTokenRejected` and `loadCachedSession` are app code defined elsewhere.
 
 ### A pending-link store that survives sign-in
 
@@ -357,7 +367,9 @@ const PROTECTED_PREFIXES = ['orders', 'account', 'checkout'];
 
 export const linking: LinkingOptions<RootStackParamList> = {
   prefixes: ['marketapp://', 'https://app.example.com'],
-  config: { screens: { /* as above */ } },
+  config: { screens: { /* as above, plus SignIn: 'sign-in' */ } },
+  // Mount the container only after the session is restored. On a cold start this runs with the
+  // initial URL, and "still restoring" would look like "signed out".
   getStateFromPath(path, options) {
     const firstSegment = path.replace(/^\//, '').split(/[/?#]/)[0];
     if (!authStore.isSignedIn() && PROTECTED_PREFIXES.includes(firstSegment)) {
@@ -368,18 +380,16 @@ export const linking: LinkingOptions<RootStackParamList> = {
   },
 };
 
-// Called by the auth layer right after a successful sign-in.
+// Call it from an effect of the first signed-in screen (TabsScreen here), not right after
+// setSession: by then the signed-in screens exist.
 export function replayPendingLink() {
+  if (!navigationRef.isReady()) return;
   const path = pendingLink.take();
-  if (!path) return;
-  // Let the signed-in navigator mount first, then open the saved link.
-  requestAnimationFrame(() => {
-    if (navigationRef.isReady()) void Linking.openURL(`marketapp://${path.replace(/^\//, '')}`);
-  });
+  if (path) void Linking.openURL(`marketapp://${path.replace(/^\//, '')}`);
 }
 ```
 
-Replaying through `Linking.openURL` with your own scheme sends the URL back through the same linking pipeline, so parsing, validation and analytics stay in one place.
+Replaying through `Linking.openURL` with your own scheme sends the URL back through the same linking pipeline, so parsing, validation and analytics stay in one place. It does go out through the operating system, and another app could claim the scheme, so for sensitive paths hand the URL to the `listener` you received in `subscribe` instead.
 
 ### Expo Router: rewriting and validating incoming links
 
@@ -389,9 +399,11 @@ import { z } from 'zod';
 
 const legacyListing = z.object({ id: z.string().regex(/^\d+$/) });
 
-export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }): string {
+// `path` is the whole incoming URL (scheme included), or a bare path.
+export function redirectSystemPath({ path }: { path: string; initial: boolean }): string {
   try {
-    const url = new URL(path, 'https://app.example.com');
+    // In marketapp://listings/1 a URL parser reads "listings" as the host, so swap the prefix first.
+    const url = new URL(path.replace(/^marketapp:\/\/\/?/, 'https://app.example.com/'), 'https://app.example.com');
 
     // Legacy format from old emails: /p?id=123 -> /listings/123
     if (url.pathname === '/p') {
@@ -405,7 +417,7 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
     return url.pathname + (url.search || '');
   } catch {
     // Never crash on a malformed link: fall back to home.
-    return initial ? '/' : path;
+    return '/';
   }
 }
 ```
@@ -628,7 +640,7 @@ Write a helper that features and native callbacks can call at any time (even dur
 #### Solution
 
 ```tsx
-import { createNavigationContainerRef, type NavigationContainerRefWithCurrent } from '@react-navigation/native';
+import { CommonActions, createNavigationContainerRef, type NavigationContainerRefWithCurrent } from '@react-navigation/native';
 import type { RootStackParamList } from './types';
 
 export const navigationRef: NavigationContainerRefWithCurrent<RootStackParamList> =
@@ -643,7 +655,9 @@ export function navigateWhenReady<Name extends keyof RootStackParamList>(
     ? [screen: Name, params?: RootStackParamList[Name]]
     : [screen: Name, params: RootStackParamList[Name]]
 ) {
-  const run = () => navigationRef.navigate(...(args as [Name, RootStackParamList[Name]]));
+  // The signature above checks callers; inside a generic function TypeScript cannot, hence the cast.
+  const [screen, params] = args as [screen: string, params?: object];
+  const run = () => navigationRef.dispatch(CommonActions.navigate(screen, params));
   if (navigationRef.isReady()) {
     run();
   } else {
@@ -738,7 +752,7 @@ export default function App() {
 
 #### Solution
 
-**Double counting**: `onStateChange` fires for every state change, not only focus changes: param updates (`setParams`), option changes that update state, nested navigator updates and tab state all trigger it. Logging unconditionally counts the same screen several times. Track the previous route name in a ref and log only when it changes, as in the screen tracking example.
+**Double counting**: `onStateChange` fires for every state change, not only focus changes: param updates (`setParams`), a nested navigator changing its own state and a preloaded screen all trigger it. (Option changes do not: options are not part of the state.) Logging unconditionally counts the same screen several times. Track the previous route name in a ref and log only when it changes, as in the screen tracking example.
 
 **Lost links**: state persistence and linking compete on cold start. When a saved state exists, `initialState` wins and the initial URL is ignored, so a link opened from an email lands on whatever screen was saved, often home. Fix: read the initial URL first; if the app was opened by a link (or a notification), skip restoring persisted state.
 
@@ -746,6 +760,7 @@ export default function App() {
 useEffect(() => {
   (async () => {
     try {
+      // With a custom linking.getInitialURL that also reads notifications, apply the same check to those.
       const initialUrl = await Linking.getInitialURL();
       if (initialUrl == null) {
         // Only restore when not opened by a link, and only a compatible version.
@@ -753,6 +768,8 @@ useEffect(() => {
         const parsed = saved ? (JSON.parse(saved) as { build: string; state: InitialState }) : null;
         if (parsed && parsed.build === APP_BUILD) setInitialState(parsed.state);
       }
+    } catch {
+      storage.remove('NAV_STATE');           // corrupted entry: start fresh
     } finally {
       setReady(true);
     }
@@ -760,7 +777,7 @@ useEffect(() => {
 }, []);
 ```
 
-Also: `JSON.parse` of corrupted storage would crash the app at launch, hence the `try` and `finally` (add a `catch` that deletes the bad entry); saving on every state change should be debounced; the saved state must carry the build so a renamed screen in a new version does not crash restoration; and if `storage` is MMKV, `getString` is synchronous and returns a string, not a promise, so the original `.then` would throw.
+Also: in the original, `JSON.parse` of a corrupted entry rejects the promise, `setReady(true)` never runs and the app stays blank, hence the `catch` and `finally`; saving on every state change should be debounced; `onStateChange` must save `{ build, state }`, so a renamed screen in a new version does not break restoration; and if `storage` is MMKV, `getString` is synchronous and returns a string, not a promise, so the original `.then` would throw.
 
 ## Recap
 

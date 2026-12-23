@@ -545,19 +545,19 @@ A custom shadow node with a measure function plugs into Yoga, so layout is right
 How many host views does this component mount, after view flattening? List them.
 
 ```tsx
-<View style={{ flex: 1 }}>                                   {/* 1 */}
-  <View style={{ padding: 16 }}>                             {/* 2 */}
-    <View style={{ backgroundColor: '#eee', borderRadius: 8 }}> {/* 3 */}
-      <View style={{ flexDirection: 'row' }}>                {/* 4 */}
+<View style={{ flex: 1 }}>{/* 1 */}
+  <View style={{ padding: 16 }}>{/* 2 */}
+    <View style={{ backgroundColor: '#eee', borderRadius: 8 }}>{/* 3 */}
+      <View style={{ flexDirection: 'row' }}>{/* 4 */}
         <Image source={avatar} style={{ width: 40, height: 40 }} />
-        <View style={{ marginLeft: 8 }}>                     {/* 5 */}
+        <View style={{ marginLeft: 8 }}>{/* 5 */}
           <Text>Name</Text>
           <Text>Role</Text>
         </View>
       </View>
     </View>
   </View>
-  <View testID="footer" style={{ height: 50 }} />            {/* 6 */}
+  <View testID="footer" style={{ height: 50 }} />{/* 6 */}
 </View>
 ```
 

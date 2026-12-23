@@ -87,10 +87,10 @@ The rules that make it reliable:
 
 - **Connect when it is useful, not always.** Open on foreground (and only on screens that need it if traffic is heavy), close on background. Reopen on `AppState` becoming `active` and when NetInfo reports connectivity again.
 - **Heartbeat.** Send a small `ping` message every 15 to 30 seconds and expect a `pong`. If none arrives within a timeout, treat the connection as dead and reconnect. This also keeps NAT mappings alive.
-- **Backoff with jitter.** Reconnect after 1, 2, 4, 8 seconds up to a cap, each with random jitter. Reset after a stable connection. Without jitter, a server restart causes every client to reconnect in the same second.
+- **Backoff with jitter.** Reconnect after 1, 2, 4, 8 seconds up to a cap, each with random jitter. Reset only after the connection has proved stable. Without jitter, a server restart causes every client to reconnect in the same second.
 - **Resume, do not assume.** Messages sent while you were disconnected are gone from the socket. Each message carries a server-assigned, monotonically increasing **sequence number** (or event ID). On reconnect, the client sends the last sequence it processed; the server replays from there, or the client fetches the gap over REST.
 - **Idempotent handling.** After a replay you may receive a message twice. Deduplicate by message ID or ignore sequences you have already applied.
-- **Re-authenticate.** The access token may have expired while you were offline. Authenticate each new connection with a fresh token (via the refresh flow from the API layer topic), and handle an auth-failure close code by refreshing and reconnecting once.
+- **Re-authenticate.** The access token may have expired while you were offline. Authenticate each new connection with a valid token, and handle an auth-failure close code by going through the refresh flow from the API layer topic before the next attempt.
 - **Resubscribe.** The server forgets your subscriptions with the connection. The client keeps the list of active subscriptions and sends them again after every reconnect.
 
 ### Feeding a stream into React
@@ -98,7 +98,7 @@ The rules that make it reliable:
 A live map can receive dozens of location updates per second; a busy chat room hundreds of messages per minute. Calling `setState` for every message re-renders on every message. Patterns that scale:
 
 - **Keep the stream outside React.** The socket lives in a service or store module (a Zustand store or a plain class with `subscribe`), not in a component, so navigation and re-renders do not recreate it.
-- **Coalesce.** Buffer messages and flush to the store once per animation frame or every 100 to 250 ms. Ten location updates in one frame become one update with the latest position.
+- **Coalesce.** Buffer messages and flush to the store once per animation frame or every 100 to 250 ms. Ten location updates in one interval become one update with the latest position.
 - **Subscribe narrowly.** Components select only the slice they render (`useStore((s) => s.rides[rideId])`), so a message for ride A does not re-render ride B. React's `useSyncExternalStore` is the primitive underneath most store libraries.
 - **Move per-frame motion off the JS thread.** For a moving car marker, pass positions to the native map animation or a Reanimated shared value rather than re-rendering a React tree per frame (see the Reanimated and worklets topic).
 
@@ -166,13 +166,16 @@ type Status = 'idle' | 'connecting' | 'open' | 'waiting';
 type ServerMessage =
   | { type: 'pong' }
   | { type: 'auth_ok' }
-  | { type: 'event'; seq: number; channel: string; payload: unknown };
+  | { type: 'event'; seq: number; channel: string; payload: unknown };   // seq counts per channel
 
 type Listener = (channel: string, payload: unknown) => void;
+// lastSeq: highest sequence applied, sent on reconnect so the server can replay. null: nothing seen yet.
+type Subscription = { count: number; lastSeq: number | null };
 
 export interface SocketOptions {
   url: string;
-  getToken: () => Promise<string | null>;
+  // Gets the token the server has just rejected (or null), so it can refresh instead of returning it again.
+  getToken: (rejectedToken: string | null) => Promise<string | null>;
   heartbeatMs?: number;
   maxBackoffMs?: number;
 }
@@ -181,14 +184,14 @@ export class SocketClient {
   private ws: WebSocket | null = null;
   private status: Status = 'idle';
   private attempt = 0;
-  private lastSeq = 0;                                   // highest sequence applied, for resume
-  private channels = new Set<string>();                  // resubscribed after each reconnect
+  private run = 0;                                       // changes on every connect and stop: outdates a slow getToken
+  private rejectedToken: string | null = null;
+  private channels = new Map<string, Subscription>();    // resubscribed after each reconnect
   private listeners = new Set<Listener>();
   private statusListeners = new Set<() => void>();
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-  private pongDeadline: ReturnType<typeof setTimeout> | null = null;
+  private deadline: ReturnType<typeof setTimeout> | null = null;       // for auth_ok, later for each pong
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  private wanted = false;                                // does the app want a connection right now?
 
   constructor(private readonly options: SocketOptions) {}
 
@@ -204,71 +207,94 @@ export class SocketClient {
   }
 
   subscribe(channel: string) {
-    this.channels.add(channel);
-    this.send({ type: 'subscribe', channel });
+    const sub = this.channels.get(channel) ?? { count: 0, lastSeq: null };
+    this.channels.set(channel, sub);
+    if (++sub.count === 1 && this.status === 'open') this.sendSubscribe(channel, sub);
+    let active = true;
     return () => {
+      if (!active) return;
+      active = false;
+      if (--sub.count > 0) return;                       // another screen still uses this channel
       this.channels.delete(channel);
       this.send({ type: 'unsubscribe', channel });
     };
   }
 
   start() {
-    this.wanted = true;
-    if (this.status === 'idle' || this.status === 'waiting') this.connect();
+    if (this.status !== 'idle' && this.status !== 'waiting') return;
+    this.attempt = 0;
+    void this.connect();
   }
 
   stop() {
-    this.wanted = false;
+    this.run += 1;
     this.clearTimers();
-    this.ws?.close(1000, 'client stop');
-    this.ws = null;
+    const ws = this.ws;
+    this.ws = null;                                      // its late onclose is ignored
+    ws?.close(1000, 'client stop');
     this.setStatus('idle');
   }
 
   private async connect() {
     this.clearTimers();
     this.setStatus('connecting');
-    const token = await this.options.getToken();       // fresh token for every connection
-    if (!this.wanted) return;                           // stopped while we awaited
+    const run = ++this.run;
+    let token: string | null = null;
+    try {
+      token = await this.options.getToken(this.rejectedToken);
+    } catch {
+      // Handled like a failed connection below.
+    }
+    if (run !== this.run) return;                        // stopped (and maybe restarted) while we awaited
+    if (!token) return this.scheduleReconnect();
 
     const ws = new WebSocket(this.options.url);
     this.ws = ws;
+    this.deadline = setTimeout(() => this.drop(ws), 10_000);   // no auth_ok in time
 
-    ws.onopen = () => {
-      // Authenticate in the first message, then resume from the last applied sequence.
-      ws.send(JSON.stringify({ type: 'auth', token, resumeFrom: this.lastSeq }));
-    };
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'auth', token }));   // authenticate in the first message
 
     ws.onmessage = (event) => {
-      const message = JSON.parse(String(event.data)) as ServerMessage;
+      if (this.ws !== ws) return;
+      let message: ServerMessage;
+      try {
+        message = JSON.parse(String(event.data)) as ServerMessage;
+      } catch {
+        return;                                          // one bad frame must not stop the stream
+      }
       switch (message.type) {
         case 'auth_ok':
-          this.attempt = 0;                             // stable connection: reset backoff
+          this.clearDeadline();
+          this.rejectedToken = null;
           this.setStatus('open');
-          for (const channel of this.channels) this.send({ type: 'subscribe', channel });
-          this.startHeartbeat();
+          // The new connection knows nothing: subscribe again, each channel from its last sequence.
+          for (const [channel, sub] of this.channels) this.sendSubscribe(channel, sub);
+          this.startHeartbeat(ws);
           break;
         case 'pong':
-          if (this.pongDeadline) clearTimeout(this.pongDeadline);
-          this.pongDeadline = null;
+          this.clearDeadline();
+          this.attempt = 0;                              // survived a heartbeat, so it is stable: reset backoff
           break;
-        case 'event':
-          if (message.seq <= this.lastSeq) return;      // duplicate after a replay: ignore
-          this.lastSeq = message.seq;
-          for (const listener of this.listeners) listener(message.channel, message.payload);
+        case 'event': {
+          const sub = this.channels.get(message.channel);
+          if (!sub || (sub.lastSeq !== null && message.seq <= sub.lastSeq)) return;   // duplicate after a replay
+          sub.lastSeq = message.seq;
+          for (const listener of this.listeners) {
+            try {
+              listener(message.channel, message.payload);
+            } catch (e) {
+              console.error('Socket listener failed', e);   // the other listeners still get the event
+            }
+          }
           break;
+        }
       }
     };
 
     ws.onclose = (event) => {
-      if (this.ws !== ws) return;                       // an old socket closing late
-      this.ws = null;
-      this.clearTimers();
-      if (event.code === 4401) {
-        // Application close code agreed with the server: token rejected.
-        // The getToken call on the next attempt goes through the refresh flow.
-      }
-      this.scheduleReconnect();
+      // 4401: application close code agreed with the server, token rejected.
+      if (this.ws === ws && event.code === 4401) this.rejectedToken = token;
+      this.drop(ws);
     };
 
     ws.onerror = () => {
@@ -276,39 +302,53 @@ export class SocketClient {
     };
   }
 
+  /** The one way a connection ends. Does not wait for onclose, which can take very long on a dead network. */
+  private drop(ws: WebSocket) {
+    if (this.ws !== ws) return;                          // an old socket closing late
+    this.ws = null;
+    ws.close();
+    this.scheduleReconnect();
+  }
+
   private scheduleReconnect() {
-    if (!this.wanted) return this.setStatus('idle');
+    this.clearTimers();
     this.setStatus('waiting');
     const cap = Math.min(this.options.maxBackoffMs ?? 30_000, 1_000 * 2 ** this.attempt);
-    const delay = cap / 2 + Math.random() * (cap / 2);  // "equal jitter": never zero, still spread out
+    const delay = cap / 2 + Math.random() * (cap / 2);   // "equal jitter": never zero, still spread out
     this.attempt += 1;
-    this.reconnectTimer = setTimeout(() => this.connect(), delay);
+    this.reconnectTimer = setTimeout(() => void this.connect(), delay);
   }
 
   /** Called when NetInfo reports the network is back: skip the remaining backoff. */
   reconnectNow() {
-    if (this.wanted && this.status === 'waiting') this.connect();
+    if (this.status === 'waiting') void this.connect();
   }
 
-  private startHeartbeat() {
-    const every = this.options.heartbeatMs ?? 20_000;
+  private startHeartbeat(ws: WebSocket) {
     this.heartbeatTimer = setInterval(() => {
       this.send({ type: 'ping' });
-      this.pongDeadline = setTimeout(() => {
-        this.ws?.close(4000, 'heartbeat timeout');      // half-open connection: force reconnect
-      }, 5_000);
-    }, every);
+      this.deadline ??= setTimeout(() => this.drop(ws), 5_000);   // no pong: half-open connection
+    }, this.options.heartbeatMs ?? 20_000);
+  }
+
+  private sendSubscribe(channel: string, sub: Subscription) {
+    this.send({ type: 'subscribe', channel, resumeFrom: sub.lastSeq });
   }
 
   private send(message: object) {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(message));
   }
 
+  private clearDeadline() {
+    if (this.deadline) clearTimeout(this.deadline);
+    this.deadline = null;
+  }
+
   private clearTimers() {
+    this.clearDeadline();
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
-    if (this.pongDeadline) clearTimeout(this.pongDeadline);
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.heartbeatTimer = this.pongDeadline = this.reconnectTimer = null;
+    this.heartbeatTimer = this.reconnectTimer = null;
   }
 
   private setStatus(status: Status) {
@@ -326,9 +366,15 @@ export class SocketClient {
 import { AppState } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { SocketClient } from './socketClient';
-import { getAccessToken } from '../auth/refreshManager';
+import { getAccessToken, refreshAccessToken } from '../auth/refreshManager';
+import { authStore } from '../auth/authStore';
 
-export const socket = new SocketClient({ url: 'wss://rt.example.com/v1', getToken: getAccessToken });
+export const socket = new SocketClient({
+  url: 'wss://rt.example.com/v1',
+  // A rejected token goes through the same single-flight refresh as HTTP.
+  getToken: (rejected) =>
+    rejected ? refreshAccessToken(() => authStore.getState().signOut(), rejected) : getAccessToken(),
+});
 
 export function bindSocketToLifecycle(): () => void {
   // Foreground: connect. Background: close cleanly; iOS would kill it anyway.
@@ -423,8 +469,15 @@ export function ConnectionBanner() {
 // realtime/sse.ts
 export interface SseEvent { id?: string; event: string; data: string }
 
-export function openSse(url: string, token: string, onEvent: (e: SseEvent) => void, lastEventId?: string) {
+export function openSse(
+  url: string,
+  token: string,
+  onEvent: (e: SseEvent) => void,
+  onEnd: (status: number) => void,   // the stream ended or failed (0: network error): back off, then reopen
+  lastEventId?: string,
+) {
   const xhr = new XMLHttpRequest();
+  let closed = false;
   let cursor = 0;          // how much of responseText we have already parsed
   let buffer = '';
 
@@ -436,14 +489,14 @@ export function openSse(url: string, token: string, onEvent: (e: SseEvent) => vo
   xhr.onprogress = () => {
     buffer += xhr.responseText.slice(cursor);
     cursor = xhr.responseText.length;
-    // Events are separated by a blank line.
-    let boundary: number;
-    while ((boundary = buffer.indexOf('\n\n')) !== -1) {
-      const block = buffer.slice(0, boundary);
-      buffer = buffer.slice(boundary + 2);
+    // Events are separated by a blank line; servers may use \n or \r\n.
+    let boundary: RegExpExecArray | null;
+    while ((boundary = /\r?\n\r?\n/.exec(buffer))) {
+      const block = buffer.slice(0, boundary.index);
+      buffer = buffer.slice(boundary.index + boundary[0].length);
       const event: SseEvent = { event: 'message', data: '' };
       const dataLines: string[] = [];
-      for (const line of block.split('\n')) {
+      for (const line of block.split(/\r?\n/)) {
         if (line.startsWith(':')) continue;                       // comment / keep-alive
         const [field, ...rest] = line.split(':');
         const value = rest.join(':').replace(/^ /, '');
@@ -451,13 +504,20 @@ export function openSse(url: string, token: string, onEvent: (e: SseEvent) => vo
         else if (field === 'event') event.event = value;
         else if (field === 'data') dataLines.push(value);
       }
+      if (dataLines.length === 0) continue;                       // only a comment: nothing to deliver
       event.data = dataLines.join('\n');
       onEvent(event);
     }
   };
+  xhr.onloadend = () => {
+    if (!closed) onEnd(xhr.status);
+  };
 
   xhr.send();
-  return () => xhr.abort();   // the caller reconnects with the last seen id
+  return () => {
+    closed = true;
+    xhr.abort();
+  };
 }
 ```
 
@@ -491,16 +551,29 @@ const errorLink = new ErrorLink(({ error, operation }) => {
   }
 });
 
-const wsLink = new GraphQLWsLink(
-  createClient({
-    url: 'wss://api.example.com/graphql',
-    lazy: true,                                   // connect only when a subscription is active
-    connectionParams: async () => ({ authorization: `Bearer ${await getAccessToken()}` }),
-    keepAlive: 15_000,                            // ping every 15 s to detect dead connections
-    retryAttempts: Infinity,
-    shouldRetry: () => true,                      // mobile networks drop often; always retry
-  }),
-);
+let pongTimer: ReturnType<typeof setTimeout> | undefined;
+const wsClient = createClient({
+  url: 'wss://api.example.com/graphql',
+  lazy: true,                                     // connect only when a subscription is active
+  connectionParams: async () => ({ authorization: `Bearer ${await getAccessToken()}` }),
+  keepAlive: 15_000,                              // sends a ping, but does not check that a pong comes back
+  on: {
+    ping: (received) => {
+      if (!received) pongTimer = setTimeout(() => wsClient.terminate(), 5_000);   // dead connection: reconnect
+    },
+    pong: (received) => {
+      if (received) clearTimeout(pongTimer);
+    },
+    closed: () => clearTimeout(pongTimer),
+  },
+  retryAttempts: Infinity,                        // the default is 5
+  // The default wait doubles without a cap; cap it and add jitter.
+  retryWait: (retries) =>
+    new Promise((resolve) => setTimeout(resolve, 500 + Math.random() * Math.min(30_000, 1_000 * 2 ** retries))),
+  // Fatal close codes, such as 4401 for a rejected token, still end the subscription with an error.
+  shouldRetry: () => true,
+});
+const wsLink = new GraphQLWsLink(wsClient);
 
 // Subscriptions go over the WebSocket, everything else over HTTP.
 const transport = ApolloLink.split(
@@ -535,9 +608,11 @@ export const apolloClient = new ApolloClient({
 
 ```tsx
 // features/rides/RideScreen.tsx
-import { gql } from '@apollo/client';
+import { gql, type TypedDocumentNode } from '@apollo/client';
 import { useMutation, useQuery, useSubscription } from '@apollo/client/react';
 import { Pressable, Text, View } from 'react-native';
+
+type Ride = { __typename: 'Ride'; id: string; status: string; etaMinutes: number | null };
 
 const RIDE_FIELDS = gql`
   fragment RideFields on Ride {
@@ -547,23 +622,23 @@ const RIDE_FIELDS = gql`
   }
 `;
 
-const RIDE_QUERY = gql`
+const RIDE_QUERY: TypedDocumentNode<{ ride: Ride }, { id: string }> = gql`
   query Ride($id: ID!) { ride(id: $id) { ...RideFields } }
   ${RIDE_FIELDS}
 `;
 
-const CANCEL_RIDE = gql`
+const CANCEL_RIDE: TypedDocumentNode<{ cancelRide: Ride }, { id: string }> = gql`
   mutation CancelRide($id: ID!) { cancelRide(id: $id) { ...RideFields } }
   ${RIDE_FIELDS}
 `;
 
-const RIDE_UPDATED = gql`
+const RIDE_UPDATED: TypedDocumentNode<{ rideUpdated: Ride }, { id: string }> = gql`
   subscription RideUpdated($id: ID!) { rideUpdated(id: $id) { ...RideFields } }
   ${RIDE_FIELDS}
 `;
 
 export function RideScreen({ rideId }: { rideId: string }) {
-  const { data, loading, error } = useQuery(RIDE_QUERY, { variables: { id: rideId } });
+  const { data, error } = useQuery(RIDE_QUERY, { variables: { id: rideId } });
 
   // The subscription result has __typename and id, so Apollo writes it into Ride:<id>
   // and the query above re-renders with the new status. No manual wiring needed.
@@ -576,12 +651,11 @@ export function RideScreen({ rideId }: { rideId: string }) {
     },
   });
 
-  if (loading && !data) return <Text>Loading…</Text>;
-  if (error) return <Text>Could not load the ride.</Text>;
+  if (!data) return <Text>{error ? 'Could not load the ride.' : 'Loading…'}</Text>;
 
   return (
     <View>
-      <Text>Status: {data?.ride.status}</Text>
+      <Text>Status: {data.ride.status}</Text>
       <Pressable disabled={cancelling} onPress={() => cancelRide({ variables: { id: rideId } })}>
         <Text>Cancel ride</Text>
       </Pressable>
@@ -590,16 +664,19 @@ export function RideScreen({ rideId }: { rideId: string }) {
 }
 ```
 
-With GraphQL Code Generator (`client` preset), `gql` is replaced by a generated `graphql()` function that returns typed documents, so `data.ride.status` is typed from the schema without manual interfaces.
+With GraphQL Code Generator (`client` preset), `gql` is replaced by a generated `graphql()` function that returns typed documents, so `data.ride.status` is typed from the schema without the hand-written `TypedDocumentNode` types above.
 
 ### Updating a list after a create mutation
 
 ```typescript
 // features/rides/useRequestRide.ts
-import { gql } from '@apollo/client';
+import { gql, type TypedDocumentNode } from '@apollo/client';
 import { useMutation } from '@apollo/client/react';
 
-const REQUEST_RIDE = gql`
+type RequestRideData = { requestRide: { __typename: 'Ride'; id: string; status: string; etaMinutes: number | null } };
+type RequestRideVariables = { input: { pickup: string; dropoff: string } };
+
+const REQUEST_RIDE: TypedDocumentNode<RequestRideData, RequestRideVariables> = gql`
   mutation RequestRide($input: RideInput!) {
     requestRide(input: $input) { id status etaMinutes }
   }
@@ -694,7 +771,7 @@ Differences from the browser: React Native accepts a third constructor argument 
 
 On iOS, after the app moves to the background, it gets a few seconds before suspension. The JS thread stops, and the OS tears the socket down. The server sees the connection close or, if the close is not clean, times it out later. Messages sent during those ten minutes are not delivered to this client.
 
-When the user returns, `AppState` changes to `active`. My client reconnects: it gets a fresh access token (it may have expired), opens the socket, authenticates, and sends the last sequence number it processed. The server replays the missed events from its log, or tells the client the gap is too large, in which case the client refetches the current state over REST and starts from the server's current sequence. Then the client resubscribes to its channels.
+When the user returns, `AppState` changes to `active`. My client reconnects: it gets a valid access token (the old one may have expired), opens the socket, authenticates, and resubscribes to its channels with the last sequence number it processed in each. The server replays the missed events from its log, or tells the client the gap is too large, in which case the client refetches the current state over REST and starts from the server's current sequence.
 
 On Android the app may keep running longer, but Doze can cut network access, so I apply the same logic. I also close the socket deliberately on background: it saves battery and server resources and makes behaviour identical on both platforms.
 
@@ -704,7 +781,9 @@ As a state machine with explicit states (idle, connecting, open, waiting) and a 
 
 On close or error, I schedule a reconnect with exponential backoff with jitter: the cap doubles from one second up to around thirty, and the actual delay is randomised within it so thousands of clients do not reconnect simultaneously after a server restart. I reset the attempt counter only after the connection is authenticated and stable. Two events skip the remaining backoff: the app returning to the foreground and NetInfo reporting the network is back.
 
-After reconnecting I re-authenticate with a fresh token, resume from the last processed sequence, and resubscribe to every active channel. I also ignore close events from stale sockets (an old socket's `onclose` arriving after a new one has opened), which otherwise schedules a second, duplicate connection.
+If the network is dead, `onclose` can take a long time, so a missed heartbeat drops the socket and schedules the reconnect without waiting for it.
+
+After reconnecting I re-authenticate with a valid token and resubscribe to every active channel, each from its last processed sequence. I also ignore close events from stale sockets (an old socket's `onclose` arriving after a new one has opened), which otherwise schedules a second, duplicate connection.
 
 ### Q5. Why do you need an application-level heartbeat if TCP already has keep-alive?
 
@@ -724,7 +803,7 @@ Replays and retries mean the client can see a message twice, so handling must be
 
 The stutter is almost certainly the JS thread: each update triggers a state update and a re-render of the map screen, plus JSON parsing, so the thread cannot keep up with frames.
 
-First, coalesce: keep incoming positions in a buffer outside React and flush once per animation frame, keeping only the latest position per vehicle. Fifty updates become at most sixty flushes per second, usually fewer. Second, narrow the re-render: store positions in an external store and have each marker subscribe only to its own vehicle, so one vehicle moving does not re-render the others. Third, move animation off the JS thread: give the native map component the target coordinate and let it animate the marker natively, or drive it with a Reanimated shared value. Finally, ask whether 50 per second is needed at all: the server can throttle to a few updates per second per vehicle, and the client can interpolate.
+First, coalesce: keep incoming positions in a buffer outside React, keeping only the latest position per vehicle, and flush every 100 to 250 ms. Fifty updates become four to ten flushes per second. (Flushing once per frame helps with bursts, but fifty evenly spaced updates would still cause up to fifty renders.) Second, narrow the re-render: store positions in an external store and have each marker subscribe only to its own vehicle, so one vehicle moving does not re-render the others. Third, move animation off the JS thread: give the native map component the target coordinate and let it animate the marker natively, or drive it with a Reanimated shared value. Finally, ask whether 50 per second is needed at all: the server can throttle to a few updates per second per vehicle, and the client can interpolate.
 
 I would confirm with the React DevTools Profiler (render counts) and the Performance panel in React Native DevTools (JS thread busy time) before and after.
 
@@ -760,7 +839,7 @@ For a large app with many teams and a GraphQL-first backend designed for it, Rel
 
 Usually over a WebSocket using the `graphql-ws` protocol: the client opens the socket, sends a `connection_init` message with parameters such as the auth token, then a `subscribe` message per operation, and receives `next` messages with results. The older `subscriptions-transport-ws` protocol is deprecated, so client and server must agree on which one they speak. SSE-based transports (`graphql-sse`) are an alternative where WebSockets are problematic.
 
-On mobile, everything from the WebSocket questions applies: the connection dies in the background, on network changes and on idle timeouts. With `graphql-ws` I enable `lazy` connections (connect only while a subscription is active), a `keepAlive` ping, unlimited retries with backoff, and `connectionParams` as an async function so each reconnect fetches a fresh token. And I never rely on a subscription alone for correctness: on reconnect or foreground I refetch the queries that matter, because events during the gap are lost.
+On mobile, everything from the WebSocket questions applies: the connection dies in the background, on network changes and on idle timeouts. With `graphql-ws` I enable `lazy` connections (connect only while a subscription is active), a `keepAlive` ping with a timer that terminates the socket when no pong comes back, unlimited retries with capped backoff, and `connectionParams` as an async function so each reconnect reads the current token. And I never rely on a subscription alone for correctness: on reconnect or foreground I refetch the queries that matter, because events during the gap are lost.
 
 ### Q13. What does this code do wrong?
 
@@ -775,7 +854,7 @@ function Chat({ roomId }: { roomId: string }) {
 }
 ```
 
-Three bugs and two design problems. First, the stale closure: `messages` inside `onmessage` is the value from the first render, always `[]`, so each new message replaces the list with a single item. It needs the updater form, `setMessages((prev) => [...prev, msg])`. Second, no cleanup: changing `roomId` or unmounting leaves the old socket open, so you leak connections and receive messages from the old room into the new screen. The effect must return `() => ws.close()`. Third, no error or reconnect handling at all.
+Three bugs and two design problems. First, the stale closure: `messages` inside `onmessage` is the value from the render in which the effect ran (`[]` after mounting), so each new message replaces the list with a single item. It needs the updater form, `setMessages((prev) => [...prev, msg])`. Second, no cleanup: changing `roomId` or unmounting leaves the old socket open, so you leak connections and receive messages from the old room into the new screen (and the old room's messages stay in state). The effect must return `() => ws.close()`. Third, no error or reconnect handling at all.
 
 Design: the socket belongs in a service outside the component so it survives re-renders and can reconnect, resume and resubscribe; and history should load from the server (and local storage) with the socket only delivering new messages, deduplicated by ID.
 
@@ -791,7 +870,7 @@ The user's message must appear instantly, survive a reconnect, and never duplica
 
 The client generates a client ID (a UUID) for the message and calls the mutation with an `optimisticResponse` that includes a temporary object with that ID and a `pending` status. In `update`, I add a reference to the room's message list with `cache.modify`. Apollo renders the optimistic version immediately; when the server responds, the real object replaces the optimistic layer. If the mutation fails, Apollo removes the optimistic layer, and I keep the message in a local outbox with a "tap to retry" state instead of losing what the user typed.
 
-The server stores the client ID and deduplicates on it, so retrying after a timeout cannot create a second message. When the same message arrives back through the subscription, the cache write is idempotent because the list update checks for the existing reference.
+The server uses the client ID as the message's `id` and deduplicates on it, so retrying after a timeout cannot create a second message. When the same message arrives back through the subscription, it has the same cache key, so the list update finds the existing reference and adds nothing.
 
 ### Q16. What are persisted queries and why do they matter on mobile?
 
@@ -834,7 +913,7 @@ export function nextDelay(attempt: number, baseMs = 1_000, capMs = 30_000): numb
   return Math.floor(Math.random() * ceiling);
 }
 
-// attempt 0 -> 0..1000 ms, attempt 3 -> 0..8000 ms, attempt 10 -> 0..30000 ms
+// attempt 0 -> below 1000 ms, attempt 3 -> below 8000 ms, attempt 10 -> below 30000 ms
 ```
 
 Without jitter, every client that lost its connection at the same moment (a server deploy) retries at exactly the same moments, producing synchronised spikes that can take the server down again. Randomising spreads reconnections evenly over the window. "Full jitter" can produce very short delays; "equal jitter" (half the ceiling plus a random half) guarantees a minimum wait if immediate retries are undesirable.
@@ -866,9 +945,10 @@ export class SequencedApplier<T> {
     // Apply every contiguous message we now have.
     while (this.pending.has(this.lastApplied + 1)) {
       const next = this.lastApplied + 1;
-      this.apply(this.pending.get(next)!);
+      const nextMessage = this.pending.get(next)!;
       this.pending.delete(next);
-      this.lastApplied = next;
+      this.lastApplied = next;            // advance first: one message that throws must not block the rest
+      this.apply(nextMessage);
     }
 
     // A gap we are unlikely to fill from the live stream: ask the server.
@@ -877,10 +957,16 @@ export class SequencedApplier<T> {
       this.requestResync(this.lastApplied);
     }
   }
+
+  /** The server cannot fill the gap: after loading a snapshot, continue from its sequence. */
+  resetTo(seq: number) {
+    this.lastApplied = seq;
+    this.pending.clear();
+  }
 }
 ```
 
-In production I would also start a short timer when a gap appears and request the missing range if it is not filled within, say, two seconds, rather than waiting for the buffer limit.
+In production I would also start a short timer when a gap appears and request the missing range if it is not filled within, say, two seconds, rather than waiting for the buffer limit: in a quiet channel the limit may never be reached and the held messages would never show.
 
 ### Problem 3: Pagination field policy
 
@@ -923,9 +1009,9 @@ export const cache = new InMemoryCache({
 - Pick transports per need: polling for rare updates, SSE for server-to-client streams, WebSockets for bidirectional traffic, push notifications for anything that must reach a backgrounded app, plus a REST refetch on foreground.
 - React Native's `WebSocket` is native (SocketRocket-based on iOS, OkHttp on Android), accepts handshake `headers`, answers pings natively, and delivers messages to the JS thread.
 - Mobile sockets die on background, network switches and idle timeouts: run an explicit state machine, close on background, reconnect on foreground and network return.
-- Reliability needs backoff with jitter, an application-level heartbeat, a fresh token per connection, resubscription, sequence numbers with resume, and idempotent handling.
+- Reliability needs backoff with jitter, an application-level heartbeat, a valid token per connection, resubscription, sequence numbers with resume, and idempotent handling.
 - Coalesce high-frequency streams outside React, flush per frame, and select narrowly; animate moving markers natively.
 - React Native has no built-in `EventSource`: use a library, `expo/fetch` streaming or XHR `onprogress`.
 - GraphQL gives one round trip per screen and typed codegen; the normalised cache (`__typename` plus `id`) updates objects everywhere, but list membership and pagination need `update`, `cache.modify` and field policies.
 - Apollo Client 4 moved hooks to `@apollo/client/react`, requires `rxjs`, uses an explicit `HttpLink`, and replaces `ApolloError` with `CombinedGraphQLErrors` and `ServerError`.
-- Subscriptions use the `graphql-ws` protocol; configure lazy connect, keep-alive and retries, and never rely on them alone for correctness.
+- Subscriptions use the `graphql-ws` protocol; configure lazy connect, keep-alive with a pong deadline and capped retries, and never rely on them alone for correctness.

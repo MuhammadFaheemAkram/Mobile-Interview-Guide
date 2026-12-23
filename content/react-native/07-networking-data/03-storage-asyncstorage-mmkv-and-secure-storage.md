@@ -42,17 +42,17 @@ The rule of thumb: key-value stores hold **small** values that you read **whole*
 How it works:
 
 - Every call goes from JavaScript to a native module and back asynchronously. Even reading one boolean needs an `await`, which means components render once with a default value and again when the value arrives, unless you hydrate before rendering.
-- On Android the classic implementation is an SQLite table; on iOS it writes files in the app's Application Support directory. Neither is encrypted beyond the operating system's file protection.
+- On Android the classic implementation is an SQLite table; on iOS it writes files in the app's Application Support directory (the named instances of v3 use SQLite on both). Neither is encrypted beyond the operating system's file protection.
 - The Android implementation has historically had a total size cap (6 MB by default, configurable), which surprises teams that persist a whole query cache into it.
 
-**AsyncStorage v3** (2025) changed the API:
+**AsyncStorage v3** changed the API:
 
 - It is no longer a single global store. You create isolated, named instances with `createAsyncStorage('user')`.
 - Callbacks were removed; every method is promise-based.
-- `multiGet`, `multiSet` and `multiRemove` were renamed to `getMany`, `setMany` and `removeMany` (`getMany` returns a record keyed by name with `null` for missing keys).
+- `multiGet`, `multiSet` and `multiRemove` were renamed to `getMany`, `setMany` and `removeMany`, on the default export too (`getMany` returns a record keyed by name with `null` for missing keys).
 - `mergeItem` was removed because its behaviour was inconsistent across platforms, and the `useAsyncStorage` hook was removed for now.
 - Errors are `AsyncStorageError` instances with a `type`.
-- The default export keeps working with the v2 backend, so existing data stays readable and you can migrate instance by instance. v3 needs React Native 0.76 or later.
+- The default export has the new method names but keeps using the v2 storage, so existing data stays readable and you can migrate instance by instance. v3 needs React Native 0.76 or later.
 
 AsyncStorage is still the most portable choice (it works in Expo Go and on the web) and fine for a handful of values. For anything read at startup or on a hot path, MMKV is better.
 
@@ -112,7 +112,7 @@ The Android Keystore holds **keys, not data**. Keys are generated inside a Trust
 | --- | --- | --- |
 | API | `setItemAsync`, `getItemAsync`, `deleteItemAsync` (plus blocking `setItem` and `getItem`), key and string value | `setGenericPassword` and `getGenericPassword` (username and password pair per service), internet credentials |
 | iOS options | `keychainAccessible`, `keychainService`, `accessGroup`, `requireAuthentication` | Accessible, access control flags, access group, authentication prompts |
-| Android | Values in SharedPreferences encrypted with a Keystore key; `requireAuthentication` maps to user authentication on the key | Keystore-backed ciphers with selectable storage types |
+| Android | Values in SharedPreferences encrypted with a Keystore key; `requireAuthentication` (`'biometry'` or `'deviceCredentials'`, booleans deprecated since SDK 59) maps to user authentication on the key | Keystore-backed ciphers with selectable storage types |
 | Biometrics | `requireAuthentication` and `canUseBiometricAuthentication()` | Fine-grained access control and security level checks |
 | Setup | Config plugin (`faceIDPermission`, `configureAndroidBackup`) | Native install, manual `NSFaceIDUsageDescription` |
 
@@ -185,7 +185,7 @@ export function writeJson(storage: ReturnType<typeof createMMKV>, key: string, v
   storage.set(key, JSON.stringify(value));
 }
 
-// Primitive values are stored natively, without JSON.
+// Usage, elsewhere in the app. Primitive values are stored natively, without JSON.
 settingsStorage.set('onboarding.done', true);
 const done = settingsStorage.getBoolean('onboarding.done') ?? false;   // synchronous
 settingsStorage.remove('legacy.flag');                                  // v4: remove, not delete
@@ -205,13 +205,26 @@ function toHex(bytes: Uint8Array): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function getOrCreateKey(): Promise<string> {
+let keyPromise: Promise<string> | null = null;
+
+// Shared, so two parallel callers can never create two different keys.
+function getOrCreateKey(): Promise<string> {
+  keyPromise ??= loadOrCreateKey().catch((e) => {
+    keyPromise = null;                                // for example a locked Keychain: try again next time
+    throw e;
+  });
+  return keyPromise;
+}
+
+async function loadOrCreateKey(): Promise<string> {
   const existing = await SecureStore.getItemAsync(KEY_NAME);
   if (existing) return existing;
   // 16 random bytes as 32 hex characters: fits AES-256's 32-byte key limit with 128 bits of entropy.
   const key = toHex(Crypto.getRandomBytes(16));
-  // AFTER_FIRST_UNLOCK: background tasks can open the store while the phone is locked.
-  await SecureStore.setItemAsync(KEY_NAME, key, { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK });
+  // Background tasks can open the store while the phone is locked; the key never leaves this device.
+  await SecureStore.setItemAsync(KEY_NAME, key, {
+    keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
+  });
   return key;
 }
 
@@ -230,7 +243,7 @@ export function getUserStore() {
 }
 ```
 
-The accessibility choice matters: `AFTER_FIRST_UNLOCK` lets a background task or a notification extension open the store while the phone is locked; `WHEN_UNLOCKED` (the default) is stricter but makes background reads fail. `expo-secure-store` has deprecated `AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY`, so the code uses `AFTER_FIRST_UNLOCK`. If the key must never move to another device through an encrypted iTunes or Finder backup, `WHEN_UNLOCKED_THIS_DEVICE_ONLY` is the non-deprecated "this device only" option, at the cost of background access.
+The accessibility choice matters: the `AFTER_FIRST_UNLOCK` classes let a background task or a notification extension open the store while the phone is locked; `WHEN_UNLOCKED` (the default) is stricter but makes background reads fail. The `_THIS_DEVICE_ONLY` variant of either keeps the item from moving to another device through a backup. Only `ALWAYS` and `ALWAYS_THIS_DEVICE_ONLY` are deprecated.
 
 ### Storing tokens with `expo-secure-store`
 
@@ -269,7 +282,7 @@ import * as SecureStore from 'expo-secure-store';
 export async function saveQuickUnlockSecret(secret: string) {
   if (!SecureStore.canUseBiometricAuthentication()) return false;
   await SecureStore.setItemAsync('quickUnlock', secret, {
-    requireAuthentication: true,                      // iOS: current biometry set; Android: user auth on the key
+    requireAuthentication: 'biometry',                // iOS: current biometry set; Android: user auth on the key
     authenticationPrompt: 'Unlock with biometrics',
   });
   return true;
@@ -279,7 +292,7 @@ export async function readQuickUnlockSecret(): Promise<string | null> {
   try {
     // Shows the system biometric prompt.
     return await SecureStore.getItemAsync('quickUnlock', {
-      requireAuthentication: true,
+      requireAuthentication: 'biometry',              // before SDK 59: true
       authenticationPrompt: 'Unlock with biometrics',
     });
   } catch {
@@ -387,7 +400,7 @@ export const clearDrafts = () => draftStorage.clear();   // clears only this ins
 
 ```typescript
 // storage/migrateFromAsyncStorage.ts
-import AsyncStorage from '@react-native-async-storage/async-storage';   // legacy default export, v2 backend
+import AsyncStorage from '@react-native-async-storage/async-storage';   // default export: still the v2 storage
 import { settingsStorage } from './kv';
 
 const MIGRATION_FLAG = 'migration.asyncStorageToMmkv.done';
@@ -396,8 +409,9 @@ export async function migrateFromAsyncStorage() {
   if (settingsStorage.getBoolean(MIGRATION_FLAG)) return;
 
   const keys = await AsyncStorage.getAllKeys();
-  const entries = await AsyncStorage.multiGet(keys);
-  for (const [key, value] of entries) {
+  const entries = await AsyncStorage.getMany(keys);   // multiGet before v3
+  for (const [key, value] of Object.entries(entries)) {
+    // Values stay strings: 'true' must be read with getString, not getBoolean. Tokens go to secure storage instead.
     // Do not overwrite values the new code may already have written.
     if (value !== null && !settingsStorage.contains(key)) settingsStorage.set(key, value);
   }
@@ -407,7 +421,7 @@ export async function migrateFromAsyncStorage() {
 }
 ```
 
-Run it before the app renders (for example while the splash screen is visible), because state stores read MMKV synchronously at import time.
+Run it while the splash screen is visible and before the modules that create the state stores are imported, because those read MMKV synchronously at import time.
 
 ### Detecting a reinstall and clearing stale Keychain items
 
@@ -419,7 +433,9 @@ import { tokenStore } from './tokenStore';
 export async function clearStaleKeychainOnReinstall() {
   // MMKV lives in the app container and is deleted on uninstall; Keychain items may survive.
   if (settingsStorage.getBoolean('install.seen')) return;
-  await tokenStore.clear();
+  // Existing users have no flag either when this code first ships. Other local data means an update, not a
+  // reinstall: without this check, the update would log everyone out. Run it before anything writes settings.
+  if (settingsStorage.getAllKeys().length === 0) await tokenStore.clear();
   settingsStorage.set('install.seen', true);
 }
 ```
@@ -436,16 +452,18 @@ import { deleteUserFiles } from '../files';
 import CookieManager from '@react-native-cookies/cookies';
 
 export async function wipeUserData() {
+  await queryClient.cancelQueries();            // a late response must not refill the cache
   queryClient.clear();                          // in-memory server cache
   cacheStorage.clearAll();                      // persisted caches
   getUserStoreIfOpen()?.clearAll();             // per-user encrypted store
   settingsStorage.remove('session.userId');     // keep device-level settings such as theme
-  await Promise.allSettled([
+  const results = await Promise.allSettled([
     tokenStore.clear(),                         // Keychain or Keystore
     closeAndDeleteDatabase(),                   // SQLite file
     deleteUserFiles(),                          // downloads, cached attachments
     CookieManager.clearAll(),                   // native cookie store
   ]);
+  for (const r of results) if (r.status === 'rejected') console.error('Wipe step failed', r.reason);
 }
 ```
 
@@ -491,7 +509,7 @@ It is a string key-value store implemented by a native module: historically SQLi
 
 Limitations: strings only, so everything goes through `JSON.stringify` and `JSON.parse`; asynchronous reads mean the first render cannot use persisted values unless you hydrate before rendering, which causes flashes of default state; no encryption; no queries, so filtering means loading everything; and the Android implementation has historically had a total size cap of about 6 MB by default.
 
-Version 3 modernised the API: named instances through `createAsyncStorage`, promise-only methods, `getMany`, `setMany` and `removeMany` instead of the `multi*` methods, no `mergeItem`, and typed `AsyncStorageError`s, while the default export keeps the v2 backend so existing data is not lost.
+Version 3 modernised the API: named instances through `createAsyncStorage`, promise-only methods, `getMany`, `setMany` and `removeMany` instead of the `multi*` methods, no `mergeItem`, and typed `AsyncStorageError`s, while the default export keeps the v2 storage so existing data is not lost.
 
 ### Q3. Why is MMKV so much faster than AsyncStorage?
 
@@ -527,7 +545,7 @@ Better: refresh token (and access token if it must survive restarts) in secure s
 
 Generate a random key on first use with a cryptographically secure source (`expo-crypto`'s `getRandomBytes` or `crypto.getRandomValues` from a polyfill), store it in secure storage, and pass it to the store when opening it: `createMMKV({ id, encryptionKey, encryptionType: 'AES-256' })` for MMKV, or SQLCipher with `PRAGMA key` for SQLite. MMKV's key is limited to 16 bytes for AES-128 and 32 bytes for AES-256, so I encode enough random bytes to fit.
 
-The key's accessibility class is a product decision: `AFTER_FIRST_UNLOCK` if background tasks or extensions must read the data while the phone is locked, `WHEN_UNLOCKED_THIS_DEVICE_ONLY` if it must never leave the device and background access is not needed.
+The key's accessibility class is a product decision: an `AFTER_FIRST_UNLOCK` class if background tasks or extensions must read the data while the phone is locked, a `WHEN_UNLOCKED` class if not, and for a key normally the `_THIS_DEVICE_ONLY` variant, so it never leaves the device.
 
 What it protects: data at rest from backups, file extraction and lost devices. What it does not: an attacker who can run code in your app's process on a compromised device, because the app must be able to read the key. I say that explicitly rather than presenting encryption as absolute.
 
@@ -548,21 +566,21 @@ Rules I enforce: validate the migrated result with a schema; if migration fails 
 
 ### Q10. How do you migrate an existing app from AsyncStorage to MMKV without losing data?
 
-A one-time, idempotent migration on startup, before stores hydrate: check a "migrated" flag in MMKV; if absent, read all AsyncStorage keys with `getAllKeys` and `multiGet` (or `getMany` on v3 instances), copy each value into MMKV unless MMKV already has that key, then set the flag. I keep the old AsyncStorage data for at least one release so a rollback or a bad migration can be recovered, and delete it in a later version once metrics show success. I log the number of keys migrated and any failures.
+A one-time, idempotent migration on startup, before stores hydrate: check a "migrated" flag in MMKV; if absent, read all AsyncStorage keys with `getAllKeys` and `getMany` (`multiGet` before v3), copy each value into MMKV unless MMKV already has that key, then set the flag. I keep the old AsyncStorage data for at least one release so a rollback or a bad migration can be recovered, and delete it in a later version once metrics show success. I log the number of keys migrated and any failures.
 
-Two details: the default AsyncStorage export in v3 still reads the v2 backend, so old data remains accessible during the migration; and because MMKV-backed stores hydrate at import time, the migration must run before those modules are imported, for example in the app entry file behind the splash screen.
+Two details: the default AsyncStorage export in v3 still reads the v2 storage, so old data remains accessible during the migration; and because MMKV-backed stores hydrate at import time, the migration must run before those modules are imported, for example in the app entry file behind the splash screen.
 
 ### Q11. What happens to the user's data when they uninstall and reinstall the app?
 
 On Android, everything in the app's private storage is deleted, including SharedPreferences, MMKV files, SQLite databases and Keystore keys. Auto Backup may later restore files and preferences from the user's Google account, unless excluded, but Keystore keys are never restored, so restored ciphertext cannot be decrypted.
 
-On iOS, the app container (files, MMKV, SQLite, `UserDefaults`) is deleted, but Keychain items can remain. A reinstall can therefore find a refresh token from the previous installation, possibly belonging to a previous owner of the device. I handle it explicitly: a flag in MMKV marks that this installation has launched; if the flag is missing, I delete the app's Keychain items before reading the session. Apple has changed this behaviour in betas before, so I do not rely on it either way.
+On iOS, the app container (files, MMKV, SQLite, `UserDefaults`) is deleted, but Keychain items can remain. A reinstall can therefore find a refresh token from the previous installation, possibly belonging to a previous owner of the device. I handle it explicitly: a flag in MMKV marks that this installation has launched; if the flag is missing and there is no other local data (an existing user updating to the first version with this check has data but no flag), I delete the app's Keychain items before reading the session. Apple has changed this behaviour in betas before, so I do not rely on it either way.
 
 ### Q12. How would you implement "unlock with Face ID" for a banking app?
 
 The biometric check must protect a secret, not just show a prompt. A design that calls a local authentication API and then reads the token from ordinary storage can be bypassed on a compromised device by skipping the check.
 
-So I store a secret (a refresh token or a key that unlocks the local session) with access control that requires biometrics: `requireAuthentication: true` in `expo-secure-store` or access control flags in `react-native-keychain`. Reading it triggers the system prompt, and the OS releases the secret only after successful authentication. With "current biometry set" semantics, enrolling a new fingerprint invalidates the item, which is what a bank wants: someone who adds their own face to the phone cannot unlock the app.
+So I store a secret (a refresh token or a key that unlocks the local session) with access control that requires biometrics: `requireAuthentication: 'biometry'` (`true` before SDK 59) in `expo-secure-store` or access control flags in `react-native-keychain`. Reading it triggers the system prompt, and the OS releases the secret only after successful authentication. With "current biometry set" semantics, enrolling a new fingerprint invalidates the item, which is what a bank wants: someone who adds their own face to the phone cannot unlock the app.
 
 Fallbacks: if the read fails (cancelled, locked out, invalidated), go to password login and offer to re-enrol. On the server side, the refresh token stays revocable and bound to the device, so losing the phone means revoking the session, not trusting local storage forever.
 
@@ -701,7 +719,7 @@ AppState.addEventListener('change', (state) => {
 });
 ```
 
-This is a trailing throttle: at most two writes per second, never losing the last keystroke, plus a flush on background because iOS may terminate the suspended app without further notice.
+This is a trailing throttle: at most two writes per second, always ending with the latest text (a crash can lose at most the last half second), plus a flush on background because iOS may terminate the suspended app without further notice.
 
 ### Problem 3: Review a storage design
 
@@ -720,7 +738,7 @@ A teammate proposes: "We will store the whole Redux state in AsyncStorage with r
 ## Recap
 
 - Secrets in the Keychain or Keystore; small state in MMKV (or AsyncStorage); structured data in SQLite; large binaries as files with paths in the database.
-- AsyncStorage is asynchronous and string-only, unencrypted, and historically capped at about 6 MB on Android. v3 adds named instances (`createAsyncStorage`), `getMany`/`setMany`/`removeMany`, removes `mergeItem`, and keeps the v2 backend behind the default export.
+- AsyncStorage is asynchronous and string-only, unencrypted, and historically capped at about 6 MB on Android. v3 adds named instances (`createAsyncStorage`), `getMany`/`setMany`/`removeMany`, removes `mergeItem`, and keeps the v2 storage behind the default export.
 - MMKV is memory-mapped, append-only with compaction, synchronous through JSI; v4 is a Nitro Module (`createMMKV`, `remove`, React Native 0.75+), supports AES-128 or AES-256 encryption and multi-process mode, and does not run in Expo Go.
 - The Keychain stores data and can survive uninstall; the Keystore stores keys and everything is deleted on uninstall; exclude secure entries from Android Auto Backup.
 - `expo-secure-store` options: `keychainAccessible`, `keychainService`, `accessGroup`, `requireAuthentication`; keep values small (some iOS versions reject about 2 KB and above).

@@ -100,7 +100,7 @@ So a component re-renders only when **its selector's result changes by `Object.i
 
 ### Why version 5 can loop, and what `useShallow` does
 
-`useSyncExternalStore` calls `getSnapshot` during render and again to check consistency. If it returns a different reference for the same store state, React assumes the store changed while rendering and renders again, which calls `getSnapshot` again, which returns yet another new object. React stops this with "Maximum update depth exceeded" or a "getSnapshot should be cached" warning. Version 4 hid the problem by using the `use-sync-external-store` shim with an equality function; version 5 uses React's hook directly and exposes it.
+`useSyncExternalStore` calls `getSnapshot` during render and again to check consistency. If it returns a different reference for the same store state, React assumes the store changed while rendering and renders again, which calls `getSnapshot` again, which returns yet another new object. In development React logs "The result of getSnapshot should be cached", and the loop ends with a "Maximum update depth exceeded" error. Version 4 hid the problem because the `use-sync-external-store` with-selector helper it used remembers the selected value for each state snapshot; version 5 uses React's hook directly and exposes it.
 
 `useShallow` fixes it by remembering the previous result and returning **the previous reference** whenever the new result is shallowly equal:
 
@@ -115,7 +115,7 @@ function useShallow<S, U>(selector: (state: S) => U): (state: S) => U {
 }
 ```
 
-`shallow` compares objects key by key, arrays item by item, and also `Map` and `Set` entries, all with `Object.is`. It does not look deeper. So `useShallow((s) => ({ count: s.count, total: s.total }))` is safe, and `useShallow((s) => s.lines.map((l) => l.id))` is safe because ids are strings, but `useShallow((s) => s.lines.map((l) => ({ ...l })))` re-renders every time because every item is a new object.
+`shallow` compares objects key by key, arrays item by item, and also `Map` and `Set` entries, all with `Object.is`. It does not look deeper. So `useShallow((s) => ({ count: s.count, total: s.total }))` is safe, and (with `lines` as an array) `useShallow((s) => s.lines.map((l) => l.id))` is safe because ids are strings, but `useShallow((s) => s.lines.map((l) => ({ ...l })))` still loops, because every item is a new object and the comparison never succeeds.
 
 ### Middleware: wrapping the initialiser
 
@@ -143,7 +143,7 @@ Order matters. The rule of thumb: `immer` innermost (it changes how `set` is cal
 
 ### Persist in React Native
 
-`persist` defaults to `localStorage`, which React Native does not have; without an explicit `storage`, Zustand warns that the storage is unavailable and nothing is saved. You must pass `createJSONStorage(() => yourStorage)` with an object exposing `getItem`, `setItem` and `removeItem`.
+`persist` defaults to `window.localStorage`, which React Native does not have. Without an explicit `storage`, creating the store looks fine, but in current 5.x the first `set` updates the state in memory and then throws a `TypeError` about `setItem` of undefined (older versions only logged that the storage is unavailable). You must pass `createJSONStorage(() => yourStorage)` with an object exposing `getItem`, `setItem` and `removeItem`.
 
 What happens on creation:
 
@@ -152,7 +152,7 @@ What happens on creation:
 3. `merge(persisted, current)` combines them, by default a **shallow** merge (`{ ...current, ...persisted }`).
 4. The store is updated and `onFinishHydration` listeners run.
 
-With a **synchronous** storage such as MMKV, all of that happens synchronously inside store creation, so the first render already sees persisted data. With an **asynchronous** storage such as AsyncStorage, the first render sees defaults and hydration lands a moment later, so screens that depend on persisted data must wait for `hasHydrated()`.
+With a **synchronous** storage such as MMKV, all of that happens synchronously inside store creation, so the first render already sees persisted data. With an **asynchronous** storage such as AsyncStorage, the first render sees defaults and hydration lands a moment later, so screens that depend on persisted data must wait for `hasHydrated()`. A `set` made before hydration finishes is lost in memory for every persisted field, because the stored value is merged over the current state.
 
 After hydration, `persist` writes `partialize(state)` to storage after **every** `set`. With MMKV that is a fast synchronous write; with a large state and frequent updates it is still worth partialising aggressively or debouncing in a custom storage.
 
@@ -329,7 +329,7 @@ export const usePrefsStore = create<PrefsState>()(
       partialize: (s): PersistedPrefs => ({ currency: s.currency, haptics: s.haptics, recentSearches: s.recentSearches }),
       migrate: (persisted, fromVersion) => {
         const old = (persisted ?? {}) as Record<string, unknown>;
-        // v1 stored currency in lowercase; v2 renamed vibration to haptics.
+        // v1 stored currency in lowercase; v3 renamed vibration to haptics and added recentSearches.
         if (fromVersion < 2) {
           old.currency = String(old.currency ?? 'usd').toUpperCase();
         }
@@ -377,6 +377,8 @@ export function useHydrated(store: PersistApi): boolean {
 
 // Usage with an AsyncStorage-backed store:
 // const ready = useHydrated(useDraftsStore);
+// If reading or migrating fails, hasHydrated() stays false: drop the bad value in
+// onRehydrateStorage and call persist.rehydrate(), or this gate never opens.
 // if (!ready) return <SplashPlaceholder />;
 ```
 
@@ -535,12 +537,14 @@ type SessionState = {
 };
 
 export const useSessionStore = create<SessionState>()(
-  subscribeWithSelector((set) => ({
+  subscribeWithSelector((set, get) => ({
     status: 'restoring',
     userId: null,
     actions: {
       restore: async () => {
-        const userId = await SecureStore.getItemAsync('userId');
+        // An unreadable entry counts as signed out instead of leaving the app on the splash screen.
+        const userId = await SecureStore.getItemAsync('userId').catch(() => null);
+        if (get().status !== 'restoring') return;     // a sign-in finished first: keep it
         set({ status: userId ? 'signedIn' : 'signedOut', userId });
       },
       // Tokens go to the Keychain or Keystore through SecureStore; the store keeps only the user id.
@@ -641,14 +645,13 @@ export function DownloadProgress({ id }: { id: string }) {
   // getState() here only seeds the initial value; updates arrive through the subscription below.
   const progress = useSharedValue(useDownloadStore.getState().progress[id] ?? 0);
 
-  useEffect(
-    () =>
-      useDownloadStore.subscribe((state) => {
-        const p = state.progress[id] ?? 0;
-        progress.value = withTiming(p, { duration: 120 });
-      }),                                                 // subscribe returns the unsubscribe function
-    [id, progress],
-  );
+  useEffect(() => {
+    const push = (state: { progress: Record<string, number> }) => {
+      progress.value = withTiming(state.progress[id] ?? 0, { duration: 120 });
+    };
+    push(useDownloadStore.getState());                    // catch up: id changed, or a change before this effect
+    return useDownloadStore.subscribe(push);              // subscribe returns the unsubscribe function
+  }, [id, progress]);
 
   const style = useAnimatedStyle(() => ({ width: `${progress.value * 100}%` }));
   return <Animated.View style={[{ height: 4, backgroundColor: '#2f80ed' }, style]} />;
@@ -661,7 +664,6 @@ export function DownloadProgress({ id }: { id: string }) {
 
 ```typescript
 // features/cart/cartStore.test.ts
-import { act } from '@testing-library/react-native';
 import { selectItemCount, useCartStore } from './cartStore';
 
 // Module singletons keep state between tests: reset to the initial state before each one.
@@ -671,11 +673,9 @@ beforeEach(() => {
 
 it('adds and changes quantities', () => {
   const { add, setQuantity } = useCartStore.getState().actions;
-  act(() => {
-    add('p1', 500);
-    add('p1', 500);
-    setQuantity('p1', 4);
-  });
+  add('p1', 500);                                // no component is rendered, so no act() is needed
+  add('p1', 500);
+  setQuantity('p1', 4);
   expect(useCartStore.getState().lines.p1.quantity).toBe(4);
   expect(selectItemCount(useCartStore.getState())).toBe(4);
 });
@@ -689,7 +689,7 @@ it('does not notify when the quantity is unchanged', () => {
 });
 ```
 
-Store logic is tested without rendering anything, through `getState()` and the actions. Component tests render the real store, set up state with `setState` before rendering, and wrap store updates triggered outside React handlers in `act`. The Zustand docs also describe a Jest mock of `zustand` that records every store created and resets them all after each test; it is worth adopting when the app has many stores. Scoped stores are even easier: render the provider with the initial state you need.
+Store logic is tested without rendering anything, through `getState()` and the actions. Component tests render the real store, set up state with `setState` before rendering, and wrap store updates made directly from the test in `await act(async () => { ... })` (`act` is async in React Native Testing Library 14). The Zustand docs also describe a Jest mock of `zustand` that records every store created and resets them all after each test; it is worth adopting when the app has many stores. Scoped stores are even easier: render the provider with the initial state you need.
 
 ## Pitfalls and interview traps
 
@@ -703,7 +703,7 @@ Store logic is tested without rendering anything, through `getState()` and the a
 > **Expecting a deep merge.** `set({ settings: { theme: 'dark' } })` replaces `settings` entirely; other settings vanish. `set` merges one level only. Spread nested objects, or use the immer middleware.
 
 > [!TRAP]
-> **`persist` without storage in React Native.** The default storage is `localStorage`, which does not exist in React Native, so nothing is saved and Zustand logs a warning. Always pass `storage: createJSONStorage(() => mmkvStorage)` or an AsyncStorage adapter.
+> **`persist` without storage in React Native.** The default storage is `localStorage`, which does not exist in React Native, so nothing is saved and in current versions the first `set` throws. Always pass `storage: createJSONStorage(() => mmkvStorage)` or an AsyncStorage adapter.
 
 > [!WARNING]
 > **Persisting actions, UI flags or secrets.** Without `partialize`, everything serialisable in the store is written on every `set`. Functions are dropped by JSON but transient flags (`isLoading`, `bannerDismissed`) are restored on the next launch in a wrong state, and tokens end up in plain storage. Whitelist with `partialize`; keep tokens in SecureStore.
@@ -718,7 +718,7 @@ Store logic is tested without rendering anything, through `getState()` and the a
 > **Middleware order.** Putting `immer` outside `persist`, or a DevTools wrapper inside `persist`, changes what each layer sees. Keep `immer` innermost and observers outermost, and apply middleware once around the combined store, not inside each slice.
 
 > [!TRAP]
-> **Reading state in render with `getState()`.** `const count = useCartStore.getState().lines.length` in a component reads once and never subscribes, so the UI goes stale. `getState()` is for event handlers, effects and non-React code; render reads go through the hook.
+> **Reading state in render with `getState()`.** `const count = selectItemCount(useCartStore.getState())` in a component reads once and never subscribes, so the UI goes stale. `getState()` is for event handlers, effects and non-React code; render reads go through the hook.
 
 > [!TRAP]
 > **Putting server data in Zustand.** It is the same mistake as in Redux: you lose caching, deduplication, staleness and refetching, and you get two sources of truth after mutations. Keep server data in TanStack Query and ids or selections in Zustand.
@@ -749,7 +749,7 @@ Corollaries: a hook with no selector re-renders on every change because the whol
 const { count, total } = useCartStore((s) => ({ count: selectItemCount(s), total: selectSubtotalCents(s) }));
 ```
 
-`useSyncExternalStore` calls the selector to get a snapshot, then calls it again to check that the snapshot is stable. Each call returns a new object, so React believes the store changed during render and re-renders, forever. Version 4 hid this by comparing with an equality function through the `use-sync-external-store` shim; version 5 uses React's hook directly and React enforces stable snapshots.
+`useSyncExternalStore` calls the selector to get a snapshot, then calls it again to check that the snapshot is stable. Each call returns a new object, so React believes the store changed during render and re-renders until it hits its update limit. Version 4 hid this because its `use-sync-external-store` helper cached the selected value per state snapshot; version 5 uses React's hook directly and React enforces stable snapshots.
 
 Fixes: two atomic selectors (`const count = useCartStore(selectItemCount)` and the same for `total`), which is my default; or `useCartStore(useShallow((s) => ({ count: ..., total: ... })))`, which returns the previous object when the new one is shallowly equal; or `createWithEqualityFn` from `zustand/traditional` with `shallow` to keep version 4 behaviour during a migration.
 
@@ -757,7 +757,7 @@ Fixes: two atomic selectors (`const count = useCartStore(selectItemCount)` and t
 
 It wraps your selector in a function that keeps the previous result in a ref. Each time the selector runs, it compares the new result with the previous one using `shallow`: same keys and `Object.is`-equal values for objects, same length and `Object.is`-equal items for arrays, and entry-by-entry for `Map` and `Set`. If they are equal it returns the **previous** reference, so React sees no change.
 
-Its limit is depth. `useShallow((s) => s.lines.map((l) => l.productId))` works because the items are strings. `useShallow((s) => s.lines.map((l) => ({ id: l.productId, qty: l.quantity })))` does not, because every item is a new object. For derived collections of objects, select the stable source (`s.lines`) and derive with `useMemo` in the component, or keep the derived data normalised so the selector can return existing references.
+Its limit is depth. If `lines` were an array, `useShallow((s) => s.lines.map((l) => l.productId))` works because the items are strings. `useShallow((s) => s.lines.map((l) => ({ id: l.productId, qty: l.quantity })))` does not (it still loops), because every item is a new object. For derived collections of objects, select the stable source (`s.lines`) and derive with `useMemo` in the component, or keep the derived data normalised so the selector can return existing references.
 
 ### Q6. What does this print?
 
@@ -926,12 +926,13 @@ export const useChat = create<ChatState>()((set) => ({
     addMessages: (ms) =>
       set((s) => {
         const byId = { ...s.byId };
-        const ids = s.ids.slice();
+        const added: string[] = [];
         for (const m of ms) {
-          if (!byId[m.id]) ids.push(m.id);
+          if (!byId[m.id]) added.push(m.id);
           byId[m.id] = m;
         }
-        return { byId, ids };
+        // An edit keeps the same ids array, so the list itself does not re-render.
+        return { byId, ids: added.length ? [...s.ids, ...added] : s.ids };
       }),
     setTyping: (users) => set({ typingUsers: users.length ? users : EMPTY }),
   },
@@ -1029,10 +1030,14 @@ export function registerSessionReset(entry: Resettable) {
 }
 
 export async function endSession() {
-  // 1. Stop new work for the old user first: cancel in-flight queries and mutations.
+  // 1. Stop reads for the old user first. This cancels queries only: a mutation already sent keeps running,
+  //    so its callbacks must not write to the cache once the user has changed.
   await queryClient.cancelQueries();
-  // 2. Reset every registered store, in memory and in storage.
-  await Promise.all(registry.map((r) => r.reset()));
+  // 2. Reset every registered store, in memory and in storage. One failing reset must not block sign-out.
+  const results = await Promise.allSettled(registry.map(async (r) => r.reset()));
+  results.forEach((r, i) => {
+    if (r.status === 'rejected') console.error(`Reset failed: ${registry[i].name}`, r.reason);
+  });
   // 3. Drop server cache, then flip the session last, so the next screen renders from clean stores.
   queryClient.clear();
   await useSessionStore.getState().actions.signOut();
@@ -1044,8 +1049,8 @@ export async function endSession() {
 import { registerSessionReset } from '../../app/sessionReset';
 
 export function resetCart() {
-  useCartStore.persist.clearStorage();                                  // storage first
-  useCartStore.setState(useCartStore.getInitialState(), true);          // then memory, actions included
+  useCartStore.setState(useCartStore.getInitialState(), true);          // memory, actions included; persist also writes it
+  useCartStore.persist.clearStorage();                                  // then remove the key it just wrote
 }
 registerSessionReset({ name: 'cart', reset: resetCart });
 ```
@@ -1060,11 +1065,11 @@ registerSessionReset({
 // features/search/searchStore.ts (in memory only)
 registerSessionReset({
   name: 'search',
-  reset: () => useSearchStore.setState(useSearchStore.getInitialState(), true),
+  reset: () => useSearchStore.getState().actions.setQuery(''),           // also cancels the timer and the request
 });
 ```
 
-The design points an interviewer looks for: a single `endSession` entry point used by manual sign-out and by session expiry; a registry so a new feature cannot forget to participate (a unit test can assert that every persisted store name is registered); the session status flips **last**, so no screen renders the signed-out or next-user state while old data still exists; device-level preferences (currency, haptics) are deliberately kept while user data is cleared; and `getInitialState()` with `replace: true` restores a store exactly, including its actions. The same protocol works with Redux Toolkit, where it is a `signedOut` action handled by every slice plus a listener for storage and cache.
+The design points an interviewer looks for: a single `endSession` entry point used by manual sign-out and by session expiry; a registry so a new feature cannot forget to participate (a unit test can assert that every persisted store name is registered); the session status flips **last**, so no screen renders the signed-out or next-user state while old data still exists; device-level preferences (currency, haptics) are deliberately kept while user data is cleared; and `getInitialState()` with `replace: true` restores a store exactly, including its actions. It replaces the `resetCart()` subscription in the session module shown earlier, so the session module no longer imports features. The same protocol works with Redux Toolkit, where it is a `signedOut` action handled by every slice plus a listener for storage and cache.
 
 ## Recap
 

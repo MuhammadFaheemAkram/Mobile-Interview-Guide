@@ -14,7 +14,7 @@ Most "global state" in a typical mobile app is not state the app owns. The user'
 Interviewers ask about it because "how do you manage server data" separates engineers who think in caches from engineers who think in global variables. Expect questions on `staleTime` versus `gcTime`, query key design, invalidation after mutations, optimistic updates with rollback, infinite lists with `FlatList`, offline behaviour and persistence, and how it relates to Redux Toolkit Query, Apollo and your state library.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** the closest Flutter analogue is a Riverpod `FutureProvider.family` or `AsyncNotifier` with `autoDispose` and `ref.keepAlive`: the provider argument is the query key, `AsyncValue` is the query's status, `ref.invalidate` is `invalidateQueries`, and the dispose delay you get with `keepAlive` plus a timer is `gcTime`. TanStack Query adds what Riverpod leaves to you: a freshness window (`staleTime`), deduplication across widgets, automatic refetch on app focus and reconnect, retries with backoff, mutation tracking and persistence plugins. On iOS there is no built-in equivalent: `URLCache` is an HTTP cache, not an app-level cache with invalidation; teams build a repository with an in-memory cache, which is what TanStack Query gives you as a library.
+> **Coming from Flutter or iOS:** the closest Flutter analogue is a Riverpod `FutureProvider.family` or `AsyncNotifier` with `autoDispose` and `ref.keepAlive`: the provider argument is the query key, `AsyncValue` is the query's status, `ref.invalidate` is `invalidateQueries`, and the dispose delay you get with `keepAlive` plus a timer is `gcTime`. TanStack Query adds what Riverpod leaves to you: a freshness window (`staleTime`), automatic refetch on app focus and reconnect, pausing while offline, infinite queries, and stable mutation tracking and persistence plugins (Riverpod 3 retries failed providers automatically, but its mutations and offline persistence are still marked experimental). On iOS there is no built-in equivalent: `URLCache` is an HTTP cache, not an app-level cache with invalidation; teams build a repository with an in-memory cache, which is what TanStack Query gives you as a library.
 
 ## How it works under the hood
 
@@ -87,7 +87,7 @@ Every query result has two independent dimensions:
 
 | Field | Values | Meaning |
 | --- | --- | --- |
-| `status` | `pending`, `error`, `success` | Do we have data? |
+| `status` | `pending`, `error`, `success` | No data yet, last fetch failed (older data may still be there), or data |
 | `fetchStatus` | `fetching`, `paused`, `idle` | Is the query function running right now? |
 
 Derived booleans: `isPending` (no data yet), `isFetching` (a request is running, including background refetches), `isLoading` (`isPending && isFetching`, the first load), `isRefetching` (fetching while already having data), `isPlaceholderData`. A query can be `success` and `fetching` at once (background refetch), or `pending` and `paused` (no data and offline). Showing a full-screen spinner on `isFetching` is the classic bug: it hides cached data on every background refresh.
@@ -118,16 +118,18 @@ export class ApiError extends Error {
   }
 }
 
+// The server refused the request, so repeating it will not help.
+// 408 (timeout) and 429 (too many requests) are the 4xx exceptions.
+export const isRefused = (error: unknown) =>
+  error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429;
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 30_000,           // mobile-friendly default: 30 s of freshness
       gcTime: 24 * 60 * 60 * 1000, // keep inactive data a day (needed for persistence, see below)
-      retry: (failureCount, error) => {
-        // Do not retry client errors such as 401 or 404: they will not fix themselves.
-        if (error instanceof ApiError && error.status >= 400 && error.status < 500) return false;
-        return failureCount < 3;
-      },
+      // Do not retry client errors such as 401 or 404: they will not fix themselves.
+      retry: (failureCount, error) => failureCount < 3 && !isRefused(error),
     },
   },
 });
@@ -200,7 +202,8 @@ export const rideListQuery = (filter: RideFilter) =>
       api.get<RidePage>('/rides', { params: { status: filter.status, cursor: pageParam }, signal }),
     initialPageParam: null as string | null,     // required in v5
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined, // undefined means no more pages
-    maxPages: 10, // keep memory bounded in very long lists; older pages are dropped
+    // maxPages would bound memory, but it drops the first pages from the cache: only add it together
+    // with getPreviousPageParam and fetchPreviousPage, or the user cannot scroll back to the top.
   });
 
 export type Ride = { id: string; pickup: string; dropoff: string; fare: number; status: string; rating?: number };
@@ -216,13 +219,15 @@ import { useQuery } from '@tanstack/react-query';
 import { rideDetailQuery } from './queries';
 
 export function RideDetailScreen({ rideId }: { rideId: string }) {
-  const { data: ride, error, isPending, isRefetching, refetch } = useQuery(rideDetailQuery(rideId));
+  const { data: ride, isPending, isRefetching, refetch } = useQuery(rideDetailQuery(rideId));
 
   if (isPending) return <ActivityIndicator />; // first load only, never on background refetch
-  if (error) return <Button title="Retry" onPress={() => refetch()} />;
+  // Check the data, not `error`: after a failed background refetch, error is set but the cached ride is still there.
+  if (!ride) return <Button title="Retry" onPress={() => refetch()} />;
 
   return (
-    <ScrollView refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={refetch} />}>
+    // isRefetching is also true for background refetches; track the pull yourself to show the spinner only then.
+    <ScrollView refreshControl={<RefreshControl refreshing={isRefetching} onRefresh={() => void refetch()} />}>
       <Text>{ride.pickup} to {ride.dropoff}</Text>
       <Text>Fare {ride.fare.toFixed(2)}</Text>
     </ScrollView>
@@ -241,7 +246,7 @@ export function RideFare({ rideId }: { rideId: string }) {
 
 ```tsx
 // hooks/useRefreshOnFocus.ts
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 
@@ -250,6 +255,12 @@ import { useQueryClient, type QueryKey } from '@tanstack/react-query';
 export function useRefreshOnFocus(queryKey: QueryKey) {
   const queryClient = useQueryClient();
   const firstTime = useRef(true);
+  // Callers usually build the key inline, so it is a new array on every render. As a dependency it would
+  // re-run the focus effect, and refetch, after every render.
+  const keyRef = useRef(queryKey);
+  useEffect(() => {
+    keyRef.current = queryKey;
+  });
 
   useFocusEffect(
     useCallback(() => {
@@ -257,14 +268,15 @@ export function useRefreshOnFocus(queryKey: QueryKey) {
         firstTime.current = false; // the mount already fetched
         return;
       }
-      void queryClient.refetchQueries({ queryKey, stale: true, type: 'active' });
-    }, [queryClient, queryKey]),
+      void queryClient.refetchQueries({ queryKey: keyRef.current, stale: true, type: 'active' });
+    }, [queryClient]),
   );
 }
 ```
 
 ```tsx
 // In a tab screen that stays mounted while hidden:
+import { Text } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { useQuery } from '@tanstack/react-query';
 
@@ -273,7 +285,7 @@ function LiveOrderBadge({ orderId }: { orderId: string }) {
   const { data } = useQuery({
     ...orderStatusQuery(orderId),
     refetchInterval: 10_000,
-    subscribed: isFocused, // hidden screens stop receiving updates and re-rendering
+    subscribed: isFocused, // hidden screens stop polling, receiving updates and re-rendering
   });
   return <Text>{data?.status}</Text>;
 }
@@ -284,18 +296,19 @@ function LiveOrderBadge({ orderId }: { orderId: string }) {
 ```tsx
 // features/rides/RideHistoryScreen.tsx
 import { useMemo } from 'react';
-import { ActivityIndicator, FlatList, RefreshControl, Text } from 'react-native';
+import { ActivityIndicator, Button, FlatList, RefreshControl, Text } from 'react-native';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { rideListQuery, type RideFilter } from './queries';
 
 export function RideHistoryScreen({ filter }: { filter: RideFilter }) {
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isPending, isRefetching, refetch } =
+  const { data, fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isPending, isRefetching, refetch } =
     useInfiniteQuery(rideListQuery(filter));
 
   // data.pages is an array of pages; flatten once per data change.
   const rides = useMemo(() => data?.pages.flatMap((p) => p.items) ?? [], [data]);
 
   if (isPending) return <ActivityIndicator />;
+  if (!data) return <Button title="Retry" onPress={() => refetch()} />; // the first load failed: not an empty list
 
   return (
     <FlatList
@@ -304,17 +317,17 @@ export function RideHistoryScreen({ filter }: { filter: RideFilter }) {
       renderItem={({ item }) => <Text>{item.pickup} to {item.dropoff}</Text>}
       onEndReachedThreshold={0.5}
       onEndReached={() => {
-        // Guard: onEndReached can fire several times; never start a second page fetch.
-        if (hasNextPage && !isFetchingNextPage) void fetchNextPage();
+        // Guard: fetchNextPage cancels a fetch that is already running, such as a background refresh.
+        if (hasNextPage && !isFetching) void fetchNextPage();
       }}
-      ListFooterComponent={isFetchingNextPage ? <ActivityIndicator /> : null}
-      refreshControl={<RefreshControl refreshing={isRefetching && !isFetchingNextPage} onRefresh={refetch} />}
+      ListFooterComponent={isFetchingNextPage ? <ActivityIndicator /> : undefined}
+      refreshControl={<RefreshControl refreshing={isRefetching && !isFetchingNextPage} onRefresh={() => void refetch()} />}
     />
   );
 }
 ```
 
-Refetching an infinite query refetches **every loaded page in sequence**, starting from the first, so the list stays consistent. With many pages that is slow, which is one reason for `maxPages`.
+Refetching an infinite query refetches **every loaded page in sequence**, starting from the first, so the list stays consistent. With many pages that is slow, which is one reason for `maxPages` in lists that can load in both directions.
 
 ### Mutations with invalidation
 
@@ -346,45 +359,60 @@ export function useRateRide() {
 ```tsx
 // features/feed/useToggleLike.ts
 import { useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import { isRefused } from '@/app/queryClient';
 import { api } from '@/api/client';
 
 type Post = { id: string; liked: boolean; likeCount: number };
 type FeedPage = { items: Post[]; nextCursor: string | null };
 const feedKey = ['feed'] as const;
+const likeMutationKey = ['feed', 'like'] as const;
+
+// Sets one post's like. A post already in that state is left alone, so applying it twice is harmless.
+const applyLike = (postId: string, like: boolean) => (old: InfiniteData<FeedPage> | undefined) =>
+  old && {
+    ...old,
+    pages: old.pages.map((page) => ({
+      ...page,
+      items: page.items.map((p) =>
+        p.id === postId && p.liked !== like ? { ...p, liked: like, likeCount: p.likeCount + (like ? 1 : -1) } : p,
+      ),
+    })),
+  };
 
 export function useToggleLike() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    mutationKey: likeMutationKey,
+    scope: { id: 'feed-like' }, // one request at a time: like then unlike reach the server in that order
     mutationFn: ({ postId, like }: { postId: string; like: boolean }) =>
       like ? api.post(`/posts/${postId}/like`) : api.delete(`/posts/${postId}/like`),
 
     // 1. Before the request: cancel in-flight refetches so they cannot overwrite
-    //    the optimistic value, snapshot the cache, then apply the change.
+    //    the optimistic value, remember whether this call changes anything, then apply it.
     onMutate: async ({ postId, like }) => {
       await queryClient.cancelQueries({ queryKey: feedKey });
-      const previous = queryClient.getQueryData<InfiniteData<FeedPage>>(feedKey);
-      queryClient.setQueryData<InfiniteData<FeedPage>>(feedKey, (old) =>
-        old && {
-          ...old,
-          pages: old.pages.map((page) => ({
-            ...page,
-            items: page.items.map((p) =>
-              p.id === postId ? { ...p, liked: like, likeCount: p.likeCount + (like ? 1 : -1) } : p,
-            ),
-          })),
-        },
-      );
-      return { previous }; // passed to onError and onSettled
+      const before = queryClient.getQueryData<InfiniteData<FeedPage>>(feedKey);
+      const changed = before?.pages.some((page) => page.items.some((p) => p.id === postId && p.liked !== like));
+      queryClient.setQueryData<InfiniteData<FeedPage>>(feedKey, applyLike(postId, like));
+      return { changed }; // passed to onError and onSettled
     },
 
-    // 2. On failure: restore the snapshot. The third argument is what onMutate returned.
-    onError: (_error, _variables, onMutateResult) => {
-      if (onMutateResult?.previous) queryClient.setQueryData(feedKey, onMutateResult.previous);
+    // 2. When the server refused it: undo only this change, not other likes made meanwhile.
+    //    After a timeout or a 5xx the like may have been saved, so keep it and let step 3 decide.
+    //    The third argument is what onMutate returned.
+    onError: (error, { postId, like }, onMutateResult) => {
+      if (isRefused(error) && onMutateResult?.changed) {
+        queryClient.setQueryData<InfiniteData<FeedPage>>(feedKey, applyLike(postId, !like));
+      }
     },
 
-    // 3. Either way: resync with the server, which is the source of truth.
-    onSettled: () => queryClient.invalidateQueries({ queryKey: feedKey }),
+    // 3. Either way: resync with the server, the source of truth, once no other like is still waiting.
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: likeMutationKey }) === 1) {
+        return queryClient.invalidateQueries({ queryKey: feedKey });
+      }
+    },
   });
 }
 ```
@@ -419,7 +447,7 @@ queryClient.setMutationDefaults(['posts', 'create'], {
 export const persistOptions = {
   persister,
   maxAge: 24 * 60 * 60 * 1000, // discard caches older than a day; gcTime must be at least this
-  buster: Application.nativeApplicationVersion ?? 'dev', // new app version: drop old cache shapes
+  buster: Application.nativeApplicationVersion ?? 'dev', // new app version: drop old cache shapes (add the update id if you ship OTA)
   dehydrateOptions: {
     // Persist only successful, non-sensitive queries.
     shouldDehydrateQuery: (query: Query) =>
@@ -488,7 +516,7 @@ export function RideRow({ ride }: { ride: { id: string; pickup: string } }) {
 }
 ```
 
-You can also seed a detail query from list data with `initialData` (or `placeholderData`) so the detail screen renders instantly with partial data while the full record loads.
+You can also seed a detail query from list data with `placeholderData` so the detail screen renders instantly with partial data while the full record loads. Do not use `initialData` for a partial record: it is written to the cache as real, fresh data, so with a `staleTime` the full record is not fetched.
 
 ## Pitfalls and interview traps
 
@@ -558,7 +586,7 @@ I combine the factory with `queryOptions` so that the key, the function and per-
 
 ### Q6. What is the difference between `isPending`, `isLoading`, `isFetching` and `isRefetching`?
 
-They come from two independent axes. `status` answers "do we have data": `pending` (no data yet), `error`, or `success`. `fetchStatus` answers "is the query function running": `fetching`, `paused` (wants to fetch but offline), or `idle`.
+They come from two independent axes. `status` is about the data: `pending` (no data yet), `error` (the last fetch failed, though older data may still be in `data`), or `success`. `fetchStatus` answers "is the query function running": `fetching`, `paused` (wants to fetch but offline), or `idle`.
 
 `isPending` means no data yet. `isFetching` means a request is running, for any reason, including background refetches. `isLoading` is `isPending && isFetching`: the first load is actually running (as opposed to pending but paused offline or disabled). `isRefetching` is `isFetching && !isPending`: a background refetch while showing cached data.
 
@@ -574,9 +602,9 @@ In UI terms: a full-screen skeleton on `isPending`, an offline message when `isP
 
 ### Q8. Write and explain an optimistic update with rollback.
 
-In `onMutate`, I first `await queryClient.cancelQueries({ queryKey })` so an in-flight refetch cannot overwrite my change, then snapshot the current data with `getQueryData`, apply the optimistic change with `setQueryData`, and return the snapshot. In `onError`, I restore the snapshot from the value `onMutate` returned. In `onSettled`, which runs on success or error, I invalidate the key so the cache resyncs with the server. The code example in this topic does this for liking a post in an infinite feed.
+In `onMutate`, I first `await queryClient.cancelQueries({ queryKey })` so an in-flight refetch cannot overwrite my change, then snapshot the current data with `getQueryData`, apply the optimistic change with `setQueryData`, and return the snapshot. In `onError`, I restore the snapshot from the value `onMutate` returned. In `onSettled`, which runs on success or error, I invalidate the key so the cache resyncs with the server. The code example in this topic does a finer version for liking a post in an infinite feed: it undoes only its own change, and only when the server refused it.
 
-The trade-offs: optimistic updates are worth it for frequent, low-risk, highly visible actions (likes, toggles, reordering) where latency hurts the experience. They are not worth it for actions where showing success that later fails is harmful, such as payments or bookings; there I show a pending state. With concurrent mutations on the same data, rollback snapshots can restore an older state over a newer optimistic change, so I either serialise them with a mutation `scope` or invalidate instead of rolling back.
+The trade-offs: optimistic updates are worth it for frequent, low-risk, highly visible actions (likes, toggles, reordering) where latency hurts the experience. They are not worth it for actions where showing success that later fails is harmful, such as payments or bookings; there I show a pending state. With concurrent mutations on the same data, rollback snapshots can restore an older state over a newer optimistic change, so I either undo only the change that failed, or invalidate instead of rolling back. A mutation `scope` sends the requests one at a time, but `onMutate` still runs immediately, so a scope alone does not make whole-cache snapshots safe.
 
 ### Q9. What does this component render while the app returns from background with network, and what is wrong?
 
@@ -598,7 +626,7 @@ The fix: use `isPending` for the skeleton, handle `error` explicitly when there 
 
 `useInfiniteQuery` stores data as `{ pages, pageParams }`: an array of fetched pages and the parameter used for each. You give it `initialPageParam` (required in v5), a query function that receives `pageParam`, and `getNextPageParam(lastPage, allPages)` that returns the next cursor or `undefined` when there are no more pages. `fetchNextPage` appends a page; `hasNextPage` tells you whether `getNextPageParam` returned a value.
 
-With `FlatList`, I flatten `data.pages.flatMap(p => p.items)` in a `useMemo`, call `fetchNextPage` from `onEndReached` guarded by `hasNextPage && !isFetchingNextPage` (because `onEndReached` can fire repeatedly), show a footer spinner on `isFetchingNextPage`, and wire pull-to-refresh to `refetch`. Two production details: refetching an infinite query refetches all loaded pages sequentially from the first to keep cursors consistent, which is slow for deep lists, so I set `maxPages` to bound memory and refetch cost; and if the backend uses offset pagination, inserts shift items between pages, so cursor-based pagination is strongly preferred.
+With `FlatList`, I flatten `data.pages.flatMap(p => p.items)` in a `useMemo`, call `fetchNextPage` from `onEndReached` guarded by `hasNextPage && !isFetching` (because `fetchNextPage` cancels a fetch that is already running), show a footer spinner on `isFetchingNextPage`, and wire pull-to-refresh to `refetch`. Two production details: refetching an infinite query refetches all loaded pages sequentially from the first to keep cursors consistent, which is slow for deep lists. `maxPages` bounds memory and refetch cost, but it drops pages from the other end, so it needs `getPreviousPageParam` and `fetchPreviousPage` to scroll back; and if the backend uses offset pagination, inserts shift items between pages, so cursor-based pagination is strongly preferred.
 
 ### Q11. How do you persist the query cache on React Native, and what are the pitfalls?
 
@@ -608,7 +636,7 @@ Pitfalls: `gcTime` must be at least `maxAge` (default 24 hours), otherwise resto
 
 ### Q12. How do you make a mutation survive the app being killed while offline?
 
-Three pieces. First, persistence of the client, so paused mutations are written to storage along with queries. Second, mutation defaults: a persisted mutation contains its variables and key but not its function, because functions cannot be serialised, so I register `queryClient.setMutationDefaults(['posts', 'create'], { mutationFn })` at startup and use that `mutationKey` in `useMutation`. Third, resumption: in `PersistQueryClientProvider`'s `onSuccess`, call `queryClient.resumePausedMutations()`, which sends queued mutations once the cache is restored and the device is online.
+Three pieces. First, persistence of the client, so paused mutations are written to storage along with queries. Second, mutation defaults: a persisted mutation contains its variables and key but not its function, because functions cannot be serialised, so I register `queryClient.setMutationDefaults(['posts', 'create'], { mutationFn })` at startup and use that `mutationKey` in `useMutation`. Third, resumption: in `PersistQueryClientProvider`'s `onSuccess`, call `queryClient.resumePausedMutations()`, which sends queued mutations once the cache is restored and the device is online. By default only **paused** mutations are persisted: one that was in flight when the app died, or that already failed, is lost unless `dehydrateOptions.shouldDehydrateMutation` keeps it too.
 
 For correctness, the server must handle duplicates, because a request might have reached the server before the app died. I include a client-created idempotency key (`clientId`) in the variables. For anything more complex than a few queued actions, such as editing records offline with conflicts, I move to a local database with an outbox, covered in the offline-first sync topic.
 
@@ -634,7 +662,7 @@ For React Native this matters because list rows memoised with `React.memo` keyed
 
 Token refresh belongs in the API client, not in each query: an interceptor or fetch wrapper catches a 401, refreshes the token once (with a single shared in-flight refresh promise so concurrent requests wait instead of each refreshing), and retries the original request. Queries never see the refresh. The API layer is covered in the networking topic.
 
-In TanStack Query itself, I configure `retry` to not retry 4xx errors, because retrying an unauthorised request three times with backoff only delays the logout. On a definitive auth failure (refresh failed), the client triggers logout, and logout calls `queryClient.clear()` so the next user never sees the previous user's cached data, including persisted cache. That last step is a common security bug in apps with persistence.
+In TanStack Query itself, I configure `retry` to not retry 4xx errors, because retrying an unauthorised request three times with backoff only delays the logout. On a definitive auth failure (the server rejected the refresh token, not a timeout or a 5xx), the client triggers logout, and logout calls `queryClient.clear()` so the next user never sees the previous user's cached data, including persisted cache. That last step is a common security bug in apps with persistence.
 
 ### Q17. When would you use Suspense with `useSuspenseQuery`?
 
@@ -646,13 +674,13 @@ The costs: requests inside one component run sequentially if you call `useSuspen
 
 Conceptually they are close. A Riverpod `FutureProvider.family` keyed by an argument is a query keyed by a key; `AsyncValue` with `when(data:, loading:, error:)` corresponds to `status`; `ref.invalidate(provider)` is `invalidateQueries`; `autoDispose` with `ref.keepAlive()` and a timer reproduces `gcTime`; an `AsyncNotifier` method that updates state optimistically and rolls back on error is a mutation with `onMutate` and `onError`.
 
-The differences are in what is built in. TanStack Query has an explicit freshness window, so data can be served from cache without refetching, and refetching is triggered by events like focus and reconnect; in Riverpod you typically refetch when the provider is re-created or invalidated, and freshness rules are code you write. TanStack Query has mutation tracking (`useMutationState`), retries with backoff, network-aware pausing, infinite queries and persistence plugins as library features. Riverpod gives compile-time safety and a provider graph that can compose server and client state in one model. When I explain TanStack Query to a Flutter team, I describe it as "a family of auto-disposing async providers with a freshness policy and an offline queue".
+The differences are in what is built in. TanStack Query has an explicit freshness window, so data can be served from cache without refetching, and refetching is triggered by events like focus and reconnect; in Riverpod you typically refetch when the provider is re-created or invalidated, and freshness rules are code you write. TanStack Query has network-aware pausing, infinite queries, mutation tracking (`useMutationState`) and persistence plugins as stable library features; Riverpod 3 also retries failed providers with backoff, but its mutations and offline persistence are still marked experimental. Riverpod gives compile-time safety and a provider graph that can compose server and client state in one model. When I explain TanStack Query to a Flutter team, I describe it as "a family of auto-disposing async providers with a freshness policy and an offline queue".
 
 ### Q19. Your app makes too many requests: the backend team reports a spike every morning when users unlock their phones. How do you investigate and fix it?
 
 The spike pattern suggests focus refetching: every app foreground triggers a background refetch of every stale active query, and with `staleTime: 0` everything is stale. I would confirm with request logs grouped by query key and by trigger, and reproduce locally by backgrounding and foregrounding with the network inspector open.
 
-Fixes, in order: set a sensible global `staleTime` and per-domain policies so short app switches do not refetch; disable `refetchOnWindowFocus` for heavy queries that do not need it; make sure hidden tab screens are not subscribed (`subscribed: isFocused`) so only the visible screen's queries refetch; check for polling intervals that keep running; check for keys that include unstable values (timestamps, new objects), which create new cache entries and refetch constantly; and add jitter on the server side or a push-based update channel for truly live data. Then I would add a dashboard for requests per session by key so regressions are visible.
+Fixes, in order: set a sensible global `staleTime` and per-domain policies so short app switches do not refetch; disable `refetchOnWindowFocus` for heavy queries that do not need it; make sure hidden tab screens are not subscribed (`subscribed: isFocused`) so only the visible screen's queries refetch; check for polling intervals that keep running; check for keys that include unstable values (timestamps, random ids), which create new cache entries and refetch constantly (a new object with the same contents is fine, because keys are hashed); and use a push-based update channel for truly live data. Then I would add a dashboard for requests per session by key so regressions are visible.
 
 ### Q20. How do you test components and hooks that use TanStack Query?
 
@@ -688,7 +716,7 @@ export const currentTripQuery = () =>
   queryOptions({
     queryKey: tripKeys.current(),
     queryFn: ({ signal }) => api.get<CurrentTrip | null>('/trips/current', { signal }),
-    staleTime: Infinity, // the socket keeps it fresh; focus and reconnect still resync on demand
+    staleTime: Infinity, // the socket keeps it fresh: focus and reconnect do not refetch, only an invalidation does
   });
 
 // Live updates: the socket handler writes straight into the cache.
@@ -696,7 +724,8 @@ export function connectTripSocket(queryClient: QueryClient, socket: TripSocket) 
   socket.on('driverLocation', (loc) => {
     queryClient.setQueryData<CurrentTrip | null>(tripKeys.current(), (trip) => trip && { ...trip, driverLocation: loc });
   });
-  socket.on('tripEnded', (tripId) => {
+  socket.on('tripEnded', async (tripId) => {
+    await queryClient.cancelQueries({ queryKey: tripKeys.current() }); // an older response must not bring the trip back
     queryClient.setQueryData(tripKeys.current(), null);
     void queryClient.invalidateQueries({ queryKey: tripKeys.lists() }); // the new trip appears in history
     void queryClient.prefetchQuery(receiptQuery(tripId));             // receipt ready when the user opens it
@@ -707,7 +736,7 @@ export function connectTripSocket(queryClient: QueryClient, socket: TripSocket) 
 
 Actions:
 
-- **Rate a trip**: optimistic update of `detail(id)` (rating appears instantly), rollback on error, and in `onSettled` invalidate `tripKeys.lists()` because lists show the rating.
+- **Rate a trip**: optimistic update of `detail(id)` (rating appears instantly), rollback when the server refuses it, and in `onSettled` invalidate `tripKeys.lists()` because lists show the rating.
 - **Report a lost item**: not optimistic (it creates a support case and should show real confirmation); on success, invalidate `detail(id)` if the detail shows open reports.
 - **Logout**: `queryClient.clear()` and clear the persisted cache.
 
@@ -741,7 +770,7 @@ function ProductScreen({ productId, currency }: { productId: string; currency: s
 1. **Key misses variables.** `['product']` does not include `productId` or `currency`, so every product screen shares one cache entry: opening product B shows product A's data from cache. Key: `['products', productId, { currency }]`.
 2. **`gcTime` used to reduce refetches.** It only keeps unused data in memory; with the default `staleTime: 0`, every mount still refetches. Use `staleTime` for that.
 3. **Copying into local state.** `useState` plus `useEffect` duplicates the cache, renders one frame late, and goes out of sync on refetch or invalidation (an invalidation that returns a price change updates `data` but `product` only after the effect, and if the query errors later `product` stays stale forever). Read `data` directly.
-4. **No signal and no `res.ok` check.** The fetch is not cancellable, and a 500 response with an error body is parsed and shown as a product. Throw on non-OK responses so the query enters the error state and retries.
+4. **No signal and no `res.ok` check.** The fetch is not cancellable, and a 500 response with an error body is parsed and shown as a product. Throw on non-OK responses so the query retries and then enters the error state. The relative URL is also wrong in React Native, where there is no page origin to resolve it against.
 5. **`queryClient` not from context**, and `mutate` is passed directly to a prop that may pass an event argument as variables. Use `useQueryClient()` and wrap the callback.
 6. **Spinner on missing data** but no error state: an error leaves the spinner forever.
 
@@ -759,14 +788,14 @@ const productQuery = (productId: string, currency: string) =>
 
 function ProductScreen({ productId, currency }: { productId: string; currency: string }) {
   const queryClient = useQueryClient();
-  const { data: product, error, isPending, refetch } = useQuery(productQuery(productId, currency));
+  const { data: product, isPending, refetch } = useQuery(productQuery(productId, currency));
   const addToCart = useMutation({
     mutationFn: () => api.post('/cart', { productId }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['cart'] }),
   });
 
   if (isPending) return <Spinner />;
-  if (error) return <ErrorView onRetry={() => refetch()} />;
+  if (!product) return <ErrorView onRetry={() => refetch()} />; // keeps cached data on screen if a refetch fails
   return <ProductView product={product} onAdd={() => addToCart.mutate()} adding={addToCart.isPending} />;
 }
 ```
@@ -778,15 +807,42 @@ Users write inspection notes in areas with no signal. Tapping "Submit" must show
 #### Solution
 
 ```tsx
+import type { Mutation } from '@tanstack/react-query';
+
 // Startup, before rendering: defaults so restored mutations can run.
 queryClient.setMutationDefaults(['notes', 'create'], {
   mutationFn: (note: NewNote) => api.post<Note>('/notes', note, { headers: { 'Idempotency-Key': note.clientId } }),
-  retry: 3, // network blips; 4xx are rejected by the server and surface as errors
+  // Retry network blips and 5xx; a 4xx is a real rejection and surfaces as an error at once.
+  retry: (count, error) => count < 3 && !isRefused(error),
+  retryDelay: (count) => Math.min(1000 * 2 ** count, 30_000),
+  gcTime: Infinity, // keep failed notes until the user retries them (the default removes them after 5 minutes)
   onSuccess: (saved) => {
     queryClient.setQueryData<Note[]>(['notes'], (old = []) => [saved, ...old.filter((n) => n.id !== saved.id)]);
   },
   onSettled: () => queryClient.invalidateQueries({ queryKey: ['notes'] }),
 });
+
+// By default only paused mutations are persisted. Also keep notes that were in flight or had failed when the app died:
+// persistOptions.dehydrateOptions.shouldDehydrateMutation = keepUnsent, and onSuccess={resumeNotes} on the provider.
+export const keepUnsent = (m: Mutation) => m.state.status === 'pending' || m.state.status === 'error';
+export const resumeNotes = () =>
+  Promise.all(
+    queryClient.getMutationCache().getAll()
+      .filter((m) => m.state.status === 'pending')
+      .map((m) => m.continue().catch(() => undefined)), // a failure shows in the list
+  );
+
+// Retry: drop the failed entry first, or the list would keep showing it next to the new one.
+function retryNote(note: NewNote, send: (note: NewNote) => void) {
+  const cache = queryClient.getMutationCache();
+  const failed = cache.find({
+    mutationKey: ['notes', 'create'],
+    predicate: (m) => m.state.status === 'error' && (m.state.variables as NewNote).clientId === note.clientId,
+  });
+  if (!failed) return; // a second tap: already being sent again
+  cache.remove(failed);
+  send(note); // same clientId, so the server can recognise a duplicate
+}
 
 type NewNote = { clientId: string; inspectionId: string; text: string; createdAt: string };
 
@@ -811,7 +867,7 @@ export function NotesList() {
       ]}
       keyExtractor={(row) => row.key}
       renderItem={({ item }) => (
-        <Pressable disabled={!item.retry} onPress={() => item.retry && createNote.mutate(item.retry)}>
+        <Pressable disabled={!item.retry} onPress={() => item.retry && retryNote(item.retry, createNote.mutate)}>
           <Text>{item.text} {item.label}</Text>
         </Pressable>
       )}
@@ -820,7 +876,7 @@ export function NotesList() {
 }
 ```
 
-How it meets each requirement: with `networkMode: 'online'` and NetInfo wired into `onlineManager`, a mutation started offline is **paused**, not failed, and appears immediately through `useMutationState` as pending. `PersistQueryClientProvider` persists paused mutations; `setMutationDefaults` gives them back their function after a restart; `resumePausedMutations()` in `onSuccess` sends them when online. The `Idempotency-Key` header with a client-created id means a request that reached the server before the app died is not duplicated on resume. A server rejection puts the mutation in `error`, which the list shows with a retry that re-sends the same variables (same `clientId`, so still idempotent). Limits worth naming in an interview: the mutation cache is not a database (no querying, no conflict resolution, no partial edits), and failed mutations are kept only until they are garbage collected, so for a real field-service product with many offline edits I would use SQLite with an outbox, covered in the offline-first sync topic.
+How it meets each requirement: with `networkMode: 'online'` and NetInfo wired into `onlineManager`, a mutation started offline is **paused**, not failed, and appears immediately through `useMutationState` as pending. `PersistQueryClientProvider` persists paused mutations by default, and `keepUnsent` widens that to notes that were in flight or rejected; `setMutationDefaults` gives them back their function after a restart; `resumeNotes` in `onSuccess` sends the unanswered ones (`resumePausedMutations()` would skip those that were in flight). The `Idempotency-Key` header with a client-created id means a request that reached the server before the app died is not duplicated on resume. A server rejection puts the mutation in `error`, which the list shows with a retry that re-sends the same variables (same `clientId`, so still idempotent). Limits worth naming in an interview: the mutation cache is not a database (no querying, no conflict resolution, no partial edits), and it is written with a throttle, so a note submitted in the last second before a kill can be lost; for a real field-service product with many offline edits I would use SQLite with an outbox, covered in the offline-first sync topic.
 
 ## Recap
 
@@ -831,6 +887,6 @@ How it meets each requirement: with `networkMode: 'online'` and NetInfo wired in
 - Design keys hierarchically with factories and `queryOptions`; include every variable; invalidate by prefix.
 - `isPending` for first load, `isRefetching` for background, never block the UI on `isFetching`.
 - Mutations: `setQueryData` when the response has the new entity, `invalidateQueries` when you cannot compute it; optimistic updates cancel queries, snapshot, apply, roll back, and resync.
-- Infinite queries: `initialPageParam` required, guard `onEndReached`, bound with `maxPages`.
+- Infinite queries: `initialPageParam` required, guard `onEndReached`, use `maxPages` only when pages can load in both directions.
 - Persistence: `PersistQueryClientProvider` with the async storage persister, `gcTime >= maxAge`, `buster` per app version, filter sensitive queries; paused mutations survive restarts with `setMutationDefaults` and `resumePausedMutations`.
 - On logout, `queryClient.clear()` and clear the persisted cache.

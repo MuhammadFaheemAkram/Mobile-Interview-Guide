@@ -89,7 +89,7 @@ Tabs render screens **lazily** by default (a tab mounts the first time it is foc
 
 ### Screen lifecycle: mount is not focus
 
-Because screens stay mounted, `useEffect` with an empty dependency array runs **once**, when the screen first mounts, not every time the user returns to it. React Navigation adds a focus model:
+Because screens stay mounted, in version 7 `useEffect` with an empty dependency array runs **once**, when the screen first mounts, not every time the user returns to it. React Navigation adds a focus model:
 
 | Need | API |
 | --- | --- |
@@ -99,7 +99,7 @@ Because screens stay mounted, `useEffect` with an empty dependency array runs **
 | Block leaving a screen (unsaved changes) | `usePreventRemove(condition, callback)` |
 | React to a tab press (scroll to top) | `tabPress` event, or `useScrollToTop(ref)` |
 
-For memory and CPU, version 7 also offers `freezeOnBlur` (built on `react-freeze`, which suspends rendering of unfocused screens), and version 8 replaces it and the `detach*` options with a single `inactiveBehavior` option (`'pause'`, `'unmount'` or `'none'`).
+For memory and CPU, version 7 also offers `freezeOnBlur` (built on `react-freeze`, which suspends rendering of unfocused screens), and version 8 replaces it and the `detach*` options with a single `inactiveBehavior` option: `'pause'` (the default) cleans up the effects of an inactive screen and keeps its state, `'unmount'` (stacks only) removes it, `'none'` leaves it running. Under `'pause'` an effect with `[]` can therefore run again when the user returns, with no guarantee about timing, so focus APIs are still the right tool for focus logic.
 
 > [!NOTE]
 > **Coming from Flutter or iOS:** the native stack is literally a `UINavigationController`, and `useFocusEffect` plays the role of `viewWillAppear` and `viewWillDisappear`, or SwiftUI's `onAppear` and `onDisappear` on a view in a `NavigationStack`. The navigation state tree is closest to go_router's model of a location parsed into a route match list, or SwiftUI's `NavigationPath`: navigation as data you can serialise and restore. Nesting a stack inside each tab is go_router's `StatefulShellRoute` with one branch per tab.
@@ -114,7 +114,7 @@ For memory and CPU, version 7 also offers `freezeOnBlur` (built on `react-freeze
 
 | Method | Effect |
 | --- | --- |
-| `navigate(name, params)` | Go to the screen. If the current screen has that name, update its params. In version 7 it **no longer goes back** to an earlier screen with the same name: it pushes a new one. |
+| `navigate(name, params)` | Go to the screen. If the current screen has that name, replace its params (pass `{ merge: true }` as the third argument to merge). In version 7 it **no longer goes back** to an earlier screen with the same name: it pushes a new one. |
 | `push(name, params)` | Always add a new screen on top, even if one with that name exists (stack only). |
 | `popTo(name, params)` | Go back to an existing screen with that name, or replace the current one if none exists (new in 7; replaces the old `navigate` going-back behaviour). |
 | `goBack()` / `pop(n)` / `popToTop()` | Remove screens. |
@@ -140,7 +140,7 @@ You can mix them: a static navigator can render a dynamic navigator as a screen 
 
 ```tsx
 import { createStaticNavigation, type StaticParamList, type StaticScreenProps } from '@react-navigation/native';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createNativeStackNavigator, createNativeStackScreen } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useNavigation } from '@react-navigation/native';
 import { Button, Text, View } from 'react-native';
@@ -179,11 +179,12 @@ const HomeTabs = createBottomTabNavigator({
 const RootStack = createNativeStackNavigator({
   screens: {
     Home: { screen: HomeTabs, options: { headerShown: false } },
-    Profile: {
+    // The helper types `route` in options; in a plain object its params are untyped.
+    Profile: createNativeStackScreen({
       screen: ProfileScreen,
       options: ({ route }) => ({ title: `Profile ${route.params.userId}` }),
       linking: { path: 'user/:userId' },          // explicit deep link path
-    },
+    }),
     Compose: { screen: ComposeScreen, options: { presentation: 'modal' } },
   },
 });
@@ -289,7 +290,7 @@ export function App({ showCompose }: { showCompose: boolean }) {
 ### Refreshing data when a screen regains focus
 
 ```tsx
-import { useCallback, useLayoutEffect } from 'react';
+import { useCallback, useLayoutEffect, useState } from 'react';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { Button, FlatList, Text } from 'react-native';
 
@@ -297,25 +298,30 @@ type Order = { id: string; status: string };
 
 export function OrdersScreen({ load, orders }: { load: () => Promise<void>; orders: Order[] }) {
   const navigation = useNavigation();
+  const [failed, setFailed] = useState(false);
+
+  const refresh = useCallback(
+    () => load().then(() => setFailed(false), () => setFailed(true)),   // never rejects
+    [load],
+  );
 
   // Header options from inside the screen: useLayoutEffect avoids a flash of the old header.
   useLayoutEffect(() => {
     navigation.setOptions({
-      headerRight: () => <Button title="Refresh" onPress={() => void load()} />,
+      headerRight: () => <Button title="Refresh" onPress={() => void refresh()} />,
     });
-  }, [navigation, load]);
+  }, [navigation, refresh]);
 
   // Runs on every focus (first mount and each return), cleans up on blur.
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      void load().catch(() => {
-        if (active) {
-          // show an inline error state
-        }
-      });
+      load().then(
+        () => { if (active) setFailed(false); },
+        () => { if (active) setFailed(true); },
+      );
       return () => {
-        active = false;      // ignore results that arrive after the user left
+        active = false;      // ignore an outcome that arrives after the user left
       };
     }, [load]),
   );
@@ -323,6 +329,7 @@ export function OrdersScreen({ load, orders }: { load: () => Promise<void>; orde
   return (
     <FlatList
       data={orders}
+      ListHeaderComponent={failed ? <Text>Could not refresh</Text> : undefined}
       keyExtractor={(order) => order.id}
       renderItem={({ item }) => <Text>{item.status}</Text>}
     />
@@ -360,7 +367,7 @@ export function EditPostScreen({ initialText }: { initialText: string }) {
 }
 ```
 
-With the native stack, iOS swipe-back is disabled while prevention is active, because a native gesture cannot be cancelled half-way from JavaScript.
+With the native stack, JavaScript cannot stop the iOS swipe-back gesture itself: when the swipe completes, `react-native-screens` puts the screen back and your callback runs. If that bounce looks wrong, set `gestureEnabled: false` while there are unsaved changes.
 
 ### Navigating into a nested navigator
 
@@ -452,7 +459,7 @@ I use the native stack by default and switch a specific navigator to the JS stac
 
 A stays mounted. Its component instance, state, effects and subscriptions remain alive; it just loses focus. A receives a `blur` event, B mounts and receives `focus`. When the user goes back, B is removed and unmounted (its effects clean up), and A receives `focus` again without re-mounting.
 
-This matches `UINavigationController`, which keeps view controllers in its stack. The consequences: effects with empty dependencies on A do not re-run on return (use `useFocusEffect`), A keeps consuming memory and may keep timers or socket listeners running (pause them on blur), and a deep stack of heavy screens can pressure memory, which is what `freezeOnBlur` in version 7 and `inactiveBehavior` in version 8 address.
+This matches `UINavigationController`, which keeps view controllers in its stack. The consequences in version 7: effects with empty dependencies on A do not re-run on return (use `useFocusEffect`), A keeps consuming memory and may keep timers or socket listeners running (pause them on blur), and a deep stack of heavy screens can pressure memory, which is what `freezeOnBlur` in version 7 and `inactiveBehavior` in version 8 address.
 
 ### Q5. What is wrong with this code?
 
@@ -472,7 +479,7 @@ Fixes: refetch on focus with `useFocusEffect(useCallback(() => { ... }, []))` an
 
 ### Q6. What is the difference between `navigate`, `push`, `popTo` and `replace` in React Navigation 7?
 
-`push` always adds a new route on top of the stack. `navigate` goes to a screen: if the focused screen already has that name it updates params; otherwise, in version 7, it adds a new route, and **it no longer goes back** to an earlier route with the same name, which was the version 6 behaviour. `popTo` is the new explicit way to go back to an existing route (or replace the current one if none exists). `replace` swaps the current route, for example replacing a checkout screen with a confirmation so back does not return to payment.
+`push` always adds a new route on top of the stack. `navigate` goes to a screen: if the focused screen already has that name it replaces its params; otherwise, in version 7, it adds a new route, and **it no longer goes back** to an earlier route with the same name, which was the version 6 behaviour. `popTo` is the new explicit way to go back to an existing route (or replace the current one if none exists). `replace` swaps the current route, for example replacing a checkout screen with a confirmation so back does not return to payment.
 
 The change in version 7 made `navigate` predictable: before, the same call could go forwards or backwards depending on history, which confused deep links and analytics. Migrating code used `navigateDeprecated` temporarily; it is removed in version 8, so a migration plan should search for it.
 
@@ -480,7 +487,7 @@ The change in version 7 made `navigate` predictable: before, the same call could
 
 Only small, serialisable identifiers and options: `{ userId: '42' }`, `{ tab: 'reviews' }`. Not whole entities, not class instances, not functions. Params are part of the navigation state, so they must survive serialisation for state persistence, be expressible in a URL for deep links, and they are a snapshot: an object passed as a param does not update when the underlying data changes.
 
-The screen reads the entity by id from a cache or store, which gives one source of truth across screens. To return a result, use `popTo('List', { highlightedId })` (params are merged into the existing route), a shared store, or an invalidated query. In TypeScript, typing params per screen makes this contract explicit and catches mistakes such as a missing id.
+The screen reads the entity by id from a cache or store, which gives one source of truth across screens. To return a result, use `popTo('List', { highlightedId })` (the new params replace the existing route's params unless you pass `{ merge: true }`), a shared store, or an invalidated query. In TypeScript, typing params per screen makes this contract explicit and catches mistakes such as a missing id.
 
 ### Q8. How does nesting navigators affect headers, back behaviour and navigation calls?
 
@@ -507,11 +514,11 @@ Static API: annotate each screen's params with `StaticScreenProps<{ userId: stri
 
 Use `usePreventRemove(hasUnsavedChanges, callback)`. While the condition is true, any action that would remove the screen (header back, Android back button, iOS swipe-back, `goBack`) is prevented, and your callback receives the original action. Show a confirmation, and if the user confirms, `navigation.dispatch(data.action)` to continue exactly what they were doing.
 
-Details a senior answer adds: on the native stack, the iOS swipe-back gesture is disabled while prevention is active, because native gestures cannot be cancelled from JS mid-way; prevention does not cover the app being killed, so persist drafts as well; and it does not cover switching tabs, because the screen is not removed, which is usually the desired behaviour. In version 6 this was done with the `beforeRemove` event, which still exists.
+Details a senior answer adds: on the native stack, a completed iOS swipe-back is undone natively (the screen is put back) and then your callback runs, so some teams also set `gestureEnabled: false` while there are changes; prevention does not cover the app being killed, so persist drafts as well; and it does not cover switching tabs, because the screen is not removed, which is usually the desired behaviour. In version 6 this was done with the `beforeRemove` event, which still exists.
 
 ### Q12. How do tabs manage their screens, and what changes with native tabs?
 
-The bottom tab navigator mounts a tab the first time it is focused (`lazy` is true by default) and keeps it mounted when you switch away, so state and scroll position persist. Options like `unmountOnBlur` from older versions were removed in favour of explicitly resetting state; in version 8, `inactiveBehavior` controls whether inactive screens pause, unmount or stay live. Each tab can host its own stack for independent history.
+The bottom tab navigator mounts a tab the first time it is focused (`lazy` is true by default) and keeps it mounted when you switch away, so state and scroll position persist. Options like `unmountOnBlur` from older versions were removed in favour of explicitly resetting state; in version 8, `inactiveBehavior` controls whether an inactive tab is paused (its effects are cleaned up, its state is kept) or stays live. Each tab can host its own stack for independent history.
 
 In version 7 the default tab bar is drawn in JavaScript, which gives full control over its look. The native implementation uses `UITabBarController` on iOS and Material bottom navigation on Android through `react-native-screens`: system look (including the newer iOS tab bar styles), native accessibility and haptics, less JS work, but less customisation, and Android's Material component limits the number of items. It was an unstable entry point in 7.x and is the default in version 8, with `implementation: 'custom'` to keep the JS bar. Expo Router's `NativeTabs`, stable since SDK 58, is the equivalent for file-based apps.
 
@@ -548,7 +555,7 @@ If the app is an Expo app (which most new React Native apps are), Expo Router: r
 
 React Navigation fits better for bare React Native apps that do not use Expo's tooling, brownfield apps that embed React Native screens into a native app, apps whose navigation is generated at runtime from server configuration, and teams that prefer navigation defined in code. The concepts are the same, so engineers move between them easily; the decision is mostly about tooling and how routes are declared. The Expo Router topic covers the trade-offs in detail.
 
-### Q18. What does this render after the button is pressed twice quickly?
+### Q18. What happens when the button is pressed twice?
 
 ```tsx
 function ProductScreen({ route, navigation }: NativeStackScreenProps<RootStackParamList, 'Product'>) {
@@ -561,7 +568,9 @@ function ProductScreen({ route, navigation }: NativeStackScreenProps<RootStackPa
 }
 ```
 
-On the first press, the focused screen is already named `Product`, so `navigate` updates the current route's params instead of pushing: the same screen instance re-renders with the new id, and there is no back step to the previous product. The second press does the same. The user ends up on the second similar product with no history. If the screen uses the id only in a mount effect, it may even show the old product's data with the new id.
+On the first press, the focused screen is already named `Product`, so `navigate` replaces the current route's params instead of pushing: the same screen instance re-renders with the new id, and there is no back step to the previous product. If the screen uses the id only in a mount effect, it even keeps showing the old product's data.
+
+The second press is worse. Params are replaced, not merged, so after the first press the route holds only `{ id }` and `route.params.similarId` is `undefined`: the screen navigates to a product with no id. (If the second tap lands before the re-render, it just repeats the first navigation.) The similar id should come from the loaded product, not from params; a param list with `similarId` as a required param would also have made this call a compile error.
 
 If each similar product should be a new page with back navigation, use `push('Product', { id })`. If updating in place is intended, make the screen react to `route.params.id` changes (effects keyed on the id, or a query keyed on it). And guard against double taps where a push is expensive, for example by ignoring presses during a transition.
 

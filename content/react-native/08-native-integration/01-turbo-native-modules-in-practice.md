@@ -44,7 +44,7 @@ flowchart LR
 | iOS implementation (`.mm`, optionally plus Swift) | You | App target or library pod/package |
 | Android implementation and `BaseReactPackage` | You | App module or library |
 
-Codegen runs automatically: on iOS during `pod install` (and during the build), on Android as part of the Gradle build (you can run `./gradlew generateCodegenArtifactsFromSchema` once to get IDE completion). The generated code is specific to the React Native version, so the official guidance is **not** to commit it for app modules. Library authors declare a `peerDependencies` range on `react-native` instead.
+Codegen runs automatically: on iOS while native dependencies are installed (`pod install` or the Swift Package Manager setup) and during the build, on Android as part of the Gradle build (you can run `./gradlew generateCodegenArtifactsFromSchema` once to get IDE completion). The generated code is specific to the React Native version, so the official guidance is **not** to commit it for app modules. Library authors declare a `peerDependencies` range on `react-native` instead.
 
 ### The spec is the contract
 
@@ -57,7 +57,7 @@ How the TypeScript types arrive on each side:
 | `string` | `NSString *` | `String` | |
 | `boolean` | `BOOL` (arguments), `NSNumber *` (sync return) | `Boolean` | |
 | `number` | `double` | `Double` | JavaScript numbers are doubles |
-| `CodegenTypes.Int32` | `NSInteger` | `Int` | Use when the native side really needs an integer |
+| `CodegenTypes.Int32` | `NSInteger` | `Double` | iOS and C++ get an integer; Android modules still receive a `Double` |
 | `T \| null` / optional | nullable pointer or `std::optional` | nullable type | |
 | Typed object `{a: string}` | generated C++ struct, `JS::NativeX::SpecFooParams` | `ReadableMap` | iOS gets typed accessors, Android does not |
 | `Object` / `CodegenTypes.UnsafeObject` | `NSDictionary *` | `ReadableMap` | Untyped, avoid in new code |
@@ -72,7 +72,7 @@ The module is not created at startup. The first time JavaScript evaluates `Turbo
 
 How the name is resolved:
 
-- **iOS:** `codegenConfig.ios.modulesProvider` maps the JavaScript name to the Objective-C class (`"NativeDeviceHealth": "RCTNativeDeviceHealth"`). The class also returns the name from `+ (NSString *)moduleName`. The old `RCT_EXPORT_MODULE()` macro is no longer needed for New Architecture modules.
+- **iOS:** `codegenConfig.ios.modules` maps the JavaScript name to the Objective-C class (`"NativeDeviceHealth": {"className": "RCTNativeDeviceHealth"}`; the older `modulesProvider` map still works). The class also returns the name from `+ (NSString *)moduleName`. The old `RCT_EXPORT_MODULE()` macro is no longer needed for New Architecture modules.
 - **Android:** a `BaseReactPackage` returns the module from `getModule(name, reactContext)` and describes it in `getReactModuleInfoProvider()` with `isTurboModule = true`. Library packages are autolinked; an app-local package is added to `PackageList(this).packages` in `MainApplication`.
 
 ### Threading: the rule that decides your design
@@ -137,14 +137,14 @@ The older pattern (an `RCTEventEmitter` subclass on iOS, `DeviceEventEmitter`/`R
 Three kinds of failure, three rules:
 
 1. **Expected failures in async work** (file not found, permission denied): reject the promise with a stable **code**, a human message and the underlying error. JavaScript gets an `Error` with a `code` property, so callers can branch on `e.code === 'E_NOT_FOUND'` instead of parsing messages.
-2. **Expected failures in sync methods:** return a value that encodes the failure (`null`, a result object), or make the method async. Do not design an API where native exceptions are expected to cross JSI; how a native exception surfaces in JavaScript has changed between releases and differs between platforms, and an uncaught Objective-C exception on iOS can still take the app down.
-3. **Programmer errors** (wrong argument types): Codegen's C++ glue validates argument types on the way in and throws a JavaScript error, which is one of the real benefits of typed specs over the old bridge, where a wrong type often crashed natively.
+2. **Expected failures in sync methods:** return a value that encodes the failure (`null`, a result object), or make the method async. Do not design an API where native exceptions are expected to cross JSI. In 0.89 an exception thrown in a synchronous method becomes a JavaScript error at the call site, but an Objective-C exception in a `void` or promise method on iOS still takes the app down.
+3. **Programmer errors** (wrong argument types): TypeScript catches most of them at build time, which is the real benefit of a typed spec. At run time Android's C++ glue checks each argument and throws a JavaScript error, while iOS checks much less (it converts what it can), so validate values that come from untyped data.
 
 Every promise must be settled exactly once. Not settling leaks the JavaScript closure that is waiting; settling twice is a bug that, depending on the platform, logs or throws.
 
 ### Lifecycle and cleanup
 
-A module lives as long as the React instance. When the instance is torn down (a reload in development, `ReactHost` destroy in a brownfield app, a fatal error), React Native calls `invalidate()` on modules that implement it (`RCTInvalidating` on iOS, `override fun invalidate()` on Android). That is where you remove observers, cancel coroutine scopes and close files. Forgetting it causes duplicate observers after every Fast Refresh reload, a classic "events fire twice in debug" bug.
+A module lives as long as the React instance. When the instance is torn down (a reload in development, `ReactHost` destroy in a brownfield app, a fatal error), React Native calls `invalidate()` on modules that implement it (`RCTInvalidating` on iOS, `override fun invalidate()` on Android). That is where you remove observers, cancel coroutine scopes and close files. Forgetting it causes duplicate observers after every full reload (Fast Refresh alone keeps the instance), a classic "events fire twice in debug" bug.
 
 On Android, modules that care about the activity use `reactApplicationContext.currentActivity` (nullable, it changes as activities come and go) and `LifecycleEventListener` for `onHostResume`, `onHostPause` and `onHostDestroy`. Never keep a strong reference to an `Activity` in a module.
 
@@ -212,8 +212,10 @@ export default TurboModuleRegistry.getEnforcing<Spec>('NativeDeviceHealth');
       "javaPackageName": "com.rides.devicehealth"
     },
     "ios": {
-      "modulesProvider": {
-        "NativeDeviceHealth": "RCTNativeDeviceHealth"
+      "modules": {
+        "NativeDeviceHealth": {
+          "className": "RCTNativeDeviceHealth"
+        }
       }
     }
   }
@@ -256,6 +258,7 @@ export const deviceHealth = {
 };
 
 export function useThermalState(): ThermalState {
+  // The event only reports changes: this stays 'nominal' until the first one arrives.
   const [state, setState] = useState<ThermalState>('nominal');
 
   useEffect(() => {
@@ -467,6 +470,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import java.io.File
 import java.security.MessageDigest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -522,6 +526,8 @@ class NativeDeviceHealthModule(reactContext: ReactApplicationContext) :
           }
         }
         promise.resolve(digest.digest().joinToString("") { "%02x".format(it) })
+      } catch (e: CancellationException) {
+        throw e  // teardown: do not report cancellation as a hashing failure
       } catch (e: Exception) {
         promise.reject("E_HASH_FAILED", e.message, e)
       }
@@ -550,7 +556,7 @@ class NativeDeviceHealthModule(reactContext: ReactApplicationContext) :
 ```
 
 > [!WARNING]
-> A cancelled coroutine never reaches `resolve` or `reject`, so a promise started just before teardown stays pending. That is acceptable during teardown (the JS runtime is going away), but if you cancel individual jobs at other times, reject the promise in a `finally` or `invokeOnCompletion` with a `E_CANCELLED` code so JavaScript callers are not left waiting.
+> A cancelled coroutine never reaches `resolve` or `reject`, so a promise started just before teardown stays pending. That is acceptable during teardown (the JS runtime is going away), but if you cancel individual jobs at other times, reject the promise in a `finally` or `invokeOnCompletion` with an `E_CANCELLED` code so JavaScript callers are not left waiting.
 
 ### 6. Android: the package and registration
 
@@ -625,7 +631,7 @@ class MainApplication : Application(), ReactApplication {
 -                   rejecter:(RCTPromiseRejectBlock)reject)
 - @end
 - // JS: NativeModules.DeviceHealth.sha256File(path)  // typed as any
-+ // New: typed spec, Codegen-validated arguments, lazy, sync methods possible
++ // New: typed spec checked at build time, lazy, sync methods possible
 + // JS: NativeDeviceHealth.sha256File(path)           // Promise<string>
 ```
 
@@ -664,13 +670,13 @@ Testing strategy for native modules is covered in the test strategy topic; the p
 > Kotlin `String?.toString()` on a missing value returns the string `"null"`, not `null`. Returning `prefs.getString(key, null).toString()` from a module that promises `string | null` makes JavaScript see a real string `"null"`. Return the nullable value itself.
 
 > [!WARNING]
-> Not implementing `invalidate()`. Observers registered in `init` survive a reload, so after a few Fast Refresh reloads in development (or a host restart in a brownfield app) every event fires two or three times and old modules keep doing work.
+> Not implementing `invalidate()`. Observers registered in `init` survive a reload, so after a few full reloads in development (or a host restart in a brownfield app) every event fires two or three times and old modules keep doing work.
 
 > [!TRAP]
-> "I added the module but JavaScript says it is null." The usual causes, in order: Codegen did not run (`pod install` not rerun after editing the spec, Gradle not synced), the name differs between the spec, `moduleName`/`NAME`, `modulesProvider` and `getModule`, the iOS file is `.m` instead of `.mm`, or an app-local Android package was not added to `PackageList`.
+> "I added the module but JavaScript says it is null." The usual causes, in order: Codegen did not run (`pod install` not rerun after editing the spec, Gradle not synced), the name differs between the spec, `moduleName`/`NAME`, `codegenConfig.ios.modules` and `getModule`, the iOS file is `.m` instead of `.mm`, or an app-local Android package was not added to `PackageList`.
 
 > [!TRAP]
-> Treating `number` as an integer. JavaScript numbers are doubles; Codegen gives you `double`/`Double`. Large IDs (over 2^53) lose precision. Pass IDs as strings, and use `CodegenTypes.Int32` only when the native API genuinely needs an `Int`.
+> Treating `number` as an integer. JavaScript numbers are doubles; Codegen gives you `double`/`Double`. Large IDs (over 2^53) lose precision. Pass IDs as strings, and convert to `Int` explicitly on Android, where even a `CodegenTypes.Int32` argument arrives as a `Double`.
 
 > [!WARNING]
 > Sending big payloads as base64 strings or giant arrays. Every argument is converted from JavaScript values to native objects on the way in and back on the way out. For images, audio or files, pass a file path or URI and let native code read the data; for genuinely shared memory, look at `ArrayBuffer` support in Nitro or a C++ module.
@@ -682,9 +688,9 @@ Testing strategy for native modules is covered in the test strategy topic; the p
 
 ### Q1. Walk me through creating a Turbo Native Module from scratch.
 
-I start with the contract: a TypeScript file named `NativeSomething.ts` that declares an interface extending `TurboModule` and exports `TurboModuleRegistry.getEnforcing<Spec>('NativeSomething')`. Then I add `codegenConfig` to `package.json` with a library name, `type: "modules"`, the specs folder, the Android Java package and, for iOS, a `modulesProvider` entry mapping the JavaScript name to my Objective-C class.
+I start with the contract: a TypeScript file named `NativeSomething.ts` that declares an interface extending `TurboModule` and exports `TurboModuleRegistry.getEnforcing<Spec>('NativeSomething')`. Then I add `codegenConfig` to `package.json` with a library name, `type: "modules"`, the specs folder, the Android Java package and, for iOS, an `ios.modules` entry mapping the JavaScript name to my Objective-C class.
 
-Codegen runs during `pod install` and the Gradle build and produces three things: a C++ JSI host object that converts arguments, an Objective-C protocol plus a base class for iOS, and an abstract Java class for Android. On iOS I write an Objective-C++ class that conforms to the protocol, returns the generated `SpecJSI` from `getTurboModule:`, and forwards calls to a Swift class where the logic lives. On Android I write a Kotlin class extending the generated spec and a `BaseReactPackage` that returns it lazily; app-local packages get added to `PackageList` in `MainApplication`, library packages are autolinked.
+Codegen runs when iOS native dependencies are installed and during the Gradle build, and produces three things: a C++ JSI host object that converts arguments, an Objective-C protocol plus a base class for iOS, and an abstract Java class for Android. On iOS I write an Objective-C++ class that conforms to the protocol, returns the generated `SpecJSI` from `getTurboModule:`, and forwards calls to a Swift class where the logic lives. On Android I write a Kotlin class extending the generated spec and a `BaseReactPackage` that returns it lazily; app-local packages get added to `PackageList` in `MainApplication`, library packages are autolinked.
 
 Finally I wrap the raw module in a small JavaScript facade so screens never import the spec, which gives me one place for platform fallbacks, error mapping and Jest mocks.
 
@@ -716,7 +722,7 @@ Before typed emitters, modules subclassed `RCTEventEmitter` on iOS and emitted t
 
 For async methods, reject with a stable error code, a message and the original error: JavaScript receives an `Error` whose `code` property lets callers branch without string matching. I document the codes in the wrapper and map unknown ones to a generic failure.
 
-For sync methods, I avoid exceptions as API: I return `null` or a small result object, or I make the method async. How native exceptions surface across JSI has varied between releases and platforms, and an uncaught Objective-C exception on iOS can still terminate the app. Argument type errors are the one class of error I get for free: the Codegen glue validates types and throws a JavaScript error before my code runs.
+For sync methods, I avoid exceptions as API: I return `null` or a small result object, or I make the method async. In a sync method a native exception becomes a JavaScript error at the call site, but in an async or `void` method on iOS an Objective-C exception still terminates the app. Argument type errors are mostly caught at build time by the typed spec; at run time Android also checks arguments and throws a JavaScript error, while iOS checks far less, so I still validate untrusted input.
 
 ### Q7. What does this code get wrong?
 
@@ -727,7 +733,7 @@ override fun loadProfile(id: String, promise: Promise) {
 }
 ```
 
-Several things. It performs blocking network I/O directly on the native modules thread, which every module shares, so for the duration of the request all other async module calls queue behind it. It has no error handling: `readText()` throws on a network error, the exception escapes, and the promise is never settled, so the JavaScript caller waits forever (and the uncaught exception may crash the native modules thread). It also does networking in native code without the app's auth, retry and logging layers, which usually live in JavaScript.
+Several things. It performs blocking network I/O directly on the native modules thread, which every module shares, so for the duration of the request all other async module calls queue behind it. It has no error handling: `readText()` throws on a network error and the exception escapes. React Native catches it, because it is thrown inside the method call itself, and rejects the promise, but with no code of ours to branch on. The same exception thrown later, on a thread or coroutine we started, would crash the app or leave the promise pending. It also does networking in native code without the app's auth, retry and logging layers, which usually live in JavaScript.
 
 Fix: launch on a coroutine scope with `Dispatchers.IO`, wrap in `try/catch` that rejects with a code, cancel the scope in `invalidate()`, and question whether this belongs in native code at all.
 
@@ -933,7 +939,7 @@ export interface Spec extends TurboModule {
 
 - `getFlag`: **sync is right**, provided native keeps flags in an in-memory map loaded at startup. Screens read flags during render, and a promise there would force loading states everywhere. Make sure the map is guarded for concurrent access, because the JS thread reads while a background refresh writes.
 - `refreshFlags`: **async is right**; it does network I/O. It should run on the module's own executor and settle once.
-- `getAllFlags`: should be **async** if the map is large, and should have a **typed** return instead of `Object` (a `ReadonlyArray<{name: string; value: boolean}>`), so Codegen validates it and iOS gets typed accessors. A debug screen is its only consumer, so latency does not matter.
+- `getAllFlags`: should be **async** if the map is large, and should have a **typed** return instead of `Object` (a `ReadonlyArray<{name: string; value: boolean}>`), so callers are type-checked. A debug screen is its only consumer, so latency does not matter.
 - `setOverride`: `void` is fine (dispatched async, fire and forget) for a debug override. If callers need to know it is persisted before reading, make it `Promise<void>`.
 - `getUserSegment`: **sync** if it reads the cached value; it must not trigger a network call. Document that it can be stale until `refreshFlags` resolves.
 
@@ -942,7 +948,7 @@ The general rule stated in the answer: synchronous for cached, thread-safe reads
 ## Recap
 
 - A Turbo Native Module is a typed TypeScript spec plus a native implementation; Codegen generates the C++ JSI glue, an Objective-C protocol and base class, and a Java abstract class.
-- Register on iOS with `codegenConfig.ios.modulesProvider` and `+moduleName`; on Android with a `BaseReactPackage` (autolinked for libraries, added to `PackageList` for app code). Modules load lazily on first access.
+- Register on iOS with `codegenConfig.ios.modules` and `+moduleName`; on Android with a `BaseReactPackage` (autolinked for libraries, added to `PackageList` for app code). Modules load lazily on first access.
 - Methods that return values are synchronous on the JS thread. `void` and `Promise` methods run on a module queue: a shared serial queue on iOS unless `methodQueue` is set, the single native modules thread on Android. None of these is the main thread.
 - Move heavy work to an executor you own and resolve from there; every promise settles exactly once with a stable error code on rejection.
 - Swift needs a thin Objective-C++ adapter; `@objc async throws` methods map neatly to `resolve`/`reject` via completion handlers.

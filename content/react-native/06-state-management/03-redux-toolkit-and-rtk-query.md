@@ -11,7 +11,7 @@ Redux is a predictable state container: the whole client state is one immutable 
 
 Hand-written Redux earned a reputation for boilerplate: action type constants, action creators, switch statements, spread-heavy immutable updates and a separate library for async. **Redux Toolkit (RTK)** is the official, opinionated way to write Redux today and removes most of that. **RTK Query**, shipped inside RTK, is a data fetching and caching layer comparable to TanStack Query. **React-Redux** connects the store to components with hooks.
 
-Versions at the time of writing (December 2026): Redux Toolkit **2.16**, React-Redux **9.3**, Redux core **5.0**, Reselect **5.x**, Immer **11**. RTK 2 (December 2023) removed the object syntax for `extraReducers`, made `middleware` and `enhancers` callback-only in `configureStore`, added `combineSlices` with lazy injection, slice `selectors`, `create.asyncThunk` inside slices, and switched Reselect's default memoiser to `weakMapMemoize`. Infinite query endpoints arrived in RTK Query 2.6 (February 2025). Recent 2.x releases focused on performance (listener dispatch, entity adapter `removeMany`, RTK Query internals) and added helpers such as `selectByIds` on entity adapters.
+Versions at the time of writing (December 2026): Redux Toolkit **2.17**, React-Redux **9.3**, Redux core **5.0**, Reselect **5.x**, Immer **11**. RTK 2 (December 2023) removed the object syntax for `extraReducers`, made `middleware` and `enhancers` callback-only in `configureStore`, added `combineSlices` with lazy injection, slice `selectors`, `create.asyncThunk` inside slices, and switched Reselect's default memoiser to `weakMapMemoize`. Infinite query endpoints arrived in RTK Query 2.6 (February 2025). Recent 2.x releases focused on performance (listener dispatch, entity adapter `removeMany`, RTK Query internals) and added helpers such as `selectByIds` on entity adapters.
 
 What interviewers probe:
 
@@ -55,11 +55,11 @@ flowchart LR
 - **Enhancers**: `autoBatchEnhancer`, which lets RTK Query mark low-priority actions so subscribers are notified once for a burst of them, plus the Redux DevTools extension hook when one is present (it is not in React Native, so you add a DevTools enhancer yourself, shown below).
 - A combined root reducer if you pass an object of slice reducers.
 
-In RTK 2 `middleware` and `enhancers` must be callbacks that receive the defaults: `middleware: (getDefault) => getDefault().concat(api.middleware)`. Passing an array replaces the defaults and silently drops the thunk middleware and the checks.
+In RTK 2 `middleware` and `enhancers` must be callbacks that receive the defaults: `middleware: (getDefault) => getDefault().concat(api.middleware)`. RTK 1 also accepted an array, which replaced the defaults; in RTK 2 a non-callback throws "`middleware` field must be a callback" in development.
 
 ### Immer: why "mutating" reducers are safe
 
-Slice reducers are wrapped in Immer's `produce`. Your reducer receives a **draft**: a Proxy over the current state that records every write. When the reducer returns, Immer builds a new immutable state that copies only the changed path and reuses every untouched object (structural sharing). In development it also deep-freezes the result, so accidental mutation later throws.
+Slice reducers are wrapped in Immer's `produce`. Your reducer receives a **draft**: a Proxy over the current state that records every write. When the reducer returns, Immer builds a new immutable state that copies only the changed path and reuses every untouched object (structural sharing). It also deep-freezes the result, in production too, so accidental mutation later throws.
 
 ```typescript
 // You write this...
@@ -137,7 +137,7 @@ RTK Query stores server data inside the Redux state under `reducerPath` (usually
 - **Subscriptions**: every mounted hook using an entry is a subscription. Two components requesting the same entry share one request (deduplication) and one cache entry.
 - **Lifetime**: when the last subscriber unmounts, the entry is kept for `keepUnusedDataFor` seconds (60 by default), then removed. This is the equivalent of TanStack Query's `gcTime`.
 - **Refetching**: by default RTK Query does not refetch an entry that already has data when a new component subscribes. You opt in with `refetchOnMountOrArgChange` (always, or if older than N seconds), `refetchOnFocus`, `refetchOnReconnect` and `pollingInterval`. Focus and reconnect require `setupListeners`, which in React Native needs a custom handler for `AppState` and network status.
-- **Tags**: queries declare `providesTags`; mutations declare `invalidatesTags`. When a mutation succeeds, every cached query providing an invalidated tag that still has subscribers is refetched, and unsubscribed ones are marked stale and removed. This is RTK Query's main tool for keeping data consistent without a normalised cache.
+- **Tags**: queries declare `providesTags`; mutations declare `invalidatesTags`. When a mutation finishes, every cached query providing an invalidated tag that still has subscribers is refetched, and unsubscribed ones are removed. This happens when the server answers with an error as well; pass a function, `invalidatesTags: (result, error) => (error ? [] : [...])`, to invalidate only on success. This is RTK Query's main tool for keeping data consistent without a normalised cache.
 - **Manual cache updates**: `api.util.updateQueryData` applies an Immer recipe to a cached entry and returns a patch you can `undo()`, which is how optimistic updates work. `upsertQueryData` writes an entry directly.
 
 RTK Query is a **document cache**, not a normalised one: the same product in a list response and a details response is stored twice. Tags or manual updates keep them in sync. That trade-off keeps it simple and predictable; Apollo-style normalisation is covered in the Realtime, WebSockets and GraphQL topic.
@@ -176,7 +176,7 @@ import { cartSlice } from '../features/cart/cartSlice';
 import { authSlice } from '../features/auth/authSlice';
 import { api } from '../services/api';
 import { listenerMiddleware } from './listeners';
-import { loadPersistedCart } from '../features/cart/cartPersistence';
+import { loadPersistedCart, saveCart } from '../features/cart/cartPersistence';
 import { apiClient } from '../services/apiClient';
 
 // Lazy-loaded feature slices declare themselves on this interface (see the modular example).
@@ -194,7 +194,7 @@ export function makeStore(preloadedState?: Partial<RootState>) {
     preloadedState,
     middleware: (getDefaultMiddleware) =>
       getDefaultMiddleware({
-        thunk: { extraArgument: { apiClient } },     // dependency injection for thunks
+        thunk: { extraArgument: { apiClient, persistCart: saveCart } },   // dependency injection for thunks
       })
         .prepend(listenerMiddleware.middleware)      // listeners see actions first
         .concat(api.middleware),                     // required for RTK Query lifetimes
@@ -210,7 +210,7 @@ export const store = makeStore({ cart: loadPersistedCart() });
 
 export type AppStore = typeof store;
 export type AppDispatch = AppStore['dispatch'];
-export type AppThunkExtra = { apiClient: typeof apiClient };
+export type AppThunkExtra = { apiClient: typeof apiClient; persistCart: typeof saveCart };
 
 // Pre-typed hooks: use these everywhere instead of the plain ones.
 export const useAppDispatch = useDispatch.withTypes<AppDispatch>();
@@ -223,7 +223,8 @@ setupListeners(store.dispatch, (dispatch, { onFocus, onFocusLost, onOnline, onOf
     dispatch(status === 'active' ? onFocus() : onFocusLost());
   });
   const unsubscribeNet = NetInfo.addEventListener((net) => {
-    dispatch(net.isConnected ? onOnline() : onOffline());
+    // isConnected is null while still unknown: do not report that as offline.
+    dispatch(net.isConnected === false ? onOffline() : onOnline());
   });
   return () => {
     appStateSub.remove();
@@ -273,11 +274,17 @@ type CheckoutState =
   | { status: 'failed'; message: string }
   | { status: 'succeeded'; orderId: string };
 
+// The order as first sent. It stays until the server gives a definite answer.
+export type SentOrder = { key: string; lines: { productId: string; quantity: number }[]; couponCode: string | null };
+
 export const initialCartState = linesAdapter.getInitialState({
   couponCode: null as string | null,
+  order: null as SentOrder | null,
   checkout: { status: 'idle' } as CheckoutState,
 });
 export type CartSliceState = typeof initialCartState;
+
+const isCurrent = (c: CheckoutState, requestId: string) => c.status === 'pending' && c.requestId === requestId;
 
 export const cartSlice = createSlice({
   name: 'cart',
@@ -310,14 +317,23 @@ export const cartSlice = createSlice({
     builder
       .addCase(checkout.pending, (state, action) => {
         state.checkout = { status: 'pending', requestId: action.meta.requestId };
+        // Freeze the order at its first send: a retry repeats the same body with the same key.
+        state.order ??= {
+          key: action.meta.requestId,
+          lines: state.ids.map((id) => ({ productId: id, quantity: state.entities[id].quantity })),
+          couponCode: state.couponCode,
+        };
       })
-      .addCase(checkout.fulfilled, (_state, action) => ({
-        ...initialCartState,
-        checkout: { status: 'succeeded', orderId: action.payload.orderId },
-      }))
+      .addCase(checkout.fulfilled, (state, action) => {
+        if (!isCurrent(state.checkout, action.meta.requestId)) return state;   // signed out meanwhile
+        return { ...initialCartState, checkout: { status: 'succeeded', orderId: action.payload.orderId } };
+      })
       .addCase(checkout.rejected, (state, action) => {
+        if (!isCurrent(state.checkout, action.meta.requestId)) return;
         if (action.meta.aborted) { state.checkout = { status: 'idle' }; return; }
-        state.checkout = { status: 'failed', message: action.payload ?? 'Checkout failed' };
+        // Declined is settled, so the next tap is a new order. Unknown keeps the order and its key.
+        if (action.payload?.outcome === 'declined') state.order = null;
+        state.checkout = { status: 'failed', message: action.payload?.message ?? 'Checkout failed' };
       })
       .addCase(signedOut, () => initialCartState);       // the cart belongs to the session
   },
@@ -377,7 +393,7 @@ export function CartScreen({ onOrderPlaced }: { onOrderPlaced: (orderId: string)
   return (
     <View style={{ flex: 1 }}>
       <FlatList data={ids} keyExtractor={(id) => id} renderItem={({ item }) => <CartRow productId={item} />} />
-      <Text>{itemCount} items, {(subtotalCents / 100).toFixed(2)}</Text>
+      <Text>{itemCount} items, {formatMoney(subtotalCents)}</Text>
       <Pressable disabled={checkoutState.status === 'pending'} onPress={onCheckout}>
         <Text>{checkoutState.status === 'pending' ? 'Placing order...' : 'Checkout'}</Text>
       </Pressable>
@@ -400,6 +416,8 @@ const CartRow = memo(function CartRow({ productId }: { productId: string }) {
     </View>
   );
 });
+
+declare function formatMoney(minorUnits: number): string;   // uses the currency's own fraction digits
 ```
 
 ### `createAsyncThunk` with typed configuration
@@ -407,6 +425,7 @@ const CartRow = memo(function CartRow({ productId }: { productId: string }) {
 ```typescript
 // features/cart/cartThunks.ts
 import { createAsyncThunk } from '@reduxjs/toolkit';
+import { randomUUID } from 'expo-crypto';
 import type { AppDispatch, AppThunkExtra, RootState } from '../../app/store';
 
 // One pre-typed creator for the whole app, so every thunk knows the state, dispatch and extras.
@@ -414,36 +433,43 @@ export const createAppAsyncThunk = createAsyncThunk.withTypes<{
   state: RootState;
   dispatch: AppDispatch;
   extra: AppThunkExtra;
-  rejectValue: string;
+  rejectValue: { outcome: 'declined' | 'unknown'; message: string };
 }>();
 
 export const checkout = createAppAsyncThunk(
   'cart/checkout',
   async (_: void, { getState, extra, signal, rejectWithValue }) => {
     const { cart } = getState();
+    extra.persistCart(cart);                                   // synchronous: the key survives an app kill
+    // The `pending` reducer has already run and frozen the order. It holds ids and quantities only;
+    // the server computes prices.
+    const { key, ...body } = cart.order!;
     try {
-      // Send ids and quantities only; the server computes prices.
-      return await extra.apiClient.post<{ orderId: string }>(
-        '/checkout',
-        {
-          lines: cart.ids.map((id) => ({ productId: id, quantity: cart.entities[id].quantity })),
-          couponCode: cart.couponCode,
-        },
-        { signal },                                            // aborts if thunkPromise.abort() is called
-      );
+      return await extra.apiClient.post<{ orderId: string }>('/checkout', body, {
+        signal,                                                // aborts if thunkPromise.abort() is called
+        headers: { 'Idempotency-Key': key },
+      });
     } catch (e) {
       if (signal.aborted) throw e;                             // becomes rejected with meta.aborted
-      return rejectWithValue(e instanceof Error ? e.message : 'Checkout failed');
+      if (isDefiniteRejection(e)) {
+        return rejectWithValue({ outcome: 'declined', message: e instanceof Error ? e.message : 'Checkout failed' });
+      }
+      // Timeout, lost connection or 5xx: the order may exist, so the next tap must check, not order again.
+      return rejectWithValue({ outcome: 'unknown', message: 'Not confirmed yet. Tap again to check your order.' });
     }
   },
   {
+    idGenerator: () => randomUUID(),                           // the first request id is also the idempotency key
     // Skip entirely (no pending action) when a checkout is already running: a "droppable" thunk.
     condition: (_, { getState }) => getState().cart.checkout.status !== 'pending',
   },
 );
+
+// True only for an answer that settles it: a 4xx other than 408, 409 and 429.
+declare function isDefiniteRejection(e: unknown): boolean;
 ```
 
-The thunk returns a promise with extra methods: `abort()` cancels it (the signal fires and `rejected` is dispatched with `meta.aborted: true`), and `unwrap()` turns the result action back into a value or a thrown error. Errors inside a thunk never throw at the `dispatch` call site unless you `unwrap()`; they become `rejected` actions.
+While `order` is set, make the cart read-only: edits belong to the next order. The thunk returns a promise with extra methods: `abort()` cancels it (the signal fires and `rejected` is dispatched with `meta.aborted: true`), and `unwrap()` turns the result action back into a value or a thrown error. Errors inside a thunk never throw at the `dispatch` call site unless you `unwrap()`; they become `rejected` actions.
 
 ### Auth slice: keep secrets out of Redux
 
@@ -531,7 +557,7 @@ startAppListening({
   },
 });
 
-// 4. Search as you type: debounce, cancel the previous request, ignore stale results.
+// 4. Search as you type: debounce, cancel the previous run, ignore stale results.
 startAppListening({
   actionCreator: searchChanged,
   effect: async (action, listenerApi) => {
@@ -539,28 +565,35 @@ startAppListening({
     await listenerApi.delay(300);
     const query = action.payload.trim();
     if (!query) return;
-    const results = await listenerApi
-      .dispatch(api.endpoints.searchProducts.initiate(query, { subscribe: false }))
-      .unwrap();
+    // pause() throws if a newer query cancelled this run, so an old response can't overwrite new results.
+    const results = await listenerApi.pause(
+      listenerApi.dispatch(api.endpoints.searchProducts.initiate(query, { subscribe: false })).unwrap(),
+    );
     listenerApi.dispatch(searchResultsReceived({ query, ids: results.map((r) => r.id) }));
   },
 });
 ```
 
-`cancelActiveListeners()` cancels other running instances of the same listener; the cancelled instance's next `delay` or `take` throws a `TaskAbortError`, which the middleware swallows. That is a cleaner debounce than timers stored in module variables. In real code I would usually let a search screen use an RTK Query hook with a debounced argument; the listener version shows the technique for workflows that are not tied to one component.
+`cancelActiveListeners()` cancels other running instances of the same listener; the cancelled instance's next (or current) `delay`, `take` or `pause` throws a `TaskAbortError`, which the middleware swallows. A plain `await` is not interrupted, so wrap requests in `pause`. That is a cleaner debounce than timers stored in module variables. In real code I would usually let a search screen use an RTK Query hook with a debounced argument; the listener version shows the technique for workflows that are not tied to one component.
 
 ### Persistence with MMKV
 
 ```typescript
 // features/cart/cartPersistence.ts
 import { createMMKV } from 'react-native-mmkv';
-import { initialCartState, type CartSliceState } from './cartSlice';
+import { initialCartState, type CartSliceState, type SentOrder } from './cartSlice';
 
 const storage = createMMKV({ id: 'cart' });
 const KEY = 'cart';
 const VERSION = 2;
 
-type Persisted = { version: number; ids: string[]; entities: CartSliceState['entities']; couponCode: string | null };
+type Persisted = {
+  version: number;
+  ids: string[];
+  entities: CartSliceState['entities'];
+  couponCode: string | null;
+  order?: SentOrder | null;                  // an order with no answer yet, and its idempotency key
+};
 
 export function loadPersistedCart(): CartSliceState {
   const raw = storage.getString(KEY);
@@ -569,7 +602,7 @@ export function loadPersistedCart(): CartSliceState {
     const data = JSON.parse(raw) as Persisted;
     if (data.version !== VERSION) return migrate(data);
     // Transient fields (checkout status) are never restored.
-    return { ...initialCartState, ids: data.ids, entities: data.entities, couponCode: data.couponCode };
+    return { ...initialCartState, ids: data.ids, entities: data.entities, couponCode: data.couponCode, order: data.order ?? null };
   } catch {
     storage.remove(KEY);                     // corrupted: start clean rather than crash on launch
     return initialCartState;
@@ -577,7 +610,8 @@ export function loadPersistedCart(): CartSliceState {
 }
 
 export function saveCart(cart: CartSliceState) {
-  const data: Persisted = { version: VERSION, ids: cart.ids as string[], entities: cart.entities, couponCode: cart.couponCode };
+  const { ids, entities, couponCode, order } = cart;
+  const data: Persisted = { version: VERSION, ids, entities, couponCode, order };
   storage.set(KEY, JSON.stringify(data));
 }
 
@@ -622,8 +656,24 @@ const rawBaseQuery = fetchBaseQuery({
   },
 });
 
+// tokenStore.refresh() resolves to 'rejected' only when the server refuses the refresh token
+// (400 or 401). Offline, a timeout or a 5xx is 'failed': the user stays signed in.
+type RefreshResult = 'refreshed' | 'rejected' | 'failed';
+
 // Single-flight refresh: many requests failing with 401 at once trigger one refresh.
-let refreshInFlight: Promise<boolean> | null = null;
+let refreshInFlight: Promise<RefreshResult> | null = null;
+
+function refreshOnce(): Promise<RefreshResult> {
+  if (refreshInFlight) return refreshInFlight;
+  const run: Promise<RefreshResult> = tokenStore
+    .refresh()
+    .catch((): RefreshResult => 'failed')
+    .finally(() => {
+      refreshInFlight = null;
+    });
+  refreshInFlight = run;
+  return run;
+}
 
 const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
   args,
@@ -631,16 +681,16 @@ const baseQueryWithReauth: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQue
   extraOptions,
 ) => {
   if (refreshInFlight) await refreshInFlight;       // do not send with a token being replaced
+  const sentWith = await tokenStore.getAccessToken();
   let result = await rawBaseQuery(args, apiCtx, extraOptions);
 
   if (result.error?.status === 401) {
-    refreshInFlight ??= tokenStore.refresh().finally(() => {
-      refreshInFlight = null;
-    });
-    const refreshed = await refreshInFlight;
-    if (refreshed) {
+    const current = await tokenStore.getAccessToken();
+    // A late 401 for an old token: another request already refreshed, so do not refresh again.
+    const outcome = current && current !== sentWith ? 'refreshed' : await refreshOnce();
+    if (outcome === 'refreshed') {
       result = await rawBaseQuery(args, apiCtx, extraOptions);  // retry once with the new token
-    } else {
+    } else if (outcome === 'rejected') {
       apiCtx.dispatch(signedOut({ reason: 'expired' }));
     }
   }
@@ -664,7 +714,7 @@ export const api = createApi({
       infiniteQueryOptions: {
         initialPageParam: '',                        // empty cursor means the first page
         getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-        maxPages: 10,                                // cap memory for very long feeds
+        // maxPages would cap memory, but it also requires getPreviousPageParam (a backwards cursor).
       },
       query: ({ queryArg: category, pageParam }) => ({
         url: 'products',
@@ -697,8 +747,14 @@ export const api = createApi({
         );
         try {
           await queryFulfilled;
-        } catch {
-          patch.undo();                              // server said no: roll back
+        } catch (e) {
+          const status = (e as { error?: FetchBaseQueryError }).error?.status;
+          if (typeof status === 'number' && status < 500 && status !== 408 && status !== 429) {
+            patch.undo();                            // server said no: roll back
+          } else {
+            // Timeout, offline or 5xx: it may have been saved, so ask the server instead of flipping back.
+            dispatch(api.util.invalidateTags([{ type: 'Product', id: productId }]));
+          }
         }
       },
       // The product also appears in list pages, which hold their own copy: refetch them.
@@ -728,7 +784,8 @@ export function ProductFeed({ category }: { category: string }) {
     useGetProductsInfiniteQuery(category);
 
   if (isLoading) return <Text>Loading...</Text>;
-  if (isError) return <Text onPress={refetch}>Could not load. Tap to retry.</Text>;
+  // Only when there is nothing to show: a failed next page must not replace the loaded list.
+  if (isError && !data) return <Text onPress={() => void refetch()}>Could not load. Tap to retry.</Text>;
 
   const items = data?.pages.flatMap((p) => p.items) ?? [];
   return (
@@ -736,7 +793,7 @@ export function ProductFeed({ category }: { category: string }) {
       data={items}
       keyExtractor={(p) => p.id}
       renderItem={({ item }) => <ProductCard id={item.id} name={item.name} />}
-      onEndReached={() => { if (hasNextPage && !isFetchingNextPage) fetchNextPage(); }}
+      onEndReached={() => { if (hasNextPage && !isFetching) void fetchNextPage(); }}
       onEndReachedThreshold={0.5}
       refreshing={isFetching && !isFetchingNextPage}
       onRefresh={refetch}
@@ -760,7 +817,7 @@ export function ProductDetails({ productId }: { productId: string | undefined })
   });
   const [setWished, { isLoading: saving }] = useSetWishedMutation();
 
-  if (!product) return <Text>{isFetching ? 'Loading...' : 'Not found'}</Text>;
+  if (!product) return <Text>{isFetching ? 'Loading...' : 'Could not load this product'}</Text>;
   return (
     <Pressable disabled={saving} onPress={() => setWished({ productId: product.id, wished: !product.wished })}>
       <Text>{product.wished ? 'Remove from wishlist' : 'Add to wishlist'}</Text>
@@ -846,7 +903,7 @@ The Redux team recommends integration-style tests: real store, real reducers, re
 > **Selectors that allocate.** `useAppSelector((s) => s.cart.ids.map((id) => s.cart.entities[id]))` returns a new array on every dispatch anywhere in the app, so the component re-renders on every action. Use `lineSelectors.selectAll` (memoised) or `createSelector`. React-Redux 9 warns about this in development with its `stabilityCheck`; treat the warning as a bug.
 
 > [!TRAP]
-> **Passing an array to `middleware` in RTK 2.** `middleware: [api.middleware]` replaces the defaults, so thunks stop working and the dev checks disappear. Always use the callback: `(getDefault) => getDefault().concat(api.middleware)`. Forgetting `api.middleware` entirely makes RTK Query hooks never clean up, poll or refetch on invalidation (RTK warns about this in development).
+> **Passing an array to `middleware` in RTK 2.** `middleware: [api.middleware]` throws in development, because the field must be a callback (in RTK 1 it silently dropped thunks and the dev checks). Always use the callback: `(getDefault) => getDefault().concat(api.middleware)`. Forgetting `api.middleware` entirely throws in development on the first query, with the message "Middleware for RTK-Query API ... has not been added to the store"; without that check, nothing would clean up, poll or refetch on invalidation.
 
 > [!TRAP]
 > **Expecting `dispatch(thunk())` to throw on failure.** A rejected thunk dispatches a `rejected` action and resolves its promise. A `try/catch` around `await dispatch(thunk())` catches nothing. Use `.unwrap()` when the caller needs to branch on success or failure.
@@ -878,11 +935,11 @@ What you get from that discipline: every change has a name and a payload you can
 
 It removes boilerplate and builds in best practices. `configureStore` sets up thunks, development checks for mutation and non-serialisable values, and DevTools. `createSlice` generates action creators and action types from reducer functions, and uses Immer so reducers can be written as mutations. `createAsyncThunk` standardises async request lifecycles. `createEntityAdapter` provides normalised collections with CRUD reducers and memoised selectors. `createSelector` is re-exported from Reselect. The listener middleware handles reactive side effects. RTK Query adds data fetching and caching with generated hooks.
 
-The practical result is roughly a quarter of the code of legacy Redux, and a style guide that a large team can follow. Redux 5 marks the old `createStore` as deprecated in favour of `configureStore` (it still works, and `legacy_createStore` is an alias without the warning).
+The practical result is far less code than legacy Redux, and a style guide that a large team can follow. The old `createStore` has been marked as deprecated in favour of `configureStore` since Redux 4.2 (it still works, and `legacy_createStore` is an alias without the warning).
 
 ### Q3. How can reducers in `createSlice` "mutate" state and still be pure?
 
-They mutate an Immer **draft**, not the state. Immer passes a Proxy that records writes; when the reducer returns, Immer produces a new immutable object that copies only the changed path and reuses untouched branches, then freezes it in development. From the outside the reducer is pure: the input state is never modified and a new state comes out.
+They mutate an Immer **draft**, not the state. Immer passes a Proxy that records writes; when the reducer returns, Immer produces a new immutable object that copies only the changed path and reuses untouched branches, then freezes it. From the outside the reducer is pure: the input state is never modified and a new state comes out.
 
 Rules to mention: either mutate the draft or return a new value, not both; to replace the whole slice return a value rather than assigning `state`; drafts must not escape the reducer (use `current(draft)` to log); and Immer adds overhead, which only matters for reducers touching very large collections in hot paths.
 
@@ -975,7 +1032,7 @@ Invalidation only refetches entries that have active subscribers; unsubscribed e
 
 ### Q12. How do you implement an optimistic update with rollback in RTK Query?
 
-In the mutation's `onQueryStarted`, dispatch `api.util.updateQueryData(endpoint, arg, recipe)` for each cache entry that should change immediately. It returns a patch result. Then `await queryFulfilled`; if it throws, call `patch.undo()` to restore the previous data. Optionally invalidate tags on success to resync with the server's truth.
+In the mutation's `onQueryStarted`, dispatch `api.util.updateQueryData(endpoint, arg, recipe)` for each cache entry that should change immediately. It returns a patch result. Then `await queryFulfilled`; if the server refused, call `patch.undo()` to restore the previous data. After a timeout or a lost connection the outcome is unknown, so refetch instead of undoing. Optionally invalidate tags to resync with the server's truth.
 
 The subtle parts: every cached copy of the item must be patched (detail entry, each list page that contains it), or the UI disagrees with itself; concurrent optimistic mutations on the same item can undo each other in the wrong order, so for toggles I either disable the control while pending or reconcile with the server response; and not everything should be optimistic. Likes, wishlist toggles and reordering are fine; payments and anything with server-side validation should be pessimistic with a clear pending state.
 
@@ -1001,9 +1058,9 @@ Do not normalise server responses by hand into slices when RTK Query or TanStack
 
 ### Q16. How do you handle access token refresh with RTK Query?
 
-With a custom `baseQuery` that wraps `fetchBaseQuery`. It sends the request with the current token from secure storage. On a 401, it starts a refresh if none is in flight, shares that refresh promise with every other failing request (a single-flight lock, so ten parallel 401s cause one refresh), then retries the original request once. If the refresh fails, it dispatches a "session expired" action, which the auth slice and listeners handle: clear the cache, reset user data, navigate to sign-in.
+With a custom `baseQuery` that wraps `fetchBaseQuery`. It sends the request with the current token from secure storage. On a 401, it starts a refresh if none is in flight, shares that refresh promise with every other failing request (a single-flight lock, so ten parallel 401s cause one refresh), then retries the original request once. If the server rejects the refresh token, it dispatches a "session expired" action, which the auth slice and listeners handle: clear the cache, reset user data, navigate to sign-in.
 
-Details that matter in production: new requests wait for an in-flight refresh instead of using the old token; the refresh endpoint itself must not go through the reauth wrapper; and the refresh token lives in Keychain or Keystore, never in Redux. The Redux docs use `async-mutex` for the lock; a shared promise does the same thing without a dependency.
+Details that matter in production: a refresh that fails for another reason (offline, timeout, 5xx) must not sign the user out; a late 401 for an already replaced token retries with the new one instead of refreshing again; new requests wait for an in-flight refresh instead of using the old token; the refresh endpoint itself must not go through the reauth wrapper; and the refresh token lives in Keychain or Keystore, never in Redux. The Redux docs use `async-mutex` for the lock; a shared promise does the same thing without a dependency.
 
 ### Q17. How do you persist Redux state in React Native?
 
@@ -1069,7 +1126,7 @@ function Grid() {
 Three problems: the `wished` selector builds a new object on every dispatch (re-rendering `Grid` on every action anywhere); `renderItem` and `onToggle` are new functions each render, so even a memoised `Card` re-renders; and the grid passes data to rows instead of letting rows subscribe to what they need. Also, `catalog.products` in a slice looks like server data that should be in RTK Query, but the task says to keep the API, so I leave the source and fix the subscriptions.
 
 ```tsx
-// wishlist slice keeps a Record for O(1) lookups: { byId: Record<string, true> }
+// Both slices now also keep a Record for O(1) lookups: wishlist.byId (id to true) and catalog.byId (id to product).
 export const selectIsWished = (s: RootState, id: string) => s.wishlist.byId[id] === true;
 export const selectProductIds = createSelector([(s: RootState) => s.catalog.products], (ps) => ps.map((p) => p.id));
 
@@ -1120,7 +1177,7 @@ import { signedOut } from '../auth/authSlice';
 export const payTapped = createAction('checkout/payTapped');
 export const paymentSheetCompleted = createAction<{ paymentIntentId: string }>('checkout/paymentSheetCompleted');
 export const paymentSheetCancelled = createAction('checkout/paymentSheetCancelled');
-export const checkoutStep = createAction<'creatingIntent' | 'awaitingSheet' | 'confirming' | 'done' | 'cancelled' | 'failed'>('checkout/step');
+export const checkoutStep = createAction<'creatingIntent' | 'awaitingSheet' | 'confirming' | 'done' | 'cancelled' | 'failed' | 'checkStatus'>('checkout/step');
 export const presentPaymentSheet = createAction<{ clientSecret: string }>('checkout/presentPaymentSheet');
 
 startAppListening({
@@ -1128,6 +1185,7 @@ startAppListening({
   effect: async (_action, listenerApi) => {
     // Droppable: while one flow runs, ignore further taps.
     listenerApi.unsubscribe();
+    let mayHavePaid = false;
     try {
       // Cancel this flow if the user signs out meanwhile.
       const signOutWatcher = listenerApi.fork(async (forkApi) => {
@@ -1146,10 +1204,15 @@ startAppListening({
         (a) => paymentSheetCompleted.match(a) || paymentSheetCancelled.match(a),
         5 * 60_000,
       );
-      if (outcome === null || paymentSheetCancelled.match(outcome[0])) {
+      if (outcome === null) {
+        listenerApi.dispatch(checkoutStep('checkStatus'));        // no answer is not "cancelled": ask the server
+        return;
+      }
+      if (paymentSheetCancelled.match(outcome[0])) {
         listenerApi.dispatch(checkoutStep('cancelled'));
         return;
       }
+      mayHavePaid = true;
 
       listenerApi.dispatch(checkoutStep('confirming'));
       const [completed] = outcome;
@@ -1159,8 +1222,9 @@ startAppListening({
       listenerApi.dispatch(checkoutStep('done'));
       signOutWatcher.cancel();
     } catch (e) {
-      // TaskAbortError on cancellation is expected; other errors are real failures.
-      if (!listenerApi.signal.aborted) listenerApi.dispatch(checkoutStep('failed'));
+      // TaskAbortError on cancellation is expected. After the sheet completed, an error in confirming
+      // does not mean "failed": the money may have moved, so show "checking your order".
+      if (!listenerApi.signal.aborted) listenerApi.dispatch(checkoutStep(mayHavePaid ? 'checkStatus' : 'failed'));
     } finally {
       listenerApi.subscribe();                                   // accept the next tap
     }
@@ -1168,7 +1232,7 @@ startAppListening({
 });
 ```
 
-This assumes the listener middleware was created with `createListenerMiddleware({ extra: { apiClient } })` and typed accordingly. Key techniques: `unsubscribe()`/`subscribe()` for "ignore while running", `take` with a timeout to wait for another action, `pause` so cancellation interrupts awaits, and `fork` for a child task watching sign-out. In Bloc terms this is a `droppable()` handler that awaits other events, which Bloc expresses less directly. A state machine library is the next step if the flow grows more branches.
+This assumes the listener middleware was created with `createListenerMiddleware({ extra: { apiClient } })` and typed accordingly (`startListening.withTypes<RootState, AppDispatch, { apiClient: typeof apiClient }>()`). The server must not depend on the confirm call: the payment provider's webhook is what completes the order if the app dies or the user signs out after paying. Key techniques: `unsubscribe()`/`subscribe()` for "ignore while running", `take` with a timeout to wait for another action, `pause` so cancellation interrupts awaits, and `fork` for a child task watching sign-out. In Bloc terms this is a `droppable()` handler that awaits other events, which Bloc expresses less directly. A state machine library is the next step if the flow grows more branches.
 
 ### Problem 3: Convert a legacy reducer and a `connect`ed component
 

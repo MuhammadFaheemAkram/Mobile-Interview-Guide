@@ -38,7 +38,7 @@ That design explains every limitation:
 
 - **No custom native code.** Your Swift or Kotlin modules, and any third-party library with native code that is not part of the Expo SDK, do not exist in the Expo Go binary. Calls fail with "native module not found".
 - **No config plugins and no native configuration.** Expo Go was built once by Expo, so your bundle identifier, permissions strings, entitlements, URL schemes for your own domain and app icon are not applied.
-- **One SDK at a time from the stores.** The store version supports only the latest SDK. When SDK 58 shipped, the new Expo Go supported only SDK 58; for SDK 59, Expo Go is available through the CLI on simulators and through `eas go` on iOS devices until the store versions move to SDK 59 in early January 2027.
+- **One SDK at a time from the stores.** The store version supports only the latest SDK. When SDK 58 shipped, the new Expo Go supported only SDK 58; for SDK 59, Expo Go is available through the CLI for Android devices, emulators and iOS simulators, and through `eas go` for iOS devices, until the store versions move to SDK 59 in early January 2027.
 - **Some platform features are unavailable.** For example, remote push notifications on Android have not worked in Expo Go since SDK 53; you need a development build to test them.
 
 Expo Go is excellent for a first day, workshops and pure-JavaScript prototypes. No production team should treat it as their development environment.
@@ -142,7 +142,7 @@ A common misconception is that custom native code forces you out of CNG. It does
 
 - **Local Expo modules** (`npx create-expo-module --local`) live in a `modules/` folder outside `ios/` and `android/`, are autolinked, and survive regeneration. The Expo Modules API and its 2.0 beta are covered in the Expo Modules API and Nitro topic.
 - **Turbo Native Modules** can also live in a local package that autolinking picks up.
-- **Native files that must sit in the app target** (an extension, a resource, a `.xcprivacy` file) can be copied in by a config plugin.
+- **Native files that must sit in the app target** (an extension, a resource, an SDK's settings file) can be copied in by a config plugin. The app's privacy manifest needs no plugin: it is the `ios.privacyManifests` field of the app config.
 
 What genuinely conflicts with CNG is hand-editing generated files and expecting the edits to stay.
 
@@ -174,7 +174,7 @@ In an interview, "we ejected" is a signal of outdated knowledge. "We stopped usi
 
 ```typescript
 // app.config.ts
-import 'tsx/cjs'; // lets this file import local TypeScript config plugins
+import 'tsx/cjs'; // dev dependency `tsx`: lets this file import local TypeScript config plugins
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 import withAndroidQueries from './plugins/withAndroidQueries';
 
@@ -241,6 +241,7 @@ const withAndroidQueries: ConfigPlugin<Options> = (config, { packages }) => {
       // Idempotent: never add the same package twice, even without --clean.
       if (!existing.has(name)) {
         entry.package = [...(entry.package ?? []), { $: { 'android:name': name } }];
+        existing.add(name);
       }
     }
     return cfg;
@@ -268,7 +269,8 @@ const withMapsSdk: ConfigPlugin<Options> = (config, options) => {
   const iosKey = process.env[options.iosApiKeyEnv];
   const androidKey = process.env[options.androidApiKeyEnv];
   if (!iosKey || !androidKey) {
-    // Fail prebuild loudly instead of producing an app that crashes on the map screen.
+    // Fail loudly instead of producing an app that crashes on the map screen. This line runs whenever the
+    // config is evaluated, also for `expo start`; put the check inside a mod to run it only in prebuild.
     throw new Error('withMapsSdk: map API keys are missing from the environment');
   }
 
@@ -297,23 +299,23 @@ export default createRunOncePlugin(withMapsSdk, 'with-maps-sdk', '1.0.0');
 ### A guarded dangerous mod
 
 ```typescript
-// plugins/withPrivacyManifestFile.ts
+// plugins/withSdkSettingsFile.ts
 // Copies a file into the iOS project folder. Prefer typed mods; this is the escape hatch.
 import fs from 'node:fs';
 import path from 'node:path';
 import { type ConfigPlugin, withDangerousMod } from 'expo/config-plugins';
 
-const withPrivacyManifestFile: ConfigPlugin<{ source: string }> = (config, { source }) =>
+const withSdkSettingsFile: ConfigPlugin<{ source: string }> = (config, { source }) =>
   withDangerousMod(config, [
     'ios',
     async (cfg) => {
       const projectRoot = cfg.modRequest.projectRoot;
       const iosRoot = cfg.modRequest.platformProjectRoot;
       const from = path.join(projectRoot, source);
-      const to = path.join(iosRoot, cfg.modRequest.projectName ?? 'App', 'Extra.xcprivacy');
+      const to = path.join(iosRoot, cfg.modRequest.projectName ?? 'App', 'AcmeSdk-Info.plist');
 
       if (!fs.existsSync(from)) {
-        throw new Error(`withPrivacyManifestFile: ${from} does not exist`);
+        throw new Error(`withSdkSettingsFile: ${from} does not exist`);
       }
       // Overwriting the same path is idempotent; appending to files is not.
       await fs.promises.copyFile(from, to);
@@ -321,7 +323,7 @@ const withPrivacyManifestFile: ConfigPlugin<{ source: string }> = (config, { sou
     },
   ]);
 
-export default withPrivacyManifestFile;
+export default withSdkSettingsFile;
 ```
 
 Copying the file is only half the job: a file that the build needs must also be added to the Xcode project, which is a `withXcodeProject` change. This is the kind of detail that makes teams wrap such plugins in tests.
@@ -406,7 +408,7 @@ A development build is your own app binary compiled with `expo-dev-client`: ever
 
 ### Q3. What are Expo Go's limitations, concretely?
 
-It cannot run native code that is not part of the Expo SDK, so any third-party native library or local module is missing. It ignores native configuration and config plugins, so your permission strings, schemes, entitlements, icons and bundle identifier are not applied. The store version supports only the latest SDK, so a project on an older SDK cannot use the store app; for SDK 58 the new Expo Go supported only SDK 58, and for SDK 59 it is first available on simulators via the CLI and on iOS devices via `eas go` until the stores update in January. Some features are simply unavailable, such as remote push notifications on Android since SDK 53.
+It cannot run native code that is not part of the Expo SDK, so any third-party native library or local module is missing. It ignores native configuration and config plugins, so your permission strings, schemes, entitlements, icons and bundle identifier are not applied. The store version supports only the latest SDK, so a project on an older SDK cannot use the store app; for SDK 58 the new Expo Go supported only SDK 58, and for SDK 59 it is first available via the CLI (Android and iOS simulators) and via `eas go` for iOS devices until the stores update in January. Some features are simply unavailable, such as remote push notifications on Android since SDK 53.
 
 The practical consequence: anything native, from push to deep links on your own domain, must be tested in a development build.
 
@@ -516,7 +518,7 @@ For each scenario, choose Expo Go, a development build with CNG, or hand-maintai
 
 #### Solution
 
-- **(a) Expo Go**, possibly moving to a development build later. Maps and camera are in the Expo SDK, nothing native is custom, and zero build time is the priority.
+- **(a) Expo Go**, possibly moving to a development build later. Expo Go contains the camera module and `react-native-maps` (but not `expo-maps`, which needs a development build), nothing native is custom, and zero build time is the priority.
 - **(b) Development build with CNG.** Payments and push need native configuration and libraries, which plugins and development builds handle; the share extension can be added by a plugin or a local target template, and CNG keeps upgrades cheap for a new codebase.
 - **(c) Hand-maintained native projects (brownfield).** The native app owns the build; React Native is integrated into it. Expo modules, `expo-dev-client` and EAS Update may still be used for the React Native part.
 - **(d) Development builds with CNG** and a dynamic `app.config.ts`. Each brand's name, identifiers, icons, colours and keys come from per-brand config, and CI generates 30 native projects from one codebase instead of maintaining 30 flavour configurations by hand.

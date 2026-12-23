@@ -102,7 +102,7 @@ In the legacy architecture startup cost grew with the number of modules installe
 Two things still make modules eager:
 
 - **Importing the spec at the top of a module that loads at startup** calls `getEnforcing` during bundle evaluation, which creates the native module. Inline requires (covered in the Metro topic) and keeping native module access behind functions keep this lazy.
-- On iOS, a module configured with `unstableRequiresMainQueueSetup: true` in `codegenConfig` (or a legacy `requiresMainQueueSetup` returning `YES`) is **initialised on the main thread before any JavaScript runs**. Only use it when the module genuinely needs UIKit at creation time.
+- On iOS, a module configured with `unstableRequiresMainQueueSetup: true` in `codegenConfig` is **initialised on the main thread before any JavaScript runs**. The older `requiresMainQueueSetup` returning `YES` keeps creation lazy but moves it to the main thread. Only use it when the module genuinely needs UIKit at creation time.
 
 ### What Codegen is and when it runs
 
@@ -485,7 +485,7 @@ So the API designer decides, per method, how much they are willing to block the 
 
 It means the native module instance is created the first time JavaScript asks for it through `TurboModuleRegistry`, not at app startup. The legacy bridge registered every module and created many of them during initialisation, so startup cost scaled with the number of modules installed, used or not.
 
-You defeat it by asking early. If a file imported by your root component imports the spec at the top level, evaluating that file calls `getEnforcing`, and the module is created during startup. On iOS, setting `unstableRequiresMainQueueSetup` (or the legacy `requiresMainQueueSetup`) forces creation on the main thread before JavaScript runs. Fixes are inline requires in Metro, keeping native access behind functions that are only called when needed, and code splitting heavy features so their imports load later.
+You defeat it by asking early. If a file imported by your root component imports the spec at the top level, evaluating that file calls `getEnforcing`, and the module is created during startup. On iOS, setting `unstableRequiresMainQueueSetup` forces creation on the main thread before JavaScript runs. Fixes are inline requires in Metro, keeping native access behind functions that are only called when needed, and code splitting heavy features so their imports load later.
 
 ### Q5. What is Codegen, and what does it generate?
 

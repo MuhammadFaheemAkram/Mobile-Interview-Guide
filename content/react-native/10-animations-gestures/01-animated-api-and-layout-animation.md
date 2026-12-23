@@ -9,7 +9,7 @@ tags: [react-native, animated, native-driver, layout-animation, animation-backen
 
 React Native ships two animation systems in core. **`Animated`** is a declarative graph of values, operators and props that you build in JavaScript and then drive frame by frame, either from the JS thread or, with `useNativeDriver: true`, from native code on the UI thread. **`LayoutAnimation`** is a one-line, global switch: "animate whatever layout changes the next commit produces".
 
-Most production apps now use Reanimated for anything interactive (covered in the Reanimated and Worklets topic), so why do interviewers still ask about `Animated`? Three reasons. It is in every legacy codebase you will inherit. It is the cleanest way to test whether you understand **which thread runs an animation and why that matters**. And it changed meaningfully in the New Architecture: since React Native 0.85 a **Shared Animation Backend** (built with Software Mansion) moves the frame-update logic used by both Animated and Reanimated into React Native core, and in **0.89 it is on by default**, so the native driver can now animate width, height, margin, padding, flex and position. The old answer "the native driver only supports transform and opacity" is now version dependent, and a senior candidate says so.
+Most production apps now use Reanimated for anything interactive (covered in the Reanimated and Worklets topic), so why do interviewers still ask about `Animated`? Three reasons. It is in every legacy codebase you will inherit. It is the cleanest way to test whether you understand **which thread runs an animation and why that matters**. And it changed meaningfully in the New Architecture: since React Native 0.85 a **Shared Animation Backend** (built with Software Mansion) moves the frame-update logic that Animated and Reanimated each used to own into React Native core (Animated uses it by default, Reanimated can opt in), and in **0.89 it is on by default**, so the native driver can now animate width, height, margin, padding, flex and position. The old answer "the native driver cannot animate layout props" is now version dependent, and a senior candidate says so.
 
 This topic covers the Animated model, the native driver, interpolation and composition, the shared backend, `LayoutAnimation`, and how to reason about frame drops. Gestures are in the Gesture Handler and Interactive UI topic.
 
@@ -87,7 +87,7 @@ The **Shared Animation Backend** (introduced in 0.85 as an experimental opt-in f
 3. **Views with animated layout props** get a Fabric commit on the main thread, so Yoga lays them out and the shadow tree stays true.
 4. Every animated update is also written to an **animated props registry**, and a **commit hook** reapplies those values whenever React commits, so a re-render of the component does not overwrite in-flight animated values. This was a long-standing source of "my animation jumps back when the parent re-renders" bugs.
 
-Because the logic is shared, Animated and Reanimated get the same reconciliation rules and the React Native team can test them with every release. In 0.89 the legacy iOS `RCTNativeAnimatedModule` was removed; libraries that still reference it must migrate.
+Because the logic lives in core, Animated and, once it opts in, Reanimated get the same reconciliation rules, and the React Native team can test them with every release. In 0.89 the legacy iOS `RCTNativeAnimatedModule` was removed; libraries that still reference it must migrate.
 
 > [!SENIOR]
 > A layout prop on the native driver is still a **layout pass per frame**. The JS thread is no longer involved, which removes the most common source of jank, but Yoga still recalculates the animated view and anything its size affects. Animating the height of a row at the top of a 200-item `ScrollView` is more expensive than animating `transform: [{ scaleY }]` on a clipped container. A senior answer says: "on 0.89 I can animate layout on the native driver; I still prefer transforms for large subtrees and measure both with the Frames track in the DevTools Performance panel."
@@ -106,8 +106,8 @@ flowchart TD
 ### Timing, springs and decay
 
 - **`Animated.timing`** interpolates from the current value to `toValue` over `duration` milliseconds using an `easing` function (default `Easing.inOut(Easing.ease)`). `Easing` offers `linear`, `quad`, `cubic`, `bezier(x1, y1, x2, y2)`, `back`, `bounce`, `elastic`, plus `in`, `out` and `inOut` modifiers.
-- **`Animated.spring`** simulates a damped spring. You configure it with exactly one of three parameter families: `stiffness`, `damping`, `mass` (physical); `friction` and `tension` (Origami-style); or `bounciness` and `speed`. Springs carry `velocity`, so a spring started from a fling continues the motion naturally. `overshootClamping` stops it from passing the target.
-- **`Animated.decay`** starts with a `velocity` and slows down with `deceleration` (default 0.997), like a scroll view fling. It has no target value.
+- **`Animated.spring`** simulates a damped spring. You configure it with exactly one of three parameter families: `stiffness`, `damping`, `mass` (physical); `friction` and `tension` (Origami-style); or `bounciness` and `speed`. Springs accept a starting `velocity` in units per second, so a spring that gets the release velocity of a fling continues the motion naturally. On the JS driver a new spring also inherits the velocity of the spring it interrupts; on the native driver it keeps the position, but you pass the velocity yourself. `overshootClamping` stops it from passing the target.
+- **`Animated.decay`** starts with a `velocity` and slows down with `deceleration` (default 0.998), like a scroll view fling. It has no target value.
 
 All drivers call `start(callback)` with `{ finished: boolean }` (and `value` on some paths). `finished` is `false` when the animation was stopped or interrupted by another animation on the same value. Starting a new animation on a value stops the running one; with the native driver the value continues from where native left it.
 
@@ -133,7 +133,7 @@ Rules worth remembering: `inputRange` must be non-decreasing, both ranges need t
 | `Animated.parallel([a, b], { stopTogether })` | Starts all at once; by default stopping or interrupting one stops all |
 | `Animated.stagger(ms, [a, b, c])` | Parallel with increasing start delays |
 | `Animated.delay(ms)` | A pause inside a sequence |
-| `Animated.loop(anim, { iterations })` | Repeats, `-1` (default) for forever; on the native driver the loop runs natively without a JS round trip per iteration |
+| `Animated.loop(anim, { iterations })` | Repeats, `-1` (default) for forever; a single native-driven `timing`, `spring` or `decay` loops natively without a JS round trip per iteration, but a loop around a `sequence` or `parallel` comes back to JS after every step |
 
 ### LayoutAnimation
 
@@ -143,7 +143,7 @@ Rules worth remembering: `inputRange` must be non-decreasing, both ranges need t
 - **update**: existing views move and resize from their old frame to the new one.
 - **delete**: removed views fade or scale out before being unmounted.
 
-Presets exist (`LayoutAnimation.easeInEaseOut()`, `linear()`, `spring()`), or you build one with `LayoutAnimation.create(duration, type, property)`. On the **New Architecture layout animations are enabled automatically**; the old Android call `UIManager.setLayoutAnimationEnabledExperimental(true)` is a no-op.
+Presets exist (`LayoutAnimation.easeInEaseOut()`, `linear()`, `spring()`), or you build one with `LayoutAnimation.create(duration, type, property)`. On the New Architecture the docs say layout animations are enabled automatically, and the old Android call `UIManager.setLayoutAnimationEnabledExperimental(true)` is a no-op that warns in development. Check Android on a device, though: in the 0.89.1 source the animation driver is on for iOS, while the Android flag (`enableLayoutAnimationsOnAndroid`) is still off by default, so the change can simply appear without animating.
 
 The strength is zero bookkeeping: an expanding card that pushes every row below it down animates all of them together, because the whole commit is animated. The weaknesses are the same property: **every** layout change in that commit animates (including ones you did not intend), you cannot interrupt or drive it with a gesture, there is no per-view timing, and `onAnimationDidFail` only fires on config errors in Fabric.
 
@@ -155,8 +155,8 @@ The strength is zero bookkeeping: an expanding card that pushes every row below 
 | Option | Runs on | Layout props | Gesture driven | Interruptible with velocity | Typical use in 2026 |
 | --- | --- | --- | --- | --- | --- |
 | Animated, JS driver | JS thread per frame | Yes | Via `PanResponder` only, laggy | Partly | Legacy code, props the native driver cannot do |
-| Animated, native driver | UI thread | Since 0.89 with the shared backend | Through `Animated.event` on direct events, or Gesture Handler's Animated integration | Springs keep velocity on restart | Simple fades, scales, scroll-linked headers with no extra dependency |
-| LayoutAnimation | UI thread, per commit | Yes, implicitly | No | No | Quick list insert or expand animations |
+| Animated, native driver | UI thread | Since 0.89 with the shared backend | Through `Animated.event` on direct events, or Gesture Handler's Animated integration | From the current position; pass the velocity yourself | Simple fades, scales, scroll-linked headers with no extra dependency |
+| LayoutAnimation | UI thread, per commit (verify on Android) | Yes, implicitly | No | No | Quick list insert or expand animations |
 | Reanimated | UI runtime worklets | Yes | Yes, natively with Gesture Handler | Yes | Anything interactive, shared element transitions, complex choreography |
 
 ## Code examples
@@ -264,7 +264,7 @@ export function ProfileScreen({ posts }: { posts: string[] }) {
     <View style={styles.root}>
       <Animated.ScrollView
         contentContainerStyle={{ paddingTop: HEADER_MAX }}
-        scrollEventThrottle={16} // iOS: deliver scroll events every frame
+        scrollEventThrottle={16} // 16 or less means no throttling, also the default in 0.89
         onScroll={Animated.event(
           [{ nativeEvent: { contentOffset: { y: scrollY } } }],
           { useNativeDriver: true },
@@ -297,12 +297,12 @@ const styles = StyleSheet.create({
 ### Staggered entrance and a looping pulse
 
 ```tsx
-import { useEffect, useRef } from 'react';
-import { Animated, Easing } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Animated, useAnimatedValue } from 'react-native';
 
 export function useStaggeredEntrance(count: number) {
-  // One value per item, created once. useRef keeps the array stable across renders.
-  const values = useRef(Array.from({ length: count }, () => new Animated.Value(0))).current;
+  // One value per item, created once from the first count; the array stays stable across renders.
+  const [values] = useState(() => Array.from({ length: count }, () => new Animated.Value(0)));
 
   useEffect(() => {
     const anim = Animated.stagger(
@@ -322,19 +322,20 @@ export function useStaggeredEntrance(count: number) {
   }));
 }
 
+// Goes 0 → 1 → 0 within one timing. A native loop can only repeat a single animation:
+// with Animated.sequence inside, JavaScript would have to start every half cycle.
+const breathe = (t: number) => (1 - Math.cos(2 * Math.PI * t)) / 2;
+
 export function usePulse(active: boolean) {
-  const scale = useRef(new Animated.Value(1)).current;
+  const scale = useAnimatedValue(1);
 
   useEffect(() => {
     if (!active) return;
     const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(scale, { toValue: 1.15, duration: 600, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-        Animated.timing(scale, { toValue: 1, duration: 600, easing: Easing.inOut(Easing.quad), useNativeDriver: true }),
-      ]),
+      Animated.timing(scale, { toValue: 1.15, duration: 1200, easing: breathe, useNativeDriver: true }),
     );
     loop.start();
-    // Without this, the loop keeps running natively after the screen is gone.
+    // Without this, the loop keeps running when active turns false.
     return () => {
       loop.stop();
       scale.setValue(1);
@@ -460,24 +461,29 @@ export function DraggableBadge() {
       onPanResponderRelease: (_e, g) => {
         Animated.spring(pan, {
           toValue: { x: 0, y: 0 },
-          velocity: { x: g.vx, y: g.vy },
+          velocity: { x: g.vx * 1000, y: g.vy * 1000 }, // points per ms → points per second
           useNativeDriver: false, // the same value already uses the JS driver above
         }).start();
       },
     }),
   ).current;
 
-  return <Animated.View {...responder.panHandlers} style={{ transform: pan.getTranslateTransform() }} />;
+  return (
+    <Animated.View
+      {...responder.panHandlers}
+      style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: 'tomato', transform: pan.getTranslateTransform() }}
+    />
+  );
 }
 ```
 
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"The native driver can only animate transform and opacity."** True up to 0.88 and in every older codebase. Since 0.89 the Shared Animation Backend is on by default and the native allowlist includes dimensions, position, flex, margin, padding, border width and gap. Say the version.
+> **"The native driver can only animate transform and opacity."** Never quite true (colours, border radius and a few other non-layout props work too), but up to 0.88 layout props were indeed out. Since 0.89 the Shared Animation Backend is on by default and the native allowlist includes dimensions, position, flex, margin, padding, border width and gap. Say the version.
 
 > [!TRAP]
-> **Mixing drivers on one value.** Starting a native-driven `timing` and then a JS-driven `spring` on the same `Animated.Value` throws or misbehaves, because the value now lives in native. Use one driver per value, or separate values combined with `Animated.add`.
+> **Mixing drivers on one value.** Starting a native-driven `timing` and then a JS-driven `spring` on the same `Animated.Value` throws, because the value now lives in native. Use one driver per value, or separate values combined with `Animated.add`.
 
 > [!TRAP]
 > **Creating values in the render body.** `const opacity = new Animated.Value(0)` inside a component creates a fresh value every render, so the animation resets whenever a parent re-renders. Use `useAnimatedValue`, or `useRef(new Animated.Value(0)).current`.
@@ -492,13 +498,13 @@ export function DraggableBadge() {
 > **Forgetting `extrapolate: 'clamp'`.** The default `'extend'` continues past the input range: pull-to-refresh overscroll makes the header slide down, fast scrolls push opacity below 0 (harmless) or translations far beyond the screen (visible).
 
 > [!TRAP]
-> **Infinite loops that never stop.** `Animated.loop` on the native driver keeps running after the component unmounts if you do not call `stop()` in the effect cleanup. It wastes battery and can keep a view alive. Stopping in cleanup is part of a correct answer.
+> **Infinite loops that never stop.** Animated stops a value's animation when its last animated view unmounts, but nothing stops `Animated.loop` when only a prop changes (`active` becomes false), when the view stays mounted off screen, or when another mounted view still uses the value. It keeps ticking every frame and wastes battery. Calling `stop()` in the effect cleanup is part of a correct answer.
 
 > [!TRAP]
 > **Calling `LayoutAnimation.configureNext` in the wrong place.** It applies to the next commit. Calling it after an `await`, in a different event, or after `setState` in a separate tick animates the wrong commit, or an unrelated one triggered by a timer or a network response. Call it synchronously, immediately before the state update.
 
 > [!WARNING]
-> `scrollEventThrottle` matters on iOS for JS-side scroll listeners: without it, `onScroll` is delivered rarely. With the native driver mapping it matters less because the mapping happens natively, but keep `16` for any JS listener on the same scroll view.
+> `scrollEventThrottle` limits how often scroll events fire. In 0.89 the default is `0` and any value up to `16` means no throttling, so the old advice that iOS delivers `onScroll` rarely without it no longer holds. A larger value (say `100`) spares a JS listener work, but it also throttles a native-driven `Animated.event` on the same scroll view and makes it choppy.
 
 > [!WARNING]
 > `InteractionManager` has been removed from React Native core (accessing it in 0.89 throws in development), so old advice about `isInteraction: false` and `runAfterInteractions` no longer applies. Long JS work should be chunked or deferred, as covered in the Offloading Work topic.
@@ -519,7 +525,7 @@ The practical effect is that the animation survives a blocked JS thread. The tra
 
 ### Q3. Which props can the native driver animate? Has that changed?
 
-Historically only non-layout props: `opacity`, `transform`, colours such as `backgroundColor`, border radius, shadow opacity and radius on iOS, elevation and a few others. Flexbox and position props were not allowed because changing them requires Yoga layout, which lives in the shadow tree, and native-only changes would be overwritten by the next commit.
+Historically only a set of non-layout props: `opacity`, `transform`, colours such as `backgroundColor`, border radius, shadow opacity and radius on iOS, elevation and a few others. Flexbox and position props were not allowed because changing them requires Yoga layout, which lives in the shadow tree, and native-only changes would be overwritten by the next commit.
 
 React Native 0.85 introduced the Shared Animation Backend as an experimental opt-in, and in 0.89 it is on by default with the C++ Native Animated implementation. With it, the native allowlist also includes width, height, min and max sizes, top, left, right, bottom, flex, flexGrow, flexShrink, flexBasis, aspectRatio, margin, padding, border widths and gap. Those updates go through a Fabric commit on the main thread so layout stays correct. So the answer is: transform and opacity everywhere, layout props from 0.89 on.
 
@@ -533,7 +539,7 @@ The hard problem it solves is keeping animations and React consistent. A React c
 
 `timing` goes from the current value to a target over a fixed duration along an easing curve. It is predictable and good for fades, small slides and anything that must take a known time.
 
-`spring` models a damped spring towards a target. Duration emerges from the physics. You configure it with stiffness, damping and mass, or the friction and tension pair, or bounciness and speed, but only one family at a time. Its big advantage is velocity: if you interrupt a spring or start one from a fling, it carries the motion forward, so it feels physical. Use it for interactive things such as snapping a dragged card back.
+`spring` models a damped spring towards a target. Duration emerges from the physics. You configure it with stiffness, damping and mass, or the friction and tension pair, or bounciness and speed, but only one family at a time. Its big advantage is velocity: pass the release velocity of a fling and the spring carries the motion forward, so it feels physical (with the native driver, an interrupting spring does not pick up the old spring's velocity by itself). Use it for interactive things such as snapping a dragged card back.
 
 `decay` has no target: it starts with a velocity and decelerates, like a scroll fling. You use it to continue a gesture's momentum, then usually clamp or snap afterwards.
 
@@ -591,7 +597,7 @@ If the product truly needs per-frame logic (haptics at a threshold, snapping dec
 
 `configureNext` stores an animation config for the next commit. When the state update commits a new shadow tree, Fabric computes the list of mount mutations: views created, updated (new frame or props) and deleted. Instead of applying them instantly, the layout animation manager in Fabric's C++ mounting layer intercepts them and produces interpolated frames on the UI thread: creates fade or scale in, updates move and resize from the old frame to the new one, deletes fade or scale out before the view is actually removed.
 
-On the New Architecture it is enabled on both platforms with no flag; the old Android `setLayoutAnimationEnabledExperimental` is a no-op. The downside is that it is global and per commit: every layout change in that commit animates, including ones from unrelated components that happened to update at the same time, and you cannot interrupt it or tie it to a gesture.
+The docs describe it as enabled automatically on the New Architecture, and the old Android `setLayoutAnimationEnabledExperimental` is a no-op. In the 0.89.1 source, however, the Android side still sits behind an internal flag that is off by default, so I would verify Android on a device before relying on it. The downside is that it is global and per commit: every layout change in that commit animates, including ones from unrelated components that happened to update at the same time, and you cannot interrupt it or tie it to a gesture.
 
 ### Q11. When would you choose `LayoutAnimation` over Animated or Reanimated?
 
@@ -607,7 +613,7 @@ The classic use is a header that hides when you scroll down and reappears as soo
 
 ### Q13. How does stopping work in `parallel`, `sequence` and `loop`?
 
-Stopping a `sequence` stops the currently running child and skips the rest; the `start` callback receives `finished: false`. A `parallel` by default stops all children when any of them is stopped or interrupted (`stopTogether: true`); with `stopTogether: false` the others continue. A `loop` repeats its child, natively when the child uses the native driver, until `iterations` runs out or you call `stop()`.
+Stopping a `sequence` stops the currently running child and skips the rest; the `start` callback receives `finished: false`. A `parallel` by default stops all children when any of them is stopped or interrupted (`stopTogether: true`); with `stopTogether: false` the others continue. A `loop` repeats its child until `iterations` runs out or you call `stop()`. It repeats natively only when the child is a single native-driven animation; around a `sequence` or `parallel`, JavaScript starts every step, so a blocked JS thread stalls the loop between steps.
 
 Interruption is also a stop: starting a new animation on a value stops the one running on it. That matters in composed animations: if one child of a `parallel` is interrupted by a gesture starting another animation on the same value, the whole group stops unless you opted out.
 
@@ -617,7 +623,7 @@ First I would confirm it is JS-thread jank: the Frames track in the React Native
 
 - On 0.89 or later, switch that animation to `useNativeDriver: true`. Height is in the native allowlist with the shared backend, so the JS thread is out of the loop.
 - On older versions, animate a transform instead: keep the content at full height inside a clipping container and animate `translateY` or `scaleY`, or animate a mask.
-- Use `LayoutAnimation` if the rest of the screen is quiet when the toggle happens.
+- Use `LayoutAnimation` if the rest of the screen is quiet when the toggle happens (and check that it animates on your Android version).
 - Use Reanimated with `layout={LinearTransition}` or an animated height computed on the UI thread.
 
 Then I would check what else the JS thread is doing during the toggle, because the real fix is often removing the heavy render that coincides with the animation (for example the expanded content rendering a big list on mount: defer it until the animation ends).
@@ -648,7 +654,7 @@ On iOS, the native driver applies values to views every frame from a display lin
 
 I would not rewrite working animations for the sake of it. Animated on the native driver is fine for fades, scales and scroll-linked headers, and on 0.89 it covers layout props too. The migration case is strongest for: gesture-driven interactions built on `PanResponder` (move to Gesture Handler plus Reanimated), JS-driven animations that show up in frame-drop traces, anything needing interruptible springs with velocity, and screens where we want shared element transitions.
 
-Concretely: add Reanimated and Gesture Handler as platform dependencies with an owner, write a small internal guide (which tool for which job), migrate the top five janky interactions measured on a mid-range Android device, and add a lint rule that flags new `PanResponder` usage and `useNativeDriver: false` without a comment. Both libraries can coexist indefinitely, and the shared backend means they now apply props through the same core machinery, which lowers the risk of them fighting over the same view.
+Concretely: add Reanimated and Gesture Handler as platform dependencies with an owner, write a small internal guide (which tool for which job), migrate the top five janky interactions measured on a mid-range Android device, and add a lint rule that flags new `PanResponder` usage and `useNativeDriver: false` without a comment. Both libraries can coexist indefinitely, as long as they do not animate the same view. Once Reanimated moves onto the shared backend (still an opt-in flag), both will apply props through the same core machinery.
 
 ### Q18. How do you make animations accessible?
 
@@ -660,7 +666,7 @@ Also watch timing: a toast that fades out after two seconds may be too fast for 
 
 That it does not. Core `Animated` with the native driver handles fades, slides, scales, colour changes, scroll-linked effects and, on 0.89, layout props, all on the UI thread with no extra dependency. I reach for Reanimated when the animation is **interactive** (driven by a finger, needing per-frame logic or interruption with velocity), when we need layout or shared element transitions, or when several animations must be choreographed with logic in between.
 
-The cost of adding Reanimated and Gesture Handler is real: native code, a Babel plugin, version coupling with React Native (Reanimated 4.8 supports 0.87 to 0.89), and upgrade work every release. For a team that ships often, that cost is worth it; for a mostly static content app, core `Animated` may be enough.
+The cost of adding Reanimated and Gesture Handler is real: native code, a Babel plugin, version coupling with React Native (Reanimated 4.8 and 4.9 support 0.87 to 0.89), and upgrade work every release. For a team that ships often, that cost is worth it; for a mostly static content app, core `Animated` may be enough.
 
 ## Problem solving
 
@@ -672,8 +678,11 @@ Build a `LiveDot` component that pulses (scale 1 to 1.4 and opacity 1 to 0.4, ba
 
 ```tsx
 import { useEffect } from 'react';
-import { Animated, Easing, StyleSheet, useAnimatedValue } from 'react-native';
+import { Animated, StyleSheet, useAnimatedValue } from 'react-native';
 import { useReduceMotion } from './useReduceMotion'; // the hook from Code examples
+
+// One full cycle, 0 → 1 → 0, so the native driver can loop it without JavaScript.
+const breathe = (t: number) => (1 - Math.cos(2 * Math.PI * t)) / 2;
 
 export function LiveDot({ live }: { live: boolean }) {
   const progress = useAnimatedValue(0);
@@ -684,14 +693,14 @@ export function LiveDot({ live }: { live: boolean }) {
       progress.setValue(0);
       return;
     }
-    const half = (toValue: number) =>
+    const loop = Animated.loop(
       Animated.timing(progress, {
-        toValue,
-        duration: 800,
-        easing: Easing.inOut(Easing.sin),
+        toValue: 1,
+        duration: 1600, // 800 ms up, 800 ms down
+        easing: breathe,
         useNativeDriver: true, // scale and opacity: UI thread, survives a busy JS thread
-      });
-    const loop = Animated.loop(Animated.sequence([half(1), half(0)]));
+      }),
+    );
     loop.start();
     return () => loop.stop(); // stops on live=false, reduce motion on, or unmount
   }, [live, reduceMotion, progress]);
@@ -708,7 +717,7 @@ const styles = StyleSheet.create({
 });
 ```
 
-Points interviewers look for: a single progress value with interpolations, the native driver, cleanup in the effect, `setValue(0)` so the static dot is not frozen mid-pulse, and reduce motion handled as a first-class input.
+Points interviewers look for: a single progress value with interpolations, the native driver, one looped `timing` rather than a looped `Animated.sequence` (which needs JavaScript to start every half cycle and would stall when the JS thread is busy), cleanup in the effect, `setValue(0)` so the static dot is not frozen mid-pulse, and reduce motion handled as a first-class input.
 
 ### Problem 2: A header that hides on scroll down and returns on scroll up
 
@@ -717,30 +726,31 @@ Given a `FlatList` and a 56-point header, make the header slide out as the user 
 #### Solution
 
 ```tsx
-import { Animated, FlatList, StyleSheet, Text, useAnimatedValue, View } from 'react-native';
+import { useMemo } from 'react';
+import { Animated, StyleSheet, Text, useAnimatedValue, View } from 'react-native';
 
 const HEADER = 56;
-const AnimatedFlatList = Animated.FlatList;
 
 export function Feed({ items }: { items: string[] }) {
   const scrollY = useAnimatedValue(0);
 
-  // Ignore iOS bounce at the top: negative offsets are clamped to 0 first.
-  const clampedScroll = scrollY.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 1],
-    extrapolateLeft: 'clamp',
-  });
-  // Follows scroll deltas but stays within [0, HEADER].
-  const hidden = Animated.diffClamp(clampedScroll, 0, HEADER);
-  const translateY = hidden.interpolate({
-    inputRange: [0, HEADER],
-    outputRange: [0, -HEADER],
-  });
+  // diffClamp remembers how far the header is hidden. Created in the render body, it would
+  // lose that on every re-render and the header would jump, so build the chain once.
+  const translateY = useMemo(() => {
+    // Ignore iOS bounce at the top: negative offsets are clamped to 0 first.
+    const clampedScroll = scrollY.interpolate({
+      inputRange: [0, 1],
+      outputRange: [0, 1],
+      extrapolateLeft: 'clamp',
+    });
+    // Follows scroll deltas but stays within [0, HEADER].
+    const hidden = Animated.diffClamp(clampedScroll, 0, HEADER);
+    return hidden.interpolate({ inputRange: [0, HEADER], outputRange: [0, -HEADER] });
+  }, [scrollY]);
 
   return (
     <View style={styles.root}>
-      <AnimatedFlatList
+      <Animated.FlatList
         data={items}
         keyExtractor={(i) => i}
         renderItem={({ item }) => <Text style={styles.row}>{item}</Text>}
@@ -797,7 +807,7 @@ Explain the likely cause and give a robust fix.
 
 #### Solution
 
-Read the code carefully first: a plain re-render does **not** reset this bar. The value lives in a `useRef`, so it survives re-renders, and although the interpolation is recreated inline on every render, the new node reads the same value, so the width stays at 70%. If the bar snaps to 0 on a socket update, the component is being **remounted**, not re-rendered. Typical culprits in the parent: `<Upload key={status} />` or a key derived from the socket payload, a conditional that swaps between two branches that both render `Upload` (React sees a different position in the tree), or a loading wrapper that unmounts children while a refresh is in flight. A remount creates a new instance, so `useRef` hands out a brand-new value starting at 0.
+Read the code carefully first: a plain re-render does **not** reset this bar. The value lives in a `useRef`, so it survives re-renders, and although the interpolation is recreated inline on every render, the new node reads the same value, so the width stays at 70%. If the bar snaps to 0 on a socket update, the component is being **remounted**, not re-rendered. Typical culprits in the parent: `<Upload key={status} />` or a key derived from the socket payload, a conditional that swaps between two branches that wrap `Upload` in different parents (React sees a different tree and builds a new one), or a loading wrapper that unmounts children while a refresh is in flight. A remount creates a new instance, so `useRef` hands out a brand-new value starting at 0.
 
 Confirm it with a `useEffect(() => () => console.log('unmount'), [])` or the React DevTools highlight, then fix the identity in the parent. While you are there, harden the component:
 
@@ -841,5 +851,5 @@ The interpolation is memoised, the animation is stopped on unmount, and the bar 
 - Layout props on the native driver still cost a layout pass per frame; transforms remain cheaper for large subtrees.
 - `interpolate` extends by default: clamp scroll-linked animations. `diffClamp` powers hide-on-scroll headers.
 - Springs carry velocity and suit interaction; `timing` suits fixed-duration motion; `decay` continues a fling.
-- `LayoutAnimation` animates every layout change of the next commit; call `configureNext` synchronously right before the state update; no Android flag on the New Architecture.
+- `LayoutAnimation` animates every layout change of the next commit; call `configureNext` synchronously right before the state update; the old Android switch is a no-op, so verify on a device that Android animates.
 - Always stop loops in cleanup, create values once per instance, and respect reduce motion.

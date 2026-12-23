@@ -61,12 +61,12 @@ A `Promise` represents a result that will exist. It has no `cancel()` and no lin
 | `signal.throwIfAborted()` | Throws the reason if aborted, like `Task.checkCancellation()` |
 | `signal.addEventListener('abort', fn, { once: true })` | Like `withTaskCancellationHandler`'s `onCancel` |
 
-What happens when you abort a `fetch`: the native request is cancelled (the `NSURLSessionTask` or OkHttp call is cancelled, so the bytes stop), and the promise from `fetch` (or from `response.json()` if the body is still streaming) rejects with an error whose `name` is `'AbortError'`. Your code must treat that as "nobody needs this result", not as a failure to show the user.
+What happens when you abort a `fetch`: the native request is cancelled (the `NSURLSessionTask` or OkHttp call is cancelled, so the bytes stop), and the promise from `fetch` (or from `response.json()` if the body is still streaming) rejects. React Native's own `fetch` rejects with an error whose `name` is `'AbortError'`, but Expo replaces the global `fetch` with its own (SDK 56 and later), which rejects with a `FetchError`, so the reliable test is `signal.aborted`, not the error's name. Your code must treat an abort as "nobody needs this result", not as a failure to show the user.
 
 Cancellation is still **cooperative**. Aborting does not interrupt running JavaScript; it rejects the operations that listen to the signal. A long loop in your own code must check `signal.aborted` itself, exactly like a Swift loop must check `Task.isCancelled`.
 
 > [!WARNING]
-> Static helpers such as `AbortSignal.timeout()` and `AbortSignal.any()` are standard on the web, but React Native's support for each depends on the version and the polyfill in use. Check them on your target React Native version before relying on them, or use small helpers like the ones in the code examples below, which only need `AbortController`.
+> The static helpers `AbortSignal.timeout()` and `AbortSignal.any()`, and `signal.reason`, are part of React Native since 0.87. On older versions they are missing, so a library that supports those needs small helpers like the ones in the code examples below, which only need `AbortController`.
 
 ### Effects are your cancellation scopes
 
@@ -105,7 +105,7 @@ You **can** rely on:
 You **cannot** rely on:
 
 - Network responses arriving in request order, even to the same host.
-- Two independent native module calls finishing in call order (on Android they may run on different threads; on iOS only calls to the same module share a serial queue).
+- Two independent native module calls finishing in call order (they usually start in order on a shared queue, but most modules hand the real work to their own threads, so completion order is open).
 - Websocket messages and REST responses about the same entity arriving in causal order.
 - Timers firing on time when the JS thread is busy, or at all while the app is in the background.
 
@@ -129,10 +129,6 @@ type State =
   | { status: 'success'; user: User }
   | { status: 'error'; message: string };
 
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === 'AbortError';
-}
-
 export function UserCard({ userId }: { userId: string }) {
   const [state, setState] = useState<State>({ status: 'loading' });
 
@@ -146,10 +142,13 @@ export function UserCard({ userId }: { userId: string }) {
           signal: controller.signal,
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const user = (await res.json()) as User; // also rejects if aborted mid-body
+        const user = (await res.json()) as User;
+        if (controller.signal.aborted) return; // an abort may not stop a body already read
         setState({ status: 'success', user });
       } catch (error) {
-        if (isAbortError(error)) return; // superseded or unmounted: not an error
+        // Superseded or unmounted: not an error. Check the signal, not error.name,
+        // which differs between React Native's fetch and Expo's.
+        if (controller.signal.aborted) return;
         setState({ status: 'error', message: String(error) });
       }
     })();
@@ -194,6 +193,7 @@ export function useSearch(query: string) {
   useEffect(() => {
     if (debouncedQuery.length < 2) {
       setResults([]);
+      setError(null);
       return;
     }
     const controller = new AbortController();
@@ -206,11 +206,12 @@ export function useSearch(query: string) {
         return res.json() as Promise<Result[]>;
       })
       .then((items) => {
+        if (controller.signal.aborted) return; // the body may finish after the abort
         setResults(items);
         setError(null);
       })
-      .catch((e: unknown) => {
-        if (e instanceof Error && e.name === 'AbortError') return;
+      .catch(() => {
+        if (controller.signal.aborted) return;
         setError('Search failed');
       });
 
@@ -230,15 +231,20 @@ Some APIs (a native module, a third-party SDK) give you a promise but no way to 
 
 ```typescript
 // Wraps an async function so that only the result of the most recent call is delivered.
-// Older calls resolve to { stale: true } instead of their value.
+// Older calls resolve to { stale: true } instead of their value or their error.
 export function latestOnly<Args extends unknown[], R>(fn: (...args: Args) => Promise<R>) {
   let latestCall = 0;
 
   return async (...args: Args): Promise<{ stale: false; value: R } | { stale: true }> => {
     const callId = ++latestCall;
-    const value = await fn(...args);
-    // Between the call and this line, newer calls may have started.
-    return callId === latestCall ? { stale: false, value } : { stale: true };
+    try {
+      const value = await fn(...args);
+      // Between the call and this line, newer calls may have started.
+      return callId === latestCall ? { stale: false, value } : { stale: true };
+    } catch (error) {
+      if (callId !== latestCall) return { stale: true }; // nobody needs this failure either
+      throw error;
+    }
   };
 }
 
@@ -258,25 +264,33 @@ This fixes correctness, not cost: the stale native calls still run. If they are 
 
 ```typescript
 // api/auth.ts: three requests get 401 at once; only one refresh must happen.
+// tokenStore keeps the tokens in memory and mirrors them to secure storage:
+// current() waits for the first load, peek() reads the in-memory copy synchronously.
+const API = 'https://api.example.com';
 let refreshInFlight: Promise<string> | null = null;
 
 async function refreshAccessToken(): Promise<string> {
-  const refreshToken = await secureStore.getRefreshToken();
-  const res = await fetch('https://api.example.com/auth/refresh', {
+  const refreshToken = await tokenStore.refreshToken();
+  const res = await fetch(`${API}/auth/refresh`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refreshToken }),
   });
-  if (!res.ok) throw new AuthExpiredError();
+  // Only a real rejection ends the session. A 5xx, a timeout or no network does not.
+  if (res.status === 400 || res.status === 401) throw new AuthExpiredError();
+  if (!res.ok) throw new Error(`Refresh failed: HTTP ${res.status}`);
   const { accessToken, refreshToken: next } = (await res.json()) as {
     accessToken: string;
     refreshToken: string;
   };
-  await secureStore.saveTokens(accessToken, next); // rotating refresh tokens: save both
+  await tokenStore.save(accessToken, next); // rotating refresh tokens: save both
   return accessToken;
 }
 
-export function getFreshAccessToken(): Promise<string> {
+export function getFreshAccessToken(failedToken: string | null): Promise<string> {
+  // Someone already refreshed while this request was in flight: use that token.
+  const current = tokenStore.peek();
+  if (current && current !== failedToken) return Promise.resolve(current);
   // The check and the assignment happen in the same synchronous step, so no
   // other caller can slip in between them. No lock is needed on one thread.
   if (!refreshInFlight) {
@@ -287,17 +301,18 @@ export function getFreshAccessToken(): Promise<string> {
   return refreshInFlight;
 }
 
-export async function authorisedFetch(input: string, init: RequestInit = {}): Promise<Response> {
+// Takes a path, not a URL, so the token can never be sent to another host.
+export async function authorisedFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = await tokenStore.current();
-  const res = await fetch(input, withAuth(init, token));
+  const res = await fetch(`${API}${path}`, withAuth(init, token));
   if (res.status !== 401) return res;
 
-  const fresh = await getFreshAccessToken(); // all concurrent 401s await the same promise
-  return fetch(input, withAuth(init, fresh)); // retry once; do not loop
+  const fresh = await getFreshAccessToken(token); // all concurrent 401s await the same promise
+  return fetch(`${API}${path}`, withAuth(init, fresh)); // retry once; do not loop
 }
 ```
 
-Two details make this correct. The check-and-set is synchronous, so it is atomic on the JS thread: this is the JavaScript equivalent of a mutex, for free. And `.finally` clears the slot on failure as well as success, otherwise a failed refresh would be cached forever. With rotating refresh tokens, a double refresh is not just wasteful: the second refresh uses an already-rotated token, the server treats it as reuse, and revokes the session. That is the real-world bug this pattern prevents.
+Three details make this correct. The check-and-set is synchronous, so it is atomic on the JS thread: this is the JavaScript equivalent of a mutex, for free. And `.finally` clears the slot on failure as well as success, otherwise a failed refresh would be cached forever. And a request whose 401 arrives after the refresh has finished compares its old token with the current one and just retries, instead of refreshing again. With rotating refresh tokens, a double refresh is not just wasteful: the second refresh uses an already-rotated token, the server treats it as reuse, and revokes the session. That is the real-world bug this pattern prevents.
 
 ### Deduplicating identical in-flight requests
 
@@ -328,6 +343,10 @@ import { Pressable, Text } from 'react-native';
 
 type LikeState = { liked: boolean; count: number; error: string | null };
 
+// Setting the same value twice changes nothing, so a repeated tap cannot count double.
+const applyLike = (s: LikeState, liked: boolean): LikeState =>
+  s.liked === liked ? s : { ...s, liked, count: s.count + (liked ? 1 : -1) };
+
 export function LikeButton({ postId, initial }: { postId: string; initial: LikeState }) {
   // useActionState runs actions one after another: a second tap waits for the first.
   const [state, dispatch, isPending] = useActionState(
@@ -335,22 +354,19 @@ export function LikeButton({ postId, initial }: { postId: string; initial: LikeS
       try {
         const saved = await api.setLike(postId, nextLiked); // server is the source of truth
         return { liked: saved.liked, count: saved.count, error: null };
-      } catch {
-        return { ...prev, error: 'Could not update like' }; // keep the confirmed state
+      } catch (error) {
+        // The server said no (a 4xx): keep the confirmed state, so the UI rolls back.
+        if (isRejection(error)) return { ...prev, error: 'Could not update like' };
+        // Timeout or offline: it may have been saved. Keep the user's choice, send it later.
+        likeOutbox.put(postId, nextLiked);
+        return applyLike({ ...prev, error: null }, nextLiked);
       }
     },
     initial,
   );
 
   // Shows the optimistic value while an action is pending, then reverts to `state`.
-  const [optimistic, setOptimistic] = useOptimistic(
-    state,
-    (current: LikeState, nextLiked: boolean): LikeState => ({
-      ...current,
-      liked: nextLiked,
-      count: current.count + (nextLiked ? 1 : -1),
-    }),
-  );
+  const [optimistic, setOptimistic] = useOptimistic(state, applyLike);
 
   const onPress = () => {
     const nextLiked = !optimistic.liked;
@@ -371,7 +387,7 @@ export function LikeButton({ postId, initial }: { postId: string; initial: LikeS
 }
 ```
 
-Rollback is automatic here: the optimistic value only lives while the transition is pending. When the action returns, React shows `state`, which is either the server's answer or the previous confirmed state plus an error. Without React's help you write the same thing by hand: snapshot before, apply, restore the snapshot on failure, reconcile with the server's answer on success.
+Rollback is automatic here: the optimistic value only lives while the transition is pending. When the action returns, React shows `state`: the server's answer, the previous confirmed state plus an error when the server refused, or the user's choice when the outcome is unknown. A timeout is not a refusal, so it must not flip the heart back. Without React's help you write the same thing by hand: snapshot before, apply, restore the snapshot on failure, reconcile with the server's answer on success.
 
 ### Optimistic update with TanStack Query and cancellation of in-flight reads
 
@@ -385,25 +401,34 @@ export function useToggleTodo(listId: string) {
   const key = ['todos', listId] as const;
 
   return useMutation({
+    mutationKey: ['toggleTodo', listId],
+    scope: { id: `todos-${listId}` }, // requests of one scope run one after another
     mutationFn: (todo: Todo) => api.updateTodo(todo.id, { done: !todo.done }),
 
     onMutate: async (todo) => {
       // 1. Stop in-flight refetches so they cannot overwrite the optimistic value.
       await queryClient.cancelQueries({ queryKey: key });
-      // 2. Snapshot for rollback.
-      const previous = queryClient.getQueryData<Todo[]>(key);
-      // 3. Apply the optimistic change.
-      queryClient.setQueryData<Todo[]>(key, (old = []) =>
-        old.map((t) => (t.id === todo.id ? { ...t, done: !t.done } : t)),
+      // 2. Apply the optimistic change. If the list is not cached, there is nothing to change.
+      queryClient.setQueryData<Todo[]>(key, (old) =>
+        old?.map((t) => (t.id === todo.id ? { ...t, done: !todo.done } : t)),
       );
-      return { previous };
     },
 
-    onError: (_error, _todo, context) => {
-      if (context?.previous) queryClient.setQueryData(key, context.previous); // rollback
+    onError: (_error, todo) => {
+      // 3. Roll back only this change: restoring a snapshot of the whole list
+      //    would also erase other toggles made in the meantime.
+      queryClient.setQueryData<Todo[]>(key, (old) =>
+        old?.map((t) => (t.id === todo.id ? { ...t, done: todo.done } : t)),
+      );
     },
 
-    onSettled: () => queryClient.invalidateQueries({ queryKey: key }), // reconcile with server
+    onSettled: () => {
+      // 4. Reconcile with the server, once the last pending toggle has finished:
+      //    an earlier refetch would briefly show the later toggles as undone.
+      if (queryClient.isMutating({ mutationKey: ['toggleTodo', listId] }) === 1) {
+        return queryClient.invalidateQueries({ queryKey: key });
+      }
+    },
   });
 }
 ```
@@ -447,7 +472,11 @@ This gives a per-key ordering guarantee like a serial `DispatchQueue` per conver
 // Abort after `ms`, and also when an outer signal aborts. Only needs AbortController.
 export function withTimeout(ms: number, outer?: AbortSignal) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(new Error('Timeout')), ms);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new Error('Timeout'));
+  }, ms);
 
   const onOuterAbort = () => controller.abort(outer?.reason);
   if (outer?.aborted) onOuterAbort();
@@ -455,6 +484,7 @@ export function withTimeout(ms: number, outer?: AbortSignal) {
 
   return {
     signal: controller.signal,
+    timedOut: () => timedOut,
     dispose() {
       clearTimeout(timer);
       outer?.removeEventListener('abort', onOuterAbort);
@@ -468,6 +498,11 @@ export async function fetchJson<T>(url: string, opts: { signal?: AbortSignal; ti
     const res = await fetch(url, { signal: t.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     return (await res.json()) as T;
+  } catch (error) {
+    // fetch reports both cases as an abort. A timeout is a real failure the user should
+    // see; an abort by the caller is not, and the caller checks its own signal.
+    if (t.timedOut() && !opts.signal?.aborted) throw new Error(`Timed out: ${url}`);
+    throw error;
   } finally {
     t.dispose(); // no leaked timers or listeners
   }
@@ -489,7 +524,7 @@ export function useChatConnection(roomId: string, theme: 'light' | 'dark') {
 
   useEffect(() => {
     const connection = chat.connect(roomId);
-    connection.on('connected', onConnected);
+    connection.on('connected', () => onConnected()); // call it, do not hand it over
     return () => connection.disconnect();
   }, [roomId]); // changing the theme does not reconnect
 }
@@ -506,7 +541,7 @@ Before React 19.2 people either added `theme` to the dependencies (reconnecting 
 > **"An `ignore` flag cancels the request."** It only drops the result. The request still runs, still costs battery and data, and its JSON is still parsed on the JS thread. Use `AbortController` when the API supports it, and the flag only when it does not.
 
 > [!TRAP]
-> **Showing "Aborted" as an error.** Aborting is the normal path when inputs change. Catch `AbortError` (check `error.name === 'AbortError'`) and return quietly. Logging it to your crash reporter floods it with noise and hides real failures.
+> **Showing "Aborted" as an error.** Aborting is the normal path when inputs change. In the `catch`, check `signal.aborted` and return quietly (`error.name === 'AbortError'` misses Expo's `fetch`, which rejects with a `FetchError`). Logging it to your crash reporter floods it with noise and hides real failures.
 
 > [!TRAP]
 > **Creating the debounced function inside render.** `const debounced = debounce(search, 300)` in the component body creates a new debouncer, with a new timer, on every render, so nothing is ever debounced. Debounce a value with a hook, or create the debounced function once (`useMemo` or a ref) and cancel it on unmount.
@@ -536,7 +571,7 @@ Every `await` is a point where the current function pauses and other tasks run. 
 
 ### Q2. How does cancellation work in JavaScript compared with Swift or Kotlin?
 
-There is no built-in task model. A `Promise` cannot be cancelled and has no link to the work that produces it. Cancellation is done with an explicit token, `AbortController` and its `AbortSignal`, which the caller creates and passes to every operation that should stop. `fetch` and many libraries accept a `signal`; aborting cancels the native request and rejects the promise with an `AbortError`.
+There is no built-in task model. A `Promise` cannot be cancelled and has no link to the work that produces it. Cancellation is done with an explicit token, `AbortController` and its `AbortSignal`, which the caller creates and passes to every operation that should stop. `fetch` and many libraries accept a `signal`; aborting cancels the native request and rejects the promise (with an `AbortError` from React Native's own `fetch`, a `FetchError` from Expo's, so test `signal.aborted`).
 
 It is cooperative like Swift's: aborting does not interrupt running JavaScript, it just sets the flag and fires listeners. Code checks `signal.aborted` or calls `signal.throwIfAborted()`, the equivalents of `Task.isCancelled` and `Task.checkCancellation()`. The big difference is propagation: Swift cancels child tasks automatically through the structured tree and Kotlin cancels child coroutines with their parent job; in JavaScript nothing propagates unless you pass the same signal, or a derived one, down by hand. That is why a codebase needs a convention, such as "every async function that does I/O takes an optional `signal` as its last parameter".
 
@@ -546,7 +581,7 @@ It is cooperative like Swift's: aborting does not interrupt running JavaScript, 
 function Profile({ userId }: { userId: string }) {
   const [user, setUser] = useState<User | null>(null);
   useEffect(() => {
-    fetch(`/users/${userId}`)
+    fetch(`${API_URL}/users/${userId}`)
       .then((r) => r.json())
       .then(setUser);
   }, [userId]);
@@ -556,7 +591,7 @@ function Profile({ userId }: { userId: string }) {
 
 It has a stale-response race. If `userId` changes from A to B while A's request is still in flight, both requests run, and whichever finishes last calls `setUser`. If A is slower, the screen shows user A while the prop says B. It also never cancels on unmount, so leaving the screen does not stop the request, and it keeps showing the previous user's name while the new one loads, which may leak data between accounts in a multi-profile app.
 
-Fix: create an `AbortController` in the effect, pass its signal to `fetch`, abort it in the cleanup, ignore `AbortError` in the catch, and reset `user` to `null` (or a loading state) when `userId` changes. Better still, use TanStack Query with `['user', userId]` as the key, which does all of this plus caching and deduplication.
+Fix: create an `AbortController` in the effect, pass its signal to `fetch`, abort it in the cleanup, return quietly in the catch when the signal is aborted, and reset `user` to `null` (or a loading state) when `userId` changes. Better still, use TanStack Query with `['user', userId]` as the key, which does all of this plus caching and deduplication.
 
 ### Q4. Debounce or throttle: what is the difference and when do you use each?
 
@@ -574,14 +609,14 @@ You need latest-only semantics on top: abort the previous request when a new one
 
 Keep a module-level variable holding the in-flight refresh promise. When a request gets a 401, check the variable: if it is empty, start the refresh and store the promise; either way, await the stored promise and retry the original request once with the new token. Clear the variable in `.finally`, so a failed refresh can be retried later. Because the check and the assignment happen synchronously, no other caller can interleave between them: on one thread, that is atomic without a lock.
 
-It matters because with rotating refresh tokens each refresh invalidates the old refresh token. If three parallel 401s each start a refresh, the second and third use a token that the first has already rotated. Many auth servers treat that as token theft and revoke the entire session, so the user is logged out at random, usually right after the app returns from the background with several requests queued. It also matters for correctness of retries: retry once, and if the refreshed token also fails, sign the user out instead of looping.
+It matters because with rotating refresh tokens each refresh invalidates the old refresh token. If three parallel 401s each start a refresh, the second and third use a token that the first has already rotated. Many auth servers treat that as token theft and revoke the entire session, so the user is logged out at random, usually right after the app returns from the background with several requests queued. It also matters for correctness of retries: retry once, and if the refreshed token also gets a 401, return that error instead of looping. Sign the user out only when the refresh endpoint itself rejects the refresh token (400 or 401), never because the refresh timed out, hit a 5xx or found no network.
 
 ### Q7. What does this print, assuming each request takes the time in its comment?
 
 ```typescript
 let current = '';
 async function load(term: string, ms: number) {
-  await new Promise((r) => setTimeout(r, ms));   // simulated request
+  await new Promise<void>((r) => setTimeout(r, ms));   // simulated request
   current = term;
   console.log('set', term);
 }
@@ -605,7 +640,7 @@ The trouble is that the request is now shared. If one caller aborts because its 
 
 Before the mutation: cancel any in-flight reads of the affected data, so a refetch that started earlier cannot overwrite the optimistic value when it resolves. Snapshot the current value. Apply the optimistic change to the cache or state so the UI updates immediately. Send the mutation.
 
-On success, reconcile with the server's response, because the server may have changed other fields (a timestamp, a counter that includes other users' likes). On failure, roll back and tell the user in a non-blocking way. Finally, invalidate or refetch the affected data to converge with the server either way.
+On success, reconcile with the server's response, because the server may have changed other fields (a timestamp, a counter that includes other users' likes). On a real failure, roll back and tell the user in a non-blocking way; after a timeout the write may have gone through, so refetch or retry instead of assuming it failed. Finally, invalidate or refetch the affected data to converge with the server either way.
 
 React 19's `useOptimistic` builds this into React: the optimistic value is shown only while the action or transition is pending, then React shows the real state, so rollback is automatic. TanStack Query does it in `onMutate`, `onError` and `onSettled`. The subtle part is concurrent mutations on the same entity: restoring a whole snapshot on one failure can erase another mutation's success, so either serialise mutations per entity, roll back only the field that failed, or refetch rather than restore.
 
@@ -651,19 +686,19 @@ An effect re-runs whenever a dependency changes, and every value the effect read
 
 That the `isMounted` ref is a workaround for a warning React removed in version 18, and it never fixed the real problem. It prevents setting state after unmount, but it does not cancel the work, does not handle the much more common case where the component stays mounted and its inputs change (the stale-response race), and spreads mutable flags through the codebase.
 
-I would steer them to the effect-scoped pattern: an `AbortController` per effect run, aborted in the cleanup, with `AbortError` filtered in the catch. For data fetching specifically, I would push for TanStack Query or RTK Query, because they solve stale responses, deduplication, caching, retries and focus refetching consistently, and code review can then focus on product logic.
+I would steer them to the effect-scoped pattern: an `AbortController` per effect run, aborted in the cleanup, with a `signal.aborted` check in the catch. For data fetching specifically, I would push for TanStack Query or RTK Query, because they solve stale responses, deduplication, caching, retries and focus refetching consistently, and code review can then focus on product logic.
 
 ### Q16. Senior: design the cancellation conventions for a large React Native codebase.
 
 I would make cancellation part of the API shape rather than an afterthought. Every function that does I/O takes an optional `signal` as its last argument and passes it to everything it calls; a lint rule or review checklist flags `fetch` calls without a signal. The API client accepts a signal and composes it with a timeout signal, so every request has both. Server state goes through TanStack Query, which hands each `queryFn` a signal tied to the query's lifetime, so most screens never create a controller themselves.
 
-For non-HTTP work, native modules that run long operations expose a cancellable API (a method returning an operation id and a `cancel(id)` method, or Nitro or Expo module functions that accept a cancellation object), so JavaScript can wire them to the same signal. Errors: `AbortError` is filtered centrally before logging. Background: a small app-state service aborts on-screen work on background and leaves outbox work to native background mechanisms. The payoff is predictable behaviour when users navigate fast, which is exactly when apps feel broken, and a crash reporter that is not full of cancellation noise.
+For non-HTTP work, native modules that run long operations expose a cancellable API (a method returning an operation id and a `cancel(id)` method, or Nitro or Expo module functions that accept a cancellation object), so JavaScript can wire them to the same signal. Errors: cancelled calls are filtered centrally before logging, by checking the signal rather than the error's name. Background: a small app-state service aborts on-screen work on background and leaves outbox work to native background mechanisms. The payoff is predictable behaviour when users navigate fast, which is exactly when apps feel broken, and a crash reporter that is not full of cancellation noise.
 
 ### Q17. Senior: your chat app sometimes shows messages out of order and occasionally duplicates them after reconnecting. How do you approach it?
 
 I would first map the sources of truth: messages arrive from REST pagination, from the websocket, and from the local outbox (messages the user sent). Out-of-order display usually means the UI is ordering by arrival time instead of a server-assigned sequence. Duplicates after reconnect usually mean the app refetches "latest messages" and also receives the same messages from the socket's replay, and merges them by appending instead of upserting by id.
 
-The fixes: give every message a stable id (an id created on the device for outgoing messages, mapped to the server id on acknowledgement), store messages normalised by id so every source upserts instead of appends, sort by server sequence or timestamp with the client id as a tie-breaker, and keep pending messages in a per-conversation serial outbox with idempotency keys so retries cannot create duplicates server-side. On reconnect, fetch "everything after the last sequence I have" rather than "the latest 50". Then add tests that deliver socket and REST events in adversarial orders, because these bugs only show under real network timing.
+The fixes: give every message a stable id (an id created on the device for outgoing messages, mapped to the server id on acknowledgement), store messages normalised by id so every source upserts instead of appends, sort by the server's sequence number with not yet acknowledged messages after them in send order (device timestamps are not reliable), and keep pending messages in a per-conversation serial outbox with idempotency keys so retries cannot create duplicates server-side. On reconnect, fetch "everything after the last sequence I have" rather than "the latest 50". Then add tests that deliver socket and REST events in adversarial orders, because these bugs only show under real network timing.
 
 ### Q18. Senior: when do you hand-write these patterns and when do you insist on a library?
 
@@ -701,7 +736,7 @@ Races and bugs:
 
 1. **Stale pages land under the new filter.** A request for `(oldFilter, page 3)` that resolves after the filter changed appends old rows to the new list. Nothing cancels or ignores it.
 2. **Duplicate first page.** When `filter` changes, the second effect runs immediately with the new filter and the old `page` (say 3), and then again after `setPage(1)` re-renders with page 1. The page-3 request for the new filter can append rows before page 1, or as well as it.
-3. **Double `loadMore`.** Two quick calls (an `onEndReached` firing twice) increment the page twice before the first page arrives, and responses can arrive out of order, appending page 4 before page 3.
+3. **Double `loadMore`.** Two quick calls (an `onEndReached` firing twice) increment the page twice before the first page arrives. If both land in one batch, the effect only ever sees the last value and page 3 is never requested; if not, both requests race and page 4 can be appended before page 3.
 4. **Appending instead of upserting** turns any repeated delivery into visible duplicates.
 
 A corrected version keys everything by the filter, cancels on change, guards against concurrent loads, and merges by id:
@@ -734,7 +769,7 @@ export function useOrders(filter: string) {
         return [...byId.values()];
       });
     } catch (e) {
-      if (!(e instanceof Error && e.name === 'AbortError')) reportError(e);
+      if (!signal.aborted) reportError(e); // the next loadMore asks for the same page again
     } finally {
       if (!signal.aborted) loading.current = false;
     }
@@ -784,10 +819,15 @@ export function switchLatest<Args extends unknown[], R>(
     const controller = new AbortController();
     current = controller;
 
-    const result = await fn(controller.signal, ...args);
-    // The underlying API may ignore the signal and resolve anyway: drop stale results.
-    if (controller.signal.aborted) throw abortError();
-    return result;
+    try {
+      const result = await fn(controller.signal, ...args);
+      // The underlying API may ignore the signal and resolve anyway: drop stale results.
+      if (controller.signal.aborted) throw abortError();
+      return result;
+    } catch (error) {
+      // Whatever an aborted call failed with, callers see one kind of error.
+      throw controller.signal.aborted ? abortError() : error;
+    }
   };
 }
 
@@ -820,45 +860,49 @@ The design:
 4. **Reconcile.** When the last request returns, take the server's value as the truth, which also covers stock limits ("only 3 left").
 
 ```typescript
+type Callbacks = { onConfirmed: (qty: number) => void; onError: (error: unknown) => void };
+
 // Per-item coalescing writer: at most one request in flight, always sends the latest target.
 export function createQuantityWriter(send: (itemId: string, qty: number) => Promise<number>) {
   const target = new Map<string, number>();
-  const listener = new Map<string, (qty: number) => void>();
+  const listener = new Map<string, Callbacks>();
   const inFlight = new Set<string>();
 
   async function flush(itemId: string) {
     if (inFlight.has(itemId)) return;            // the running loop will pick up the new target
     inFlight.add(itemId);
-    try {
-      while (target.has(itemId)) {
-        const qty = target.get(itemId)!;
-        target.delete(itemId);
+    while (target.has(itemId)) {
+      const qty = target.get(itemId)!;
+      target.delete(itemId);
+      try {
         const confirmed = await send(itemId, qty);  // ordered: one at a time per item
-        if (!target.has(itemId)) listener.get(itemId)?.(confirmed); // report only the final answer
+        if (!target.has(itemId)) listener.get(itemId)?.onConfirmed(confirmed); // only the final answer
+      } catch (error) {
+        // A newer target goes out next anyway. Otherwise the UI must refetch the real quantity.
+        if (!target.has(itemId)) listener.get(itemId)?.onError(error);
       }
-    } finally {
-      inFlight.delete(itemId);
     }
+    inFlight.delete(itemId);
   }
 
-  return (itemId: string, qty: number, onConfirmed: (qty: number) => void) => {
+  return (itemId: string, qty: number, callbacks: Callbacks) => {
     target.set(itemId, qty);
-    listener.set(itemId, onConfirmed);           // the latest caller gets the confirmation
+    listener.set(itemId, callbacks);             // the latest caller gets the answer
     void flush(itemId);
   };
 }
 ```
 
-The UI computes `qty + 1` from the optimistic value (or from a functional updater), so fast taps build on each other, and the writer guarantees ordered, coalesced delivery.
+The UI computes `qty + 1` from the optimistic value (or from a functional updater), so fast taps build on each other, and the writer guarantees ordered, coalesced delivery. If the last write fails or times out, `onError` refetches the cart rather than guessing which quantity the server kept.
 
 ## Recap
 
 - One thread means **no data races but plenty of race conditions**: anything can change across an `await`, and async operations complete in any order.
-- **Promises cannot be cancelled.** `AbortController` is the cooperative cancellation token; pass `signal` down explicitly, check `signal.aborted`, and treat `AbortError` as a normal outcome.
+- **Promises cannot be cancelled.** `AbortController` is the cooperative cancellation token; pass `signal` down explicitly, check `signal.aborted`, and treat an abort as a normal outcome.
 - **Effects are cancellation scopes**: start work in the effect, abort in the cleanup, which runs on dependency change and unmount. Strict Mode's double invoke exposes missing cleanups.
 - **Ignoring is not cancelling**: sequence ids fix correctness for APIs without cancellation, but the work still runs.
 - **Debounce** for "after the user stops", **throttle** for "at most N per second"; neither fixes out-of-order responses on its own.
 - **Single-flight** shared promises fix duplicate token refreshes; **deduplication** shares in-flight requests; clear both in `finally`.
-- **Optimistic updates**: cancel in-flight reads, snapshot, apply, roll back or reconcile; `useOptimistic` and TanStack Query's `onMutate` do it for you; beware concurrent mutations on one entity.
+- **Optimistic updates**: cancel in-flight reads, apply, roll back only your own change or reconcile; `useOptimistic` and TanStack Query's `onMutate` do it for you; beware concurrent mutations on one entity.
 - **Ordering**: network responses are unordered; use keyed serial queues, `useActionState`'s queued actions, idempotency keys and server versions.
 - React 19: updates after `await` in a transition need their own `startTransition`; `useEffectEvent` (19.2) reads the latest values without re-running effects.

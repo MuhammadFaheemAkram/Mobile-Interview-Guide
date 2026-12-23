@@ -22,13 +22,13 @@ This topic covers the threads, what runs on each, the path from `setState` to pi
 
 ### The threads in a running app
 
-Since React Native 0.82 every app runs the New Architecture, and since 0.89 bridgeless mode is the only mode. The threads you need to know:
+Since React Native 0.82 every app runs the New Architecture in bridgeless mode; there is no other mode. The threads you need to know:
 
 | Thread | What runs there | Who owns it |
 | --- | --- | --- |
 | **Main / UI thread** | Touch delivery, native view creation and updates (the Fabric mount phase), scrolling, native-driver Animated, Reanimated UI worklets, UIKit and Android view APIs | The platform |
 | **JS thread** | The Hermes runtime: React render, reconciliation, effects, event handlers, timers, promise callbacks, your business logic, `JSON.parse`, most of Fabric's render and commit work (diffing and Yoga layout in C++) for React updates | React Native |
-| **Native module threads** | Asynchronous TurboModule methods. On iOS each module gets its own serial GCD queue unless it supplies a `methodQueue`; on Android async methods run on a shared native-modules background thread | React Native |
+| **Native module threads** | Asynchronous TurboModule methods. On iOS modules that do not supply their own `methodQueue` share one serial GCD queue; on Android async methods run on a shared native-modules background thread | React Native |
 | **Platform worker threads** | Networking (`NSURLSession`, OkHttp), image decoding and caching, file I/O, database drivers, media, anything a library dispatches itself | The platform and libraries |
 | **Hermes GC thread** | Most of the work of Hermes's concurrent garbage collector (Hades), so collections rarely pause the JS thread for long | Hermes |
 | **Worklet worker runtimes** | Optional extra JavaScript runtimes created by `react-native-worklets`, each on its own thread with its own heap | `react-native-worklets` |
@@ -81,21 +81,21 @@ This split explains a classic observation: **a `ScrollView` keeps scrolling smoo
 | --- | --- | --- |
 | **JS thread** (long reducer, big `JSON.parse`, heavy render, sync crypto in JS) | Native scrolling, native-driver Animated, Reanimated animations and gestures running on the UI runtime, native views, video playback | Touch handlers, `setState` updates, JS-driven animations, timers and promise callbacks, `FlatList` row rendering, navigation transitions that wait on JS, network results being applied |
 | **UI thread** (huge mount, main-thread native work, sync image decode, layout of a giant native view) | JavaScript keeps running and queueing updates | Everything visible: scrolling, animations of every kind, touches |
-| **A native module's queue** (slow disk or SQLite call in an async method) | JS and UI threads | Later calls to the same module, because its queue is serial; their promises resolve late |
+| **The default native module queue** (slow disk or SQLite call in an async method) | JS and UI threads | Later async calls to every module on that queue, because it is serial; their promises resolve late |
 | **The JS thread waiting on a synchronous native call** | UI thread, unless the native call itself waits for the UI thread | Everything on the JS thread for the duration of the call |
 
-The last row is where deadlocks come from. A synchronous TurboModule method runs **on the JS thread** and blocks it until it returns. If that method synchronously dispatches to the main thread (to read a `UIView` property, for example) while the main thread is synchronously waiting for JavaScript (for example inside a `runOnUISync`-style call, or a native component that synchronously asks JS for something), both threads wait for each other forever.
+The last row is where deadlocks come from. A synchronous TurboModule method runs **on the JS thread** and blocks it until it returns. If that method synchronously dispatches to the main thread (to read a `UIView` property, for example) while the main thread is synchronously waiting for JavaScript (for example a worklet inside a `runOnRNSync` call, or a native component that synchronously asks JS for something), both threads wait for each other forever.
 
 ### Native module threading in more detail
 
 | Method kind | iOS | Android |
 | --- | --- | --- |
 | Synchronous (returns a value directly) | Runs on the JS thread, blocks it | Runs on the JS thread, blocks it |
-| Asynchronous (`void` or `Promise`) | Enqueued on the module's `methodQueue`: a serial GCD queue created per module by default, or the queue the module returns (often `dispatch_get_main_queue()` for UIKit work) | Runs on the shared native-modules background thread. UI work must be posted with `UiThreadUtil.runOnUiThread` |
+| Asynchronous (`void` or `Promise`) | Enqueued on the module's `methodQueue`: by default one serial GCD queue shared by all modules without their own, or the queue the module returns (often `dispatch_get_main_queue()` for UIKit work) | Runs on the shared native-modules background thread. UI work must be posted with `UiThreadUtil.runOnUiThread` |
 | Expo Modules `AsyncFunction` | Runs off the JS thread on a background queue by default; `.runOnQueue(.main)` pins it to the main queue | Runs off the JS thread by default; can be pinned to the main thread |
 | C++ TurboModule | Sync methods on the JS thread; for async work you start your own thread or executor and come back with `CallInvoker` | Same, shared C++ code |
 
-Two senior consequences follow. First, the default iOS queue is **serial per module**: one slow call in a "Storage" module delays every later call to that module, even reads. Second, the Android background thread is **shared** across modules, so one module doing blocking I/O there delays other modules' async methods. Heavy native work should be moved to the module's own executor (a GCD queue, Swift concurrency, a Kotlin coroutine dispatcher) and the promise resolved from there. Promise resolution is thread-safe: the runtime schedules the actual JavaScript continuation onto the JS thread.
+Two senior consequences follow. First, the default iOS queue is **serial and shared**: in the legacy architecture each module got its own queue, but in 0.89 one slow call in a "Storage" module delays later async calls to every module that did not bring its own `methodQueue`. Second, the Android background thread is **shared** in the same way, so one module doing blocking I/O there delays other modules' async methods. Heavy native work should be moved to the module's own executor (a GCD queue, Swift concurrency, a Kotlin coroutine dispatcher) and the promise resolved from there. Promise resolution is thread-safe: the runtime schedules the actual JavaScript continuation onto the JS thread.
 
 ### Why the JS thread has no shared-memory threads
 
@@ -120,7 +120,7 @@ So the honest summary of JavaScript concurrency in React Native is:
 | Logical races at suspension points | Yes, at every `await` | Yes, at every `await` | Yes, at every `await` on an actor (reentrancy) |
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** a TurboModule's iOS `methodQueue` is literally a serial `DispatchQueue`, so everything you know about serial queues applies: FIFO order, no parallelism within a module, and a deadlock if code on that queue does `sync` back onto itself. The JS thread is closest to a Dart isolate's event loop: same task queue and microtask queue model, same "never block it" rule, same reason (`Future` and `Promise` are near twins).
+> **Coming from Flutter or iOS:** a TurboModule's iOS `methodQueue` is literally a `DispatchQueue`, and the shared default one is serial, so everything you know about serial queues applies: FIFO order, no parallelism between methods on it, and a deadlock if code on that queue does `sync` back onto itself. The JS thread is closest to a Dart isolate's event loop: same task queue and microtask queue model, same "never block it" rule, same reason (`Future` and `Promise` are near twins).
 
 ### Measuring it
 
@@ -138,7 +138,8 @@ The tools themselves are covered in the "Debugging and Profiling Tools" topic.
 ```typescript
 // src/perf/longTaskMonitor.ts
 // PerformanceObserver and the Long Tasks API are stable since React Native 0.83
-// and work in release builds.
+// and work in release builds. React Native's own TypeScript types do not declare
+// PerformanceObserver, so add a small global declaration for it.
 
 type LongTaskReport = { durationMs: number; startTime: number; screen: string | null };
 
@@ -184,7 +185,7 @@ export function startJsLagProbe(onLag: (lagMs: number) => void, intervalMs = 100
 }
 ```
 
-This is cruder than the Long Tasks API (it only sees blocking that overlaps the timer) but it works in Jest with fake timers and on any engine, which makes it useful in performance regression tests.
+This is cruder than the Long Tasks API (it only sees blocking that overlaps the timer) but it works on any engine, including plain Node with real timers, which makes it useful in performance regression tests. (With Jest's fake timers it always reports zero, because the clock only moves when the test moves it.)
 
 ### Seeing the difference between JS-driven and native-driven animation
 
@@ -339,13 +340,13 @@ In production you would use a bounded thread pool rather than a detached thread 
 > **"Hermes is multithreaded because its garbage collector runs on another thread."** Hermes uses a concurrent collector that does most of its marking on a background thread, but your JavaScript still runs on one thread. The GC thread never runs your code.
 
 > [!WARNING]
-> On iOS the default `methodQueue` is serial per module. A module that does a slow operation in one method (a full-database export) delays every later method of that module, including quick ones. Users see "the app is slow to save settings" with no JS-thread signal at all.
+> On iOS the default `methodQueue` is one serial queue shared by all modules without their own. A slow operation in one method (a full-database export) delays every later async method on that queue, including quick ones in other modules. Users see "the app is slow to save settings" with no JS-thread signal at all.
 
 ## Interview questions
 
 ### Q1. Which threads does a React Native app use, and what runs on each?
 
-The main thread, also called the UI thread, is owned by the platform. It receives touches, scrolls native scroll views, runs native-driver and Reanimated animations, and applies Fabric's view mutations in the mount phase. The JS thread runs the Hermes runtime: all React rendering, effects, event handlers, timers, promise callbacks and business logic, plus, for React-initiated updates, Fabric's diffing and Yoga layout in C++. Native modules run their asynchronous methods off the JS thread: on iOS on a serial GCD queue per module by default, on Android on a shared background thread. Then there are platform and library threads: networking, image decoding, database drivers, and the Hermes concurrent GC thread.
+The main thread, also called the UI thread, is owned by the platform. It receives touches, scrolls native scroll views, runs native-driver and Reanimated animations, and applies Fabric's view mutations in the mount phase. The JS thread runs the Hermes runtime: all React rendering, effects, event handlers, timers, promise callbacks and business logic, plus, for React-initiated updates, Fabric's diffing and Yoga layout in C++. Native modules run their asynchronous methods off the JS thread: on iOS on one shared serial GCD queue by default, on Android on a shared background thread. Then there are platform and library threads: networking, image decoding, database drivers, and the Hermes concurrent GC thread.
 
 In the New Architecture there is no separate shadow thread and no bridge: layout runs where the commit runs, and calls between JavaScript and C++ go through JSI. If the app uses `react-native-worklets`, there is also the UI runtime (a second JavaScript runtime executed on the main thread) and optionally worker runtimes on their own threads.
 
@@ -381,9 +382,9 @@ So the precise answer is: "JavaScript code that can see the same variables never
 
 ### Q7. Where do asynchronous native module methods run on iOS and Android?
 
-On iOS, an asynchronous TurboModule method (returning `void` or a `Promise`) is enqueued on the module's method queue. By default the runtime creates a serial GCD queue for each module; a module can return another queue from `methodQueue`, typically the main queue when it must call UIKit. On Android, asynchronous methods run on a shared native-modules background thread, and UI work has to be posted to the main thread explicitly. Synchronous methods on both platforms run on the JS thread itself.
+On iOS, an asynchronous TurboModule method (returning `void` or a `Promise`) is enqueued on the module's method queue. By default that is one serial GCD queue shared by all modules that do not supply their own (the legacy architecture made one per module); a module can return another queue from `methodQueue`, typically the main queue when it must call UIKit. On Android, asynchronous methods run on a shared native-modules background thread, and UI work has to be posted to the main thread explicitly. Synchronous methods on both platforms run on the JS thread itself.
 
-The production implications: a per-module serial queue means one slow call delays the module's later calls; a shared Android thread means one slow module delays others. For anything heavy I give the module its own executor (a coroutine dispatcher, a concurrent queue, Swift concurrency) and resolve the promise from there. Resolving is thread-safe because the runtime hops back to the JS thread to run the JavaScript continuation.
+The production implications: the default place is shared and serial on both platforms, so one slow method delays the async methods of other modules too. For anything heavy I give the module its own executor (a coroutine dispatcher, a concurrent queue, Swift concurrency) and resolve the promise from there. Resolving is thread-safe because the runtime hops back to the JS thread to run the JavaScript continuation.
 
 ### Q8. What is wrong with this native module method?
 
@@ -398,7 +399,7 @@ The production implications: a per-module serial queue means one slow call delay
 }
 ```
 
-A synchronous method runs on the JS thread and blocks it until it returns. Here it then blocks again waiting for the main thread with `DispatchQueue.main.sync`. In the normal case that just costs a thread hop while JavaScript is frozen. In the bad case the main thread is itself synchronously waiting for the JS thread (a native component that synchronously calls into JavaScript, or a synchronous worklet call that waits for JS), and the two threads deadlock: the app freezes with no crash log until the watchdog kills it.
+A synchronous method runs on the JS thread and blocks it until it returns. Here it then blocks again waiting for the main thread with `DispatchQueue.main.sync`. In the normal case that just costs a thread hop while JavaScript is frozen. In the bad case the main thread is itself synchronously waiting for the JS thread (a native component that synchronously calls into JavaScript, or a worklet inside `runOnRNSync`), and the two threads deadlock: the app freezes with no crash log until the watchdog kills it.
 
 The fix is to make the method asynchronous and let it run on the main queue (return the main queue from `methodQueue` or dispatch asynchronously to main and resolve a promise), or to cache the value natively and observe changes so the synchronous method can answer from memory without touching the main thread.
 
@@ -433,7 +434,7 @@ The threading lesson: the timer's delay is a minimum, not a promise. Every timer
 
 A JS-driven animation (`useNativeDriver: false`, or a manual `requestAnimationFrame` loop that calls `setState`) computes every frame on the JS thread and sends the new values to native. If the JS thread is busy for one frame, that frame is dropped.
 
-With `useNativeDriver: true`, Animated serialises the whole animation graph (values, interpolations, timing configuration) to native when the animation starts, and from then on the UI thread computes each frame. A busy JS thread no longer affects it, but reacting to the value in JavaScript (listeners, chaining that depends on JS logic) still needs the JS thread. React Native 0.85 introduced a shared animation backend used by both Animated and Reanimated, and in 0.89 it is on by default and lets the native driver animate layout props.
+With `useNativeDriver: true`, Animated serialises the whole animation graph (values, interpolations, timing configuration) to native when the animation starts, and from then on the UI thread computes each frame. A busy JS thread no longer affects it, but reacting to the value in JavaScript (listeners, chaining that depends on JS logic) still needs the JS thread. React Native 0.85 introduced a shared animation backend; in 0.89 it is on by default for Animated and lets the native driver animate layout props, while Reanimated can opt into it.
 
 Reanimated runs worklets, small JavaScript functions, in a separate runtime on the UI thread. Animation logic, gesture handling and even conditional logic can run there every frame without touching the JS thread. The cost is the discipline that comes with a second runtime: captured values are copied, and talking back to React requires scheduling onto the JS thread (`scheduleOnRN` in current Worklets). Details are in the Reanimated topic.
 
@@ -523,6 +524,8 @@ const onExport = async () => {
     // platform crypto (CommonCrypto, javax.crypto) on its own background executor.
     const path = await NativeExporter.exportTransactionsCsv({ encrypt: true });
     await shareFile(path);
+  } catch (error) {
+    showExportError(error); // without this, a failure is an unhandled rejection
   } finally {
     setExporting(false);
   }
@@ -584,10 +587,10 @@ And remove the other half of the cycle if possible: native code should not synch
 
 - All React and app JavaScript runs on **one JS thread** with one Hermes runtime; the runtime is not thread-safe and only the JS thread touches it.
 - The **UI thread** handles touches, native scrolling, native-driver and Reanimated animations, and the Fabric **mount** phase; React render, diffing and Yoga layout for React updates happen on the JS thread.
-- **Async native methods** run on a per-module serial GCD queue on iOS and a shared background thread on Android; **sync methods** run on and block the JS thread.
+- **Async native methods** run by default on one shared serial GCD queue on iOS and one shared background thread on Android; **sync methods** run on and block the JS thread.
 - A busy JS thread freezes handlers, state updates and JS animations but not native scrolling or UI-thread animations; a busy UI thread freezes everything visible.
 - `async`, `await` and `Promise.all` give **concurrency, not parallelism**; parallel JavaScript only exists in separate runtimes that share nothing by default.
 - Never touch `jsi::Runtime` off the JS thread; resolve promises or use the `CallInvoker` to hop back.
 - Synchronous native calls must be cheap and in-memory; synchronous waits in both directions between JS and main threads deadlock.
 - Measure with the Perf Monitor (two frame rates), DevTools Performance with the Frames track (0.89), and `PerformanceObserver` `longtask` entries (stable since 0.83, works in production).
-- Mapping: JS thread is like a Dart isolate's event loop or a single Swift actor; TurboModule iOS queues are serial `DispatchQueue`s; worker runtimes are like isolates.
+- Mapping: JS thread is like a Dart isolate's event loop or a single Swift actor; the default TurboModule queue on iOS is a serial `DispatchQueue`; worker runtimes are like isolates.

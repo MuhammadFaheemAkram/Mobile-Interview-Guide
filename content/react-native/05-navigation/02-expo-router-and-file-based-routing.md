@@ -78,9 +78,9 @@ A deep link straight into `/feed/123` would open the detail screen with nothing 
 | --- | --- |
 | `<Link href="/user/42">` | Declarative navigation; `asChild` to wrap a custom pressable; `prefetch` to load the route early |
 | `router.push(href)` | Add a route on top of the stack |
-| `router.navigate(href)` | Go to a route; like React Navigation 7, it does not unwind to an earlier matching route |
+| `router.navigate(href)` | Go to a route; like React Navigation 7, it does not unwind to an earlier matching route. A different dynamic segment (`/trips/1` to `/trips/2`) adds a new entry; only a search param change updates the current one |
 | `router.replace(href)` | Swap the current route |
-| `router.back()`, `router.dismiss()`, `router.dismissTo(href)`, `router.dismissAll()` | Go back, dismiss in a modal stack, unwind to a specific route, unwind to the root |
+| `router.back()`, `router.dismiss()`, `router.dismissTo(href)`, `router.dismissAll()` | Go back, close the top screen of the nearest stack, unwind to a route, unwind to the first screen of the nearest stack |
 | `router.setParams(params)` | Update the current route's params |
 | `<Redirect href="/sign-in" />` | Redirect while rendering |
 | `useLocalSearchParams()` | Params of **this** screen; does not change when another screen is focused |
@@ -92,11 +92,11 @@ Hrefs can be strings or objects: `{ pathname: '/user/[id]', params: { id: '42' }
 
 ### Typed routes
 
-With `experiments.typedRoutes` enabled in the app config (the quick-start template enables it; the docs still describe the feature as beta), Expo CLI generates a git-ignored `expo-env.d.ts` with types for every route. `Href` then rejects unknown paths and wrong params at compile time: `<Link href="/user/[id]" />` without params fails, `{ pathname: '/user/[id]', params: { _id: 1 } }` fails, and a deleted route breaks every link to it. This is the file-based equivalent of React Navigation's static API type inference.
+With `experiments.typedRoutes` enabled in the app config (the quick-start template enables it; the docs still describe the feature as beta), Expo CLI generates types for every route in `.expo/types`, plus an `expo-env.d.ts` file that loads Expo's types; both are git-ignored. `Href` then rejects unknown paths and wrong params at compile time: `<Link href="/user/[id]" />` without params fails, `{ pathname: '/user/[id]', params: { _id: 1 } }` fails, and a deleted route breaks every link to it. This is the file-based equivalent of React Navigation's static API type inference.
 
 ### Native tabs and toolbars (stable in SDK 58)
 
-`NativeTabs` renders platform tab bars: on iOS the current system tab bar look (including the search tab role), on Android Material bottom navigation. Each tab is a `NativeTabs.Trigger` with `Label`, `Icon` (`sf` for SF Symbols, `md` for Material symbols), `Badge` and `VectorIcon` children, and `NativeTabs.BottomAccessory` renders content above the bar. Limitations to know: hiding a trigger makes the tab unreachable; hiding tabs dynamically or changing a trigger's `role` remounts the navigator and resets its state; and on Android only the bottom safe-area inset is applied for you. Native tabs load every tab on mount, so a stack inside a tab shows its first screen immediately.
+`NativeTabs` renders platform tab bars: on iOS the current system tab bar look (including the search tab role), on Android Material bottom navigation. Each tab is a `NativeTabs.Trigger` with `Label`, `Icon` (`sf` for SF Symbols, `md` for Material symbols, `src` for an image or a `VectorIcon`) and `Badge` children, and `NativeTabs.BottomAccessory` renders content above the bar. Limitations to know: hiding a trigger makes the tab unreachable; hiding tabs dynamically remounts the navigator and resets its state, and changing a trigger's `role` to or from `search` remounts that tab; Android allows at most five tabs; and on Android only the bottom safe-area inset is applied for you. Native tabs load every tab on mount, so a stack inside a tab shows its first screen immediately.
 
 `Stack.Toolbar` (with `Stack.Toolbar.Button`) adds native header buttons and bottom toolbars on iOS and Android, and on iOS 26 and later the stack header uses the new native appearance by default.
 
@@ -123,6 +123,7 @@ src/app/
   +not-found.tsx
   +native-intent.tsx          rewrite legacy deep links
   (auth)/
+    _layout.tsx               Stack with anchor: 'sign-in'
     sign-in.tsx               /sign-in
     verify.tsx                /verify
   (tabs)/
@@ -347,7 +348,7 @@ Data loaders require `web.output` to be `'static'` or `'server'` in the app conf
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> Redirecting from the root layout before a navigator has rendered: `useEffect(() => { if (!user) router.replace('/sign-in'); }, [])` in a root layout that returns a loading view first. Expo Router throws "Attempted to navigate before mounting the Root Layout component". The root layout must render a navigator (or `Slot`) on its first render. Use `Stack.Protected` or a `<Redirect />` inside a mounted layout instead.
+> Redirecting from an effect of the root layout on its first render: `useEffect(() => { if (!user) router.replace('/sign-in'); }, [])`. The router is not ready yet, so Expo Router throws ("Attempted to navigate before mounting the Root Layout component"; in SDK 59 "The imperative router is unavailable before the first render has finished"). Use `Stack.Protected`, or a `<Redirect />` inside a mounted layout, instead.
 
 > [!TRAP]
 > Using `useGlobalSearchParams` in every screen "to be safe". It re-renders every mounted screen that calls it on every navigation, including screens deep in the stack, and returns the focused route's params, which may not be this screen's. Use `useLocalSearchParams` by default.
@@ -365,7 +366,7 @@ Data loaders require `web.output` to be `'static'` or `'server'` in the app conf
 > Treating protected routes as security. Guards only change what the client navigator shows. On web static exports, protected content can be in the generated HTML, and an API is reachable whatever the UI shows. Enforce authorisation on the server.
 
 > [!TRAP]
-> Changing `NativeTabs.Trigger` visibility or `role` at runtime and wondering why tab history resets. Those changes remount the navigator. Decide the tab set before rendering, or use the `disabled` property to show a tab that cannot be selected.
+> Changing `NativeTabs.Trigger` visibility or `role` at runtime and wondering why tab history resets. Hiding a tab remounts the whole navigator, a `role` change to or from `search` remounts that tab. Decide the tab set before rendering, or use the `disabled` property to show a tab that cannot be selected.
 
 ## Interview questions
 
@@ -399,7 +400,7 @@ Uses: wrapping a set of screens in a navigator (the tab group), sharing a layout
 
 Use local params by default. Global params are for components that genuinely track the focused URL, such as analytics that log every navigation or a persistent header outside the stack. Using global params in stacked screens causes both wasted renders and bugs where a background screen briefly shows the foreground screen's id. Values are strings (or string arrays for catch-alls), so parse and validate numbers and enums.
 
-### Q6. Why does this root layout crash?
+### Q6. What is wrong with this root layout?
 
 ```tsx
 export default function RootLayout() {
@@ -412,15 +413,15 @@ export default function RootLayout() {
 }
 ```
 
-On the first render the layout returns `SplashView`, not a navigator. When `loading` becomes false and there is no user, the effect calls `router.replace`, and in a race with the navigator mounting, Expo Router reports "Attempted to navigate before mounting the Root Layout component", because the navigation tree it would navigate in does not exist yet. Even when the timing works, the user may briefly see a protected screen before the redirect.
+It navigates from an effect in the root layout. If `loading` is already false on the first render (the session was cached), the effect runs before Expo Router has finished mounting, and `router.replace` throws: "Attempted to navigate before mounting the Root Layout component", or in SDK 59 "The imperative router is unavailable before the first render has finished". If `loading` starts true, the call works, but only after `<Stack />` has mounted the home screen: a signed-out user sees it for a moment, and its effects and requests run.
 
 Fixes: keep the native splash screen up with `expo-splash-screen` while restoring auth instead of rendering a JS splash, and let `Stack.Protected` guards decide which screens exist. If you need an imperative redirect, render `<Redirect href="/sign-in" />` from a layout that is already mounted. The principle is declarative routing by state, not imperative navigation in effects.
 
 ### Q7. How do typed routes work and what do they catch?
 
-With `experiments.typedRoutes` enabled, Expo CLI generates a git-ignored `expo-env.d.ts` that declares every route in the project. The `Href` type accepted by `Link`, `router.push` and `Redirect` is then a union of valid paths, and dynamic routes require their params: `{ pathname: '/trips/[tripId]', params: { tripId } }` or a template string `/trips/${tripId}`.
+With `experiments.typedRoutes` enabled, Expo CLI generates git-ignored types (in `.expo/types`) that declare every route in the project. The `Href` type accepted by `Link`, `router.push` and `Redirect` is then a union of valid paths, and dynamic routes require their params: `{ pathname: '/trips/[tripId]', params: { tripId } }` or a template string `/trips/${tripId}`.
 
-It catches links to deleted or renamed routes, missing or misspelled params, and extra params, at compile time across the whole app. It does not validate param values (an id is still just a string) or search params semantics, so screens should still parse and validate input, especially for deep links, which come from outside the type system. Typed routes are described as beta in the docs and are enabled by the quick-start template; for a large team I treat them as mandatory and run type checks in CI.
+It catches links to deleted or renamed routes and missing or misspelled segment params, at compile time across the whole app. Extra keys are allowed, because they become search params. It does not validate param values (an id is still just a string) or what search params mean, so screens should still parse and validate input, especially for deep links, which come from outside the type system. Typed routes are described as beta in the docs and are enabled by the quick-start template; for a large team I treat them as mandatory and run type checks in CI.
 
 ### Q8. Explain the anchor and why deep links need it.
 
@@ -430,13 +431,13 @@ The anchor is also the fallback for protected routes: when a guard blocks a scre
 
 ### Q9. How do modals work in Expo Router?
 
-A modal is a route in a stack whose screen has a modal presentation: in the root layout, `<Stack.Screen name="payment-methods" options={{ presentation: 'modal' }} />`. It uses the native stack's presentations, so `modal`, `formSheet` (with detents), `fullScreenModal` and `transparentModal` are available, and the modal has a URL like any route. Navigate to it with `router.push('/payment-methods')`, close it with `router.back()` or `router.dismiss()`, or unwind a multi-step modal flow with `router.dismissTo(href)` or `dismissAll()`.
+A modal is a route in a stack whose screen has a modal presentation: in the root layout, `<Stack.Screen name="payment-methods" options={{ presentation: 'modal' }} />`. It uses the native stack's presentations, so `modal`, `formSheet` (with detents), `fullScreenModal` and `transparentModal` are available, and the modal has a URL like any route. Navigate to it with `router.push('/payment-methods')`, close it with `router.back()` or `router.dismiss()`, or close a multi-step modal flow with `router.dismissTo(href)`, naming the screen underneath. `dismissAll()` only returns to the first screen of the nearest stack, so inside a nested modal stack it goes back to step one and leaves the modal open.
 
 Placing modals in the root stack means they cover tabs and can be opened from anywhere, including deep links. A modal flow with several steps is a nested stack: a `(checkout)` group with its own `_layout.tsx` stack, presented modally from the root. SDK 58 removed the experimental web modal API, so on web you build custom modals with `transparentModal`.
 
 ### Q10. NativeTabs or a JavaScript tab layout?
 
-`NativeTabs` (stable since SDK 58, imported from `expo-router/native-tabs`) renders the platform's tab bar: the system look on new iOS versions including the search tab role, Material bottom navigation on Android, native accessibility and behaviour, minimal JS work. It is customisable only within what the platform allows: icons, labels, badges, colours, a bottom accessory. Changing the tab set or a trigger's role at runtime remounts the navigator.
+`NativeTabs` (stable since SDK 58, imported from `expo-router/native-tabs`) renders the platform's tab bar: the system look on new iOS versions including the search tab role, Material bottom navigation on Android, native accessibility and behaviour, minimal JS work. It is customisable only within what the platform allows: icons, labels, badges, colours, a bottom accessory. Changing the tab set at runtime remounts the navigator.
 
 A JS tab layout draws the bar in React, so any design is possible: animated indicators, a floating action button in the middle, custom shapes. It costs native feel and takes more effort to keep accessible. My default for consumer apps is native tabs, because users notice when tabs do not behave like the system, and design teams can usually work within the system bar. I would choose JS tabs for a strong brand requirement that the system bar cannot express.
 
@@ -494,7 +495,9 @@ This keeps the file structure clean while honouring URLs that are already in ema
 router.navigate('/trips/1');
 ```
 
-In current Expo Router, following React Navigation 7 semantics, `navigate` does **not** unwind the stack to the existing `/trips/1` entry. The focused route is the same dynamic screen (`trips/[tripId]`) with a different param, so depending on that screen's identity rules the router either updates the top route's params or adds a new entry. Either way history does not shrink, and pressing back afterwards does not take the user where they expect. If the intent is "go back to trip 1", use `router.dismissTo('/trips/1')`, which unwinds to the matching route. If the intent is a new page, `router.push` makes it explicit.
+In current Expo Router, `navigate` does **not** unwind the stack to the existing `/trips/1` entry. The focused route is the same dynamic screen (`trips/[tripId]`) but with a different segment value, so the router adds a new entry: the history becomes `/`, `/trips/1`, `/trips/2`, `/trips/1`, and back shows trip 2. (This differs from React Navigation 7, where `navigate` to the focused screen's own name replaces its params. In Expo Router only a search param change does that.)
+
+If the intent is "go back to trip 1", use `router.back()` here, since it is the entry below. `router.dismissTo('/trips/1')` is the usual way to unwind, but it matches the route file, not the segment value: from `/trips/2` it finds the focused `trips/[tripId]` screen and only changes its param, unless the screen is declared `dangerouslySingular`. If the intent is a new page, `router.push` makes it explicit.
 
 The senior point is to choose the verb by intent (push to go forward, dismissTo or back to return, replace to swap) and to encode that in helpers, because "navigate" has changed meaning across major versions of both React Navigation and Expo Router.
 
@@ -535,7 +538,7 @@ Decisions:
 - Guests can browse, so the tabs are not guarded as a whole. Inbox, Sell and Account are wrapped in `NativeTabs`-level protection or, more simply, render a sign-in prompt that pushes the `sign-in` modal; the `(create-listing)` group is in a `Stack.Protected guard={signedIn}` with `redirectTo="sign-in"` in the root layout.
 - Shared detail routes live in the `(home,search)` array group, so details push inside whichever tab the user is in; deep links pick the alphabetically first group (home), which is the right default.
 - Per-group anchors (`anchor: 'index'` for home, `search: { anchor: 'search' }`) guarantee back returns to the right tab root after a deep link; the shared layout's `segment` prop tells it which copy it is rendering.
-- The create flow is a modal stack, closed with `router.dismissAll()` on success followed by `router.push` to the new listing.
+- The create flow is a modal stack, closed on success with `router.dismissTo('/sell')` (`dismissAll()` would only return to its first step), followed by `router.push` to the new listing.
 - `+native-intent.tsx` keeps old `/l/123` links working; universal link association files cover the domain.
 - Route files are thin wrappers around `features/listings`, `features/sell` and so on.
 
@@ -555,7 +558,7 @@ export default function UserScreen() {
 
 #### Solution
 
-Problems: `useGlobalSearchParams` returns the focused URL's params, so when a friend's profile is pushed on top, this screen re-renders and its `id` changes to the friend's; the effect has an empty dependency array, so it never refetches for a new id anyway, and it has no cancellation; `id` can be a string array; `navigate` to the same route name with a new param may update this screen instead of pushing a new profile page, so back would not return to the first profile.
+Problems: `useGlobalSearchParams` returns the focused URL's params, so when a friend's profile is pushed on top, this screen re-renders and its `id` changes to the friend's; the effect has an empty dependency array, so it never refetches for a new id anyway, and it has no cancellation; `id` can be a string array; failed responses are parsed as if they were users; and `navigate` hides the intent, which is a new page (it does push for a different id, but tapping the profile you are already on does nothing).
 
 ```tsx
 import { router, useLocalSearchParams } from 'expo-router';
@@ -641,7 +644,7 @@ The `linking: 'orders/:orderId'` becomes the file `orders/[orderId].tsx`; the `i
 - Since SDK 56 Expo Router uses its own fork of React Navigation's core: import from `expo-router/react-navigation`, not `@react-navigation/*`.
 - `useLocalSearchParams` by default; `useGlobalSearchParams` re-renders every mounted user on each navigation.
 - Anchors (`unstable_settings.anchor`, `withAnchor`) keep deep-linked stacks sensible; shared routes use array groups.
-- Typed routes generate `expo-env.d.ts` and make `Href` reject invalid paths and params.
+- Typed routes generate types from the files and make `Href` reject invalid paths and params.
 - `Stack.Protected` with `guard` (and `redirectTo` since SDK 58) is the declarative auth gate; never navigate from a root layout before it renders a navigator.
 - Data loaders run on the server; on native they are fetched and suspend on first read; use them for universal routes, keep a client cache for native data.
 - Keep route files thin; features own the screens.

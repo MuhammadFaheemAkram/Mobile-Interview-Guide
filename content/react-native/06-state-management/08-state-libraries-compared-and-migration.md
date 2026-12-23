@@ -297,7 +297,7 @@ export const CartSummary = () => <Text>Total {useCartStore(selectTotal).toFixed(
 // useCartStore.getState().add('p1')
 ```
 
-**Verdict:** meets every requirement with the same mechanism as Redux (selectors through `useSyncExternalStore`) and much less ceremony: no provider, no action types, no dispatch. The total is recomputed on every store update in each subscribed summary (cheap here; for expensive derivations, memoise or store derived inputs). In Zustand 5, a selector that returns a new object or array each time causes an infinite render loop warning rather than just extra renders; wrap such selectors with `useShallow`. Middleware adds persistence (`persist` with `createJSONStorage`), Immer and Redux DevTools.
+**Verdict:** meets every requirement with the same mechanism as Redux (selectors through `useSyncExternalStore`) and much less ceremony: no provider, no action types, no dispatch. The total is recomputed on every store update in each subscribed summary (cheap here; for expensive derivations, memoise or store derived inputs). In Zustand 5, a selector that returns a new object or array each time does not just cause extra renders: it loops and crashes with "Maximum update depth exceeded"; wrap such selectors with `useShallow`. Middleware adds persistence (`persist` with `createJSONStorage`) and Immer; the `devtools` middleware needs a browser extension, so on React Native use a DevTools plugin instead.
 
 ### 4. Jotai
 
@@ -427,11 +427,11 @@ export const CartSummary = observer(() => <Text>Total {cartStore.total.toFixed(2
 | --- | --- | --- | --- | --- | --- |
 | Row B re-renders when A changes | Yes | No | No | No | No |
 | Badge re-renders on unrelated state | Yes, if same context | No | No | No | No |
-| Derived values computed | Per consumer, per render | Once per selector call per subscriber, memoised by `createSelector` | Per subscriber per update | Once per change | Once per change, cached while observed |
+| Derived values computed | Per consumer, per render | Once per change, shared by all subscribers through `createSelector` | Per subscriber per update | Once per change | Once per change, cached while observed |
 | Lines of code for this feature (rough) | Medium | Highest | Low | Low | Lowest |
 | Provider needed | Yes | Yes | No | Optional | No (context optional) |
 | Access outside React | No | `store.getState()`, `dispatch` | `useStore.getState()` | `store.get` and `store.set` | Direct object access |
-| Built-in action log and time travel | No | Yes (Redux DevTools) | Via `devtools` middleware | Via Jotai DevTools | Via MobX tools, no time travel by default |
+| Built-in action log and time travel | No | Yes (Redux DevTools, through a plugin on React Native) | Via a DevTools plugin | Via Jotai DevTools | Via MobX tools, no time travel by default |
 
 ### The broader comparison table
 
@@ -442,7 +442,7 @@ export const CartSummary = observer(() => <Text>Total {cartStore.total.toFixed(2
 | Re-render precision | Coarse (all consumers) | Selector-based | Selector-based | Automatic per atom | Automatic per property | Tracked result properties, `select` |
 | Boilerplate | Low to medium | Medium (low for RTK versus old Redux) | Very low | Low | Very low | Low |
 | Async | In effects or outside | Thunks, listeners, RTK Query | Plain async actions | Async atoms, Suspense | `flow`, `runInAction` | Its whole purpose |
-| Devtools | React DevTools only | Best in class | Redux DevTools via middleware | Jotai DevTools | MobX devtools, `spy` | TanStack Query devtools and plugins |
+| Devtools | React DevTools only | Best in class | Via a React Native DevTools plugin | Jotai DevTools | MobX devtools, `spy` | TanStack Query devtools and plugins |
 | Persistence | Manual | `redux-persist` or custom | `persist` middleware | `atomWithStorage` | Custom reaction, MST snapshots | Persist client plugin |
 | Testing | Reducer unit tests, render with provider | Reducers and selectors as pure functions | Store as plain object, reset per test | Fresh store per test | Class instances with fake dependencies | Fresh client per test, mock network |
 | React Compiler fit | Natural | Natural | Natural | Natural | Needs `"use no memo"` on observers | Natural |
@@ -455,7 +455,7 @@ export const CartSummary = observer(() => <Text>Total {cartStore.total.toFixed(2
 > **"Context is a state management library."** Context is a dependency injection mechanism: it passes a value down the tree. Paired with `useReducer` it manages state, but it has no selectors, so every consumer re-renders on every change. Saying "we use Context instead of Redux for everything" in a large app is a red flag unless you explain the splitting strategy and the update frequency.
 
 > [!TRAP]
-> **Selectors that return new references.** `useSelector((s) => s.items.filter(...))` in Redux, or `useStore((s) => ({ a: s.a, b: s.b }))` in Zustand, returns a new array or object on every update, so the component re-renders on every dispatch in the whole app (Zustand 5 goes further and can hit an infinite loop warning). Return primitives, memoise with `createSelector`, or use `shallowEqual` and `useShallow`.
+> **Selectors that return new references.** `useSelector((s) => s.items.filter(...))` in Redux, or `useStore((s) => ({ a: s.a, b: s.b }))` in Zustand, returns a new array or object on every update, so the component re-renders on every dispatch in the whole app (in Zustand 5 it does not even get that far: it loops and crashes with "Maximum update depth exceeded"). Return primitives, memoise with `createSelector`, or use `shallowEqual` and `useShallow`.
 
 > [!TRAP]
 > **Benchmarks without context.** "Library X is faster" is meaningless without the workload. For most screens, all of these libraries are fast enough; the differences show with very frequent updates (drag, scroll-linked state, sockets at high frequency) and many subscribers. For truly per-frame values, none of them is right: use Reanimated shared values on the UI thread.
@@ -495,7 +495,7 @@ In the Redux version each row subscribes with `useSelector(s => selectQuantity(s
 
 Both work; the deciding factors are explicitness and existing code. Redux Toolkit gives a single store, actions as named events, reducers that are pure and easily tested, the best devtools with an action log and time travel, RTK Query for server state in the same tool, and a pattern that every React engineer recognises. That uniformity is valuable with 20 people and frequent onboarding, and the extra code is small compared with old Redux.
 
-Zustand gives far less ceremony, no provider, direct access outside React, and stores that can be split per feature. With 20 engineers the risk is inconsistency: everyone writes stores slightly differently, actions call other stores' internals, and there is no event log to debug flows. I would choose Zustand if the team writes a short convention (store per feature, actions inside the store, selectors exported, no cross-store mutation, devtools middleware in development), and Redux Toolkit if the team cannot enforce conventions or needs auditability, for example in a payments or regulated product.
+Zustand gives far less ceremony, no provider, direct access outside React, and stores that can be split per feature. With 20 engineers the risk is inconsistency: everyone writes stores slightly differently, actions call other stores' internals, and there is no event log to debug flows. I would choose Zustand if the team writes a short convention (store per feature, actions inside the store, selectors exported, no cross-store mutation, a DevTools plugin in development), and Redux Toolkit if the team cannot enforce conventions or needs auditability, for example in a payments or regulated product.
 
 ### Q5. When is Jotai a better fit than Zustand?
 
@@ -661,13 +661,13 @@ Using the five cart implementations from this topic, the user dismisses the prom
 | Jotai | No | No | No | The flag is an independent atom with no dependents among cart atoms, so no cart atom is even re-evaluated |
 | MobX | No | No | No | No cart component read `promoBannerVisible`, so no reaction depends on it |
 
-The subtle difference is cost, not output: Redux and Zustand still **run** all five selectors on the dismiss update, while Jotai and MobX do no work for cart components at all. For the Context version, the lesson is that the state shape decides the blast radius: the moment unrelated fields share a context value, every consumer pays for them. That is why the Context implementation earlier keeps only `lines` in its reducer; a banner flag belongs in its own context or in local state.
+The subtle difference is cost, not output: Redux and Zustand still **run** every mounted selector on the dismiss update (five in Redux; eight in Zustand, because each row also selects `add`), while Jotai and MobX do no work for cart components at all. For the Context version, the lesson is that the state shape decides the blast radius: the moment unrelated fields share a context value, every consumer pays for them. That is why the Context implementation earlier keeps only `lines` in its reducer; a banner flag belongs in its own context or in local state.
 
 ## Recap
 
 - Classify state first: server cache, forms, navigation, local UI, and only then shared client state. Most problems are server data in the wrong place.
 - Three re-render strategies: Context propagates to all consumers; Redux and Zustand run every selector per update and re-render on changed results; Jotai and MobX track dependencies and notify only dependents.
-- Return primitives or memoised values from selectors; new references re-render everything (and loop in Zustand 5).
+- Return primitives or memoised values from selectors; new references re-render everything (and crash with a loop in Zustand 5).
 - In the cart feature, all libraries except plain Context meet the precision requirements; they differ in ceremony, devtools, access outside React and derivation cost.
 - Redux Toolkit for uniformity and auditability, Zustand for low ceremony, Jotai for fine-grained derived state, MobX for rich domain models (with `"use no memo"` for observers under the React Compiler), TanStack Query for all server state.
 - Per-frame values belong in Reanimated shared values, not in any store.

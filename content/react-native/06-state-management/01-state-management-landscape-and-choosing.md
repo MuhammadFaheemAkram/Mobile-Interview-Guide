@@ -39,7 +39,7 @@ Every state library is built on one of these. Redux, Zustand, Jotai's default st
 
 ### The re-render rule you must know cold
 
-When a component's state changes, React re-renders **that component and every descendant**, unless a descendant is memoised (`React.memo`, or automatically by the React Compiler) and its props did not change. React does not compare old and new JSX trees to decide whether to call your functions; it calls them and then diffs the output. So the cost of a state update is roughly "the size of the subtree under the component that owns the state".
+When a component's state changes, React re-renders **that component and every descendant**, unless a descendant is memoised (`React.memo`, or automatically by the React Compiler) and its props did not change, or its element is the same object as last time (such as `children` passed in from above). React does not compare old and new JSX trees to decide whether to call your functions; it calls them and then diffs the output. So the cost of a state update is roughly "the size of the subtree under the component that owns the state".
 
 That rule produces the first design principle of React state: **keep state as low in the tree as possible, and lift it only as high as the lowest common parent of the components that need it.** A search query typed into a header does not belong in the root component.
 
@@ -198,7 +198,7 @@ type Product = { id: string; name: string; priceCents: number };
 export function useProducts(category: string) {
   return useQuery({
     queryKey: ['products', category],            // cache key includes the argument
-    queryFn: ({ signal }) => api.get<Product[]>(`/products?category=${category}`, { signal }),
+    queryFn: ({ signal }) => api.get<Product[]>(`/products?category=${encodeURIComponent(category)}`, { signal }),
     staleTime: 60_000,                           // fresh for a minute, then refetch in the background
   });
 }
@@ -206,7 +206,7 @@ export function useProducts(category: string) {
 export function ProductList({ category }: { category: string }) {
   const { data, isPending, error, refetch, isRefetching } = useProducts(category);
   if (isPending) return <Text>Loading...</Text>;
-  if (error) return <Text>Could not load products</Text>;
+  if (error && !data) return <Text>Could not load products</Text>;   // a failed refetch keeps the old list
   return (
     <FlatList
       data={data}
@@ -336,7 +336,7 @@ export function useStoreSelector<T, S>(store: Store<T>, selector: (state: T) => 
 }
 ```
 
-Note the limitation: if `selector` returns a new object each time (`(s) => ({ a: s.a, b: s.b })`), `getSnapshot` returns a different reference on every call, and React reports "The result of getSnapshot should be cached" and re-renders endlessly. Real libraries solve this with memoised selectors (Reselect), shallow comparison (`useShallow`, `shallowEqual`) or a "with selector" variant that remembers the previous result.
+Note the limitation: if `selector` returns a new object each time (`(s) => ({ a: s.a, b: s.b })`), `getSnapshot` returns a different reference on every call: React logs "The result of getSnapshot should be cached" and re-renders until it throws "Maximum update depth exceeded". Real libraries solve this with memoised selectors (Reselect), shallow comparison (`useShallow`, `shallowEqual`) or a "with selector" variant that remembers the previous result.
 
 ### Persisted client state: hydrate before you render
 
@@ -620,18 +620,19 @@ export function createSelectorStore<T>(initial: T) {
   function useSelector<S>(selector: (s: T) => S, isEqual: (a: S, b: S) => boolean = Object.is): S {
     // Remember the last selection so getSnapshot can return the same reference
     // when the new selection is "equal". This is what keeps React from looping.
-    const last = useRef<{ state: T; selection: S } | null>(null);
+    const last = useRef<{ state: T; selector: (s: T) => S; selection: S } | null>(null);
 
     const getSnapshot = useCallback(() => {
       const current = getState();
       const prev = last.current;
-      if (prev && Object.is(prev.state, current)) return prev.selection;   // same state, same answer
+      // Same state and same selector: same answer. A new selector (say, for another id) must run.
+      if (prev && prev.selector === selector && Object.is(prev.state, current)) return prev.selection;
       const selection = selector(current);
       if (prev && isEqual(prev.selection, selection)) {
-        last.current = { state: current, selection: prev.selection };      // keep old reference
+        last.current = { state: current, selector, selection: prev.selection };   // keep old reference
         return prev.selection;
       }
-      last.current = { state: current, selection };
+      last.current = { state: current, selector, selection };
       return selection;
     }, [selector, isEqual]);
 
@@ -645,7 +646,7 @@ export function createSelectorStore<T>(initial: T) {
 // const { a, b } = store.useSelector((s) => ({ a: s.a, b: s.b }), shallowEqual);
 ```
 
-Points an interviewer looks for: state is replaced, never mutated; `getSnapshot` returns a cached reference for equal selections; listeners are removed on unsubscribe; and you can explain that this is essentially what `useSyncExternalStoreWithSelector` (React-Redux) and `useShallow` (Zustand) do. Mutating a ref during render is acceptable here because it is an idempotent cache, the same technique the official shim uses.
+Points an interviewer looks for: state is replaced, never mutated; `getSnapshot` returns a cached reference for equal selections; listeners are removed on unsubscribe; and you can explain that this is essentially what `useSyncExternalStoreWithSelector` (React-Redux) and `useShallow` (Zustand) do. Mutating a ref during render normally breaks the rules of React (the compiler's lint rule reports it); it is tolerable here because the ref is only a cache. The official `useSyncExternalStoreWithSelector` keeps its cache in a memoised closure and records the committed value in an effect.
 
 ### Problem 3: Fix the duplicated source of truth
 

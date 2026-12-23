@@ -9,13 +9,13 @@ tags: [react-native, reanimated, worklets, shared-values, css-animations, layout
 
 Reanimated (by Software Mansion) is the standard library for serious animation in React Native. Its core idea is simple: **run the per-frame animation code on the UI thread, in JavaScript**. You write small functions called **worklets**; a Babel plugin extracts them, and at runtime they execute in a second JavaScript runtime that lives on the UI thread. Values that both sides need are held in **shared values**. Because the animation logic never waits for the main JS thread, a busy JS thread (a large render, JSON parsing) does not drop animation frames, and gesture-driven animation responds in the same frame as the touch.
 
-Reanimated 4 (first stable in 2025, **4.8.1 is current in December 2026**) made three changes that interviewers now expect you to know:
+Reanimated 4 (first stable in 2025, **4.9.0 is the newest release in December 2026, and Expo SDK 59 beta bundles 4.8.1**) made three changes that interviewers now expect you to know:
 
 - It supports **only the New Architecture** (Fabric). Apps on the legacy architecture had to stay on 3.x.
-- The worklet machinery moved into its own package, **`react-native-worklets`** (0.14.x pairs with Reanimated 4.8). The Babel plugin is now `react-native-worklets/plugin`, and the threading functions were renamed: `runOnJS` became **`scheduleOnRN`**, `runOnUI` became **`scheduleOnUI`**, `executeOnUIRuntimeSync` became **`runOnUISync`**. The old names still exist but are deprecated.
+- The worklet machinery moved into its own package, **`react-native-worklets`** (0.14.x pairs with Reanimated 4.8, 0.15.x with 4.9). The Babel plugin is now `react-native-worklets/plugin`, and the threading functions were renamed: `runOnJS` became **`scheduleOnRN`**, `runOnUI` became **`scheduleOnUI`**, `executeOnUIRuntimeSync` became **`runOnUISync`**. The old names still exist but are deprecated.
 - It added a declarative **CSS animations and transitions API**, so many animations need no shared values or worklets at all.
 
-Since then, Reanimated 4.8 turned **shared element transitions** on by default, and React Native 0.89 turned on the core **Shared Animation Backend** that Reanimated can opt into. Reanimated 4.8 supports React Native 0.87 to 0.89.
+Since then, Reanimated 4.8 turned **shared element transitions** on by default, and React Native 0.89 turned on the core **Shared Animation Backend** that Reanimated can opt into. Reanimated 4.8 and 4.9 support React Native 0.87 to 0.89.
 
 This topic explains the runtime model, shared values and mappers, how styles reach Fabric, the threading APIs, CSS animations and transitions, and layout and shared element transitions. Gestures are covered in the Gesture Handler and Interactive UI topic.
 
@@ -103,9 +103,9 @@ Since Reanimated 4.8, mappers only run when there is work to do, so an idle scre
 This is where the senior questions live. In Fabric, the source of truth for layout is the immutable C++ **shadow tree**. Reanimated has two ways to get a prop onto the screen:
 
 - **Through the shadow tree.** Reanimated clones the affected shadow nodes with the new props and commits the tree, so Yoga lays out and Fabric mounts the change. This is required for **layout props** (width, height, margin, flex, position) and is the default for all props. A **commit hook** reapplies Reanimated's latest values whenever React commits, so a React re-render does not throw them away. Since 4.3 the hook only runs for React commits by default (`USE_COMMIT_HOOK_ONLY_FOR_REACT_COMMITS`), and settled animated styles are periodically synced back to React with a render (`FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS`) to reduce shadow node cloning.
-- **Synchronously on the platform view**, skipping the commit, for non-layout props such as `opacity`, `transform` and `backgroundColor`. This is behind the static flags `IOS_SYNCHRONOUSLY_UPDATE_UI_PROPS` and `ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS` (both off by default in 4.8), because it has side effects, for example on touch handling for `Pressable` inside animated views.
+- **Synchronously on the platform view**, skipping the commit, for non-layout props such as `opacity`, `transform` and `backgroundColor`. This is behind the static flags `IOS_SYNCHRONOUSLY_UPDATE_UI_PROPS` and `ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS` (both still off by default in 4.9), because it has side effects, for example on touch handling for `Pressable` inside animated views.
 
-React Native's **Shared Animation Backend** (on by default for Animated in 0.89) implements exactly this split in core. Reanimated 4.8 can use it through the experimental `USE_ANIMATION_BACKEND` static flag, which requires React Native's backend to be on and `FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS` to be set to `false`. Expect this to become the default path in a future Reanimated release; today a senior answer says "available, experimental, off by default".
+React Native's **Shared Animation Backend** (on by default for Animated in 0.89) implements exactly this split in core. Reanimated 4.8 and 4.9 can use it through the experimental `USE_ANIMATION_BACKEND` static flag, which requires React Native's backend to be on and `FORCE_REACT_RENDER_FOR_SETTLED_ANIMATIONS` to be set to `false`. Expect this to become the default path in a future Reanimated release; today a senior answer says "available, experimental, off by default".
 
 Static feature flags live in your app's `package.json` and need a native rebuild, so they do not work in Expo Go:
 
@@ -156,7 +156,7 @@ Reanimated 4 added an API modelled on CSS, written directly in the `style` of an
 - **Animations** use `animationName` with a keyframes object (inline, or created once with `css.keyframes`), plus `animationDuration`, `animationDelay`, `animationIterationCount`, `animationDirection`, `animationFillMode`, `animationPlayState` and `animationTimingFunction` (named curves, `cubicBezier()`, `steps()`, `linear()`).
 - **Transitions** use `transitionProperty`, `transitionDuration`, `transitionTimingFunction`, `transitionDelay` and `transitionBehavior`. When a listed style property changes **between renders**, the change animates. Discrete properties such as `flexDirection` switch instantly.
 
-Two consequences interviewers like: CSS transitions are triggered by **React re-renders**, so changing a shared value does not trigger them; and they are the cheapest way to animate state-driven UI (a toggle, a selected tab, a skeleton shimmer). Later 4.x releases extended them: pseudo-selector states (4.5), gradients via `backgroundImage` (4.8), SVG props, and experimental flags that route some iOS transitions to Core Animation (`IOS_CSS_CORE_ANIMATION`) and Android transitions to platform animators.
+Two consequences interviewers like: CSS transitions are triggered by **React re-renders**, so changing a shared value does not trigger them; and they are the cheapest way to animate state-driven UI (a toggle, a selected tab, a skeleton shimmer). Later 4.x releases extended them: pseudo-selector states (4.5), animated gradients via `backgroundImage` (4.7 and 4.8), SVG props, and experimental flags that route some iOS transitions to Core Animation (`IOS_CSS_CORE_ANIMATION`) and Android transitions to platform animators.
 
 | Use | Pick |
 | --- | --- |
@@ -649,7 +649,7 @@ Practically: put shared computations in `useDerivedValue` once instead of repeat
 
 Fabric's source of truth is the immutable shadow tree. By default Reanimated applies an animated update by cloning the affected shadow nodes with new props and committing, so layout props get a Yoga pass and everything stays consistent. Because React also commits, and React's commit is built from the props React knows about, Reanimated installs a commit hook that reapplies its latest animated values to every React commit; otherwise a parent re-render would reset an animated view. Since 4.3 the hook only runs for React commits, and settled styles are periodically synced back to React to reduce node cloning.
 
-For non-layout props, static flags let Reanimated update the platform view synchronously, skipping the commit, which is cheaper but has side effects on touch handling. React Native 0.89's Shared Animation Backend implements the same split in core; Reanimated 4.8 can opt in with the experimental `USE_ANIMATION_BACKEND` flag. A senior answer names the trade-off: commits are correct but cost CPU per frame; direct updates are cheap but bypass the shadow tree.
+For non-layout props, static flags let Reanimated update the platform view synchronously, skipping the commit, which is cheaper but has side effects on touch handling. React Native 0.89's Shared Animation Backend implements the same split in core; Reanimated can opt in with the experimental `USE_ANIMATION_BACKEND` flag. A senior answer names the trade-off: commits are correct but cost CPU per frame; direct updates are cheap but bypass the shadow tree.
 
 ### Q11. When would you use Reanimated's CSS animations and transitions instead of shared values?
 
@@ -696,7 +696,7 @@ The limits: the runtime has none of your app's modules, React or most React Nati
 
 ### Q17. You are upgrading a large app from Reanimated 3 to 4. How do you plan it?
 
-First the prerequisites: the app must be on the New Architecture, and React Native must be in Reanimated's supported window (4.8 supports 0.87 to 0.89). Then inventory: search for `useAnimatedGestureHandler` and `useWorkletCallback` (removed), `runOnJS`, `runOnUI` and `executeOnUIRuntimeSync` (deprecated), `withSpring` with `duration` or rest thresholds (behaviour changed), `combineTransition` (removed), and third-party libraries that depend on removed APIs; those libraries usually need upgrading first.
+First the prerequisites: the app must be on the New Architecture, and React Native must be in Reanimated's supported window (4.8 and 4.9 support 0.87 to 0.89). Then inventory: search for `useAnimatedGestureHandler` and `useWorkletCallback` (removed), `runOnJS`, `runOnUI` and `executeOnUIRuntimeSync` (deprecated), `withSpring` with `duration` or rest thresholds (behaviour changed), `combineTransition` (removed), and third-party libraries that depend on removed APIs; those libraries usually need upgrading first.
 
 The mechanical steps are installing `react-native-worklets`, switching the Babel plugin to `react-native-worklets/plugin`, clearing caches and rebuilding. I would do it on a branch with a codemod for the threading renames, keep `Reanimated3DefaultSpringConfig` where design signed off on the old feel, and run a visual pass with the design team on the top animated flows on a low-end Android and an older iPhone. Rollout is a native release, not an OTA update, since native code changes.
 
@@ -873,19 +873,25 @@ function Drawer({ open, onClosed }: { open: boolean; onClosed: () => void }) {
 2. **The callback ignores `finished`.** If the drawer is reopened mid-close, the close animation is interrupted and its callback still runs with `finished: false`, calling `onClosed` for a drawer that is now open. Check `if (finished && !open)`.
 3. **`open` is captured by value** in the callback worklet when the effect runs. That is correct here (it reflects the intent of that animation), but candidates should say why it is not a stale-closure bug: each effect run creates a new worklet capturing that run's `open`.
 4. **Static styles inside `useAnimatedStyle`.** `width` and `backgroundColor` never change; move them to a `StyleSheet` so the mapper only handles the transform.
-5. **Missing effect dependencies.** `onClosed` and `x` are used in the effect but missing from the dependency array; with a changing `onClosed` prop the effect calls an old callback. Include them (or use `useEffectEvent` for `onClosed`, covered in the useEffect and the Component Lifecycle topic).
+5. **`onClosed` is read from an old render.** The effect calls the callback captured when `open` last changed. Adding `onClosed` to the dependencies is worse: a parent that passes an inline arrow would restart the animation on every render and get `onClosed` again each time it finishes, a loop if `onClosed` sets parent state. Use `useEffectEvent` (covered in the useEffect and the Component Lifecycle topic).
+6. **`onClosed` fires for a drawer that never opened.** Mounted with `open={false}`, the effect animates from -300 to -300 and reports a close. Skip the first run when closed.
 
 ```tsx
 function Drawer({ open, onClosed }: { open: boolean; onClosed: () => void }) {
   const x = useSharedValue(-300);
+  const wasOpen = useRef(false);
+  const handleClosed = useEffectEvent(() => onClosed()); // always the latest prop
 
   useEffect(() => {
+    if (!open && !wasOpen.current) return; // never opened: nothing to close
+    wasOpen.current = open;
+    const notifyClosed = () => handleClosed();
     x.set(
       withTiming(open ? 0 : -300, { duration: 250 }, (finished) => {
-        if (finished && !open) scheduleOnRN(onClosed);
+        if (finished && !open) scheduleOnRN(notifyClosed);
       }),
     );
-  }, [open, onClosed, x]);
+  }, [open, x]);
 
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
   return <Animated.View style={[styles.drawer, style]} />;
@@ -896,12 +902,12 @@ const styles = StyleSheet.create({ drawer: { width: 300, backgroundColor: 'white
 
 ## Recap
 
-- Reanimated 4 (4.8.1 current, React Native 0.87 to 0.89) is New Architecture only and splits worklets into `react-native-worklets`, with the Babel plugin `react-native-worklets/plugin`.
+- Reanimated 4 (4.9.0 current, React Native 0.87 to 0.89) is New Architecture only and splits worklets into `react-native-worklets`, with the Babel plugin `react-native-worklets/plugin`.
 - Worklets run on a separate UI runtime on the main thread; captured variables are copied, shared values live in C++, regular functions are callable only via `scheduleOnRN`.
 - `scheduleOnRN` and `scheduleOnUI` replace `runOnJS` and `runOnUI`, and take arguments in the same call; `runOnUISync` blocks.
 - Shared value writes never re-render React; never read `.value` in render; use `get`/`set` with the React Compiler.
 - Mappers run on the UI thread only when inputs change; Reanimated applies props through shadow tree commits by default, with a commit hook protecting them from React commits, and optional synchronous paths for non-layout props.
-- The core Shared Animation Backend is opt-in for Reanimated 4.8 (`USE_ANIMATION_BACKEND`, experimental).
+- The core Shared Animation Backend is opt-in for Reanimated, still so in 4.9 (`USE_ANIMATION_BACKEND`, experimental).
 - Animations interrupt from the current value and velocity; v4 springs use perceptual `duration` and new defaults.
 - CSS animations and transitions handle state-driven motion natively, triggered by re-renders, not shared values.
 - Layout animations are per component (`entering`, `exiting`, `layout`); shared element transitions are on by default since 4.8 with `sharedTransitionTag` and `SharedTransitionBoundary`.

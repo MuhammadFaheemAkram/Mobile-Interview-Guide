@@ -36,7 +36,7 @@ flowchart TD
   D --> J["Or to JS thread if runOnJS"]
 ```
 
-1. **`GestureHandlerRootView`** wraps your app (usually once, at the root). It is the native view where Gesture Handler intercepts touches before the platform's normal dispatch. Without it, gestures do nothing.
+1. **`GestureHandlerRootView`** wraps your app (usually once, at the root). It is the native view where Gesture Handler intercepts touches before the platform's normal dispatch. Without it, `GestureDetector` throws in development, and in a release build gestures do nothing.
 2. A **`GestureDetector`** wraps the view a gesture belongs to. In v3 it is itself a host (native) view, which is how the handler is attached to the right place in the native hierarchy.
 3. The gesture's config is sent to native once, where a **handler** is created. On iOS, handlers are built on `UIGestureRecognizer` subclasses; on Android, Gesture Handler has its own handler implementations and a `GestureHandlerOrchestrator` that receives the root view's touch events.
 4. For each touch, the orchestrator finds all handlers whose views are under the finger, feeds them the events, and applies **activation criteria** (minimum distance, offsets, duration) and **relations** (who may run together, who waits for whom) to decide which handlers become active and which fail or are cancelled.
@@ -171,13 +171,15 @@ export function SwipeCard({ onSwipe, children }: Props) {
   const pan = usePanGesture({
     // Inline callbacks: workletized automatically, run on the UI runtime.
     onUpdate: (e) => {
-      x.value = e.translationX;
-      y.value = e.translationY;
+      // Add deltas instead of assigning translationX: grabbing the card while it
+      // springs back then continues from where it is, with no jump.
+      x.value += e.changeX;
+      y.value += e.changeY;
     },
     onDeactivate: (e) => {
       // Project where the card would land given its velocity (simple momentum model).
-      const projectedX = e.translationX + e.velocityX * 0.2;
-      if (Math.abs(projectedX) > width * 0.4) {
+      const projectedX = x.value + e.velocityX * 0.2;
+      if (!e.canceled && Math.abs(projectedX) > width * 0.4) {
         const direction = projectedX > 0 ? 'right' : 'left';
         x.value = withTiming(Math.sign(projectedX) * width * 1.5, { duration: 200 }, (finished) => {
           if (finished) scheduleOnRN(onSwipe, direction); // React callback lives on the JS thread
@@ -295,6 +297,9 @@ export function ZoomableImage({ uri, size }: { uri: string; size: number }) {
 
   const doubleTap = useTapGesture({
     numberOfTaps: 2,
+    // Taps have no movement limit by default. Without this, pan and pinch would wait
+    // until the tap times out (maxDuration, 500 ms) before they could start.
+    maxDistance: 10,
     onActivate: () => {
       const zoomedIn = scale.value > 1;
       scale.value = withTiming(zoomedIn ? 1 : 2.5);
@@ -355,7 +360,6 @@ export function Sheet({ children }: { children: ReactNode }) {
   // translateY of the sheet's top edge: smaller means higher on screen.
   const SNAPS = [height * 0.1, height * 0.5, height * 0.85]; // expanded, half, peek
   const top = useSharedValue(SNAPS[1]);
-  const start = useSharedValue(0);
   const scrollY = useSharedValue(0);
   const scrollRef = useAnimatedRef<RNScrollView>();
 
@@ -365,21 +369,22 @@ export function Sheet({ children }: { children: ReactNode }) {
 
   const pan = usePanGesture({
     activeOffsetY: [-5, 5],
-    onActivate: () => {
-      start.value = top.value;
-    },
     onUpdate: (e) => {
       const expanded = top.value <= SNAPS[0];
       const contentScrolled = scrollY.value > 0;
       // Let the content scroll when the sheet is fully open and either the content
       // is already scrolled or the finger moves up (towards more content).
-      if (expanded && (contentScrolled || e.translationY < 0)) return;
-      const next = start.value + e.translationY;
+      if (expanded && (contentScrolled || e.changeY < 0)) return;
+      // Deltas, not translationY: when the content reaches its top mid-drag, the sheet
+      // picks up from here instead of jumping by the whole distance dragged so far.
+      const next = top.value + e.changeY;
       top.value = Math.max(SNAPS[0], Math.min(SNAPS[2], next));
       // While the sheet moves, pin the content at the top so both do not move at once.
       scrollTo(scrollRef, 0, 0, false);
     },
     onDeactivate: (e) => {
+      // The drag was scrolling content inside the open sheet: a fling must not close it.
+      if (top.value <= SNAPS[0] && scrollY.value > 0) return;
       // Pick the snap point nearest to where momentum would carry the sheet.
       const projected = top.value + e.velocityY * 0.15;
       let target = SNAPS[0];
@@ -405,6 +410,9 @@ export function Sheet({ children }: { children: ReactNode }) {
             onScroll={onScroll}
             scrollEventThrottle={16}
             bounces={false}
+            // The sheet is a full screen tall but starts SNAPS[0] lower, so its last
+            // points are off screen: pad so the end of the content can be reached.
+            contentContainerStyle={{ paddingBottom: SNAPS[0] }}
           >
             {children}
           </AnimatedScrollView>
@@ -491,7 +499,7 @@ export function PriceChart({ values, width, height }: Props) {
   const max = Math.max(...values);
   const min = Math.min(...values);
   const toY = (v: number) => height - ((v - min) / (max - min || 1)) * height;
-  const step = width / (values.length - 1);
+  const step = width / Math.max(1, values.length - 1);
 
   // Build the path once per data change, on the JS thread, from an SVG string.
   const path = useMemo(() => {
@@ -578,10 +586,10 @@ export function LongPressMenu({ onOpenMenu, children }: { onOpenMenu: () => void
 > **Relating v3 hooks with v2 gestures.** During a gradual migration, a hook gesture cannot be `simultaneousWith` a `Gesture.Pan()` from the v2 API. Migrate both sides of a relation together.
 
 > [!TRAP]
-> **Forgetting `GestureHandlerRootView`.** Gestures silently do nothing. Inside React Native's `Modal`, a second root view is needed in the modal's content.
+> **Forgetting `GestureHandlerRootView`.** With none above the detector, development builds throw and release builds silently ignore the gestures. Inside React Native's `Modal`, a second root view is needed in the modal's content, and there nothing throws: gestures just do nothing.
 
 > [!WARNING]
-> Upgrading to Gesture Handler 3 involves renames beyond the API: v2 components are exported as `LegacyScrollView`, `LegacyFlatList` and so on, `createNativeWrapper` becomes `legacy_createNativeWrapper`, `onStart`, `onEnd` and `onChange` are gone from hook gestures, `state` and `oldState` were removed from events, and `ReanimatedSwipeable` was rewritten (its `dragOffsetFromRightEdge` now takes negative values). Libraries that wrap Gesture Handler (sheets, drawers, carousels) must support v3 before you can upgrade.
+> Upgrading to Gesture Handler 3 involves renames beyond the API: v2 components are exported as `LegacyScrollView`, `LegacyFlatList` and so on, `createNativeWrapper` becomes `legacy_createNativeWrapper`, `onStart`, `onEnd` and `onChange` are gone from hook gestures, `state` and `oldState` were removed from events, and `ReanimatedSwipeable` was rewritten (`dragOffsetFromLeftEdge` and `dragOffsetFromRightEdge` became `dragOffsetFromLeft` and `dragOffsetFromRight`, and the right one now takes negative values). Libraries that wrap Gesture Handler (sheets, drawers, carousels) must support v3 before you can upgrade.
 
 ## Interview questions
 
@@ -629,7 +637,7 @@ The cost is latency: a waiting gesture cannot activate until the other fails, wh
 
 ### Q8. How do you build a horizontal swipe on rows of a vertical list without breaking scrolling?
 
-Use activation criteria so each gesture gets the motions that belong to it. The row's pan gets `activeOffsetX: [-10, 10]` (activate after 10 points horizontally) and `failOffsetY: [-5, 5]` (fail if the finger moves 5 points vertically first). A vertical scroll then fails the row's pan almost immediately and the list's native scroll handler wins; a horizontal swipe activates the pan and cancels the scroll. `ReanimatedSwipeable` is configured this way already.
+Use activation criteria so each gesture gets the motions that belong to it. The row's pan gets `activeOffsetX: [-10, 10]` (activate after 10 points horizontally) and `failOffsetY: [-5, 5]` (fail if the finger moves 5 points vertically first). A vertical scroll then fails the row's pan almost immediately and the list's native scroll handler wins; a horizontal swipe activates the pan and cancels the scroll. `ReanimatedSwipeable` sets the horizontal part for you (`activeOffsetX` of 10 points each way, tuned with `dragOffsetFromLeft` and `dragOffsetFromRight`), but it has no vertical fail offset.
 
 On top of that, close an open row when another row opens or when the list scrolls (keep a ref to the open row's `SwipeableMethods`), and expose the swipe actions as accessibility actions.
 
@@ -699,7 +707,7 @@ const pan = usePanGesture({ onUpdate: (e) => { x.value = e.translationX; } });
 const gesture = useCompetingGestures(tap, pan);
 ```
 
-A quick tap logs "tap"; a drag moves the view and does not log. In a race, the first gesture to activate wins and the others are cancelled. A tap activates when the finger lifts within its limits (short duration, little movement); a pan activates once the finger moves past its minimum distance. If the finger moves first, the pan activates and the tap fails; if it lifts first, the tap activates. This is also roughly what happens with no composition at all on the same view, but declaring it makes the intent explicit and stops surprises when someone later adds a third gesture.
+A quick tap logs "tap"; a drag moves the view and does not log. In a race, the first gesture to activate wins and the others are cancelled. A tap activates when the finger lifts within its limits (500 ms by default; movement is only limited if you set `maxDistance` or `maxDeltaX`/`maxDeltaY`); a pan activates once the finger moves past its minimum distance. If the finger moves first, the pan activates and the tap is cancelled; if it lifts first, the tap activates. This is also roughly what happens with no composition at all on the same view, but declaring it makes the intent explicit and stops surprises when someone later adds a third gesture.
 
 ### Q17. How do native sheets compare with JavaScript sheets, and how do you choose?
 
@@ -740,25 +748,27 @@ A full-screen image viewer should follow the finger vertically, fade the black b
 #### Solution
 
 ```tsx
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
 import Animated, { interpolate, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 export function ImageViewer({ uri, onClose }: { uri: string; onClose: () => void }) {
+  const { height } = useWindowDimensions();
   const y = useSharedValue(0);
 
   const pan = usePanGesture({
     activeOffsetY: [-10, 10], // vertical intent activates
     failOffsetX: [-20, 20],   // clearly horizontal motion fails (leaves room for a pager)
     onUpdate: (e) => {
-      y.value = e.translationY;
+      y.value += e.changeY; // a delta, so grabbing it mid-spring does not jump
     },
     onDeactivate: (e) => {
-      const shouldClose = Math.abs(e.translationY) > 150 || Math.abs(e.velocityY) > 1000;
+      const flickedDown = e.velocityY > 1000;
+      const shouldClose = !e.canceled && (flickedDown || Math.abs(y.value) > 150);
       if (shouldClose) {
-        const direction = Math.sign(e.translationY || e.velocityY) || 1;
-        y.value = withTiming(direction * 1000, { duration: 180 }, (finished) => {
+        const direction = flickedDown ? 1 : Math.sign(y.value);
+        y.value = withTiming(direction * height, { duration: 180 }, (finished) => {
           if (finished) scheduleOnRN(onClose);
         });
       } else {
@@ -788,7 +798,7 @@ export function ImageViewer({ uri, onClose }: { uri: string; onClose: () => void
 }
 ```
 
-Discussion points: velocity and distance thresholds together; `failOffsetX` leaves horizontal swipes to a parent pager; the close callback only runs when the exit animation finished; scale and opacity communicate progress. Follow-ups: add an accessible close button, honour reduce motion by skipping the scale, and make it a shared element transition back to the thumbnail with Reanimated 4.8.
+Discussion points: velocity and distance thresholds together; `failOffsetX` leaves horizontal swipes to a parent pager; the close callback only runs when the exit animation finished; scale and opacity communicate progress. Follow-ups: add an accessible close button, honour reduce motion by skipping the scale, and make it a shared element transition back to the thumbnail with Reanimated 4.8 or newer.
 
 ### Problem 2: A custom slider that is accessible
 
@@ -797,7 +807,7 @@ Build a horizontal slider from 0 to 100 with a draggable thumb, a tap on the tra
 #### Solution
 
 ```tsx
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import {
   GestureDetector,
@@ -819,8 +829,12 @@ export function Slider({ value, onChange }: { value: number; onChange: (v: numbe
     const tw = e.nativeEvent.layout.width - THUMB;
     setWidth(tw);
     w.value = tw;
-    pos.value = (value / 100) * tw;
   };
+
+  // Place the thumb after layout, and again whenever the parent changes `value`.
+  useEffect(() => {
+    pos.value = (value / 100) * width;
+  }, [value, width, pos]);
 
   const commit = (x: number) => {
     'worklet';
@@ -842,9 +856,7 @@ export function Slider({ value, onChange }: { value: number; onChange: (v: numbe
   const fill = useAnimatedStyle(() => ({ width: pos.value + THUMB / 2 }));
 
   const step = (delta: number) => {
-    const next = Math.max(0, Math.min(100, value + delta));
-    pos.value = (next / 100) * width;
-    onChange(next);
+    onChange(Math.max(0, Math.min(100, value + delta))); // the effect moves the thumb
   };
 
   return (
@@ -873,7 +885,7 @@ const styles = StyleSheet.create({
 });
 ```
 
-Points to raise: the `commit` helper needs `'worklet'` because it is called from callbacks but defined outside the config; the track width is mirrored into a shared value because worklets cannot read React state updated after they were created; `onChange` fires only on release to avoid re-rendering the parent 120 times a second; the 44-point track keeps a usable touch target; the adjustable role gives VoiceOver and TalkBack swipe-up and swipe-down control. Animating `width` on the fill is a small layout animation; a `scaleX` transform with `transformOrigin: 'left'` would avoid the layout pass.
+Points to raise: the `commit` helper needs `'worklet'` because it is called from callbacks but defined outside the config; the track width is mirrored into a shared value because a worklet captures a copy of React state from the render that created it; `onChange` fires only on release to avoid re-rendering the parent 120 times a second; the 44-point track keeps a usable touch target; the adjustable role gives VoiceOver and TalkBack swipe-up and swipe-down control. Animating `width` on the fill is a small layout animation; a `scaleX` transform with `transformOrigin: 'left'` would avoid the layout pass.
 
 ### Problem 3: Two gestures, one conflict
 

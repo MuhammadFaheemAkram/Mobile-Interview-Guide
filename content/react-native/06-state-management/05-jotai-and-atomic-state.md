@@ -22,7 +22,7 @@ Interviewers ask about Jotai to test three things: whether you understand **why 
 
 ### An atom is a config, not a value
 
-The most important fact about Jotai: **`atom(0)` does not hold `0`**. It returns a plain, frozen-ish object (an *atom config*) that describes how to read and write a value: an `init` value, a `read` function and a `write` function. The value lives in a **store**.
+The most important fact about Jotai: **`atom(0)` does not hold `0`**. It returns a plain object (an *atom config*) that describes how to read and write a value: an `init` value, a `read` function and a `write` function. The value lives in a **store**.
 
 ```typescript
 import { atom } from 'jotai';
@@ -91,7 +91,7 @@ An atom is **mounted** when some component (or `store.sub`) subscribes to it or 
 
 `useAtomValue(anAtom)` reads the atom's value from the nearest store (from `<Provider>` context, or the default store), subscribes with `store.sub`, and schedules a re-render when that atom's value changes. `useSetAtom(anAtom)` returns a stable setter and **does not subscribe**, so a component that only writes never re-renders because of the atom. `useAtom` is both together.
 
-If the value is a promise, `useAtomValue` **suspends** (it throws the promise to the nearest `<Suspense>` boundary, the same contract React 19's `use` follows) and rethrows errors to the nearest error boundary.
+If the value is a promise, `useAtomValue` **suspends** (on React 19 it passes the promise to React's `use`, so the nearest `<Suspense>` boundary shows its fallback) and rethrows errors to the nearest error boundary.
 
 ### Provider-less mode and the default store
 
@@ -120,7 +120,7 @@ const userNameAtom = atom(async (get) => (await get(userAtom)).name);
 Two ways to consume async atoms:
 
 - **Suspend**: `useAtomValue(userAtom)` inside a `<Suspense fallback={...}>`. Clean code, but every change of `userIdAtom` re-suspends and shows the fallback again unless the update is wrapped in a transition.
-- **Do not suspend**: wrap with `unwrap(asyncAtom, fallback)` from `jotai/utils`, which gives a synchronous atom that returns the fallback (or the previous value) while pending. In Jotai 2 you could also use `loadable`; it was removed from `jotai/utils` in Jotai 3, and the docs point to `unwrap`.
+- **Do not suspend**: wrap with `unwrap(asyncAtom, fallback)` from `jotai/utils`, which gives a synchronous atom that returns the fallback (or the previous value) while pending. A failed request still throws when the unwrapped atom is read, so it needs an error boundary or a `try`/`catch` in a derived atom. In Jotai 2 you could also use `loadable`; it was removed from `jotai/utils` in Jotai 3, and the docs point to `unwrap`.
 
 ### What Jotai 3 changed, precisely
 
@@ -130,10 +130,10 @@ Two ways to consume async atoms:
 | `atomFamily` | `jotai/utils` (deprecated late in 2.x) | `jotai-family` package, same API |
 | `loadable` | `jotai/utils` | Removed; use `unwrap` or a small userland loadable |
 | `setSelf` in read | Available (rarely used) | Removed |
-| `jotai/babel` plugin | Available | Removed |
+| `jotai/babel` plugin | Available | Moved to the `jotai-babel` package |
 | Core hooks and `atom` | Same | Same; plus `useAtomValueRaw` and `useAtomValueRawSync` |
 
-For React Native, the ESM-only change is invisible with Metro's default resolution in current React Native versions; it matters if a custom bundler setup still forces CommonJS.
+For React Native, the ESM-only change is invisible with Metro's default resolution in current React Native versions; it matters in Jest, where `jotai` must be added to the packages Babel transforms (`transformIgnorePatterns`), and in custom bundler setups that still force CommonJS.
 
 ## Code examples
 
@@ -246,7 +246,7 @@ export const profileOrPreviousAtom = unwrap(profileAtom, (previous) => previous 
 
 ```tsx
 // features/profile/ProfileScreen.tsx
-import { Suspense } from 'react';
+import { Suspense, useTransition } from 'react';
 import { ActivityIndicator, Button, RefreshControl, ScrollView, Text } from 'react-native';
 import { useAtomValue, useSetAtom } from 'jotai';
 import { profileAtom, profileOrPreviousAtom } from './atoms';
@@ -255,9 +255,11 @@ import { ErrorBoundary } from '@/ui/ErrorBoundary'; // a class error boundary, c
 function ProfileDetails() {
   const profile = useAtomValue(profileAtom); // suspends while the promise is pending
   const refresh = useSetAtom(profileAtom);   // calling refresh() re-runs the fetch
+  // In a transition the current profile stays visible; without it, every refresh shows the Suspense fallback.
+  const [refreshing, startRefresh] = useTransition();
   if (!profile) return <Text>No profile selected</Text>;
   return (
-    <ScrollView refreshControl={<RefreshControl refreshing={false} onRefresh={() => refresh()} />}>
+    <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => startRefresh(() => refresh())} />}>
       <Text>{profile.name}</Text>
       <Text>Rating {profile.rating.toFixed(1)}</Text>
     </ScrollView>
@@ -265,8 +267,10 @@ function ProfileDetails() {
 }
 
 export function ProfileScreen() {
+  const refresh = useSetAtom(profileAtom);
+  // The atom caches its rejected promise: resetting the boundary alone would show the same error again.
   return (
-    <ErrorBoundary fallback={(retry) => <Button title="Retry" onPress={retry} />}>
+    <ErrorBoundary fallback={(retry: () => void) => <Button title="Retry" onPress={() => { refresh(); retry(); }} />}>
       <Suspense fallback={<ActivityIndicator />}>
         <ProfileDetails />
       </Suspense>
@@ -276,7 +280,7 @@ export function ProfileScreen() {
 
 // Elsewhere, a small header badge that must never show a spinner:
 export function ProfileBadge() {
-  const profile = useAtomValue(profileOrPreviousAtom); // never suspends
+  const profile = useAtomValue(profileOrPreviousAtom); // never suspends, but a failed request still throws here
   return <Text>{profile?.name ?? 'Guest'}</Text>;
 }
 ```
@@ -309,6 +313,7 @@ export const addToCartAtom = atom(null, (get, set, productId: string) => {
 export const removeFromCartAtom = atom(null, (_get, set, productId: string) => {
   set(cartIdsAtom, (ids) => ids.filter((id) => id !== productId));
   // Without this, the family keeps the atom (and its store entry) forever: a memory leak.
+  // Remove only when no mounted row reads it: a mounted row would keep the detached atom.
   quantityFamily.remove(productId);
 });
 ```
@@ -338,7 +343,7 @@ export const CartRow = memo(function CartRow({ id, title }: { id: string; title:
 ```
 
 > [!WARNING]
-> `atomFamily` is a `Map` from param to atom. It never forgets on its own. With an unbounded key space (message ids, search strings, map tiles), call `family.remove(param)` when the item goes away, or set an eviction policy with `family.setShouldRemove((createdAt, param) => Date.now() - createdAt > 10 * 60_000)`. Params are compared with `Object.is` by default, so passing a fresh object literal each time creates a new atom on every render unless you pass a custom equality function as the second argument.
+> `atomFamily` is a `Map` from param to atom. It never forgets on its own. With an unbounded key space (message ids, search strings, map tiles), call `family.remove(param)` when the item goes away. `family.setShouldRemove((createdAt, param) => ...)` helps less than it seems: the check runs over all entries once, when you set it, and after that only for a param that is looked up again, so there is no background eviction. An entry it rejects on lookup is replaced by a fresh atom, which loses its value even if a component is using it. Params are compared with `Object.is` by default, so passing a fresh object literal each time creates a new atom on every render unless you pass a custom equality function as the second argument.
 
 ### Persistence on React Native without a first-frame flash
 
@@ -383,7 +388,7 @@ export function ResetThemeButton() {
 }
 ```
 
-With `@react-native-async-storage/async-storage` instead, the atom's value becomes **async**: the first read returns a promise and suspends. That is a common cause of "the whole app shows the splash fallback for a moment" bugs. Either use a synchronous store for small UI preferences, or keep the AsyncStorage atom behind its own Suspense boundary.
+With `@react-native-async-storage/async-storage` instead, the atom's value becomes **async**. With `getOnInit: true` the first read returns a promise and suspends; without it, the first render shows the initial value and the atom suspends right after mounting, when the stored value is read. That is a common cause of "the whole app shows the splash fallback for a moment" bugs. Either use a synchronous store for small UI preferences, or keep the AsyncStorage atom behind its own Suspense boundary.
 
 ### Stores outside React, scoping and tests
 
@@ -440,7 +445,7 @@ test('pure atom logic needs no React at all', () => {
 test('component reads from the injected store', async () => {
   const store = createStore();
   store.set(addToCartAtom, 'p1');
-  render(
+  await render(                         // render is async in React Native Testing Library 14
     <Provider store={store}>
       <CartBadgeWithButton productId="p1" />
     </Provider>,
@@ -495,13 +500,13 @@ export function TodoList() {
 > **"Jotai state resets when the screen unmounts."** It does not. The value lives in the store keyed by the atom config; module-level atoms keep their values for the store's lifetime. If you expect Riverpod `autoDispose` behaviour (fresh state when you re-enter a screen), you must reset explicitly (write `RESET` to an `atomWithReset`/`atomWithDefault`, or give the screen its own `<Provider>` store so state dies with the subtree).
 
 > [!TRAP]
-> **Async storage suspends the app.** `atomWithStorage` backed by AsyncStorage makes the atom async, so the first component that reads it suspends. If that component is near the root and the nearest Suspense boundary is the app root, users see the root fallback on every launch. Use a synchronous store with `getOnInit: true` for UI preferences, or isolate the boundary.
+> **Async storage suspends the app.** `atomWithStorage` backed by AsyncStorage makes the atom async, so the first component that reads it suspends (on the first read with `getOnInit: true`, otherwise just after mounting). If that component is near the root and the nearest Suspense boundary is the app root, users see the root fallback on every launch. Use a synchronous store with `getOnInit: true` for UI preferences, or isolate the boundary.
 
 > [!TRAP]
 > **Derived atoms that return new objects every time.** `atom((get) => ({ total: get(a) + get(b) }))` returns a fresh object on every recompute, so `Object.is` never matches and every subscriber re-renders whenever `a` or `b` changes, even if the total is the same. Return primitives, or use `selectAtom` with an equality function, or derive smaller atoms.
 
 > [!TRAP]
-> **Unbounded `atomFamily`.** Families keyed by message id or search text grow forever. Remove params when items leave, or set `setShouldRemove`. In a chat app this is a real out-of-memory bug after a long session.
+> **Unbounded `atomFamily`.** Families keyed by message id or search text grow forever. Remove params when items leave; `setShouldRemove` alone does not evict in the background. In a chat app this is a real out-of-memory bug after a long session.
 
 > [!WARNING]
 > **Suspense waterfalls and flashing fallbacks.** Every time a dependency of an async atom changes, its value becomes a new pending promise and consumers suspend again. In a list filtered by an async atom this shows the fallback on each keystroke. Wrap writes that trigger refetches in `startTransition` so React keeps the old UI, or consume through `unwrap` with the previous value as fallback.
@@ -589,13 +594,13 @@ Fix it by declaring the atom at module scope if it is shared, or by memoising a 
 
 With `atomFamily` (from `jotai-family` in Jotai 3, `jotai/utils` in Jotai 2): `const likedFamily = atomFamily((postId: string) => atom(false))`. Each post row reads `likedFamily(post.id)`, so liking one post re-renders one row.
 
-Two production concerns. Memory: the family caches atoms by param forever, so in an infinite feed you remove params when posts leave the cache, or set `setShouldRemove` with an age-based policy. Source of truth: if the liked flag comes from the server, I keep the server data in TanStack Query and use the family only for optimistic, client-only overlays, otherwise two caches disagree after a refetch. An alternative that avoids families entirely is `splitAtom` over a list atom, which gives one atom per element of an existing array.
+Two production concerns. Memory: the family caches atoms by param forever, so in an infinite feed you call `remove` when posts leave the cache (`setShouldRemove` checks a param only when it is looked up again, so it does not bound memory by itself). Source of truth: if the liked flag comes from the server, I keep the server data in TanStack Query and use the family only for optimistic, client-only overlays, otherwise two caches disagree after a refetch. An alternative that avoids families entirely is `splitAtom` over a list atom, which gives one atom per element of an existing array.
 
 ### Q10. How do you persist atoms on React Native, and what goes wrong?
 
 `atomWithStorage(key, initialValue, storage, options)` from `jotai/utils`, with `createJSONStorage(() => adapter)` where the adapter implements `getItem`, `setItem` and `removeItem`. On React Native that is either AsyncStorage or MMKV.
 
-What goes wrong is the first frame. With AsyncStorage, the storage is asynchronous, so the atom's value becomes a promise and the first reader suspends; if the only Suspense boundary is at the root, the whole app shows a fallback on launch. With a synchronous store like MMKV and `getOnInit: true`, the stored value is available on the first read, so a dark-mode preference applies before the first paint. Other issues: schema changes (version your keys or migrate on read), large values (do not persist big lists in one key; persist ids and refetch), and secrets (tokens belong in Keychain or Keystore via SecureStore, never in plain MMKV or AsyncStorage). Storage choices are covered in the storage topic.
+What goes wrong is the first frame. With AsyncStorage, the storage is asynchronous, so the atom's value becomes a promise and its reader suspends; if the only Suspense boundary is at the root, the whole app shows a fallback on launch. With a synchronous store like MMKV and `getOnInit: true`, the stored value is available on the first read, so a dark-mode preference applies before the first paint. Other issues: schema changes (version your keys or migrate on read), large values (do not persist big lists in one key; persist ids and refetch), and secrets (tokens belong in Keychain or Keystore via SecureStore, never in plain MMKV or AsyncStorage). Storage choices are covered in the storage topic.
 
 ### Q11. When do you need a `<Provider>`, and what is the default store?
 
@@ -607,7 +612,7 @@ A senior detail: nesting providers creates independent stores, not inheritance. 
 
 Use the store API. Create the store with `createStore()`, pass it to `<Provider store={store}>`, and import the same instance elsewhere. `store.get(atom)` reads, `store.set(atom, value)` writes (including action atoms with arguments), and `store.sub(atom, listener)` subscribes and returns an unsubscribe function.
 
-For example, the interceptor reads `store.get(authTokenAtom)`; on a 401 it calls `store.set(logoutAtom)`, which resets several atoms. The trap is using `getDefaultStore()` in non-React code while the app renders under a custom `<Provider>`: they are different stores, so the interceptor never sees the token.
+For example, the interceptor reads `store.get(authTokenAtom)`; when the server rejects the refresh token it calls `store.set(logoutAtom)`, which resets several atoms. The trap is using `getDefaultStore()` in non-React code while the app renders under a custom `<Provider>`: they are different stores, so the interceptor never sees the token.
 
 ### Q13. Jotai versus Zustand: both are from Poimandres, so when do you pick which?
 
@@ -623,15 +628,15 @@ Migration is mostly mechanical because the concepts match. `atom({ key, default 
 
 ### Q15. What changed in Jotai 3, and does it affect a React Native app?
 
-Jotai 3.0 shipped in September 2026 and is deliberately small: the maintainers described it as modernising the package rather than changing the model. It is ESM-only (the CommonJS, UMD and SystemJS builds are gone) and targets ES2020. It drops old Node, React and TypeScript versions and the `jotai/babel` plugin. `atomFamily` moved to the `jotai-family` package with the same API, `loadable` was removed in favour of `unwrap`, and the rarely used `setSelf` argument in read functions was removed. It added `useAtomValueRaw` and `useAtomValueRawSync`, and redesigned the internal building blocks that devtools and extensions use.
+Jotai 3.0 shipped in September 2026 and is deliberately small: the maintainers described it as modernising the package rather than changing the model. It is ESM-only (the CommonJS, UMD and SystemJS builds are gone) and targets ES2020. It raises the minimums to React 18, TypeScript 5.5 and Node 22.12, and moves the `jotai/babel` plugin to its own `jotai-babel` package. `atomFamily` moved to the `jotai-family` package with the same API, `loadable` was removed in favour of `unwrap`, and the rarely used `setSelf` argument in read functions was removed. It added `useAtomValueRaw` and `useAtomValueRawSync`, and redesigned the internal building blocks that devtools and extensions use.
 
-For a React Native app the upgrade is usually an import swap for families and replacing `loadable` usages. The risk areas are tooling: a custom Metro or Jest setup that transforms `node_modules` as CommonJS, and third-party Jotai extensions that relied on internals. I upgrade with the Jest suite first, because that is where module format problems surface.
+For a React Native app the upgrade is usually an import swap for families and replacing `loadable` usages. The risk areas are tooling: a Jest setup whose `transformIgnorePatterns` skips `jotai`, a custom Metro setup that expects CommonJS, and third-party Jotai extensions that relied on internals. I upgrade with the Jest suite first, because that is where module format problems surface.
 
 ### Q16. How do you avoid an implicit, unmaintainable atom graph in a large team?
 
 By treating atoms as private implementation details with a small public surface per feature. Each feature folder exports a few read-only derived atoms and action atoms, and keeps primitive atoms unexported, so other features cannot write to them directly. Cross-feature reads go through those exported atoms only, and a lint rule (import boundaries) enforces it.
 
-I also keep server state out of atoms (TanStack Query owns it), name atoms consistently (`somethingAtom` for values, verbs for actions), avoid deep chains of async atoms that create Suspense waterfalls, and add Jotai DevTools in development to visualise the graph. In reviews I look for atoms created during render, families without eviction, and derived atoms returning fresh objects. With those rules, Jotai stays as navigable as a set of Riverpod providers.
+I also keep server state out of atoms (TanStack Query owns it), name atoms consistently (`somethingAtom` for values, verbs for actions), avoid deep chains of async atoms that create Suspense waterfalls, and add Jotai DevTools in development to visualise the graph. In reviews I look for atoms created during render, families without a `remove` path, and derived atoms returning fresh objects. With those rules, Jotai stays as navigable as a set of Riverpod providers.
 
 ### Q17. Your team wants to replace Redux with Jotai in a 200-screen React Native app. How do you evaluate and run that?
 
@@ -687,8 +692,12 @@ const fareOrPendingAtom = unwrap(fareAtom, () => undefined);
 
 // Derived primitive: the button only re-renders when this boolean flips.
 const canBookAtom = atom((get) => {
-  const fare = get(fareOrPendingAtom);
-  return fare != null && new Date(fare.expiresAt).getTime() > Date.now();
+  try {
+    const fare = get(fareOrPendingAtom);
+    return fare != null && new Date(fare.expiresAt).getTime() > Date.now();
+  } catch {
+    return false; // the unwrapped atom throws when the estimate failed: disabled, not a crash
+  }
 });
 
 // Public API of the feature.
@@ -701,7 +710,7 @@ export const bookingAtoms = {
 };
 ```
 
-Why it meets the requirements: the location inputs subscribe only to their own atoms, so the vehicle selector cannot re-render them. `fareAtom` depends on all three inputs, and Jotai passes an `AbortSignal` that fires when a newer read supersedes the old one, so stale requests are cancelled and cannot overwrite a newer fare. `unwrap` makes the fare synchronous, so the button never suspends; `canBookAtom` returns a boolean, so the button re-renders only when bookability flips. In a real app I would debounce location changes from a map drag before writing them to the atoms, and keep the fare in TanStack Query if it needs retries and caching across screens.
+Why it meets the requirements: the location inputs subscribe only to their own atoms, so the vehicle selector cannot re-render them. `fareAtom` depends on all three inputs, and Jotai passes an `AbortSignal` that fires when a newer read supersedes the old one, so stale requests are cancelled and cannot overwrite a newer fare. `unwrap` makes the fare synchronous, so the button never suspends; `canBookAtom` returns a boolean, so the button re-renders only when bookability flips. Two limits: the fare summary still needs an error boundary with a retry for a failed estimate, and nothing recomputes `canBookAtom` when the clock passes `expiresAt`, so the server must reject an expired fare. In a real app I would debounce location changes from a map drag before writing them to the atoms, and keep the fare in TanStack Query if it needs retries and caching across screens.
 
 ### Problem 2: Fix the memory growth in a chat screen
 
@@ -718,9 +727,9 @@ import { atomFamily } from 'jotai-family';
 // Drafts: bounded key space, and we actually want them to survive navigation.
 export const draftFamily = atomFamily((_conversationId: string) => atom(''));
 
-// Reactions: unbounded. Evict by age, and remove explicitly when messages leave the window.
+// Reactions: unbounded, so remove them explicitly when messages leave the window.
+// setShouldRemove would not do it: it runs once when set, then only when a param is looked up again.
 export const messageReactionFamily = atomFamily((_messageId: string) => atom<string[]>([]));
-messageReactionFamily.setShouldRemove((createdAt) => Date.now() - createdAt > 15 * 60_000);
 
 // Called by the message list when the paged cache drops old pages.
 export function evictMessages(messageIds: string[]) {
@@ -783,7 +792,7 @@ The traps: Recoil's synchronous-looking `get` on an async selector becomes an ex
 - `useSetAtom` does not subscribe; use it for write-only components.
 - Async atoms suspend by default; use `startTransition` or `unwrap` to avoid flashing fallbacks. `get` on an async atom returns a promise, so `await` and parallelise with `Promise.all`.
 - Jotai 3 (September 2026): ESM-only, `atomFamily` moved to `jotai-family`, `loadable` removed in favour of `unwrap`, `setSelf` removed; core API unchanged.
-- `atomFamily` never forgets: `remove` or `setShouldRemove`. Never create atoms during render.
+- `atomFamily` never forgets: call `remove` when an item leaves. Never create atoms during render.
 - On React Native, persist UI preferences with a synchronous store and `getOnInit: true`; AsyncStorage makes the atom async and suspends.
 - Use an explicit `createStore()` with `<Provider store>` for tests, scoped flows and non-React access.
 - Riverpod map: atom to provider, derived to `ref.watch`, async atom to `FutureProvider`, family to `.family`, Provider to `ProviderScope`; lifetime differs (no autoDispose).

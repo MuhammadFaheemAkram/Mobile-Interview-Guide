@@ -39,7 +39,7 @@ MobX has three concepts, and every API maps to one of them:
 
 ### Proxies intercept reads and writes
 
-`makeAutoObservable(this)` or `observable({...})` turns plain properties into observables. For objects, arrays, maps and sets, MobX 7 always wraps them in **Proxies** (MobX 6 could fall back to an ES5 mode without Proxy; that fallback and the `useProxies` option are removed in 7). Hermes supports Proxy, so this is not a concern on current React Native.
+`makeAutoObservable(this)` or `observable({...})` turns plain properties into observables. `observable({...})` objects and all observable arrays are **Proxies**; `makeAutoObservable(target)` keeps the target itself and replaces its fields with getters and setters; observable maps and sets are MobX's own classes. (MobX 6 could fall back to an ES5 mode without Proxy; that fallback and the `useProxies` option are removed in 7.) Hermes supports Proxy, so this is not a concern on current React Native.
 
 Every observable property is backed by an internal **atom** with two operations:
 
@@ -91,7 +91,7 @@ sequenceDiagram
 
 ### Computed values are cached only while observed
 
-A `computed` caches its value **as long as something observes it** (a reaction or an observer component). If nothing observes it, MobX suspends it and drops the cache, so reading it from a plain event handler recomputes it every time. This keeps memory bounded automatically. `computed(fn, { keepAlive: true })` keeps it cached forever, which can leak if the computed references large data.
+A `computed` caches its value **as long as something observes it** (a reaction or an observer component). If nothing observes it, MobX suspends it and drops the cache, so reading it from a plain event handler recomputes it every time. This keeps memory bounded automatically. `computed(fn, { keepAlive: true })` keeps it cached, but the observables it read then hold on to it, so it can leak when they live longer.
 
 ### Actions and `enforceActions`
 
@@ -111,7 +111,7 @@ The key rule: **observer tracks only its own render**. Children rendered by it a
 
 | | MobX `observer` | SwiftUI `@Observable` (iOS 17+) |
 | --- | --- | --- |
-| Tracking granularity | Per property, arrays and maps per operation | Per stored property |
+| Tracking granularity | Per property; an array as a whole; maps per key | Per stored property |
 | Tracking scope | The component's render | The view's `body` evaluation |
 | Subscription | Persistent until disposed, re-tracked each render | One-shot `withObservationTracking`, re-registered each evaluation |
 | Cached derived values | `computed`, cached while observed | No; computed properties re-run, their reads are tracked |
@@ -137,8 +137,9 @@ export class Todo {
     this.title = dto.title;
     this.done = dto.done;
     // Fields become observable, getters computed, methods actions.
-    // `false` excludes the back-reference so MobX does not deep-wrap the parent store.
-    makeAutoObservable(this, { store: false }, { autoBind: true });
+    // `false` keeps the back-reference a plain field: it never changes, so there is nothing to track.
+    // The type arguments are needed because `store` is private.
+    makeAutoObservable<Todo, 'store'>(this, { store: false }, { autoBind: true });
   }
 
   toggle() {
@@ -155,7 +156,7 @@ export class TodoStore {
   status: 'idle' | 'loading' | 'error' = 'idle';
 
   constructor(private readonly api: TodoApi) {
-    makeAutoObservable(this, { api: false }, { autoBind: true });
+    makeAutoObservable<TodoStore, 'api'>(this, { api: false }, { autoBind: true });
   }
 
   // Computed: cached while observed, recomputed only when todos, a todo's done, or filter change.
@@ -197,7 +198,8 @@ export class TodoStore {
   }
 
   saveLater(todo: Todo) {
-    void this.api.update(todo.id, { done: todo.done }); // fire and forget, kept simple here
+    // Kept simple: if the save fails, reload to show what the server really has.
+    this.api.update(todo.id, { done: todo.done }).catch(() => this.load());
   }
 }
 ```
@@ -274,7 +276,7 @@ export const TodoScreen = observer(function TodoScreen() {
       <Header />
       <FlatList
         // FlatList is not an observer and iterates `data` in its own code.
-        // slice() reads every index inside THIS render, so adding or removing a todo
+        // slice() reads the array's contents inside THIS render, so adding or removing a todo
         // re-renders TodoScreen and hands FlatList a new array reference.
         data={todos.visibleTodos.slice()}
         keyExtractor={(t) => t.id}
@@ -305,7 +307,7 @@ export function setupReactions(root: RootStore): () => void {
   const disposePersist = reaction(
     () => root.todos.todos.map((t) => ({ id: t.id, title: t.title, done: t.done })),
     (snapshot) => kv.setString('todos', JSON.stringify(snapshot)),
-    { delay: 500, equals: compareStructural }, // debounce writes and skip structurally equal snapshots
+    { delay: 500, equals: compareStructural }, // throttle: at most one write per 500 ms; skip structurally equal snapshots
   );
 
   // when: runs once when the predicate becomes true, then disposes itself.
@@ -362,7 +364,7 @@ export const PromoCodeForm = observer(function PromoCodeForm({ onApply }: { onAp
 ```
 
 > [!WARNING]
-> The `submit` function above mutates `form` outside an action. Because `form.submitting` is observed by this component, MobX warns under the default `enforceActions: "observed"`. In production code, make `submit` a method on the local observable (methods returned by `useLocalObservable` are auto-annotated as actions) and wrap post-await writes in `runInAction`, as the store example does. It is shown here because it is one of the most common review comments on MobX code.
+> The `submit` function above mutates `form` outside an action. Because `form.submitting` is observed by this component, MobX warns under the default `enforceActions: "observed"`. In production code, make `submit` a method on the local observable (methods returned by `useLocalObservable` are auto-annotated as actions) and wrap post-await writes in `runInAction`, as the store example does. It also needs a `catch`: if `onApply` rejects, `submitting` stays `true` and the button stays disabled. It is shown here because it is one of the most common review comments on MobX code.
 
 ### MobX-State-Tree: typed models, snapshots and persistence
 
@@ -375,12 +377,12 @@ const CartItem = types
   .model('CartItem', {
     id: types.identifier,
     title: types.string,
-    unitPrice: types.number,
+    unitPriceCents: types.integer, // money as integer minor units
     quantity: types.optional(types.integer, 1),
   })
   .views((self) => ({
     get lineTotal() {
-      return self.unitPrice * self.quantity;
+      return self.unitPriceCents * self.quantity;
     },
   }))
   .actions((self) => ({
@@ -402,12 +404,13 @@ export const Cart = types
   .actions((self) => ({
     add(item: SnapshotIn<typeof CartItem>) {
       const existing = self.items.find((i) => i.id === item.id);
-      if (existing) existing.increment();
+      if (existing) existing.quantity += item.quantity ?? 1;
       else self.items.push(item);
     },
     // flow inside MST: each step after yield is a protected action.
     applyPromo: flow(function* (code: string) {
-      const ok: boolean = yield fetch(`https://api.example.com/promo/${code}`).then((r) => r.ok);
+      // A network failure rejects the promise that applyPromo returns: the caller must handle it.
+      const ok: boolean = yield fetch(`https://api.example.com/promo/${encodeURIComponent(code)}`).then((r) => r.ok);
       self.promoCode = ok ? code : null;
     }),
   }));
@@ -417,7 +420,14 @@ export type CartInstance = Instance<typeof Cart>;
 export function createPersistedCart(): CartInstance {
   const cart = Cart.create({ items: [] });
   const saved = kv.getString('cart');
-  if (saved) applySnapshot(cart, JSON.parse(saved)); // validated against the model types
+  if (saved) {
+    try {
+      // MST checks the types in development only, so validate the shape yourself in release builds.
+      applySnapshot(cart, JSON.parse(saved));
+    } catch {
+      kv.remove('cart'); // unreadable or outdated snapshot: start empty rather than crash on launch
+    }
+  }
   // Snapshots are immutable, structurally shared, and emitted after each change.
   onSnapshot(cart, (snapshot) => kv.setString('cart', JSON.stringify(snapshot)));
   return cart;
@@ -427,7 +437,7 @@ export function createPersistedCart(): CartInstance {
 export const debugCart = (cart: CartInstance) => getSnapshot(cart);
 ```
 
-MST trades flexibility for guarantees: runtime type checking of every mutation in development, protected state (only actions may modify the tree), immutable snapshots and JSON patches for undo/redo and syncing, and references by identifier. The cost is bundle size, a steeper API, and slower model creation than plain MobX classes. MST 9 focused on performance, including lazily computed snapshots, and added a check that throws when a member is redeclared across actions, views or volatile state.
+MST trades flexibility for guarantees: runtime type checking of every mutation in development, protected state (only actions may modify the tree), immutable snapshots and JSON patches for undo/redo and syncing, and references by identifier. The cost is bundle size, a steeper API, and slower model creation than plain MobX classes. MST 9 focused on performance, including lazily computed snapshots, and added a check (in development by default) that throws when the same name is declared as two kinds of member, for example an action and a view.
 
 ### Legend State: signals tuned for React Native
 
@@ -545,15 +555,15 @@ export const Screen = observer(function Screen() {
 });
 ```
 
-It keeps showing 0. `Count` reads `store.count`, but `Count` is not an observer, so its read is not tracked by anything. `Screen` is an observer, but it never reads `count`; it only renders `<Count />`, which is a separate component with its own render. So no reaction depends on `count`, and pressing the button changes the value without updating the UI.
+It keeps showing 0, for two separate reasons. First, `Count` reads `store.count`, but `Count` is not an observer, so its read is not tracked by anything. `Screen` is an observer, but it never reads `count`; it only renders `<Count />`, which is a separate component with its own render. So no reaction depends on `count`, and even a correct increment would not update the UI.
 
-There is a second bug: `onPress={store.inc}` passes the method unbound. With `makeAutoObservable` on an object literal created this way and no `autoBind: true`, `this` inside `inc` is not the store when the button calls it. The fix is to wrap `Count` in `observer`, and either use `autoBind: true` or call `() => store.inc()`.
+Second, `onPress={store.inc}` passes the method unbound. Without `autoBind: true`, `this` inside `inc` is not the store when the button calls it, so the press throws a `TypeError` in a normal (strict mode) module and `count` never changes at all. The fix is to wrap `Count` in `observer`, and either use `autoBind: true` or call `() => store.inc()`.
 
 ### Q6. Why do you need `runInAction` or `flow` in async code?
 
 An action batches mutations and marks them as intentional, but an `async` function only runs synchronously up to its first `await`. Everything after the `await` runs later, in a microtask, no longer inside the action. Writes there are outside any batch: MobX warns under the default `enforceActions: "observed"`, and each write may trigger reactions separately, so observers can see intermediate state such as `items` updated but `status` still `loading`.
 
-`runInAction(() => { ... })` wraps the post-await writes in a new action, so they are batched and allowed. A `flow` generator does the same automatically: each segment between `yield`s runs as an action, and the returned promise can be cancelled with `cancel()`, which is useful when a screen goes away. In MobX 6 and 7 both work; I prefer `flow` for store methods with several async steps and `runInAction` for one-off cases.
+`runInAction(() => { ... })` wraps the post-await writes in a new action, so they are batched and allowed. A `flow` generator does the same automatically: each segment between `yield`s runs as an action, and the returned promise can be cancelled with `cancel()`, which is useful when a screen goes away. In MobX 6 and 7 both work; I prefer `flow` for store methods with several async steps and `runInAction` for one-off cases. Handle the rejection that `cancel()` causes (`FLOW_CANCELLED`).
 
 ### Q7. Why might a `FlatList` not update when an item is added to an observable array?
 
@@ -583,9 +593,9 @@ I choose MobX for domain-heavy client logic written by a team comfortable with o
 
 ### Q11. What is MobX-State-Tree and when is it worth it?
 
-MST is a library on top of MobX where state is a tree of typed models. You declare models with runtime types (`types.model`, `types.array`, `types.reference`), views (computed values) and actions (the only allowed way to mutate). MST then gives you protected state, runtime type validation, immutable snapshots with structural sharing (`getSnapshot`, `onSnapshot`), JSON patches, middleware, and references by identifier.
+MST is a library on top of MobX where state is a tree of typed models. You declare models with runtime types (`types.model`, `types.array`, `types.reference`), views (computed values) and actions (the only allowed way to mutate). MST then gives you protected state, runtime type validation (in development only, unless you enable it), immutable snapshots with structural sharing (`getSnapshot`, `onSnapshot`), JSON patches, middleware, and references by identifier.
 
-It is worth it when those features are requirements: undo and redo, syncing state as patches, persisting and rehydrating a validated tree, or large teams that need enforced structure. It is not worth it for a simple app, because it adds bundle size, a learning curve, slower model instantiation than plain classes, and TypeScript types that are harder to read. MST 9, in late 2026, focused on performance (snapshots computed when read, faster creation and `applySnapshot`) and added a check that throws when a member is redeclared, which is a breaking change to watch in upgrades.
+It is worth it when those features are requirements: undo and redo, syncing state as patches, persisting and rehydrating a typed tree, or large teams that need enforced structure. It is not worth it for a simple app, because it adds bundle size, a learning curve, slower model instantiation than plain classes, and TypeScript types that are harder to read. MST 9, in late 2026, focused on performance (snapshots computed when read, faster creation and `applySnapshot`) and added a check that throws when one name is declared as two kinds of member, which is a breaking change to watch in upgrades.
 
 ### Q12. What is Legend State, and how does it compare with MobX?
 
@@ -609,9 +619,9 @@ class SearchStore {
 }
 ```
 
-Three things. First, `this.results = results` runs after the `await`, outside the action, so MobX warns under `enforceActions: "observed"`, and the write is not batched with anything else. Second, there is a race: if the user types "ab" then "abc", and the "ab" request finishes last, its results overwrite the newer ones. Third, `makeAutoObservable(this)` also makes `api` observable, deep-wrapping a service object, which is wasteful and can break it.
+Three things. First, `this.results = results` runs after the `await`, outside the action, so MobX warns under `enforceActions: "observed"`, and the write is not batched with anything else. Second, there is a race: if the user types "ab" then "abc", and the "ab" request finishes last, its results overwrite the newer ones. Third, `makeAutoObservable(this)` also makes the `api` field observable. A class instance is left as it is, but a plain-object service would be deep-converted into an observable copy, which is wasteful and can break it.
 
-A fixed version uses `makeAutoObservable(this, { api: false })`, writes inside `runInAction`, and guards against stale responses by checking that `this.query === query` before assigning, or by using a `flow` and cancelling the previous one with its `cancel()` method. In practice I would put search results in TanStack Query keyed by the query and keep only `query` in MobX.
+A fixed version uses `makeAutoObservable<SearchStore, 'api'>(this, { api: false })` (the type arguments are needed because `api` is private), writes inside `runInAction`, and guards against stale responses by checking that `this.query === query` before assigning, or by using a `flow` and cancelling the previous one with its `cancel()` method. In practice I would put search results in TanStack Query keyed by the query and keep only `query` in MobX.
 
 ### Q14. What changed in MobX 7, and how do you upgrade a React Native app from MobX 6?
 
@@ -719,6 +729,7 @@ A checkout screen has a shipping address, a delivery option, a promo code valida
 ```typescript
 import { makeAutoObservable, flowResult } from 'mobx';
 
+// All amounts are integer cents.
 type Delivery = { id: 'standard' | 'express'; price: number };
 type Address = { line1: string; city: string; postcode: string };
 
@@ -766,7 +777,9 @@ export class CheckoutStore {
     this.pendingValidation?.cancel(); // a newer code supersedes the older request
     // flowResult only fixes the TypeScript type: at runtime validate() already returns a
     // cancellable promise because makeAutoObservable wrapped the generator as a flow.
-    this.pendingValidation = flowResult(this.validate(code));
+    const run = flowResult(this.validate(code));
+    run.catch(() => {}); // cancel() rejects this promise with FLOW_CANCELLED: expected, not an error
+    this.pendingValidation = run;
   }
 
   private *validate(code: string) {
@@ -776,7 +789,7 @@ export class CheckoutStore {
       this.discount = yield this.api.validatePromo(code);
     } catch {
       this.discount = 0;
-      this.promoError = 'Promo code not valid';
+      this.promoError = 'Could not apply this code'; // invalid code or no connection
     } finally {
       this.validatingPromo = false;
     }
@@ -788,11 +801,11 @@ export class CheckoutStore {
 export const PayButton = observer(function PayButton({ store, onPay }: { store: CheckoutStore; onPay: () => void }) {
   // Tracks canPay and total only: typing the address re-renders this button
   // only when validity flips or the total changes.
-  return <Button title={`Pay ${store.total.toFixed(2)}`} disabled={!store.canPay} onPress={onPay} />;
+  return <Button title={`Pay ${(store.total / 100).toFixed(2)}`} disabled={!store.canPay} onPress={onPay} />;
 });
 ```
 
-Design points: derived values (`addressValid`, `total`, `canPay`) are computed, so nothing can get out of sync; the promo request is a cancellable flow, so a stale response cannot overwrite a newer one (cancelling makes the generator stop at its pending `yield`, and its `finally` block still runs); dependencies (`cartSubtotal`, `api`) are injected and excluded from observability, which makes the store testable with plain fakes.
+Design points: derived values (`addressValid`, `total`, `canPay`) are computed, so nothing can get out of sync; the promo request is a cancellable flow, so a stale response cannot overwrite a newer one (cancelling makes the generator stop at its pending `yield`, and its `finally` block still runs, before the new run starts); dependencies (`cartSubtotal`, `api`) are injected and excluded from observability, which makes the store testable with plain fakes.
 
 ### Problem 3: Predict the output
 

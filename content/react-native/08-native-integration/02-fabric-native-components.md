@@ -38,7 +38,7 @@ When JavaScript renders `<RatingView value={4} />`:
 2. **Commit** (JS thread or background): Yoga computes layout for the new tree; Fabric diffs it against the previous one and produces mount instructions (create, update props, update layout, insert, delete).
 3. **Mount** (main thread): on iOS the component view's `updateProps:oldProps:`, `updateLayoutMetrics:` and friends are called; on Android the `ViewManagerDelegate` calls the typed setters on your `ViewManager` (`setValue`, `setTintColor`) and then lays the view out with the frame Yoga computed.
 
-Props are therefore **typed in C++** on both platforms. A wrong type from JavaScript is caught when the props are parsed, not as a native crash.
+Props are therefore **typed in C++** on both platforms. If JavaScript still passes a wrong type at run time, iOS logs an error and uses the default value; on Android the generated delegate casts the value before calling your setter, so a wrong type throws there. TypeScript is the real guard.
 
 ### What Codegen generates
 
@@ -145,7 +145,7 @@ export interface NativeProps extends ViewProps {
 }
 
 interface NativeCommands {
-  // Codegen requires the first parameter to be typed as React.ElementRef.
+  // Codegen requires the first parameter to be typed as React.ElementRef or React.ComponentRef.
   flash: (
     viewRef: React.ElementRef<HostComponent<NativeProps>>,
     durationMs: CodegenTypes.Int32,
@@ -169,15 +169,17 @@ export default codegenNativeComponent<NativeProps>('RatingView') as HostComponen
       "javaPackageName": "com.rides.rating"
     },
     "ios": {
-      "componentProvider": {
-        "RatingView": "RCTRatingView"
+      "components": {
+        "RatingView": {
+          "className": "RCTRatingView"
+        }
       }
     }
   }
 }
 ```
 
-`componentProvider` tells the iOS app which Objective-C++ class implements the JavaScript name, so you do not register it by hand. (If a project uses `"type": "all"`, one config covers modules and components.)
+`ios.components` tells the iOS app which Objective-C++ class implements the JavaScript name, so you do not register it by hand (the older `componentProvider` map still works). (If a project uses `"type": "all"`, one config covers modules and components.)
 
 ### 2. The React wrapper
 
@@ -219,8 +221,16 @@ export function Rating({value, onChange, maxStars = 5, tintColor, readOnly, ref}
       tintColor={tintColor}
       readOnly={readOnly}
       onRatingChange={e => onChange(e.nativeEvent.value)}
+      accessible
       accessibilityRole="adjustable"
       accessibilityValue={{min: 0, max: maxStars, now: value}}
+      accessibilityActions={[{name: 'increment'}, {name: 'decrement'}]}
+      onAccessibilityAction={e => {
+        // Screen reader users swipe up or down instead of tapping a star.
+        if (readOnly) return;
+        const step = e.nativeEvent.actionName === 'increment' ? 1 : -1;
+        onChange(Math.min(maxStars, Math.max(0, value + step)));
+      }}
     />
   );
 }
@@ -446,6 +456,7 @@ static const std::shared_ptr<const RatingViewProps> &defaultRatingProps()
 package com.rides.rating
 
 import android.content.Context
+import android.widget.FrameLayout
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -460,7 +471,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.AbstractComposeView
+import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -471,7 +482,10 @@ import com.facebook.react.bridge.WritableMap
 import com.facebook.react.uimanager.UIManagerHelper
 import com.facebook.react.uimanager.events.Event
 
-class RatingView(context: Context) : AbstractComposeView(context) {
+// React Native can measure a view before it is attached to a window, and a ComposeView
+// measured there crashes ("Cannot locate windowRecomposer"). So a FrameLayout is the
+// React Native view, and the ComposeView is added once we are attached.
+class RatingView(context: Context) : FrameLayout(context) {
   // Compose snapshot state: setters from the ViewManager trigger recomposition.
   var rating by mutableFloatStateOf(0f)
   var maxStars by mutableIntStateOf(5)
@@ -479,8 +493,30 @@ class RatingView(context: Context) : AbstractComposeView(context) {
   var readOnly by mutableStateOf(false)
   private var highlighted by mutableStateOf(false)
 
+  private var composeView: ComposeView? = null
+  private val endFlash = Runnable { highlighted = false }
+  private val measureAndLayout = Runnable {
+    measure(
+      MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+      MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+    )
+    layout(left, top, right, bottom)
+  }
+
+  override fun onAttachedToWindow() {
+    super.onAttachedToWindow()
+    if (composeView == null) {
+      composeView = ComposeView(context).also { view ->
+        view.setContent { Stars() }
+        addView(view, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+      }
+    }
+    // Fabric may have laid us out already, so size the new child ourselves (see section 8).
+    post(measureAndLayout)
+  }
+
   @Composable
-  override fun Content() {
+  private fun Stars() {
     val scale by animateFloatAsState(if (highlighted) 1.15f else 1f, label = "flash")
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
       for (index in 1..maxStars.coerceAtLeast(1)) {
@@ -503,13 +539,14 @@ class RatingView(context: Context) : AbstractComposeView(context) {
 
   fun flash(durationMs: Int) {
     highlighted = true
-    postDelayed({ highlighted = false }, durationMs.toLong())
+    removeCallbacks(endFlash)  // a second flash restarts the timer
+    postDelayed(endFlash, durationMs.toLong())
   }
 
   private fun emitRatingChange(value: Float) {
     val reactContext = context as ReactContext
     val surfaceId = UIManagerHelper.getSurfaceId(reactContext)
-    UIManagerHelper.getEventDispatcherForReactTag(reactContext, id)
+    UIManagerHelper.getEventDispatcher(reactContext)
       ?.dispatchEvent(RatingChangeEvent(surfaceId, id, value))
   }
 
@@ -580,7 +617,9 @@ class RatingViewManager : SimpleViewManager<RatingView>(), RatingViewManagerInte
 
   // Maps the native event name to the React prop name.
   override fun getExportedCustomDirectEventTypeConstants(): Map<String, Any> =
-    mapOf(RatingChangeEvent.EVENT_NAME to mapOf("registrationName" to "onRatingChange"))
+    // Keep the base events (accessibility actions and so on) and add ours.
+    (super.getExportedCustomDirectEventTypeConstants() ?: emptyMap<String, Any>()) +
+      mapOf(RatingChangeEvent.EVENT_NAME to mapOf("registrationName" to "onRatingChange"))
 
   companion object {
     const val NAME = "RatingView"
@@ -680,7 +719,7 @@ class LegacyChartView(context: Context) : FrameLayout(context) {
 > Forgetting that iOS recycles component views. A video that keeps playing in a different cell, a tint colour from a previous screen, a gesture recogniser added twice: all recycling bugs. Reset transient state in `prepareForRecycle` (and call `super`), keep `_props` consistent with what the view shows, or return `NO` from `shouldBeRecycled`.
 
 > [!TRAP]
-> Native defaults that differ from spec defaults. On first mount, `updateProps` is diffed against the default props. If the spec says `maxStars` defaults to 5 but the native view starts at 10, and JavaScript does not pass `maxStars`, the diff sees no change and the view shows 10 stars on iOS and 5 on Android.
+> Native defaults that differ from spec defaults. On first mount, `updateProps` is diffed against the default props. If the spec says `maxStars` defaults to 5 but the native view starts at 10, and JavaScript does not pass `maxStars`, the diff sees no change on iOS and the view shows 10 stars.
 
 > [!WARNING]
 > Doing heavy work in a prop setter. Setters run on the main thread during mount. Decoding a large image, parsing GeoJSON for a map or building a chart's path synchronously there drops frames. Kick the work to a background queue and apply the result on main.
@@ -689,7 +728,7 @@ class LegacyChartView(context: Context) : FrameLayout(context) {
 > Using a bubbling event when a direct event is meant. Since 0.88 bubbling follows the W3C capture and bubble model, so an `onChange` declared as bubbling can reach ancestor handlers with the same name. Custom component events should almost always be `DirectEventHandler`.
 
 > [!TRAP]
-> Mismatched names. The string in `codegenNativeComponent('RatingView')`, the `componentProvider` key, the Android `ViewManager` name and the `@ReactModule` name must all agree, and Android `@ReactProp` names (if you add any by hand) must match spec prop names exactly, including capitalisation (`sourceURL` is not `sourceUrl`). A mismatch renders an "Unimplemented component" placeholder or silently ignores a prop.
+> Mismatched names. The string in `codegenNativeComponent('RatingView')`, the `codegenConfig.ios.components` key, the Android `ViewManager` name and the `@ReactModule` name must all agree, and Android `@ReactProp` names (if you add any by hand) must match spec prop names exactly, including capitalisation (`sourceURL` is not `sourceUrl`). A mismatch renders an "Unimplemented component" placeholder or silently ignores a prop.
 
 > [!WARNING]
 > Holding the event emitter or the view in a long-lived closure. A closure that captures the component view strongly (a timer, a notification observer, an SDK callback) keeps it alive after unmount and, with recycling, makes it emit events on behalf of a different component. Capture weakly and cancel in `prepareForRecycle` or `onDropViewInstance`.
@@ -698,7 +737,7 @@ class LegacyChartView(context: Context) : FrameLayout(context) {
 
 ### Q1. What is a Fabric Native Component and how is it built?
 
-It is a native view that React renders as a component, with typed props, events and commands. I write a spec file ending in `NativeComponent` that declares `NativeProps extends ViewProps`, events with `DirectEventHandler` or `BubblingEventHandler`, and optional commands with `codegenNativeCommands`, then export `codegenNativeComponent<NativeProps>('Name')`. `codegenConfig` in `package.json` declares `type: "components"`, the Android package and, for iOS, a `componentProvider` mapping the name to my class.
+It is a native view that React renders as a component, with typed props, events and commands. I write a spec file ending in `NativeComponent` that declares `NativeProps extends ViewProps`, events with `DirectEventHandler` or `BubblingEventHandler`, and optional commands with `codegenNativeCommands`, then export `codegenNativeComponent<NativeProps>('Name')`. `codegenConfig` in `package.json` declares `type: "components"`, the Android package and, for iOS, an `ios.components` entry mapping the name to my class.
 
 Codegen generates the C++ props, shadow node, component descriptor and event emitter, plus an iOS view protocol and command helper and an Android manager interface and delegate. On iOS I subclass `RCTViewComponentView`, return the component descriptor, apply props in `updateProps` and emit events through the typed emitter. On Android I write the `View`, a `SimpleViewManager` that implements the generated interface and returns the generated delegate, and register it through a package.
 
@@ -728,7 +767,7 @@ Details that matter: set the hosting view's background to clear, disable safe-ar
 
 ### Q6. And a Jetpack Compose view on Android?
 
-Make the `View` an `AbstractComposeView` (or wrap a `ComposeView`) whose `Content()` reads Compose snapshot state, and let the view manager's generated setters write that state, which triggers recomposition. Events are dispatched as Fabric `Event` objects through `UIManagerHelper.getEventDispatcherForReactTag`, with the event name mapped to the prop name in `getExportedCustomDirectEventTypeConstants`.
+Host a `ComposeView` inside a `FrameLayout`, let its content read Compose snapshot state, and let the view manager's generated setters write that state, which triggers recomposition. I add the `ComposeView` only once the `FrameLayout` is attached to a window, because React Native can measure a detached view and Compose crashes there. Events are dispatched as Fabric `Event` objects through `UIManagerHelper.getEventDispatcher`, with the event name mapped to the prop name in `getExportedCustomDirectEventTypeConstants`.
 
 Compose needs a `ViewTreeLifecycleOwner` and a saved state registry owner; inside a `ReactActivity` (a `ComponentActivity`) the decor view provides them, but in a brownfield host with a custom container you must make sure the hosting activity or fragment provides them, or composition will fail to start. I also check the composition strategy, since views detached and reattached by navigation should not lose state unexpectedly.
 
@@ -780,7 +819,7 @@ The API differs too: Flutter passes creation params once and then uses a `Method
 
 ### Q13. What does Codegen give you that the old `requireNativeComponent` did not?
 
-Type safety end to end: props are parsed into typed C++ structs, so a wrong type is a JavaScript-side error rather than a native crash or silent ignore, and the native side gets typed fields instead of dictionaries. A generated Android interface and delegate replace reflection-based `@ReactProp` lookup. Commands are typed and validated through a generated handler. Fabric integration means synchronous layout, concurrent rendering support and access to features such as view recycling and the DOM-like node APIs on refs.
+One typed contract: the spec type-checks the JavaScript call sites, props are parsed into typed C++ structs, and the native side gets typed fields and setters instead of dictionaries. A generated Android interface and delegate replace reflection-based `@ReactProp` lookup. Commands are typed and validated through a generated handler. Fabric integration means synchronous layout, concurrent rendering support and access to features such as view recycling and the DOM-like node APIs on refs.
 
 The cost is build complexity: Codegen must run on both platforms, generated code is tied to the React Native version, and the spec language is a restricted subset of TypeScript, so some prop shapes need flattening.
 
@@ -825,7 +864,8 @@ import {codegenNativeCommands, codegenNativeComponent} from 'react-native';
 type LatLng = Readonly<{latitude: CodegenTypes.Double; longitude: CodegenTypes.Double}>;
 
 type RegionChange = Readonly<{
-  center: LatLng;
+  // Codegen event payloads need nested objects written inline, not a type alias.
+  center: Readonly<{latitude: CodegenTypes.Double; longitude: CodegenTypes.Double}>;
   zoom: CodegenTypes.Float;
   isGesture: boolean;  // true when caused by the user, false when by a command
 }>;
@@ -914,7 +954,7 @@ You are wrapping a native rich-text renderer whose height depends on its content
 ## Recap
 
 - A Fabric Native Component is a typed spec (`...NativeComponent.ts`, `codegenNativeComponent`) plus a native view; Codegen generates C++ props, shadow node, descriptor and event emitter and platform interfaces.
-- iOS: subclass `RCTViewComponentView`, return the descriptor, diff `_props` against new props in `updateProps`, call `super`, emit via the typed emitter, forward commands with the generated `HandleCommand` helper. Register with `componentProvider`.
+- iOS: subclass `RCTViewComponentView`, return the descriptor, diff `_props` against new props in `updateProps`, call `super`, emit via the typed emitter, forward commands with the generated `HandleCommand` helper. Register with `codegenConfig.ios.components`.
 - Android: a `View` plus a `SimpleViewManager` implementing the generated interface and returning the generated delegate; events are `Event` objects dispatched by React tag and mapped to prop names.
 - Props for state, events for native-to-JS signals, commands only for actions with no state. Pick controlled or uncontrolled on purpose.
 - Yoga sizes native components; without a style size they can collapse. Intrinsic size needs an event round trip or a custom C++ shadow node with `measureContent` (`interfaceOnly: true`).
