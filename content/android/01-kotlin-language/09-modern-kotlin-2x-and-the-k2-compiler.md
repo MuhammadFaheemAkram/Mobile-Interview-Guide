@@ -22,7 +22,7 @@ The current line as of December 2026: Kotlin **2.4.x** (2.4.0 mid-2026, 2.4.20 i
 
 The old compiler (K1) analysed code by walking the PSI tree (the same syntax tree the IDE uses) and recording results in a giant `BindingContext`: a set of maps from syntax nodes to types, resolved calls and smart cast information. It worked, but it was hard to make fast, hard to keep consistent between the IDE and the command line, and every compiler plugin had to poke into those maps.
 
-K2 replaces the frontend with **FIR** (Frontend Intermediate Representation): a dedicated tree that is built from the source and then progressively resolved in phases. Results live on the tree itself, not in side maps. The backend (Kotlin IR, already shared by JVM, Native, JS and Wasm since 1.5 to 1.7) was kept.
+K2 replaces the frontend with **FIR** (Frontend Intermediate Representation): a dedicated tree that is built from the source and then progressively resolved in phases. Results live on the tree itself, not in side maps. The backend (Kotlin IR, already shared by JVM, Native, JS and Wasm since 1.5 to 1.8) was kept.
 
 ```mermaid
 flowchart LR
@@ -58,7 +58,7 @@ K2's data-flow analysis is more precise. The cases interviewers like:
 | Type check stored in a local `val isCat = a is Cat`, then `if (isCat) a.purr()` | No smart cast | Smart cast |
 | `if (s is Postponed or s is Declined)` | Cast to `Any` | Cast to the closest common supertype |
 | Variable captured by a lambda passed to an inline function | Often refused | Allowed: inline functions get an implicit `callsInPlace` |
-| Property of function type: `if (p is () -> Unit) p()` | Refused | Allowed |
+| Nullable property of function type: `if (provider != null) provider()` | Refused, needed `provider?.invoke()` | Allowed |
 | Information after `try`/`catch`/`finally` with reassignments | Conservative | More precise |
 
 Smart casts still never apply to `var` properties that another thread or a custom getter could change, or to `open` properties: the compiler cannot prove the value is the same on the second read.
@@ -98,7 +98,7 @@ Three separate knobs:
 | `languageVersion` | Which language features and rules apply | 2.4 |
 | `apiVersion` | Which standard library APIs you may call | 2.3, if consumers might run an older stdlib |
 
-You can run a new compiler with an older language version during a migration. Since Kotlin 2.4, `-language-version=1.9` is gone, and with it the last way to run K1 semantics: the minimum is 2.0.
+You can run a new compiler with an older language version during a migration. Since Kotlin 2.4, `-language-version=1.9` is gone, and with it the last way to run K1 semantics: the minimum became 2.0. Kotlin 2.5 raised it again, to 2.2.
 
 ### Stability levels and opt-in
 
@@ -153,12 +153,12 @@ There are two different opt-in mechanisms and people mix them up:
 | Full (multi-field) value classes | 2.5 | Experimental |
 | Context-sensitive resolution | 2.2 | Experimental |
 | Rich Errors (error union types) | Proposal | KEEP discussion, not available |
-| Swift export | 2.2.20 | Alpha in 2.4, Beta in 2.5 |
+| Swift export | 2.1 (available by default since 2.2.20) | Alpha in 2.4, Beta in 2.5 |
 | Kotlin/Native concurrent mark-and-sweep GC | 2.0.20 | Default since 2.4 |
 
 ### AGP 9 and built-in Kotlin
 
-AGP 9.0 (January 2026) compiles Kotlin itself: you no longer apply `org.jetbrains.kotlin.android`. AGP 9.0 depends on KGP 2.2.10 at minimum and upgrades older versions automatically; you can still pin a newer KGP. Kotlin Multiplatform modules must move to the Android-KMP library plugin (`com.android.kotlin.multiplatform.library`), because the KMP plugin no longer works with `com.android.library` or `com.android.application` on AGP 9. In the other direction, Kotlin 2.4 requires at least AGP 8.5.2 and Kotlin 2.5 at least AGP 8.8.2.
+AGP 9.0 (January 2026) compiles Kotlin itself: you no longer apply `org.jetbrains.kotlin.android`. AGP 9.0 to 9.5 bring KGP 2.2.10 and upgrade older versions to it automatically; AGP 9.6 defaults to KGP 2.5.0 and rejects anything below 2.2.10. To compile with another version, declare `kotlin-gradle-plugin` with that version on the root build script classpath. Kotlin Multiplatform modules must move to the Android-KMP library plugin (`com.android.kotlin.multiplatform.library`), because the KMP plugin no longer works with `com.android.library` or `com.android.application` on AGP 9. In the other direction, Kotlin 2.4 requires at least AGP 8.5.2 and Kotlin 2.5 at least AGP 8.8.2.
 
 ## Code examples
 
@@ -168,7 +168,7 @@ AGP 9.0 (January 2026) compiles Kotlin itself: you no longer apply `org.jetbrain
 # gradle/libs.versions.toml (versions are examples, use the current ones)
 [versions]
 agp = "9.1.2"
-kotlin = "2.4.20"
+kotlin = "2.4.20"   # AGP 9.0-9.5 default to 2.2.10: also put kotlin-gradle-plugin 2.4.20 on the root classpath
 ksp = "2.3.15"
 
 [plugins]
@@ -338,9 +338,12 @@ fun handle(signal: Any) {
     }
 }
 
-fun process(callback: Any?) {
-    // Smart cast of a function-typed value, then invoke it.
-    if (callback is () -> Unit) callback()
+class RetryButton(private val onClick: (() -> Unit)?) {
+    fun press() {
+        // Smart cast of a nullable function-typed property, then invoke it.
+        // (`x is () -> Unit` on an Any does not compile: function types are erased.)
+        if (onClick != null) onClick()
+    }
 }
 ```
 
@@ -377,7 +380,7 @@ interface FeatureFlagSource {
 ### Experimental features, clearly marked
 
 ```kotlin
-// Needs -Xcollection-literals (experimental in 2.4). Do not use in published libraries.
+// Needs -Xcollection-literals (still experimental in 2.5). Do not use in published libraries.
 val tabs: List<String> = ["Home", "Search", "Profile"]
 val counters: MutableList<Int> = [0, 0, 0]
 
@@ -388,7 +391,8 @@ fun normalise(tags: List<String>): List<String> {
 }
 
 fun cacheWarmup(cache: MutableMap<String, String>) {
-    val _ = cache.put("k", "v")              // explicit "I mean to ignore this"
+    val _ = cache.getOrPut("k") { "v" }      // explicit "I mean to ignore this"
+    cache.put("k2", "v2")                    // not reported: put is marked as ignorable
 }
 ```
 
@@ -451,8 +455,8 @@ if (isCat) animal.purr()
 // 2. || narrows to the closest common supertype
 if (s is Postponed || s is Declined) s.describe()   // Status, not Any
 
-// 3. Values of function type
-if (callback is () -> Unit) callback()
+// 3. Nullable class properties of function type
+if (holder.onClick != null) holder.onClick()   // K1: holder.onClick?.invoke()
 
 // 4. Variables captured by lambdas passed to inline functions
 var current: Processor? = null
@@ -460,11 +464,11 @@ listOf(1, 2).forEach { current = next() }
 if (current != null) current.process()   // safe: forEach runs in place
 ```
 
-The fourth works because K2 treats inline functions as having an implicit `callsInPlace` contract, so a lambda cannot leak the variable to another thread. What still does not smart cast: `open` or custom-getter properties, `var` properties of another class, and module-external properties, because a second read could return a different value.
+The fourth works because K2 treats inline functions as having an implicit `callsInPlace` contract, so a lambda cannot leak the variable to another thread. What still does not smart cast: `open` or custom-getter properties, mutable (`var`) properties, and public properties declared in another module, because a second read could return a different value.
 
 ### Q4. What is the difference between KSP and kapt, and why migrate?
 
-kapt runs Java annotation processors on Kotlin code by generating Java stubs for every Kotlin declaration, then running `javac` processors on those stubs. Stub generation is a large, often non-incremental cost, and processors see a Java view of Kotlin (no nullability, no `internal`, mangled names).
+kapt runs Java annotation processors on Kotlin code by generating Java stubs for every Kotlin declaration, then running `javac` processors on those stubs. Stub generation is a large, often non-incremental cost, and processors see a Java view of Kotlin (nullability only as annotations, no `internal`, mangled names).
 
 KSP is a Kotlin-native processing API: processors see Kotlin symbols (declarations, types, annotations, nullability) directly, with no stubs. It cannot see expressions or modify code, which code generators do not need. KSP2 runs on the Kotlin Analysis API, and its versions are now decoupled from Kotlin's with a published compatible range.
 
@@ -529,20 +533,20 @@ An explicit backing field lets a property declare a different, more specific typ
 
 ```kotlin
 val uiState: StateFlow<UiState>
-    field = MutableStateFlow(UiState.Loading)
+    field = MutableStateFlow<UiState>(UiState.Loading)   // the type argument is required here
 
 fun refresh() { uiState.value = UiState.Loading }   // smart cast inside the class
 ```
 
 Outside the class `uiState` is a `StateFlow`; inside the private scope the compiler smart casts it to `MutableStateFlow`. It replaces the `_uiState` / `uiState` pair that every ViewModel has, halving the declarations and removing a naming convention. It was experimental in 2.3 and is stable in 2.4.
 
-Limits: the field type must be a subtype of the property type, and the smart cast only applies where the field is accessible (the declaring class). It does not change the bytecode contract for Java callers, who still see a getter returning the property type.
+Limits: with a sealed state, write the type argument. `MutableStateFlow(UiState.Loading)` alone gives the field the type `MutableStateFlow<UiState.Loading>`, and assigning any other state fails to compile. The field type must be a subtype of the property type, and the smart cast only applies where the field is accessible (the declaring class). It does not change the bytecode contract for Java callers, who still see a getter returning the property type.
 
 ### Q10. What is the unused return value checker and why does it matter?
 
 It is a compiler check that reports an expression whose non-`Unit`, non-`Nothing` value is silently dropped. It was experimental in Kotlin 2.3 and 2.4 (`-Xreturn-value-checker=check` or `full`) and in Kotlin 2.5 it is stable and **enabled by default in `check` mode**, which reports ignored results of functions marked as must-use, including most of the standard library.
 
-Classic bugs it catches:
+Classic bugs it catches (the last two only in `full` mode, or when those declarations are marked):
 
 ```kotlin
 list.map { it.trim() }              // forgot to assign: the trimmed list is lost
@@ -574,7 +578,7 @@ In a multi-team codebase, I use these to mark internal or unstable platform APIs
 ### Q13. What is the difference between the Kotlin compiler version, `languageVersion` and `apiVersion`?
 
 - The **compiler version** is the KGP and compiler binary you build with, for example 2.4.20.
-- **`languageVersion`** selects language semantics and features. You can build with a 2.4 compiler but keep `languageVersion = 2.3` while you fix new errors. Since 2.4 the floor is 2.0: `-language-version=1.9`, the last route to K1 behaviour, was removed.
+- **`languageVersion`** selects language semantics and features. You can build with a 2.4 compiler but keep `languageVersion = 2.3` while you fix new errors. Kotlin 2.4 removed `-language-version=1.9`, the last route to K1 behaviour, and Kotlin 2.5 removed 2.0 and 2.1, so with a 2.5 compiler the floor is 2.2.
 - **`apiVersion`** limits which standard library APIs your code may call, so a library compiled today can still run against an older `kotlin-stdlib` that consumers might have. It cannot be higher than `languageVersion`.
 
 In an app, all three usually move together. In a library, `apiVersion` is the one that protects consumers.
@@ -591,7 +595,7 @@ In an app, all three usually move together. In a library, `apiVersion` is the on
 
 ### Q15. What does AGP 9's built-in Kotlin change for an Android project?
 
-AGP 9 compiles Kotlin itself, so you remove `org.jetbrains.kotlin.android` from every module. AGP 9.0 has a runtime dependency on KGP 2.2.10 and upgrades lower versions automatically; you can pin a newer KGP to use newer language features. Compiler options still go in the `kotlin { compilerOptions { } }` block.
+AGP 9 compiles Kotlin itself, so you remove `org.jetbrains.kotlin.android` from every module. AGP 9.0 to 9.5 have a runtime dependency on KGP 2.2.10 and upgrade lower versions automatically; you can pin a newer KGP to use newer language features. AGP 9.6 defaults to KGP 2.5.0 and fails the build for versions below 2.2.10. Compiler options still go in the `kotlin { compilerOptions { } }` block.
 
 Knock-on effects:
 
@@ -635,7 +639,7 @@ Kotlin 2.5.0 was released on 2 December 2026. The highlights relevant to Android
 - **Improved compile-time constants** and **`@IntroducedAt`** (generating overloads for new optional parameters, useful for library authors) became stable.
 - New experimental features: companion blocks and companion extensions (static-like members without a companion object) and full multi-field value classes.
 - For KMP: Swift export moved to Beta (requires iOS 18 or later as the deployment target) and SwiftPM import is Beta. Kotlin/Wasm is stable.
-- It requires AGP 8.8.2 or later.
+- It requires AGP 8.8.2 or later, expects JDK 17 to run the compiler, and drops `languageVersion` 2.0 and 2.1.
 
 I would also say I would let it settle for a patch release or two and check KSP and plugin compatibility before moving a large app.
 
@@ -678,8 +682,9 @@ class OrdersViewModel(private val repo: OrdersRepository) : ViewModel() {
 class OrdersViewModel(private val repo: OrdersRepository) : ViewModel() {
 
     // Explicit backing field: one declaration instead of _state + state.
+    // <OrdersState> is needed: otherwise the field would be MutableStateFlow<OrdersState.Loading>.
     val state: StateFlow<OrdersState>
-        field = MutableStateFlow(OrdersState.Loading)
+        field = MutableStateFlow<OrdersState>(OrdersState.Loading)
 
     // Guard conditions: flat, exhaustive, subject smart cast inside each guard.
     fun render(): String = when (val s = state.value) {

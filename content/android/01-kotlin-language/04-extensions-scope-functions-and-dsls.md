@@ -252,7 +252,7 @@ The rule applies to receivers whose **types** are annotated with the same marker
 
 `build.gradle.kts` files are Kotlin scripts compiled against the Gradle API plus generated code:
 
-- Blocks such as `android { }`, `dependencies { }` and `kotlin { }` are calls to functions that take an `Action<T>`. Gradle compiles scripts with the **SAM-with-receiver** compiler plugin, so a lambda passed where `Action<T>` is expected gets `T` as its receiver rather than as `it`.
+- Blocks such as `android { }` and `kotlin { }` are calls to functions that take an `Action<T>` (a few, such as `dependencies { }`, are Kotlin DSL functions that take a lambda with receiver directly). Gradle compiles scripts with the **SAM-with-receiver** compiler plugin, so a lambda passed where `Action<T>` is expected gets `T` as its receiver rather than as `it`.
 - **Type-safe model accessors** (`android { }`, `implementation(...)`, `libs.androidx.core.ktx`) are extension functions and properties that Gradle generates for the plugins applied in the `plugins { }` block and for the version catalog. They do not exist for plugins applied imperatively, and they are not generated inside binary convention plugins, where you write `extensions.configure<ApplicationExtension> { }` instead.
 - The `plugins { }` block is extracted and evaluated first, in a restricted mode, which is why you cannot use arbitrary variables in it.
 
@@ -402,7 +402,7 @@ class Example(private val context: Context) {
             .build()
             .also { Log.d(TAG, "Built notification ${it.hashCode()}") }
 
-    // run: compute a value from the receiver's members
+    // run: compute a value from the receiver's members (disk I/O: call it off the main thread)
     fun cacheSizeLabel(): String = context.cacheDir.run {
         val bytes = walkTopDown().filter { it.isFile }.sumOf { it.length() }
         "$name: ${bytes / 1024} KB"
@@ -629,7 +629,7 @@ This is the same technique `RowScope.weight` uses. The API makes a wrong call im
 > **"`x?.let { a() } ?: run { b() }` is an if/else."** Only when `a()` never returns `null`. The elvis applies to the **result of `let`**, so if the `let` block evaluates to `null`, `b()` runs as well. `prefs.token?.let { cache.get(it) } ?: run { refresh() }` refreshes whenever the cache misses, not only when the token is absent. Use a plain `if (x != null) ... else ...` when you mean if/else.
 
 > [!TRAP]
-> **"Inside `apply`, `name = name` copies my parameter."** Unqualified names resolve to the **closest receiver first**. In `Intent().apply { action = action }` both sides refer to `Intent.action`, so the line is a no-op. The same happens with `text`, `id`, `tag` and `title` on Android types. Rename the parameter or qualify it with `this@Outer`.
+> **"Inside `apply`, `action = action` copies my value."** Unqualified names resolve to a local variable or parameter first, then to the **closest receiver**. If your `action` is a property of the enclosing class, both sides of `Intent().apply { action = action }` refer to `Intent.action`, so the line is a no-op. If it is a function parameter, both sides refer to the parameter and the line does not compile (parameters cannot be reassigned). The same happens with `text`, `id`, `tag` and `title` on Android types. Write `action = this@Outer.action` for a property and `this.action = action` for a parameter.
 
 > [!TRAP]
 > **"`?.let` and an `if (x != null)` check are equivalent."** Not for mutable properties. `if (user != null) user.name` does not compile when `user` is a `var` property (another thread could set it to `null`), while `user?.let { it.name }` reads the property **once** and works on that snapshot. Snapshotting is the real reason `?.let` exists, not style.
@@ -644,7 +644,7 @@ This is the same technique `RowScope.weight` uses. The API makes a wrong call im
 > **"`@DslMarker` stops me from calling outer builders entirely."** It only blocks **implicit** access to an outer receiver annotated with the same marker. `this@menu.section(...)` still works, which is the intended escape hatch. It also does nothing for builders that lack the annotation, so forgetting it on one class reopens the hole.
 
 > [!WARNING]
-> **Library evolution and shadowing.** If you write `fun Flow<T>.chunked(size: Int)` and a later kotlinx.coroutines release adds a member or a stdlib extension with the same name and a closer resolution, call sites change behaviour silently or start resolving to the new function after an import change. Prefix project-specific helpers or keep them in narrowly imported packages, and treat "extension is shadowed by a member" warnings as errors.
+> **Library evolution and shadowing.** If you write `fun <T> Flow<T>.chunked(size: Int)` and a later kotlinx.coroutines release adds its own (1.9 did), call sites can silently switch to the library's version after an import change; if the library adds a **member** with that signature, they switch without any change on your side. Prefix project-specific helpers or keep them in narrowly imported packages, and treat "extension is shadowed by a member" warnings as errors.
 
 > [!TRAP]
 > **"`with(nullable) { ... }` is null-safe."** `with` is not an extension, so it happily takes a nullable argument and you end up writing `this?.foo` inside. Use `nullable?.run { ... }` instead.
@@ -769,7 +769,7 @@ Write `if (value != null) doA(value) else doB()` when you mean branching. Reserv
 
 ### Q10. Do scope functions have a runtime cost? Why can you initialise a `val` inside `run`?
 
-No measurable cost: they are `inline`, so the lambda is copied into the call site and no `Function` object is created. The bytecode is the same as if you had written the block by hand.
+No measurable cost: they are `inline`, so the lambda is copied into the call site and no `Function` object is created. The bytecode is essentially what you would get by writing the block by hand.
 
 Initialising a `val` inside the block works because each scope function declares a contract `callsInPlace(block, InvocationKind.EXACTLY_ONCE)`. The compiler then knows the block runs exactly once, immediately, so definite assignment analysis succeeds:
 
@@ -807,11 +807,11 @@ The trade-offs: DSLs read beautifully and are hard to misuse when designed well,
 
 Without it, inside `table { tr { tr { } } }` the inner `tr` would resolve on the outer `table` receiver and silently create a sibling row. With the marker, that line fails to compile, and you can still reach the outer receiver deliberately with `this@table.tr { }`.
 
-It works through supertypes (annotate a common base interface once) and also on function types (`@HtmlDsl T.() -> Unit`). Compose uses `@LayoutScopeMarker` and `@LazyScopeMarker`, and Navigation uses `@NavDestinationDsl`, for the same reason.
+It works through supertypes (annotate a common base interface once) and also on function types (`@HtmlDsl T.() -> Unit`) if the marker declares `AnnotationTarget.TYPE` among its targets. Compose uses `@LayoutScopeMarker` and `@LazyScopeMarker`, and Navigation uses `@NavDestinationDsl`, for the same reason.
 
 ### Q14. How does the Gradle Kotlin DSL work? Why is `android { }` unavailable inside a convention plugin class?
 
-`build.gradle.kts` is a Kotlin script compiled against the Gradle API. Blocks are function calls taking `Action<T>`; Gradle compiles scripts with the SAM-with-receiver plugin so the lambda's parameter becomes its receiver, which is why you write `minSdk = 24` rather than `it.minSdk = 24`.
+`build.gradle.kts` is a Kotlin script compiled against the Gradle API. Most blocks are function calls taking `Action<T>`; Gradle compiles scripts with the SAM-with-receiver plugin so the lambda's parameter becomes its receiver, which is why you write `minSdk = 24` rather than `it.minSdk = 24`.
 
 Names like `android { }`, `implementation(...)` and `libs.androidx.core.ktx` are **generated type-safe accessors**: extension functions and properties Gradle generates for plugins applied in the `plugins { }` block and for version catalogs. A binary convention plugin is a regular Kotlin class compiled before any project applies plugins, so no accessors exist for it. You write `extensions.configure<LibraryExtension> { ... }` and `dependencies.add("implementation", ...)`, or look up the catalog through `VersionCatalogsExtension`.
 
@@ -820,7 +820,7 @@ Names like `android { }`, `implementation(...)` and `libs.androidx.core.ktx` are
 
 ### Q15. Is Jetpack Compose a DSL? How do its scopes work?
 
-Partly. Composable functions are not builders: they emit nodes into the composition as a side effect and return `Unit`. But Compose uses DSL techniques heavily:
+Partly. UI composables are not builders: they emit nodes into the composition as a side effect and return `Unit`. But Compose uses DSL techniques heavily:
 
 - Layout content lambdas have receivers (`@Composable ColumnScope.() -> Unit`). The scope interface declares member extensions like `Modifier.weight()` and `Modifier.align()`, so they only compile inside the right parent.
 - The layout scopes carry `@LayoutScopeMarker`, a `@DslMarker`, so a `Box` nested in a `Row` cannot implicitly use the `Row`'s `weight`.
@@ -1007,7 +1007,7 @@ fun deepLinks(host: String, build: DeepLinksBuilder.() -> Unit): List<DeepLink> 
 - Nullable-receiver extensions plus contracts give safe call-site APIs like `isNullOrBlank` with smart casts.
 - Member extensions have a virtual dispatch receiver and a static extension receiver; they scope APIs, as `RowScope.weight` does.
 - Scope functions differ on two axes: `this` versus `it`, and object versus lambda result. They are inline, allocate nothing and allow non-local returns.
-- `?.let { } ?: run { }` is not if/else, `apply` resolves names on the receiver first, `with` accepts nulls.
+- `?.let { } ?: run { }` is not if/else, inside `apply` the receiver's members hide the outer class's properties, `with` accepts nulls.
 - DSLs are `Builder().apply(block).build()` plus `@DslMarker`, producing immutable, validated data.
 - Gradle KTS uses generated accessors and SAM-with-receiver; convention plugins use `extensions.configure<T>`.
 - Compose uses receiver scopes, member extensions and DSL markers (`@LayoutScopeMarker`, `@LazyScopeMarker`); `LazyListScope` is a real builder.

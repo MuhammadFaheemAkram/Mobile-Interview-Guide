@@ -160,13 +160,13 @@ Rules and details:
 
 `copy()` is a call to the constructor with the current values as defaults, so it is a **shallow** copy: a `List` or a mutable object inside is shared between the original and the copy. With immutable property types this is exactly what you want (cheap structural sharing). With mutable ones it is a bug factory.
 
-`copy()` also bypasses factory functions. If the constructor is `private` to enforce invariants, the generated `copy` was historically still public, so anyone could build an invalid instance. Since Kotlin 2.0.20 the compiler warns about this, and the language is moving, in phases, to give `copy` the same visibility as the primary constructor. `@ConsistentCopyVisibility` (or the `-Xconsistent-data-class-copy-visibility` option for a module) opts in now; `@ExposedCopyVisibility` keeps the old binary behaviour during migration.
+`copy()` also bypasses factory functions. If the constructor is `private` to enforce invariants, the generated `copy` was historically still public, so anyone could build an invalid instance. Since Kotlin 2.0.20 the compiler warns about this (still a warning in 2.5, announced to become an error), and the language is moving, in phases, to give `copy` the same visibility as the primary constructor. `@ConsistentCopyVisibility` (or the `-Xconsistent-data-class-copy-visibility` option for a module) opts in now; `@ExposedCopyVisibility` keeps the old binary behaviour during migration.
 
 ### Destructuring and its positional trap
 
 `val (id, name) = user` calls `user.component1()` and `user.component2()`. It is **positional**: the names you choose do not matter. If someone reorders the constructor parameters, every destructuring site silently swaps values when the types match.
 
-Kotlin 2.3.20 introduced name-based destructuring (KEEP-0438): an explicit form such as `(val name, val email) = user` that matches properties by name, a square-bracket form for positional destructuring, and a `-Xname-based-destructuring` compiler option. Its `name-mismatch` mode warns where a short-form declaration's names do not match the data class's property names, and its `complete` mode switches the short form to name-based matching; both modes are experimental, and the default short form is still positional. Until name-based matching is the default, keep destructuring for small, stable shapes (`Pair`, map entries, two-field results) and use property access for domain models.
+Kotlin 2.3.20 introduced name-based destructuring (KEEP-0438) as an experiment, and Kotlin 2.5 made it stable: the explicit form `(val name, val email) = user` matches properties by name and needs no flag. The short form `val (name, email) = user` is still positional. Two further modes of the `-Xname-based-destructuring` compiler option are not part of that stable default: `name-mismatch` warns where a short-form declaration's names do not match the data class's property names, and `complete` switches the short form to name-based matching. Keep the short form for small, stable shapes (`Pair`, map entries, two-field results) and use property access or the name-based form for domain models.
 
 ### Sealed classes, sealed interfaces and enums
 
@@ -397,19 +397,22 @@ sealed interface SearchState {
 
 sealed interface SearchEvent {
     data class QueryChanged(val query: String) : SearchEvent
-    data class Loaded(val items: List<String>) : SearchEvent
-    data class Failed(val code: Int?) : SearchEvent
+    data class Loaded(val query: String, val items: List<String>) : SearchEvent
+    data class Failed(val query: String, val code: Int?) : SearchEvent
 }
 
 fun reduce(state: SearchState, event: SearchEvent): SearchState = when (event) {
     is SearchEvent.QueryChanged if event.query.isBlank() -> SearchState.Idle
     is SearchEvent.QueryChanged -> SearchState.Loading(event.query)
-    is SearchEvent.Loaded -> when (state) {
-        is SearchState.Loading -> SearchState.Results(state.query, event.items)
-        else -> state                              // stale result: ignore
+    is SearchEvent.Loaded ->
+        if (state is SearchState.Loading && state.query == event.query) {
+            SearchState.Results(event.query, event.items)
+        } else state                               // answer to an older query: ignore
+    is SearchEvent.Failed -> when {
+        state !is SearchState.Loading || state.query != event.query -> state // stale failure: ignore
+        event.code == null -> SearchState.Failure.Offline
+        else -> SearchState.Failure.Http(event.code)
     }
-    is SearchEvent.Failed ->
-        if (event.code == null) SearchState.Failure.Offline else SearchState.Failure.Http(event.code)
 }
 
 fun title(state: SearchState): String = when (state) {
@@ -558,7 +561,7 @@ In new code, a coroutine in `lifecycleScope` replaces this pattern entirely; the
 > **`toString()` of data classes in logs and crash reports.** Tokens, emails and addresses in a data class end up in Logcat, analytics breadcrumbs and crash tools. Redact at the type level (a value class with a custom `toString`), not in each log statement.
 
 > [!WARNING]
-> **Destructuring after a refactor.** `val (lat, lng) = location` keeps compiling if someone reorders the constructor to `(lng, lat)`: both are `Double`. Until name-based destructuring is the default, avoid destructuring domain types with several properties of the same type.
+> **Destructuring after a refactor.** `val (lat, lng) = location` keeps compiling if someone reorders the constructor to `(lng, lat)`: both are `Double`. Avoid the short form for domain types with several properties of the same type; use property access, or `(val lat, val lng) = location`, which matches by name (stable since Kotlin 2.5).
 
 ## Interview questions
 
@@ -605,7 +608,7 @@ It does not make the class immutable (`var` is allowed), it does not cache `hash
 
 `copy()` calls the primary constructor directly with new values, bypassing any factory. If you protect an invariant with a private constructor and a validating `create`, a public `copy` lets anyone produce an invalid instance: `positive.copy(value = -1)`.
 
-Since Kotlin 2.0.20 the compiler warns when a data class with a non-public constructor exposes `copy`, as the first phase of making `copy` take the constructor's visibility by default. `@ConsistentCopyVisibility` (or the module-wide `-Xconsistent-data-class-copy-visibility` flag) opts in now, and `@ExposedCopyVisibility` keeps the old binary behaviour during migration. An `init` block with `require` is an alternative: it runs for `copy` too, because `copy` goes through the constructor.
+Since Kotlin 2.0.20 the compiler warns when a data class with a non-public constructor exposes `copy` (still a warning in 2.5), as the first phase of making `copy` take the constructor's visibility by default. `@ConsistentCopyVisibility` (or the module-wide `-Xconsistent-data-class-copy-visibility` flag) opts in now, and `@ExposedCopyVisibility` keeps the old binary behaviour during migration. An `init` block with `require` is an alternative: it runs for `copy` too, because `copy` goes through the constructor.
 
 ### Q8. Sealed class, sealed interface or enum?
 
@@ -679,7 +682,7 @@ It has no `copy` or `componentN`, because there are no properties. The practical
 
 I introduce value classes per ID type, `OrderId`, `CustomerId`, `ProductId`, at the domain layer first. They cost nothing at runtime in the common case and turn swapped arguments into compile errors.
 
-The rollout matters more than the declaration. I add the types in the domain and repository interfaces, convert at the edges (DTO mappers from network JSON and Room entities, which keep plain `String` columns or use a converter), and migrate feature by feature, because each changed signature pushes the compiler errors to every call site that was ambiguous, which is exactly the list of potential bugs. For serialisation, kotlinx.serialization supports value classes directly, and Room needs a type converter. For Java callers, I add `@JvmName` on the few public functions they use.
+The rollout matters more than the declaration. I add the types in the domain and repository interfaces, convert at the edges (mappers from network DTOs and Room entities, which can keep plain `String` fields), and migrate feature by feature, because each changed signature pushes the compiler errors to every call site that was ambiguous, which is exactly the list of potential bugs. For serialisation, kotlinx.serialization supports value classes directly, and so does Room in entities when it runs with KSP (since 2.6). For Java callers, I add `@JvmName` on the few public functions they use.
 
 > [!SENIOR]
 > I would mention what not to do: do not wrap every primitive (a `Quantity(Int)` used only inside one function adds noise), do not put value classes in large generic collections on hot paths without measuring boxing, and do not expose them in a public SDK consumed from Java without planning the mangled names. The goal is type safety where mix-ups are plausible and expensive: IDs, money, units and time.
@@ -736,7 +739,12 @@ data class Money(val minorUnits: Long, val currency: CurrencyCode) : Comparable<
     fun format(locale: Locale): String {
         val javaCurrency = Currency.getInstance(currency.iso)
         val amount = BigDecimal.valueOf(minorUnits, javaCurrency.defaultFractionDigits)
-        return NumberFormat.getCurrencyInstance(locale).apply { this.currency = javaCurrency }.format(amount)
+        return NumberFormat.getCurrencyInstance(locale).apply {
+            this.currency = javaCurrency
+            // setting the currency does not change the locale's number of decimals
+            minimumFractionDigits = javaCurrency.defaultFractionDigits
+            maximumFractionDigits = javaCurrency.defaultFractionDigits
+        }.format(amount)
     }
 
     private fun requireSameCurrency(other: Money) =
@@ -828,7 +836,7 @@ Explanation:
 
 - The outer `when (state)` is exhaustive over a sealed interface, so a new state forces a decision about every event. Inner `when (event)` uses `else -> state` to ignore events that are not valid in that state; in a debug build I would log these, because they often reveal duplicated clicks or stale callbacks.
 - Each state carries only its data: `AwaitingChallenge` has the URL, `Succeeded` the receipt, so the UI cannot show a receipt in the wrong state.
-- The guard `PaymentEvent.Retry if state.retryable` keeps the rule next to the transition.
+- The guard `PaymentEvent.Retry if state.retryable` keeps the rule next to the transition. `Error` means a definite failure: a timeout has an unknown outcome, so the app checks the payment's status (or resends with the same idempotency key) before it sends `Error` or `Completed`.
 - `transition` is a pure function, trivial to unit test as a table of (state, event, expected). In the app, a ViewModel holds a `MutableStateFlow<PaymentState>` and applies `state.update { transition(it, event) }`, which is atomic.
 
 ### Problem 3: Enforce invariants on a data class
@@ -844,7 +852,7 @@ value class PhoneNumber private constructor(val e164: String) {
     override fun toString(): String = "PhoneNumber(***${e164.takeLast(3)})"
 
     companion object {
-        private val allowed = Regex("^\\+[1-9]\\d{6,14}$")   // E.164: up to 15 digits
+        private val allowed = Regex("^\\+[1-9][0-9]{6,14}$")   // E.164: up to 15 digits; Android's \d also matches non-ASCII digits
 
         fun parse(raw: String): PhoneNumber? {
             val normalised = raw.filter { it.isDigit() || it == '+' }
@@ -876,7 +884,7 @@ A production version would use a phone-number library (libphonenumber) inside `p
 - Interfaces have no state; since Kotlin 2.2 their methods with bodies compile to JVM default methods. Use abstract classes only for shared state.
 - `object` is a lazy, thread-safe singleton via JVM class initialisation; companion members are instance methods on a nested `Companion` unless `const`, `@JvmField` or `@JvmStatic`.
 - Data classes generate `equals`, `hashCode`, `toString`, `componentN` and `copy` from primary-constructor properties only; `copy` is shallow and should not bypass invariants (`@ConsistentCopyVisibility`).
-- Destructuring is positional by default; name-based destructuring arrived in Kotlin 2.3.20 behind experimental options.
+- `val (a, b)` destructuring is positional; the name-based form `(val a, val b)` is stable since Kotlin 2.5.
 - Enums for fixed sets of identical-shaped values; sealed interfaces for alternatives with different data; sealed subtypes must be in the same module and package.
 - Value classes erase to their underlying value but box as generics, `Any`, interfaces, and nullable over primitives; Compose uses sentinels instead of nullable value classes.
 - `protected` excludes the package; `internal` is a module boundary that compiles to public with mangled names.

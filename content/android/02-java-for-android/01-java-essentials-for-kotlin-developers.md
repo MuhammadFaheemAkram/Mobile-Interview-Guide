@@ -19,7 +19,7 @@ The questions you should expect: "Why does a non-static Handler leak an Activity
 
 A Java source file may hold at most one top-level `public` class, and its name must match the file name. Everything lives inside a class: there are no top-level functions, so utility code becomes `final` classes with `static` methods and a private constructor (`TextUtils`, `Objects`, `Collections`).
 
-Class initialisation is lazy. The JVM (and ART) runs a class's static initialiser (`<clinit>`, made of `static` field initialisers and `static {}` blocks in source order) the first time the class is actively used: an instance is created, a static method is called, or a non-constant static field is read. Reading a compile-time constant (`static final int MAX = 10`) does not trigger initialisation because `javac` inlines the value into the caller.
+Class initialisation is lazy. The JVM (and ART) runs a class's static initialiser (`<clinit>`, made of `static` field initialisers and `static {}` blocks in source order) the first time the class is actively used: an instance is created, a static method is called, or a non-constant static field is read or written. Reading a compile-time constant (`static final int MAX = 10`) does not trigger initialisation because `javac` inlines the value into the caller.
 
 Instance construction runs in a fixed order:
 
@@ -87,7 +87,7 @@ flowchart LR
   E --> F["View tree, Bitmaps, Context"]
 ```
 
-The `Looper` of the main thread lives as long as the process and is a GC root. While the delayed `Message` sits in the queue, the destroyed Activity and its whole view hierarchy cannot be collected. Lint flags this with "This Handler class should be static or leaks might occur". The fix is a static nested class holding a `WeakReference` to the Activity, plus removing callbacks in `onDestroy`. In modern Kotlin you rarely write a `Handler` at all: `lifecycleScope.launch { delay(60_000); ... }` is cancelled with the lifecycle. The full catalogue of leaks is in **Memory Leaks & LeakCanary**.
+The `Looper` of the main thread lives as long as the process and is reachable from a GC root. While the delayed `Message` sits in the queue, the destroyed Activity and its whole view hierarchy cannot be collected. Lint's `HandlerLeak` check ("This Handler class should be static or leaks might occur") catches Handlers built without an explicit `Looper`; one built with `Looper.getMainLooper()` leaks the same way without a warning. The fix is a static nested class holding a `WeakReference` to the Activity, plus removing callbacks in `onDestroy`. In modern Kotlin you rarely write a `Handler` at all: `lifecycleScope.launch { delay(60_000); ... }` is cancelled with the lifecycle. The full catalogue of leaks is in **Memory Leaks & LeakCanary**.
 
 ### Interfaces and abstract classes
 
@@ -142,7 +142,7 @@ On Android, `Throwable.addSuppressed` is native from API 19 and D8 desugars try-
 | Method | Contract or behaviour | Android relevance |
 | --- | --- | --- |
 | `equals(Object)` | Default is identity (`==`) | Override with `hashCode`, see the collections topic |
-| `hashCode()` | Default is identity-based; must agree with `equals` | Keys in `HashMap`, `HashSet`, DiffUtil item identity |
+| `hashCode()` | Default is identity-based; must agree with `equals` | Keys in `HashMap` and `HashSet` |
 | `toString()` | Default `ClassName@hex hash` | Logging; data classes generate a readable one |
 | `getClass()` | Runtime class | `::class.java` in Kotlin |
 | `clone()` | Shallow copy, needs `Cloneable`, protected by default | Avoid; prefer copy constructors or `copy()` |
@@ -174,7 +174,7 @@ In Kotlin, `==` calls `equals`, so this trap disappears for Kotlin code, and `==
 
 Java strings are UTF-16: `length()` counts code units, not characters. An emoji outside the Basic Multilingual Plane is two `char`s, so `substring` by index can split it. Kotlin strings are the same `java.lang.String` and have the same behaviour.
 
-String concatenation in a loop creates a new `StringBuilder` per iteration in older bytecode. Use one `StringBuilder` (Kotlin: `buildString {}`).
+String concatenation in a loop copies all the accumulated text into a new `String` on every iteration, which is quadratic. Use one `StringBuilder` (Kotlin: `buildString {}`).
 
 ### Autoboxing and the Integer cache
 
@@ -185,7 +185,7 @@ Two consequences:
 - `Integer.valueOf` returns cached instances for values from -128 to 127 (the Java Language Specification requires at least that range; HotSpot can widen the upper bound with a flag). Outside the cache each boxing creates a new object, so `==` on two `Integer`s compares identity and gives different results for 127 and 128. `Long`, `Short`, `Byte` and `Character` (0 to 127) have similar caches; `Float` and `Double` do not.
 - Unboxing `null` throws `NullPointerException`. `int count = map.get(key);` crashes when the key is missing. In Kotlin, a Java `Integer` arrives as a platform type `Int!` and assigning it to `Int` performs the same unboxing.
 
-In Kotlin, `Int` compiles to a primitive `int` where possible and to `Integer` when nullable (`Int?`), used as a generic type argument (`List<Int>`) or stored as `Any`. `===` on boxed `Int?` values shows the same cache behaviour, which is why the compiler warns that identity equality for those types is deprecated.
+In Kotlin, `Int` compiles to a primitive `int` where possible and to `Integer` when nullable (`Int?`), used as a generic type argument (`List<Int>`) or stored as `Any`. `===` on boxed `Int?` values shows the same cache behaviour, which is why the compiler warns against identity equality on those types.
 
 ### Pass-by-value, always
 
@@ -346,7 +346,7 @@ int n = counts.get("missing");    // NullPointerException: unboxing null
 
 Long total = 0L;
 for (int i = 0; i < 1_000_000; i++) {
-    total += i;                   // unbox, add, box: a million allocations
+    total += i;                   // unbox, add, box: about a million allocations
 }
 ```
 
@@ -376,10 +376,11 @@ abstract class BaseScreen {
 }
 
 final class ProfileScreen extends BaseScreen {
-    private final String title = "Profile";
+    // Not a String literal: javac would inline a constant and hide the bug.
+    private final List<String> rows = new ArrayList<>();
     @Override
     void render() {
-        System.out.println(title.length()); // NullPointerException: title not assigned yet
+        System.out.println(rows.size()); // NullPointerException: rows not assigned yet
     }
 }
 ```
@@ -454,11 +455,12 @@ public class Session {
 
 ```kotlin
 // Kept callable from the remaining Java code: same method names, same statics, same overloads.
-class Session @JvmOverloads constructor(
+open class Session @JvmOverloads constructor( // open: the Java class was not final
     val userId: String,               // was never null in Java: decided by reading callers
-    var token: String? = null,        // genuinely nullable
+    val token: String? = null,        // genuinely nullable; a var would add a public setter
 ) {
     // Java's protected also meant package access. Kotlin's does not: check same-package callers.
+    @JvmField                         // Java subclasses still read it as a field
     protected var retries: Int = 0
 
     val isLoggedIn: Boolean get() = token != null   // Java still sees isLoggedIn()
@@ -499,13 +501,13 @@ The decisions are the point: which fields are really nullable, which members Jav
 > **"`protected` means the same in Java and Kotlin."** Java's `protected` also grants access to the whole package. After converting a class, same-package Java or Kotlin helpers that used a protected member stop compiling (Kotlin) or keep working by accident (Java), which hides the dependency.
 
 > [!WARNING]
-> Running the Java-to-Kotlin converter on a large class and merging it as "no behaviour change" is how production NPEs appear. The converter guesses nullability from annotations and usage; it introduces `!!`, `lateinit` and platform-typed values, and it may change `split`, character arithmetic or integer handling. Convert one class at a time, review nullability by reading callers, and keep tests green before and after.
+> Running the Java-to-Kotlin converter on a large class and merging it as "no behaviour change" is how production NPEs appear. The converter guesses nullability from annotations and usage; it introduces `!!`, `lateinit` and platform-typed values, and tidying its output by hand is where `split`, character arithmetic and integer handling quietly change. Convert one class at a time, review nullability by reading callers, and keep tests green before and after.
 
 > [!TRAP]
 > **"`'a' + 1` is the same in both languages."** In Java it is the `int` 98. In Kotlin, `Char + Int` returns a `Char` (`'b'`), and `Char` is not a number: use `'a'.code + 1`. Converted encoding and checksum code is a common source of this bug.
 
 > [!WARNING]
-> `static` fields holding a `Context`, `View`, `Activity` or `Drawable` (which holds a callback to its View) leak for the life of the process. A Kotlin `companion object` or top-level `var` holding them is the same static field. Hold the `applicationContext` if you must, and prefer injection.
+> `static` fields holding an `Activity`, another UI `Context` or a `View` leak it for the life of the process. A Kotlin `companion object` or top-level `var` holding them is the same static field. Hold the `applicationContext` if you must, and prefer injection.
 
 > [!TRAP]
 > **"Strings with the same content are the same object."** Only literals and compile-time constants are pooled. Strings from JSON, user input or concatenation with variables are separate objects. `==` on them is false in Java. In Kotlin, `==` is `equals`, so the bug survives only in Java code or with `===`.
@@ -601,7 +603,7 @@ Fall-through means that, in a classic `switch` statement, execution continues in
 
 Superclass constructor first, then the subclass's field initialisers and instance blocks in source order, then the rest of the subclass constructor. Static initialisation happens once, earlier, the first time the class is actively used.
 
-If the superclass constructor calls a method the subclass overrides, that override runs before the subclass's fields are initialised, so it sees `null`, `0` and `false`, even for `final` fields. The result is an NPE or wrong state that only appears in one subclass. The same applies to Kotlin: an `open` class calling an `open` member in `init` triggers an IDE warning ("Calling non-final function in constructor") for exactly this reason. Classic Android example: a custom View base class calling an overridable `setup()` from its constructor.
+If the superclass constructor calls a method the subclass overrides, that override runs before the subclass's fields are initialised, so it sees `null`, `0` and `false`, even for `final` fields (except compile-time constants, which `javac` inlines). The result is an NPE or wrong state that only appears in one subclass. The same applies to Kotlin: an `open` class calling an `open` member in `init` triggers an IDE warning ("Calling non-final function in constructor") for exactly this reason. Classic Android example: a custom View base class calling an overridable `setup()` from its constructor.
 
 ### Q13. What are the classic traps when converting Java to Kotlin?
 
@@ -619,7 +621,7 @@ The process I use: convert one file per change, fix nullability by reading calle
 
 A Kotlin `object` compiles to a final class with a private constructor and a `public static final INSTANCE` field assigned in the static initialiser. The JVM guarantees that class initialisation runs once and is thread-safe, so it is lazy (initialised on first access to the class) and needs no locks.
 
-That is equivalent to Java's initialization-on-demand holder idiom, and better than the hand-written double-checked locking pattern, which needs `volatile` to be correct (covered in the threads topic). It is also better than the eager `static final` instance when the class has other static members that would trigger initialisation early.
+In bytecode that is Java's "eager" `static final` instance. It is lazy only because class initialisation is lazy, so the first use of any non-constant member creates it. In practice that is as good as Java's initialization-on-demand holder idiom, which matters when a class has other static members that would trigger initialisation early, and simpler than hand-written double-checked locking, which needs `volatile` to be correct (covered in the threads topic).
 
 The trade-off is that any singleton is global state. In an app I prefer a class with a normal constructor scoped as a singleton by Hilt, so it can be replaced in tests.
 
@@ -767,6 +769,7 @@ There are three leaks.
 A Kotlin version that ties everything to the lifecycle:
 
 ```kotlin
+@AndroidEntryPoint
 class LocationActivity : AppCompatActivity() {
 
     private val viewModel: LocationViewModel by viewModels()
@@ -775,7 +778,7 @@ class LocationActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { viewModel.location.collect(::showLocation) }
+                launch { viewModel.location.collect { it?.let(::showLocation) } }
                 launch { viewModel.map.collect { it?.let(::showMap) } }
             }
         }
@@ -796,7 +799,8 @@ class LocationViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // The download survives rotation, and is cancelled when the user leaves the screen for good.
-    val map: StateFlow<Bitmap?> = flow { emit(mapRepository.download()) }
+    val map: StateFlow<Bitmap?> = flow<Bitmap?> { emit(mapRepository.download()) }
+        .catch { emit(null) }   // a failed download must not crash the app; real code shows an error state
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 }
 ```

@@ -60,7 +60,7 @@ When Java code carries nullability annotations, Kotlin turns platform types into
 | JSpecify | `org.jspecify.annotations` | Errors (strict by default since Kotlin 2.1.0) |
 | JetBrains | `org.jetbrains.annotations` | Errors |
 | AndroidX and Android | `androidx.annotation`, `android.annotation`, `android.support.annotation` | Errors |
-| JSR-305 | `javax.annotation` | Warnings by default (`-Xjsr305` changes it) |
+| JSR-305 | `javax.annotation` | `@Nonnull`, `@Nullable` and `@CheckForNull` used directly: errors. Package or class defaults and custom nicknames: warnings (`-Xjsr305` changes it) |
 | Others | FindBugs, Eclipse, Lombok, RxJava 3, Vert.x | Recognised; level configurable |
 
 The report level of any family can be changed with `-Xnullability-annotations=@<package>:strict|warn|ignore`. JSpecify also has `@NullMarked`, which makes every unannotated type in a package or class non-null, so you annotate only the exceptions with `@Nullable`. That is the most efficient way to make a Java module Kotlin-friendly.
@@ -86,9 +86,9 @@ The checks are cheap. Some teams strip them in release builds with the compiler 
 | `const val MAX = 3` (top-level or companion) | `public static final int MAX` | none needed |
 | `fun load(id: String, force: Boolean = false)` | `load(String, boolean)` only, plus synthetic `load$default` | `@JvmOverloads` generates `load(String)` |
 | `fun read(): Bytes` that throws `IOException` | No `throws` clause | `@Throws(IOException::class)` |
-| `internal fun reset()` | `public` method named `reset$<module name>` | `@PublishedApi` (for inline use) or change visibility |
+| `internal fun reset()` | `public` method named `reset$<module name>` (class members only; a top-level function keeps its name) | `@PublishedApi` (for inline use) or change visibility |
 | `fun fail(): Nothing` | Returns `Void` | none |
-| `(String) -> Unit` parameter | `Function1<String, Unit>` | Prefer a `fun interface` for Java callers |
+| `(String) -> Unit` parameter | `Function1<? super String, Unit>` | Prefer a `fun interface` for Java callers |
 | `suspend fun user(id: String): User` | `Object user(String, Continuation<? super User>)` | Wrap it, see below |
 | `value class UserId(val raw: String)` parameter | Function name mangled with a hash, not callable from Java | `@JvmExposeBoxed` (experimental, Kotlin 2.2+) |
 | `fun f(list: List<Base>)` with open `Base` | `f(List<? extends Base>)` | `@JvmSuppressWildcards` |
@@ -110,7 +110,7 @@ Kotlin has declaration-site variance: `List<out E>`, `Comparable<in T>`. Java ha
 
 - In **parameter** positions, a covariant type argument becomes `? extends`, a contravariant one `? super`: `fun total(items: List<Product>)` becomes `total(List<? extends Product>)` if `Product` is open or an interface.
 - **Return** types never get wildcards, because forcing callers to deal with `? extends` in results is unpleasant.
-- **Final** type arguments get no wildcard: `List<String>` stays `List<String>`, since nothing can extend `String`.
+- **Final** covariant type arguments get no wildcard: `List<String>` stays `List<String>`, since nothing can extend `String`.
 - `@JvmSuppressWildcards` removes wildcards (on a type argument, a parameter, a function or a whole class), and `@JvmWildcard` forces one.
 
 This matters most for code generators that match types exactly. Dagger and Hilt compare Java types including wildcards, so an injected `Set<Plugin>` (where `Plugin` is an interface) is seen as `Set<? extends Plugin>`, which does not match the `Set<Plugin>` multibinding. The fix is `Set<@JvmSuppressWildcards Plugin>`. The same applies to the classic `Map<Class<out ViewModel>, @JvmSuppressWildcards Provider<ViewModel>>` in pre-Hilt ViewModel factories.
@@ -154,7 +154,7 @@ Whichever you choose, the wrapper needs a scope with a defined lifetime (not `Gl
 
 Kotlin's read-only `List` is a `java.util.List` at run time. Java callers see a mutable interface and can call `add`: depending on the implementation they get `UnsupportedOperationException` or, worse, they mutate a list your Kotlin code assumed was stable. Return defensive copies or truly immutable collections from APIs that Java code consumes.
 
-Data classes look like ordinary Java classes with getters, `equals`, `hashCode`, `toString`, `componentN()` methods and a `copy` method that requires **every** argument (no defaults in Java). Sealed classes appear as abstract classes with subclasses, so Java has no exhaustive `switch` over them unless you use Java 17+ pattern matching on a JVM that supports it, which is not something to rely on in Android Java code.
+Data classes look like ordinary Java classes with getters, `equals`, `hashCode`, `toString`, `componentN()` methods and a `copy` method that requires **every** argument (no defaults in Java). Sealed classes appear as abstract classes with subclasses, so Java has no exhaustive `switch` over them unless you use Java 21 pattern matching and compile the Kotlin side for JVM target 17 or higher, which is not something to rely on in Android Java code.
 
 ### Keywords, names and Class objects
 
@@ -191,6 +191,7 @@ const val MAX_RETRIES = 3   // public static final int, no annotation needed
 @JvmOverloads
 fun formatAmount(cents: Long, currency: String = "EUR", showSymbol: Boolean = true): String =
     buildString {
+        require(cents >= 0) { "refunds need their own formatting" }
         if (showSymbol) append(currency).append(' ')
         append(cents / 100).append('.').append((cents % 100).toString().padStart(2, '0'))
     }
@@ -199,9 +200,9 @@ class PaymentClient private constructor(
     @JvmField val baseUrl: String,     // Java reads client.baseUrl as a field
     private val timeoutMs: Long,
 ) {
-    // Java: client.isConnected() and client.setConnected(...)
+    // Java: client.isConnected()
     var isConnected: Boolean = false
-        private set                   // the setter is private, so Java sees only isConnected()
+        private set                   // a public setter would be setConnected(...)
 
     @Throws(IOException::class)       // Java's catch (IOException e) compiles
     fun charge(cents: Long): Receipt {
@@ -340,10 +341,9 @@ class UserRepositoryJava(
         val job = scope.launch {
             val outcome: Outcome<User> = try {
                 Outcome.Success(repository.user(id))
-            } catch (e: CancellationException) {
-                throw e                                   // never turn cancellation into a failure
             } catch (e: Exception) {
-                Outcome.Failure(e)
+                ensureActive()                            // we were cancelled: rethrow, never report a failure
+                Outcome.Failure(e)                        // includes a timeout inside the repository
             }
             callback.onResult(outcome)                    // delivered on the main thread
         }
@@ -455,7 +455,7 @@ class ConnectivityMonitor(private val status: StateFlow<Boolean>) {
 > **"`fun interface` is needed for Java lambdas."** Java lambdas work with any single-abstract-method interface, including plain Kotlin interfaces. `fun interface` matters for **Kotlin** callers, who otherwise must write `object : Listener {}`.
 
 > [!WARNING]
-> `@JvmOverloads` on a custom View constructor with `defStyleAttr = 0` silently drops the parent's default style. Material components lose their styling only in production themes, often discovered by designers rather than tests.
+> `@JvmOverloads` on a custom View constructor with `defStyleAttr = 0` silently drops the parent's default style. It compiles and nothing crashes, so it is usually found by eye or by a screenshot test, not by unit tests.
 
 > [!TRAP]
 > **"`internal` is invisible to Java."** It compiles to `public` with a mangled name such as `reset$app_release`. Java code can still call it, and the mangled name changes with the module, so such calls break unpredictably. Do not rely on `internal` to hide APIs from Java in a shared module.
@@ -473,7 +473,7 @@ class ConnectivityMonitor(private val status: StateFlow<Boolean>) {
 > **"`val isEnabled` and `val hasAccess` follow the same getter rule."** Only names starting with `is` keep their name for the getter (`isEnabled()`). Everything else gets `get`: `getHasAccess()`. Use `@get:JvmName("hasAccess")` if Java readability matters.
 
 > [!TRAP]
-> **"Adding a default argument is a source-compatible change, so it is safe."** For Kotlin callers it is. For Java callers and for binary compatibility of a published library it changes the JVM signature unless you use `@JvmOverloads` (which only appends overloads) or keep the old overload. Library authors need to think in JVM signatures, not Kotlin source.
+> **"Adding a default argument is a source-compatible change, so it is safe."** For Kotlin callers it is. For Java callers and for binary compatibility of a published library it changes the JVM signature. `@JvmOverloads` keeps the old Java signature only when the new parameter comes last, and already compiled Kotlin callers that relied on another default still break, because the synthetic `$default` method changes. Keep the old overload explicitly. Library authors need to think in JVM signatures, not Kotlin source.
 
 ## Interview questions
 
@@ -489,7 +489,7 @@ In practice I declare types explicitly where Java values enter Kotlin, and I pus
 
 An annotated Java type becomes a real Kotlin type: `@Nullable String` is `String?`, `@NonNull String` is `String`. Kotlin understands JSpecify, JetBrains, AndroidX and Android, JSR-305, FindBugs, Eclipse, Lombok and a few others.
 
-Strictness depends on the family. JSpecify mismatches have been errors by default since Kotlin 2.1.0. AndroidX and JetBrains annotations are enforced as errors. JSR-305 annotations produce warnings by default unless you pass `-Xjsr305=strict`. Any family can be tuned with `-Xnullability-annotations`. The Android SDK introduces new platform annotations as warnings first, so SDK updates do not break builds overnight.
+Strictness depends on the family. JSpecify mismatches have been errors by default since Kotlin 2.1.0. AndroidX and JetBrains annotations are enforced as errors. JSR-305's own `@Nonnull` and `@CheckForNull` are always enforced, but package or class defaults and custom nicknames built on them only warn unless you pass `-Xjsr305=strict`. Any family can be tuned with `-Xnullability-annotations`. The Android SDK introduces new platform annotations as warnings first, so SDK updates do not break builds overnight.
 
 For a legacy Java module I recommend JSpecify with `@NullMarked` in `package-info.java`: everything becomes non-null by default and you mark only the nullable exceptions, which is far less noise than annotating every parameter.
 
@@ -541,11 +541,11 @@ Top-level functions and properties in `Money.kt` become static members of a fina
 
 From Kotlin, a lambda converts automatically to any Java single-abstract-method interface (`Runnable`, `View.OnClickListener`), and to a Kotlin interface only if it is declared `fun interface`. From Java, lambdas work with any interface that has one abstract method, Kotlin or Java, because Java does not care about the `fun` modifier. They also work with Kotlin function types such as `Function1`, but then the Java lambda must return `Unit.INSTANCE`.
 
-Android's Kotlin-Java interop guidance follows from this: for APIs meant for Java callers, prefer a `fun interface` with a void method over a `Unit`-returning function type, and put the SAM parameter last so both languages get trailing lambda syntax.
+Android's Kotlin-Java interop guidance follows from this: for APIs meant for Java callers, prefer a `fun interface` with a void method over a `Unit`-returning function type, and put the SAM parameter last so Kotlin callers get trailing lambda syntax.
 
 ### Q11. How does a Kotlin lambda appear to Java, and what does it cost?
 
-A Kotlin function type `(A, B) -> R` is the interface `kotlin.jvm.functions.Function2<A, B, R>`. A Kotlin lambda is an object implementing it. Since Kotlin 2.0, lambdas compile with `invokedynamic` by default, so no class per lambda is generated by kotlinc; D8 then desugars the call sites for ART. Non-capturing lambdas are reused singletons, capturing ones allocate an object per creation.
+A Kotlin function type `(A, B) -> R` is the interface `kotlin.jvm.functions.Function2<A, B, R>`. A Kotlin lambda is an object implementing it. Since Kotlin 2.0, lambdas compile with `invokedynamic` by default, so no class per lambda is generated by kotlinc; D8 then desugars the call sites for ART. Non-capturing lambdas cost next to nothing (one shared instance on the JVM, a tiny empty object with recent D8), capturing ones allocate an object per creation.
 
 From Java, calling such a parameter is `onChange.invoke(theme)` and implementing it means returning `Unit.INSTANCE`. Primitive parameters are boxed through the generic interface, which matters in hot paths, which is one reason to use a `fun interface` with primitive parameters for performance-sensitive callbacks. And `inline` functions taking lambdas lose their inlining when called from Java: Java calls the compiled function body with a real lambda object.
 
@@ -572,7 +572,7 @@ These checks are why a Kotlin class called from Java fails fast instead of corru
 
 ### Q15. How do value classes and `kotlin.Result` behave when Java calls them?
 
-Inline value classes are represented by their underlying value in bytecode. To keep overloads distinct, functions that take or return them get mangled names (`charge-4n2kxR4`), which Java cannot call, and Java cannot construct the class normally. Kotlin 2.2 added `@JvmExposeBoxed` (experimental, opt-in) to generate Java-callable boxed versions, or `-Xjvm-expose-boxed` for a whole module.
+Inline value classes are represented by their underlying value in bytecode. To keep overloads distinct, functions that take them, and class members that return them, get mangled names (`charge-4n2kxR4`), which Java cannot call, and Java cannot construct the class normally. Kotlin 2.2 added `@JvmExposeBoxed` (experimental, opt-in) to generate Java-callable boxed versions, or `-Xjvm-expose-boxed` for a whole module.
 
 `kotlin.Result` is itself a value class, so a Kotlin API returning `Result<User>` is awkward from Java. For Java-facing APIs I use ordinary classes: a sealed `Outcome` with `Success` and `Failure`, or separate success and error callbacks.
 
@@ -586,7 +586,7 @@ Java to Kotlin: a no-argument `getX()` becomes a synthetic property `x`, `isX()`
 
 Four practices.
 
-1. **Type the boundary.** Add JSpecify `@NullMarked` to Java packages that Kotlin calls, fix the warnings, then promote the module to strict. That converts platform types into checked types without changing Java behaviour.
+1. **Type the boundary.** Add JSpecify `@NullMarked` to Java packages that Kotlin calls. Mismatches are errors by default, so on a large module set `-Xnullability-annotations=@org.jspecify.annotations:warn` first, fix the warnings, then return to strict. That converts platform types into checked types without changing Java behaviour.
 2. **Shape Kotlin APIs for their callers.** While Java callers exist, use `@JvmStatic`, `@JvmOverloads`, `@Throws`, `@file:JvmName` and `fun interface`, and offer non-suspending wrappers for suspend and Flow APIs. Mark these as transitional so they are removed with the last Java caller.
 3. **Migrate bottom-up.** Convert leaves and data layers first, so new Kotlin code rarely calls back into Java with awkward types, and coroutines enter at the repository boundary.
 4. **Guard with tooling.** Lint or a Detekt rule bans new Java files, the CI reports the Java percentage per module, binary compatibility checks run on modules that other teams consume, and kapt is replaced by KSP as processors allow.
@@ -636,6 +636,8 @@ class JavaDownloader private constructor(
     private val scope: CoroutineScope,
 ) : Closeable {
 
+    @Volatile private var errorListener: ErrorListener? = null
+
     fun interface ProgressListener { fun onProgress(fraction: Float) }
     fun interface ErrorListener { fun onError(error: Throwable) }
     fun interface Subscription { fun cancel() }
@@ -649,12 +651,14 @@ class JavaDownloader private constructor(
     fun observeProgress(url: String, listener: ProgressListener): Subscription {
         val job = delegate.progress(url)
             .flowOn(Dispatchers.Default)
+            .catch { errorListener?.onError(it) }   // uncaught, it would crash the partner's app
             .onEach { listener.onProgress(it) }
             .launchIn(scope + Dispatchers.Main.immediate)
         return Subscription { job.cancel() }
     }
 
     fun setErrorListener(listener: ErrorListener) {
+        errorListener = listener
         delegate.onError { listener.onError(it) }
     }
 
@@ -749,7 +753,7 @@ class HttpClientFactory @Inject constructor(
 )
 ```
 
-Alternatives: put `@JvmSuppressWildcards` on the whole class when it has several such parameters, or inject a `List` built in a `@Provides` method if ordering matters (a `Set` from multibindings has no guaranteed order, so interceptor order should not depend on it). The error would not appear for `Set<String>`, because a final type argument never gets a wildcard, which is the clue that this is a variance issue rather than a module issue.
+Alternatives: put `@JvmSuppressWildcards` on the whole class when it has several such parameters, or inject a `List` built in a `@Provides` method if ordering matters (as `List<@JvmSuppressWildcards Interceptor>`, since `List` is covariant too; a `Set` from multibindings has no guaranteed order, so interceptor order should not depend on it). The error would not appear for `Set<String>`, because a final type argument never gets a wildcard, which is the clue that this is a variance issue rather than a module issue.
 
 ## Recap
 

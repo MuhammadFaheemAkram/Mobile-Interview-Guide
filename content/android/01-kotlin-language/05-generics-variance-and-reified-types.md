@@ -97,7 +97,7 @@ flowchart TD
   A --> D["invariant: MutableList of Dog and MutableList of Animal are unrelated"]
 ```
 
-The compiler checks **positions**: with `out T`, `T` may appear only in out positions of public and protected members (return types, `val` types, type arguments of other `out` positions). A few details interviewers like:
+The compiler checks **positions**: with `out T`, `T` may appear only in out positions of non-private members (return types, `val` types, type arguments of other `out` positions). A few details interviewers like:
 
 - **Private members are not checked.** `class Box<out T>(private var value: T)` compiles, because nothing outside can write through the private setter.
 - **Constructor parameters are not positions.** `class Box<out T>(value: T)` is fine.
@@ -173,13 +173,13 @@ flowchart LR
 
 What erasure forbids or breaks:
 
-- **`is` checks on type arguments**: `x is List<String>` does not compile ("cannot check for instance of erased type"). `x is List<*>` does.
+- **`is` checks on type arguments**: for `x: Any`, `x is List<String>` does not compile ("cannot check for instance of erased type"). `x is List<*>` does.
 - **Casts are unchecked**: `x as List<String>` compiles with a warning and succeeds even if the list holds `Int`s. The `ClassCastException` comes later, at the point where an element is used as a `String`. This is called heap pollution.
 - **`T::class` inside a normal generic function**: there is no `T` at runtime to ask for.
 - **Overloads that differ only in type arguments**: `fun f(l: List<String>)` and `fun f(l: List<Int>)` have the same JVM signature, a "platform declaration clash". Fix with `@JvmName`.
 - **Creating a `T`** (`T()`) or an `Array<T>` without the class.
 
-What survives erasure matters just as much. Generic **declarations** are recorded in the class file's `Signature` attribute: the declared types of fields, method parameters and return types, and the generic supertypes of a class. Reflection reads them (`Method.getGenericReturnType()`, `Class.getGenericSuperclass()`). That is how Retrofit knows your endpoint returns `List<User>`, how Gson's `TypeToken` works (an anonymous subclass of `TypeToken<List<User>>` records `List<User>` as its generic superclass) and how Room and Moshi codegen see types. Shrinkers can strip `Signature` attributes, which is why R8 keep rules matter (see the traps).
+What survives erasure matters just as much. Generic **declarations** are recorded in the class file's `Signature` attribute: the declared types of fields, method parameters and return types, and the generic supertypes of a class. Reflection reads them (`Method.getGenericReturnType()`, `Class.getGenericSuperclass()`). That is how Retrofit knows your endpoint returns `List<User>`, how Gson's `TypeToken` works (an anonymous subclass of `TypeToken<List<User>>` records `TypeToken<List<User>>` as its generic superclass). Code generators such as Room and Moshi codegen do not need it: they read the types at compile time. Shrinkers can strip `Signature` attributes, which is why R8 keep rules matter (see the traps).
 
 ### Reified type parameters
 
@@ -224,7 +224,7 @@ fun lastUserId(cache: Map<String, String?>): String =
     cache["lastUserId"].orThrow("no user id")   // T = String?, result type String & Any = String
 ```
 
-Before `T & Any`, you had to declare two type parameters or make the bound `Any` and lose nullable inputs.
+A helper like this can also be written the older way, `fun <T : Any> T?.orThrow(message: String): T`. `T & Any` is essential when `T` itself must stay possibly nullable, as in a class or override whose type parameter you cannot bound.
 
 ### `Nothing`, covariance and sealed results
 
@@ -385,7 +385,7 @@ fun handle(payload: Any) {
     }
 
     @Suppress("UNCHECKED_CAST")
-    val unsafe = payload as List<String>   // compiles, never fails here
+    val unsafe = payload as List<String>   // fails here only if payload is not a List at all
     // println(unsafe.first().length)      // ClassCastException here if the list held Ints
 }
 
@@ -405,7 +405,7 @@ class PreferenceCodec<T : Any>(private val type: Class<T>) {
 }
 ```
 
-`Class.cast(null)` returns `null`, so a bad integer decodes to `null` rather than throwing. Note `javaObjectType`: `Int::class.java` is the primitive `int` class, which never equals the boxed `Integer` class a `PreferenceCodec<Int>` receives.
+`Class.cast(null)` returns `null`, so a bad integer decodes to `null` rather than throwing. Note `javaObjectType`: `Int::class.java` is the primitive `int` class, which never equals the boxed `Integer` class. Callers must build the codec the same way: `PreferenceCodec(Int::class.javaObjectType)`.
 
 ### Reified helpers that every Android codebase has
 
@@ -496,6 +496,7 @@ The same applies to `Map<Class<out ViewModel>, @JvmSuppressWildcards Provider<Vi
 ### A generic base DAO and a generic data source
 
 ```kotlin
+// Room 2.x package; in Room 3 it is androidx.room3
 import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Entity
@@ -575,7 +576,7 @@ Safety is relaxed explicitly: `out` when the type only produces `T`, `in` when i
 
 ### Q2. Explain `out` and `in`. Where can `T` appear in each case?
 
-`out T` makes the type **covariant**: `Source<Dog>` is a `Source<Animal>`. In exchange, `T` may appear only in out positions of public members: return types and `val` types. The type is a producer.
+`out T` makes the type **covariant**: `Source<Dog>` is a `Source<Animal>`. In exchange, `T` may appear only in out positions of non-private members: return types and `val` types. The type is a producer.
 
 `in T` makes the type **contravariant**: `Sink<Animal>` is a `Sink<Dog>`. `T` may appear only in in positions: function parameters. The type is a consumer.
 
@@ -611,7 +612,7 @@ A typical Kotlin signature that uses both: `fun <T> copyInto(source: List<T>, de
 
 - `List<*>` behaves like `List<out Any?>`. Since `List` is covariant, that is effectively the same as `List<Any?>` for reading.
 - `MutableList<Any?>` is a list you can put anything into.
-- `MutableList<*>` is a list of an unknown element type. You can read elements as `Any?` and remove or clear, but you cannot `add`, because the parameter type is projected to `Nothing`.
+- `MutableList<*>` is a list of an unknown element type. You can read elements as `Any?` and call `removeAt` or `clear`, but you cannot `add`, because the parameter type is projected to `Nothing`.
 
 Use star projections when the type argument does not matter to your code: `if (x is List<*>)`, `fun logSize(c: Collection<*>)`, `KClass<*>` in reflection. If you need to add elements, you need a real type parameter.
 
@@ -621,7 +622,7 @@ The JVM has no generic types at runtime. The compiler checks generics, then eras
 
 Consequences:
 
-- `x is List<String>` does not compile; `x is List<*>` does.
+- For `x: Any`, `x is List<String>` does not compile; `x is List<*>` does. (If `x` is already a `Collection<String>`, the check is allowed, because only the `List` part needs testing.)
 - `x as List<String>` is unchecked: it succeeds for any list and fails later when an element is used.
 - `T::class`, `T()` and `arrayOf<T>()` are not possible inside a normal generic function.
 - Two overloads that differ only in type arguments clash at the JVM level ("platform declaration clash"); `@JvmName` fixes it.
@@ -680,7 +681,7 @@ Use cases:
 - Overriding or implementing Java generic methods whose parameter or return is annotated `@NotNull T`: Kotlin can now express that precisely.
 - Helper functions that accept a possibly-null `T` and return a guaranteed non-null value: `fun <T> T.orThrow(message: String): T & Any = this ?: error(message)`.
 
-Before it existed, you either bounded `T : Any` (losing nullable inputs) or added a second type parameter.
+For a standalone function, `fun <T : Any> T?.orThrow(message: String): T` does the same job and was the usual idiom before. It does not help when `T` belongs to a class or a Java method you are overriding and cannot be bounded by `Any`: that is the case `T & Any` was added for.
 
 ### Q12. What role does `Nothing` play in generic APIs? Why can `emptyList()` return a shared instance?
 
@@ -709,13 +710,13 @@ For parameters whose types use declaration-site variant classes (such as `List`,
 
 Dagger matches binding keys literally. The multibinding provides `Set<Plugin>`, the constructor asks for `Set<? extends Plugin>`, and the graph fails with a missing binding. Fix it with `Set<@JvmSuppressWildcards Plugin>`, or annotate the whole parameter, class or file with `@JvmSuppressWildcards`. The same applies to `Map<String, Provider<ViewModel>>` style injections.
 
-### Q15. Retrofit, Moshi and Room all need generic types at runtime. How do they work despite erasure, and what does R8 have to do with it?
+### Q15. Retrofit, Moshi and Room all depend on generic types. How do they work despite erasure, and what does R8 have to do with it?
 
 There are two strategies.
 
 **Reflection on declarations.** Retrofit reads your interface methods' generic return types with `Method.getGenericReturnType()`; for `suspend` functions it reads the type argument of the trailing `Continuation` parameter. Gson reads `TypeToken` supertypes. These depend on the `Signature` attribute in the class file.
 
-**Code generation.** Room (KSP), Moshi codegen and kotlinx.serialization generate code at compile time, when full types are known. At runtime there is nothing to look up.
+**Code generation.** Room (KSP), Moshi codegen and kotlinx.serialization generate code at compile time, when full types are known, so the generated code does not depend on `Signature` attributes.
 
 R8 matters for the first strategy. In full mode, the `Signature` attribute is kept only for classes, methods and fields matched by keep rules, and optimisations such as class merging and argument removal can drop it. Libraries ship consumer keep rules for their own needs (Retrofit keeps the signatures of your service interfaces and `Continuation`), but your own reflective code needs its own rules. The symptom is classic: works in debug, crashes in release.
 
@@ -870,11 +871,11 @@ class DecodedCache(private val json: Json) {
         decode(typeOf<T>(), serializer<T>(), key, raw)
 }
 
-// Usage: val orders: List<Order> = decodedCache.get("orders:page1", body)
+// Usage: val orders: List<Order> = decodedCache.get("orders:page1:$etag", body)
 // Order must be annotated @Serializable.
 ```
 
-Why it is R8-safe: `serializer<T>()` resolves the generated serializer at compile time from the reified type, so no runtime generic signature is needed. The serialization plugin and library ship the keep rules for generated serializers. The design also shows the standard reified pattern: a small inline function that captures `typeOf<T>()` and `serializer<T>()`, and a non-inline `@PublishedApi internal` implementation so the inlined body stays tiny. The unchecked cast is safe because each cache entry is keyed by the same `KType` that produced it. Lookup is O(1) average; the `synchronized` block keeps it thread-safe, and a `ConcurrentHashMap` would be the next step if contention showed up in a trace.
+Why it is R8-safe: `serializer<T>()` resolves the generated serializer at compile time from the reified type, so no runtime generic signature is needed. The serialization plugin and library ship the keep rules for generated serializers. The design also shows the standard reified pattern: a small inline function that captures `typeOf<T>()` and `serializer<T>()`, and a non-inline `@PublishedApi internal` implementation so the inlined body stays tiny. The unchecked cast is safe because each cache entry is keyed by the same `KType` that produced it. `raw` is decoded only on a miss, so `key` must change when the body changes (include an ETag or version), and a real cache needs a size limit. Lookup is O(1) average; the `synchronized` block keeps it thread-safe but also serialises decoding, so call it off the main thread. A `ConcurrentHashMap` (which cannot store `null`) would be the next step if contention showed up in a trace.
 
 ## Recap
 

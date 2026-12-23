@@ -23,11 +23,11 @@ Android runs on the Linux kernel. Every app runs in its own Linux process with i
 - **Zygote** starts the Android runtime, preloads framework classes and resources, then waits on a socket for requests to fork new processes.
 - **system_server** is forked from Zygote at boot. It hosts the core system services: ActivityManagerService and ActivityTaskManagerService (processes, tasks and activities), PackageManagerService, WindowManagerService and many more.
 - **App processes** are forked from Zygote on request from system_server, one per app (or several, if the app asks for it).
-- **Binder** is the IPC mechanism connecting all of them. Every `startActivity`, `getSystemService(...).someCall()` and `bindService` is a Binder transaction to system_server or another process.
+- **Binder** is the IPC mechanism connecting all of them. Every `startActivity` and `bindService`, and most calls on an object from `getSystemService(...)`, are Binder transactions to system_server or another process.
 
 ```mermaid
 flowchart TD
-  K["Linux kernel: binder driver, cgroups, lmkd"] --> I["init"]
+  K["Linux kernel: binder driver, cgroups, SELinux"] --> I["init"]
   I --> Z["Zygote: ART plus preloaded framework"]
   I --> L["lmkd"]
   Z --> SS["system_server: AMS, ATMS, PMS, WMS"]
@@ -90,7 +90,7 @@ There is exactly **one `Application` instance per process**, created before any 
 
 | Callback | When | Use it for |
 | --- | --- | --- |
-| Constructor | Right after the process is specialised | Nothing; the context is not ready |
+| Constructor | First step of `bindApplication` that runs your code | Nothing; the context is not ready |
 | `attachBaseContext(base)` | Before providers | Wrapping the base context (locale), multidex on very old devices, crash reporter that must start earliest |
 | `ContentProvider.onCreate` (each provider) | After `attachBaseContext`, before `Application.onCreate` | Library auto-initialisation (App Startup) |
 | `onCreate()` | Before any activity, service or receiver of this process runs | Minimal, fast, process-aware initialisation: DI graph, crash reporting, strict mode in debug |
@@ -106,14 +106,14 @@ The application has no "on exit" callback you can rely on. A process is usually 
 
 The process's first thread becomes the **main thread** (also called the UI thread). It runs the main `Looper`, and the framework delivers **every component callback** on it: activity and fragment lifecycle, `Service.onCreate`/`onStartCommand`/`onBind`, `BroadcastReceiver.onReceive`, `ContentProvider.onCreate`, input events, drawing (`Choreographer` frames), and Compose recomposition. Only the methods of a `ContentProvider` called from another process (`query`, `insert`, `call`) run on Binder threads.
 
-The system watches the main thread through **ANR** (Application Not Responding) timeouts. From the Android documentation:
+The system watches the main thread through **ANR** (Application Not Responding) timeouts. From the Android documentation (AOSP and Pixel defaults; manufacturers can change them):
 
 | Condition | Timeout |
 | --- | --- |
 | Input event (touch, key) not handled | 5 seconds |
-| `BroadcastReceiver` not finished, app has a foreground activity | 10 seconds |
-| `startForegroundService` without `startForeground` in the service | 5 seconds |
-| `Service.onCreate` and `onStartCommand`/`onBind` not finished | "a few seconds" (longer for background services) |
+| `BroadcastReceiver` not finished | 10 seconds for a foreground-priority intent (`FLAG_RECEIVER_FOREGROUND`), 60 seconds for a background one; Android 14+ extends each up to double when the process is starved of CPU |
+| `startForegroundService` without `startForeground` in the service | 5 seconds (newer versions crash the app with `ForegroundServiceDidNotStartInTimeException`) |
+| `Service.onCreate` and `onStartCommand`/`onBind` not finished | 20 seconds foreground, 200 seconds background |
 | `JobService.onStartJob`/`onStopJob` not returning | "a few seconds" (reported to apps targeting Android 14+) |
 
 The Looper, `Handler`, `MessageQueue` and how `Dispatchers.Main` maps onto them belong to Threads, Looper, Handler & the Main Thread. The process-level point is: one thread runs your UI and your component callbacks, and blocking it for seconds gets the app an ANR dialog and a bad Android vitals score.
@@ -197,7 +197,7 @@ stateDiagram-v2
   SVC --> CACHED: service stops or is demoted
   VIS --> CACHED: no visible or active components
   CACHED --> FROZEN: about 10 s in cache on Android 14+
-  FROZEN --> CACHED: intent or binder work unfreezes
+  FROZEN --> CACHED: lifecycle event such as an intent
   CACHED --> FG: user returns
   CACHED --> DEAD: lmkd or memory limiter
   FROZEN --> DEAD: lmkd
@@ -207,7 +207,7 @@ stateDiagram-v2
 
 - **lmkd** is a userspace daemon (the old in-kernel low memory killer driver is gone). Since Android 10 it reacts to **pressure stall information (PSI)**, a kernel signal that measures how much time tasks are stalled waiting for memory, rather than to fixed free-memory thresholds. Under pressure it kills processes starting from the highest `oom_score_adj`, so cached apps die first and the foreground app last.
 - The **cached apps freezer** (Android 11+, enabled through device configuration) moves cached processes into a frozen cgroup: they keep their memory but get **no CPU at all**. On Android 14 and later a cached process is frozen 10 seconds after it becomes cached, and unfrozen as soon as a lifecycle event (an intent, a resumed activity) arrives. Synchronous Binder calls to a frozen process get it killed; context-registered broadcasts are queued until it is unfrozen. A cached app therefore cannot rely on background threads, timers or coroutines continuing: they simply stop.
-- The **Android 17 memory limiter** kills processes that exceed a limit derived from the device's total RAM, regardless of importance, aimed at leaks and outliers. Garbage Collection & the Memory Model covers it.
+- The **Android 17 memory limiter** kills processes that exceed a limit derived from the device's total RAM, even when the device is not short of memory, aimed at leaks and outliers. The limit is lower for processes that are not visible, but a visible app can be killed too. Garbage Collection & the Memory Model covers it.
 
 The design rule follows from the documentation's own advice: a cached process can be killed at any time, so it should stop all work when cached. Work that must continue needs a component that makes the process important (a foreground service with the right type) or a scheduled API that runs it later (WorkManager).
 
@@ -364,9 +364,10 @@ In practice a signature-level custom permission on the provider (`android:permis
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.MultiProcessDataStoreFactory
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.room.Room
 import java.io.File
+
+// Create each of these once per process (a DI singleton), never once per call site.
 
 // Room: both processes open the same file; invalidation must cross processes.
 fun buildDatabase(context: Context): AppDatabase =
@@ -411,8 +412,10 @@ fun Context.lastExit(): ExitReport? {
     val info = am.getHistoricalProcessExitReasons(packageName, 0, 1).firstOrNull() ?: return null
 
     val trace = if (info.reason == ApplicationExitInfo.REASON_ANR) {
-        // The main thread's stack at the ANR is near the top of the dump.
-        info.traceInputStream?.bufferedReader()?.use { reader -> reader.readLines().take(60).joinToString("\n") }
+        // The dump starts with runtime statistics: skip to the main thread's stack.
+        info.traceInputStream?.bufferedReader()?.useLines { lines ->
+            lines.dropWhile { !it.startsWith("\"main\"") }.take(60).joinToString("\n")
+        }
     } else null
 
     return ExitReport(
@@ -425,11 +428,12 @@ fun Context.lastExit(): ExitReport? {
     )
 }
 
-/** Call when something worth correlating with a later death changes (max 128 bytes). */
+/** Call when something worth correlating with a later death changes. More than 128 bytes throws. */
 @RequiresApi(Build.VERSION_CODES.R)
 fun Context.recordProcessState(screen: String, sessionId: String) {
+    val bytes = "$screen|$sessionId".toByteArray(Charsets.UTF_8)   // limit is in bytes, not characters
     getSystemService(ActivityManager::class.java)
-        .setProcessStateSummary("$screen|$sessionId".take(120).toByteArray(Charsets.UTF_8))
+        .setProcessStateSummary(bytes.copyOf(minOf(bytes.size, 128)))
 }
 ```
 
@@ -534,7 +538,7 @@ Binder is Android's IPC mechanism: a kernel driver plus user-space libraries tha
 Why not sockets or pipes:
 
 - **One copy**: the driver copies the data directly into a buffer mapped into the receiver, instead of copying into and out of the kernel.
-- **Trusted caller identity**: the kernel stamps every transaction with the caller's UID and PID, so the receiver can enforce permissions with `Binder.getCallingUid()`. Sockets would need a separate authentication scheme.
+- **Trusted caller identity**: the kernel stamps every transaction with the caller's UID and PID, so the receiver can enforce permissions with `Binder.getCallingUid()`. A socket gives no identity per call; a Unix socket only exposes the peer's credentials for the connection.
 - **Object references across processes**: Binder objects can be passed in calls; the receiver gets a proxy. Activity tokens, window tokens and callbacks rely on this.
 - **Lifecycle**: `linkToDeath` notifies you when the remote process dies; calls on a dead object throw `DeadObjectException`.
 - **Thread pool management** handled by the framework.
@@ -622,7 +626,7 @@ In 2026 most apps do not need a second process; Media3's `MediaSessionService` w
 
 The main thread runs the main `Looper`, and the framework delivers every component callback on it: activity and fragment lifecycles, `Service` callbacks, `BroadcastReceiver.onReceive`, `ContentProvider.onCreate`, input events, layout and drawing for each frame, and Compose recomposition. `ContentProvider` data methods called from other processes and AIDL methods run on Binder threads instead.
 
-The system raises an ANR when the main thread does not respond in time. Documented thresholds: an input event not handled within 5 seconds; a `BroadcastReceiver` not finished within 10 seconds when the app has a foreground activity; a service started with `startForegroundService` not calling `startForeground` within 5 seconds; `Service` lifecycle methods and `JobService.onStartJob`/`onStopJob` not returning within a few seconds.
+The system raises an ANR when the main thread does not respond in time. Documented thresholds: an input event not handled within 5 seconds; a `BroadcastReceiver` not finished within 10 seconds for a foreground-priority intent or 60 seconds for a background one (Android 14+ allows up to double when the process is starved of CPU); a service started with `startForegroundService` not calling `startForeground` within 5 seconds; `Service` lifecycle methods not returning within 20 seconds (200 in the background); `JobService.onStartJob`/`onStopJob` not returning within a few seconds.
 
 Long before an ANR, any work over a frame's budget (about 16 ms at 60 Hz, 8 ms at 120 Hz) causes jank. Typical main-thread offenders are disk I/O, synchronous Binder calls to busy services, `SharedPreferences.commit()`, JSON parsing and lock contention with background threads. StrictMode in debug builds and Perfetto traces find them. Play Console's Android vitals treats a user-perceived ANR rate above 0.47% overall (or 8% on a single device model) as bad behaviour.
 
@@ -735,11 +739,11 @@ fun openGallery(context: Context, photos: List<Bitmap>) {
 }
 ```
 
-It works with 2 photos and crashes with 10. Explain the mechanism and redesign it, including what the gallery should save for process death.
+It works with 2 small thumbnails and crashes with 10. Explain the mechanism and redesign it, including what the gallery should save for process death.
 
 #### Solution
 
-`startActivity` is a Binder call to system_server, and the `Intent` with all its extras is parcelled into the transaction. Each bitmap's pixels are copied into the parcel, and the activity's `Intent` is also kept by system_server and sent back to the app on launch and on restore. Ten full-size photos easily exceed the 1 MB per-process transaction buffer. The same `Intent` is part of the activity record, so even if the launch succeeded, saving and restoring it would hit the limit later.
+`startActivity` is a Binder call to system_server, and the `Intent` with all its extras is parcelled into the transaction. Each bitmap's pixels are copied into the parcel, and the activity's `Intent` is also kept by system_server and sent back to the app on launch and on restore. Ten 200 x 200 thumbnails in `ARGB_8888` (160,000 bytes each) already exceed the 1 MB per-process transaction buffer; one full-size photo does so alone. The same `Intent` is part of the activity record, so even if the launch succeeded, saving and restoring it would hit the limit later.
 
 Redesign: pass identifiers, keep data where it belongs.
 
@@ -811,7 +815,7 @@ class ShopApplication : Application() {
             Images.init(this)
         }
         // The push process gets nothing else: the SDK hands messages to the main process
-        // through its own IPC, or the app enqueues WorkManager work that runs in the main process.
+        // through its own IPC, or enqueues work with RemoteWorkManager (work-multiprocess).
     }
 
     private fun processName(): String =
@@ -827,7 +831,7 @@ object Images { fun init(app: Application) {} }
 
 Points to mention:
 
-- If the push process does need to write data, route it to the main process (WorkManager work, which runs in the default process unless configured otherwise, or a bound service), or open the database with multi-process support (Room `enableMultiInstanceInvalidation()`), accepting the coordination cost.
+- If the push process does need to write data, route it to the main process (a bound service, or `RemoteWorkManager` with the main process set as WorkManager's default process, since WorkManager's automatic initialisation runs only in the main process), or open the database with multi-process support (Room `enableMultiInstanceInvalidation()`), accepting the coordination cost.
 - Content providers declared by libraries are created per process they are declared in; check the merged manifest for `android:process` attributes added by dependencies.
 - Add a debug assertion or log that prints the process name in `Application.onCreate`, so a new process introduced by a dependency update is noticed in review rather than in analytics.
 

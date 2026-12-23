@@ -12,7 +12,7 @@ Functions are first-class values in Kotlin. Click listeners, `map` and `filter`,
 Interviewers use this topic to check whether you know what your code costs and why it behaves as it does:
 
 - **Semantics.** Why does `return` inside `forEach` leave the enclosing function? Why can a lambda modify a captured `var` when Java forbids it? What does `crossinline` prevent?
-- **Bytecode.** What does a lambda compile to? When does it allocate? Why are `let` and `map` free while a `Sequence` chain is not? What does `inline` cost?
+- **Bytecode.** What does a lambda compile to? When does it allocate? Why do `let` and `map` create no lambda object while a `Sequence` chain does? What does `inline` cost?
 - **API design.** Function type or `fun interface`? Default arguments or overloads? When is operator overloading clear and when is it clever?
 
 Extensions and scope functions (`let`, `apply` and friends), DSLs with receivers, and generics have their own topics in this section. Coroutines and suspend lambdas belong to the Concurrency section.
@@ -57,20 +57,20 @@ fun validate(form: Form): List<String> {
 data class Form(val email: String, val password: String)
 ```
 
-A local function that captures nothing compiles to a static method; one that captures variables compiles much like a lambda.
+A local function compiles to a private static method, and the variables it captures become extra parameters, so calling it directly allocates nothing (a captured `var` that it uses still needs a `Ref` box, explained below).
 
 ### Function types, receivers and function values
 
 A function type describes parameters and a return type: `(Int, Int) -> Int`, `() -> Unit`, `suspend (String) -> User`. It can be nullable, `((Int) -> Unit)?`, which needs parentheses.
 
-A **function type with receiver**, `String.(Int) -> Char`, is a function called on a receiver object, which is available as `this` inside the lambda. It is the basis of `apply`, `buildString`, Gradle KTS and Compose's `Modifier` and layout scopes. At the type level, `A.(B) -> C` and `(A, B) -> C` are interchangeable as values: a value of one type can be passed where the other is expected. Only the call syntax and `this` binding differ.
+A **function type with receiver**, `String.(Int) -> Char`, is a function called on a receiver object, which is available as `this` inside the lambda. It is the basis of `apply`, `buildString`, Gradle KTS and Compose's layout scopes (`RowScope.() -> Unit`). At the type level, `A.(B) -> C` and `(A, B) -> C` are interchangeable as values: a value of one type can be passed where the other is expected. Only the call syntax and `this` binding differ.
 
 You obtain function values in five ways:
 
 | Form | Example | Notes |
 | --- | --- | --- |
 | Lambda expression | `{ x: Int -> x * 2 }` | Last expression is the result; `it` for one parameter |
-| Anonymous function | `fun(x: Int): Int { return x * 2 }` | Explicit return type; `return` exits the function itself |
+| Anonymous function | `fun(x: Int): Int { return x * 2 }` | Can declare its return type; `return` exits the function itself |
 | Function reference | `::isValid`, `String::length` | Unbound: the receiver becomes the first parameter |
 | Bound reference | `validator::isValid`, `this::onClick` | Captures the receiver object |
 | Constructor reference | `::User` | A function from the constructor parameters to `User` |
@@ -117,7 +117,7 @@ flowchart TD
 
 ### Closures and captured variables
 
-A lambda captures the variables it uses from its enclosing scope. Captured `val`s are copied into the lambda object's fields (the value cannot change, so a copy is indistinguishable from sharing). Captured **`var`s** are different: Kotlin, unlike Java, lets the lambda modify them, so both the enclosing function and the lambda must see the same storage. The compiler moves the variable into a heap box: `kotlin.jvm.internal.Ref.IntRef`, `Ref.LongRef`, `Ref.BooleanRef` and so on for primitives, `Ref.ObjectRef<T>` for references.
+A lambda captures the variables it uses from its enclosing scope. Captured `val`s are copied into the lambda object's fields (the value cannot change, so a copy is indistinguishable from sharing). Captured **`var`s** are different: Kotlin, unlike Java, lets the lambda modify them, so both the enclosing function and the lambda must see the same storage. When the lambda is not inlined, the compiler moves the variable into a heap box: `kotlin.jvm.internal.Ref.IntRef`, `Ref.LongRef`, `Ref.BooleanRef` and so on for primitives, `Ref.ObjectRef<T>` for references.
 
 ```kotlin
 fun countClicks(button: android.view.View): () -> Int {
@@ -136,8 +136,8 @@ flowchart LR
 
 Consequences:
 
-- Each captured `var` costs an extra allocation, and every access goes through the box.
-- The box has no synchronisation. If the lambda runs on another thread, increments race, and the K2 compiler refuses smart casts on such variables for the same reason. For shared counters, use `AtomicInteger` or keep state in one confined place.
+- Each `var` captured this way costs an extra allocation, and every access goes through the box.
+- The box has no synchronisation. If the lambda runs on another thread, increments race, and the compiler refuses smart casts on such variables for the same reason. For shared counters, use `AtomicInteger` or keep state in one confined place.
 - A lambda that uses members of `this` (or calls a method) captures `this`. A listener lambda in an `Activity` that calls `showToast()` holds the whole `Activity`, which is how lambdas leak.
 
 ### What a lambda compiles to
@@ -149,14 +149,14 @@ Two compilation strategies exist on the JVM:
 | Class per lambda | Before Kotlin 2.0 by default; still used with `-Xlambdas=class` or `@JvmSerializableLambda` | A synthetic class implementing `FunctionN`; non-capturing lambdas use a static singleton `INSTANCE` |
 | `invokedynamic` with `LambdaMetafactory` | Default for lambdas since Kotlin 2.0; default for SAM conversions since 1.5 | The body becomes a private static method; the JVM spins the implementing class at the first call |
 
-On Android, ART does not use `LambdaMetafactory` for these call sites: D8 **desugars** every `invokedynamic` lambda back into synthetic classes at build time. The cost model on device is therefore the class model: one class per lambda in the DEX (R8 merges and removes many in release), one allocation per evaluation of a **capturing** lambda, and no allocation for a **non-capturing** lambda, which is reused as a singleton.
+On Android, ART does not use `LambdaMetafactory` for these call sites: D8 **desugars** every `invokedynamic` lambda back into synthetic classes at build time. The cost model on device is therefore the class model: one class per lambda in the DEX (R8 merges and removes many in release), and one allocation per evaluation of a **capturing** lambda. A **non-capturing** lambda has no state, so one instance can be shared: the JVM does this, and so does the class strategy. Recent D8 versions no longer generate that singleton when they desugar for Android, so on device it can be a tiny, short-lived object unless R8 optimises it away.
 
 ```mermaid
 flowchart TD
   S["Lambda in source"] --> Q1{"Passed to an inline function?"}
   Q1 -->|"yes"| IN["Body copied into the caller: no object, no call"]
   Q1 -->|"no"| Q2{"Captures variables or this?"}
-  Q2 -->|"no"| SG["Singleton instance reused: no allocation per call"]
+  Q2 -->|"no"| SG["No state: one shared instance on the JVM, a tiny empty object with recent D8"]
   Q2 -->|"yes"| AL["New object per evaluation holding the captures"]
   AL --> Q3{"Captures a var?"}
   Q3 -->|"yes"| REF["Plus a Ref box per captured var"]
@@ -186,7 +186,7 @@ What inlining enables beyond speed:
 
 - **Non-local returns**, `break` and `continue` from the lambda, because the lambda body is part of the caller.
 - **Reified type parameters**, because each call site gets its own copy where `T` is a concrete type.
-- **Smart casts across the lambda**, because K2 knows an inline lambda runs in place (exactly once, unless the function uses a contract that says otherwise).
+- **Smart casts across the lambda**, because K2 knows an inline lambda runs in place. It does not assume how many times: only a contract with `EXACTLY_ONCE` tells it that, for example to allow assigning a `val` inside the lambda.
 
 What it costs:
 
@@ -195,7 +195,7 @@ What it costs:
 - **Visibility.** A public inline function cannot call private or internal declarations, because the code will run in other modules. `@PublishedApi internal` exposes an internal declaration for this purpose only.
 - **No recursion.** An inline function cannot call itself directly.
 
-The standard library's collection operations on `Iterable` (`map`, `filter`, `forEach`, `fold`), the scope functions (`let`, `apply`, `run`, `also`, `with`), `synchronized`, `use`, `repeat` and `buildList` are all inline. `Sequence` operators are not: they store lambdas to run lazily, so each step allocates a lambda object and a wrapper sequence.
+The standard library's collection operations on `Iterable` (`map`, `filter`, `forEach`, `fold`), the scope functions (`let`, `apply`, `run`, `also`, `with`), `synchronized`, `use`, `repeat` and `buildList` are all inline. Intermediate `Sequence` operators (`map`, `filter`) are not: they store lambdas to run lazily, so each step allocates a lambda object and a wrapper sequence.
 
 ### `noinline` and `crossinline`
 
@@ -267,7 +267,7 @@ val blackFriday = PriceRule { it * 70 / 100 }
 
 Function type or `fun interface`? A function type `(Long) -> Long` is structural, concise and works with all lambda utilities. A `fun interface` gives the concept a name that shows in signatures and stack traces, allows default methods and KDoc, cannot be confused with any other `(Long) -> Long`, and is friendlier to Java callers (no `Function1`, no `Unit` return to handle). I use function types for local, short-lived callbacks and `fun interface` for public extension points and DI-bound strategies.
 
-SAM-converted lambdas compile with `invokedynamic` by default since Kotlin 1.5 and are desugared by D8 on Android, exactly as above. One semantic detail: converting the **same** lambda to a SAM type twice can produce two different objects, so `removeListener(lambda)` with a lambda that was converted again does not remove the original. Keep a reference to the converted listener object.
+SAM-converted lambdas compile with `invokedynamic` by default since Kotlin 1.5 and are desugared by D8 on Android, exactly as above. One semantic detail: converting the **same** lambda to a Java SAM type twice can produce two objects that are not equal, so `removeListener(lambda)` with a lambda that was converted again does not remove the original. Keep a reference to the converted listener object.
 
 ### `tailrec`
 
@@ -442,7 +442,7 @@ class PriceTicker {
 fun main() {
     val ticker = PriceTicker()
 
-    // Wrong: each { } creates a new object, so remove finds nothing
+    // Wrong: two { } expressions are two different objects, so remove finds nothing
     ticker.add { println("price $it") }
     ticker.remove { println("price $it") }
 
@@ -491,7 +491,7 @@ import android.view.View
 class ChartView(context: Context) : View(context) {
     private var points: List<Pair<Float, Float>> = emptyList()
 
-    // Allocated once: a capturing lambda created inside onDraw would be a new object every frame
+    // Allocated once: a comparator created inside onDraw would be a new object every frame
     private val byX = compareBy<Pair<Float, Float>> { it.first }
 
     fun setPoints(newPoints: List<Pair<Float, Float>>) {
@@ -501,7 +501,7 @@ class ChartView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        // forEach is inline: no lambda object here even though it looks like one
+        // forEach is inline: no lambda object here even though it looks like one (only the list's iterator)
         points.forEach { (x, y) -> canvas.drawCircle(x, y, 4f, paint) }
     }
 
@@ -515,7 +515,7 @@ class ChartView(context: Context) : View(context) {
 > **A bare `return` inside `forEach` "continues the loop".** `forEach` is inline, so `return` returns from the **enclosing function**. To skip an element use `return@forEach`; to stop the loop use a regular `for` loop, or `break` from the inline lambda (stable since Kotlin 2.2).
 
 > [!TRAP]
-> **"Lambdas always allocate."** A lambda passed to an inline function is not an object at all, and a non-capturing lambda is a reused singleton. Only capturing lambdas passed to non-inline functions allocate, once per evaluation, plus a `Ref` box per captured `var`.
+> **"Lambdas always allocate."** A lambda passed to an inline function is not an object at all, and a non-capturing lambda needs only one shared instance on the JVM (recent D8 versions create a tiny object instead). The cost that matters is a capturing lambda passed to a non-inline function: one object per evaluation, plus a `Ref` box per captured `var`.
 
 > [!TRAP]
 > **"`inline` makes everything faster."** It removes the lambda object and call for functions that take lambdas. Inlining a function without function-type parameters gains nothing (the JIT and R8 already inline small methods) and grows code at every call site. Large public inline functions also freeze their bodies into consumers' bytecode.
@@ -524,7 +524,7 @@ class ChartView(context: Context) : View(context) {
 > **Mixing up `noinline` and `crossinline`.** `noinline` means "keep this lambda as an object" (to store or pass it on). `crossinline` means "inline it, but it runs in another context, so forbid non-local returns". The first changes cost; the second changes allowed control flow.
 
 > [!TRAP]
-> **Removing a SAM-converted lambda.** `addListener { }` followed by `removeListener { }` with the same text removes nothing: each lambda, and each SAM conversion, is a new object. Store the listener in a `val` and pass the same reference to both calls.
+> **Removing a SAM-converted lambda.** `addListener { }` followed by `removeListener { }` with the same text removes nothing: each lambda expression is a different object, and each conversion to a Java SAM type can be too. Store the listener in a `val` and pass the same reference to both calls.
 
 > [!TRAP]
 > **Declaring defaults on an override.** An overriding function cannot declare default values; it always uses the base declaration's defaults. If a subclass needs different defaults, it needs a different function (or a factory), not an override.
@@ -568,7 +568,7 @@ It prints `checked 1`, `checked 3`, then `found 4`.
 
 ### Q3. What is the difference between a lambda and an anonymous function?
 
-Both create function values. A lambda (`{ x -> x * 2 }`) infers its return type from the last expression; a bare `return` inside it returns from the enclosing function, which is only allowed when the lambda is inlined. An anonymous function (`fun(x: Int): Int { return x * 2 }`) has an explicit return type and its `return` always returns from itself.
+Both create function values. A lambda (`{ x -> x * 2 }`) infers its return type from the last expression; a bare `return` inside it returns from the enclosing function, which is only allowed when the lambda is inlined. An anonymous function (`fun(x: Int): Int { return x * 2 }`) can declare its return type, and its `return` always returns from itself.
 
 I reach for anonymous functions when a callback has several early exits that should leave only the callback, because `return@label` in a long lambda is easy to misread. Otherwise lambdas are idiomatic.
 
@@ -576,13 +576,13 @@ I reach for anonymous functions when a callback has several early exits that sho
 
 Java requires captured locals to be effectively final because the lambda receives a copy. Kotlin allows mutation by moving a captured `var` into a heap box: `Ref.IntRef`, `Ref.ObjectRef` and similar classes from `kotlin.jvm.internal`. The enclosing function and every lambda that captures the variable share the same box, so writes are visible on both sides.
 
-The trade-offs: an extra allocation per captured `var`, and no thread safety, because the box is a plain field. If the lambda runs on another thread, increments race. For shared state I use `AtomicInteger` or a confined `MutableStateFlow`, and the K2 compiler signals the risk by refusing smart casts on locals captured and modified in lambdas.
+The trade-offs: an extra allocation per captured `var`, and no thread safety, because the box is a plain field. If the lambda runs on another thread, increments race. For shared state I use `AtomicInteger` or a confined `MutableStateFlow`, and the compiler signals the risk by refusing smart casts on locals captured and modified in lambdas.
 
 ### Q5. What does a lambda compile to, and what does it cost on Android?
 
 Since Kotlin 2.0, non-inlined lambdas compile by default to an `invokedynamic` call site bootstrapped by `LambdaMetafactory`, with the body in a private static method (SAM conversions have done this since 1.5). On Android, D8 desugars those call sites into synthetic classes at build time, so on device a lambda is an object of a generated class implementing `FunctionN` or the SAM interface.
 
-The cost: no allocation for a non-capturing lambda (a reused singleton), one allocation per evaluation for a capturing lambda, an extra `Ref` box per captured `var`, boxing of primitive arguments when invoked through the generic `FunctionN` interface, and some DEX size per lambda class (R8 merges many in release). A lambda passed to an inline function costs nothing: it is not an object.
+The cost: next to nothing for a non-capturing lambda (a shared instance on the JVM; recent D8 versions create a tiny object instead), one allocation per evaluation for a capturing lambda, an extra `Ref` box per captured `var`, boxing of primitive arguments when invoked through the generic `FunctionN` interface, and some DEX size per lambda class (R8 merges many in release). A lambda passed to an inline function costs nothing: it is not an object.
 
 > [!SENIOR]
 > I relate this to measurable outcomes rather than folklore: lambda allocation rarely matters, except in per-frame or per-item code (`onDraw`, scroll listeners, comparators inside sorts, `RecyclerView` binding, hot Compose code). There I check with the Allocation tracker in the Android Studio profiler or a Perfetto trace, hoist the lambda to a field or make the helper inline, and let Compose's strong skipping handle callback lambdas in composables.
@@ -613,7 +613,7 @@ I use function types for short-lived callbacks inside a module, and `fun interfa
 
 ### Q10. Why might `removeListener` not remove a listener that was added with a lambda?
 
-Because the two lambdas are different objects. Each lambda expression is a new function object (if it captures anything), and converting a Kotlin function value to a Java SAM interface can create a new wrapper object each time. `addListener { handle() }` followed by `removeListener { handle() }` passes two distinct instances, and `equals` on them is identity.
+Because the two lambdas are different objects. Two lambda expressions are two objects even when their text is the same, and converting a Kotlin function value to a Java SAM interface can create a new wrapper object each time. `addListener { handle() }` followed by `removeListener { handle() }` passes two distinct instances, and `equals` on them is identity.
 
 The fix is to create the listener once, store it in a property, and pass that reference to both calls. Bound method references (`this::onChange`) are compared with `equals` that considers the receiver and the function in Kotlin, but after a SAM conversion you still get a new wrapper, so I store the converted object as well.
 
@@ -806,7 +806,7 @@ Design points:
 - `fun interface Validator<in T>` gives the concept a name, lets callers write rules as lambdas through SAM conversion, and the `in` variance lets a `Validator<CharSequence>` be used where a `Validator<String>` is needed (see the Generics topic).
 - `and` is `infix` because the composition is the point of the API; it returns a new validator and mutates nothing.
 - `invoke` is an operator because calling a validator is its only operation.
-- Each validator is a capturing lambda converted to the interface: one allocation per created rule, once, not per validation. Validation is O(total rule cost), and `+` on lists allocates a new list per combination step, which is fine for form-sized inputs. For large rule sets, collect into one `buildList` instead.
+- Each validator is a lambda converted to the interface: one allocation per created rule, once, not per validation. Validation is O(total rule cost), and `+` on lists allocates a new list per combination step, which is fine for form-sized inputs. For large rule sets, collect into one `buildList` instead.
 - A real form would return structured errors (an error code per field) rather than strings, so the UI can localise them; the composition design stays the same.
 
 ## Recap
@@ -816,7 +816,7 @@ Design points:
 - Function types are `FunctionN` interfaces on the JVM; `A.(B) -> C` and `(A, B) -> C` are interchangeable values; non-inlined calls box primitives.
 - Bare `return` in a lambda is non-local and needs an inline function; `return@label` is local; anonymous functions always return from themselves.
 - Captured `var`s live in `Ref` boxes shared by the function and its lambdas, with no thread safety.
-- Since Kotlin 2.0 lambdas use `invokedynamic`, which D8 desugars into classes on Android: non-capturing lambdas are singletons, capturing ones allocate per evaluation.
+- Since Kotlin 2.0 lambdas use `invokedynamic`, which D8 desugars into classes on Android: capturing lambdas allocate per evaluation, non-capturing ones cost next to nothing.
 - `inline` copies the function and its lambdas into callers: no objects, non-local returns, `reified` types; the costs are code size and bodies frozen into consumers.
 - `noinline` keeps a lambda as an object; `crossinline` inlines it but forbids non-local returns because it runs in another context.
 - `fun interface` enables SAM conversion for Kotlin interfaces; store converted listeners to remove them later.

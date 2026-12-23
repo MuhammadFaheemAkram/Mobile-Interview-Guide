@@ -52,7 +52,7 @@ flowchart LR
   P -. "safe direction: long-lived holds nothing short-lived" .-> OK["Application context, Flows, data"]
 ```
 
-The arrows in the main chain are all leaks: each points from a longer lifetime to a shorter one. The safe pattern is the opposite: short-lived objects reference long-lived ones (an Activity holds its ViewModel, a ViewModel holds a repository), and long-lived objects expose data (a `Flow`) that short-lived objects observe with lifecycle awareness.
+The first three arrows in the main chain are leaks: each points from a longer lifetime to a shorter one, and the last shows what is retained with them. The safe pattern is the opposite: short-lived objects reference long-lived ones (an Activity holds its ViewModel, a ViewModel holds a repository), and long-lived objects expose data (a `Flow`) that short-lived objects observe with lifecycle awareness.
 
 ### Why leaking an Activity is so expensive
 
@@ -93,13 +93,13 @@ So a coroutine leaks when:
 - it collects an infinite flow (a `SharedFlow`, a `StateFlow`, a `callbackFlow` from a sensor) in such a scope,
 - a `callbackFlow` registers a callback with a long-lived system service and never unregisters it, because `awaitClose` was omitted.
 
-`viewModelScope` is cancelled in `onCleared`, `lifecycleScope` at `onDestroy`, and `repeatOnLifecycle(STARTED)` cancels the collection on `onStop`, so code that uses them correctly does not leak. Collecting in `lifecycleScope.launch { flow.collect { } }` without `repeatOnLifecycle` does not leak the Activity (it stops at `onDestroy`), but it keeps upstream work running while the app is in the background, which is a resource problem rather than a leak.
+`viewModelScope` is cancelled when the ViewModel is cleared, `lifecycleScope` at `onDestroy`, and `repeatOnLifecycle(STARTED)` cancels the collection on `onStop`, so code that uses them correctly does not leak. Collecting in `lifecycleScope.launch { flow.collect { } }` without `repeatOnLifecycle` does not leak the Activity (it stops at `onDestroy`), but it keeps upstream work running while the app is in the background, which is a resource problem rather than a leak.
 
 ### How LeakCanary detects a retained object
 
 LeakCanary is a debug-only library from Square. Adding the dependency is enough: it installs itself in the main process through a `ContentProvider`, so it runs before `Application.onCreate` with no code.
 
-1. **Watching**: it hooks lifecycle callbacks to learn when objects should die. It watches destroyed Activities, destroyed Fragments, Fragment views after `onDestroyView`, cleared ViewModels, detached root views (dialogs, toasts and other windows) and destroyed Services. You can also watch your own objects.
+1. **Watching**: it hooks lifecycle callbacks to learn when objects should die. It watches destroyed Activities, destroyed Fragments, Fragment views after `onDestroyView`, cleared ViewModels, detached root views (toasts, tooltips and other windows; dismissed dialogs only if you switch that on) and destroyed Services. You can also watch your own objects.
 2. **Weak references**: each watched object is wrapped in a `KeyedWeakReference` (a `WeakReference` with a unique key and a watch timestamp) registered with a `ReferenceQueue`, and stored in the `ObjectWatcher`.
 3. **Waiting**: after 5 seconds, it removes every reference that the GC has already enqueued. Whatever remains is **retained** (it might still be on its way out).
 4. **Confirming**: when retained objects exist, it triggers a GC (`Runtime.gc()`, a short wait, finalisation) and checks again.
@@ -163,7 +163,7 @@ Shark is LeakCanary's heap analysis library, written in Kotlin to be fast and me
 
 How to read it:
 
-- **Top**: the GC root. "System class" means a static field of a loaded class, the most common root in app leaks.
+- **Top**: the GC root. "System class" means a class the runtime keeps loaded, whose static fields are always reachable. For your own classes the trace often starts one step earlier, at the `PathClassLoader` held from native code, and then reaches the class and its static field: the most common start of an app leak.
 - **Each node**: an object, its leak status with the reason, and the reference (`↓`) to the next node.
 - **Bottom**: the leaking object, here a destroyed Activity.
 - **Suspects**: the underlined references. `listeners` is a static list that keeps growing; `[0]` is the element; `this$0` is the anonymous listener's reference to its outer Activity.
@@ -184,9 +184,9 @@ LeakCanary cannot know whether a leak is a library leak until it has analysed th
 - **LeakCanary 2.14** (April 2024) is the latest stable release. The 3.0 line is in alpha (alpha 9 in June 2026), with heap growth detection for unbounded growth (comparing heap dumps across repeated scenarios in instrumentation and UI Automator tests) and a minimum SDK raised to 26.
 - **Android Studio Profiler**: the "Analyze Memory Usage (Heap Dump)" task shows instance counts, shallow size, retained size, native size, depth from GC roots and the reference chain for each instance. The "Activity/Fragment leaks" filter lists destroyed Activities and Fragments still in memory; the "Duplicate Bitmaps" filter finds identical bitmaps decoded twice.
 - **LeakCanary in the Profiler**: Android Studio Quail 2 (July 2026) adds a dedicated LeakCanary task in the Profiler that moves the analysis from the device to the development machine, so it is much faster than on-device analysis, and links leak traces to source with go to declaration.
-- **Perfetto heap dump explorer**: the default heap dump viewer in recent tooling, with retained sizes, allocation hierarchies and paths from GC roots.
+- **Perfetto heap dump explorer**: opens a heap dump in the Perfetto UI, with retained sizes and paths from GC roots.
 - **Command line**: `adb shell am dumpheap <package> /data/local/tmp/app.hprof` captures a dump from a debuggable app; `hprof-conv` converts Android hprof files to the standard format for Eclipse MAT.
-- **Production**: `ProfilingManager` (API 35+) can capture heap dumps from real users, including at `OutOfMemoryError` and, on Android 17, on memory anomalies just before the system kills the app.
+- **Production**: `ProfilingManager` (API 35+) can capture heap dumps from real users. On Android 17 it can do so automatically at an `OutOfMemoryError` (`TRIGGER_TYPE_OOM`) and on memory anomalies just before the system kills the app (`TRIGGER_TYPE_ANOMALY`).
 
 ### Preventing leaks by design
 
@@ -366,9 +366,9 @@ class CheckoutViewModel(
     // Both would keep the first Activity alive after rotation, because the ViewModel survives it.
 
     fun pay() {
-        viewModelScope.launch {                    // cancelled in onCleared
+        val cartId = savedState.get<String>("cartId") ?: return
+        viewModelScope.launch {                    // cancelled when the ViewModel is cleared
             _state.update { it.copy(loading = true) }
-            val cartId = savedState.get<String>("cartId") ?: return@launch
             val ok = repository.pay(cartId)
             _state.update { it.copy(loading = false) }
             _events.send(if (ok) CheckoutEvent.OpenPayment else CheckoutEvent.ShowError(R.string.payment_failed))
@@ -523,7 +523,7 @@ class CheckoutFlowTest {
 > **"LeakCanary only finds Activity leaks."** It watches Activities, Fragments, Fragment views, ViewModels, detached root views and Services automatically, and any object you pass to `expectWeaklyReachable`. It does not find unbounded growth of reachable objects in 2.x; that is what the heap growth detection in the 3.0 alphas targets.
 
 > [!WARNING]
-> Shipping `leakcanary-android` in a release build means heap dumps that freeze the app on user devices and write files with user data. Keep it in `debugImplementation`, keep any configuration in a debug source set, and use a dedicated release integration or `ProfilingManager` if you want production data.
+> Do not ship `leakcanary-android` in a release build. By default it throws at startup in a non-debuggable app, and if you override that check it freezes the app on user devices to dump the heap and writes files with user data. Keep it in `debugImplementation`, keep any configuration in a debug source set, and use a dedicated release integration or `ProfilingManager` if you want production data.
 
 > [!TRAP]
 > **"A Fragment leak means the Fragment instance is leaked."** Most Fragment leaks are of the **view**: the Fragment is legitimately alive on the back stack, but its binding or adapter still references the destroyed view tree. LeakCanary reports these as Fragment view leaks after `onDestroyView`.
@@ -650,7 +650,7 @@ Then object inspectors label each node: `Leaking: YES` when the object's state p
 
 ```text
 ├─ com.example.app.SessionManager instance
-│    Leaking: NO (SessionManager↓ is not leaking)
+│    Leaking: NO (a custom inspector marks it as a singleton)
 │    ↓ SessionManager.callbacks
 │                     ~~~~~~~~~
 ├─ java.util.ArrayList instance
@@ -695,7 +695,7 @@ Typical workflow: LeakCanary notifies a leak, you read the trace, if the trace i
 
 Compose removes many View-era leaks (no bindings to clear, no adapters holding views), but adds its own:
 
-- **Passing composition objects outward**: storing `LocalContext.current` (the Activity), a `NavController`, a `SnackbarHostState` or a lambda capturing remembered state in a ViewModel or singleton. The ViewModel survives rotation, the composition does not.
+- **Passing composition objects outward**: storing `LocalContext.current` (the Activity), a `NavController` or a lambda capturing remembered state in a ViewModel or singleton. The ViewModel survives rotation, the composition does not.
 - **Registrations without `onDispose`**: adding a lifecycle observer, a broadcast receiver or a listener in a `SideEffect` or `LaunchedEffect` with no removal. Use `DisposableEffect` and unregister in `onDispose`.
 - **Remembering long-lived objects with the wrong key**: `remember { HeavyController(context) }` without the context as a key keeps a controller bound to a stale context after the context changes.
 - **Leaking the host Activity**: in a single-Activity Compose app, leaking the Activity retains the entire composition and all state trees, which is why the Profiler documentation calls Activity leak detection critical for Compose apps.
@@ -716,10 +716,10 @@ Add a cheap fourth layer in review: lint or Detekt rules for `GlobalScope`, `Con
 
 You cannot ship debug LeakCanary, but you can measure symptoms and sample causes:
 
-- **Exit reasons**: on each start, read `ApplicationExitInfo` and report low-memory kills and, on Android 17, memory-limiter kills (`MemoryLimiter:AnonSwap` in the description on 37.0 and 37.1, `REASON_MEMORY_LIMITER` from 37.2) with the `pss` and `rss` at death.
+- **Exit reasons**: on each start, read `ApplicationExitInfo` and report low-memory kills and, on Android 17, memory-limiter kills (`MemoryLimiter:AnonSwap` in the description on 37.0 and 37.1, also `REASON_MEMORY_LIMITER` from 37.2) with the `pss` and `rss` at death.
 - **Session memory metrics**: sample PSS or Java heap usage at the end of key journeys and plot by app version. A leak introduced in a release shows as a step change.
 - **Lightweight retained-screen counter**: in release builds, watch destroyed Activities with weak references and report how many are still reachable a while later (no heap dump, just a count and class names). It is cheap and points at the screen.
-- **Heap dumps from real users**: `ProfilingManager` (API 35+) can collect heap dumps with system-side triggers, including on `OutOfMemoryError` and, on Android 17, memory anomalies just before the kill. Sample a small percentage, strip or analyse on device, and respect privacy since dumps contain user data.
+- **Heap dumps from real users**: `ProfilingManager` (API 35+) can collect heap dumps on request and, on Android 17, through system-side triggers: on `OutOfMemoryError` and on memory anomalies just before the kill. Sample a small percentage, strip or analyse on device, and respect privacy since dumps contain user data.
 
 > [!SENIOR]
 > I treat memory like crash rate: a release gate on the Android vitals and exit-reason dashboards. The retained-screen counter is the highest-value piece, because it turns "memory is up 15%" into "`CheckoutActivity` is retained after close on 3% of sessions", which a single engineer can fix in a day.
@@ -830,7 +830,7 @@ This assumes `ScoreFeed` exposes `scores: Flow<String>` (a `callbackFlow` with `
 
 ### Problem 2: A release-safe retained Activity monitor
 
-Write a small component for release builds that reports Activities still reachable some time after `onDestroy` (when not caused by a configuration change), without heap dumps. It must not itself keep Activities alive.
+Write a small component for release builds that reports Activities still reachable some time after `onDestroy` (including one caused by a configuration change), without heap dumps. It must not itself keep Activities alive.
 
 #### Solution
 
@@ -848,23 +848,23 @@ class RetainedActivityMonitor(
 ) : Application.ActivityLifecycleCallbacks {
 
     private val handler = Handler(Looper.getMainLooper())
-    private val watched = mutableListOf<WeakReference<Activity>>()   // main thread only
+    private val retained = mutableListOf<WeakReference<Activity>>()  // main thread only
 
     override fun onActivityDestroyed(activity: Activity) {
         // Watch configuration-change destroys too: the old instance must still die, and
         // a ViewModel or singleton holding it is exactly the leak this should catch.
         val ref = WeakReference(activity)
-        watched += ref
         val className = activity.javaClass.name                       // capture the name, not the Activity
         handler.postDelayed({ check(ref, className) }, delayMillis)
     }
 
     private fun check(ref: WeakReference<Activity>, className: String) {
-        watched.removeAll { it.get() == null }                       // prune collected entries
+        retained.removeAll { it.get() == null }                      // prune collected entries
         if (ref.get() != null) {
             // Still reachable after the delay. Not proof (no GC may have run), so report as a signal
             // and rely on aggregate rates, not individual events.
-            report(className, watched.count { it.get() != null })
+            retained += ref
+            report(className, retained.size)
         }
     }
 

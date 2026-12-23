@@ -9,7 +9,7 @@ tags: [android, kotlin, null-safety, smart-casts, when, equality, boxing, latein
 
 Kotlin's basics look simple, and that is why interviewers use them as a filter. "What is the difference between `val` and `var`?" has a one-line answer, but the follow-ups ("is a `val` immutable?", "why does this smart cast fail?", "what does `!!` compile to?", "why is `a === b` true for 100 and false for 1000?") separate engineers who write Kotlin from engineers who understand what the compiler and the JVM do with it.
 
-Null safety is the headline feature. Kotlin moves the billion-dollar mistake from runtime to compile time by splitting every type into a non-null and a nullable version. On Android this matters twice: most crash reports in a Java codebase were `NullPointerException`s, and Kotlin code still calls a huge Java surface (the Android framework, older libraries) where nullability is unknown.
+Null safety is the headline feature. Kotlin moves the billion-dollar mistake from runtime to compile time by splitting every type into a non-null and a nullable version. On Android this matters twice: `NullPointerException` was one of the most common crashes in Java codebases, and Kotlin code still calls a huge Java surface (the Android framework, older libraries) where nullability is not always declared.
 
 This page covers the core language model you are expected to reason about without an IDE:
 
@@ -66,7 +66,7 @@ fun square(x: Int) = x * x     // return type inferred as Int
 fun log(msg: String) { }       // block body: return type is Unit
 ```
 
-Inference is local and deterministic, but it is not always what you meant. `val ids = listOf(1, 2, null)` is `List<Int?>`, and `val x = if (flag) 1 else "one"` is `Any` (the closest common supertype; in practice `Comparable<*> & java.io.Serializable`, shown as `Any` in the IDE). Public and library APIs should declare types explicitly so that a change in the body cannot silently change the signature. Kotlin's explicit API mode (`explicitApi()` in Gradle) enforces this for libraries.
+Inference is local and deterministic, but it is not always what you meant. `val ids = listOf(1, 2, null)` is `List<Int?>`, and a local `val x = if (flag) 1 else "one"` is the closest common supertype, `Comparable<*> & java.io.Serializable`, which is rarely useful. Public and library APIs should declare types explicitly so that a change in the body cannot silently change the signature. Kotlin's explicit API mode (`explicitApi()` in Gradle) enforces this for libraries.
 
 ### Everything that can be an expression is one
 
@@ -109,14 +109,14 @@ flowchart TD
 
 - **`Any`** is the root of all non-null types, with three members: `equals`, `hashCode` and `toString`. It maps to `java.lang.Object`. `Any?` is the true top type.
 - **`Unit`** is a type with exactly one value, the object `Unit`. A function that "returns nothing" returns `Unit`. On the JVM such a function compiles to `void`; the `Unit` instance only appears where a real value is required, such as a generic `() -> Unit` lambda or `Deferred<Unit>`. Because `Unit` is a real type, generic code does not need a special `void` case the way Java's `Callable<Void>` does.
-- **`Nothing`** is the bottom type: it has **no values** and is a subtype of every type. An expression of type `Nothing` never completes normally. `throw` is an expression of type `Nothing`, and so are calls to `TODO()`, `error()` and any function you declare as returning `Nothing`. The compiler uses it for flow analysis: code after a `Nothing` call is unreachable, and a variable is smart cast after `?: return` or `?: throw`.
+- **`Nothing`** is the bottom type: it has **no values** and is a subtype of every type. An expression of type `Nothing` never completes normally. `throw` is an expression of type `Nothing`, and so are calls to `TODO()`, `error()` and any function you declare as returning `Nothing`. The compiler uses it for flow analysis: code after a `Nothing` call is unreachable, and `x ?: return` or `x ?: throw ...` has a non-null type.
 - **`Nothing?`** has exactly one value, `null`. That is why `val x = null` infers `Nothing?`, and why `null` can be assigned to any nullable type.
 
 ```kotlin
 fun fail(message: String): Nothing = throw IllegalStateException(message)
 
 val user = repository.find(id) ?: fail("User $id not found")
-// user is smart cast to the non-null type here, because fail() returns Nothing
+// user has the non-null type User here, because fail() returns Nothing
 ```
 
 ### Nullable types and what the compiler generates
@@ -145,7 +145,7 @@ The operators:
 Safe calls chain and short-circuit: `order?.customer?.address?.city` is `null` as soon as any link is `null`, and the rest of the chain is not evaluated. The right-hand side of `?:` is only evaluated when needed, and because `return` and `throw` are expressions, `?: return` and `?: throw` are the idiomatic early exits.
 
 > [!NOTE]
-> Platform types (shown as `String!` in the IDE) are what Kotlin sees for Java values without nullability annotations. The compiler lets you treat them as either nullable or non-null and inserts no check until you assign them to a non-null declared type. The Java for Android section covers them in depth with the annotation families Kotlin understands.
+> Platform types (shown as `String!` in the IDE) are what Kotlin sees for Java values without nullability annotations. The compiler lets you treat them as either nullable or non-null and inserts no check until you use them where a non-null type is expected (a declared type, a parameter). The Java for Android section covers them in depth with the annotation families Kotlin understands.
 
 ### Smart casts: how they work and when they fail
 
@@ -171,7 +171,7 @@ A smart cast requires a **stable** value. The compiler refuses when another piec
 | Local `val` | Yes | Assigned once |
 | Local `var` not modified between check and use, not captured by a lambda that modifies it | Yes | Data flow proves it unchanged |
 | Local `var` captured and modified by a lambda | No | The lambda could run concurrently or later |
-| `private` or `internal` `val` property without a custom getter, same module | Yes | Final field read |
+| `val` property of any visibility, not `open`, without a custom getter, same module | Yes | Final field read |
 | `val` property that is `open`, has a custom getter, or is delegated | No | Each read may return a different value |
 | `val` property declared in **another module** | No | Its implementation could change without recompiling you |
 | Mutable `var` property of a class | No | Another thread or call could reassign it |
@@ -192,7 +192,7 @@ class ProfileScreen {
 }
 ```
 
-The K2 compiler (the only compiler since Kotlin 2.x removed K1) extended smart casts in Kotlin 2.0. The cases interviewers might mention:
+The K2 compiler (default since Kotlin 2.0, and the only one since 2.4 removed K1) extended smart casts in Kotlin 2.0. The cases interviewers might mention:
 
 - A type check stored in a local `val` is remembered: `val isCat = animal is Cat; if (isCat) animal.purr()` works.
 - `if (a is B || a is C)` smart casts to the closest common supertype of `B` and `C`.
@@ -267,14 +267,14 @@ println(boxedA === anotherBoxedA) // false: two Integer objects (the compiler wa
 
 The compiler **inlines** the value at every use site, and on the JVM the declaration becomes a `public static final` field. Two consequences:
 
-- `const` values can be used in annotations (`@Database(version = DB_VERSION)`) and in `when` branches that require constants.
+- `const` values can be used in annotations (`@Database(version = DB_VERSION)`), which accept only constants. (`when` branches do not need them: any expression works there, unlike Java's `switch`.)
 - If a library changes a `const val` and a dependent module is not recompiled, the dependent module keeps the **old** value. Within one Gradle build this is handled by incremental compilation; across published binaries it is a real versioning hazard.
 
-A plain `val` at the top level is read through a getter (or a static field access) at runtime, so changes are seen without recompiling callers. Kotlin 2.4 has an experimental option (`-Xintrinsic-const-evaluation`) that lets more standard library calls, such as string operations, be evaluated at compile time; it does not change the rules above for stable code.
+A plain `val` at the top level is read through a getter (or a static field access) at runtime, so changes are seen without recompiling callers. Kotlin 2.5 made improved compile-time constants stable (experimental in 2.4): more standard library calls, such as `trim()` and `uppercase()` on constant strings, and unsigned arithmetic are allowed in a constant expression.
 
 ### String templates and raw strings
 
-`"Hello, $name"` and `"Total: ${items.sumOf { it.price }}"` are templates. The compiler builds them with a `StringBuilder`, or, for JVM target 9 and above, with an `invokedynamic` call to `StringConcatFactory`, which D8 desugars for older Android API levels. A template inside a loop still allocates a new string each time, so use `buildString { }` to assemble large text.
+`"Hello, $name"` and `"Total: ${items.sumOf { it.price }}"` are templates. The compiler builds them with a `StringBuilder`, or, for JVM target 9 and above, with an `invokedynamic` call to `StringConcatFactory`, which D8 turns back into `StringBuilder` code for Android. A template inside a loop still allocates a new string each time, so use `buildString { }` to assemble large text.
 
 Raw strings (`"""..."""`) do not process escapes and can span lines; `trimIndent()` and `trimMargin()` remove the source indentation. Because `$` starts a template, writing JSON schemas or shell snippets used to need `${'$'}`. **Multi-dollar interpolation**, stable since Kotlin 2.2, fixes that: prefix the literal with `$$` and only `$$` starts a template, while a single `$` is literal text.
 
@@ -381,7 +381,7 @@ fun shippingLabel(order: Order?): String {
     // Elvis with an expression of type Nothing for an early exit
     val customer = order?.customer ?: return "Order has no customer"
 
-    // customer is smart cast to Customer (non-null) from here on
+    // customer has the non-null type Customer from here on
     return buildString {
         append(customer.name)
         append(", ")
@@ -603,7 +603,7 @@ This matters because it lets you write `val x = when (...) { ... }` instead of d
 
 `Unit` is a type with a single value, the `Unit` object. It is the return type of functions that return no useful value. On the JVM those functions compile to `void`, and `Unit` appears only where a real object is needed, such as a generic `() -> Unit` lambda. Unlike Java's `Void`, you never need a special case in generic code.
 
-`Nothing` has no values and is a subtype of every type. It is the type of an expression that never completes normally: `throw`, `return`, `TODO()`, `error()`, or an infinite loop. The compiler uses it for flow analysis: code after it is unreachable, and `val user = find() ?: throw ...` smart casts `user` to non-null. `Nothing?` has one value, `null`, which is why `null` fits every nullable type.
+`Nothing` has no values and is a subtype of every type. It is the type of an expression that never completes normally: `throw`, `return`, `TODO()` or `error()`. The compiler uses it for flow analysis: code after it is unreachable, and `val user = find() ?: throw ...` gives `user` a non-null type. `Nothing?` has one value, `null`, which is why `null` fits every nullable type.
 
 ### Q4. How does Kotlin's null safety work at compile time and at runtime?
 
@@ -611,7 +611,7 @@ At compile time, every type has a non-null and a nullable form. The compiler rej
 
 At runtime there is no separate nullable type: `String` and `String?` are both `java.lang.String`. The compiler records nullability in metadata and in `@NotNull`/`@Nullable` annotations, and inserts checks where untrusted values can enter Kotlin code: `Intrinsics.checkNotNullParameter` at the start of public functions (so a Java caller passing `null` fails immediately with the parameter name), `checkNotNullExpressionValue` when a Java result is assigned to a non-null type, and a null check for every `!!`.
 
-The trade-off is a few cheap checks in public entry points. In release builds, these parameter checks can be removed with R8 rules if profiling shows they matter, which is rare. The value is that a null crashes at the boundary where it entered, not five calls later.
+The trade-off is a few cheap checks in public entry points. In release builds, R8 processes them with `-processkotlinnullchecks`: the AGP 9 default, `remove_message`, keeps the check but drops the message, so the parameter name appears only in debug builds; `remove` strips the checks. The value is that a null crashes at the boundary where it entered, not five calls later.
 
 ### Q5. What does this print?
 
@@ -678,7 +678,7 @@ It prints `true`, `false`, `true`.
 
 `a` is a primitive `int`. Assigning it to `Int?` boxes it with `Integer.valueOf`. That method returns cached instances for -128 to 127 and allocates new objects outside that range. `b` and `c` hold two different `Integer(128)` objects, so `==` (equals) is `true` and `===` (identity) is `false`. `d` and `e` share the cached `Integer(127)`, so `===` is `true`.
 
-The lesson for production code: never compare boxed numbers by identity, and be aware that nullable and generic numbers allocate. The compiler reports a deprecation warning for identity checks on these types for exactly this reason.
+The lesson for production code: never compare boxed numbers by identity, and be aware that nullable and generic numbers allocate. The compiler reports a warning for identity checks on these types for exactly this reason.
 
 ### Q10. How are Kotlin's numeric types represented on the JVM?
 
@@ -690,7 +690,7 @@ The practical guidance: use `IntArray` or primitive collections for large numeri
 
 `const val` is a compile-time constant: a primitive or `String` initialised with a constant expression, declared at the top level, in an `object` or in a companion object. The compiler inlines the value at every use site and emits a `public static final` field.
 
-A plain `val` is read at runtime through a getter or field access. Use `const` for values needed in annotations (`@Database(version = ...)`), in `when` branches that must be constants, and for true constants such as keys and limits. Do not use it for values that might change between library versions: consumers compiled against the old version keep the old value.
+A plain `val` is read at runtime through a getter or field access. Use `const` for values needed in annotations (`@Database(version = ...)`) and for true constants such as keys and limits. Do not use it for values that might change between library versions: consumers compiled against the old version keep the old value.
 
 ### Q12. What are guard conditions in `when`?
 
@@ -708,7 +708,7 @@ The value of this is in maintenance: add a new subtype to a sealed `UiState` and
 
 Very small. `?.` and `?:` compile to a null check and a branch; `!!` to a null check that throws; `?.let { }` inlines the lambda, so it is a null check plus the body. Public functions get a parameter null check, which is one static call per non-null reference parameter.
 
-The real costs are elsewhere: boxing when you make numbers nullable, and the extra allocations of `lazy` delegates in hot objects. If profiling shows parameter checks in a tight loop (rare), they can be stripped in release with R8 `-assumenosideeffects` rules on the `Intrinsics` methods, at the price of losing the early, named failure.
+The real costs are elsewhere: boxing when you make numbers nullable, and the extra allocations of `lazy` delegates in hot objects. If profiling shows parameter checks in a tight loop (rare), they can be stripped in release with R8's `-processkotlinnullchecks remove`, at the price of losing the early failure (the AGP 9 default already drops only the message).
 
 ### Q15. What happens when Kotlin calls a Java method without nullability annotations?
 
@@ -748,7 +748,7 @@ The UI renders with an exhaustive `when`, guard conditions handle sub-cases such
 
 ### Q18. What do K2's smart-cast improvements change for a large codebase?
 
-K2, the only compiler in Kotlin 2.x, rewrote the frontend with a single data-flow analysis. In daily code, the visible changes are smart casts that used to fail: type checks remembered through local Boolean vals, `||` of type checks narrowing to the common supertype, locals inside inline lambdas (because the compiler knows `inline` lambdas run in place), and better handling inside `try`/`catch`/`finally`. Kotlin 2.3 added stable data-flow exhaustiveness for `when`.
+K2, the default since Kotlin 2.0 and the only compiler since 2.4, rewrote the frontend with a single data-flow analysis. In daily code, the visible changes are smart casts that used to fail: type checks remembered through local Boolean vals, `||` of type checks narrowing to the common supertype, locals inside inline lambdas (because the compiler knows `inline` lambdas run in place), and better handling inside `try`/`catch`/`finally`. Kotlin 2.3 added stable data-flow exhaustiveness for `when`.
 
 For a large codebase, the effect is that many `!!`s, `as` casts and local copies added only to satisfy the old compiler can be removed, and IDE inspections suggest it. The risk side is small: K2 is stricter in a few places (some previously accepted code now errors), so a migration should run the full build with warnings visible and fix new diagnostics module by module. The Modern Kotlin 2.x topic covers the migration in detail.
 

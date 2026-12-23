@@ -55,7 +55,7 @@ Allocation is designed to be cheap on the fast path:
 2. A new object is placed by **bumping a pointer** inside the TLAB. No lock, a few instructions.
 3. When the TLAB is full, the thread takes a new one from the shared space (a slower path with synchronisation).
 4. **Large primitive arrays and strings** (above a few pages, 12 KB on classic 4 KB-page devices) go to a separate **large object space** that is never moved.
-5. When the heap reaches the current **target footprint**, ART starts a concurrent collection. If a thread allocates faster than the collector frees, that thread blocks until the GC finishes, which shows up in traces as a wait for GC on the main thread: the worst case for jank.
+5. When the heap gets close to the current **target footprint**, ART starts a concurrent collection. If a thread allocates faster than the collector frees, that thread blocks until the GC finishes, which shows up in traces as a wait for GC on the main thread: the worst case for jank.
 
 The lesson is that allocation itself is cheap, but **allocation rate** is not, because GC work scales with how much you allocate. A `RecyclerView` adapter or a `Canvas.onDraw` that allocates in every frame keeps the collector busy and eventually blocks the main thread.
 
@@ -99,13 +99,13 @@ Concurrent collectors run most of this while app threads ("mutators") keep runni
 
 | Android version | Default collector | What changed |
 | --- | --- | --- |
-| Up to 4.4 (Dalvik) | Mark-sweep, largely stop-the-world | Pauses long enough to drop frames, `GC_FOR_ALLOC` in logs |
+| Up to 4.4 (Dalvik) | Mark-sweep, partly concurrent since 2.3 | Two pauses per concurrent collection, and `GC_FOR_ALLOC` stopped every thread: long enough to drop frames |
 | 5.0 to 7.1 (ART) | Concurrent Mark Sweep (CMS) | Mostly concurrent, much shorter pauses, compaction only when the app goes to the background |
 | 8.0 | Concurrent Copying (CC) | Concurrent defragmentation using a read barrier, region-based heap |
 | 10 | Generational CC | Young collections focus on recently allocated regions |
 | Android 12+ via updatable ART | Concurrent Mark-Compact (CMC) rolled out on supported kernels | Compaction without a read barrier, using the Linux `userfaultfd` mechanism |
 | 16 QPR2 (December 2025) and 17 | Generational CMC | Young collections on top of CMC, less CPU and better battery |
-| 17 (optional, on Pixel) | Time-based GC triggering | Decides when to collect by balancing GC CPU time against wasted memory |
+| 17 (optional for manufacturers, enabled on Pixel) | Time-based GC triggering | Decides when to collect by balancing GC CPU time against wasted memory |
 
 Since Android 12 the runtime ships as an updatable Mainline module, so the collector a device runs depends on its ART module version and kernel, not only on its Android version. Do not hard-code assumptions about the collector in app code.
 
@@ -170,7 +170,7 @@ The Android platform team's December 2026 post on time-based triggering is expli
 | `WeakReference` | At the next GC that finds only weak paths to the object | Back-references to Activities, Views, listeners; LeakCanary's watcher |
 | `PhantomReference` | After the object is finalised, `get()` always returns `null` | Post-mortem cleanup of native resources (the basis of `Cleaner`) |
 
-All four can be registered with a `ReferenceQueue`, which the GC fills with the reference object (not the referent) once the referent becomes unreachable through stronger paths. Polling that queue is how you learn that something died. LeakCanary works exactly this way, and `WeakHashMap` uses it to drop entries whose keys were collected.
+The three `Reference` classes can be registered with a `ReferenceQueue`, which the GC fills with the reference object (not the referent) once the referent becomes unreachable through stronger paths. Polling that queue is how you learn that something died. LeakCanary works exactly this way, and `WeakHashMap` uses it to drop entries whose keys were collected.
 
 `SoftReference` is a poor cache on Android: the runtime has no information about how expensive an entry is to recreate or how much memory the device needs, so soft references tend to be cleared either too eagerly (thrashing) or too late (memory pressure that kills other apps). Use `LruCache` with an explicit size budget instead.
 
@@ -227,21 +227,23 @@ The system tells you about memory pressure in several ways, from polite to fatal
 | `onTrimMemory(TRIM_MEMORY_UI_HIDDEN)` | All UI hidden | Release UI-only memory: bitmap caches for screens, view pools |
 | `onTrimMemory(TRIM_MEMORY_BACKGROUND)` | Process is in the background LRU list | Release anything you can rebuild cheaply |
 | Low memory killer (lmkd) | System, based on pressure and process importance | Nothing in-process: you are killed, then restored later |
-| Android 17 memory limiter | System, based on device RAM | Nothing in-process: killed with no stack trace |
+| Android 17 memory limiter | System, based on device RAM | Nothing in-process: killed with no exception and no stack trace |
 | `OutOfMemoryError` | Your thread, when the Java heap is exhausted | Crash unless caught; fix the cause |
 
 Since Android 14 the system no longer delivers the other legacy trim levels (`TRIM_MEMORY_RUNNING_LOW`, `TRIM_MEMORY_MODERATE`, `TRIM_MEMORY_COMPLETE` and the rest), so production code should focus on `TRIM_MEMORY_UI_HIDDEN` and `TRIM_MEMORY_BACKGROUND`. `onLowMemory()` is in the same legacy bucket.
 
 ### Android 17 app memory limits
 
-Android 17 introduces per-app memory limits based on the device's total RAM. They target leaks and outliers before they cause system-wide stutter and kills. What you need to know:
+Android 17 introduces per-app memory limits based on the device's total RAM, enforced on Pixel devices first with other manufacturers to follow. They target leaks and outliers before they cause system-wide stutter and kills. What you need to know:
+
+- Each process gets a limit, and it is lower while the process is not visible than while it is visible.
 
 - When an app exceeds its limit, the process is killed **with no stack trace**. To the user it looks like the app restarted; to you it looks like nothing happened unless you check exit reasons.
-- On Android 17.0 and 17 QPR1 (API 37.0 and 37.1), `ApplicationExitInfo.getReason()` returns `REASON_OTHER` and `getDescription()` contains `"MemoryLimiter:AnonSwap"`. From Android 17 QPR2 (API 37.2), the reason is `REASON_MEMORY_LIMITER` (value 17).
+- On Android 17.0 and 17 QPR1 (API 37.0 and 37.1), `ApplicationExitInfo.getReason()` returns `REASON_OTHER` and `getDescription()` contains `"MemoryLimiter:AnonSwap"`. Android 17 QPR2 (API 37.2) adds a dedicated `REASON_MEMORY_LIMITER` (value 17), so check for both.
 - For local testing, `adb shell am memory-limiter status|ignore|manual` reports, disables or forces limits (for example `manual <pid> 30` caps a process at 30 MB).
 - `ProfilingManager` gains `TRIGGER_TYPE_ANOMALY`, which can deliver a heap dump collected just before the system terminates the app for breaching a memory threshold.
 
-The description string suggests that anonymous memory (heap pages not backed by a file) plus swap is what is measured, which means both the Java heap and the native heap count. A native leak in an image pipeline is now as dangerous as a Java leak.
+The description string, and the "anonymous RSS + swap" memory metric in Android vitals, show that anonymous memory (heap pages not backed by a file) plus swap is what counts, which means both the Java heap and the native heap count. A native leak in an image pipeline is now as dangerous as a Java leak.
 
 ### Measuring memory
 
@@ -251,7 +253,7 @@ The description string suggests that anonymous memory (heap pages not backed by 
 - **PSS**: shared pages divided by the number of processes sharing them. The best single number for "how much RAM is this app costing".
 - **USS** (unique set size): only private pages. What you would get back if the process died.
 
-In the Android Studio Profiler, heap dumps show **shallow size** (the object itself) and **retained size** (everything that would be freed if this object were collected, computed with a dominator tree). Retained size is the number that finds leaks: a 40-byte `Activity` that retains 30 MB of views and bitmaps.
+In the Android Studio Profiler, heap dumps show **shallow size** (the object itself) and **retained size** (everything that would be freed if this object were collected, computed with a dominator tree). Retained size is the number that finds leaks: an `Activity` of a few hundred bytes that retains 30 MB of views and bitmaps.
 
 ## Code examples
 
@@ -528,7 +530,7 @@ A GC root is a reference the collector treats as alive by definition, the starti
 
 The roots that matter in practice:
 
-- **Thread stacks**: locals and parameters of every frame on every running thread, including a coroutine body's locals while it is suspended (they are stored in the continuation, which is referenced from wherever it is waiting).
+- **Thread stacks**: locals and parameters of every frame on every live thread. A suspended coroutine's locals are not on a stack: they sit in its continuation, which stays alive through whatever it is waiting on.
 - **Running threads** themselves, and whatever their `Runnable` captures.
 - **Static fields**: Kotlin `companion object` and top-level properties, singletons, `object` declarations.
 - **JNI global references**: native code (including framework services) holding Java objects, for example a listener registered with `SensorManager`.
@@ -538,7 +540,7 @@ When you read a leak trace, the first line is always one of these. That tells yo
 
 ### Q3. How did Android's garbage collection evolve, and why does it matter for UI?
 
-Dalvik used a mostly stop-the-world mark-sweep collector, so a GC could pause every thread for long enough to miss frames. ART (default from Android 5.0) introduced a concurrent mark-sweep collector with much shorter pauses. Android 8.0 switched to Concurrent Copying, which also defragments concurrently using a read barrier, and Android 10 made it generational. Since then the updatable ART module has rolled out Concurrent Mark-Compact (CMC), which compacts concurrently using the kernel's `userfaultfd` instead of a read barrier, and Android 16 QPR2 and Android 17 ship a generational CMC.
+Dalvik used a mark-sweep collector. Even its concurrent mode (Android 2.3+) paused all threads twice, and a `GC_FOR_ALLOC` collection stopped them for its whole duration, long enough to miss frames. ART (default from Android 5.0) introduced a concurrent mark-sweep collector with much shorter pauses. Android 8.0 switched to Concurrent Copying, which also defragments concurrently using a read barrier, and Android 10 made it generational. Since then the updatable ART module has rolled out Concurrent Mark-Compact (CMC), which compacts concurrently using the kernel's `userfaultfd` instead of a read barrier, and Android 16 QPR2 and Android 17 ship a generational CMC.
 
 For UI the important change is that pauses became very short, so on a modern device the GC rarely causes jank by itself. Jank comes from the main thread **waiting** for a GC because it allocates faster than the concurrent collector frees, or from GC threads competing for CPU on low-end devices. That shifts the advice from "avoid GC" to "keep allocation rate and retained heap low in hot paths".
 
@@ -570,7 +572,7 @@ On a phone this means less CPU per byte reclaimed, which means less battery and 
 - **Weak**: cleared at the next GC that finds only weak paths. Use for back-references whose lifetime you do not own: a callback to an `Activity` or `View` held by a longer-lived object, a registry that must not keep entries alive, `WeakHashMap` keys.
 - **Phantom**: `get()` always returns `null`; it is enqueued after the object is unreachable and finalised. Use for post-mortem cleanup, which in practice means using `Cleaner` (API 33+), built on phantom references.
 
-Any of them can be registered with a `ReferenceQueue` to learn when the referent died.
+The soft, weak and phantom classes can be registered with a `ReferenceQueue` to learn when the referent died.
 
 ```kotlin
 class ProgressReporter(listener: Listener) {
@@ -647,7 +649,7 @@ Since Android 14 the other legacy levels (`RUNNING_LOW`, `MODERATE`, `COMPLETE` 
 
 ### Q13. What changes with the Android 17 memory limits, and how do you prepare?
 
-Android 17 enforces per-app memory limits derived from the device's total RAM, aimed at leaks and outliers. An app that exceeds its limit is killed with no stack trace. You can detect it after the fact through `ApplicationExitInfo`: on API 37.0 and 37.1 the reason is `REASON_OTHER` with `"MemoryLimiter:AnonSwap"` in the description, and from API 37.2 the reason is `REASON_MEMORY_LIMITER`.
+Android 17 enforces per-app memory limits derived from the device's total RAM, aimed at leaks and outliers. An app that exceeds its limit is killed with no stack trace. You can detect it after the fact through `ApplicationExitInfo`: on API 37.0 and 37.1 the reason is `REASON_OTHER` with `"MemoryLimiter:AnonSwap"` in the description, and API 37.2 adds a dedicated `REASON_MEMORY_LIMITER`, so check for both.
 
 Preparation:
 
@@ -657,7 +659,7 @@ Preparation:
 4. **Capture**: use `ProfilingManager` with `TRIGGER_TYPE_ANOMALY` to get a heap dump just before the kill from real users.
 5. **Fix**: leaks first (they are what the limiter targets), then image decoding sizes and caches, then native allocations.
 
-Because the limiter appears to measure anonymous memory plus swap, native leaks count as much as Java ones.
+Because the limiter measures anonymous memory plus swap, native leaks count as much as Java ones.
 
 ### Q14. Does calling `System.gc()` ever help?
 
@@ -673,7 +675,7 @@ Hidden sources in Kotlin:
 
 | Code | Hidden allocation |
 | --- | --- |
-| `list.forEach { }`, `for (x in list)` | An `Iterator` (unless the compiler can use an indexed loop on an array) |
+| `list.forEach { }`, `for (x in list)` | An `Iterator` (loops over arrays and `list.indices` compile to an indexed loop) |
 | `val n: Int? = ...`, `List<Int>`, generic `T` | Boxing to `Integer` above the -128 to 127 cache |
 | A lambda capturing a local `var` | A `Ref` wrapper plus the lambda object |
 | `"x=$x y=$y"` in a log call that is filtered out | A `StringBuilder` and a `String` anyway |
@@ -695,7 +697,7 @@ It gives a per-process breakdown and an App Summary. In the App Summary:
 - **Private Other / System**: everything else, and shared system memory attributed to you.
 - **TOTAL PSS** (and **TOTAL RSS** on recent versions).
 
-PSS divides shared pages by the number of processes using them, so it is the fairest single number for "RAM this app costs". RSS counts shared pages fully, so it overstates. USS (only private pages) is what you would get back by killing the process. The bottom of the output also lists object counts such as Views, Activities, AppContexts and ViewRootImpls, which is a cheap leak check: if `Activities` keeps growing as you navigate back and forth, you are leaking activities.
+PSS divides shared pages by the number of processes using them, so it is the fairest single number for "RAM this app costs". RSS counts shared pages fully, so it overstates. USS (only private pages) is what you would get back by killing the process. The bottom of the output also lists object counts such as Views, Activities, AppContexts and ViewRootImpl, which is a cheap leak check: if `Activities` keeps growing as you navigate back and forth, you are leaking activities.
 
 ### Q17. The app has `OutOfMemoryError` crashes on low-end devices only. How do you investigate?
 
@@ -704,7 +706,7 @@ First, read the crash stacks, but do not trust the allocating frame: the thread 
 1. **Group by device RAM and `memoryClass`**: if crashes cluster on devices with a 128 MB or lower class, the issue is working set size, not a single bug.
 2. **Reproduce** on a low-RAM device or emulator profile, with the same journey. Take heap dumps after repeating the journey several times.
 3. **Retained size**: sort by retained size, check for duplicated bitmaps, multiple instances of screens (leaks), and large collections (unbounded caches, in-memory logs, paging lists that never drop pages).
-4. **Production heap dumps**: `ProfilingManager` (API 35+) can capture a Java heap dump at an `OutOfMemoryError` and deliver it on the next start; LeakCanary's release build integrations can upload analysis results.
+4. **Production heap dumps**: `ProfilingManager` on Android 17 (`TRIGGER_TYPE_OOM`, API 37) can capture a Java heap dump at an `OutOfMemoryError` and deliver it on the next start; LeakCanary's release build integrations can upload analysis results.
 5. **Fix by category**: leaks (screens retained after close), oversize decoding, unbounded caches, loading full lists instead of paging.
 
 > [!SENIOR]
@@ -719,7 +721,7 @@ Pipeline rules:
 - **Decode to target size** always. The server should also provide several sizes (or a resizing CDN) so the client never downloads a 4000 pixel image for a 360 dp card.
 - **Formats**: `RGB_565` for opaque thumbnails where acceptable, `HARDWARE` bitmaps for display, avoid `RGBA_F16` unless the content is HDR.
 - **Two-tier memory cache**: strongly held LRU sized in bytes, plus weakly held active images so on-screen images do not count twice.
-- **Lists**: Paging with placeholders and a bounded number of pages in memory; Compose `LazyColumn` with stable keys so items are reused instead of rebuilt.
+- **Lists**: Paging with placeholders and a bounded number of pages in memory; Compose `LazyColumn` with stable keys (state follows the item) and `contentType` (compositions are reused between similar items).
 - **Pressure**: trim on `UI_HIDDEN` and `BACKGROUND`, and cancel prefetch work when the screen stops.
 - **Observability**: PSS per journey in benchmark CI (Macrobenchmark with memory metrics), exit reasons in production broken down by device RAM, and the Android 17 memory-limiter reason as its own metric.
 
@@ -748,7 +750,7 @@ Observations to say out loud:
 
 ```kotlin
 fun bytesFor(width: Int, height: Int, bytesPerPixel: Int): Long =
-    width.toLong() * height * bytesPerPixel           // Long: 4000*3000*8 overflows Int
+    width.toLong() * height * bytesPerPixel           // Long: 20000*20000*8 overflows Int
 
 fun capacity(budgetBytes: Long, width: Int, height: Int, bpp: Int): Long =
     budgetBytes / bytesFor(width, height, bpp)
@@ -756,7 +758,7 @@ fun capacity(budgetBytes: Long, width: Int, height: Int, bpp: Int): Long =
 // capacity(24L * 1024 * 1024, 360, 360, 4) == 48
 ```
 
-Complexity is trivial; the point is the reasoning. A cache sized in entries would have been wrong by two orders of magnitude between thumbnails and details.
+Complexity is trivial; the point is the reasoning. A cache sized in entries would have been wrong by a factor of 11 between thumbnails and details.
 
 ### Problem 2: A two-tier image cache that never double counts on-screen images
 
@@ -776,7 +778,9 @@ class TwoTierImageCache(maxBytes: Int) {
     // Tier 1: images in use, held weakly. A screen holding the Bitmap keeps it alive.
     private val queue = ReferenceQueue<Bitmap>()
     private class ActiveRef(val key: String, bitmap: Bitmap, q: ReferenceQueue<Bitmap>) :
-        WeakReference<Bitmap>(bitmap, q)
+        WeakReference<Bitmap>(bitmap, q) {
+        var users = 1   // the same image can be on screen in several places
+    }
     private val active = HashMap<String, ActiveRef>()
 
     // Tier 2: recently used but not displayed, strongly held, budgeted in bytes.
@@ -787,23 +791,27 @@ class TwoTierImageCache(maxBytes: Int) {
     @Synchronized
     fun acquire(key: String): Bitmap? {
         purgeCleared()
-        active[key]?.get()?.let { return it }           // already on screen somewhere
+        active[key]?.let { ref -> ref.get()?.let { ref.users++; return it } }   // already on screen somewhere
         val fromLru = lru.remove(key) ?: return null    // promote from LRU to active
         active[key] = ActiveRef(key, fromLru, queue)
         return fromLru
     }
 
+    /** After a decode. Show the returned bitmap: if another caller was faster, its copy wins. */
     @Synchronized
-    fun putActive(key: String, bitmap: Bitmap) {
-        purgeCleared()
+    fun putActive(key: String, bitmap: Bitmap): Bitmap {
+        acquire(key)?.let { return it }
         active[key] = ActiveRef(key, bitmap, queue)
+        return bitmap
     }
 
     /** Called when a view or composable stops displaying the image. */
     @Synchronized
     fun release(key: String) {
-        val bitmap = active.remove(key)?.get() ?: return
-        lru.put(key, bitmap)                            // now counts against the budget
+        val ref = active[key] ?: return
+        if (--ref.users > 0) return                     // still displayed elsewhere
+        active.remove(key)
+        ref.get()?.let { lru.put(key, it) }             // now counts against the budget
     }
 
     @Synchronized

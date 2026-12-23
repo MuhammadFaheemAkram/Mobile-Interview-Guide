@@ -58,7 +58,7 @@ On the JVM there is no separate class for a read-only list. The compiler maps bo
 Consequences:
 
 - A Java method receiving your `List<String>` can call `add`, and the call succeeds or throws depending on the real object.
-- A list coming from Java has a platform type, shown as `(Mutable)List<String!>!`. Kotlin lets you treat it as either. Since Kotlin 2.3.20 the compiler recognises JetBrains `@Unmodifiable` and `@UnmodifiableView` on Java declarations and warns when you assign such a collection to a mutable type.
+- A list coming from Java has a platform type, shown as `(Mutable)List<String!>!`. Kotlin lets you treat it as either. Since Kotlin 2.3.20 the compiler recognises JetBrains `@Unmodifiable` and `@UnmodifiableView` on Java declarations and reports a type mismatch when you assign such a collection to a mutable type (a warning in 2.3.20, with an error planned for 2.5).
 - You can downcast: `(list as MutableList).add(x)` compiles and may work. That is why "read-only" is a promise about *your* access, not about the object.
 
 ### What the factory functions really return (JVM)
@@ -139,7 +139,7 @@ Measure with a benchmark (Jetpack Microbenchmark on device) before claiming one 
 - `asSequence()` wraps an existing iterable.
 - `sequenceOf(a, b, c)`.
 - `generateSequence(seed) { next }` produces elements until the function returns `null`.
-- `sequence { yield(x); yieldAll(list) }` is a coroutine-based builder. The block is a restricted suspend lambda (`SequenceScope` is annotated `@RestrictsSuspension`), so it can only call `yield` and `yieldAll`; each `yield` suspends until the consumer asks for the next element. No threads are involved.
+- `sequence { yield(x); yieldAll(list) }` is a coroutine-based builder. The block is a restricted suspend lambda (`SequenceScope` is annotated `@RestrictsSuspension`), so `yield` and `yieldAll` are the only suspend functions it can call; each `yield` suspends until the consumer asks for the next element. No threads are involved.
 
 Some sequences can be iterated only once. `iterator.asSequence()` and `generateSequence(nextFunction)` without a seed are wrapped with `constrainOnce()`, and a second terminal operation throws `IllegalStateException`. `File.useLines { }` hands you a sequence that is valid only inside the block.
 
@@ -223,6 +223,7 @@ class CartViewModelState {
 
 ```kotlin
 import kotlinx.collections.immutable.PersistentList
+import kotlinx.collections.immutable.mutate
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toPersistentList
 
@@ -239,6 +240,7 @@ fun ChatState.withIncoming(message: Message): ChatState =
 fun ChatState.withPage(page: List<Message>): ChatState =
     copy(
         // mutate {} gives a builder for batch changes, then freezes it.
+        // Inserting at the front still shifts every element: O(n), unlike an append.
         messages = messages.mutate { builder -> builder.addAll(0, page) },
     )
 
@@ -610,7 +612,7 @@ In app-level code I default to lists and use primitive arrays only where profili
 
 A hash-based collection computes the key's `hashCode` once, when the entry is inserted, and stores the entry in the bucket for that hash. Lookups compute the hash of the probe key and look only in that bucket.
 
-If the key's state changes after insertion and that state is part of `hashCode`, the stored entry sits in a bucket that no longer matches its hash. `contains` and `get` return false or null, `remove` does nothing, and the entry can never be removed except by iteration or clearing. With data classes this happens whenever a `var` in the primary constructor is mutated after the object is used as a key.
+If the key's state changes after insertion and that state is part of `hashCode`, the stored entry sits in a bucket that no longer matches its hash. `contains` and `get` return false or null, `remove` does nothing, and the entry stays stuck until you restore the key's old value or clear the collection. With data classes this happens whenever a `var` in the primary constructor is mutated after the object is used as a key.
 
 Rules: keys must be immutable for as long as they are in the collection; data classes used as keys should have only `val` properties of immutable types; or key by a stable ID such as a database primary key.
 

@@ -20,13 +20,13 @@ This page owns the Java concurrency primitives and the memory model. The Looper,
 On ART, every `java.lang.Thread` you start is backed by a native pthread, which is a schedulable Linux task. There are no green threads. That has direct consequences:
 
 - A thread costs a real stack (reserved virtual memory, committed as it grows), a kernel task, and an ART `Thread` structure with its own allocation buffer and JNI state. Creating thousands of threads is a memory and scheduling problem, which is why pools exist.
-- Scheduling is done by the Linux CFS scheduler using **nice values** and cgroups. Android moves app threads between cgroups depending on whether the app is in the foreground, so a background app's threads get less CPU regardless of what you set.
-- `Thread.setPriority(int)` maps the 1 to 10 Java scale onto nice values, but the Android-native way is `android.os.Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)` (nice 10), which is what `HandlerThread` and most well-behaved libraries use for worker threads. Worker threads competing at default priority with the main thread and the RenderThread cause jank.
+- Scheduling is done by the Linux fair scheduler (CFS, or EEVDF on newer kernels) using **nice values** and cgroups. Android moves app threads between cgroups depending on whether the app is in the foreground, so a background app's threads get less CPU regardless of what you set.
+- `Thread.setPriority(int)` maps the 1 to 10 Java scale onto nice values, but the Android-native way is `android.os.Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)` (nice 10), called on the worker thread itself. `HandlerThread` runs at default priority unless you pass one to its constructor. Worker threads competing at default priority with the main thread and the RenderThread cause jank.
 - The main thread is just a thread whose `Looper` is the main looper. Nothing in the JMM treats it specially.
 
 ### Thread states
 
-`Thread.getState()` returns one of six states. They appear in ANR traces and in `jstack`-style dumps, so knowing them helps when reading a trace.
+`Thread.getState()` returns one of six states. ANR traces print ART's own, slightly finer names for the same thing (`Blocked`, `Waiting`, `TimedWaiting`, `Sleeping`, `Native`), so knowing them helps when reading a trace.
 
 ```mermaid
 stateDiagram-v2
@@ -48,10 +48,10 @@ stateDiagram-v2
 | `RUNNABLE` | Running or ready to run on a CPU (includes blocking native I/O) | A thread doing work or stuck in a socket read |
 | `BLOCKED` | Waiting to acquire a monitor (`synchronized`) | Main thread blocked on a lock held by a worker: a classic ANR |
 | `WAITING` | Parked with no timeout | Idle pool worker in `LinkedBlockingQueue.take()`, `Future.get()` |
-| `TIMED_WAITING` | Parked with a timeout | `Thread.sleep`, `poll(timeout)`, `MessageQueue.nativePollOnce` waits show as native |
+| `TIMED_WAITING` | Parked with a timeout | `Thread.sleep`, `poll(timeout)`. An idle `Looper` in `MessageQueue.nativePollOnce` is not here: it shows as `Native` |
 | `TERMINATED` | `run()` finished | Dead thread object |
 
-Two details matter in interviews. A thread blocked in a native socket read is `RUNNABLE` from Java's point of view. And `ReentrantLock` waiters show as `WAITING` (they park), not `BLOCKED`, because only monitors produce `BLOCKED`.
+Two details matter in interviews. A thread blocked in a native socket read is `RUNNABLE` from Java's point of view (an ANR trace prints `Native`). And `ReentrantLock` waiters show as `WAITING` (they park), not `BLOCKED`, because only monitors produce `BLOCKED`.
 
 `start()` can be called once. Calling `run()` directly runs the body on the **current** thread, which is a well-known bug and a common trick question.
 
@@ -97,7 +97,7 @@ The consequence: **threads above the core size are only created when the queue i
 | `newFixedThreadPool(n)` | n / n | Unbounded `LinkedBlockingQueue` | Queue grows without limit under load: memory and latency |
 | `newCachedThreadPool()` | 0 / `Integer.MAX_VALUE`, 60 s keep-alive | `SynchronousQueue` (no capacity) | One thread per concurrent task: thread explosion |
 | `newSingleThreadExecutor()` | 1 / 1 | Unbounded | Serial, good for confinement, unbounded backlog |
-| `newScheduledThreadPool(n)` | n / unbounded in theory | Delay queue | Fixed-rate tasks pile up if slower than the period |
+| `newScheduledThreadPool(n)` | n / unbounded in theory | Delay queue | Unbounded queue; a fixed-rate task slower than its period runs late, back to back |
 | `newWorkStealingPool()` | `ForkJoinPool` | Per-worker deques | Fine for CPU work, wrong for blocking I/O |
 
 Rejection policies:
@@ -136,7 +136,7 @@ Lifecycle: `shutdown()` stops accepting tasks and lets queued ones finish; `shut
 | `thenCombine(other, fn)` | Wait for two and merge | two `async` plus `await` |
 | `allOf(...)` / `anyOf(...)` | Join many | `awaitAll()` / `select` |
 | `exceptionally(fn)` / `handle(fn)` | Recover | `try`/`catch` |
-| `orTimeout(...)` (Java 9) | Fail after a timeout | `withTimeout` |
+| `orTimeout(...)` (Java 9, API 31+) | Fail after a timeout | `withTimeout` |
 
 Two traps. The `*Async` methods without an executor run on `ForkJoinPool.commonPool()`, which is sized for CPU work, so blocking I/O there starves everything else that uses it. And `cancel(true)` on a `CompletableFuture` does **not** interrupt the running computation; it only completes the future exceptionally. In Kotlin, `kotlinx-coroutines-core` provides `CompletableFuture.await()` and `future {}` builders for interop (the former `jdk8` integration module was merged into core).
 
@@ -258,7 +258,7 @@ Pitfalls: values live as long as the thread, so on a **pooled** thread they leak
 Two compile-time and run-time facts interviewers like:
 
 - A suspension point inside `synchronized(lock) {}` is a **compile error** ("suspension point is inside a critical section"), because the coroutine might resume on another thread that does not own the monitor.
-- A `ReentrantLock` taken before `delay()` and released after it compiles fine, but if the coroutine resumes on a different thread, `unlock()` throws `IllegalMonitorStateException`. Even on the same thread it blocks every other coroutine that needs the lock for the whole suspension. Use `Mutex.withLock {}` instead.
+- A `ReentrantLock` taken before `delay()` and released after it compiles fine, but if the coroutine resumes on a different thread, `unlock()` throws `IllegalMonitorStateException`. Even if it resumes on the same thread, every other thread that needs the lock is blocked for the whole suspension, while another coroutine on the owning thread walks straight in, because the lock is reentrant per thread. Use `Mutex.withLock {}` instead.
 
 ## Code examples
 
@@ -279,7 +279,7 @@ public final class DiskExecutor {
 
     private static final String TAG = "DiskExecutor";
 
-    /** Names threads, lowers their priority and logs crashes with context. */
+    /** Names threads, lowers their priority and logs crashes before passing them on. */
     private static final class NamedFactory implements ThreadFactory {
         private final AtomicInteger count = new AtomicInteger();
         private final String prefix;
@@ -293,8 +293,12 @@ public final class DiskExecutor {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND);
                 task.run();
             }, prefix + "-" + count.incrementAndGet());
-            thread.setUncaughtExceptionHandler((t, e) ->
-                    Log.e(TAG, "Uncaught in " + t.getName(), e));
+            thread.setUncaughtExceptionHandler((t, e) -> {
+                Log.e(TAG, "Uncaught in " + t.getName(), e);
+                // Hand over to the app-wide handler, or the crash is swallowed and never reported.
+                Thread.UncaughtExceptionHandler fallback = Thread.getDefaultUncaughtExceptionHandler();
+                if (fallback != null) fallback.uncaughtException(t, e);
+            });
             return thread;
         }
     }
@@ -377,7 +381,7 @@ final class Counters {
 }
 ```
 
-Run `hit()` from 8 threads 100,000 times each and `racy` ends below 800,000 almost every time. The others are exact. Note that reading `locked` without the lock would be a data race even though every write is locked.
+Run `hit()` from 8 threads 100,000 times each and `racy` usually ends below 800,000. The others are exact. Note that reading `locked` without the lock would be a data race even though every write is locked.
 
 ### Double-checked locking done right, and the better options
 
@@ -459,7 +463,7 @@ final class ProfileLoader {
 ```
 
 ```kotlin
-// The same in coroutines, plus interop with an SDK that still returns CompletableFuture.
+// The same in coroutines (failures and the timeout are thrown to the caller), plus interop with an SDK that still returns CompletableFuture.
 suspend fun loadScreen(api: SuspendApi, legacySdk: LegacySdk, id: String): Screen =
     withTimeout(5_000) {
         coroutineScope {
@@ -470,7 +474,7 @@ suspend fun loadScreen(api: SuspendApi, legacySdk: LegacySdk, id: String): Scree
     }
 ```
 
-Passing `io` explicitly keeps blocking calls off `ForkJoinPool.commonPool()`. The coroutine version gets cancellation for free: if the scope is cancelled, `await()` cancels the future.
+Passing `io` explicitly keeps blocking calls off `ForkJoinPool.commonPool()`. The coroutine version gets cancellation for free: if the scope is cancelled, `await()` cancels the future (which, as above, does not interrupt work the SDK has already started).
 
 ### Breaking a deadlock with a lock order
 
@@ -541,7 +545,7 @@ Thread confinement on a single thread is the simplest correct answer for a non-t
 > **"`Future.cancel(true)` stops the task."** It sets the interrupt flag on the worker thread. Code that never checks the flag or calls an interruptible method keeps running. `CompletableFuture.cancel(true)` does not even interrupt. And code that catches `InterruptedException` must restore the flag with `Thread.currentThread().interrupt()`, or it hides the cancellation from its callers, exactly like swallowing `CancellationException` in a coroutine.
 
 > [!WARNING]
-> Exceptions thrown inside tasks passed to `submit()` are stored in the returned `Future`. If nobody calls `get()`, the failure is invisible: no crash, no log. Use `execute()` for fire-and-forget work so the uncaught handler sees failures, or wrap the task and log.
+> Exceptions thrown inside tasks passed to `submit()` are stored in the returned `Future`. If nobody calls `get()`, the failure is invisible: no crash, no log. Use `execute()` for fire-and-forget work so the uncaught handler sees failures (on Android that means a crash), or catch and report inside the task.
 
 > [!TRAP]
 > **"Calling `thread.run()` starts the thread."** It runs the body on the current thread. If that is the main thread, you have just done network or disk work on the UI thread.
@@ -649,7 +653,7 @@ In practice I use `BlockingQueue`, `CountDownLatch` or coroutines and Channels i
 
 ### Q10. What is compare-and-swap, and what is the ABA problem?
 
-CAS atomically sets a variable to a new value only if it still holds an expected value, and reports whether it succeeded. Lock-free updates are loops: read the current value, compute the new one, CAS, and retry if another thread changed it in between. On ARM it is implemented with exclusive load and store instructions, and Java exposes it through `AtomicInteger.compareAndSet`, `VarHandle` and field updaters.
+CAS atomically sets a variable to a new value only if it still holds an expected value, and reports whether it succeeded. Lock-free updates are loops: read the current value, compute the new one, CAS, and retry if another thread changed it in between. On ARM it is implemented with exclusive load and store instructions, and Java exposes it through `AtomicInteger.compareAndSet`, field updaters and `VarHandle` (API 33+).
 
 ABA: a thread reads A, another thread changes A to B and back to A, and the first thread's CAS succeeds although the state went through a change. For counters that is harmless. For a lock-free stack it can corrupt the structure (a node was popped and reused). The fix is to pair the value with a version, as `AtomicStampedReference` does.
 
@@ -727,7 +731,7 @@ public class SessionManager {
 
 Four problems. The singleton is not thread-safe: two threads can create two instances, and without `volatile` a thread can see a partly constructed one. `session` is written on a pool thread and read on the main thread with no synchronisation, so the reader may see a stale value forever. `submit` swallows exceptions from `api.login()` into a `Future` nobody reads, so login failures are silent. And `newCachedThreadPool` is unbounded: repeated `refresh()` calls during a network outage each create a thread.
 
-Fixes: make `session` `volatile` (it is a single reference to an immutable object, so visibility is all that is needed) or an `AtomicReference`, deduplicate concurrent refreshes, use `execute` with logging or return the future to the caller, use a bounded or shared pool, and create the instance through DI or the holder idiom.
+Fixes: make `session` `volatile` (it is a single reference to an immutable object, so visibility is all that is needed) or an `AtomicReference`, deduplicate concurrent refreshes, catch and report login failures inside the task or return the future to the caller, use a bounded or shared pool, and create the instance through DI or the holder idiom.
 
 > [!SENIOR]
 > In a code review I would also ask for an interface around it so the rest of the app depends on a `suspend fun refresh(): Session` and a `StateFlow<Session?>`, with the Java implementation hidden behind it. That isolates the legacy threading in one class and lets the team migrate it later without touching call sites.
@@ -892,7 +896,7 @@ public final class UploadQueue {
 
     public void enqueue(Upload upload) {
         worker.execute(() -> {                 // the executor's queue is the pending list
-            upload.send();                     // single thread: uploads run one at a time
+            upload.send();                     // one at a time; must handle its own I/O errors, an escaped exception crashes the app
             Listener l = listener;             // read the volatile once
             if (l != null) main.post(() -> l.onUploaded(upload));
         });

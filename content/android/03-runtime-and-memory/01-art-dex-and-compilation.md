@@ -126,7 +126,7 @@ A profile is a list of methods ("hot", "startup", "post-startup") and classes. T
 
 - **Local profile**: written by ART on the device as the app runs. It only exists after real usage, so the first launches after install or update are interpreted plus JIT.
 - **Cloud profile**: Google Play aggregates profiles from devices that ran the app, and ships them as a dex metadata (`.dm`) file with the install, so methods are AOT-compiled at install time. Supported on Android 9 (API 28) and above. It takes hours to days after a release for the aggregated profile to become available, and it only works well for apps with a large enough user base.
-- **Baseline Profile**: a profile you ship inside the APK (`assets/dexopt/baseline.prof`, compiled from human-readable `baseline-prof.txt` rules). Play and the installer use it at install time, so profiled code is compiled from the **first** launch of a new version, before any cloud profile exists. On Android 7 to 8.1, the `androidx.profileinstaller` library installs it on first run; on Android 9 and above, it is combined with cloud profiles. The Android documentation reports execution speed improvements of about 30% from the first launch for many apps.
+- **Baseline Profile**: a profile you ship inside the APK (`assets/dexopt/baseline.prof`, compiled from human-readable `baseline-prof.txt` rules). Play and the installer use it at install time, so profiled code is compiled from the **first** launch of a new version, before any cloud profile exists. On Android 7 to 8.1, the `androidx.profileinstaller` library writes it on first run and the code is compiled at the next background dexopt; on Android 9 and above, it is combined with cloud profiles. The Android documentation reports execution speed improvements of about 30% from the first launch for many apps.
 
 A **startup profile** is a related but different artefact: it is not used on the device at all. R8 reads it at build time to put startup classes in the primary DEX file (DEX layout). Baseline Profiles are usually a superset of startup profiles, and both are generated with the Baseline Profile Gradle plugin and Macrobenchmark's `BaselineProfileRule`; how to generate and verify them belongs to the Performance section.
 
@@ -134,7 +134,7 @@ A **startup profile** is a related but different artefact: it is not used on the
 | --- | --- | --- | --- |
 | Local | Device, per app | Background dexopt | Compiles what this user actually ran |
 | Cloud | Google Play | Install-time `dex2oat` | Compiles what many users ran, from install |
-| Baseline | Your APK | Install-time `dex2oat`, profileinstaller | Compiles your critical journeys from the first launch |
+| Baseline | Your APK | Install-time `dex2oat`, profileinstaller | Compiles your critical journeys, from the first launch on Android 9+ |
 | Startup | Build only | R8 | Startup classes in the primary DEX |
 
 Consequences worth saying in an interview: a debug build is not compiled this way and is also slowed by debuggability, so never judge performance on debug. A sideloaded release build without profiles runs interpreted plus JIT until background dexopt, which may not happen for days. And an app update throws away the previous compiled code, which is why a release without a Baseline Profile can regress startup for its first days in the wild even with no code change.
@@ -165,7 +165,7 @@ sequenceDiagram
 Facts that come up:
 
 - Forking is fast because nothing is copied until written. Framework classes, the boot image and preloaded resources are shared between all apps, which saves memory across the system.
-- Specialisation gives each app its own Linux user ID and SELinux domain, which is the basis of the sandbox.
+- Specialisation gives each app its own Linux user ID and an SELinux context (ordinary apps share the `untrusted_app` domain, separated by per-app categories), which is the basis of the sandbox.
 - Android 10 introduced an optional pool of pre-forked "unspecialised app processes" (USAP) to take the fork off the critical path on devices that enable it.
 - **Content providers are created before `Application.onCreate`**. Libraries that auto-initialise through a `ContentProvider` add their work to every cold start; the App Startup library (`androidx.startup`) merges them into one provider and supports lazy initialisation.
 - 32-bit and 64-bit apps fork from different Zygotes (`zygote` and `zygote64`) on devices that support both.
@@ -211,8 +211,11 @@ adb shell cmd package compile -m speed -f com.example.app
 # Compile with the current profile only, like the background dexopt job.
 adb shell cmd package compile -m speed-profile -f com.example.app
 
-# Throw away compiled code to measure the worst case (interpreted plus JIT).
+# Reset to the freshly installed state: clears the local profile and the code compiled from it.
 adb shell cmd package compile --reset com.example.app
+
+# No AOT code at all, to measure the worst case (interpreted plus JIT).
+adb shell cmd package compile -m verify -f com.example.app
 
 # Run the idle-time background dexopt job now instead of waiting for overnight.
 adb shell cmd package bg-dexopt-job
@@ -243,12 +246,13 @@ android {
 }
 
 baselineProfile {
-    // Generate both the Baseline Profile and the startup profile for DEX layout.
+    // One generated profile for all variants instead of one per variant.
+    // R8 uses the startup profile for DEX layout by default since AGP 8.3.
     mergeIntoMain = true
 }
 
 dependencies {
-    implementation(libs.androidx.profileinstaller)   // installs the profile on Android 7 to 8.1, and for sideloaded builds
+    implementation(libs.androidx.profileinstaller)   // writes the profile on Android 7 to 8.1, and for sideloaded builds
     baselineProfile(project(":baselineprofile"))      // the module with BaselineProfileRule tests
 }
 ```
@@ -362,7 +366,7 @@ class PluginLoader(private val context: Context) {
 
     /** Loads a trusted plugin DEX that the app copied into its private storage. */
     fun load(pluginFile: File, className: String): Class<*> {
-        require(pluginFile.canonicalPath.startsWith(context.codeCacheDir.canonicalPath)) {
+        require(pluginFile.canonicalFile.startsWith(context.codeCacheDir.canonicalFile)) {   // compares path segments
             "Plugins must live in private code cache"
         }
         // Since Android 14 (target 34+), a writable DEX file is rejected with SecurityException.
@@ -379,7 +383,7 @@ class PluginLoader(private val context: Context) {
 }
 ```
 
-Code loaded this way is not AOT-compiled with your app's profiles, so it starts interpreted. For anything shipped through Play, dynamic feature modules are the supported path, and Play policy forbids downloading executable code from other sources for most purposes.
+Code loaded this way is not covered by the profiles used at install, so it starts interpreted. For anything shipped through Play, dynamic feature modules are the supported path, and Play policy forbids downloading executable code from other sources for most purposes.
 
 ## Pitfalls and interview traps
 
@@ -459,7 +463,7 @@ A Baseline Profile is a list of methods and classes, generated by running your c
 
 It helps because the slowest experience on Android is the first launches after an install or update, when no local or cloud profile exists yet. The Android documentation reports around 30% faster code execution from the first launch for many apps. Libraries like Compose ship their own rules, which the build merges in.
 
-How it reaches older devices: on Android 7 to 8.1, `androidx.profileinstaller` installs the profile on first run; on Android 9+, it works together with cloud profiles.
+How it reaches older devices: on Android 7 to 8.1, `androidx.profileinstaller` writes the profile on first run and background dexopt compiles it later, so the very first launch is not faster; on Android 9+, it works together with cloud profiles.
 
 ### Q8. What are cloud profiles and what are their limits?
 
@@ -481,7 +485,7 @@ Forking is fast and memory-efficient because the child shares Zygote's pages cop
 
 The launcher calls `startActivity`. The ActivityManager sees there is no process for the app and asks Zygote over a socket to fork one. The child specialises (UID, SELinux, mount namespace), starts `ActivityThread.main`, creates the main `Looper` and attaches to the ActivityManager. The system replies with `bindApplication`: the process creates the `PathClassLoader` for the APK, instantiates the `Application`, calls `attachBaseContext`, then creates and calls `onCreate` on every `ContentProvider` in the manifest, then `Application.onCreate`. Then the system asks it to launch the activity: the activity class is loaded, `onCreate`, `onStart` and `onResume` run, and the first frame is drawn.
 
-Everything from `attachBaseContext` to the first frame runs on the main thread, so startup work in providers, the `Application` and the first activity directly adds to cold start time. Code in that path is interpreted unless it was AOT-compiled from a profile, which is why Baseline Profiles and reducing startup work are complementary.
+The app's own callbacks from `attachBaseContext` to the first frame run on the main thread, so startup work in providers, the `Application` and the first activity directly adds to cold start time. Code in that path is interpreted unless it was AOT-compiled from a profile, which is why Baseline Profiles and reducing startup work are complementary.
 
 > [!SENIOR]
 > A senior answer splits cold start into the parts you control and the parts you do not: process fork and runtime setup (system), class loading and verification (reduced by R8 and DEX layout), interpretation versus compiled code (profiles), and your own work on the main thread (providers, DI graph, first screen data). Then it names how to measure each in a Perfetto trace: `bindApplication`, `activityStart`, class loading slices, and the time to first frame from Macrobenchmark's `StartupTimingMetric`.
@@ -553,7 +557,7 @@ An enterprise app downloads signed analytics "rules" packaged as DEX files from 
 
 #### Solution
 
-Since Android 14, apps targeting API 34+ must mark dynamically loaded DEX and JAR files read-only before loading them; a writable file is rejected with `SecurityException`. The immediate fix is to write the file, verify its signature, call `file.setReadOnly()`, and then load it, keeping it in private storage (`codeCacheDir` or `noBackupFilesDir`) and never in shared storage.
+Since Android 14, apps targeting API 34+ must mark dynamically loaded DEX and JAR files read-only before loading them; a writable file is rejected with `SecurityException`. The immediate fix is to verify the signature, create the file, call `file.setReadOnly()` before writing the content through the open stream, and then load it, keeping it in private storage (`codeCacheDir` or `noBackupFilesDir`) and never in shared storage.
 
 ```kotlin
 fun installRuleBundle(bytes: ByteArray, expectedSha256: String, dir: File): File {
@@ -561,8 +565,11 @@ fun installRuleBundle(bytes: ByteArray, expectedSha256: String, dir: File): File
     val actual = java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
         .joinToString("") { "%02x".format(it) }
     require(actual == expectedSha256) { "Bundle hash mismatch" }   // plus a real signature check in production
-    target.writeBytes(bytes)
-    check(target.setReadOnly()) { "Cannot mark bundle read-only" }  // required for targetSdk 34+
+    target.delete()                                                 // an earlier copy is read-only: cannot be overwritten
+    target.outputStream().use { out ->
+        check(target.setReadOnly()) { "Cannot mark bundle read-only" }  // required for targetSdk 34+; the open stream can still write
+        out.write(bytes)
+    }
     return target
 }
 ```
@@ -580,7 +587,7 @@ A merged manifest shows 9 `ContentProvider` entries from libraries (crash report
 Plan in three passes.
 
 1. **Classify**: for each provider, decide if it must run before the first frame. Crash reporting usually must (to capture startup crashes). Analytics, remote config, the image library and feature flags usually do not need to block the first frame; their first use can trigger initialisation.
-2. **Consolidate**: libraries that support App Startup (WorkManager, Lifecycle `ProcessLifecycleOwner`, Emoji2 and many others) can be moved into the single `InitializationProvider`, and those you want lazy can be removed from it with `tools:node="remove"` and initialised on first use with `AppInitializer.getInstance(context).initializeComponent(...)`. For third-party SDKs with their own providers, remove the provider in the manifest with `tools:node="remove"` if the SDK documents manual initialisation, and call it from your own initialiser.
+2. **Consolidate**: libraries that support App Startup (WorkManager, Lifecycle `ProcessLifecycleOwner`, Emoji2 and others) register in the single `InitializationProvider` in current versions, so separate providers mean outdated versions: update them. Those you want lazy can be removed from it with `tools:node="remove"` and initialised on first use with `AppInitializer.getInstance(context).initializeComponent(...)`. For third-party SDKs with their own providers, remove the provider in the manifest with `tools:node="remove"` if the SDK documents manual initialisation, and call it from your own initialiser.
 
 ```xml
 <provider
@@ -605,7 +612,7 @@ Then verify with the same trace and a Macrobenchmark cold start, on the low-end 
 - DEX is register-based with shared tables; 65,536 method references per DEX; multidex is native from API 21.
 - D8 dexes and desugars for debug; R8 shrinks, optimises, obfuscates, outlines newer API calls and lays out startup classes for release.
 - Compiler filters: `verify`, `speed-profile`, `speed`; output is `.vdex`, `.odex` and an optional `.art` app image; updates discard compiled code.
-- Profiles: local (device usage), cloud (Play, Android 9+, needs time and users), Baseline (in the APK, from first launch, profileinstaller on 7 to 8.1); startup profiles drive DEX layout at build time.
+- Profiles: local (device usage), cloud (Play, Android 9+, needs time and users), Baseline (in the APK, from first launch on 9+, through profileinstaller on 7 to 8.1); startup profiles drive DEX layout at build time.
 - Zygote preloads the framework and forks every app with copy-on-write sharing; content providers run before `Application.onCreate`.
 - Class loading: `PathClassLoader` over `BootClassLoader`, verification ideally at install, static initialisers on first use; references to missing APIs force runtime verification.
 - Dynamic code must be read-only (DEX on API 34+, native libraries on API 37+); avoid reflection into framework internals.

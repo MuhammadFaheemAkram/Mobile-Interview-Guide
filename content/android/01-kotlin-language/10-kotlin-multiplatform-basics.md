@@ -86,7 +86,7 @@ On iOS, Kotlin/Native compiles ahead of time through LLVM into machine code and 
 | Approach | How it works | Status (December 2026) |
 | --- | --- | --- |
 | Objective-C export | Kotlin generates an Objective-C header; Swift imports it | Default, stable, works on any iOS version Kotlin supports |
-| Objective-C export plus SKIE (Touchlab) | A compiler plugin that adds Swift wrappers: sealed classes as Swift enums, `Flow` as `AsyncSequence`, `suspend` as `async` with cancellation | Third-party, widely used; check its supported Kotlin versions |
+| Objective-C export plus SKIE (Touchlab) | A compiler plugin that adds Swift wrappers: sealed classes as Swift enums, `Flow` as `AsyncSequence`, `suspend` as `async` with cancellation | Third-party, widely used; lags behind new Kotlin releases (its site listed 2.0.0 to 2.4.10 in December 2026) |
 | Objective-C export plus KMP-NativeCoroutines | Annotate APIs with `@NativeCoroutines`; Swift helpers wrap them for async/await, Combine or RxSwift | Third-party; check supported Kotlin versions |
 | Swift export | Kotlin generates Swift modules directly, without Objective-C | Alpha in Kotlin 2.4, **Beta in Kotlin 2.5**; needs iOS 18 or later deployment target |
 
@@ -104,7 +104,7 @@ What plain Objective-C export loses, and why the other tools exist:
 | Value classes | Not supported: exposed as the underlying type or `id` |
 | Exceptions | Fatal unless declared with `@Throws` (Error Handling topic) |
 
-Swift export addresses most of these: Kotlin packages become Swift modules, nullable primitives stay primitive, overloads work, sealed hierarchies get a `sealedType()` helper for exhaustive `switch`, suspend functions become `async`, and flows become `AsyncSequence`. Its constraints today are the Beta status, an iOS 18 minimum deployment target, and that it cannot be linked into the same Xcode target as an Objective-C-exported framework (that would embed two Kotlin runtimes).
+Swift export addresses most of these: each Gradle module becomes a Swift module with Kotlin packages preserved inside it, nullable primitives stay primitive, overloads work, sealed hierarchies get a `sealedType()` helper for exhaustive `switch`, suspend functions become `async`, and flows become `AsyncSequence`. Its constraints today are the Beta status, an iOS 18 minimum deployment target, and that it cannot be linked into the same Xcode target as an Objective-C-exported framework (that would embed two Kotlin runtimes).
 
 ### What to share and what not to
 
@@ -145,7 +145,7 @@ The heuristic: share code that is **platform-independent and expensive to keep c
 
 Compose Multiplatform (JetBrains) takes the Compose runtime and UI toolkit to iOS, desktop and web. On iOS it renders with Skia into a Metal-backed view hosted in a `UIViewController`, so screens look the same on both platforms unless you adapt them. Interop works both ways: `UIKitView` embeds native views in Compose, and a Compose screen can sit inside a SwiftUI or UIKit app.
 
-Status in 2026: iOS stable since 1.8.0, desktop stable, web in Beta since 2025 (check the current status), with releases through the 1.10 to 1.12 lines in 2026 adding native iOS text input (opt-in), concurrent rendering by default and Navigation 3 support on non-Android targets (alpha). Its trade-off is the same as Flutter's: one UI codebase versus platform-native look, accessibility behaviour and access to the newest platform UI APIs on day one.
+Status in 2026: iOS stable since 1.8.0, desktop stable, web in Beta since 2025 (check the current status), with the 1.10 to 1.13 releases adding Navigation 3 support on non-Android targets, native iOS text input (opt-in) and concurrent rendering by default on iOS. Its trade-off is the same as Flutter's: one UI codebase versus platform-native look, accessibility behaviour and access to the newest platform UI APIs on day one.
 
 ### Build and team costs
 
@@ -157,7 +157,7 @@ Status in 2026: iOS stable since 1.8.0, desktop stable, web in Beta since 2025 (
 
 ### AGP 9 and the Android-KMP library plugin
 
-With AGP 9, the KMP Gradle plugin no longer works with `com.android.library` or `com.android.application`. Shared modules use the Android-KMP library plugin (`com.android.kotlin.multiplatform.library`), configured inside the `kotlin { android { } }` block, and the Android app entry point lives in its own module. Test source sets become `androidHostTest` and `androidDeviceTest`.
+With AGP 9, the KMP Gradle plugin no longer works with `com.android.library` or `com.android.application`. Shared modules use the Android-KMP library plugin (`com.android.kotlin.multiplatform.library`), configured inside the `kotlin { android { } }` block, and the Android app entry point lives in its own module. Test source sets become `androidHostTest` and `androidDeviceTest`, and both are off until you enable them.
 
 ## Code examples
 
@@ -176,6 +176,7 @@ kotlin {
         namespace = "com.example.shared"
         compileSdk = 37
         minSdk = 26
+        withHostTestBuilder {}      // off by default: without it, commonTest never runs for Android
     }
 
     // iOS devices and Apple silicon simulators.
@@ -226,6 +227,7 @@ expect fun platformHttpEngine(): HttpClientEngine
 
 fun createHttpClient(engine: HttpClientEngine = platformHttpEngine()): HttpClient =
     HttpClient(engine) {
+        expectSuccess = true        // non-2xx throws ResponseException instead of being parsed as data
         install(ContentNegotiation) {
             json(Json { ignoreUnknownKeys = true })
         }
@@ -265,6 +267,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.plugins.ResponseException
 import io.ktor.client.request.get
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -310,6 +313,8 @@ class CatalogViewModel(private val repository: ProductRepository) : ViewModel() 
                 throw e
             } catch (e: IOException) {
                 CatalogState.Error("Check your connection")
+            } catch (e: ResponseException) {   // 4xx or 5xx, needs expectSuccess = true
+                CatalogState.Error("Something went wrong, try again")
             }
         }
     }
@@ -370,7 +375,7 @@ val CatalogViewModel.stateForIos: FlowWrapper<CatalogState>
     get() = FlowWrapper(state)
 ```
 
-The `T : Any` bound keeps the generic type visible to Objective-C (generics survive on classes). `Dispatchers.Main` on iOS is the main dispatch queue, so Swift receives values on the main thread and can update UI directly.
+Generics survive Objective-C export here because `FlowWrapper` is a class, and the `T : Any` bound makes Swift see non-optional values. `Dispatchers.Main` on iOS is the main dispatch queue, so Swift receives values on the main thread and can update UI directly.
 
 ### Testing shared code once
 
@@ -480,7 +485,7 @@ Options:
 3. **Hand-written wrappers**: a `watch(onEach): Cancellable` style API. No dependency, more boilerplate.
 4. **Swift export**: official, generates Swift directly; suspend to `async`, Flow to `AsyncSequence`. Beta in Kotlin 2.5 and needs an iOS 18 minimum deployment target.
 
-Third-party plugins must support your exact Kotlin version, so they constrain upgrades. For a new project with iOS 18 as the minimum, I would evaluate Swift export first; for an existing app, SKIE is the pragmatic choice today.
+Third-party plugins must support your exact Kotlin version, so they constrain upgrades. For a new project with iOS 18 as the minimum, I would evaluate Swift export first; for an existing app, SKIE is the pragmatic choice today, as long as it supports the Kotlin version you need.
 
 ### Q7. What are the main limitations of Objective-C export?
 
@@ -561,7 +566,7 @@ Platform implementations get their own tests in `androidHostTest`, `androidDevic
 
 ### Q15. What changed for KMP with AGP 9?
 
-AGP 9's built-in Kotlin made the KMP Gradle plugin incompatible with `com.android.library` and `com.android.application`. Shared modules must use the Android-KMP library plugin (`com.android.kotlin.multiplatform.library`), configured in a `kotlin { android { } }` block with `namespace`, `compileSdk` and `minSdk`. If an app's Android entry point lived in the shared module (common in older templates), it has to move into a separate Android app module. Android test source sets become `androidHostTest` and `androidDeviceTest`.
+AGP 9's built-in Kotlin made the KMP Gradle plugin incompatible with `com.android.library` and `com.android.application`. Shared modules must use the Android-KMP library plugin (`com.android.kotlin.multiplatform.library`), configured in a `kotlin { android { } }` block with `namespace`, `compileSdk` and `minSdk`. If an app's Android entry point lived in the shared module (common in older templates), it has to move into a separate Android app module. Android test source sets become `androidHostTest` and `androidDeviceTest`, enabled with `withHostTestBuilder` and `withDeviceTestBuilder`.
 
 A temporary property re-enables the legacy APIs, but they are scheduled for removal in AGP 10, so the migration should be planned, not postponed.
 
@@ -647,7 +652,8 @@ Two fixes, in order of preference:
 sealed interface RefreshResult {
     data class Success(val accessToken: String) : RefreshResult
     data object Offline : RefreshResult
-    data object Rejected : RefreshResult
+    data object Rejected : RefreshResult      // the refresh token is no longer valid: log out
+    data object Unavailable : RefreshResult   // server trouble: keep the session, try later
 }
 
 class SessionService(private val client: HttpClient) {
@@ -659,14 +665,24 @@ class SessionService(private val client: HttpClient) {
             throw e
         } catch (e: IOException) {
             RefreshResult.Offline
-        } catch (e: ClientRequestException) {      // Ktor 4xx with expectSuccess = true
-            RefreshResult.Rejected
+        } catch (e: ResponseException) {           // any non-2xx, with expectSuccess = true
+            when (e.response.status) {
+                HttpStatusCode.BadRequest, HttpStatusCode.Unauthorized -> RefreshResult.Rejected
+                else -> RefreshResult.Unavailable  // 5xx, 429...: not a reason to log out
+            }
+        } catch (e: ContentConvertException) {     // the body was not the JSON we expect
+            RefreshResult.Unavailable
         }
 }
 
 // 2. If exceptions must cross, declare them. Swift sees `async throws`.
 class LegacySessionService(private val client: HttpClient) {
-    @Throws(IOException::class, CancellationException::class)
+    @Throws(
+        IOException::class,
+        ResponseException::class,
+        ContentConvertException::class,
+        CancellationException::class,
+    )
     suspend fun refreshToken(refreshToken: String): String =
         client.post("/auth/refresh") { setBody(refreshToken) }.body<TokenDto>().accessToken
 }
@@ -726,7 +742,7 @@ class TimerViewModel(private val start: Int) {
 }
 ```
 
-On the Swift side, the view model wrapper calls `observeRemaining` in `onAppear` (or a `.task`), stores the returned handle, calls `cancel()` in `onDisappear`, and calls `clear()` when the owning screen is torn down. Because the callback is `(Int) -> Unit`, Swift receives it as a closure taking `Int32`.
+On the Swift side, the view model wrapper calls `observeRemaining` in `onAppear` (or a `.task`), stores the returned handle, calls `cancel()` in `onDisappear`, and calls `clear()` when the owning screen is torn down. Because primitives inside a Kotlin function type are boxed in Objective-C export, the Swift closure for `(Int) -> Unit` receives a `KotlinInt` (read `.int32Value`), not an `Int32`.
 
 Design points: the collection and the ticking share one scope tied to an explicit `clear()`, so nothing outlives the screen; `Dispatchers.Main` guarantees main-thread delivery on iOS; the API uses no generics on functions and no default arguments, so it exports cleanly through Objective-C. With SKIE or Swift export, `remainingSeconds` could be consumed directly as an `AsyncSequence`, and this wrapper would become unnecessary.
 
@@ -736,7 +752,7 @@ Design points: the collection and the ticking share one scope tied to an explici
 - Source sets form a tree (`commonMain` to `iosMain` to `iosArm64Main`) created by the default hierarchy template; children see parents only.
 - Use `expect fun` for tiny platform differences and interfaces with DI for real capabilities; `expect class` is still Beta.
 - On iOS the Kotlin runtime and GC are linked into the framework; export one umbrella framework so types and the runtime are not duplicated. Kotlin 2.4 defaults to iOS 15 minimum and concurrent GC marking.
-- Objective-C export loses generics on interfaces, exhaustive sealed types, default arguments and usable Flows; SKIE and KMP-NativeCoroutines fill the gap today; Swift export is Beta in Kotlin 2.5 and needs iOS 18.
+- Objective-C export loses generics on interfaces, exhaustive sealed types, default arguments and usable Flows; SKIE and KMP-NativeCoroutines fill the gap (check their Kotlin version support); Swift export is Beta in Kotlin 2.5 and needs iOS 18.
 - Undeclared exceptions crash iOS: return sealed results from the shared API or use `@Throws`.
 - Share business rules, networking (Ktor), persistence (SQLDelight, Room KMP, Room 3.0, DataStore) and often ViewModels; keep platform-shaped code native. On iOS, the Swift side owns ViewModel lifetime.
 - Costs: Kotlin/Native build time, macOS CI, Xcode and plugin version coupling, debugging and symbolication, binary size, and cross-team ownership.

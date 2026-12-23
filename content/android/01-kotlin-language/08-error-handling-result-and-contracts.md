@@ -78,9 +78,9 @@ val port: Int = try {
 | `error(msg)` | `IllegalStateException` | Unconditional failure, returns `Nothing` |
 | `TODO(reason)` | `NotImplementedError` | Not written yet |
 
-The message lambdas are only evaluated on failure, so string building costs nothing on the happy path. All of them carry contracts, so after `requireNotNull(token)` the compiler treats `token` as non-null.
+The message lambdas are only evaluated on failure, so string building costs nothing on the happy path. The `require` and `check` functions carry contracts, so after `requireNotNull(token)` the compiler treats `token` as non-null.
 
-Kotlin's `assert()` is JVM-only and depends on the JVM assertion flag, which is not enabled for Android apps, so do not use it for checks that matter.
+Kotlin's `assert()` is not available in common code, and on Android it depends on the build type: since AGP 4.1, D8 switches assertions on in debug builds, but in release builds they do nothing. Do not use it for checks that matter.
 
 ### `Result<T>`
 
@@ -119,7 +119,7 @@ sequenceDiagram
   Note over VM: work runs after cancellation, structure is broken
 ```
 
-Typical symptoms: an "Operation failed" error logged to crash reporting every time a user leaves a screen, a retry loop that keeps hitting the network after the ViewModel is cleared, or a database write after logout. Any code that catches `Throwable`, `Exception` or `IllegalStateException` around a suspend call has the same problem.
+Typical symptoms: an "Operation failed" error logged to crash reporting every time a user leaves a screen, a retry loop that keeps spinning after the ViewModel is cleared, or a cache write after logout. Any code that catches `Throwable`, `Exception` or `IllegalStateException` around a suspend call has the same problem.
 
 The fix is to rethrow `CancellationException` (shown in the code examples), or to catch only the specific exceptions you expect (`IOException`, `HttpException`).
 
@@ -156,7 +156,7 @@ A contract is a statement a function makes to the compiler about its behaviour, 
 | Effect | Example | What the compiler learns |
 | --- | --- | --- |
 | `returns() implies cond` | `require`, `check` | If the call returns normally, `cond` is true |
-| `returns(true) implies cond` | `isNullOrEmpty()` returns false implies non-null | Smart cast depends on the Boolean result |
+| `returns(true) implies cond` (or `false`) | `isNullOrEmpty()` returning `false` implies non-null | Smart cast depends on the Boolean result |
 | `returnsNotNull()` | Kotlin 2.2.20, experimental | Return value is non-null under a condition |
 | `callsInPlace(block, kind)` | `run`, `let`, `apply` | Lambda is invoked in place, `EXACTLY_ONCE`, `AT_LEAST_ONCE` or `AT_MOST_ONCE` |
 | `condition holdsIn block` | Kotlin 2.2.20, experimental | `condition` is true inside the lambda |
@@ -165,7 +165,7 @@ A contract is a statement a function makes to the compiler about its behaviour, 
 Rules worth knowing:
 
 - The `contract { }` call must be the first statement of the function body.
-- The compiler **does not verify** a contract. It trusts it. A wrong contract produces unsound smart casts and a `NullPointerException` or `ClassCastException` at runtime where the compiler promised none.
+- The compiler **does not verify** a contract. It trusts it (K2 warns about some wrong `callsInPlace` declarations, but not about a wrong `returns` one). A wrong contract produces unsound smart casts and a `NullPointerException` or `ClassCastException` at runtime where the compiler promised none.
 - Since K2 (Kotlin 2.0), inline functions get an implicit `callsInPlace` for smart cast analysis, but initialising a `val` inside a lambda still needs an explicit `EXACTLY_ONCE` contract.
 - Kotlin 2.2.20 extended contracts to property accessors and some operator functions and allowed generic type assertions, each behind compiler flags.
 
@@ -250,7 +250,11 @@ fun demo() {
     val ok = parseAge("42")
 
     // map: an exception inside the transform is NOT caught, it propagates to the caller.
-    val a: Result<Int> = ok.map { age -> require(age < 30) { "too old" }; age }   // throws IAE here
+    val a: Result<Int>? = try {
+        ok.map { age -> require(age < 30) { "too old" }; age }   // throws IAE here
+    } catch (e: IllegalArgumentException) {
+        null
+    }
 
     // mapCatching: an exception inside the transform becomes Result.failure.
     val b: Result<Int> = ok.mapCatching { age -> require(age < 30) { "too old" }; age }
@@ -261,7 +265,7 @@ fun demo() {
         onSuccess = { "Age $it" },
         onFailure = { "Invalid age" },
     )
-    println("$a $label")
+    println("$a $label") // null Invalid age
 }
 ```
 
@@ -306,6 +310,8 @@ class ProfileRepository(private val api: ProfileApi) {
         } catch (e: HttpException) {
             Outcome.Failure(
                 when (e.code()) {
+                    // The auth layer already tried a refresh. It must fail with IOException, not
+                    // let this 401 through, when the refresh failed for network or 5xx reasons.
                     401 -> ProfileError.SessionExpired
                     404 -> ProfileError.NotFound
                     else -> ProfileError.Server(e.code())
@@ -314,6 +320,7 @@ class ProfileRepository(private val api: ProfileApi) {
         }
         // Anything else (a NullPointerException from a mapper bug, an IllegalStateException)
         // is NOT caught: it is a bug, and it should crash in debug and reach crash reporting.
+        // Malformed JSON (SerializationException) needs its own catch if the server is not trusted.
 }
 ```
 
@@ -427,8 +434,8 @@ class ExportService {
     }
 }
 
-// In KMP shared code (commonMain): becomes `async throws` or a completion handler with
-// an error in Swift. Without @Throws, an IOException reaching Swift terminates the app.
+// In KMP shared code (commonMain, with kotlinx.io.IOException because java.io is JVM-only):
+// becomes `async throws` or a completion handler with an error in Swift. Without @Throws, an IOException reaching Swift terminates the app.
 class SyncService {
     @Throws(IOException::class, CancellationException::class)
     suspend fun sync() {
@@ -489,7 +496,7 @@ If no catch matches, the exception propagates after `finally` runs. `throw` is a
 - `check` for object state: it throws `IllegalStateException`, meaning this object is not ready for the call. `check(isConnected) { "send() before connect()" }`.
 - `requireNotNull` and `checkNotNull` return the value as non-null thanks to their contracts.
 - `error("msg")` for unconditional failure where a branch should be impossible, typed `Nothing`.
-- `assert` is JVM-only and depends on the JVM assertion flag, which Android apps do not enable. I don't use it on Android.
+- `assert` is active only when assertions are enabled. On Android that means debug builds (D8 switches them on since AGP 4.1), so the check vanishes in release. I don't rely on it.
 
 The message lambdas are lazy, so detailed messages are free on the happy path. These checks are for programmer errors, which should crash loudly, not for expected failures like a wrong password.
 
@@ -505,7 +512,7 @@ Its limitation is the error type: always `Throwable`. It cannot tell the UI "inv
 
 `runCatching` catches every `Throwable`, and coroutine cancellation is delivered as a `CancellationException` thrown at the next suspension point. So `runCatching { api.load() }` in a cancelled coroutine returns `Result.failure(CancellationException)` instead of letting the coroutine unwind.
 
-The coroutine's `Job` is still cancelled, so the next suspending call usually throws again, but all the non-suspending code in between runs: error states are pushed to a screen that no longer exists, non-fatal reports flood crash reporting with "Job was cancelled", and a `while (true)` retry loop with a `runCatching` inside can spin until it hits a suspension.
+The coroutine's `Job` is still cancelled, so the next suspending call usually throws again, but all the non-suspending code in between runs: error states are pushed to a screen that no longer exists, non-fatal reports flood crash reporting with "Job was cancelled", and a `while (true)` retry loop whose suspending calls are all inside `runCatching` never exits: every call fails at once and the loop spins.
 
 The fix:
 
@@ -546,7 +553,7 @@ The rule I use: **exceptions stay inside the data layer, and each layer speaks i
 3. **Use cases and ViewModels** work with sealed outcomes. The ViewModel maps domain errors to UI state: a string resource, whether to show a retry button, whether to route to login.
 4. **UI** renders state. It never sees an exception.
 
-Cross-cutting concerns live in one place: `SessionExpired` triggers a logout flow from a single observer, not from every screen; non-fatal logging happens in the repository's mapping function so it is consistent.
+Cross-cutting concerns live in one place: `SessionExpired`, raised only when the refresh token was really rejected (never on a timeout, 5xx or offline refresh), triggers a logout flow from a single observer, not from every screen; non-fatal logging happens in the repository's mapping function so it is consistent.
 
 > [!SENIOR]
 > At lead level, describe how you keep this consistent: a shared `DomainError` base for cross-cutting cases, a mapping function per data source that is unit tested with fake exceptions, a lint or detekt rule against broad catches, and a convention for which errors are reported as non-fatal. Also say what you do *not* do: wrap every exception in a generic `UnknownError`, which hides bugs.
@@ -570,9 +577,9 @@ Declaring your own needs `@OptIn(ExperimentalContracts::class)`, the `contract {
 
 ### Q11. What happens if a contract is wrong?
 
-The compiler believes it. Contracts are not verified against the function body, so a contract that claims `returns(true) implies (x != null)` when the function can return `true` with `x == null` lets the caller smart cast `x` to non-null. No runtime check is inserted, so the caller later fails with a `NullPointerException` (or a `ClassCastException` for type contracts) on a line the compiler said was safe.
+The compiler believes it. A `returns` contract is not verified against the function body, so a contract that claims `returns(true) implies (x != null)` when the function can return `true` with `x == null` lets the caller smart cast `x` to non-null. No runtime check is inserted, so the caller later fails with a `NullPointerException` (or a `ClassCastException` for type contracts) on a line the compiler said was safe.
 
-That is why contracts are still opt-in to declare, and why I keep them to tiny, obviously correct helpers with unit tests. A `callsInPlace(EXACTLY_ONCE)` on a function that sometimes skips the lambda is even worse: a `val` could be read before it is initialised.
+That is why contracts are still opt-in to declare, and why I keep them to tiny, obviously correct helpers with unit tests. A `callsInPlace(EXACTLY_ONCE)` on a function that sometimes skips the lambda is even worse: a `val` could be read before it is initialised (K2 warns only when it can see the mismatch).
 
 ### Q12. What does `@Throws` do, and why does it matter more in Kotlin Multiplatform?
 
@@ -776,7 +783,8 @@ fun <A : Any, B : Any> requireAllNotNull(a: A?, b: B?, name: String = "arguments
         returns() implies (a != null && b != null)
     }
     if (a == null || b == null) {
-        throw IllegalArgumentException("$name must not be null: a=$a, b=$b")
+        // Say which one is null, never the values: a token would end up in crash reports.
+        throw IllegalArgumentException("$name must not be null: first=${a == null}, second=${b == null}")
     }
 }
 
@@ -794,7 +802,7 @@ The contract says: if this function returns normally, both are non-null. The bod
 
 - Kotlin has no checked exceptions: model expected failures as values (nullable, sealed, `Result`, `Either`) and keep exceptions for bugs and invariants.
 - `try` and `throw` are expressions; `throw` has type `Nothing`; never `return` from `finally`.
-- `require` is for arguments (IAE), `check` for state (ISE), `error` for impossible branches; `assert` does nothing useful on Android.
+- `require` is for arguments (IAE), `check` for state (ISE), `error` for impossible branches; `assert` runs only in debug builds on Android.
 - `Result` is a value class with an untyped `Throwable` error; `map` rethrows from the transform, `mapCatching` captures.
 - `runCatching` and broad catches (`Throwable`, `Exception`, `IllegalStateException`) swallow `CancellationException`; use a cancellation-safe helper or catch specific exceptions.
 - Use sealed domain errors for outcomes the UI must handle exhaustively; Arrow `Either` and `Raise` add typed short-circuiting and error accumulation at the cost of a team-wide dependency.

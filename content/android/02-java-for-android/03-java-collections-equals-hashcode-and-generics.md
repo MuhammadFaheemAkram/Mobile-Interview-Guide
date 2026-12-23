@@ -66,11 +66,11 @@ The parts interviewers probe:
 - **Hash spreading.** Because the mask only uses the low bits, `HashMap` XORs the high 16 bits of `hashCode()` into the low 16 bits. That stops keys whose hash codes differ only in high bits from all landing in the same bucket.
 - **Lookup** goes to the bucket, then compares the stored hash first (a cheap `int` comparison) and calls `equals` only on matching hashes.
 - **Load factor and resize.** The default load factor is 0.75, so a table of 16 resizes when the 13th entry is added (threshold 12). Resizing doubles the table and moves each node either to the same index or to `index + oldCapacity`, depending on one extra hash bit, so chains are split without recomputing hashes. Resizing is O(n) and allocates a new array, which is why you pre-size maps when you know the count.
-- **Treeification.** A bucket with 8 or more nodes is converted to a red-black tree, but only if the table has at least 64 buckets; with a smaller table, the map resizes instead. A tree bin shrinks back to a list at 6 nodes. Trees bound the worst case at O(log n) per bin, which protects against many keys with colliding hash codes (deliberate hash flooding or a bad `hashCode`). Tree ordering works best when keys implement `Comparable`.
+- **Treeification.** When an entry is added to a bucket that already has 8 nodes, the bucket is converted to a red-black tree, but only if the table has at least 64 buckets; with a smaller table, the map resizes instead. A tree bin shrinks back to a list at 6 nodes. Trees bound the worst case at O(log n) per bin, which protects against many keys with colliding hash codes (deliberate hash flooding or a bad `hashCode`). Tree ordering works best when keys implement `Comparable`.
 - **`null`** is allowed as one key (hash 0) and as values. `get` returning `null` is therefore ambiguous; use `containsKey` or `getOrDefault`.
 - **Iteration order** is bucket order: unspecified, and it can change after a resize. Code that relied on `HashMap` order "working in tests" breaks when the map grows.
 
-To pre-size for `n` entries without a resize, the capacity must be at least `n / 0.75`. `new HashMap<>(n)` is a common mistake: it resizes once `n * 0.75` entries are added. In Kotlin, `HashMap<K, V>(capacity)` has the same semantics; `buildMap(capacity) { ... }` takes the expected size.
+To pre-size for `n` entries without a resize, the capacity must be at least `n / 0.75`. `new HashMap<>(n)` is a common mistake: the capacity is `n` rounded up to a power of two, and the map resizes once it holds more than 75% of that, often before `n` entries. In Kotlin, `HashMap<K, V>(capacity)` has the same semantics; `buildMap(capacity) { ... }` takes the expected size.
 
 ### LinkedHashMap and LRU
 
@@ -84,7 +84,7 @@ Kotlin's `mutableMapOf()` and `mutableSetOf()` return `LinkedHashMap` and `Linke
 
 A `TreeMap` is a red-black tree ordered by the keys' `compareTo` or by a `Comparator`. Every operation is O(log n), and it offers what hash maps cannot: sorted iteration and navigation (`floorKey`, `ceilingKey`, `headMap`, `tailMap`, `subMap`, `firstEntry`, `pollFirstEntry`). Typical uses are time-indexed data ("the latest config version at or before this timestamp"), leaderboards and interval lookups.
 
-A `TreeMap` never calls `equals` or `hashCode`. Two keys with `compare(a, b) == 0` are the same key. That is why a comparator inconsistent with `equals` makes a `TreeSet` silently drop elements.
+A `TreeMap` never calls `equals` or `hashCode` on its keys. Two keys with `compare(a, b) == 0` are the same key. That is why a comparator inconsistent with `equals` makes a `TreeSet` silently drop elements.
 
 ### ConcurrentHashMap
 
@@ -128,7 +128,7 @@ Inheritance makes symmetry hard. A `ColorPoint` that extends `Point` and adds a 
 Other contract traps:
 
 - **`BigDecimal`**: `equals` compares value and scale, so `1.0` and `1.00` are not equal, while `compareTo` returns 0. A `HashSet` keeps both, a `TreeSet` keeps one.
-- **Floating point**: `Double.equals` treats `NaN` as equal to itself and distinguishes `0.0` from `-0.0`, unlike the `==` operator on primitives. In Kotlin, `==` on values statically typed as `Double` follows IEEE 754, while the same values typed as `Any` or `Double?` use `equals`.
+- **Floating point**: `Double.equals` treats `NaN` as equal to itself and distinguishes `0.0` from `-0.0`, unlike the `==` operator on primitives. In Kotlin, `==` on values statically typed as `Double` or `Double?` follows IEEE 754, while the same values typed as `Any`, `Comparable` or a type parameter, or stored in a collection or data class, use `equals`.
 - **Arrays**: arrays use identity `equals`. A Kotlin data class with an `Array` or `IntArray` property gets identity comparison for that property, and the IDE warns. Use `List` or override with `contentEquals` and `contentHashCode`.
 
 ### Comparable versus Comparator
@@ -143,7 +143,7 @@ The classic broken comparator is `(a, b) -> a.score - b.score`: subtraction over
 
 `ArrayList`, `HashMap` and most non-concurrent collections keep a `modCount` that every structural change increments. An iterator records the count when it is created and checks it on each `next()`. A mismatch throws `ConcurrentModificationException`.
 
-The name misleads: the usual cause is a **single thread** modifying a collection while iterating it, typically `for (item : list) if (...) list.remove(item);`. The fixes are `Iterator.remove()`, `removeIf` (Kotlin: `removeAll { }` on a `MutableList`), iterating a copy, or building a new list (`filter`).
+The name misleads: the usual cause is a **single thread** modifying a collection while iterating it, typically `for (item : list) if (...) list.remove(item);`. The fixes are `Iterator.remove()`, `removeIf` (a platform API from API 24; Kotlin: `removeAll { }` on a `MutableList`), iterating a copy, or building a new list (`filter`).
 
 Fail-fast is best effort, not a guarantee. One famous case: removing the **second-to-last** element inside a for-each loop does not throw. After the removal the size drops so that `hasNext()` returns false, the loop ends quietly, and the last element is never visited. With real concurrent modification from two threads, the iterator may or may not detect it; the collection can simply be corrupted.
 
@@ -196,7 +196,7 @@ Android adds collections that trade CPU for memory, designed for the constrained
 | `SparseArray<E>` | `HashMap<Integer, E>` | Sorted `int[]` keys plus `Object[]` values, binary search | Small to medium maps keyed by int IDs |
 | `SparseIntArray`, `SparseBooleanArray`, `SparseLongArray` | `HashMap<Integer, Integer>` and so on | Two primitive arrays | No boxing of keys or values |
 | `LongSparseArray<E>` | `HashMap<Long, E>` | Sorted `long[]` keys | IDs from databases |
-| `ArrayMap<K, V>` / `ArraySet<E>` | `HashMap` / `HashSet` with few entries | Sorted `int[]` of hashes plus an interleaved key and value `Object[]` | Many small maps (bundles, view tags) |
+| `ArrayMap<K, V>` / `ArraySet<E>` | `HashMap` / `HashSet` with few entries | Sorted `int[]` of hashes plus an interleaved key and value `Object[]` | Many small maps (bundles, per-item metadata) |
 
 How they save memory: a `HashMap` entry is a `Node` object (header, hash, key, value, next) plus a boxed `Integer` key for int-keyed maps. `SparseArray` stores keys as primitives in one array and values in another, with no per-entry objects. `ArrayMap` keeps hashes in a sorted `int[]` and keys and values side by side in one array, and caches small arrays (sizes 4 and 8) for reuse.
 
@@ -450,7 +450,7 @@ positionsById.put(42, "header")
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"`new HashMap<>(100)` holds 100 entries without resizing."** The argument is the initial capacity (rounded up to 128), and the map resizes at 75% load, so at 96 entries. Size it as `expected / 0.75 + 1`, or use `buildMap(expected)` in Kotlin, when the count is known.
+> **"`new HashMap<>(100)` holds 100 entries without resizing."** The argument is the initial capacity (rounded up to 128), and the map resizes at 75% load, so when the 97th entry is added. Size it as `expected / 0.75 + 1`, or use `buildMap(expected)` in Kotlin, when the count is known.
 
 > [!TRAP]
 > **"Overriding `equals` is enough for a `HashSet`."** Without a matching `hashCode`, equal objects go to different buckets, `contains` returns false and duplicates appear. Always override both, from the same fields.
@@ -495,7 +495,7 @@ positionsById.put(42, "header")
 2. Compute `h = key.hashCode()` and spread it: `h ^ (h >>> 16)`, so high bits affect the bucket.
 3. Index is `hash & (capacity - 1)`.
 4. Empty bucket: create a node there. Non-empty: walk the chain (or search the tree), comparing the stored hash and then `equals`. If the key exists, replace the value and return the old one.
-5. Otherwise append the node. If the chain reaches 8 nodes, treeify the bucket, unless the table is smaller than 64, in which case resize instead.
+5. Otherwise append the node. If the chain already had 8 nodes, treeify the bucket, unless the table is smaller than 64, in which case resize instead.
 6. Increment size and `modCount`. If size exceeds `capacity * loadFactor` (12 for the default), resize: double the table and split each bucket into "stays at index" and "moves to index plus old capacity" using one hash bit.
 
 `get` follows the same path without modification. Average O(1); worst case O(log n) per bucket thanks to treeification.
@@ -508,15 +508,15 @@ The downside of masking is that only the low bits of the hash choose the bucket.
 
 ### Q4. What is treeification and why was it added?
 
-Since Java 8, a bucket whose chain reaches 8 entries is converted into a red-black tree, as long as the table has at least 64 buckets (otherwise the map just resizes). The tree turns back into a list when it shrinks to 6 entries.
+Since Java 8, a bucket that already holds 8 entries is converted into a red-black tree when another is added, as long as the table has at least 64 buckets (otherwise the map just resizes). The tree turns back into a list when a resize or removals leave it small (6 entries or fewer on a resize).
 
-It bounds the worst case for a bucket at O(log n) instead of O(n). That matters for bad `hashCode` implementations and for hash-flooding attacks where an attacker sends many keys with the same hash (a JSON body of crafted strings, for example) to turn lookups quadratic. Trees order entries by `compareTo` when keys are `Comparable`, which is why `Comparable` keys degrade most gracefully. With a reasonable hash function, trees are rare because a chain of 8 is statistically very unlikely.
+It bounds the worst case for a bucket at O(log n) instead of O(n). That matters for bad `hashCode` implementations and for hash-flooding attacks where an attacker sends many keys with the same hash (a JSON body of crafted strings, for example) so that inserting n keys costs O(n²). Trees order entries by `compareTo` when keys are `Comparable`, which is why `Comparable` keys degrade most gracefully. With a reasonable hash function, trees are rare because a chain of 8 is statistically very unlikely.
 
 ### Q5. State the equals and hashCode contract and what breaks if you violate it.
 
 `equals` must be reflexive, symmetric, transitive, consistent and return false for `null`. `hashCode` must be consistent and equal for equal objects; unequal objects may collide.
 
-Violations break hash collections in specific ways. Overriding `equals` without `hashCode` puts equal objects in different buckets, so `contains` fails and duplicates appear. A mutable field in `hashCode` changed after insertion strands the entry in the wrong bucket. A non-symmetric `equals` (a subclass comparing differently from its parent) makes `list.contains` depend on argument order. In Android code these show up as duplicate rows from a `Set`, DiffUtil treating unchanged items as changed, or caches that never hit.
+Violations break hash collections in specific ways. Overriding `equals` without `hashCode` puts equal objects in different buckets, so `contains` fails and duplicates appear. A mutable field in `hashCode` changed after insertion strands the entry in the wrong bucket. A non-symmetric `equals` (a subclass comparing differently from its parent) makes `list.contains` depend on which object's `equals` is called. In Android code these show up as duplicate rows from a `Set`, DiffUtil treating unchanged items as changed, or caches that never hit.
 
 ### Q6. How would you write equals for a class hierarchy, and how does Kotlin avoid the problem?
 
@@ -524,7 +524,7 @@ Using `instanceof` in `equals` with subclasses that add state breaks symmetry or
 
 Options: compare `getClass()` so only same-class objects are equal (breaks substitutability, but is correct); make value classes `final` and use composition (a `ColorPoint` has a `Point`); or define equality only at an abstract level where every subclass agrees.
 
-Kotlin data classes cannot be `open`, so a data class hierarchy is impossible by construction. Sealed hierarchies of data classes give each subclass its own `equals`, and instances of different subclasses are never equal.
+Kotlin data classes cannot be `open`, so one data class can never extend another. Sealed hierarchies of data classes give each subclass its own `equals`, and instances of different subclasses are never equal.
 
 ### Q7. Why does a HashSet lose an element that is clearly in it?
 
@@ -603,11 +603,11 @@ I would start from what the cache must guarantee: bounded memory, thread safety,
 Persistence belongs in Room, not in memory; the memory cache only removes repeated decoding and network calls within a session.
 
 > [!SENIOR]
-> Add the measurement and failure angles: cache hit rate in debug overlays or analytics, behaviour on process death (memory caches vanish, so UI state must come from the database), and memory pressure (respond to `onTrimMemory` levels and Android 17's stricter per-app memory limits rather than holding large caches indefinitely).
+> Add the measurement and failure angles: cache hit rate in debug overlays or analytics, behaviour on process death (memory caches vanish, so UI state must come from the database), and memory pressure (respond to `onTrimMemory`, where apps get only `UI_HIDDEN` and `BACKGROUND` since Android 14, and Android 17's stricter per-app memory limits rather than holding large caches indefinitely).
 
 ### Q18. A release build crashes with `ClassCastException: LinkedTreeMap cannot be cast to User`, but debug works. How do you investigate?
 
-That exception means Gson deserialised JSON objects into its generic map type because it did not know the element type, so the generic type information was lost. In a debug-only-works situation the prime suspect is R8: release builds minify, and `Signature` attributes or the `TypeToken` subclass were removed or the model fields renamed.
+That exception means Gson deserialised JSON objects into its generic map type because it did not know the element type, so the generic type information was lost. In a debug-only-works situation the prime suspect is R8: release builds minify, and `Signature` attributes or the `TypeToken` subclass were removed. (Renamed model fields show up differently: as `null` values, not this exception.)
 
 Steps: check the mapping file and R8 configuration (`-printconfiguration`) for `-keepattributes Signature` and rules for the model package; reproduce with a minified debug variant; inspect the APK with the APK Analyzer to see whether the class's generic signature survived. Fix with the correct keep rules or, better, move to a codegen serialiser (kotlinx.serialization, Moshi with codegen) whose adapters are generated at compile time and survive shrinking. Then add a release-variant instrumentation or smoke test on the parsing path, since the class of bug is invisible in debug.
 
@@ -623,6 +623,8 @@ A `HashMap` gives O(1) lookup from key to node; a doubly linked list gives O(1) 
 
 ```kotlin
 class LruCache<K : Any, V : Any>(private val capacity: Int) {
+
+    init { require(capacity > 0) }
 
     private class Node<K, V>(val key: K?, var value: V?) {
         var prev: Node<K, V>? = null
@@ -713,11 +715,11 @@ public class CartSorter {
 
 #### Solution
 
-1. **`equals` without `hashCode`.** Any `HashSet` or `HashMap` of `Item` will hold duplicates and fail lookups. Add `hashCode` from `sku`.
+1. **`equals` without `hashCode`.** Any `HashSet` or `HashMap` of `Item` will hold duplicates and fail lookups. Add `hashCode` from the same fields as `equals`.
 2. **Mutable fields used in equality.** `sku` and `priceCents` are non-final, so items can change while in a set. Make them `final`.
 3. **Overflowing comparator.** `priceCents - other.priceCents` overflows for large opposite-signed values. Use `Integer.compare`.
-4. **Comparator inconsistent with equals.** The `TreeSet` treats two different SKUs with the same price as duplicates and keeps only one. Unless "unique by price" is truly intended, add a tie-breaker on `sku`.
-5. **Removing while iterating.** `sorted.remove(i)` inside the for-each throws `ConcurrentModificationException` (or silently skips an element). Use `removeIf`.
+4. **Comparator inconsistent with equals.** The `TreeSet` treats two different SKUs with the same price as duplicates and keeps only one. Unless "unique by price" is truly intended, add a tie-breaker on `sku`, and make `equals` cover the price too: otherwise the same SKU at two prices is equal but does not compare as 0.
+5. **Removing while iterating.** `sorted.remove(i)` inside the for-each throws `ConcurrentModificationException` (unless the removed item happens to be the last one). Use `removeIf`.
 
 ```java
 public class CartSorter {
@@ -729,9 +731,10 @@ public class CartSorter {
         @Override public boolean equals(Object o) {
             if (this == o) return true;
             if (!(o instanceof Item)) return false;
-            return sku.equals(((Item) o).sku);
+            Item other = (Item) o;
+            return priceCents == other.priceCents && sku.equals(other.sku);
         }
-        @Override public int hashCode() { return sku.hashCode(); }
+        @Override public int hashCode() { return 31 * sku.hashCode() + priceCents; }
 
         @Override public int compareTo(Item other) {
             int byPrice = Integer.compare(priceCents, other.priceCents);
@@ -747,7 +750,7 @@ public class CartSorter {
 }
 ```
 
-In Kotlin the whole class becomes `data class Item(val sku: String, val priceCents: Int)` with `compareBy<Item>({ it.priceCents }, { it.sku })`, and the method becomes `items.filter { it.priceCents > 0 }.sortedWith(comparator)`.
+In Kotlin the whole class becomes `data class Item(val sku: String, val priceCents: Int)` with `compareBy<Item>({ it.priceCents }, { it.sku })`, and the method becomes `items.filter { it.priceCents != 0 }.toSortedSet(comparator)`.
 
 ### Problem 3: Top K most frequent event names
 
@@ -755,7 +758,7 @@ Analytics events arrive as a list of names (possibly millions). Return the `k` m
 
 #### Solution
 
-Count with a hash map, then keep a min-heap of size `k`, so memory for the selection is O(k) and time is O(n log k) rather than sorting all distinct names.
+Count with a hash map, then keep a min-heap of size `k`, so memory for the selection is O(k) and time is O(n + m log k) for `m` distinct names, rather than O(m log m) for sorting them all.
 
 ```kotlin
 fun topK(events: List<String>, k: Int): List<String> {
@@ -784,7 +787,7 @@ Points to discuss: `PriorityQueue` iteration order is not sorted, so the result 
 
 - Kotlin collections are Java collections at run time: `mutableListOf` is `ArrayList`, `mutableMapOf` is `LinkedHashMap`, read-only `List` is a view over `java.util.List`, not an immutable list.
 - `ArrayList` and `ArrayDeque` beat `LinkedList` for nearly every workload; allocation and locality matter more than big-O on Android.
-- `HashMap`: power-of-two table, spread hash, chains that become red-black trees at 8 (table at least 64), load factor 0.75, resize by doubling. Pre-size with `expected / 0.75`.
+- `HashMap`: power-of-two table, spread hash, chains that become red-black trees past 8 nodes (table at least 64), load factor 0.75, resize by doubling. Pre-size with `expected / 0.75`.
 - `LinkedHashMap` in access order plus `removeEldestEntry` is an LRU cache; `LruCache` adds byte sizing. `TreeMap` gives sorted navigation in O(log n) and uses only `compareTo`.
 - `ConcurrentHashMap`: CAS and per-bin locks, weakly consistent iterators, no nulls, atomic `computeIfAbsent` that must stay short.
 - Override `equals` and `hashCode` together from the same immutable fields; mutable keys strand entries. Watch `BigDecimal` scale, `Double` NaN and arrays in data classes.

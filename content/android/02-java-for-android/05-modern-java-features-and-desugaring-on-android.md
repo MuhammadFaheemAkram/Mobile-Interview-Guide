@@ -51,7 +51,7 @@ D8 reads class files and must produce DEX that runs on your `minSdk`. When the b
 
 | Feature | What javac emits | What D8 does |
 | --- | --- | --- |
-| Lambdas and method references (Java 8) | `invokedynamic` with `LambdaMetafactory` | Generates a synthetic class implementing the functional interface (`ExternalSyntheticLambda` in recent D8), with a shared instance for non-capturing lambdas |
+| Lambdas and method references (Java 8) | `invokedynamic` with `LambdaMetafactory` | Generates a synthetic class implementing the functional interface (`ExternalSyntheticLambda` in recent D8). Older versions cached one instance of a non-capturing lambda; recent ones create a new instance each time |
 | Default and static interface methods (Java 8) | Interface method bodies | Native on API 24+; below that, moves bodies into a companion class and rewrites calls |
 | try-with-resources | Calls to `Throwable.addSuppressed` and `close()` | Supported on all API levels; backports `addSuppressed` where missing |
 | String concatenation (Java 9+) | `invokedynamic` with `StringConcatFactory` | Rewrites to `StringBuilder` calls |
@@ -116,7 +116,7 @@ The fix is to call something that is not ambiguous: `removeAt(0)` and `removeAt(
 | 8 | Streams | API 24, or core library desugaring | Collection operators, `Sequence` |
 | 8 | `Optional` | API 24, or desugaring | Nullable types |
 | 8 | `java.time` | API 26, or desugaring | Same API, or `kotlinx-datetime` |
-| 9 | `List.of`, `Map.of` | API 30 | `listOf`, `mapOf` |
+| 9 | `List.of`, `Set.of`, `Map.of` | API 30; D8 backports them below that, without core library desugaring | `listOf`, `mapOf` |
 | 9 | Modules (JPMS) | Not applicable | Gradle modules, `internal` |
 | 10 | `var` | Compile time only | `val`, `var` |
 | 11 | `HttpClient` | Not available | OkHttp, Ktor |
@@ -133,7 +133,7 @@ The fix is to call something that is not ambiguous: `removeAt(0)` and `removeAt(
 
 Virtual threads (Project Loom, final in Java 21) are lightweight threads scheduled by the JVM onto a small pool of carrier threads. When a virtual thread blocks on I/O, the JVM unmounts its stack and runs another one. That needs deep runtime support: continuations in the VM, a scheduler, and a rewritten blocking I/O layer.
 
-ART does not implement that machinery, and the Android SDK does not expose `Thread.ofVirtual()` or `Executors.newVirtualThreadPerTaskExecutor()`. No desugaring can add it, because it is a runtime feature, not syntax or a library. The Android answer to "cheap concurrent tasks that wait on I/O" is Kotlin coroutines: suspension is compiled into state machines, so it needs nothing from the runtime. The trade-off is that coroutines need `suspend` to be "coloured" through the call chain, while virtual threads make blocking code cheap without changing signatures. For server-side Kotlin on JDK 21+, both coexist (`Executors.newVirtualThreadPerTaskExecutor().asCoroutineDispatcher()`), but on Android the question does not arise.
+ART offers apps no such machinery (some hidden, unfinished classes exist in recent platform builds, but you cannot use them), and the Android SDK, API 37 included, does not expose `Thread.ofVirtual()` or `Executors.newVirtualThreadPerTaskExecutor()`. No desugaring can add it, because it is a runtime feature, not syntax or a library. The Android answer to "cheap concurrent tasks that wait on I/O" is Kotlin coroutines: suspension is compiled into state machines, so it needs nothing from the runtime. The trade-off is that coroutines need `suspend` to be "coloured" through the call chain, while virtual threads make blocking code cheap without changing signatures. For server-side Kotlin on JDK 21+, both coexist (`Executors.newVirtualThreadPerTaskExecutor().asCoroutineDispatcher()`), but on Android the question does not arise.
 
 ### Streams versus Kotlin collections and sequences
 
@@ -149,7 +149,7 @@ All three express pipelines of `map`, `filter` and friends, but they evaluate di
 | Availability on Android | API 24 or desugaring | Always (Kotlin stdlib) | Always |
 | Best for | Java code, interop | Small and medium collections, most UI code | Long chains on large data, early termination, infinite generators |
 
-Order of evaluation is the classic question. With collections, `map` runs on every element, then `filter` runs on every mapped element. With streams and sequences, each element goes through the whole chain before the next one starts, and a short-circuiting terminal operation (`first`, `findFirst`, `take`) stops early.
+Order of evaluation is the classic question. With collections, `map` runs on every element, then `filter` runs on every mapped element. With streams and sequences, each element goes through the whole chain before the next one starts, and a short-circuiting operation (`first`, `findFirst`, `take`, `limit`) stops early.
 
 ```mermaid
 flowchart LR
@@ -235,9 +235,9 @@ javac output (simplified)
 
 D8 output for minSdk 21 (simplified)
   class Greeter$$ExternalSyntheticLambda0 implements Consumer {
-      static final Greeter$$ExternalSyntheticLambda0 INSTANCE;   // non-capturing: one instance
       void accept(Object o) { Greeter.lambda$greetAll$0((String) o); }
   }
+  greetAll passes a new Greeter$$ExternalSyntheticLambda0 to forEach (older D8 cached one INSTANCE)
   lambda$greetAll$0 builds the string with StringBuilder.append calls
   List.forEach is a default method from API 24; below that it is rewritten
   to a desugared helper (with core library desugaring) or must not be called
@@ -267,7 +267,7 @@ class SubscriptionFormatter(private val zone: ZoneId = ZoneId.systemDefault()) {
 }
 ```
 
-On API 26+ devices this runs against the platform `java.time` where D8 decided it is available for your minSdk; below 26 D8 has rewritten the references to `j$.time`. You write the code once. Before desugaring existed, apps used ThreeTenABP for this; if you still see it, it can be removed after enabling desugaring. For Kotlin Multiplatform code, `kotlinx-datetime` is the portable choice.
+The rewrite depends on your minSdk at build time, not on the device: with minSdk 24, D8 rewrites these references to `j$.time` and the backport runs on every device, new ones included. With minSdk 26 or higher the same code uses the platform `java.time`. You write the code once. Before desugaring existed, apps used ThreeTenABP for this; if you still see it, it can be removed after enabling desugaring. For Kotlin Multiplatform code, `kotlinx-datetime` is the portable choice.
 
 ### Records, sealed interfaces and pattern matching in Java, with the Kotlin equivalent
 
@@ -313,7 +313,7 @@ The Java version needs compileSdk 34+ for records and a recent D8 for the `switc
 ```java
 final class Queries {
 
-    // Text block (Java 15): the closing delimiter's indentation is stripped from every line.
+    // Text block (Java 15): the common indentation (closing delimiter included) is stripped.
     static final String RECENT_ORDERS = """
             SELECT id, total, created_at
             FROM orders
@@ -423,7 +423,7 @@ Putting the newer call in a separate `@RequiresApi` method keeps lint satisfied 
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"Setting `targetCompatibility` to 17 lets me use Java 17 APIs."** It only allows Java 17 syntax and bytecode. Which library methods exist depends on the device's API level. `String.formatted()`, `List.of()` and `Stream.toList()` all have their own API levels; lint's `NewApi` check is the source of truth.
+> **"Setting `targetCompatibility` to 17 lets me use Java 17 APIs."** It only allows Java 17 syntax and bytecode. Which library methods exist depends on the device's API level. `String.formatted()`, `List.of()` and `Stream.toList()` all have their own API levels. Desugaring covers some of them (D8 backports `List.of()`), never all; lint's `NewApi` check is the source of truth.
 
 > [!TRAP]
 > **"Lambdas need API 24."** Lambda syntax is desugared by D8 for every API level. What needs API 24 (or core library desugaring) are the **APIs** lambdas are often passed to: `Iterable.forEach`, `Map.computeIfAbsent`, `Stream`. Interviewers like to see that you separate syntax from library.
@@ -461,7 +461,7 @@ The point of both is to decouple the language version you write in from the olde
 
 ### Q2. Explain the difference between Java language level, the JDK toolchain and the Android API level.
 
-The language level (`sourceCompatibility`, `targetCompatibility`, Kotlin's `jvmTarget`) decides which syntax the compilers accept and what bytecode version they emit. The toolchain is the JDK that runs javac, kotlinc and the build; AGP 9 requires JDK 17 or newer, and Gradle toolchains let you pin it. The API level (`compileSdk`, `minSdk`, `targetSdk`) decides which `java.*` and `android.*` APIs exist: `compileSdk` for what the compiler can see, `minSdk` for what is guaranteed on every device, `targetSdk` for which behaviour changes apply.
+The language level (`sourceCompatibility`, `targetCompatibility`, Kotlin's `jvmTarget`) decides which syntax the compilers accept and what bytecode version they emit. The toolchain is the JDK that javac and kotlinc use, and Gradle toolchains let you pin it; Gradle itself also runs on a JDK, which AGP 9 requires to be 17 or newer. The API level (`compileSdk`, `minSdk`, `targetSdk`) decides which `java.*` and `android.*` APIs exist: `compileSdk` for what the compiler can see, `minSdk` for what is guaranteed on every device, `targetSdk` for which behaviour changes apply.
 
 They are independent. You can write Java 17 syntax with minSdk 24, compile with JDK 21, and still be unable to call a method added in API 35 without a version check.
 
@@ -480,7 +480,7 @@ When it is enabled, D8 knows the desugared library specification. For every refe
 
 Where the backported types meet framework APIs that use the real `java.*` types on newer devices, conversion wrappers translate between the two. That is why desugaring works even when a framework method returns a `java.time` object on API 26+ and your code passes it on.
 
-The visible effects: some extra DEX code after shrinking (how much depends on which APIs you use, so measure it with the APK Analyzer), slightly longer builds, and stack traces that mention `j$` classes on old devices.
+The visible effects: some extra DEX code after shrinking (how much depends on which APIs you use, so measure it with the APK Analyzer), slightly longer builds, and stack traces that mention `j$` classes, on every device when your minSdk needs the backport.
 
 ### Q5. Your app crashes with `NoSuchMethodError` on Android 8 but works on Android 14. How do you approach it?
 
@@ -502,7 +502,7 @@ Features that need help from D8 are the ones whose bytecode uses `invokedynamic`
 
 ### Q8. Why does Android not have virtual threads, and what do you use instead?
 
-Virtual threads require the runtime to capture and restore a thread's stack when it blocks, a scheduler that mounts virtual threads on carrier threads, and a blocking I/O layer that cooperates with that scheduler. That is VM work, and ART does not implement it; the Android SDK does not expose `Thread.ofVirtual()` or the virtual-thread executor. Desugaring cannot add it because it is not syntax or a library class.
+Virtual threads require the runtime to capture and restore a thread's stack when it blocks, a scheduler that mounts virtual threads on carrier threads, and a blocking I/O layer that cooperates with that scheduler. That is VM work, and ART does not offer it to apps; the Android SDK (API 37 included) does not expose `Thread.ofVirtual()` or the virtual-thread executor. Desugaring cannot add it because it is not syntax or a library class.
 
 The Android answer is Kotlin coroutines. Suspension is compiled into a state machine, so it needs nothing from the runtime, it works on every API level, and it comes with structured concurrency and cancellation. The cost compared with virtual threads is that `suspend` must propagate through call signatures, while virtual threads let ordinary blocking code scale. For a mobile app, where the number of concurrent tasks is small and the main problem is keeping work off the UI thread with clear lifetimes, coroutines are the better fit anyway.
 
@@ -550,7 +550,7 @@ Use it only when Java code or a Java library needs a record specifically, for ex
 
 `Date`, `Calendar` and `SimpleDateFormat` are legacy: mutable, confusing (months from zero), and `SimpleDateFormat` is not thread-safe. They should not appear in new code.
 
-For an Android-only app, `java.time` with core library desugaring is the standard: rich, immutable, thread-safe, and available down to minSdk 21 with desugaring. For a Kotlin Multiplatform module shared with iOS, `kotlinx-datetime` is the portable choice; it covers instants, local dates and time zones, with `java.time` conversions on the JVM side. Either way, store and transmit `Instant` values (epoch or ISO-8601 UTC), and convert to local time only at the UI edge with the user's zone.
+For an Android-only app, `java.time` with core library desugaring is the standard: rich, immutable, thread-safe, and available down to minSdk 21 with desugaring. For a Kotlin Multiplatform module shared with iOS, `kotlinx-datetime` is the portable choice; it covers local dates and time zones, works with the standard library's `kotlin.time.Instant` (its own `Instant` moved there), and has `java.time` conversions on the JVM side. Either way, store and transmit `Instant` values (epoch or ISO-8601 UTC), and convert to local time only at the UI edge with the user's zone.
 
 ### Q15. A library you depend on was compiled with Java 21 and uses `List.getFirst()`. Your minSdk is 26. What happens and what do you do?
 
@@ -562,7 +562,7 @@ Options, best first: ask the library to target Android (compile against `android
 
 ART supports default and static interface methods natively from API 24. For lower minSdk, D8 moves each default method body into a synthetic companion class (often named with a `$-CC` suffix) as a static method that takes the instance, adds forwarding methods to implementing classes, and rewrites static interface calls to the companion. The source code looks unchanged.
 
-It matters in two cases. Library compatibility: an AAR desugared for one minSdk may be consumed by an app with another, and D8 handles the desugaring when it dexes the whole app. And stack traces and reflection: you may see `$-CC` classes in crashes, and reflection that looks for an interface method body will not find it where Java says it is. Recent Kotlin versions also emit JVM default methods for interface functions with bodies, and D8 desugars those in the same way.
+It matters in two cases. Library compatibility: an AAR ships ordinary class files, so its default methods are desugared by the app's build, for the app's minSdk. And stack traces and reflection: you may see `$-CC` classes in crashes, and reflection that looks for an interface method body will not find it where Java says it is. Recent Kotlin versions also emit JVM default methods for interface functions with bodies, and D8 desugars those in the same way.
 
 ### Q17. How would you plan moving a large Android codebase from Java 11 to Java 17 or 21 language level?
 
@@ -652,15 +652,15 @@ import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
 
 class JvmConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) = with(target) {
-        val javaLevel = JavaVersion.VERSION_17   // one number to change later
+        val javaLevel = 17                       // one number to change later
 
         extensions.configure(CommonExtension::class.java) {
-            compileOptions.sourceCompatibility = javaLevel
-            compileOptions.targetCompatibility = javaLevel
+            compileOptions.sourceCompatibility = JavaVersion.toVersion(javaLevel)
+            compileOptions.targetCompatibility = JavaVersion.toVersion(javaLevel)
         }
         extensions.configure(KotlinAndroidProjectExtension::class.java) {
-            jvmToolchain(17)                     // same JDK on every machine and in CI
-            compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
+            jvmToolchain(javaLevel)              // same JDK on every machine and in CI
+            compilerOptions.jvmTarget.set(JvmTarget.fromTarget(javaLevel.toString()))
         }
     }
 }

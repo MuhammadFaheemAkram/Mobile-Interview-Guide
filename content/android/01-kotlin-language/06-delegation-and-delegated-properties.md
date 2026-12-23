@@ -39,7 +39,7 @@ class CountingAnalytics(private val inner: Analytics) : Analytics by inner {
 
 The compiler:
 
-1. Stores the delegate expression in a private synthetic field (named `$$delegate_0` in the bytecode).
+1. Stores the delegate expression in a private synthetic field (named `$$delegate_0` in the bytecode). When the delegate is a `val` constructor property, as `inner` is here, K2 reuses that property's field instead.
 2. Generates an override for **every member of the interface** that you did not override yourself. Each body is a one-line forward: `override fun flush() = $$delegate_0.flush()`.
 3. Leaves your explicit overrides alone.
 
@@ -86,7 +86,7 @@ operator fun setValue(thisRef: R, property: KProperty<*>, value: T)   // only fo
 - `thisRef` is the object that owns the property (its type `R` must be the owner type or a supertype; use `Any?` to allow any owner, `Nothing?` for top-level and local properties). Declaring `thisRef: Fragment` makes the delegate usable only in Fragments.
 - `property` is a `KProperty<*>` describing the property, mainly used for `property.name`.
 
-The standard library offers the convention as interfaces: `ReadOnlyProperty<in T, out V>`, `ReadWriteProperty<in T, V>` and `PropertyDelegateProvider<in T, out D>`. They are `fun interface`s, so small delegates can be lambdas.
+The standard library offers the convention as interfaces: `ReadOnlyProperty<in T, out V>`, `ReadWriteProperty<in T, V>` and `PropertyDelegateProvider<in T, out D>`. `ReadOnlyProperty` and `PropertyDelegateProvider` are `fun interface`s, so small read-only delegates can be lambdas; `ReadWriteProperty` has two abstract methods and needs an object or class.
 
 ### What the compiler generates
 
@@ -201,9 +201,9 @@ A missing key throws `NoSuchElementException`, and a value of the wrong type thr
 | `var x by remember { mutableStateOf(v) }` | the `MutableState<T>` itself, via `getValue`/`setValue` extensions | Each read goes to `state.value`, which the snapshot system records for recomposition |
 | `var x by mutableStateOf(v)` in a ViewModel or state holder | `MutableState<T>` | Same read tracking, owned by the class instead of the composition |
 | `val Context.dataStore by preferencesDataStore("settings")` | `ReadOnlyProperty<Context, DataStore<Preferences>>` | Creates the single DataStore for that file, then returns the same instance |
-| `var text by savedStateHandle.saveable { mutableStateOf("") }` | a delegate backed by `SavedStateHandle` | Restores from saved state if present, otherwise uses the initializer, and saves on process death |
+| `var text by savedStateHandle.saveable { mutableStateOf("") }` | a delegate backed by `SavedStateHandle` | Nothing new: at construction (through `provideDelegate`) it already restored the saved value or ran the initializer. The value is written whenever instance state is saved |
 
-The common theme: the delegate decides **when** work happens (lazily, on first read) and **where** state lives (ViewModelStore, snapshot state, a file, a saved-state bundle). That is why reading a delegated property at the wrong lifecycle moment crashes even though the declaration compiled.
+The common theme: the delegate decides **when** work happens (usually lazily, on first read) and **where** state lives (ViewModelStore, snapshot state, a file, a saved-state bundle). That is why reading a delegated property at the wrong lifecycle moment crashes even though the declaration compiled.
 
 ## Code examples
 
@@ -282,7 +282,7 @@ fun main() {
 }
 ```
 
-With inheritance (`class PoliteGreeter : DefaultGreeter()` with `open fun name()`), `greet()` would print "Hello, dear guest". If you need the template-method behaviour, override `greet()` too, or restructure so the varying part is passed in.
+With inheritance (`open class DefaultGreeter` and `class PoliteGreeter : DefaultGreeter()` overriding `name()`), `greet()` would print "Hello, dear guest". If you need the template-method behaviour, override `greet()` too, or restructure so the varying part is passed in.
 
 ### `lazy` modes and failure behaviour
 
@@ -490,7 +490,7 @@ fun SearchField(viewModel: SearchViewModel) {
 }
 ```
 
-The two imports `androidx.compose.runtime.getValue` and `setValue` are required because the delegate operators are **extension functions** on `State` and `MutableState`. Forgetting them produces "Type 'MutableState<Int>' has no method 'getValue(Nothing?, KProperty0<*>)'".
+The two imports `androidx.compose.runtime.getValue` and `setValue` are required because the delegate operators are **extension functions** on `State` and `MutableState`. Forgetting them produces "Property delegate must have a 'getValue(Nothing?, KProperty0<*>)' method".
 
 ### Fragment delegates done right
 
@@ -501,6 +501,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.viewbinding.ViewBinding
@@ -509,30 +510,29 @@ import kotlin.reflect.KProperty
 
 /** A ViewBinding delegate that drops the binding when the Fragment's view is destroyed. */
 class FragmentViewBindingDelegate<T : ViewBinding>(
-    private val fragment: Fragment,
     private val bind: (View) -> T,
 ) : ReadOnlyProperty<Fragment, T> {
 
     private var binding: T? = null
 
-    init {
-        // Observe each new view lifecycle and clear the binding when that view goes away
-        fragment.viewLifecycleOwnerLiveData.observe(fragment) { owner ->
-            owner?.lifecycle?.addObserver(object : DefaultLifecycleObserver {
+    override fun getValue(thisRef: Fragment, property: KProperty<*>): T {
+        binding?.let { return it }
+        val view = checkNotNull(thisRef.view) { "${property.name} accessed outside the view lifecycle" }
+        val bound = bind(view)
+        val lifecycle = thisRef.viewLifecycleOwner.lifecycle
+        // In onDestroyView the view lifecycle is already DESTROYED: return the binding, do not cache it
+        if (lifecycle.currentState != Lifecycle.State.DESTROYED) {
+            binding = bound
+            lifecycle.addObserver(object : DefaultLifecycleObserver {
                 override fun onDestroy(owner: LifecycleOwner) { binding = null }
             })
         }
-    }
-
-    override fun getValue(thisRef: Fragment, property: KProperty<*>): T {
-        binding?.let { return it }
-        check(fragment.view != null) { "${property.name} accessed outside the view lifecycle" }
-        return bind(fragment.requireView()).also { binding = it }
+        return bound
     }
 }
 
 fun <T : ViewBinding> Fragment.viewBinding(bind: (View) -> T) =
-    FragmentViewBindingDelegate(this, bind)
+    FragmentViewBindingDelegate(bind)
 
 class CartViewModel : ViewModel()
 class SessionViewModel : ViewModel()
@@ -540,7 +540,7 @@ class SessionViewModel : ViewModel()
 class CartFragment : Fragment(R.layout.fragment_cart) {
     private val viewModel: CartViewModel by viewModels()                 // scoped to this Fragment
     private val session: SessionViewModel by activityViewModels()        // shared with the Activity
-    private val binding by viewBinding(FragmentCartBinding::bind)        // cleared in onDestroyView
+    private val binding by viewBinding(FragmentCartBinding::bind)        // cleared when the view is destroyed
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -587,7 +587,7 @@ class Session {
     var accessToken: String? = null
 
     @Deprecated("Use accessToken", ReplaceWith("accessToken"))
-    var token: String? by this::accessToken   // compiled to direct field access, no delegate object
+    var token: String? by this::accessToken   // compiled to direct access, no delegate object
 }
 ```
 
@@ -611,7 +611,7 @@ A cheap migration path for public API: old callers keep compiling with a depreca
 > **"`Delegates.observable` only fires when the value changes."** It fires on every assignment, including assigning the same value. Compare `old != new` in the callback if you trigger expensive work (redraws, network calls). Compose's `mutableStateOf` is different: its default `structuralEqualityPolicy()` ignores writes of an equal value for invalidation purposes.
 
 > [!TRAP]
-> **"`by viewModels()` creates the ViewModel when the Fragment is created."** It returns a `Lazy`. The ViewModel is created (or fetched from the `ViewModelStore`) on first access. Accessing it too early fails: before the Fragment is attached you get "Can't access ViewModels from detached fragment", and in an Activity before `onCreate` the store is not available. Accessing it from a background thread is also wrong, since the `ViewModelStore` is not thread-safe.
+> **"`by viewModels()` creates the ViewModel when the Fragment is created."** It returns a `Lazy`. The ViewModel is created (or fetched from the `ViewModelStore`) on first access. Accessing it too early fails: before the Fragment is attached you get "Can't access ViewModels from detached fragment", and in an Activity before `onCreate` the store is not available. Accessing it from a background thread is also wrong: `ViewModelProvider.get()` is `@MainThread`.
 
 > [!WARNING]
 > **Property-name keys in persisted delegates.** A `SharedPreferences` or `SavedStateHandle` delegate that uses `property.name` as the key breaks silently when someone renames the property in a refactor: the old value is orphaned and users lose their setting. Use explicit, stable keys for anything that survives an app update.
@@ -677,7 +677,7 @@ One twist worth knowing: this forwarding applies to members with default bodies 
 
 The compiler generates a hidden `p$delegate` field holding the delegate, a getter calling `getValue(this, ::p)` and a setter calling `setValue(this, ::p, value)`. `thisRef` is the owner (its declared type restricts where the delegate can be used), `property` gives metadata such as the name.
 
-The stdlib's `ReadOnlyProperty`, `ReadWriteProperty` and `PropertyDelegateProvider` are `fun interface`s that spell out the same contract, so small delegates can be lambdas.
+The stdlib's `ReadOnlyProperty`, `ReadWriteProperty` and `PropertyDelegateProvider` spell out the same contract. The first and last are `fun interface`s, so small read-only delegates can be lambdas.
 
 ### Q5. Explain `lazy`'s thread-safety modes. Which one would you use on Android?
 
@@ -687,7 +687,7 @@ The stdlib's `ReadOnlyProperty`, `ReadWriteProperty` and `PropertyDelegateProvid
 - `PUBLICATION`: no lock. Racing threads may each run the initializer; a compare-and-set stores the first result and everyone returns that value. Good for cheap, side-effect-free initialisers.
 - `NONE`: no synchronisation at all. Fastest, and correct only if the property is only ever accessed from one thread.
 
-On Android: keep the default for anything that can be touched from background threads (repositories, singletons built lazily, things used from coroutines on `Dispatchers.IO`). Use `NONE` for UI-only properties in Views, Activities and composable-adjacent classes that live on the main thread. Use `PUBLICATION` rarely, for idempotent values in hot paths.
+On Android: keep the default for anything that can be touched from background threads (repositories, singletons built lazily, things used from coroutines on `Dispatchers.IO`). Use `NONE` for UI-only properties in Views, Activities and composable-adjacent classes that live on the main thread. Use `PUBLICATION` rarely, for cheap idempotent values where blocking a thread is worse than computing twice (after the first read it costs the same as the default).
 
 > [!SENIOR]
 > Add the caveats: the default mode locks on the `Lazy` object itself unless you pass a lock, so do not synchronise on that object elsewhere; and a slow initializer under `SYNCHRONIZED` read from the main thread blocks the UI, so heavy lazy work belongs behind a suspend function or an injected `Lazy<T>` resolved off the main thread.
@@ -758,7 +758,7 @@ The delegate encapsulates one rule and is reusable across properties and classes
 
 Use it to do work at declaration time rather than at first access: validate that a key is unique, register the property in a list (all feature flags, all settings shown on a debug screen), or choose a delegate implementation based on the property's name or annotations. Without it, such registration would only happen when someone reads the property, which is too late for "list all flags".
 
-The stdlib's `PropertyDelegateProvider` fun interface makes it a lambda: `PropertyDelegateProvider { owner, property -> ReadOnlyProperty { _, _ -> ... } }`. `savedStateHandle.saveable { }` is built this way: it uses the property name as the saved-state key.
+The stdlib's `PropertyDelegateProvider` fun interface makes it a lambda: `PropertyDelegateProvider { owner, property -> ReadOnlyProperty { _, _ -> ... } }`. `savedStateHandle.saveable { }` is built this way: it derives the saved-state key from the owner's class name and the property name.
 
 ### Q12. How does `by viewModels()` work? When is the ViewModel actually created?
 
