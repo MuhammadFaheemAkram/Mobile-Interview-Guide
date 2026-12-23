@@ -137,6 +137,15 @@ pre {
 .table-wrap tbody tr {
   @apply border-slate-200 dark:border-slate-800;
 }
+/* Three short columns fit a phone when the cells sit closer, so nobody has to scroll to the last one. */
+@media (max-width: 640px) {
+  .table-wrap table:not(:has(tr > :nth-child(4))) {
+    min-width: min(100%, 21rem);
+  }
+  .table-wrap table:not(:has(tr > :nth-child(4))) :is(th, td) {
+    @apply px-2.5;
+  }
+}
 
 /* ---------------------------------------------------------------------------------------------
  * Code blocks
