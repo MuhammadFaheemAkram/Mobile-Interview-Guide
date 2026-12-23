@@ -379,7 +379,7 @@ struct SearchAPI: Sendable {
 }
 ```
 
-Other operators you should be able to name: `throttle(for:latest:)`, `merge`, `combineLatest`, `zip`, `chain`, `chunks(ofCount:)`, `chunked(by:)` with a timer, `buffer(policy:)`, `AsyncTimerSequence` via `.repeating(every:)`, and `AsyncThrowingChannel`. Unlike `AsyncStream`, `AsyncChannel.send` suspends until a consumer receives the value.
+Other operators you should be able to name: `_throttle(for:latest:)` (the underscore means its API is not final), `merge`, `combineLatest`, `zip`, `chain`, `chunks(ofCount:)`, `chunked(by:)` with a timer, `buffer(policy:)`, `AsyncTimerSequence` via `.repeating(every:)`, and `AsyncThrowingChannel`. Unlike `AsyncStream`, `AsyncChannel.send` suspends until a consumer receives the value.
 
 ### Multicasting: one producer, many consumers
 

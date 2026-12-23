@@ -45,10 +45,10 @@ flowchart LR
   F -- "SwiftUI tracks reads" --> G["View body"]
 ```
 
-- `publisher.values` (iOS 15+) returns `AsyncPublisher` (for `Never` failures) or `AsyncThrowingPublisher`. The iterator requests **one** value per `next()` call. A hot source that emits while the consumer is busy drops values unless you add `.buffer(...)` first.
+- `publisher.values` (iOS 15+) returns `AsyncPublisher` (for `Never` failures) or `AsyncThrowingPublisher`. The iterator requests **one** value per `next()` call. A hot source that emits while the consumer is busy drops values unless you add `.buffer(size:prefetch: .byRequest, whenFull:)` first.
 - An `async` function becomes a publisher through `Deferred { Future { promise in Task { ... } } }`.
 - `AsyncStream` with a continuation replaces `PassthroughSubject` for single-consumer event streams. It is unicast: two `for await` loops on the same stream split the values between them, which is a classic surprise.
-- The open-source `swift-async-algorithms` package provides `debounce`, `throttle`, `combineLatest`, `merge`, `zip` and `chunks` for async sequences. Without it, debounce is a cancellable `Task` with `Task.sleep`.
+- The open-source `swift-async-algorithms` package provides `debounce`, `combineLatest`, `merge`, `zip` and `chunked` for async sequences, plus a throttle that is still underscored (`_throttle`). Without it, debounce is a cancellable `Task` with `Task.sleep`.
 
 ### RxSwift in one paragraph
 
@@ -75,7 +75,7 @@ RxSwift implements ReactiveX. `Observable<Element>` is a push-based stream with 
 | `flatMap` | `flatMap` | Combine adds `maxPublishers` |
 | `concatMap` | `flatMap(maxPublishers: .max(1))` | Needs a buffer if the source is hot |
 | `withLatestFrom` | no built-in | Implement it, see Problem 2 |
-| `share(replay: 1)` | `multicast { CurrentValueSubject }` or state in `@Published` | `share()` does not replay |
+| `share(replay: 1)` | `multicast` through a `CurrentValueSubject<T?, E>(nil)`, or state in `@Published` | `share()` does not replay |
 | `Driver` | `receive(on: main)` + error handling + `share` | Or a `@Published` property, which is the usual Combine answer |
 | `bind(to:)` | `assign(to:)` | |
 | `rx.tap`, `rx.text` (RxCocoa) | `UIControl` publishers are not built in | Use `NotificationCenter` publishers, a small extension, or `@Published` inputs |
@@ -121,27 +121,29 @@ final class RepoSearchViewModel: ObservableObject {
          scheduler: some Scheduler = DispatchQueue.main) {
         $query
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .removeDuplicates()
             .debounce(for: .milliseconds(300), scheduler: scheduler)
+            .removeDuplicates()
             .map { query -> AnyPublisher<State, Never> in
                 guard query.count >= 2 else { return Just(State.idle).eraseToAnyPublisher() }
                 return service.search(query)
+                    // Hop first: the closures below are main-actor isolated and
+                    // trap in Swift 6 mode if they run on a URLSession thread.
+                    .receive(on: scheduler)
                     .map { $0.isEmpty ? State.empty : .results($0.map(\.name)) }
                     .catch { Just(State.failed($0.localizedDescription)) }   // inner catch
                     .prepend(.loading)
                     .eraseToAnyPublisher()
             }
             .switchToLatest()                     // cancel stale requests
-            .receive(on: DispatchQueue.main)
             .assign(to: &$state)
     }
 }
 ```
 
-The order matters: trim, then `removeDuplicates` so "swift " and "swift" are one query, then `debounce`, then the request. `debounce` before `removeDuplicates` would still fire a request when the user types a character and deletes it within the quiet period.
+The order matters: trim, then `debounce`, then `removeDuplicates`, then the request. After the pause, "swift " and "swift" are one query, and a character typed and deleted within the quiet period changes nothing. With `removeDuplicates` before `debounce`, "swift", "swiftx", "swift" are three distinct changes, so the pipeline would send the same request again.
 
 > [!TIP]
-> The `scheduler: some Scheduler` parameter has a default value of the main queue. Tests pass a virtual-time scheduler and advance it by 300 ms. That single injection point makes the whole pipeline deterministic.
+> The `scheduler: some Scheduler` parameter has a default value of the main queue. Tests pass a virtual-time scheduler and advance it by 300 ms. The hop after the request uses it too. That single injection point makes the whole pipeline deterministic.
 
 ### Form validation with `combineLatest`
 
@@ -218,6 +220,8 @@ final class ObservableRepoSearch {
             } catch is CancellationError {
                 // A newer query replaced this one. Do nothing.
             } catch {
+                // URLSession reports cancellation as URLError.cancelled, not CancellationError.
+                guard !Task.isCancelled else { return }
                 state = .failed(error.localizedDescription)
             }
         }
@@ -225,7 +229,7 @@ final class ObservableRepoSearch {
 }
 ```
 
-Each Combine operator becomes a line of ordinary code: the stored `lastQuery` is `removeDuplicates`, cancelling the previous task is `switchToLatest`, and sleeping inside the task is `debounce`. Because the class is `@MainActor`, the `Task` inherits main-actor isolation and all `state` writes are checked by the compiler. One subtle difference: `switchToLatest` really drops the old inner publisher, while cancelling a task is cooperative. If `search` ignores cancellation, the old task can still finish and overwrite newer state, which is why the code checks `Task.isCancelled` before writing.
+Each Combine operator becomes a line of ordinary code: the stored `lastQuery` is `removeDuplicates` (checked before the sleep here, because each keystroke also cancels the running request, so going back to an earlier query must load again), cancelling the previous task is `switchToLatest`, and sleeping inside the task is `debounce`. Because the class is `@MainActor`, the `Task` inherits main-actor isolation and all `state` writes are checked by the compiler. One subtle difference: `switchToLatest` really drops the old inner publisher, while cancelling a task is cooperative. If `search` ignores cancellation, the old task can still finish and overwrite newer state, which is why the code checks `Task.isCancelled` before writing.
 
 ### Bridging an existing publisher with `.values`
 
@@ -240,19 +244,22 @@ final class ConnectivityBanner {
 
     /// The reachability module still exposes a Combine publisher.
     func start(reachability: AnyPublisher<Bool, Never>) {
-        task = Task {
-            // buffer keeps changes that arrive between two next() calls.
+        task?.cancel()
+        task = Task { [weak self] in         // the loop may never end, so do not hold self
+            // buffer keeps changes that arrive between two next() calls. byRequest asks
+            // a hot source for unlimited values; keepFull would let it drop at 16.
             let stream = reachability
                 .removeDuplicates()
-                .buffer(size: 16, prefetch: .keepFull, whenFull: .dropOldest)
+                .buffer(size: 16, prefetch: .byRequest, whenFull: .dropOldest)
                 .values
             for await online in stream {
-                isOffline = !online
+                self?.isOffline = !online
             }
         }
     }
 
     func stop() { task?.cancel() }   // cancels the underlying subscription too
+    deinit { task?.cancel() }
 }
 ```
 
@@ -297,7 +304,7 @@ This replaces `player.$score.combineLatest(player.$level).sink { ... }` for code
 > "A `DisposeBag` and a `Set<AnyCancellable>` behave the same." Mostly, but a bare Rx `Disposable` you forget to put in a bag keeps running, while a forgotten `AnyCancellable` cancels immediately. Ports that drop `.disposed(by:)` calls therefore change from "leaks" to "never fires".
 
 > [!WARNING]
-> Mixing `@Published` with `@Observable` in one class does not work as you expect. `@Observable` rewrites stored properties, and SwiftUI does not observe `objectWillChange` on an `@Observable` type. Migrate a view model in one step, outputs and view together, or keep it as `ObservableObject` until you can.
+> Mixing `@Published` with `@Observable` in one class does not compile: the macro turns stored properties into computed ones, which cannot carry a property wrapper. Marking the property `@ObservationIgnored` compiles but hides its changes, and SwiftUI does not observe `objectWillChange` on an `@Observable` type. Migrate a view model in one step, outputs and view together, or keep it as `ObservableObject` until you can.
 
 > [!TRAP]
 > "Debounce in async code is `Task.sleep`." Only if you also cancel the previous task. Without cancellation, every keystroke still fires a request, just 300 ms later.
@@ -310,7 +317,7 @@ In SwiftUI, the view model is an `ObservableObject` with `@Published` outputs, o
 
 ### Q2. Walk me through a search-as-you-type pipeline and justify each operator.
 
-Start from the query input. `map` trims whitespace. `removeDuplicates` drops repeats, so trailing spaces or quick edits back to the same text do not trigger work. `debounce(for: 300 ms)` waits for a pause in typing. `filter` or a guard ignores queries that are too short. `map` turns the query into an inner publisher: the request, mapped to a state, with `catch` that converts an error into an error state and `prepend(.loading)`. `switchToLatest` cancels the previous request so a slow, stale response can never overwrite a newer one. `receive(on: DispatchQueue.main)` moves delivery to the main thread, and `assign(to: &$state)` writes the output. The two answers interviewers listen for are "the catch is on the inner publisher" and "switchToLatest, not flatMap, because results must be for the latest query".
+Start from the query input. `map` trims whitespace. `debounce(for: 300 ms)` waits for a pause in typing. `removeDuplicates` after it drops repeats, so trailing spaces or quick edits back to the same text do not trigger work. `filter` or a guard ignores queries that are too short. `map` turns the query into an inner publisher: the request, mapped to a state, with `catch` that converts an error into an error state and `prepend(.loading)`. `switchToLatest` cancels the previous request so a slow, stale response can never overwrite a newer one. `receive(on: DispatchQueue.main)`, placed right after the request, moves delivery to the main thread, and `assign(to: &$state)` writes the output. The two answers interviewers listen for are "the catch is on the inner publisher" and "switchToLatest, not flatMap, because results must be for the latest query".
 
 ### Q3. How would you implement form validation reactively?
 
@@ -334,7 +341,7 @@ Five things. Back pressure: Combine honours demand, so operators like `flatMap(m
 
 ### Q8. How do you bridge between Combine and async/await in both directions?
 
-From Combine to async: `publisher.values` gives an `AsyncPublisher` or `AsyncThrowingPublisher`, iterated with `for await` inside a task; cancelling the task cancels the subscription. Watch demand: the iterator requests one value at a time, so put `.buffer` in front of hot sources. For a single value, `try await publisher.values.first(where: { _ in true })` works, or a small `async` extension. From async to Combine: wrap the call in `Deferred { Future { promise in Task { promise(await work()) } } }`. `Deferred` gives laziness and correct retry; the `Task` is unstructured, so cancellation of the Combine subscription does not cancel it unless you keep a handle and cancel it from `handleEvents(receiveCancel:)`. I keep these bridges in one small file so the Swift 6 sendability exceptions they need are reviewed once.
+From Combine to async: `publisher.values` gives an `AsyncPublisher` or `AsyncThrowingPublisher`, iterated with `for await` inside a task; cancelling the task cancels the subscription. Watch demand: the iterator requests one value at a time, so put `.buffer` in front of hot sources. For a single value, `try await publisher.values.first(where: { _ in true })` works, or a small `async` extension. From async to Combine: wrap the call in `Deferred { Future { promise in Task { promise(.success(await work())) } } }`. `Deferred` gives laziness and correct retry; the `Task` is unstructured, so cancellation of the Combine subscription does not cancel it unless you keep a handle and cancel it from `handleEvents(receiveCancel:)`. I keep these bridges in one small file so the Swift 6 sendability exceptions they need are reviewed once.
 
 ### Q9. How would you migrate a Combine view model to Observation?
 
@@ -360,11 +367,11 @@ Each value prints once, as either `A` or `B`, in no specified order, for example
 
 ### Q11. How do you implement debounce, throttle and combineLatest without Combine?
 
-Debounce: keep a reference to the pending task, cancel it on each new input, and start a new task that sleeps for the interval before doing the work. Throttle: remember the time of the last emission and drop or defer inputs that arrive within the window. CombineLatest: in an `@Observable` model you usually do not need it, because a computed property that reads the inputs is re-evaluated whenever SwiftUI renders, and Observation tracks the underlying stored properties. For real async sequences, the swift-async-algorithms package provides `debounce(for:)`, `throttle(for:)`, `combineLatest`, `merge` and `zip` with clock injection, which also solves testability: you pass a test clock in tests.
+Debounce: keep a reference to the pending task, cancel it on each new input, and start a new task that sleeps for the interval before doing the work. Throttle: remember the time of the last emission and drop or defer inputs that arrive within the window. CombineLatest: in an `@Observable` model you usually do not need it, because a computed property that reads the inputs is re-evaluated whenever SwiftUI renders, and Observation tracks the underlying stored properties. For real async sequences, the swift-async-algorithms package provides `debounce(for:)`, `combineLatest`, `merge` and `zip`, and a throttle that is still underscored (`_throttle(for:)`). The time-based ones accept a clock, which also solves testability: you pass a test clock in tests.
 
 ### Q12. What is `withObservationTracking`, and how does the `Observations` sequence relate to it?
 
-`withObservationTracking(_:onChange:)` runs a closure, records every `@Observable` property it reads, and calls `onChange` once, the next time any of them is about to change (it fires in `willSet`, like `@Published`). It is one-shot, so to keep observing you re-register inside `onChange`, which is easy to get wrong. `Observations` (iOS 26+) wraps that loop in an `AsyncSequence`: it evaluates your closure, yields the value, and yields again after each transaction that changes a tracked property, delivering the value after the change and coalescing several synchronous writes into one element. It is the natural replacement for `$a.combineLatest($b).sink` when code outside SwiftUI needs to react to model state. For apps that support iOS 17 and 18, `withObservationTracking` with re-registration or keeping Combine for that path are the options.
+`withObservationTracking(_:onChange:)` runs a closure, records every `@Observable` property it reads, and calls `onChange` once, the next time any of them is about to change (it fires in `willSet`, like `@Published`). It is one-shot, so to keep observing you re-register inside `onChange`, which is easy to get wrong (iOS 27 adds `withContinuousObservation`, which re-registers for you). `Observations` (iOS 26+) wraps that loop in an `AsyncSequence`: it evaluates your closure, yields the value, and yields again after each transaction that changes a tracked property, delivering the value after the change and coalescing several synchronous writes into one element. It is the natural replacement for `$a.combineLatest($b).sink` when code outside SwiftUI needs to react to model state. For apps that support iOS 17 and 18, `withObservationTracking` with re-registration or keeping Combine for that path are the options.
 
 ### Q13. Which parts of a reactive codebase would you deliberately not migrate?
 
@@ -428,7 +435,7 @@ actor Broadcaster {
 }
 ```
 
-Each subscriber gets its own `AsyncStream`, which fixes the unicast problem. The actor serialises access to the dictionary. `onTermination` fires when the consumer's task is cancelled or the loop exits, and removes the continuation so it does not leak. The buffering policy bounds memory for slow consumers. This is the async replacement for a `PassthroughSubject` with several subscribers.
+Each subscriber gets its own `AsyncStream`, which fixes the unicast problem. The actor serialises access to the dictionary. `onTermination` fires when the consumer's task is cancelled or the loop exits, and removes the continuation so it does not leak. The buffering policy bounds memory for slow consumers, at a price: a consumer more than 100 events behind loses the oldest ones, so use `.unbounded` if none may be lost. This is the async replacement for a `PassthroughSubject` with several subscribers.
 
 ### Problem 2: `withLatestFrom` for Combine
 
@@ -443,16 +450,20 @@ extension Publisher {
     func withLatestFrom<Other: Publisher>(
         _ other: Other
     ) -> AnyPublisher<(Output, Other.Output), Failure> where Other.Failure == Failure {
-        // Tag each trigger with a counter so combineLatest only emits
-        // when the trigger itself produced a new value.
+        // Number each trigger, so a new trigger can be told apart
+        // from a change in `other`.
         let triggers = self
             .scan((0, Output?.none)) { state, value in (state.0 + 1, value) }
 
-        return triggers
-            .combineLatest(other)
-            .removeDuplicates { previous, current in previous.0.0 == current.0.0 }
-            .compactMap { trigger, latest in
-                trigger.1.map { ($0, latest) }
+        // Start with nil, so a trigger that fires too early is consumed and dropped.
+        let latest = other.map { Optional($0) }.prepend(nil)
+
+        return latest
+            .combineLatest(triggers)
+            .removeDuplicates { previous, current in previous.1.0 == current.1.0 }
+            .compactMap { latest, trigger -> (Output, Other.Output)? in
+                guard let value = trigger.1, let latest else { return nil }
+                return (value, latest)
             }
             .eraseToAnyPublisher()
     }
@@ -461,7 +472,7 @@ extension Publisher {
 // Usage: submitTapped.withLatestFrom(formState).sink { _, form in submit(form) }
 ```
 
-`combineLatest` emits when either side changes, so a change in `other` alone would re-emit the old trigger. Numbering triggers with `scan` and dropping emissions where the counter did not change keeps only the trigger-driven ones. If the trigger fires before `other` has emitted, `combineLatest` waits, which matches RxSwift's behaviour of dropping triggers that have no latest value yet (here it would emit once `other` arrives; to drop strictly, filter on a flag).
+`combineLatest` emits when either side changes, so a change in `other` alone would re-emit the old trigger. Numbering triggers with `scan` and dropping emissions where the counter did not change keeps only the trigger-driven ones. If the trigger fires before `other` has emitted, it pairs with the initial `nil` and `compactMap` drops it, as RxSwift does. Without that `nil`, `combineLatest` would hold the trigger and emit it later, when `other` first changed. One difference remains: `combineLatest` finishes only when both sides have finished, while RxSwift's operator finishes with the trigger.
 
 ### Problem 3: Migrate a Combine pipeline
 
@@ -516,6 +527,7 @@ final class ItemsModel {
             } catch is CancellationError {
                 return
             } catch {
+                guard !Task.isCancelled else { return }   // e.g. URLError.cancelled
                 items = []               // catch { Just([]) }
                 errorMessage = error.localizedDescription
             }
@@ -529,10 +541,10 @@ final class ItemsModel {
 ## Recap
 
 - Combine view models: `@Published` inputs and outputs, pipelines in `init`, `assign(to: &$output)` at the end, error handling inside the per-request publisher.
-- Search: trim, `removeDuplicates`, `debounce`, request with inner `catch` and `prepend(.loading)`, `switchToLatest`, `receive(on: main)`.
+- Search: trim, `debounce`, `removeDuplicates`, request with `receive(on: main)`, inner `catch` and `prepend(.loading)`, then `switchToLatest`.
 - RxSwift maps closely to Combine, but watch back pressure, typed errors, eager `Future`, cancel-on-release and missing operators (`withLatestFrom`, replay).
 - `Driver` equals "no errors, main thread, shared with replay"; in Combine that is usually a `@Published` output.
 - Use `async` for one result, task groups for parallel work, `AsyncSequence` for single-consumer streams, `@Observable` for view state, Combine for complex time-based composition and multicast.
-- `.values` requests one value at a time; buffer hot sources. `AsyncStream` is unicast; fan out with one stream per consumer.
+- `.values` requests one value at a time; buffer hot sources (`prefetch: .byRequest`). `AsyncStream` is unicast; fan out with one stream per consumer.
 - Migrate screen by screen: async services first, then `@Observable` view model and view together, tests ported first to pin behaviour.
 - Do not rewrite RxSwift into Combine in 2026; move new code to async/await and Observation and migrate old code when it changes.

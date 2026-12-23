@@ -84,7 +84,7 @@ This is Combine's back pressure mechanism, and it is the biggest semantic differ
 
 Every operator is a publisher that wraps an upstream publisher. `just.map(f)` creates a `Publishers.Map<Just<Int>, String>` value. When you subscribe, the operator subscribes to its upstream with its own inner subscriber, and forwards transformed values and demand. A chain of five operators is a chain of five nested generic structs, which is why the full type of a pipeline is unreadable and why you erase it with `eraseToAnyPublisher()` at API boundaries.
 
-Because each subscription is created per subscriber, most publishers are **cold**: two subscribers to `URLSession.dataTaskPublisher(for:)` start two network requests. Subjects, `@Published`, `NotificationCenter.Publisher` and `Timer.publish(...).autoconnect()` are **hot**: they emit whether or not anyone listens, and late subscribers miss earlier values. `share()` and `multicast` turn a cold pipeline into a shared hot one.
+Because each subscription is created per subscriber, most publishers are **cold**: two subscribers to `URLSession.dataTaskPublisher(for:)` start two network requests. Subjects, `@Published`, `NotificationCenter.Publisher` and a connected `Timer.publish(...)` are **hot**: the source fires on its own schedule, not per subscriber, and late subscribers miss earlier values. `share()` and `multicast` turn a cold pipeline into a shared hot one.
 
 ### Built-in publishers you must know
 
@@ -116,7 +116,7 @@ Because each subscription is created per subscriber, most publishers are **cold*
 A `Scheduler` is anything that can run a closure now or later: `DispatchQueue`, `RunLoop`, `OperationQueue` and `ImmediateScheduler` conform. Operators that deal with time (`debounce`, `throttle`, `delay`, `timeout`, `collect(.byTime)`) take a scheduler parameter because they need a clock.
 
 - `receive(on:)` changes where **downstream** receives values and completion. Put it right before the code that touches UI.
-- `subscribe(on:)` changes where the **subscription, request and cancel** calls travel **upstream**. It only moves the emission of values if the upstream publisher emits synchronously from within `request` (like `Sequence.publisher` or a `Deferred` that does blocking work). A `PassthroughSubject` still emits on whichever thread called `send`.
+- `subscribe(on:)` changes where the **subscription, request and cancel** calls travel **upstream**. It only moves the emission of values if the upstream publisher emits synchronously from within `subscribe` or `request` (like `Sequence.publisher` or a `Deferred` that does blocking work). A `PassthroughSubject` still emits on whichever thread called `send`.
 
 > [!NOTE]
 > `RunLoop.main` and `DispatchQueue.main` both deliver on the main thread, but `RunLoop.main` schedules in the default run loop mode. While the user is dragging a scroll view, the run loop is in tracking mode, so values received on `RunLoop.main` wait until the drag ends. Use `DispatchQueue.main` for UI updates unless you want that pause.
@@ -176,9 +176,11 @@ struct ProfileService: Sendable {
     func profilePublisher() -> AnyPublisher<String, ProfileError> {
         Deferred {
             Future { promise in
-                // Task inherits no isolation here; fetch is @Sendable.
+                // Promise is not Sendable. Safe here: it is only called once, below.
+                nonisolated(unsafe) let promise = promise
                 Task {
-                    do { promise(.success(try await fetch())) }
+                    // Inside a closure, `do throws(...)` is needed to keep the typed error.
+                    do throws(ProfileError) { promise(.success(try await fetch())) }
                     catch { promise(.failure(error)) }
                 }
             }
@@ -190,7 +192,7 @@ struct ProfileService: Sendable {
 ```
 
 > [!WARNING]
-> Under Swift 6 strict checking, the `promise` closure captured by a `Task` is flagged because `Future.Promise` is not `Sendable`. Teams usually import Combine with `@preconcurrency import Combine` in bridging files, or move this bridge into one small, reviewed helper. Do not sprinkle `@unchecked Sendable` across view models to silence it.
+> In Swift 6 mode, capturing `promise` directly in the `Task` is an error, because `Future.Promise` is a plain, non-`Sendable` function type. `@preconcurrency import Combine` does not silence it. Use `nonisolated(unsafe) let` as above, or a tiny `@unchecked Sendable` box, and keep this bridge in one small, reviewed helper. Do not sprinkle `@unchecked Sendable` across view models to silence it.
 
 ### Subjects, `@Published` and type erasure in a view model
 
@@ -453,7 +455,7 @@ A failure is a terminal event: once a publisher sends `.failure`, the subscripti
 
 ### Q11. Explain `receive(on:)` versus `subscribe(on:)`.
 
-`receive(on:)` affects downstream: everything after it, including the subscriber's closures and the completion, runs on the given scheduler. You place it immediately before UI code, typically `receive(on: DispatchQueue.main)`. `subscribe(on:)` affects upstream: the `subscribe`, `request` and `cancel` calls are performed on the given scheduler. That only changes where values are produced if the publisher does its work synchronously inside those calls, for example `Sequence.publisher` or a `Deferred` that reads a file. It has no effect on where a subject emits, because `send` runs on the caller's thread. Interview shorthand: `subscribe(on:)` controls where work starts, `receive(on:)` controls where results land. Under Swift 6, the compiler does not verify that a sink closure written inside a `@MainActor` type actually runs on the main thread; `receive(on:)` is what makes it true.
+`receive(on:)` affects downstream: everything after it, including the subscriber's closures and the completion, runs on the given scheduler. You place it immediately before UI code, typically `receive(on: DispatchQueue.main)`. `subscribe(on:)` affects upstream: the `subscribe`, `request` and `cancel` calls are performed on the given scheduler. That only changes where values are produced if the publisher does its work synchronously inside those calls, for example `Sequence.publisher` or a `Deferred` that reads a file. It has no effect on where a subject emits, because `send` runs on the caller's thread. Interview shorthand: `subscribe(on:)` controls where work starts, `receive(on:)` controls where results land. Under Swift 6, the compiler does not verify that a `sink`, `map` or `catch` closure written inside a `@MainActor` type actually runs on the main thread. In Swift 6 language mode the closure checks at run time and crashes if a background value reaches it, so `receive(on:)` must come before the first such closure.
 
 ### Q12. How do `AnyCancellable` and `store(in:)` manage memory, and how do retain cycles happen?
 
@@ -461,7 +463,7 @@ A failure is a terminal event: once a publisher sends `.failure`, the subscripti
 
 ### Q13. Why and when do you erase types with `eraseToAnyPublisher()`?
 
-Each operator wraps the previous publisher in a generic struct, so a pipeline's static type looks like `Publishers.ReceiveOn<Publishers.SwitchToLatest<...>, DispatchQueue>`. Exposing that in an API leaks implementation details: changing an operator changes the public type and breaks callers. `eraseToAnyPublisher()` wraps the chain in `AnyPublisher<Output, Failure>`, which only exposes the output and failure types. The cost is a small allocation and dynamic dispatch per value, which is negligible for UI streams. Inside a function you can avoid erasure and return `some Publisher<Output, Failure>` (with the SDKs where `Publisher` declares primary associated types), which keeps static dispatch while hiding the concrete type. Use `AnyPublisher` for stored properties and protocol requirements; use opaque types for local helper functions.
+Each operator wraps the previous publisher in a generic struct, so a pipeline's static type looks like `Publishers.ReceiveOn<Publishers.SwitchToLatest<...>, DispatchQueue>`. Exposing that in an API leaks implementation details: changing an operator changes the public type and breaks callers. `eraseToAnyPublisher()` wraps the chain in `AnyPublisher<Output, Failure>`, which only exposes the output and failure types. The cost is a small allocation and a dynamically dispatched call when you subscribe, plus lost specialisation across that boundary, which is negligible for UI streams. Inside a function you can avoid erasure and return `some Publisher<Output, Failure>` (with the SDKs where `Publisher` declares primary associated types), which keeps static dispatch while hiding the concrete type. Use `AnyPublisher` for stored properties and protocol requirements; use opaque types for local helper functions.
 
 ### Q14. What is the difference between `share()` and `multicast`, and when does sharing matter?
 
@@ -557,7 +559,7 @@ final class CommandQueue {
             // One inner publisher at a time keeps strict ordering.
             .flatMap(maxPublishers: .max(1)) { command in
                 send(command)
-                    .retry(2)
+                    .retry(2)          // safe only if the server de-duplicates on command.id
                     .map { "sent \(command.id)" }
                     .catch { error in Just("failed \(command.id): \(error)") }
             }
@@ -593,12 +595,14 @@ final class FeedViewModel: ObservableObject {
         refreshTrigger
             .map { _ in
                 load()
+                    // Before the closures below: they are main-actor isolated and
+                    // would trap in Swift 6 mode if called on a URLSession thread.
+                    .receive(on: DispatchQueue.main)
                     .map(LoadState.loaded)
                     .catch { Just(LoadState.failed($0.localizedDescription)) }
                     .prepend(.loading)          // emit loading first
             }
             .switchToLatest()                   // a new refresh cancels the old one
-            .receive(on: DispatchQueue.main)
             .assign(to: &$state)
     }
 
@@ -611,7 +615,7 @@ final class FeedViewModel: ObservableObject {
 ## Recap
 
 - A publisher is a description; work starts on subscription. The subscriber receives one subscription, values up to its **demand**, then at most one completion.
-- Demand is additive back pressure. `sink` and `assign` request `.unlimited`; subjects drop values for subscribers with zero demand.
+- Demand is additive back pressure. `sink` and `assign` request `.unlimited`; a `PassthroughSubject` drops values for subscribers with zero demand.
 - `Future` is eager and caches one result. Use `Deferred { Future { } }` for lazy, per-subscriber, retryable work.
 - `PassthroughSubject` models events, `CurrentValueSubject` models state; `@Published` replays the current value and fires in `willSet`.
 - `switchToLatest` cancels the previous inner publisher, `flatMap(maxPublishers: .max(1))` serialises, `combineLatest` emits latest pairs, `zip` pairs by position.

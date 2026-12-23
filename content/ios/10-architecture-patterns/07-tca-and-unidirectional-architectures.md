@@ -102,7 +102,7 @@ What this toy lacks is exactly what TCA provides: **composition** of child reduc
 | Optional and stack navigation | Presentation and push state owned by the parent | `@Presents var destination: Destination.State?`, `StackState<Path.State>` |
 | Testing | Exhaustive assertions on state and received actions | `TestStore`, `store.send(...) { $0... }`, `store.receive(\.case) { ... }` |
 
-A short history matters in interviews, because a lot of blog code is outdated. TCA 1.0 (2023) renamed `ReducerProtocol` to `Reducer`. The `@Reducer` macro arrived in 1.4. Version 1.7 (2024) introduced `@ObservableState`, which made `ViewStore` and `WithViewStore` unnecessary: views read state straight from the store. Releases 1.25 and 1.26 (2026) deprecated several older APIs (`Store.withState`, `Reducer.reduce(into:action:)` called directly, enum-state `Scope`, Combine-based effects) and added `Scope(_:action:)` and `scope(_:action:)` overloads to prepare for TCA 2.0. If you see `WithViewStore`, `ViewStore` or `TaskResult` in an answer, it is pre-2024 code.
+A short history matters in interviews, because a lot of blog code is outdated. TCA 1.0 (2023) renamed `ReducerProtocol` to `Reducer`. The `@Reducer` macro arrived in 1.4. Version 1.7 (2024) introduced `@ObservableState`, which made `ViewStore` and `WithViewStore` unnecessary: views read state straight from the store. Releases 1.25 to 1.27 (2026) prepare for TCA 2.0. Version 1.25 deprecated `Store.withState`, enum-state `Scope` and older effect operators such as `Effect.debounce`, `Effect.throttle` and `Effect.animation`. Version 1.26 added `Scope(_:action:)` and `scope(_:action:)`, the spelling the documentation now uses; the labelled `state:` form in this topic still compiles without a warning by default. It also deprecated calling a child's `reduce(into:action:)` directly, which 1.27.1 relaxed again. If you see `WithViewStore`, `ViewStore` or `TaskResult` in an answer, it is pre-2024 code.
 
 ### How @ObservableState makes struct state observable
 
@@ -170,6 +170,7 @@ struct SearchFeature {
         case delegate(Delegate)
 
         enum Alert: Equatable { case retry }
+        @CasePathable                                  // @Reducer does not reach nested enums
         enum Delegate: Equatable { case placeChosen(Place) }   // talks to the parent
     }
 
@@ -526,7 +527,7 @@ State is a value type (`@ObservableState struct`) describing everything a featur
 
 A reducer returns an `Effect`. `.run { send in ... }` starts an async closure on Swift concurrency; inside it you call dependencies and `await send(action)` to feed results back to the store, which reduces them on the main actor. `.send(action)` synchronously sends one action; `.merge` and `.concatenate` combine effects.
 
-Cancellation: mark an effect with `.cancellable(id: CancelID.search, cancelInFlight: true)`, where `cancelInFlight` cancels any previous effect with the same ID before starting, giving switch-to-latest behaviour. Return `.cancel(id:)` to stop it explicitly. Child effects are cancelled automatically when their state disappears through `.ifLet` or `.forEach`, and effects started from a view's `.task` are cancelled when the view disappears.
+Cancellation: mark an effect with `.cancellable(id: CancelID.search, cancelInFlight: true)`, where `cancelInFlight` cancels any previous effect with the same ID before starting, giving switch-to-latest behaviour. Return `.cancel(id:)` to stop it explicitly. Child effects are cancelled automatically when their state disappears through `.ifLet` or `.forEach`, and an effect started from a view's `.task` with `await store.send(.task).finish()` is cancelled when the view disappears.
 
 ### Q5. How does dependency injection work in TCA?
 
@@ -534,7 +535,7 @@ Through swift-dependencies. You define a client, usually a struct of `@Sendable`
 
 ### Q6. What is scoping and why does TCA need it?
 
-Scoping derives a child domain from a parent one, so large features can be built from small ones. In reducers, `Scope(state: \.profile, action: \.profile) { ProfileFeature() }` runs a child reducer on a slice of parent state for child actions. `.ifLet` does the same for optional state and `.forEach` for collections and navigation stacks. In views, `store.scope(state: \.profile, action: \.profile)` produces a `StoreOf<ProfileFeature>` that sees only the child's state and can send only the child's actions. The child feature is fully reusable and testable in isolation, and the parent can still observe child actions (usually only delegate actions) to coordinate. TCA 1.26 added `Scope(_:action:)` and `scope(_:action:)` spellings that prepare for 2.0.
+Scoping derives a child domain from a parent one, so large features can be built from small ones. In reducers, `Scope(state: \.profile, action: \.profile) { ProfileFeature() }` runs a child reducer on a slice of parent state for child actions. `.ifLet` does the same for optional state and `.forEach` for collections and navigation stacks. In views, `store.scope(state: \.profile, action: \.profile)` produces a `StoreOf<ProfileFeature>` that sees only the child's state and can send only the child's actions. The child feature is fully reusable and testable in isolation, and the parent can still observe child actions (usually only delegate actions) to coordinate. TCA 1.26 added the `Scope(_:action:)` and `scope(_:action:)` spellings that prepare for 2.0.
 
 ### Q7. How does navigation work in TCA?
 
@@ -556,7 +557,7 @@ await store.send(\.binding.query, "air") {
 }
 ```
 
-It fails twice. First, the state assertion: the reducer also set `isLoading = true`, which the closure did not describe, so TestStore reports a state mismatch with a diff showing `isLoading` expected `false`, actual `true`. Second, the effect ran (the immediate clock skips the debounce) and sent `.searchResponse(.success([]))`, which the test never received, so TestStore reports an unhandled received action when the test ends. The fix is to describe `isLoading = true` and add `await store.receive(\.searchResponse.success) { $0.isLoading = false }`.
+It fails twice. First, the state assertion: the reducer also set `isLoading = true`, which the closure did not describe, so TestStore reports a state mismatch with a diff showing `isLoading` expected `false`, actual `true`. Second, the effect ran (the immediate clock skips the debounce) and sent `.searchResponse(.success([]))`, which the test never received, so TestStore reports an unexpected received action when the test ends (or an effect that is still running, if it had not finished by then). The fix is to describe `isLoading = true` and add `await store.receive(\.searchResponse.success) { $0.isLoading = false }`.
 
 ### Q10. What are the main drawbacks of TCA?
 
@@ -587,7 +588,7 @@ Incrementally, with the strangler approach. First the foundations: move data acc
 
 ### Q15. How does TCA interact with Swift 6 strict concurrency?
 
-Well, by design. Reducers run on the main actor, and state is a value type, so state mutation is isolated. Effects run on Swift concurrency and the `Send` handle is `Sendable` and main-actor-isolated, so sending actions back is safe from anywhere. Dependency clients are structs of `@Sendable` closures, so they cross isolation boundaries. The compiler then enforces that effect closures capture only `Sendable` values, which is why you capture `[query = state.query]` rather than state. Problems appear at the edges: non-`Sendable` legacy services captured in effects, or Combine publishers, which is part of why TCA deprecated Combine-based effects in 1.25.
+Well, by design. Reducers run on the main actor, and state is a value type, so state mutation is isolated. Effects run on Swift concurrency and the `Send` handle is `Sendable` and main-actor-isolated, so sending actions back is safe from anywhere. Dependency clients are structs of `@Sendable` closures, so they cross isolation boundaries. The compiler then enforces that effect closures capture only `Sendable` values, which is why you capture `[query = state.query]` rather than state. Problems appear at the edges: non-`Sendable` legacy services captured in effects, or Combine publishers and schedulers. TCA 1.25 deprecated its scheduler-based operators (`Effect.debounce`, `Effect.throttle`) in favour of clocks inside `.run`; `Effect.publisher` still exists for bridging.
 
 ## Problem solving
 

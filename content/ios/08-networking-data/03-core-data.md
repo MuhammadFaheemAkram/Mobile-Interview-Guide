@@ -27,7 +27,7 @@ flowchart TB
 ```
 
 - **`NSManagedObjectModel`**: the schema (entities, attributes, relationships, fetch indexes, constraints), compiled from `.xcdatamodeld` into a `.momd` bundle. Each model version has a version hash per entity, which is how Core Data decides whether a store needs migration.
-- **`NSPersistentStoreCoordinator`**: mediates between contexts and stores. It holds a **row cache** of recently fetched raw values, so firing a fault often does not hit SQLite. It serialises access to the store.
+- **`NSPersistentStoreCoordinator`**: mediates between contexts and stores. It holds a **row cache** of recently fetched raw values, so firing a fault often does not hit SQLite. For SQLite stores it keeps a connection pool, so several contexts can read at the same time while writes go one at a time.
 - **`NSPersistentStore`**: usually SQLite (in WAL journal mode by default, so you get `.sqlite`, `-wal` and `-shm` files), sometimes in-memory or binary. Copying only the `.sqlite` file for a backup loses recent changes still in the WAL.
 - **`NSManagedObjectContext`**: a scratchpad and unit of work. It owns managed objects, tracks inserts, updates and deletes, validates and propagates relationship changes, supports undo, and pushes changes to its parent (the coordinator or another context) on `save()`.
 - **`NSPersistentContainer`** (iOS 10+) wires all of this up: `loadPersistentStores`, a main-queue `viewContext`, `newBackgroundContext()` and `performBackgroundTask(_:)`.
@@ -36,7 +36,7 @@ flowchart TB
 
 Within one context there is at most one managed object per `NSManagedObjectID` (**uniquing**), so two fetches return the same instance and identity comparisons work.
 
-A **fault** is a managed object whose property values are not loaded yet. It knows its entity and object ID, nothing more. Fetch requests return faults by default (`returnsObjectsAsFaults = true`) and to-many relationships are faults too. Accessing any persistent property **fires** the fault: Core Data looks in the coordinator's row cache and, if needed, runs SQL to fill the object. Faulting keeps memory proportional to what you touch rather than what you fetch, which is how a list of 50,000 rows can be cheap.
+A **fault** is a managed object whose property values are not loaded yet. It knows its entity and object ID, nothing more. Fetch requests return faults by default (`returnsObjectsAsFaults = true`) and to-many relationships are faults too. Accessing any persistent property **fires** the fault: Core Data looks in the coordinator's row cache and, if needed, runs SQL to fill the object. Faulting keeps the number of realised objects proportional to what you touch. By default the fetch still reads every matching row into the row cache, so a list of 50,000 rows is only cheap together with `fetchBatchSize`.
 
 You can turn a realised object back into a fault with `context.refresh(object, mergeChanges: false)` to release memory during long imports, or call `context.reset()` to drop everything. Firing a fault for an object deleted in the store by someone else raises an exception unless `shouldDeleteInaccessibleFaults` (default true) replaces it with a deleted placeholder.
 
@@ -59,7 +59,7 @@ When a context saves, its changes go to its parent. Sibling contexts attached to
 - `viewContext.automaticallyMergesChangesFromParent = true`: the `viewContext` listens for saves from other contexts on the same coordinator and merges them on the main queue, which updates objects and fires `NSFetchedResultsController` and SwiftUI `@FetchRequest` updates.
 - Manual merging with `mergeChanges(fromContextDidSave:)` from a `NSManagedObjectContextDidSave` notification, or `NSManagedObjectContext.mergeChanges(fromRemoteContextSave:into:)` with object ID dictionaries (used after batch operations).
 
-Changes made in **another process** (a widget or share extension) or by **batch requests** never go through a context, so neither mechanism sees them. That is what persistent history tracking solves.
+Changes made in **another process** (a widget or share extension) or by **batch requests** never go through a context, so neither mechanism sees them on its own. That is what persistent history tracking solves.
 
 ### Merge policies and conflicts
 
@@ -89,7 +89,7 @@ Each model version produces entity version hashes. At load time, if the store's 
 
 ### Persistent history tracking
 
-With `NSPersistentHistoryTrackingKey` enabled, the store records every transaction (who wrote it, which objects changed). Any process can ask "what changed since this token?" with `NSPersistentHistoryChangeRequest.fetchHistory(after:)`, merge those changes into its contexts, and store the new token. With `NSPersistentStoreRemoteChangeNotificationPostOptionKey`, the coordinator posts `NSPersistentStoreRemoteChange` when another process or a batch request writes. You must periodically purge old history with `deleteHistory(before:)` once every consumer (app, widget, extension) has processed it. Set `transactionAuthor` on contexts so you can skip your own transactions.
+With `NSPersistentHistoryTrackingKey` enabled, the store records every transaction (who wrote it, which objects changed). Any process can ask "what changed since this token?" with `NSPersistentHistoryChangeRequest.fetchHistory(after:)`, merge those changes into its contexts, and store the new token. With `NSPersistentStoreRemoteChangeNotificationPostOptionKey`, the coordinator posts `NSPersistentStoreRemoteChange` for every write to the store, including writes from another process or a batch request, and your own saves. You must periodically purge old history with `deleteHistory(before:)` once every consumer (app, widget, extension) has processed it. Set `transactionAuthor` on contexts so you can skip your own transactions.
 
 ### CloudKit
 
@@ -146,14 +146,15 @@ final class PersistenceController: @unchecked Sendable {
 
         let viewContext = container.viewContext
         viewContext.automaticallyMergesChangesFromParent = true
-        viewContext.mergePolicy = NSMergeByPropertyStoreTrumpMergePolicy  // UI never overrides fresher data
+        // NSMergePolicy's class properties: the global NSMerge... variables can fail Swift 6 concurrency checks.
+        viewContext.mergePolicy = NSMergePolicy.mergeByPropertyStoreTrump  // UI never overrides fresher data
         viewContext.transactionAuthor = "app.ui"
         viewContext.name = "viewContext"
     }
 
     func newImportContext() -> NSManagedObjectContext {
         let context = container.newBackgroundContext()
-        context.mergePolicy = NSMergeByPropertyObjectTrumpMergePolicy     // imports upsert
+        context.mergePolicy = NSMergePolicy.mergeByPropertyObjectTrump     // imports upsert
         context.transactionAuthor = "app.import"
         context.undoManager = nil                                          // nil by default on iOS; keep it that way
         return context
@@ -222,7 +223,8 @@ func importArticles(_ dtos: [ArticleDTO], controller: PersistenceController) asy
             guard index < dtos.count else { return true }   // true means "done"
             row["id"] = dtos[index].id
             row["title"] = dtos[index].title
-            row["isRead"] = false
+            // No `isRead` here: writing false would mark read articles unread on every import.
+            // The model's default value covers new rows.
             index += 1
             return false
         }
@@ -430,7 +432,7 @@ Task.detached {
 }
 ```
 
-The managed object belongs to the `viewContext` and is mutated on a background context's queue. That is a cross-queue access, and the background context is not even the object's owner, so `save()` on it saves nothing related to `article`. The change may silently go nowhere, corrupt the `viewContext`'s state, or crash. In Swift 6 mode the capture of a non-Sendable `NSManagedObject` into a detached task is also a compile error, which is the compiler catching this bug.
+The managed object belongs to the `viewContext` and is mutated on a background context's queue. That is a cross-queue access, and the background context is not even the object's owner, so `save()` on it saves nothing related to `article`. The change may silently go nowhere, corrupt the `viewContext`'s state, or crash. In Swift 6 mode, capturing a non-Sendable `NSManagedObject` that belongs to the main actor's `viewContext` in a detached task is also a compile error, which is the compiler catching this bug.
 
 The fix: capture `article.objectID` (permanent, since it was fetched from the store), then inside `perform` call `context.existingObject(with:)`, mutate that instance and save. The `viewContext` receives the change through `automaticallyMergesChangesFromParent`. If the object was just inserted and not saved, its ID is temporary: save or call `obtainPermanentIDs(for:)` first.
 
@@ -490,7 +492,7 @@ That distinction explains its behaviour. You do not write SQL; you express fetch
 
 ### Q14. How do you use Core Data safely with Swift 6 strict concurrency?
 
-Treat contexts as the isolation domain and keep managed objects inside them. Do all work in `try await context.perform { }`, and only let `Sendable` values cross the boundary: `NSManagedObjectID`s and plain value structs you map to inside the block. Never return a managed object from `perform`, and never capture one in a `Task`; the compiler will flag both because managed objects are not `Sendable`.
+Treat contexts as the isolation domain and keep managed objects inside them. Do all work in `try await context.perform { }`, and only let `Sendable` values cross the boundary: `NSManagedObjectID`s and plain value structs you map to inside the block. Never return a managed object from `perform`, and never capture one in a `Task`. Managed objects are not `Sendable`, so the compiler catches many of these mistakes, but not all, so keep `ConcurrencyDebug` on in debug builds.
 
 UI code talks to the `viewContext` on the main actor, which matches its main-queue confinement. Background work lives in a repository that creates a fresh background context per operation or owns a long-lived one, and exposes async functions that return value types. Some Core Data types still need `@preconcurrency import CoreData` or `@unchecked Sendable` wrappers in places where Apple's annotations lag; keep those wrappers tiny and documented. For notifications, iterate `NotificationCenter.default.notifications(named:)` and extract IDs immediately rather than passing notification objects around.
 
@@ -578,15 +580,15 @@ final class EditArticleModel: ObservableObject {
         scratch.parent = viewContext
         scratch.automaticallyMergesChangesFromParent = false   // the form should not shift under the user
         guard let object = try scratch.existingObject(with: articleID) as? Article else {
-            throw CocoaError(.coreDataError)
+            throw CocoaError(.coreData)
         }
         article = object
     }
 
     func save() throws {
-        guard scratch.hasChanges else { return }
-        try scratch.save()                    // pushes into viewContext (memory only)
-        try scratch.parent?.save()            // persists to the store
+        if scratch.hasChanges { try scratch.save() }   // pushes into viewContext (memory only)
+        // Checked separately, so a retry after a failed store save still persists.
+        if let parent = scratch.parent, parent.hasChanges { try parent.save() }
     }
 
     func cancel() {
@@ -605,7 +607,12 @@ struct EditArticleView: View {
         }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { model.cancel(); dismiss() } }
-            ToolbarItem(placement: .confirmationAction) { Button("Save") { try? model.save(); dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Save") {
+                    do { try model.save(); dismiss() }
+                    catch { print("Save failed: \(error)") }   // stay open; show an alert in a real app
+                }
+            }
         }
     }
 }

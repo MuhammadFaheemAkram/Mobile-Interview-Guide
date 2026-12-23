@@ -11,7 +11,7 @@ tags: [architecture, design-patterns, structural, adapter, decorator, facade, pr
 
 - Every third-party SDK you integrate should sit behind an **adapter**, or the vendor's API leaks into 60 files.
 - Caching, logging, metrics and retries are cleanest as **decorators** stacked around a repository or HTTP client.
-- AVFoundation, PassKit and StoreKit are powerful and fiddly; a **facade** gives your features a five-method API.
+- AVFoundation, PassKit and StoreKit are powerful and fiddly; a **facade** gives your features a handful of simple methods.
 - `Timer` and `CADisplayLink` retain their targets; a weak **proxy** breaks the cycle.
 - The view hierarchy is a **composite**, and `UITableView` cell reuse is a **flyweight** plus an object pool.
 
@@ -36,7 +36,7 @@ Interviewers probe two things. First, can you tell the wrapping patterns apart b
 In Swift, most structural patterns are a type that conforms to a protocol and holds another value conforming to the same (or a different) protocol. Two implementation details matter:
 
 - **Existential versus generic wrappers.** `struct LoggingRepository { let wrapped: any ArticleRepository }` stores an existential box and calls through a witness table. `struct LoggingRepository<Base: ArticleRepository> { let wrapped: Base }` is specialised by the compiler, so a stack of three decorators can compile down to direct calls, at the cost of longer type names (`Logging<Caching<Remote>>`). In app code the existential form is usually the right trade for readability; in hot paths (a parser, an image pipeline), generics win.
-- **Message forwarding.** Objective-C gives you a dynamic proxy mechanism Swift lacks. When an object does not implement a selector, the runtime first calls `forwardingTarget(for:)` (fast path: return another object to send the message to), then `methodSignatureForSelector:` and `forwardInvocation:` (slow path, Objective-C only). `NSProxy` is a root class built for this and is unavailable in Swift; from Swift you subclass `NSObject` and override `forwardingTarget(for:)`.
+- **Message forwarding.** Objective-C gives you a dynamic proxy mechanism Swift lacks. When an object does not implement a selector, and `resolveInstanceMethod(_:)` does not add one, the runtime calls `forwardingTarget(for:)` (fast path: return another object to send the message to), then `methodSignatureForSelector:` and `forwardInvocation:` (slow path, Objective-C only). `NSProxy` is a root class built for this, but you cannot usefully subclass it in Swift: it has no initialiser to call, and `NSInvocation` is unavailable. From Swift you subclass `NSObject` and override `forwardingTarget(for:)`.
 
 ### The view hierarchy is a composite
 
@@ -229,7 +229,7 @@ struct LoggingArticleRepository: ArticleRepository {
 //     CachingArticleRepository(wrapping: RemoteArticleRepository(client: client)))
 ```
 
-Note the actor reentrancy handling: between `inFlight[id] = task` and the `await`, another caller can enter `article(id:)`. Because the task is registered **before** the suspension point, the second caller finds it and joins instead of starting a duplicate request.
+Note the actor reentrancy handling: while the first call is suspended at `await task.value`, another caller can enter `article(id:)`. Because the task is registered **before** the suspension point, the second caller finds it and joins instead of starting a duplicate request.
 
 A retrying HTTP client is the same pattern one layer down:
 
@@ -268,14 +268,15 @@ extension URLRequest {
 }
 
 extension URLError {
+    // .notConnectedToInternet is left out: retrying while offline fails again and costs battery.
     var isTransient: Bool {
-        [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost].contains(code)
+        [.timedOut, .networkConnectionLost, .cannotConnectToHost].contains(code)
     }
 }
 ```
 
 > [!SENIOR]
-> Retries multiply load. If 100,000 clients each retry three times while the backend is overloaded, you have quadrupled the traffic on a struggling service. Production retry decorators need jitter, a cap on attempts, respect for `Retry-After` headers on 429 and 503 responses, no retries for 4xx errors or cancellation, and idempotency keys for any `POST` you do want to retry, such as payments. Agree the policy with the backend team; it is a system property, not a client detail.
+> Retries multiply load. If 100,000 clients each retry three times while the backend is overloaded, you have quadrupled the traffic on a struggling service. Production retry decorators need jitter, a cap on attempts, respect for `Retry-After` headers on 429 and 503 responses, no retries for other 4xx errors or cancellation, and idempotency keys for any `POST` you do want to retry, such as payments. Agree the policy with the backend team; it is a system property, not a client detail.
 
 ### Facade: one simple API over AVFoundation and MediaPlayer
 
@@ -385,9 +386,9 @@ actor LazyRemoteImage {
 }
 ```
 
-`preparingForDisplay()` (iOS 15+) decodes off the main thread, so the first frame that shows the image does not pay for decoding.
+`preparingForDisplay()` (iOS 15+) decodes synchronously on the thread that calls it. Here that is the actor, not the main thread, so the first frame that shows the image does not pay for decoding.
 
-A **weak proxy** solves a retain cycle that `[weak self]` cannot reach. `Timer(target:selector:)` and `CADisplayLink(target:selector:)` **strongly retain their target**, and the run loop retains the timer or display link. A view that stores the display link and passes itself as target is never deallocated.
+A **weak proxy** solves a retain cycle that `[weak self]` cannot reach. `Timer(target:selector:)` and `CADisplayLink(target:selector:)` **strongly retain their target**, and the run loop retains the timer or display link. A view that stores the display link and passes itself as target is not deallocated until someone invalidates the link.
 
 ```swift
 import UIKit
@@ -576,7 +577,7 @@ Cell reuse is flyweight plus an object pool. The bug that comes with it is **sta
 > "Adapter, decorator and proxy are the same thing." They share a shape but differ by intent and interface. Adapter changes the interface. Decorator keeps the interface and adds behaviour. Proxy keeps the interface and controls access (lazily, safely or remotely). Facade offers a new, smaller interface over many objects.
 
 > [!WARNING]
-> A continuation that is never resumed leaks the awaiting task forever, with no crash and no log. A continuation resumed twice traps with `withCheckedContinuation` and is undefined behaviour with `withUnsafeContinuation`. In an adapter, write every branch of the callback with an explicit resume, including "no data and no error".
+> A continuation that is never resumed leaves the awaiting task suspended forever, with no crash. A checked continuation logs a misuse warning when it is dropped; an unsafe one gives you nothing. A continuation resumed twice traps with `withCheckedContinuation` and is undefined behaviour with `withUnsafeContinuation`. In an adapter, write every branch of the callback with an explicit resume, including "no data and no error".
 
 > [!TRAP]
 > "`[weak self]` fixes my `CADisplayLink` leak." The display link API takes a target and selector, not a closure, and retains the target. `[weak self]` has nothing to apply to. You need a weak proxy as the target, plus `invalidate()` when the owner goes off screen.
@@ -594,7 +595,7 @@ Cell reuse is flyweight plus an object pool. The bug that comes with it is **sta
 
 ### Q1. Adapter, decorator, proxy and facade all wrap another object. How do you tell them apart?
 
-By intent and by the interface they expose. An **adapter** converts one interface into another that the client expects: the vendor's `logEvent(_:parameters:)` behind your `AnalyticsTracking.track(_:)`, or a completion-handler API behind `async throws`. A **decorator** exposes the same interface as the wrapped object and adds behaviour such as caching, logging or retrying; you can stack several. A **proxy** also exposes the same interface but controls access to the real object: it may create it lazily, check permissions, hold it weakly or represent something remote. A **facade** exposes a new, smaller interface over a whole subsystem of objects, such as a five-method `AudioPlayback` over `AVAudioSession`, `AVPlayer` and the MediaPlayer framework.
+By intent and by the interface they expose. An **adapter** converts one interface into another that the client expects: the vendor's `logEvent(_:parameters:)` behind your `AnalyticsTracking.track(_:)`, or a completion-handler API behind `async throws`. A **decorator** exposes the same interface as the wrapped object and adds behaviour such as caching, logging or retrying; you can stack several. A **proxy** also exposes the same interface but controls access to the real object: it may create it lazily, check permissions, hold it weakly or represent something remote. A **facade** exposes a new, smaller interface over a whole subsystem of objects, such as a four-method `AudioPlayback` over `AVAudioSession`, `AVPlayer` and the MediaPlayer framework.
 
 A useful test: if the client could swap the wrapper for the wrapped object without code changes, it is a decorator or proxy. If the wrapper's whole purpose is that the client never sees the wrapped API, it is an adapter or facade. Decorators add responsibilities; proxies gate access.
 
@@ -781,7 +782,7 @@ The decorator is tested against a scripted inner client, which is the main payof
 
 ### Problem 2: Adapt `CLLocationManager` to an `AsyncStream`
 
-Write an adapter that exposes location updates as `AsyncStream<CLLocation>`, starts updates when iteration begins, and stops them when the consuming task is cancelled.
+Write an adapter that exposes location updates as `AsyncStream<CLLocation>`, starts updates when the stream is requested, and stops them when the consuming task is cancelled.
 
 #### Solution
 
@@ -792,6 +793,7 @@ import CoreLocation
 final class LocationStreamAdapter: NSObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
     private var continuation: AsyncStream<CLLocation>.Continuation?
+    private var streamID = 0
 
     override init() {
         super.init()
@@ -801,17 +803,22 @@ final class LocationStreamAdapter: NSObject, CLLocationManagerDelegate {
 
     func updates() -> AsyncStream<CLLocation> {
         continuation?.finish()   // one consumer at a time; end any previous stream
+        streamID += 1
+        let id = streamID
         return AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             self.continuation = continuation
             continuation.onTermination = { [weak self] _ in
-                Task { @MainActor in
-                    self?.manager.stopUpdatingLocation()
-                    self?.continuation = nil
-                }
+                Task { @MainActor in self?.stopStream(id) }
             }
             manager.requestWhenInUseAuthorization()
             manager.startUpdatingLocation()
         }
+    }
+
+    private func stopStream(_ id: Int) {
+        guard id == streamID else { return }   // a newer stream took over: leave it running
+        manager.stopUpdatingLocation()
+        continuation = nil
     }
 
     // CLLocationManager calls its delegate on the thread it was created on, the main thread here.
@@ -822,6 +829,8 @@ final class LocationStreamAdapter: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
+        // locationUnknown is temporary: Core Location keeps trying, so keep the stream open.
+        if let error = error as? CLError, error.code == .locationUnknown { return }
         MainActor.assumeIsolated { continuation?.finish() }
     }
 }

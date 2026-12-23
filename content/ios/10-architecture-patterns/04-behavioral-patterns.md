@@ -29,7 +29,7 @@ A delegate is an object that another object calls to ask for decisions or report
 
 | Mechanism | How it works | Delivery | Lifetime |
 | --- | --- | --- | --- |
-| `NotificationCenter` | Global bus keyed by name and optional sender | Synchronous, on the **posting** thread, in registration order | Selector observers auto-removed since iOS 9; block observers return a token you must keep and remove |
+| `NotificationCenter` | Global bus keyed by name and optional sender | Synchronous, on the **posting** thread; the order of observers is undefined | Selector observers auto-removed since iOS 9; block observers return a token you must keep and remove |
 | KVO | Runtime creates a hidden subclass (`NSKVONotifying_ClassName`) and swaps the object's class pointer (isa-swizzling); overridden setters call `willChangeValue(forKey:)` and `didChangeValue(forKey:)` | Synchronous, on the thread that changed the value | `NSKeyValueObservation` token; observation ends when the token is deallocated |
 | Combine (`@Published`, `PassthroughSubject`) | Publishers and subscribers with demand (back-pressure); `@Published` sends in `willSet` | Synchronous on the sending thread unless you add `receive(on:)` | `AnyCancellable` cancels on deinit |
 | Observation (`@Observable`, iOS 17+) | Macro rewrites stored properties into accessors that report reads and writes to an `ObservationRegistrar`; `withObservationTracking` records which properties a closure **read** | `onChange` fires **once**, in `willSet`, before the new value is stored; SwiftUI then schedules a view update | Tracking is one-shot; the observer re-registers on each evaluation (SwiftUI does this every body run) |
@@ -40,7 +40,7 @@ Observation's per-property tracking is why it replaced `ObservableObject` for ne
 
 ### The responder chain
 
-`UIResponder` has a `next` property, and responders link into a chain: a view's `next` is its view controller (if it is the controller's root view) or its superview; a view controller's `next` is its view's superview or its presenting controller; then the window, the `UIApplication`, and the app delegate if it is a responder.
+`UIResponder` has a `next` property, and responders link into a chain: a view's `next` is its view controller (if it is the controller's root view) or its superview; a view controller's `next` is its view's superview or its presenting controller; then the window, its window scene, the `UIApplication`, and the app delegate if it is a responder.
 
 ```mermaid
 flowchart LR
@@ -49,11 +49,12 @@ flowchart LR
   CV --> VC["ProductListViewController"]
   VC --> NC["UINavigationController"]
   NC --> W["UIWindow"]
-  W --> A["UIApplication"]
+  W --> S["UIWindowScene"]
+  S --> A["UIApplication"]
   A --> D["App delegate"]
 ```
 
-Two things travel along it. **Events** (touches, presses, motion) go to the first responder or hit-tested view and are passed up via `next` if unhandled. **Actions** sent with a `nil` target, through `UIApplication.sendAction(_:to:from:for:)` or `addTarget(nil, action:for:)`, start at the first responder (or the sender) and walk the chain, asking each responder `target(forAction:withSender:)`, which by default checks `canPerformAction(_:withSender:)`. The first one that implements the selector handles it. Menus, keyboard shortcuts (`UIKeyCommand`) and Edit menu actions all work this way.
+Two things travel along it. **Events** (touches, presses, motion) go to the first responder or hit-tested view and are passed up via `next` if unhandled. **Actions** sent with a `nil` target, through `UIApplication.sendAction(_:to:from:for:)` or `addTarget(nil, action:for:)`, start at the first responder (or the sender if there is none) and walk the chain, asking each responder `target(forAction:withSender:)`, which by default checks `canPerformAction(_:withSender:)`. The first one that implements the selector handles it. Menus, keyboard shortcuts (`UIKeyCommand`) and Edit menu actions all work this way.
 
 ### Iteration in Swift
 
@@ -133,7 +134,7 @@ final class ClosureQuantityStepper: UIControl {
 | Delegate protocol | Several related callbacks, especially ones that return values ("should I?"), UIKit-style components | More boilerplate; one delegate per object |
 | Closure properties | One or two callbacks, configuration at creation | Retain cycles if the closure captures the owner strongly; easy to forget to set |
 | Target-action (`UIControl`) | Standard control events, many targets | Selector-based, no payload beyond the sender |
-| Combine publisher or `AsyncStream` | A stream of values over time, many subscribers, transformation (debounce, map) | Lifetime and cancellation management; more machinery than a single callback needs |
+| Combine publisher or `AsyncStream` | A stream of values over time, transformation (debounce, map); Combine also serves many subscribers, while an `AsyncStream` has one consumer | Lifetime and cancellation management; more machinery than a single callback needs |
 | `async` function | A single result in the future | Not for repeated events |
 
 ### Observer: four mechanisms in practice
@@ -151,7 +152,11 @@ struct InboxView: View {
         List(model.threads) { Text($0.subject) }
             .task {
                 // Cancelled automatically when the view disappears.
-                for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification) {
+                // map drops the Notification, which is not Sendable.
+                let activations = NotificationCenter.default
+                    .notifications(named: UIApplication.didBecomeActiveNotification)
+                    .map { _ in () }
+                for await _ in activations {
                     await model.refresh()
                 }
             }
@@ -182,6 +187,7 @@ final class PlaybackStatusObserver {
 
 ```swift
 import Combine
+import Foundation
 
 @MainActor
 final class SearchViewModel: ObservableObject {
@@ -277,7 +283,7 @@ struct PeakPricing: PricingStrategy {
 
 struct MembershipPricing: PricingStrategy {
     func total(for context: PriceContext) -> Decimal {
-        context.subtotal >= 15 ? context.subtotal : context.subtotal + 1.99   // free delivery over 15
+        context.subtotal >= 15 ? context.subtotal : context.subtotal + 1.99   // free delivery from 15
     }
 }
 
@@ -337,9 +343,8 @@ struct Todo: Identifiable, Sendable, Equatable {
     var title: String
 }
 
-// Used from the main thread, where UndoManager lives. Not actor-isolated so the
-// undo handlers, which receive the model as a parameter, can call it directly.
-@Observable
+// UndoManager and its undo handlers are main-actor isolated, so the model is too.
+@MainActor @Observable
 final class TodoListModel {
     private(set) var items: [Todo] = []
     let undoManager: UndoManager
@@ -420,7 +425,7 @@ actor OfflineActionQueue {
                 pending.removeFirst()
                 persist()
             } catch {
-                break   // retry on the next connectivity change or app launch
+                break   // retry later; permanent failures need a dead-letter list (see Q16)
             }
         }
     }
@@ -442,6 +447,7 @@ flowchart LR
   I["idle"] -->|"load"| L["loading"]
   L -->|"ready"| P["playing"]
   L -->|"fail"| F["failed"]
+  L -->|"stop"| I
   P -->|"pause"| Pa["paused"]
   Pa -->|"play"| P
   P -->|"fail"| F
@@ -496,7 +502,7 @@ extension PlayerState {
 }
 ```
 
-The transition function is pure, so you test the whole state machine with a table of `(state, event, expected)` rows. An `@Observable` player class holds the current state, applies events through `next(on:)`, ignores (and logs) invalid ones, and performs side effects such as calling `AVPlayer` when the state changes. That split, a pure core and an imperative shell, is what makes state machines robust: the rules are in one switch, and the compiler forces you to consider every new case.
+The transition function is pure, so you test the whole state machine with a table of `(state, event, expected)` rows. An `@Observable` player class holds the current state, applies events through `next(on:)`, ignores (and logs) invalid ones, and performs side effects such as calling `AVPlayer` when the state changes. That split, a pure core and an imperative shell, is what makes state machines robust: the rules are in one switch. Note the cost of `default: nil`: a new state or event is rejected until you add its row, with no compiler error. Code that renders the state should switch without a `default`, so a new state does stop it compiling.
 
 > [!SENIOR]
 > Explicit state machines pay off most where bugs are expensive: checkout, payments, ride or delivery lifecycles, media playback, authentication flows and offline sync. They also give you a shared language with product and backend teams. A state diagram in the design doc, mirrored one-to-one in an enum, makes "what happens if the user backgrounds the app during 3-D Secure?" a question you can answer by pointing at a row.
@@ -508,7 +514,7 @@ The transition function is pure, so you test the whole state machine with a tabl
 ```swift
 import UIKit
 
-@objc protocol FavouriteActions {
+@MainActor @objc protocol FavouriteActions {
     func toggleFavourite(_ sender: Any?)
 }
 
@@ -518,7 +524,7 @@ final class ProductCell: UICollectionViewCell {
     override init(frame: CGRect) {
         super.init(frame: frame)
         contentView.addSubview(favouriteButton)
-        // nil target: UIKit walks the responder chain from the first responder to find a handler.
+        // nil target: UIKit walks the chain from the first responder (or this button if there is none).
         favouriteButton.addTarget(nil, action: #selector(FavouriteActions.toggleFavourite(_:)), for: .touchUpInside)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
@@ -758,7 +764,9 @@ final class CheckoutMediator {
     // Components report changes here; only the mediator knows the cross-component rules.
     func countryChanged(to code: String) async {
         address.countryCode = code
-        shipping.options = await catalog.options(forCountry: code)
+        let options = await catalog.options(forCountry: code)
+        guard address.countryCode == code else { return }   // the country changed again while loading
+        shipping.options = options
         shipping.selected = shipping.options.first
         updatePaymentRules()
     }
@@ -814,16 +822,16 @@ The deep link router above produces a `Route`, and the coordinator consumes it: 
 > "NotificationCenter delivers on the main thread." It delivers synchronously on the thread that **posted** the notification. A notification posted from a background queue runs your observer there, and touching UIKit in it is a bug. With Swift 6, isolate the handler or use the async `notifications(named:)` sequence from a main-actor task.
 
 > [!WARNING]
-> KVO only works for properties that change through KVO-compliant setters. In Swift the property must be `@objc dynamic` on an `NSObject` subclass. Mutating the backing storage directly, or observing a Swift-only property, silently produces no notifications.
+> KVO only works for properties that change through KVO-compliant setters. In Swift the property must be `@objc dynamic` on an `NSObject` subclass. Mutating the backing storage directly, or leaving out `dynamic`, silently produces no notifications. Calling `observe(_:)` with a key path to a property that is not `@objc` compiles but traps at run time.
 
 > [!TRAP]
 > "`withObservationTracking` calls `onChange` after every change." It fires **once**, for the first change to any property read in the `apply` closure, and it fires in `willSet`, so the model still holds the old value at that moment. You must re-register to keep observing, which SwiftUI does on each body evaluation.
 
 > [!WARNING]
-> `UndoManager` groups registrations by run loop event (`groupsByEvent` is `true`). In unit tests there is no event loop turn between your actions, so `undo()` can fail with an invalid-state error. In tests, set `groupsByEvent = false` and wrap each action in `beginUndoGrouping()` and `endUndoGrouping()`.
+> `UndoManager` groups registrations by run loop event (`groupsByEvent` is `true`). In unit tests there is no event loop turn between your actions, so they all land in one group and a single `undo()` reverts every one of them. In tests, set `groupsByEvent = false` and wrap each action in `beginUndoGrouping()` and `endUndoGrouping()`.
 
 > [!TRAP]
-> "Modelling state with booleans is simpler." It is simpler to write and harder to keep correct: `isLoading && hasError` is representable and meaningless. An enum with associated values makes impossible states unrepresentable, and exhaustive `switch` turns a new state into a compile error everywhere it matters.
+> "Modelling state with booleans is simpler." It is simpler to write and harder to keep correct: `isLoading && hasError` is representable and meaningless. An enum with associated values makes impossible states unrepresentable, and an exhaustive `switch` with no `default` turns a new state into a compile error everywhere it matters.
 
 > [!WARNING]
 > An actor-based queue or cache is reentrant. If `flush()` awaits inside a loop, a second call to `flush()` can start while the first is suspended and execute the same command twice. Guard with an `isFlushing` flag or a single stored `Task`.
@@ -834,7 +842,7 @@ The deep link router above produces a `Route`, and the coordinator consumes it: 
 
 I pick by the shape of the communication. A **delegate protocol** fits a component with several related callbacks, especially ones that return answers ("should this row be selectable?", "how tall is this section?"), and long-lived relationships, which is why UIKit uses it for table views and text fields. A **closure** fits one or two callbacks configured at creation, such as `onSelect` on a cell or a completion handler, with less boilerplate.
 
-For **a single future result**, I use an `async` function instead of either. For **a stream of values over time** with possibly several consumers or transformations (debounce, combine latest), I use an `AsyncStream` or `AsyncSequence` in new code, and Combine where the codebase already relies on it or where its time-based operators are needed. For **model-to-UI state**, I use `@Observable` rather than any of these.
+For **a single future result**, I use an `async` function instead of either. For **a stream of values over time**, I use an `AsyncStream` or another `AsyncSequence` in new code, remembering that an `AsyncStream` has one consumer. I use Combine where several subscribers share the stream, where the codebase already relies on it, or where its operators (debounce, combine latest) are needed. For **model-to-UI state**, I use `@Observable` rather than any of these.
 
 Costs to mention: delegates need a class-constrained protocol and a `weak` property; closures risk retain cycles unless they capture `[weak self]`; Combine and streams need explicit lifetime management through `AnyCancellable` or task cancellation.
 
@@ -856,7 +864,7 @@ Swift's `observe(_:options:changeHandler:)` returns an `NSKeyValueObservation` t
 
 ### Q4. On which thread are NotificationCenter observers called, and how do you manage their lifetime?
 
-Synchronously, on the thread that posted the notification, in registration order, before `post` returns. If a background networking layer posts, your observer runs on that background thread. The block-based API lets you pass an `OperationQueue` (for example `.main`) to hop, which makes delivery asynchronous to the poster.
+Synchronously, on the thread that posted the notification, before `post` returns. The order in which observers are called is undefined, so never depend on it. If a background networking layer posts, your observer runs on that background thread. The block-based API lets you pass an `OperationQueue` (for example `.main`) on which the block runs instead.
 
 For lifetime: selector-based observers registered with `addObserver(_:selector:name:object:)` are removed automatically when the observer deallocates (since iOS 9), though removing explicitly in a matching lifecycle method is still clearer. Block-based observers return an opaque token, which you must store and pass to `removeObserver(_:)`; the block usually captures `self`, so capture it weakly or you leak. The modern option is `NotificationCenter.default.notifications(named:)`, an async sequence consumed in a task, whose lifetime is the task's: in SwiftUI's `.task` modifier, it ends when the view disappears.
 
@@ -908,7 +916,7 @@ Each solves a different problem, so I use them together rather than pick one. **
 
 Combine remains supported but has had no new features in years, and Apple's new APIs are async and Observation-based. I still use it where its operators earn their keep, such as `debounce`, `combineLatest` and `throttle` in search or form validation, and in codebases already built on it, where rewriting working pipelines is rarely worth the risk. The Swift Async Algorithms package covers many of those operators for async sequences if a team wants to move away from Combine.
 
-What I avoid is mixing them carelessly: a Combine sink that spawns unstructured tasks, or an `@Observable` model exposing `@Published` properties, creates two sources of truth and confusing lifetimes.
+What I avoid is mixing them carelessly: a Combine sink that spawns unstructured tasks, or a model that publishes the same value through both `@Observable` and a Combine subject, creates two sources of truth and confusing lifetimes.
 
 ### Q8. Explain the strategy pattern with an iOS example. When is a closure enough?
 
@@ -924,19 +932,19 @@ A closure is enough when the strategy is a single function with no state or conf
 
 Grouping: by default `groupsByEvent` is `true`, so all registrations in one run loop event form one undoable step. You can group explicitly with `beginUndoGrouping()` and `endUndoGrouping()`, and set a user-facing name with `setActionName(_:)`, which feeds menu titles like "Undo Delete Item".
 
-Pitfalls: in unit tests there is no event loop turn, so automatic grouping leaves a group open and `undo()` fails; set `groupsByEvent = false` and group explicitly. Registrations hold captured values, so capturing large objects keeps them alive; use `levelsOfUndo` to cap memory. Clear the stacks with `removeAllActions(withTarget:)` when the document changes underneath. And in SwiftUI, use the window's undo manager from the environment so system gestures and keyboard shortcuts work.
+Pitfalls: in unit tests there is no event loop turn, so automatic grouping puts every action in one group and a single `undo()` reverts them all; set `groupsByEvent = false` and group explicitly. Registrations hold captured values, so capturing large objects keeps them alive; use `levelsOfUndo` to cap memory. Clear the stacks with `removeAllActions(withTarget:)` when the document changes underneath. And in SwiftUI, use the window's undo manager from the environment so system gestures and keyboard shortcuts work.
 
 ### Q10. How do you model a checkout flow as a state machine, and why not use booleans?
 
-I list the real states with the data each one needs: `browsingCart(Cart)`, `enteringAddress(Cart)`, `choosingPayment(Cart, Address)`, `authorising(Order)`, `awaitingThreeDS(Order, challengeURL)`, `confirmed(Receipt)`, `failed(Order?, reason)`. Then I write a pure transition function `(State, Event) -> State?` with an exhaustive `switch`, returning `nil` for invalid transitions such as `confirm` while browsing. A thin observable shell applies events, performs side effects (API calls, presenting the 3-D Secure sheet), and logs invalid events.
+I list the real states with the data each one needs: `browsingCart(Cart)`, `enteringAddress(Cart)`, `choosingPayment(Cart, Address)`, `authorising(Order)`, `awaitingThreeDS(Order, challengeURL)`, `confirmed(Receipt)`, `failed(Order?, reason)`. Then I write a pure transition function `(State, Event) -> State?` with one `switch` over both, returning `nil` for invalid transitions such as `confirm` while browsing. A thin observable shell applies events, performs side effects (API calls, presenting the 3-D Secure sheet), and logs invalid events.
 
-Booleans (`isLoading`, `hasAddress`, `isPaying`, `didFail`) allow combinations that make no sense, such as paying with no address, and every screen must re-derive what state it is in. Bugs appear as impossible UI: a spinner over an error message. With an enum, impossible states cannot be represented, each state carries only valid data (you cannot read an order before it exists), and adding a state is a compile error at every `switch` that must handle it.
+Booleans (`isLoading`, `hasAddress`, `isPaying`, `didFail`) allow combinations that make no sense, such as paying with no address, and every screen must re-derive what state it is in. Bugs appear as impossible UI: a spinner over an error message. With an enum, impossible states cannot be represented, each state carries only valid data (you cannot read an order before it exists), and adding a state is a compile error at every `switch` without a `default`, such as the one that picks the screen.
 
 Testing becomes a table of transitions, and the enum mirrors the state diagram in the design doc, which makes product and QA conversations concrete. For complex flows I also persist the state so a killed app can resume, for example after returning from a banking app.
 
 ### Q11. How does a `nil`-targeted action find its handler through the responder chain?
 
-When a control sends an action with a `nil` target, UIKit calls `UIApplication.sendAction(_:to:from:for:)` with `to: nil`. UIKit starts at the first responder (or, for actions from controls, the sender) and walks the responder chain via `next`: subviews to superviews, a view controller's root view to the view controller, child controllers to parents, presented to presenting controllers, then the window, the application and the app delegate. At each step it asks `target(forAction:withSender:)`, whose default implementation returns `self` if `canPerformAction(_:withSender:)` says yes (which by default means the responder implements the selector), and otherwise continues up the chain.
+When a control sends an action with a `nil` target, UIKit calls `UIApplication.sendAction(_:to:from:for:)` with `to: nil`. UIKit starts at the first responder (or the sender if there is none) and walks the responder chain via `next`: subviews to superviews, a view controller's root view to the view controller, child controllers to parents, presented to presenting controllers, then the window, its window scene, the application and the app delegate. At each step it asks `target(forAction:withSender:)`, whose default implementation returns `self` if `canPerformAction(_:withSender:)` says yes (which by default means the responder implements the selector), and otherwise continues up the chain.
 
 This is how a button deep inside a cell can trigger `toggleFavourite(_:)` on the list controller without delegates passed through each layer, and how menu commands, `UIKeyCommand` shortcuts and Edit menu actions like Copy reach whichever screen is focused. Overriding `canPerformAction` lets a responder enable or disable commands dynamically, which drives menu item validation on iPad and Mac Catalyst.
 
@@ -944,11 +952,11 @@ The trade-off is discoverability: the link is a selector string, not a typed ref
 
 ### Q12. Design deep link handling for an app with ten feature modules.
 
-I separate parsing from navigation. Parsing is a chain of responsibility: each feature module contributes a `DeepLinkHandler` that returns a `Route?` for URLs it recognises, and a `DeepLinkRouter` asks handlers in order and falls back to `.home`. Before any handler runs, the router validates the scheme and host against an allow list, because deep links are untrusted input. The output is a plain `Route` enum value, which is trivial to unit test with a table of URLs.
+I separate parsing from navigation. Parsing is a chain of responsibility: each feature module contributes a `DeepLinkHandler` that returns a `Route?` for URLs it recognises, and a `DeepLinkRouter` asks handlers in order and falls back to `.home`. Before any handler runs, the router validates the host against an allow list, because deep links are untrusted input. The output is a plain `Route` enum value, which is trivial to unit test with a table of URLs.
 
 Navigation is the coordinator's job: the app coordinator receives a `Route`, decides whether prerequisites are met (signed in, onboarding done, feature enabled), stores the route as pending if not, and delegates to the right child coordinator, which builds the stack (for example, orders list then order detail, so the back button makes sense). In SwiftUI, the route becomes an append to a typed navigation path.
 
-The same pipeline handles every entry point: universal links from `scene(_:continue:)`, custom schemes from `scene(_:openURLContexts:)`, push notification taps, widgets and App Intents and Spotlight. I add analytics on unmatched URLs, which catches marketing links that do not match any handler before customers report them.
+The same pipeline handles every entry point: universal links from `scene(_:continue:)`, custom schemes from `scene(_:openURLContexts:)` (both arrive in the connection options of `scene(_:willConnectTo:options:)` on a cold launch), push notification taps, widgets and App Intents and Spotlight. I add analytics on unmatched URLs, which catches marketing links that do not match any handler before customers report them.
 
 ### Q13. Where does UIKit use the template method pattern, and how do you write one in Swift?
 
@@ -1067,9 +1075,9 @@ Using `TodoListModel` from the command example, write Swift Testing tests that a
 import Foundation
 import Testing
 
-@Suite struct TodoUndoTests {
-    /// UndoManager groups by run loop event by default. Tests have no event loop turns,
-    /// so disable automatic grouping and group each user action explicitly.
+@MainActor @Suite struct TodoUndoTests {
+    /// UndoManager groups by run loop event by default. A test has no loop turn between
+    /// actions, so they would form one undo step: disable automatic grouping and group each user action explicitly.
     private func makeModel() -> (TodoListModel, UndoManager) {
         let undo = UndoManager()
         undo.groupsByEvent = false

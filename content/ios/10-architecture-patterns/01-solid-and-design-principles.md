@@ -32,7 +32,7 @@ Every principle that says "depend on an abstraction" turns into a protocol, a cl
 | Method declared only in a protocol extension | Static | Chosen by the **static** type, never overridden (a classic trap, see Q8) |
 | `@objc dynamic` method | Objective-C message send | `objc_msgSend`, swizzlable, slowest |
 
-An `any P` existential is a box: a three-word inline buffer for the value, a pointer to the type's metadata and one pointer per protocol witness table. Values larger than three words are moved to the heap. That is why Swift 5.7 made you write `any` explicitly and why `some P` in parameters is the default recommendation: it keeps the abstraction at the source level while letting the compiler generate concrete code.
+An `any P` existential is a box: a three-word inline buffer for the value, a pointer to the type's metadata and one pointer per protocol witness table. Values larger than three words are moved to the heap. That hidden cost is why Swift 5.6 introduced the explicit `any` spelling (required since 5.7 for protocols with associated types or `Self` requirements, optional for the rest) and why `some P` in parameters is the default recommendation: it keeps the abstraction at the source level while letting the compiler generate concrete code.
 
 > [!NOTE]
 > In app code the cost of a witness-table call is almost never what makes a screen slow. The point is not to avoid protocols; it is to know that "protocol everything" has a price in compile time, binary size, indirection and readability, and to pay it where you get something back.
@@ -100,6 +100,7 @@ Refactor: split by actor, keep each piece small and testable.
 
 ```swift
 import Foundation
+import Observation
 
 struct Order: Decodable, Sendable {
     struct Item: Decodable, Sendable { let price: Decimal; let quantity: Int }
@@ -197,14 +198,15 @@ protocol PaymentProvider: Sendable {
 struct PaymentReceipt: Sendable { let transactionID: String }
 
 struct PaymentRegistry: Sendable {
-    private let providers: [String: any PaymentProvider]
+    let all: [any PaymentProvider]   // keeps the display order; dictionary order is random
+    private let byID: [String: any PaymentProvider]
 
     init(_ providers: [any PaymentProvider]) {
-        self.providers = Dictionary(uniqueKeysWithValues: providers.map { ($0.id, $0) })
+        all = providers
+        byID = Dictionary(uniqueKeysWithValues: providers.map { ($0.id, $0) })
     }
 
-    func provider(id: String) -> (any PaymentProvider)? { providers[id] }
-    var all: [any PaymentProvider] { Array(providers.values) }
+    func provider(id: String) -> (any PaymentProvider)? { byID[id] }
 }
 
 // Adding Klarna: one new file, one line in the composition root. Checkout is untouched.
@@ -277,8 +279,9 @@ Test benefit: every conformer can be run through one **contract test suite**, so
 import Testing
 import Foundation
 
-@Test(arguments: [makeSandbox()])
-func savedDocumentsCanBeLoaded(store: SandboxDocuments) throws {
+// Add every new conformer to the list
+@Test(arguments: [makeSandbox()] as [any DocumentStoring & Sendable])
+func savedDocumentsCanBeLoaded(store: any DocumentStoring & Sendable) throws {
     try store.save(Data("hi".utf8), as: "a.txt")
     #expect(try store.load("a.txt") == Data("hi".utf8))
 }
@@ -293,7 +296,7 @@ func makeSandbox() -> SandboxDocuments {
 LSP breaks you will meet in iOS code, beyond `fatalError`:
 
 - A `Hashable` conformance where two equal values produce different hashes, so `Set` and `Dictionary` misbehave.
-- A custom `Collection` whose `subscript` or `count` is O(n), or a `Sequence` that can only be iterated once while callers iterate it twice.
+- A custom `Collection` whose `subscript` is O(n) or that can only be iterated once (`Collection` promises multi-pass; a plain `Sequence` does not, so there the caller who iterates twice is wrong).
 - A mock `NetworkClient` that returns synchronously where the real one is asynchronous, hiding ordering bugs.
 - A `UIView` subclass that overrides `layoutSubviews` without calling `super`, or changes `intrinsicContentSize` without `invalidateIntrinsicContentSize()`.
 
@@ -382,17 +385,18 @@ protocol FeedRepository: Sendable {
     func latestPosts() async throws -> [Post]
 }
 
-protocol Clock: Sendable { var now: Date { get } }
-struct SystemClock: Clock { var now: Date { .now } }
+// Not named `Clock`: the standard library already has a `Clock` protocol
+protocol WallClock: Sendable { var now: Date { get } }
+struct SystemClock: WallClock { var now: Date { .now } }
 
 @MainActor @Observable
 final class FeedViewModel {
     private(set) var posts: [Post] = []
     private(set) var lastRefresh: Date?
     private let repository: any FeedRepository
-    private let clock: any Clock
+    private let clock: any WallClock
 
-    init(repository: any FeedRepository, clock: any Clock = SystemClock()) {
+    init(repository: any FeedRepository, clock: any WallClock = SystemClock()) {
         self.repository = repository
         self.clock = clock
     }
@@ -425,7 +429,7 @@ struct StubFeed: FeedRepository {
     let posts: [Post]
     func latestPosts() async throws -> [Post] { posts }
 }
-struct FixedClock: Clock { let now: Date }
+struct FixedClock: WallClock { let now: Date }
 
 @MainActor
 @Test func refreshStoresPostsAndTimestamp() async {
@@ -601,7 +605,7 @@ extension Collection where Element: Timestamped {
 }
 
 extension Collection where Element: Identified {
-    func index(byID id: String) -> [String: Element] {
+    func indexedByID() -> [String: Element] {
         Dictionary(map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 }
@@ -627,7 +631,7 @@ Protocol-oriented design works well for **shared behaviour on value types** and 
 > Over-applying DRY across modules creates a shared "Common" or "Core" module that every team edits. Build times grow, merge conflicts grow, and a small change to a helper forces every feature to rebuild and retest. Duplicating a small mapper in two feature modules is often the better trade.
 
 > [!TRAP]
-> "Dependency injection requires a container." Initialiser injection with a hand-written composition root is DI. Containers (Swinject, Factory, swift-dependencies) are a convenience with their own costs: runtime resolution failures, hidden graphs and harder debugging.
+> "Dependency injection requires a container." Initialiser injection with a hand-written composition root is DI. Containers and DI libraries (Swinject, Factory, swift-dependencies) are a convenience with their own costs: a graph that is harder to see and debug and, with runtime containers such as Swinject, resolution failures at run time.
 
 > [!WARNING]
 > Inheriting from your own base view controller to share behaviour makes every screen depend on every feature in the base. Removing a method later requires checking 80 subclasses. Prefer child view controllers, view modifiers, small helper types and protocol extensions constrained to `UIViewController`.
@@ -660,7 +664,7 @@ LSP says code written against a type must keep working with any of its subtypes.
 
 A typical violation is a `BundledDocumentStore` conforming to a `DocumentStore` protocol with `load` and `save`, where `save` calls `fatalError` because the bundle is read-only. Every caller that saves crashes at runtime. The fix is to model capabilities honestly: split into `DocumentReading` and `DocumentWriting`, compose them as `DocumentReading & DocumentWriting` where both are needed, and the compiler now rejects passing a read-only store to an editor.
 
-Other Swift LSP breaks: a `Hashable` type where equal values hash differently, a `Collection` with O(n) subscripts, a `Sequence` that can only be iterated once, and test fakes that behave synchronously where the real implementation is asynchronous. A good defence is a shared contract test suite that every conformer runs, including the fakes.
+Other Swift LSP breaks: a `Hashable` type where equal values hash differently, a `Collection` with O(n) subscripts or one that can only be iterated once (a plain `Sequence` is allowed to be single-pass), and test fakes that behave synchronously where the real implementation is asynchronous. A good defence is a shared contract test suite that every conformer runs, including the fakes.
 
 ### Q5. Where does Apple apply Interface Segregation, and how do you apply it in your own code?
 
@@ -815,6 +819,7 @@ protocol PaymentCharging: Sendable {
 final class CheckoutViewModel {
     private(set) var errorMessage: String?
     private(set) var cart: [CartItem] = []
+    private(set) var isPaying = false
     private let store: any CartStoring
     private let payments: any PaymentCharging
 
@@ -828,6 +833,9 @@ final class CheckoutViewModel {
     func load() async { cart = await store.items() }
 
     func pay() async {
+        guard !isPaying else { return }   // a double tap must not charge twice
+        isPaying = true
+        defer { isPaying = false }
         errorMessage = nil
         do {
             _ = try await payments.charge(amount: total)
@@ -869,7 +877,7 @@ struct FailingPayments: PaymentCharging {
 }
 ```
 
-What changed: the two singletons became consumer-owned protocols (DIP), each with one job (ISP). The SDK is wrapped by a small adapter in the payments module that conforms to `PaymentCharging`, so the view model never imports it. State is `private(set)` so views cannot corrupt it. The test is deterministic and needs no simulator.
+What changed: the two singletons became consumer-owned protocols (DIP), each with one job (ISP). The SDK is wrapped by a small adapter in the payments module that conforms to `PaymentCharging`, so the view model never imports it. State is `private(set)` so views cannot corrupt it. The test is deterministic and needs no network, SDK or UI. The `isPaying` guard closes a gap the original also had: a second tap during the `await` would have charged twice.
 
 ### Problem 2: Fix a Liskov violation in a cache hierarchy
 
@@ -916,7 +924,7 @@ import Testing
 }
 ```
 
-The primary associated types (`KeyValueCache<Key, Value>`, Swift 5.7+) let callers write `any KeyValueCache<String, String>` without a hand-written type eraser. Previews and tests now use `MemoryCache` (which honours the contract) or pass `nil` when they genuinely want no caching, and the contract test catches any future conformer that cheats.
+The primary associated types (`KeyValueCache<Key, Value>`, Swift 5.7+) let callers write `any KeyValueCache<String, String>` without a hand-written type eraser. Previews and tests now use `MemoryCache` (which honours the contract) or pass `nil` when they genuinely want no caching, and running the contract test against every new conformer catches one that cheats. If the contract allows eviction, as `NSCache` does, a miss is always legal, and the bug is in the feature that assumes a hit.
 
 ## Recap
 

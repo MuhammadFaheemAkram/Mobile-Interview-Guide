@@ -23,7 +23,7 @@ Interviewers use creational patterns to probe:
 A `static let` (or a global `let`) in Swift is **lazily initialised on first access** and the initialisation is **thread-safe**. The compiler emits an accessor that calls `swift_once` (built on `dispatch_once` on Apple platforms), so the initialiser runs exactly once even if two threads race to read it. That is why the idiomatic singleton is one line:
 
 ```swift
-final class Analytics {
+final class Analytics: Sendable {   // Swift 6 mode needs `Sendable` or isolation here, see below
     static let shared = Analytics()
     private init() {}
 }
@@ -31,7 +31,7 @@ final class Analytics {
 
 Two things this does **not** give you:
 
-- Thread safety of the object's **state**. `swift_once` protects creation only. A `var events: [Event]` inside the singleton is a data race if two threads mutate it.
+- Thread safety of the object's **state**. `swift_once` protects creation only. An unprotected `var events: [Event]` inside a singleton is a data race if two threads mutate it (Swift 6 mode rejects it in a `Sendable` class).
 - Control over **when** it is created. The first caller pays the cost, which may be on the main thread during launch.
 
 ### Singletons under Swift 6 strict concurrency
@@ -43,7 +43,7 @@ Swift 6 language mode checks global and static state. A `static let shared` whos
 | Isolate to the main actor (`@MainActor final class`) | UI-facing state, most app services that are touched from views | Callers off the main actor must `await` |
 | Make it an `actor` | Mutable shared state used from many tasks (token store, cache) | Every call is `await`; reentrancy to think about |
 | Make it `Sendable` with internal locking (`Mutex` iOS 18+, `OSAllocatedUnfairLock` iOS 16+) | Hot, synchronous paths such as an in-memory cache | You own lock correctness; keep critical sections tiny |
-| Make it immutable (`let` properties of `Sendable` types) | Configuration, formatters you never mutate | None |
+| Make it immutable (`let` properties of `Sendable` types) | Configuration, `FormatStyle` values | None |
 
 `nonisolated(unsafe) static let shared` silences the error without fixing anything. It is acceptable only for a type you have proven safe some other way, with a comment explaining how. In a codebase that uses Swift 6.2 approachable concurrency with default `MainActor` isolation, an unannotated singleton in an app target is already main-actor isolated, which is usually what you want for UI services and wrong for something a background task needs.
 
@@ -51,7 +51,7 @@ Swift 6 language mode checks global and static state. A `static let shared` whos
 
 | Pattern | In Apple frameworks |
 | --- | --- |
-| Singleton (one instance only) | `UIApplication.shared`, `UIDevice.current`, `UIScreen.main` (deprecated in iOS 16 in favour of the scene's screen) |
+| Singleton (one instance only) | `UIApplication.shared`, `UIDevice.current`, `UIScreen.main` (discouraged since iOS 16 and deprecated in the iOS 26 SDK in favour of the window scene's screen) |
 | Shared default instance (more can be created) | `URLSession.shared`, `FileManager.default`, `NotificationCenter.default`, `UserDefaults.standard` |
 | Factory method | `UIView.layerClass`, `UICollectionViewLayout.layoutAttributesClass`, `UIViewRepresentable.makeUIView(context:)` and `makeCoordinator()`, `UIColor(named:)`, `UIFont.preferredFont(forTextStyle:)` |
 | Class cluster (abstract factory in disguise) | `NSNumber`, `NSString`, `NSArray`: `NSNumber(value: true)` returns a private subclass chosen at runtime |
@@ -98,7 +98,8 @@ final class ImageDataCache: Sendable {
 
     func insert(_ data: Data, for url: URL) {
         storage.withLock { cache in
-            if cache.count >= limit, let first = cache.keys.first { cache.removeValue(forKey: first) }
+            // Simple bound: drops an arbitrary entry, not the least recently used one
+            if cache[url] == nil, cache.count >= limit, let first = cache.keys.first { cache.removeValue(forKey: first) }
             cache[url] = data
         }
     }
@@ -126,7 +127,8 @@ actor AuthTokenStore {
         return newToken
     }
 
-    func invalidate() { token = nil }
+    // Pass the token the server rejected, so a late 401 for an old token cannot drop a newer one
+    func invalidate(_ rejected: String) { if token == rejected { token = nil } }
 }
 ```
 
@@ -160,7 +162,7 @@ protocol EventTracking: Sendable {
     func track(_ name: String, _ properties: [String: String])
 }
 
-// Step 2: the existing singleton conforms; no call site changes yet
+// Step 2: the existing singleton conforms (it must already be Sendable); no call site changes yet
 extension Analytics: EventTracking {}
 
 // Step 3: new and touched code receives it through the initialiser, defaulting to the shared instance
@@ -410,7 +412,8 @@ struct RequestBuilder: Sendable {
 
     func path(_ path: String) -> Self {
         var copy = self
-        copy.components.path = (copy.components.path as NSString).appendingPathComponent(path)
+        let base = copy.components.path.isEmpty ? "/" : copy.components.path   // with a host, the path must start with "/"
+        copy.components.path = (base as NSString).appendingPathComponent(path)
         return copy
     }
 
@@ -569,6 +572,7 @@ struct ShopApp: App {
 
     var body: some Scene {
         WindowGroup {
+            // The view keeps the model in @State, so a model built by a later body run is discarded
             ProductListView(model: dependencies.makeProductListModel())
         }
     }
@@ -630,7 +634,7 @@ A DI container is not automatically a service locator. Swinject used **only** in
 > Confusing factory method with abstract factory. Factory method is **one** creation method that a subclass or conformer overrides (`layerClass`). Abstract factory is an **interface for a family** of related objects that must match (`BrandKit`).
 
 > [!WARNING]
-> Global mocks for singletons (`APIClient.shared = MockClient()`) break as soon as tests run in parallel, which Swift Testing does by default. Use initialiser injection or task-local overrides, or mark the suite `.serialized` as a temporary measure.
+> Global mocks for singletons (`APIClient.shared = MockClient()`) break as soon as tests run in parallel, which Swift Testing does by default. Use initialiser injection or task-local overrides, because `.serialized` only orders the tests inside one suite: other suites still run alongside it and see the same global.
 
 ## Interview questions
 
@@ -666,7 +670,7 @@ For deep call chains where adding a parameter is impractical, a `@TaskLocal` hol
 
 `UIApplication.shared` is a **true singleton**: UIKit creates exactly one instance per process in `UIApplicationMain`, and trying to create another raises an exception. It represents something that genuinely exists once, the running app.
 
-`URLSession.shared` is a **shared default instance**: a convenient, preconfigured session, but you can create as many `URLSession` objects as you like with your own configuration and delegate. The shared one cannot have a delegate and uses a default configuration, which is exactly why production networking code usually creates its own session with timeouts, caching policy, `waitsForConnectivity` and possibly certificate pinning through a delegate.
+`URLSession.shared` is a **shared default instance**: a convenient, preconfigured session, but you can create as many `URLSession` objects as you like with your own configuration and delegate. The shared one has no session delegate and you cannot change its configuration, which is exactly why production networking code usually creates its own session with timeouts, caching policy, `waitsForConnectivity` and possibly certificate pinning through a delegate.
 
 The distinction matters for design. Most of your own "singletons" should be shared defaults: one instance wired by the composition root, but creatable in tests. Reserve private initialisers for real process-wide uniqueness.
 
@@ -682,7 +686,7 @@ The difference is scope: one product with a variation point versus a consistent 
 
 Factory methods: `layerClass`, `UICollectionViewLayout.layoutAttributesClass`, `UIViewRepresentable.makeUIView` and `makeCoordinator`, `UIFont.preferredFont(forTextStyle:)`, `UIColor(named:)`. Cell dequeueing is a factory backed by a pool: `dequeueConfiguredReusableCell(using:for:item:)` either reuses or creates a cell from a registration.
 
-Builders: `URLComponents` assembles URLs safely; `UIButton.Configuration` and `UIListContentConfiguration` are value-type builders you mutate then apply; `@ViewBuilder` is a result builder that turns your `body` statements into a `TupleView` or `_ConditionalContent` tree.
+Builders: `URLComponents` assembles URLs safely; `UIButton.Configuration` and `UIListContentConfiguration` are value-type builders you mutate then apply; `@ViewBuilder` is a result builder that turns your `body` statements into a tree of `TupleView` (`TupleContent` with an iOS 27 target) and `_ConditionalContent`.
 
 Prototypes: `defaultContentConfiguration()` returns a styled configuration by value for you to adjust; every Swift value type copies on assignment.
 
@@ -702,9 +706,9 @@ I prefer value-type builders whose methods return a modified copy (`func header(
 
 A result builder is a type annotated with `@resultBuilder` that provides static methods such as `buildBlock`, `buildExpression`, `buildOptional`, `buildEither(first:)`, `buildEither(second:)`, `buildArray` and `buildLimitedAvailability`. When a closure or function body is marked with that builder, the compiler rewrites each statement into calls to those methods: expressions go through `buildExpression`, an `if` without `else` becomes `buildOptional`, `if`/`else` and `switch` become nested `buildEither` calls, and `for` loops become `buildArray`.
 
-`@ViewBuilder` is the main example. A `body` with two views becomes `buildBlock(a, b)`, producing a `TupleView`, and an `if`/`else` becomes `_ConditionalContent<A, B>`. That is why SwiftUI view types are long nested generics and why branches produce **structurally different** views with different identity.
+`@ViewBuilder` is the main example. A `body` with two views becomes `buildBlock(a, b)`, producing a `TupleView` (`TupleContent` when you target iOS 27), and an `if`/`else` becomes `_ConditionalContent<A, B>`. That is why SwiftUI view types are long nested generics and why branches produce **structurally different** views with different identity.
 
-Costs: complex builder bodies slow down type checking, which Xcode 27's unified `@ContentBuilder` work aims to reduce, and compiler diagnostics inside builders can point at the wrong line. Keep builder bodies small and extract subviews or helper functions.
+Costs: complex builder bodies slow down type checking, which Xcode 27's unified `@ContentBuilder` reduces for SwiftUI code, and compiler diagnostics inside builders can point at the wrong line. Keep builder bodies small and extract subviews or helper functions.
 
 ### Q10. How does the prototype pattern look in Swift compared with Objective-C?
 
@@ -712,7 +716,7 @@ In Objective-C, prototype means `NSCopying`: you implement `copyWithZone:` and d
 
 In Swift, value types make prototype the default behaviour. Assigning a struct copies it, and the standard library's copy-on-write collections share storage until one side mutates, so copying a configured value is cheap. UIKit's modern APIs lean on this: `cell.defaultContentConfiguration()` returns a fully styled configuration that you modify and assign back, and `UIButton.Configuration.filled()` returns a template you adjust.
 
-So in Swift I rarely implement prototype explicitly. I model configurable things as structs, expose static templates (`static let compact = CardStyle(...)`), and derive variants by copying and changing one property. I reach for `NSCopying` only when interoperating with Objective-C APIs that require it, such as dictionary keys in Foundation collections or `NSAttributedString` attributes.
+So in Swift I rarely implement prototype explicitly. I model configurable things as structs, expose static templates (`static let compact = CardStyle(...)`), and derive variants by copying and changing one property. I reach for `NSCopying` only when interoperating with Objective-C APIs that require it, such as custom keys in an `NSDictionary`, which copies its keys.
 
 ### Q11. Service locator or dependency injection? Defend your choice.
 
@@ -861,7 +865,9 @@ enum AppEnvironment: String, Sendable {
         #if DEBUG
         return .debug
         #else
-        return info.environment["APP_ENV"].flatMap(AppEnvironment.init(rawValue:)) ?? .production
+        // Info.plist value set per build configuration; installed apps get no custom environment variables
+        let name = Bundle.main.object(forInfoDictionaryKey: "AppEnvironment") as? String
+        return name.flatMap(AppEnvironment.init(rawValue:)) ?? .production
         #endif
     }
 }
@@ -889,7 +895,12 @@ enum NetworkFactory {
 
 /// Returns canned JSON for known paths; everything else is a 404. Used by UI tests.
 final class StubURLProtocol: URLProtocol {
-    nonisolated(unsafe) static var responses: [String: Data] = [:]   // set once before launch, read-only afterwards
+    // UI tests run in another process, so the test passes path-to-JSON pairs in app.launchEnvironment["STUBS"]
+    static let responses: [String: Data] = {
+        let json = Data((ProcessInfo.processInfo.environment["STUBS"] ?? "{}").utf8)
+        let bodies = (try? JSONDecoder().decode([String: String].self, from: json)) ?? [:]
+        return bodies.mapValues { Data($0.utf8) }
+    }()
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -907,7 +918,8 @@ final class StubURLProtocol: URLProtocol {
     override func stopLoading() {}
 }
 
-/// Logs and passes through. A real implementation would forward with its own URLSession.
+/// Logs and passes through. `canInit` can run more than once per request, so lines may repeat;
+/// a real implementation would forward with its own URLSession.
 final class LoggingURLProtocol: URLProtocol {
     override class func canInit(with request: URLRequest) -> Bool {
         print("[net]", request.httpMethod ?? "GET", request.url?.absoluteString ?? "")
@@ -916,7 +928,7 @@ final class LoggingURLProtocol: URLProtocol {
 }
 ```
 
-Explanation: the environment is resolved once at the composition root, and `NetworkFactory` is the only place that knows how sessions differ. Features receive an `APIClient` and never check the environment. `URLProtocol` is the system's own extension point for intercepting loading (a chain of responsibility, covered in behavioural patterns), so UI tests get deterministic data without a mock server. The `nonisolated(unsafe)` static is acceptable here because it is written once before any request starts and documented as such.
+Explanation: the environment is resolved once at the composition root, and `NetworkFactory` is the only place that knows how sessions differ. Features receive an `APIClient` and never check the environment. `URLProtocol` is the system's own extension point for intercepting loading (a chain of responsibility, covered in behavioural patterns), so UI tests get deterministic data without a mock server. The stub responses are an immutable `static let` read once from the launch environment, because a UI test cannot set a static in the app's process; immutability also means no lock and no `nonisolated(unsafe)`.
 
 ## Recap
 

@@ -83,7 +83,7 @@ Both are valid. Structs of closures shine for **clients of external systems** (A
 A Swift **module** is the unit of compilation and of `internal` visibility. Each target in a package or project is a module. A boundary gives you:
 
 - **Encapsulation**: `internal` and `private` types are invisible outside; only `public` (or `package`) API can be used.
-- **Enforced dependencies**: a module can only `import` modules it declares. Architecture rules become build errors.
+- **Enforced dependencies**: a module should only `import` modules it declares, so architecture rules become build errors. SwiftPM can miss an undeclared import between targets of the **same package** when that module is already built; `swift build --explicit-target-dependency-import-check error` in CI closes the gap.
 - **Incremental builds**: when a module's implementation changes but its public interface does not, dependents do not need to recompile against a new interface. When the interface changes, everything downstream rebuilds.
 - **Parallel builds**: independent modules compile in parallel; a long chain of dependencies serialises the build.
 
@@ -97,7 +97,7 @@ Access control levels relevant to modularisation:
 | `public` | Any importing module; not subclassable or overridable outside the module |
 | `open` | Any importing module; subclassable and overridable |
 
-`package` is useful when a feature package has several targets (domain, data, presentation) that need to share helpers without making them `public` to the whole app. Swift 6 also adds **access-level imports**: `internal import Networking` keeps a dependency from leaking to your clients, and `public import` is required when your public API exposes the imported types. The `InternalImportsByDefault` upcoming feature makes `internal` the default.
+`package` is useful when a feature package has several targets (domain, data, presentation) that need to share helpers without making them `public` to the whole app. Swift 6 also adds **access-level imports**: `internal import Networking` makes it an error to expose `Networking` types in your public API. A plain `import` is still public by default, even in Swift 6 mode; the `InternalImportsByDefault` upcoming feature makes it `internal`, and then you must write `public import` when your public API exposes the imported types.
 
 ### Interface and implementation modules
 
@@ -153,7 +153,7 @@ Rules that keep the graph healthy:
 | Launch cost | None extra | Each embedded dynamic framework adds loading and symbol binding work at launch |
 | App size with extensions | Code duplicated into each binary that links it (app and each extension) | Shared by the app and its extensions |
 | Global state | Duplicated if linked into two dynamic images: two copies of every static variable and singleton | One copy |
-| Resources | Must go in a separate bundle; SwiftPM generates one and the `Bundle.module` accessor | Live inside the framework bundle |
+| Resources | A static library cannot hold any, so they go in a separate bundle; SwiftPM generates one and the `Bundle.module` accessor | Live inside the framework bundle |
 | Build and link time | Final link includes everything, so it can be slower | Faster incremental relinks of the app during development |
 
 SwiftPM library products default to `.automatic`, which in practice links statically into the target that uses them. You can force `.dynamic` per product.
@@ -162,7 +162,7 @@ The duplication row is a real production bug: a static `Analytics` library linke
 
 ### Mergeable libraries (Xcode 15+)
 
-Mergeable libraries remove the trade-off for framework targets you own. You build frameworks as **mergeable** (`MERGEABLE_LIBRARY = YES`) and set the app to **create a merged binary** (`MERGED_BINARY_TYPE = automatic`, or `manual` with explicit choices). In **debug** builds, Xcode keeps them as dynamic libraries so incremental builds only relink the changed framework. In **release** builds, it merges their code into the app binary, like static linking, so there is no per-framework launch cost. The frameworks remain separate modules in your project; only the final linking changes.
+Mergeable libraries remove the trade-off for framework targets you own. You set the app target to **create a merged binary**. With `MERGED_BINARY_TYPE = automatic`, Xcode makes the app's direct framework dependencies from the same project mergeable and merges them. With `manual`, only the frameworks you mark with `MERGEABLE_LIBRARY = YES` are merged. In **debug** builds, Xcode keeps them as dynamic libraries so incremental builds only relink the changed framework. In **release** builds, it merges their code into the app binary, like static linking, so there is no per-framework launch cost. The frameworks remain separate modules in your project; only the final linking changes.
 
 ### Resources in packages
 
@@ -184,6 +184,7 @@ It hurts when modules are too small (each has fixed overhead: module interface e
 
 ```swift
 import Foundation
+import Observation
 import UIKit
 
 protocol TripRepository: Sendable { func trips() async throws -> [Trip] }
@@ -205,7 +206,8 @@ final class TripHistoryModel {
     }
 
     func load() async {
-        rows = ((try? await repository.trips()) ?? []).map(\.dropoff)
+        guard let trips = try? await repository.trips() else { return }   // keep old rows on failure
+        rows = trips.map(\.dropoff)
         analytics.track("trip_history_loaded", ["at": now().ISO8601Format()])
     }
 }
@@ -287,7 +289,7 @@ struct RideApp: App {
 }
 ```
 
-`unowned` is safe here because the session container cannot outlive the app container that owns it. Factories are plain methods, so a missing dependency is a compile error, and the code reads top to bottom.
+`unowned` is safe here because the app container lives for the whole process, so no session container can outlive it. Factories are plain methods, so a missing dependency is a compile error, and the code reads top to bottom.
 
 ### Environment-based DI in SwiftUI
 
@@ -297,7 +299,7 @@ import SwiftUI
 // Key-based: a default value means a missing injection never crashes.
 extension EnvironmentValues {
     @Entry var analytics: any Analytics = NoopAnalytics()
-    @Entry var fareFormatter = FareFormatter()
+    @Entry var fareFormatter: FareFormatter = FareFormatter()
 }
 
 // Type-based for @Observable objects (iOS 17+).
@@ -332,6 +334,8 @@ The environment is ideal for **values the view layer needs** (formatters, theme,
 ```swift
 import Dependencies
 import DependenciesMacros
+import Foundation
+import Observation
 
 struct Place: Equatable, Sendable { let id: String; let name: String }
 
@@ -370,7 +374,8 @@ final class PickupModel {
     private(set) var results: [Place] = []
 
     func search(_ query: String) async {
-        results = (try? await places.search(query)) ?? []
+        guard let found = try? await places.search(query), !Task.isCancelled else { return }
+        results = found                    // a cancelled older search never overwrites a newer one
     }
 }
 
@@ -523,11 +528,13 @@ Navigation between features goes through these entries: the home feature holds `
 ### Mergeable libraries in build settings
 
 ```bash
-# Framework targets you own (xcconfig)
-MERGEABLE_LIBRARY = YES
-
-# App target
+# App target (xcconfig): merge every direct framework dependency from this project
 MERGED_BINARY_TYPE = automatic
+
+# Or choose: set manual on the app target, and mark each framework to merge
+# MERGED_BINARY_TYPE = manual          (app target)
+# MERGEABLE_LIBRARY = YES              (framework target)
+
 # Debug builds keep the frameworks dynamic for fast relinking;
 # Release builds merge them into the app binary, removing their launch cost.
 ```
@@ -599,7 +606,7 @@ Costs: initial migration effort, `public` API design for every boundary, `Bundle
 
 ### Q10. How do interface and implementation modules reduce build times and coupling?
 
-Each feature gets a thin interface module (entry-point protocols, routes, shared models) and an implementation module. Other features depend only on the interface. Editing the implementation does not change the interface, so no dependent feature recompiles; only the implementation module rebuilds and the app relinks. Without the split, a change in the booking feature recompiles every module that imports it, and those that import them. Coupling drops too: features talk through narrow protocols, so implementations can change freely, and each feature can be built and tested alone with fakes for the interfaces it needs. The app target, as the composition root, injects concrete implementations.
+Each feature gets a thin interface module (entry-point protocols, routes, shared models) and an implementation module. Other features depend only on the interface. Editing the implementation does not change the interface, so no dependent feature recompiles; only the implementation module rebuilds and the app relinks. Without the split, a change to the booking module's public API can rebuild every module that imports it, and then the modules above those. Coupling drops too: features talk through narrow protocols, so implementations can change freely, and each feature can be built and tested alone with fakes for the interfaces it needs. The app target, as the composition root, injects concrete implementations.
 
 ### Q11. How do features navigate to each other without depending on each other?
 
@@ -613,13 +620,13 @@ Mergeable libraries (Xcode 15+) give both: frameworks are built mergeable, and t
 
 ### Q13. How do resources work in Swift packages?
 
-Each target declares resources in the manifest, with `.process` (optimised: asset catalogues compiled, string catalogues processed) or `.copy` (kept as is). SwiftPM builds a resource bundle for the target and generates a `Bundle.module` accessor. Code must use `Bundle.module`, never `Bundle.main`, and pass it to APIs that take a bundle: `Image("pin", bundle: .module)`, `String(localized:bundle:)`. Set `defaultLocalization` for localised content. Design system packages usually wrap assets in typed accessors so features never deal with bundles or asset names, and so a missing asset is a compile error rather than a blank image.
+Each target declares resources in the manifest, with `.process` (optimised: asset catalogues compiled, string catalogues processed) or `.copy` (kept as is). SwiftPM builds a resource bundle for the target and generates a `Bundle.module` accessor. Code must use `Bundle.module`, never `Bundle.main`, and pass it to APIs that take a bundle: `Image("pin", bundle: .module)`, `String(localized:bundle:)`. Set `defaultLocalization` for localised content. Design system packages usually wrap assets in typed accessors so features never deal with bundles or asset names. Building those accessors on Xcode's generated asset symbols (Xcode 15+) also makes a missing asset a compile error rather than a blank image.
 
 ### Q14. What does the `package` access level solve, and what are access-level imports?
 
 `package` (Swift 5.9+) makes a declaration visible to every module in the same package but not to clients outside it. A feature package with domain, data and presentation targets can share helpers between its own targets without making them `public` to the whole app, which used to force either duplication or underscored `@_spi` tricks.
 
-Access-level imports (Swift 6) let you mark an import as `internal`, `package` or `public`. `internal import Networking` means the module uses `Networking` privately, so clients do not see it as a transitive dependency and do not need it to compile. If public API exposes a type from the import, the compiler requires `public import`. With the `InternalImportsByDefault` feature, imports are internal unless stated, which keeps dependency graphs honest.
+Access-level imports (Swift 6) let you mark an import as `internal`, `package` or `public`. `internal import Networking` means the module uses `Networking` privately: the compiler rejects any public API that exposes its types. Clients still need `Networking` available to compile, unless the module is built for library evolution, in which case the dependency is hidden from them. A plain `import` is public by default. With the `InternalImportsByDefault` feature, imports are internal unless you write `public import`, which keeps dependency graphs honest.
 
 ### Q15. Our clean build takes 25 minutes and incremental builds 3 minutes. What do you do?
 
@@ -759,6 +766,8 @@ You have `protocol FareService { func estimate(from: Place, to: Place) async thr
 #### Solution
 
 ```swift
+import Foundation
+import Observation
 import Testing
 
 struct FareClient: Sendable {

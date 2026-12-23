@@ -51,7 +51,7 @@ Rules that keep the tree healthy:
 
 | Exit | How you detect it |
 | --- | --- |
-| Back button or edge swipe in a push flow | `UINavigationControllerDelegate.navigationController(_:didShow:animated:)` and check whether the "from" controller is no longer in `viewControllers` |
+| Back button or edge swipe in a push flow | `UINavigationControllerDelegate.navigationController(_:didShow:animated:)` and check whether the flow's first controller is no longer in `viewControllers` |
 | Modal swipe-down | `UIAdaptivePresentationControllerDelegate.presentationControllerDidDismiss(_:)` |
 | Programmatic dismissal | Your own code, so call `finish` directly |
 | Tab switch | Usually not an exit; tab coordinators live as long as the tab bar |
@@ -60,7 +60,7 @@ An alternative to the navigation delegate is a small `UIViewController` subclass
 
 ### Coordinators in SwiftUI: navigation as state
 
-SwiftUI navigation is **declarative**: the stack is a value. `NavigationStack(path:)` binds to an array of `Hashable` routes or to a type-erased `NavigationPath`. Pushing is `path.append(route)`, popping is `path.removeLast()`, popping to root is `path.removeAll()`, and a deep link is assigning a whole array. Sheets and full-screen covers are optional state (`sheet(item:)`).
+SwiftUI navigation is **declarative**: the stack is a value. `NavigationStack(path:)` binds to an array of `Hashable` routes or to a type-erased `NavigationPath`. Pushing is `path.append(route)`, popping is `path.removeLast()`, popping to root is `path.removeAll()` (`path.removeLast(path.count)` for a `NavigationPath`), and a deep link is assigning a whole array. Sheets and full-screen covers are optional state (`sheet(item:)`).
 
 So the SwiftUI equivalent of a coordinator is a **router**: an `@Observable` object that owns `path` and presentation state, exposes intents (`showVehicles(for:)`), and maps routes to destination views. There is no need to detect the back swipe: SwiftUI removes the element from `path` for you.
 
@@ -94,7 +94,7 @@ flowchart LR
 | **Entity** | Plain data models | Nothing |
 | **Router (wireframe)** | Builds modules and performs navigation | UIKit navigation, other modules' builders |
 
-A **builder** (or assembly) creates all five objects and wires them, because each one holds references to others through protocols. The memory graph has to be designed: the view strongly holds the presenter, the presenter weakly holds the view, the presenter strongly holds the interactor and router, the router weakly holds the view controller it navigates from.
+A **builder** (or assembly) creates the view, interactor, presenter and router and wires them, because they hold references to each other through protocols (entities are just the data they pass around). The memory graph has to be designed: the view strongly holds the presenter, the presenter weakly holds the view, the presenter strongly holds the interactor and router, the router weakly holds the view controller it navigates from.
 
 ### Clean Architecture and the dependency rule
 
@@ -301,10 +301,10 @@ final class BookingCoordinator: NSObject, Coordinator {
 extension BookingCoordinator: UINavigationControllerDelegate {
     func navigationController(_ navigationController: UINavigationController,
                               didShow viewController: UIViewController, animated: Bool) {
-        guard let from = navigationController.transitionCoordinator?.viewController(forKey: .from),
-              !navigationController.viewControllers.contains(from),
-              from === firstScreen else { return }
-        finish(.cancelled)                          // user swiped back out of the flow
+        // Look at the stack, not only at the "from" controller: the back button's long-press menu
+        // and popToRoot can remove several screens at once. A nil firstScreen was popped and freed.
+        if let firstScreen, navigationController.viewControllers.contains(firstScreen) { return }
+        finish(.cancelled)                          // user went back out of the flow
     }
 }
 ```
@@ -446,6 +446,8 @@ struct BookingFlowView: View {
     }
 }
 
+// Simplified to show routing: the real screen uses a view model (see ConfirmRideViewModel below)
+// for the chosen payment method, error messages and blocking double taps.
 struct ConfirmRideScreen: View {
     @Environment(BookingRouter.self) private var router
     let quote: Quote
@@ -467,7 +469,7 @@ struct ConfirmRideScreen: View {
 Screens never import each other. They call intents on the router, which they get from the environment, so a screen can be reused in another flow that provides a router with the same intents (usually through a small protocol). With `[BookingRoute]` the path is typed and easy to assert on in tests; `NavigationPath` is the type-erased alternative when one stack must hold routes from several modules that do not share an enum.
 
 > [!TIP]
-> For state restoration, make routes `Codable` and store `path` with `@SceneStorage` or on disk. With `NavigationPath`, use `path.codable` to get a `CodableRepresentation`, which is non-nil only if every element is `Codable`.
+> For state restoration, make routes `Codable`, encode `path` to `Data` and keep it in `@SceneStorage` or on disk. With `NavigationPath`, use `path.codable` to get a `CodableRepresentation`, which is non-nil only if every element is `Codable`.
 
 ### VIPER: one module, wired by a builder
 
@@ -538,7 +540,7 @@ enum TripListModule {
 }
 ```
 
-Count the pieces: four protocols, four classes, one builder, for a list that loads and navigates. That is the boilerplate cost. Classic VIPER is even heavier because the interactor reports back through an `InteractorOutput` protocol instead of `async` return values, and many teams generate modules with Xcode templates or a code generator.
+Count the pieces: four protocols, four concrete types, one builder, for a list that loads and navigates. That is the boilerplate cost. Classic VIPER is even heavier because the interactor reports back through an `InteractorOutput` protocol instead of `async` return values, and many teams generate modules with Xcode templates or a code generator.
 
 ### Clean Architecture: domain, data and presentation for "request a ride"
 
@@ -674,7 +676,7 @@ final class ConfirmRideViewModel {
 }
 ```
 
-With typed throws, the `catch` clauses switch over `RideRequestError` cases exhaustively, and the view model never sees `URLError` or an HTTP status.
+With typed throws, the `catch` clauses can match `RideRequestError` cases directly, and the view model never sees `URLError` or an HTTP status. The compiler does not check a list of `catch` patterns for exhaustiveness, so the final plain `catch` is still required; use `catch { switch error { ... } }` if you want every case checked.
 
 ### Folder and module structure
 
@@ -699,7 +701,7 @@ Packages/
     Payments/
 ```
 
-The dependency rule is now enforced by the compiler: `BookingDomain` has no dependency on `BookingData` in `Package.swift`, so an accidental `import BookingData` fails to build.
+The dependency rule is now enforced by the build: `BookingDomain` has no dependency on `BookingData` in `Package.swift`, so an accidental `import BookingData` should fail. One gap to know: between targets of the **same package**, an undeclared import can still compile if that module happens to be built already, so run CI with `swift build --explicit-target-dependency-import-check error` or put the layers in separate packages.
 
 ## Pitfalls and interview traps
 
@@ -733,7 +735,7 @@ The app coordinator is owned by the scene delegate. Each coordinator strongly ow
 
 ### Q3. How do you detect that the user swiped back out of a coordinator's flow?
 
-Set the coordinator (or a shared navigation delegate) as the `UINavigationController` delegate and implement `navigationController(_:didShow:animated:)`. Read the "from" controller with `transitionCoordinator?.viewController(forKey: .from)`. If it is no longer in `viewControllers`, it was popped. If it was the flow's first screen, the flow is over and the coordinator calls finish with a cancelled outcome. For modal flows, use `UIAdaptivePresentationControllerDelegate.presentationControllerDidDismiss(_:)`, which is called only for user-initiated dismissal such as swipe-down.
+Set the coordinator (or a shared navigation delegate) as the `UINavigationController` delegate and implement `navigationController(_:didShow:animated:)`. Check whether the flow's first screen is still in `viewControllers`. If it is not, the flow was popped and the coordinator calls finish with a cancelled outcome. Many tutorials instead read the "from" controller with `transitionCoordinator?.viewController(forKey: .from)` and compare it with the first screen, but that misses pops that remove several screens at once, such as the back button's long-press menu or `popToRootViewController`. For modal flows, use `UIAdaptivePresentationControllerDelegate.presentationControllerDidDismiss(_:)`, which is called only for user-initiated dismissal such as swipe-down.
 
 ### Q4. How do coordinators pass data between screens and back to the parent?
 
@@ -741,7 +743,7 @@ Forward through constructor injection, backward through closures. The coordinato
 
 ### Q5. How does the coordinator pattern translate to SwiftUI?
 
-As a router that owns navigation state. `NavigationStack(path:)` binds to an array of `Hashable` routes or to `NavigationPath`; the router exposes intents that append to or replace the path, and sets optional sheet state for modals. Screens receive the router through the environment or a closure-based protocol and never reference each other. The router maps routes to destination views in `navigationDestination(for:)`. Because the path is a value, deep links are assignments, popping to root is `removeAll()`, back swipes update the path automatically, and tests assert on `router.path` instead of inspecting view controllers.
+As a router that owns navigation state. `NavigationStack(path:)` binds to an array of `Hashable` routes or to `NavigationPath`; the router exposes intents that append to or replace the path, and sets optional sheet state for modals. Screens receive the router through the environment or a closure-based protocol and never reference each other. The router maps routes to destination views in `navigationDestination(for:)`. Because the path is a value, deep links are assignments, popping to root is emptying the path, back swipes update the path automatically, and tests assert on `router.path` instead of inspecting view controllers.
 
 ### Q6. Typed route array or NavigationPath: which do you choose?
 
@@ -749,7 +751,7 @@ A typed array (`[BookingRoute]`) when one stack has a known set of routes, which
 
 ### Q7. Explain VIPER's roles and how they communicate.
 
-View displays what it is told and forwards events to the presenter. Presenter receives events, asks the interactor for data, turns results into display models, tells the view what to show and asks the router to navigate. Interactor holds the business logic for one use case, working with entities and services. Entity is plain data. Router builds modules and performs navigation. They communicate through protocols: the view holds the presenter strongly, the presenter holds the view and router weakly or the router weakly holds the view controller, the presenter holds the interactor strongly. A builder or assembly creates and wires all five, and is the only place that knows the concrete types.
+View displays what it is told and forwards events to the presenter. Presenter receives events, asks the interactor for data, turns results into display models, tells the view what to show and asks the router to navigate. Interactor holds the business logic for one use case, working with entities and services. Entity is plain data. Router builds modules and performs navigation. They communicate through protocols: the view holds the presenter strongly, the presenter holds the view weakly and the interactor and router strongly, and the router holds the view controller weakly. A builder or assembly creates and wires them, and is the only place that knows the concrete types.
 
 ### Q8. When does VIPER pay off and when does it not?
 
@@ -759,7 +761,7 @@ It does not pay off for small or medium apps, for SwiftUI (where the view is alr
 
 ### Q9. What is the dependency rule in Clean Architecture, and how do you satisfy it when a use case needs network data?
 
-Source code dependencies point only inward: presentation and data depend on domain, domain depends on nothing outside itself. A use case cannot import the networking layer. So the domain declares a protocol for what it needs (`RideRepository`) and the data layer implements it (`RemoteRideRepository`). At runtime the call flows from domain into data; at compile time data depends on domain. The composition root injects the concrete repository into the use case. This is dependency inversion applied at layer level, and with Swift packages the compiler enforces it, because the domain target simply does not list data as a dependency.
+Source code dependencies point only inward: presentation and data depend on domain, domain depends on nothing outside itself. A use case cannot import the networking layer. So the domain declares a protocol for what it needs (`RideRepository`) and the data layer implements it (`RemoteRideRepository`). At runtime the call flows from domain into data; at compile time data depends on domain. The composition root injects the concrete repository into the use case. This is dependency inversion applied at layer level, and with Swift packages the build enforces it, because the domain target simply does not list data as a dependency.
 
 ### Q10. What is a use case, and when is it worth creating one?
 
@@ -853,6 +855,7 @@ Write Swift Testing tests for `BookingRouter` that check the deep link back stac
 #### Solution
 
 ```swift
+import Foundation
 import Testing
 
 @MainActor
@@ -901,6 +904,7 @@ Using fakes, test that the use case rejects high surge without consent, rejects 
 #### Solution
 
 ```swift
+import Foundation
 import Testing
 
 struct FakeRides: RideRepository {
