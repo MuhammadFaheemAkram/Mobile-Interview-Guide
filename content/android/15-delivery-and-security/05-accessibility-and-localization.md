@@ -476,7 +476,7 @@ Pair these with screenshot tests rendered at `fontScale = 2f` and in `ar-XB`, so
 
 ```xml
 <!-- res/values/strings.xml (default, English) -->
-<resources>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
     <plurals name="unread_count">
         <item quantity="one">%d unread message</item>
         <item quantity="other">%d unread messages</item>

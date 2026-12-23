@@ -269,7 +269,7 @@ When the user returns, the system creates a **new process** (cold start, new `Ap
 | Force stop (Settings or `adb shell am force-stop`) | Killed | Discarded | Alarms and jobs cancelled; app in "stopped" state, no broadcasts until the user opens it |
 | App update | Killed | Task kept in Recents, but saved state is generally not restored across the update | Jobs kept |
 
-Configuration Changes & Process Death covers saving the right state, Bundle size limits, and how to test with `adb shell am kill` and "Don't keep activities".
+Configuration Changes & Process Death covers saving the right state, Bundle size limits, and how to test with `adb shell am kill` (and why "Don't keep activities" is not enough).
 
 ### `ApplicationExitInfo`
 
@@ -594,7 +594,7 @@ A configuration change (for activities that recreate on it) destroys and recreat
 So the rule: `ViewModel` covers configuration changes, saved state covers process death for small UI state, and persistent storage covers data. Code that works across rotation can still crash after process death if it assumes a singleton was initialised by an earlier screen. Configuration Changes & Process Death covers the patterns and how to test.
 
 > [!SENIOR]
-> I add process death to the definition of done for any screen with user input or deep navigation: QA runs it with "Don't keep activities" plus `adb shell am kill`, and we track restore crashes separately in the crash dashboard, since they are invisible in normal testing and common on low-RAM devices in emerging markets.
+> I add process death to the definition of done for any screen with user input or deep navigation: QA sends the app to the background, runs `adb shell am kill` and returns from recents, and we track restore crashes separately in the crash dashboard, since they are invisible in normal testing and common on low-RAM devices in emerging markets.
 
 ### Q12. What is the difference between process death, removing the app from Recents and force stop?
 
