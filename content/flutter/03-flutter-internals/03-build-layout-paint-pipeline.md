@@ -36,7 +36,7 @@ flowchart TD
   P --> POS["Parent writes each child offset into parentData"]
 ```
 
-A child never knows its own position and cannot choose a size outside its constraints. A parent cannot directly force a size, only constrain it. This one-pass design is what makes Flutter layout linear in the number of render objects, unlike constraint solvers (Auto Layout) or multi-pass measure systems.
+A child never knows its own position and cannot choose a size outside its constraints. A parent influences a child's size only through constraints (tight ones leave a single choice). This one-pass design is what makes Flutter layout linear in the number of render objects, unlike constraint solvers (Auto Layout) or multi-pass measure systems.
 
 ### BoxConstraints
 
@@ -45,7 +45,7 @@ A child never knows its own position and cannot choose a size outside its constr
 | Kind | Meaning | Example |
 |---|---|---|
 | **Tight** | `min == max`: the child has exactly one legal size | `SizedBox(width: 100, height: 50)` gives its child tight 100x50; the root `RenderView` passes tight screen size |
-| **Loose** | `min == 0`, max is finite: any size up to max | `Center` and `Align` loosen constraints for their child |
+| **Loose** | `min == 0`, whatever the max is: any size up to max | `Center` and `Align` loosen constraints for their child |
 | **Unbounded** | `max == double.infinity` in an axis | `Column` gives children unbounded height; `ListView` gives its scroll axis unbounded extent |
 | **Bounded** | `max` is finite | Most constraints |
 
@@ -98,11 +98,10 @@ When a render object calls `markNeedsLayout()`, the dirty flag walks *up* the tr
 
 ```mermaid
 flowchart TD
-  A["Scaffold body"] --> B["SizedBox with tight size: relayout boundary"]
-  B --> C["Column"]
+  A["Scaffold body"] --> B["SizedBox: passes tight constraints down"]
+  B --> C["Column: tight constraints, so a relayout boundary"]
   C --> D["Text that changed: markNeedsLayout"]
-  D -.->|"dirty walks up"| C
-  C -.->|"stops here"| B
+  D -.->|"dirty walks up and stops here"| C
 ```
 
 > [!SENIOR]
@@ -114,7 +113,7 @@ There are three main "please redo" calls, one per phase:
 
 | Call | Who calls it | Effect | Processed by |
 |---|---|---|---|
-| `markNeedsBuild()` | `setState`, inherited widget changes | Element marked dirty, added to `BuildOwner._dirtyElements`, frame scheduled | `BuildOwner.buildScope` |
+| `markNeedsBuild()` | `setState`, inherited widget changes | Element marked dirty, added to a dirty list managed by `BuildOwner`, frame scheduled | `BuildOwner.buildScope` |
 | `markNeedsLayout()` | Render object property setters that affect size | Walks up to the relayout boundary, added to `PipelineOwner._nodesNeedingLayout` | `PipelineOwner.flushLayout` |
 | `markNeedsPaint()` | Setters that only affect appearance | Walks up to the nearest repaint boundary, added to `_nodesNeedingPaint` | `PipelineOwner.flushPaint` |
 
@@ -143,8 +142,8 @@ Painting walks the render tree and calls `paint(PaintingContext context, Offset 
 
 Key ideas:
 
-- **Repaint boundary**: a render object with `isRepaintBoundary == true` gets its own `OffsetLayer`. When something inside it calls `markNeedsPaint`, only that boundary repaints; its layer is replaced while the rest of the layer tree is reused. When the boundary *moves* (for example while scrolling), only the layer's offset changes, so nothing is repainted.
-- **`RepaintBoundary` widget** creates such a boundary explicitly. `ListView` wraps each item in one by default (`addRepaintBoundaries: true`), and routes, `Hero` flights and some controls add their own.
+- **Repaint boundary**: a render object with `isRepaintBoundary == true` gets its own `OffsetLayer`. When something inside it calls `markNeedsPaint`, only that boundary repaints; its layer's contents are re-recorded while the rest of the layer tree is reused. When the boundary *moves* (for example while scrolling), only the layer's offset changes, so the content inside it is not repainted.
+- **`RepaintBoundary` widget** creates such a boundary explicitly. `ListView` wraps each item in one by default (`addRepaintBoundaries: true`), and routes, drawers and text fields add their own.
 - **Container layers** come from effects: `context.pushClipRect` may create a `ClipRectLayer`, `pushOpacity` creates an `OpacityLayer`, `pushTransform` a `TransformLayer`. When the subtree does not need compositing, many of these effects are applied directly on the canvas instead of creating a layer.
 - **`needsCompositing`**: computed in `flushCompositingBits`. A subtree needs compositing if it contains a repaint boundary or something that always needs a layer (platform views, textures). This decides whether, for example, a clip can be a canvas clip or must be a clip layer.
 
@@ -176,13 +175,13 @@ Hit testing is the third job of the render tree. When a pointer down event arriv
 4. The result is an ordered path from the deepest hit render object up to the root.
 5. That event and all subsequent move and up events for that pointer are dispatched to every entry in the path. Gesture recognizers on those entries join the **gesture arena**, which picks a single winner (for example vertical drag vs tap).
 
-`HitTestBehavior` on `GestureDetector` controls step 3: `deferToChild` (default, hit only if a child is hit), `opaque` (hit anywhere in bounds, block what is behind), `translucent` (hit in bounds and let targets behind also receive the event).
+`HitTestBehavior` on `GestureDetector` controls step 3: `deferToChild` (default when it has a child, hit only if a child is hit), `opaque` (hit anywhere in bounds, block what is behind), `translucent` (hit in bounds and let targets behind also receive the event).
 
 ### Intrinsic dimensions and why they are expensive
 
 Normal layout is one pass. Some widgets need to know a child's size *before* laying it out, for example "make all these columns as tall as the tallest one". They use **intrinsic dimensions**: `getMinIntrinsicWidth(height)`, `getMaxIntrinsicWidth(height)`, `getMinIntrinsicHeight(width)`, `getMaxIntrinsicHeight(width)`.
 
-`IntrinsicHeight` asks its child for its max intrinsic height, then lays it out with that height as a tight constraint. The intrinsic query is a *speculative* layout of the whole subtree. It is cached per layout pass, but:
+`IntrinsicHeight` asks its child for its max intrinsic height, then lays it out with that height as a tight constraint. The intrinsic query is a *speculative* layout of the whole subtree. The result is cached until the subtree is marked dirty, but:
 
 - Each `IntrinsicHeight` causes its subtree to be measured once speculatively and then laid out again.
 - Nested intrinsic widgets multiply this: each level re-measures everything beneath it, giving **O(n squared)** behaviour in the depth of the tree in the worst case, which is what the Flutter documentation warns about.
@@ -191,7 +190,7 @@ Normal layout is one pass. Some widgets need to know a child's size *before* lay
 Related is **dry layout** (`getDryLayout`/`computeDryLayout`): "what size would you be for these constraints?" without actually laying out or changing state. It is cheaper than a full speculative layout and is used by widgets that need a size answer.
 
 > [!TIP]
-> Replace `IntrinsicHeight` in long lists with a fixed height, `Table` (which has its own column sizing), a `CrossAxisAlignment.stretch` inside a parent that already has a bounded height, or a custom `RenderBox`. Keep intrinsics for small, shallow subtrees.
+> Replace `IntrinsicHeight` in long lists with a fixed height, `Table` with fixed or flex column widths (`IntrinsicColumnWidth` is as expensive), a `CrossAxisAlignment.stretch` inside a parent that already has a bounded height, or a custom `RenderBox`. Keep intrinsics for small, shallow subtrees.
 
 ### The scheduler and its phases
 
@@ -281,7 +280,7 @@ class _MeasuredBoxState extends State<MeasuredBox> {
 
 ### An equal-height row without IntrinsicHeight
 
-`CustomMultiChildLayout` must choose its own size before laying out its children, so it cannot size itself to fit them. When you need "size to my children" plus a custom rule, write a `RenderBox` with `ContainerRenderObjectMixin`: lay out the children first, then set `size`. This one makes every child as tall as the tallest, with the work contained in one render object instead of nested intrinsic queries.
+`CustomMultiChildLayout` must choose its own size before laying out its children, so it cannot size itself to fit them. When you need "size to my children" plus a custom rule, write a `RenderBox` with `ContainerRenderObjectMixin`: measure the children first with `getDryLayout`, then lay them out and set `size`. This one makes every child as tall as the tallest, with the work contained in one render object instead of nested intrinsic queries.
 
 ```dart
 import 'dart:math' as math;
@@ -333,17 +332,22 @@ class RenderEqualHeightRow extends RenderBox
       size = constraints.smallest;
       return;
     }
-    final childWidth = (constraints.maxWidth - _spacing * (count - 1)) / count;
+    final childWidth =
+        math.max(0.0, (constraints.maxWidth - _spacing * (count - 1)) / count);
 
-    // Pass 1: let each child pick its natural height.
+    // Pass 1: ask each child for its natural height without laying it out.
+    // Calling layout() here and again with tight constraints below would make
+    // the child a relayout boundary, and the row would not grow with its content.
+    // A child that answered getDryLayout marks its parent dirty when it changes.
+    final measure = BoxConstraints(
+      minWidth: childWidth,
+      maxWidth: childWidth,
+      maxHeight: constraints.maxHeight,
+    );
     var tallest = 0.0;
     var child = firstChild;
     while (child != null) {
-      child.layout(
-        BoxConstraints(maxWidth: childWidth, maxHeight: constraints.maxHeight),
-        parentUsesSize: true, // We read child.size below.
-      );
-      tallest = math.max(tallest, child.size.height);
+      tallest = math.max(tallest, child.getDryLayout(measure).height);
       child = childAfter(child);
     }
 
@@ -370,7 +374,7 @@ class RenderEqualHeightRow extends RenderBox
 }
 ```
 
-Each child is laid out twice, but only once speculatively and with no recursion into further intrinsic queries, so the cost stays linear in the number of children.
+Each child is measured once and laid out once, so the cost stays linear in the number of children. The limit is that every child must support dry layout: a `LayoutBuilder` or a viewport inside it does not.
 
 ### Isolating an animated region with RepaintBoundary
 
@@ -408,7 +412,7 @@ class Dashboard extends StatelessWidget {
 > "`IntrinsicHeight` is just a convenience." It triggers a speculative layout of its subtree and can be O(n squared) when nested. In a long list it is a classic cause of layout jank.
 
 > [!WARNING]
-> Calling `context.findRenderObject()!.size` inside `build` reads a stale value from the previous frame, or throws on the first frame. Use `LayoutBuilder` during layout or a post-frame callback after it.
+> Reading `(context.findRenderObject()! as RenderBox).size` inside `build` gives a stale value from the previous frame, or throws on the first frame because there is no render object yet. `context.size` in `build` always asserts in debug. Use `LayoutBuilder` during layout or a post-frame callback after it.
 
 ## Interview questions
 
@@ -418,7 +422,7 @@ A parent gives each child `BoxConstraints` (min and max width and height). The c
 
 ### Q2. What are tight, loose and unbounded constraints?
 
-Tight means min equals max, so exactly one size is legal, for example the screen size given to the root or a `SizedBox` with both dimensions. Loose means min is zero and max is finite, so anything up to the max is allowed; `Center` and `Align` loosen. Unbounded means max is infinity in an axis; `Column` gives unbounded height to non-flex children and scrollables give unbounded extent along their scroll axis.
+Tight means min equals max, so exactly one size is legal, for example the screen size given to the root or a `SizedBox` with both dimensions. Loose means min is zero, so anything up to the max is allowed; `Center` and `Align` loosen. Unbounded means max is infinity in an axis; `Column` gives unbounded height to non-flex children and scrollables give unbounded extent along their scroll axis.
 
 ### Q3. Why does a ListView inside a Column throw, and how do you fix it?
 
@@ -430,7 +434,7 @@ It is a node where layout changes stop propagating upward. A render object is a 
 
 ### Q5. What do markNeedsBuild, markNeedsLayout and markNeedsPaint do?
 
-`markNeedsBuild` marks an element dirty, adds it to the `BuildOwner`'s dirty list and schedules a frame. `markNeedsLayout` marks a render object and walks up to its relayout boundary, which is added to the `PipelineOwner`'s layout list. `markNeedsPaint` walks up to the nearest repaint boundary, which is added to the paint list. They are flushed in order in the next frame: `buildScope`, `flushLayout`, `flushCompositingBits`, `flushPaint`, then composite and `flushSemantics`.
+`markNeedsBuild` marks an element dirty, has the `BuildOwner` add it to a dirty list and schedules a frame. `markNeedsLayout` marks a render object and walks up to its relayout boundary, which is added to the `PipelineOwner`'s layout list. `markNeedsPaint` walks up to the nearest repaint boundary, which is added to the paint list. They are flushed in order in the next frame: `buildScope`, `flushLayout`, `flushCompositingBits`, `flushPaint`, then composite and `flushSemantics`.
 
 ### Q6. What does RepaintBoundary actually do?
 
@@ -513,7 +517,7 @@ Three cards of varying content must be the same height in a row. A teammate wrap
 
 1. If the design allows, give the row a fixed height (`SizedBox(height: 160)`) and use `CrossAxisAlignment.stretch`, which is then a relayout boundary and a single pass.
 2. If the height must fit content, compute it once from the data (for example by line count) rather than from layout.
-3. If it truly must be "tallest child", use a small custom `RenderBox` like the `EqualHeightRow` above: lay children out with loose height, take the max, then lay them out again with a tight height. That is two passes per row, but contained and without nested intrinsic queries.
+3. If it truly must be "tallest child", use a small custom `RenderBox` like the `EqualHeightRow` above: measure the children with `getDryLayout`, take the max height, then lay them out with that tight height. That is still two passes per row, but contained in one render object.
 
 ## Recap
 

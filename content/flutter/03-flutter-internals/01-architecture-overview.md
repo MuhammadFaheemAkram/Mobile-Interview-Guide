@@ -7,7 +7,7 @@ tags: [flutter, architecture, engine, embedder, threads, rendering]
 
 ## Overview
 
-Flutter is a UI toolkit that **owns its own rendering**. It does not wrap the platform's buttons, lists and text fields. Instead it asks the operating system for a surface, then draws every pixel of the UI itself with its own renderer. That single decision explains most of what makes Flutter different: pixel-identical UI across platforms, no bridge to native widgets on the hot path, and a framework that is "just Dart" all the way down to the paint calls.
+Flutter is a UI toolkit that **owns its own rendering**. It does not wrap the platform's buttons, lists and text fields. Instead it asks the operating system for a surface, then draws every pixel of the UI itself with its own renderer. That single decision explains most of what makes Flutter different: near-identical UI across platforms, no bridge to native widgets on the hot path, and a framework that is "just Dart" all the way down to the paint calls.
 
 Interviewers open with this topic for two reasons. First, it shows whether you understand *why* Flutter behaves the way it does (consistent UI, platform views being expensive, accessibility needing a separate semantics tree). Second, the layer and thread model is the foundation for every performance answer you will give later: you cannot explain UI jank versus raster jank without knowing which thread does what.
 
@@ -81,7 +81,7 @@ Below the framework sits **`dart:ui`**, the thin Dart library that the engine ex
 
 The engine is the portable core shared by every platform. It contains:
 
-- **The renderer**: Impeller (default on iOS, Android API 29+ with Vulkan, and desktop) or Skia (web and older Android fallback paths). It turns the layer tree into GPU commands.
+- **The renderer**: Impeller (the only renderer on iOS, the default on Android API 29+, using Vulkan with an OpenGL ES fallback, and on desktop since 3.47) or Skia (web, and Android below API 29). It turns the layer tree into GPU commands.
 - **The Dart runtime**: the Dart VM in debug builds (JIT, for hot reload) and the precompiled AOT runtime in profile and release builds. It also hosts isolates and the garbage collector.
 - **Text layout**: shaping and line breaking (built on SkParagraph, HarfBuzz and ICU), font management and fallback.
 - **Platform channel plumbing**: the binary messaging that carries `MethodChannel`, `EventChannel` and Pigeon calls between Dart and the host platform.
@@ -114,7 +114,7 @@ Flutter runs its work on a small set of task runners. The names matter in perfor
 | Raster thread | Takes the layer tree and rasterizes it with Impeller or Skia, talking to the GPU | `saveLayer`, large blurs, clips with anti-aliasing, huge images, shader compilation on Skia |
 | IO thread pool | Image decoding, asset loading, uploading textures | Very large images decoded at full size |
 
-**Merged threads.** Since Flutter 3.29 on iOS and Android, the Dart UI isolate runs on the platform's main thread. The old model had a separate UI thread and platform thread, so every platform call had to hop threads asynchronously. With merged threads:
+**Merged threads.** Since Flutter 3.29 on iOS and Android, the Dart UI isolate runs on the platform's main thread. The old model had a separate UI thread and platform thread, so every platform call had to hop threads asynchronously. macOS, Windows and Linux now merge the two by default as well. With merged threads:
 
 - Synchronous FFI calls into main-thread-only platform APIs (for example UIKit) are possible. This is what makes direct native interop through FFIgen and JNIgen practical, and Pigeon can now generate FFIgen and JNIgen bindings through its opt-in native interop mode.
 - The "UI thread" in DevTools is still a separate lane conceptually; it just executes on the platform main thread.
@@ -158,7 +158,7 @@ Step by step:
 7. **Paint**. `flushPaint` repaints dirty repaint boundaries. Painting does not draw pixels: it *records* drawing commands into `PictureLayer`s inside a **layer tree**.
 8. **Composite**. The root `RenderView.compositeFrame` builds a `ui.Scene` from the layer tree with `SceneBuilder` and calls `FlutterView.render(scene)`.
 9. **Semantics**. `flushSemantics` sends accessibility updates to the platform.
-10. **Post-frame callbacks** run, and inactive elements are finalized.
+10. **Finalize and post-frame**. Elements left inactive are unmounted, then post-frame callbacks run.
 11. **Raster**. The engine passes the layer tree to the raster thread. The rasterizer walks it and issues GPU commands through Impeller (Metal or Vulkan) or Skia. The frame is presented.
 
 For 60 Hz the whole budget is about 16.7 ms, and for 120 Hz about 8.3 ms, but the UI thread and the raster thread work as a **pipeline**: while the raster thread draws frame N, the UI thread can already build frame N+1. So each thread has roughly the full budget on its own.
@@ -186,7 +186,7 @@ sequenceDiagram
 | Language | Dart, AOT compiled to machine code in release | JavaScript or TypeScript on Hermes, plus native modules | Swift, Kotlin |
 | UI rendering | Draws every pixel with Impeller or Skia onto one surface | Maps components to real platform views through Fabric | Platform toolkit draws directly |
 | Native look and feel | Re-implemented in Dart; can drift from the latest OS design until packages update | Real native controls, so OS updates come for free | Always current |
-| Cross-platform consistency | Pixel-identical on every platform | Close, but controls differ per OS by design | None, two codebases |
+| Cross-platform consistency | Near-identical by default (system fonts and adaptive behaviour such as scroll physics can differ) | Close, but controls differ per OS by design | None, two codebases |
 | Bridge cost | No bridge for UI; platform channels or FFI for services | JSI gives synchronous C++ calls, no JSON bridge | None |
 | Embedding native views | Platform views, with a composition cost | Natural, everything is a native view | Natural |
 | Hot reload | Stateful hot reload in debug (JIT) | Fast Refresh | SwiftUI previews, Compose live edit (limited) |
@@ -227,7 +227,7 @@ class RedBox extends StatelessWidget {
 class RenderRedBox extends RenderBox {
   @override
   void performLayout() {
-    // Take the biggest size allowed, capped at 100x100.
+    // Ask for 100x100, adjusted to fit the parent's constraints.
     size = constraints.constrain(const Size(100, 100));
   }
 
@@ -322,7 +322,7 @@ Future<int> batteryLevel() async {
 
 Flutter draws every pixel itself. The embedder gives it a single surface, and the framework and engine produce all text, shapes and images on that surface with Impeller or Skia. Native apps use the platform's own widget toolkit, and React Native maps each component to a real platform view through Fabric.
 
-The consequence is pixel-identical UI and a rendering model fully under Flutter's control, without a bridge on the UI hot path. The cost is that platform look and feel, accessibility and text input are re-implemented and must track OS changes, and embedding native views requires platform views.
+The consequence is a near-identical UI on every platform and a rendering model fully under Flutter's control, without a bridge on the UI hot path. The cost is that platform look and feel, accessibility and text input are re-implemented and must track OS changes, and embedding native views requires platform views.
 
 ### Q2. Describe Flutter's layered architecture.
 
@@ -370,7 +370,7 @@ Because the work is split across two threads and pipelined. The UI thread only h
 
 ### Q9. Compare Flutter, React Native and native. When would you not choose Flutter?
 
-Flutter: one renderer, pixel-identical UI, Dart AOT, strong for custom branded UI and many platforms from one team. React Native: real native controls, JavaScript/TypeScript, JSI and Fabric in the New Architecture, strong for teams with React skills and apps that must feel exactly like the OS. Native: best platform fidelity and the newest APIs on day one.
+Flutter: one rendering model, near-identical UI everywhere, Dart AOT, strong for custom branded UI and many platforms from one team. React Native: real native controls, JavaScript/TypeScript, JSI and Fabric in the New Architecture, strong for teams with React skills and apps that must feel exactly like the OS. Native: best platform fidelity and the newest APIs on day one.
 
 I would not choose Flutter when the product is dominated by platform surfaces Flutter cannot draw (home screen widgets, watch apps, extensions, App Clips at very small size limits), when the UI must track the latest OS design language exactly on release day, or when the app is mostly embedded native views such as maps and video where platform view overhead dominates. In those cases native, or native shells with Flutter modules, is the better fit.
 
@@ -386,7 +386,7 @@ In the engine. The framework's `TextPainter` and `RenderParagraph` build a parag
 
 ### Q12. What happens on the web, where there is no C++ engine process?
 
-The web engine re-implements the engine layer for the browser. The Dart code is compiled to JavaScript (dart2js) or WebAssembly (dart2wasm). Rendering uses CanvasKit (Skia compiled to WebAssembly) or skwasm. Impeller is not used on the web. Since Flutter 3.50, the Wasm build works on Safari 26.2+ and Firefox 147+ as well as Chromium browsers. There are no isolates on the web, so `compute` runs on the main thread there.
+The web engine re-implements the engine layer for the browser. The Dart code is compiled to JavaScript (dart2js) or WebAssembly (dart2wasm). Rendering uses CanvasKit (Skia compiled to WebAssembly) or skwasm. Impeller is not used on the web. The Wasm build runs by default on Chromium browsers; since Flutter 3.50 you can opt in to it on Safari 26.2+ and Firefox 147+, and other browsers fall back to the JavaScript build. There are no isolates on the web, so `compute` runs on the main thread there.
 
 ## Recap
 

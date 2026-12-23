@@ -54,7 +54,7 @@ flowchart LR
   D --> E["TypeError thrown"]
 ```
 
-To stay sound, the compiler inserts a **runtime type check** on every method parameter whose type mentions a class type parameter (such as `List.add(E value)`). This is why `List<num> nums = <int>[]; nums.add(3.5);` compiles but throws.
+To stay sound, the compiler inserts a **runtime type check** on method parameters whose type uses a class type parameter covariantly (such as `List.add(E value)`). This is why `List<num> nums = <int>[]; nums.add(3.5);` compiles but throws.
 
 Function types follow the classic rules: **covariant in the return type, contravariant in parameter types**. A `void Function(Object)` can be used where a `void Function(int)` is expected, but not the other way round.
 
@@ -69,7 +69,7 @@ Dart does not have stable declaration-site variance modifiers (like Kotlin's `in
 
 ### `Type` objects
 
-`T`, `int` or `runtimeType` evaluate to `Type` objects. They support `==` and printing but nothing else: you cannot instantiate from them or use them for subtype checks (`a.runtimeType == B` fails for subclasses of `B`; use `a is B`). Generic type arguments are the right way to carry types; `Type` objects are mostly useful as map keys in registries, and even there `runtimeType` should be avoided in hot paths and on the web, where it can be slow or minified.
+`T`, `int` or `runtimeType` evaluate to `Type` objects. They support `==` and printing but nothing else: you cannot instantiate from them or use them for subtype checks (`a.runtimeType == B` fails for subclasses of `B`; use `a is B`). Generic type arguments are the right way to carry types; `Type` objects are mostly useful as map keys in registries, and even there `runtimeType` should be avoided in hot paths, and its printed name must not be relied on in release web builds, where it is minified.
 
 ## Code examples
 
@@ -87,7 +87,7 @@ T maxOf<T extends Comparable<T>>(Iterable<T> items) {
 }
 
 void main() {
-  print(maxOf([3, 9, 4])); // 9, T inferred as int
+  print(maxOf([3, 9, 4])); // 9, T inferred as num: int implements Comparable<num>, not Comparable<int>
   print(maxOf(['kiwi', 'apple'])); // kiwi
   print(maxOf([DateTime(2025), DateTime(2026)]).year); // 2026
 }
@@ -186,6 +186,7 @@ class Repository<T extends Identifiable> {
   Future<List<T>> fetchAll() async {
     final rows = await api.getList(path);
     final items = rows.map(fromJson).toList();
+    _cache.clear(); // drop rows the server no longer returns
     for (final item in items) {
       _cache[item.id] = item;
     }
@@ -280,7 +281,7 @@ String message(Either<LoginFailure, String> result) => switch (result) {
 > `var cache = {};` is `Map<dynamic, dynamic>`, and every lookup returns `dynamic`, turning off type checking downstream. Write `final cache = <String, User>{};`.
 
 > [!WARNING]
-> Comparing `runtimeType` (`if (a.runtimeType == Driver)`) ignores subtypes, is slow on some platforms, and is unreliable with minified web builds. Use `is` checks or sealed types with `switch`.
+> Comparing `runtimeType` (`if (a.runtimeType == Driver)`) ignores subtypes, and logic based on `runtimeType.toString()` breaks on minified web and obfuscated builds. Use `is` checks or sealed types with `switch`.
 
 > [!SENIOR]
 > Generic abstractions pay off at boundaries and hurt in the middle. A typed `Result<T>`, `Repository<T>` or `Paginated<T>` reused across fifty features saves real code. A five-parameter generic base Bloc that every feature must extend usually does not: it couples features, produces unreadable errors, and makes onboarding slower. Prefer small generic building blocks composed per feature over deep generic hierarchies.
@@ -305,11 +306,11 @@ A bound restricts what `T` can be and unlocks members of the bound on `T` values
 
 ### Q5. Are Dart generics covariant? What does that cost?
 
-Yes, class type parameters are covariant: `List<int>` is a subtype of `List<num>`. Reading is safe; writing is not, so the compiler inserts runtime checks on parameters that use the class type parameter, such as `add(E)`. The cost is a small runtime check and the possibility of a `TypeError` instead of a compile error. Kotlin and C# solve this with declaration-site variance (`in` and `out`); Dart trades that precision for simpler code and does not have stable variance modifiers.
+Yes, class type parameters are covariant: `List<int>` is a subtype of `List<num>`. Reading a `T` value is safe; writing is not, so the compiler inserts runtime checks on parameters that use the class type parameter, such as `add(E)`. (A field of type `void Function(T)` is the reverse case: reading it through the supertype can throw.) The cost is a small runtime check and the possibility of a `TypeError` instead of a compile error. Kotlin and C# solve this with declaration-site variance (`in` and `out`); Dart trades that precision for simpler code and does not have stable variance modifiers.
 
 ### Q6. How does Dart infer generic type arguments?
 
-From context (downward), from arguments and elements (upward), or both. `List<double> prices = []` infers `<double>`. `[1, 2.5]` infers `List<num>`, the least upper bound. A call `maxOf([1, 2])` infers `T = int`. An empty literal with no context infers `dynamic`, which is the most common source of accidental `dynamic` in a codebase, so teams enable `strict-raw-types` and `strict-inference` in `analysis_options.yaml`.
+From context (downward), from arguments and elements (upward), or both. `List<double> prices = []` infers `<double>`. `[1, 2.5]` infers `List<num>`, the least upper bound. A call `max(1, 2)` from `dart:math` infers `T = int`. An empty literal with no context infers `dynamic`, which is the most common source of accidental `dynamic` in a codebase, so teams enable `strict-raw-types` and `strict-inference` in `analysis_options.yaml`.
 
 ### Q7. Can you create an instance of `T` inside a generic class?
 
@@ -317,7 +318,7 @@ No. `T()` and `T.fromJson()` are not allowed, because Dart has no way to guarant
 
 ### Q8. How would you model API results with generics?
 
-A sealed `Result<T>` with `Ok<T>` and `Err<T>` subclasses, plus `map`, `fold` and maybe `flatMap`. Repositories return `Future<Result<Trip>>`, view models `switch` over it exhaustively, and errors become data instead of exceptions crossing layers. This matches the official Flutter architecture guidance, which recommends `Result` types between repositories and view models. For multiple typed failures, `Either<Failure, T>` with a sealed or enum `Failure` makes error handling explicit.
+A sealed `Result<T>` with `Ok<T>` and `Err<T>` subclasses, plus `map`, `fold` and maybe `flatMap`. Repositories return `Future<Result<Trip>>`, view models `switch` over it exhaustively, and errors become data instead of exceptions crossing layers. This matches the official Flutter architecture guide, which documents a sealed `Result` pattern for services and repositories, unwrapped with a `switch` in the view model. For multiple typed failures, `Either<Failure, T>` with a sealed or enum `Failure` makes error handling explicit.
 
 ### Q9. What is the difference between `Type` and a type parameter?
 
@@ -341,9 +342,9 @@ Write `TtlCache<K, V>` with `getOrLoad(key, loader)` that returns a cached value
 
 ```dart
 class _Entry<V> {
-  _Entry(this.value, this.expiresAt);
+  _Entry(this.value, this.storedAt);
   final V value;
-  final DateTime expiresAt;
+  final DateTime storedAt;
 }
 
 class TtlCache<K, V> {
@@ -358,26 +359,48 @@ class TtlCache<K, V> {
 
   Future<V> getOrLoad(K key, Future<V> Function() loader) {
     final entry = _entries.remove(key);
-    if (entry != null && entry.expiresAt.isAfter(_now())) {
+    if (entry != null && _isFresh(entry)) {
       _entries[key] = entry; // re-insert: marks as most recently used
       return Future.value(entry.value);
     }
 
     // Share one in-flight load between concurrent callers.
-    return _inFlight[key] ??= loader().then((value) {
-      _entries[key] = _Entry(value, _now().add(ttl));
-      if (_entries.length > maxEntries) {
-        _entries.remove(_entries.keys.first); // evict least recently used
-      }
+    final running = _inFlight[key];
+    if (running != null) return running;
+
+    late final Future<V> load;
+    load = loader().then((value) {
+      // Not stored if invalidate() was called while this load was running.
+      if (identical(_inFlight[key], load)) _store(key, value);
       return value;
-    }).whenComplete(() => _inFlight.remove(key)); // errors are not cached
+    }).whenComplete(() {
+      // Keep the braces: `=> _inFlight.remove(key)` would return this same future,
+      // whenComplete would wait for it, and the load would never complete.
+      if (identical(_inFlight[key], load)) _inFlight.remove(key);
+    });
+    return _inFlight[key] = load; // errors are not cached
   }
 
-  void invalidate(K key) => _entries.remove(key);
+  bool _isFresh(_Entry<V> entry) {
+    final age = _now().difference(entry.storedAt);
+    return !age.isNegative && age < ttl; // clock moved back: treat as stale
+  }
+
+  void _store(K key, V value) {
+    _entries[key] = _Entry(value, _now());
+    if (_entries.length > maxEntries) {
+      _entries.remove(_entries.keys.first); // evict least recently used
+    }
+  }
+
+  void invalidate(K key) {
+    _entries.remove(key);
+    _inFlight.remove(key); // the next call starts a new load
+  }
 }
 ```
 
-Single-threaded isolates mean no locks are needed; the map of in-flight futures is enough. Errors propagate to all waiting callers and are not cached, so the next call retries.
+Single-threaded isolates mean no locks are needed; the map of in-flight futures is enough. Errors propagate to all waiting callers and are not cached, so the next call retries. The classic bug here is `whenComplete(() => _inFlight.remove(key))`: `remove` returns the in-flight future, `whenComplete` waits for any future its callback returns, and the load waits for itself forever.
 
 ### Problem 2: Predict the output
 
@@ -393,7 +416,7 @@ void main() {
 
 #### Solution
 
-It throws a `TypeError` at runtime. `objects` is statically `List<Object>` but is really a `List<String>` because of covariance. The `addAll` call type-checks statically with `T = Object`, and the runtime covariance check inside `List<String>.addAll` rejects the `int`. The fix is to create the list with the type you intend to write: `<Object>['a']`.
+It throws a `TypeError` at runtime. `objects` is statically `List<Object>` but is really a `List<String>` because of covariance. The `addAll` call type-checks statically with `T = Object`, and the runtime covariance check on the parameter of `List<String>.addAll`, which needs an `Iterable<String>`, rejects the whole `List<Object>` argument. It would throw even if that list held only strings or was empty. The fix is to create the list with the type you intend to write: `<Object>['a']`.
 
 ## Recap
 

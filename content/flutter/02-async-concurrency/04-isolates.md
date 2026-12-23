@@ -15,7 +15,7 @@ Every Flutter app starts with one isolate, the **root** or UI isolate, which run
 
 ### Memory model
 
-- Each isolate has its own heap and garbage collector state. An object belongs to exactly one isolate.
+- Each isolate has its own **logical heap**: a mutable object belongs to exactly one isolate. (Inside the VM, isolates of one group allocate from a common heap that is garbage collected together; your code never sees that.)
 - Static and top-level variables are **per isolate**. A singleton initialised in the UI isolate is a fresh, uninitialised object in a worker.
 - No shared mutable state means no locks, no `synchronized`, no torn reads. Inside one isolate, code is single-threaded and the event-loop rules apply.
 - The only ways to share raw memory are FFI (native memory behind a `Pointer`) and the zero-copy transfer mechanisms below.
@@ -35,15 +35,15 @@ Since Dart 2.15, isolates created with `Isolate.spawn` (and therefore `Isolate.r
 
 `SendPort.send(message)` **deep-copies** the object graph into the receiving isolate (except shareable immutable objects). Copy cost is proportional to the size of the graph, and it happens on the sending isolate's thread. Sending a 20 MB decoded JSON map to the UI isolate can itself cause jank.
 
-What cannot be sent: objects holding native resources such as `Socket`, `ReceivePort` and `RawReceivePort`, `DynamicLibrary`, `Pointer`, `Finalizer` and `NativeFinalizer`, `Finalizable` objects, `UserTag`, and classes annotated `@pragma('vm:isolate-unsendable')`. A closure that captures any of these (often accidentally, through `this`) cannot be sent either.
+What cannot be sent: objects holding native resources such as `Socket`, `ReceivePort` and `RawReceivePort`, `DynamicLibrary`, `Finalizer` and `NativeFinalizer`, `Finalizable` objects, `UserTag`, and classes annotated `@pragma('vm:isolate-unsendable')`. A closure that captures any of these (often accidentally, through `this`) cannot be sent either.
 
 Ways to avoid copying:
 
 | Mechanism | What it does | Limits |
 | --- | --- | --- |
 | `Isolate.exit(port, result)` | Ends the isolate and transfers `result` to the receiver without a copy | Same group only; the sender dies; used internally by `Isolate.run` |
-| `TransferableTypedData` | Wraps byte buffers so `materialize()` in the receiver takes ownership without copying | Bytes only; materialize once |
-| FFI native memory | Both isolates hold a `Pointer` address to the same native buffer | Manual memory management and your own synchronisation |
+| `TransferableTypedData` | Copies the bytes once into a transferable buffer; sending it and calling `materialize()` in the receiver copy nothing more | Bytes only; materialize once; creating it still costs one copy |
+| FFI native memory | Both isolates hold a `Pointer` to the same native buffer | Manual memory management and your own synchronisation |
 
 ### The three APIs
 
@@ -74,17 +74,17 @@ import 'dart:convert';
 import 'dart:isolate';
 
 final class Product {
-  const Product({required this.id, required this.title, required this.price});
+  const Product({required this.id, required this.title, required this.priceMinor});
 
   factory Product.fromJson(Map<String, Object?> json) => Product(
         id: json['id']! as String,
         title: json['title']! as String,
-        price: (json['price']! as num).toDouble(),
+        priceMinor: json['price_minor']! as int, // money in minor units, never a double
       );
 
   final String id;
   final String title;
-  final double price;
+  final int priceMinor;
 }
 
 /// Decode AND map in the worker, so only typed objects cross back,
@@ -99,7 +99,7 @@ Future<List<Product>> parseProducts(String body) {
 }
 ```
 
-The closure only captures `body`, a string, which is cheap to share. If it captured `this` from a repository holding an `http.Client` or a `Socket`, the spawn would fail with an "unsendable object" error, or silently copy a large object graph.
+The closure only captures `body`, a string, which is cheap to share. If it captured `this` from a repository holding an open `Socket` or a `ReceivePort`, the call would fail with "Illegal argument in isolate message: object is unsendable". If everything in the repository happens to be sendable, it silently copies the whole object graph instead.
 
 ### `compute` in Flutter
 
@@ -119,7 +119,7 @@ Future<List<int>> histogram(List<int> pixels) => compute(_histogram, pixels);
 
 `compute` predates `Isolate.run` and now delegates to it. Prefer `Isolate.run` in pure Dart packages; `compute` is still fine in Flutter code and is the one that also works on web (synchronously on the main thread).
 
-### Image processing with zero-copy input
+### Image processing with transferable input
 
 ```dart
 import 'dart:isolate';
@@ -129,7 +129,7 @@ import 'package:image/image.dart' as img;
 
 /// Resizes an image and re-encodes it as JPEG in a worker isolate.
 Future<Uint8List> resizeForUpload(Uint8List original, {int maxWidth = 1280}) {
-  // Wrap the bytes so the worker takes ownership instead of copying them.
+  // One copy here; sending and materializing in the worker add none.
   final transferable = TransferableTypedData.fromList([original]);
   return Isolate.run(() {
     final bytes = transferable.materialize().asUint8List();
@@ -142,6 +142,8 @@ Future<Uint8List> resizeForUpload(Uint8List original, {int maxWidth = 1280}) {
   });
 }
 ```
+
+For a single hop this is no cheaper than capturing the `Uint8List` directly, which is also copied once. `TransferableTypedData` pays off when the bytes are forwarded through several isolates or built from many chunks.
 
 ### A long-lived worker with a handshake and request IDs
 
@@ -269,7 +271,7 @@ final class SearchPool {
 }
 ```
 
-Size a pool from the device: mobile CPUs have a few big cores, the UI and raster threads need some of them, and each worker holds its own heap. Two workers is a common ceiling on phones.
+Size a pool from the device: mobile CPUs have a few big cores, the UI and raster threads need some of them, and each worker keeps its own copy of its state. Two workers is a common ceiling on phones.
 
 ### Platform channels from a background isolate
 
@@ -293,12 +295,12 @@ Future<void> exportInBackground() async {
 }
 ```
 
-Without `ensureInitialized`, any platform channel call from the worker throws because there is no binary messenger. Plugins that need an `Activity`, a view, or the UI thread, and plugins that keep Dart-side state in static fields initialised in `main`, still will not work. Since Flutter 3.50, plugins built on FFIgen or JNIgen call native code directly through FFI, which removes the channel round trip; check each plugin's own guidance on isolate use.
+Without `ensureInitialized`, any platform channel call from the worker throws because there is no binary messenger. Plugins that push events to Dart (event channels, for example Firestore snapshots), because messages started by the host always go to the root isolate, plugins that need an `Activity`, a view, or the UI thread, and plugins that keep Dart-side state in static fields initialised in `main`, still will not work. Since Flutter 3.50, plugins built on FFIgen or JNIgen call native code directly through FFI, which removes the channel round trip; check each plugin's own guidance on isolate use.
 
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "Use an isolate for network calls so they don't block the UI." HTTP, file and database I/O are already asynchronous; the waiting happens outside Dart. An isolate only helps with **CPU** work around the I/O, such as decoding a very large response. Moving the call itself adds spawn and copy cost for nothing.
+> "Use an isolate for network calls so they don't block the UI." HTTP, async file I/O and channel-based databases such as sqflite are already asynchronous; the waiting happens outside Dart. (Synchronous FFI databases such as `sqlite3` are the exception: their queries run on the calling isolate, which is why drift offers `NativeDatabase.createInBackground`.) An isolate only helps with **CPU** work around the I/O, such as decoding a very large response. Moving the call itself adds spawn and copy cost for nothing.
 
 > [!TRAP]
 > "`compute` requires a top-level or static function." That was true before isolate groups. Today closures work as long as everything they capture is sendable. The real trap is capturing `this` or a `BuildContext` by accident, which drags in unsendable objects or a huge graph.
@@ -320,7 +322,7 @@ An isolate is an independent Dart execution context with its own heap, event loo
 
 ### Q2. What happens to the data you send between isolates?
 
-`SendPort.send` deep-copies the object graph into the receiver's heap, except deeply immutable objects that can be shared by reference within an isolate group. Copying costs time proportional to graph size on the sender. To avoid it, return results with `Isolate.exit` (used by `Isolate.run`), which transfers ownership without copying, or wrap bytes in `TransferableTypedData`. Objects tied to native resources, such as sockets and receive ports, cannot be sent at all.
+`SendPort.send` deep-copies the object graph into the receiver's heap, except deeply immutable objects that can be shared by reference within an isolate group. Copying costs time proportional to graph size on the sender. To avoid it, return results with `Isolate.exit` (used by `Isolate.run`), which transfers ownership without copying, or wrap bytes in `TransferableTypedData`, which copies once and then moves freely. Objects tied to native resources, such as sockets and receive ports, cannot be sent at all.
 
 ### Q3. `Isolate.run`, `compute` or `Isolate.spawn`: which do you choose?
 
@@ -336,22 +338,22 @@ An isolate group is a set of isolates running the same program. Isolates spawned
 
 ### Q6. When should you NOT use an isolate?
 
-When the work is I/O-bound (network, disk, database calls) because it is already asynchronous. When the input or output is small, because spawn and copy overhead exceed the work: decoding a 5 KB JSON response on the UI isolate takes well under a millisecond. When the work needs plugins, `BuildContext`, or `dart:ui` rendering. When you would need to send huge mutable state back and forth on every step. The rule is to profile first: if a single operation takes more than a few milliseconds on a mid-range device, or shows up as a UI-thread spike in DevTools, it is a candidate.
+When the work is I/O-bound (network, async disk and database calls) because it is already asynchronous. When the input or output is small, because spawn and copy overhead exceed the work: decoding a 5 KB JSON response on the UI isolate takes well under a millisecond. When the work needs plugins, `BuildContext`, or `dart:ui` rendering. When you would need to send huge mutable state back and forth on every step. The rule is to profile first: if a single operation takes more than a few milliseconds on a mid-range device, or shows up as a UI-thread spike in DevTools, it is a candidate.
 
 > [!SENIOR]
 > Frame it as a budget: at 120 Hz the UI thread has about 8 ms per frame for everything, so a 6 ms parse is not "small". Combine that with the cost model (spawn, copy in, copy out) and you can justify the decision with numbers. That is what interviewers want, rather than "isolates for heavy work".
 
 ### Q7. How do background isolates call platform plugins?
 
-Get `RootIsolateToken.instance` on the root isolate, pass it to the worker, and call `BackgroundIsolateBinaryMessenger.ensureInitialized(token)` there. After that, method channel calls from the worker reach the platform. Limits remain: plugins that need an activity, a view, the main isolate's state or UI-thread-only APIs still fail, and every plugin must be checked individually. FFI-based plugins (FFIgen, JNIgen) can be called from any isolate as long as the native API itself is thread-safe.
+Get `RootIsolateToken.instance` on the root isolate, pass it to the worker, and call `BackgroundIsolateBinaryMessenger.ensureInitialized(token)` there. After that, method channel calls from the worker reach the platform. Limits remain: event channels and other host-to-Dart messages only reach the root isolate, plugins that need an activity, a view, the main isolate's state or UI-thread-only APIs still fail, and every plugin must be checked individually. FFI-based plugins (FFIgen, JNIgen) can be called from any isolate as long as the native API itself is thread-safe.
 
 ### Q8. How expensive is spawning an isolate and how do you amortise it?
 
-Much cheaper than before isolate groups, but not free: the VM creates a new isolate, a new heap and event loop, runs the entry point, and copies the arguments. For a handful of operations that is negligible; for hundreds of small jobs per second it dominates. Amortise with a long-lived worker or a small pool, and batch small jobs into one message.
+Much cheaper than before isolate groups, but not free: the VM creates a new isolate with its own event loop, runs the entry point, and copies the arguments. For a handful of operations that is negligible; for hundreds of small jobs per second it dominates. Amortise with a long-lived worker or a small pool, and batch small jobs into one message.
 
 ### Q9. How would you build an isolate pool?
 
-Spawn a fixed number of long-lived workers at startup or lazily on first use, each with the handshake and request ID protocol. Dispatch jobs round-robin or to the worker with the fewest in-flight requests. Add backpressure with a bounded queue, cancellation by dropping completers for jobs that are no longer needed, error handling that restarts a worker that crashed (`onError` and `onExit` ports), and a `close` that shuts everything down. Keep the pool small on mobile: the UI and raster threads need CPU time too, and each worker has its own heap.
+Spawn a fixed number of long-lived workers at startup or lazily on first use, each with the handshake and request ID protocol. Dispatch jobs round-robin or to the worker with the fewest in-flight requests. Add backpressure with a bounded queue, cancellation by dropping completers for jobs that are no longer needed, error handling that restarts a worker that crashed (`onError` and `onExit` ports), and a `close` that shuts everything down. Keep the pool small on mobile: the UI and raster threads need CPU time too, and each worker holds its own state in memory.
 
 ### Q10. Can isolates share memory at all?
 
@@ -388,9 +390,14 @@ final class SearchController {
 
   Future<List<String>?> onQuery(String query) async {
     final ticket = ++_latest;
-    final results = await _worker.search(query);
-    // A newer query was issued while we waited: drop this result.
-    return ticket == _latest ? results.take(50).toList() : null;
+    try {
+      final results = await _worker.search(query);
+      // A newer query was issued while we waited: drop this result.
+      return ticket == _latest ? results.take(50).toList() : null;
+    } on Object {
+      if (ticket != _latest) return null; // an old query's error is stale too
+      rethrow;
+    }
   }
 }
 ```
@@ -425,8 +432,8 @@ If the database supports opening a second connection by path (for example via FF
 ## Recap
 
 - Isolate = own heap, own event loop, no shared mutable state; communication only by messages.
-- Messages are deep-copied, except immutable shared objects; `Isolate.exit` and `TransferableTypedData` avoid copies.
-- Sockets, ports, pointers, finalizers and similar native-backed objects cannot be sent.
+- Messages are deep-copied, except immutable shared objects; `Isolate.exit` avoids the copy; `TransferableTypedData` pays for one and then moves freely.
+- Sockets, receive ports, finalizers and similar native-backed objects cannot be sent.
 - `Isolate.run` for one-offs, `compute` in Flutter (main thread on web), `Isolate.spawn` for long-lived workers.
 - Worker protocol: handshake with `SendPort`, request IDs to completers, `RemoteError`, shutdown message.
 - `BackgroundIsolateBinaryMessenger.ensureInitialized(RootIsolateToken)` enables platform channels in workers.

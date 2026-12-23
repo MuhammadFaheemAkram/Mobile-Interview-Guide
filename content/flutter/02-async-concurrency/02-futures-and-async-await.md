@@ -65,11 +65,11 @@ The real implementation uses a suspendable frame rather than nested closures, bu
 
 ### `FutureOr<T>`
 
-`FutureOr<T>` is a union type: either `T` or `Future<T>`. You see it in callbacks (`then`, `Completer.complete`, `Future.sync`) so that a callback can return either a plain value or a future. Inside an `async` function `return` accepts `FutureOr<T>` and awaits a future automatically.
+`FutureOr<T>` is a union type: either `T` or `Future<T>`. You see it in callbacks (`then`, `Completer.complete`, `Future.sync`) so that a callback can return either a plain value or a future. Inside an `async` function `return` accepts `FutureOr<T>`: returning a future makes the function's own future complete with that future's result (but not inside your `try`, see the first trap below).
 
 ### Unhandled errors
 
-If a future completes with an error and has **no** error handler at that moment, the error is reported to the current **Zone's** uncaught error handler. In Flutter, the root handler forwards it to `PlatformDispatcher.instance.onError`. If nothing handles it there, it is printed to the console and, in debug builds, can surface as an "Unhandled Exception" log. It never crashes the isolate the way an unhandled exception in Java does, which is precisely why errors get silently lost.
+If a future completes with an error and has **no** error handler at that moment, the error is reported to the current **Zone's** uncaught error handler. In Flutter, the root handler forwards it to `PlatformDispatcher.instance.onError`. If nothing handles it there, it is printed to the console and, in debug builds, can surface as an "Unhandled Exception" log. In a Flutter app it does not end the UI isolate the way an unhandled exception ends a Java thread, which is precisely why errors get silently lost. A plain Dart command-line program, or an isolate spawned with the default `errorsAreFatal: true`, does terminate.
 
 ### Zones
 
@@ -131,8 +131,8 @@ Future<int> score() async => throw StateError('no score');
 
 void demo() {
   // Wrong: the handler returns a String for a Future<int>.
-  // This compiles because the handler is typed loosely, then fails at runtime
-  // with an ArgumentError or TypeError when the error is handled.
+  // The parameter is typed `Function`, so this compiles (the analyzer only warns).
+  // When the error is handled, the returned future fails with an ArgumentError.
   // score().catchError((Object e) => 'fallback');
 
   // Right: return a value of the future's type.
@@ -246,7 +246,7 @@ Future<void> main() async {
 
   // 1. Errors caught by the framework: build, layout, paint, gesture callbacks.
   FlutterError.onError = (details) {
-    FlutterError.presentError(details); // keep the red screen and console output in debug
+    FlutterError.presentError(details); // keep the console dump (ErrorWidget.builder draws the red screen)
     CrashReporter.record(details.exception, details.stack, fatal: false);
   };
 
@@ -279,7 +279,7 @@ Before `PlatformDispatcher.onError` existed, the common pattern wrapped `runApp`
 ### `mounted` checks after awaits
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class CheckoutButton extends StatefulWidget {
   const CheckoutButton({super.key, required this.pay});
@@ -305,8 +305,10 @@ class _CheckoutButtonState extends State<CheckoutButton> {
       Navigator.of(context).pop();
     } catch (_) {
       if (!mounted) return;
+      // A timeout or lost connection does not prove the payment failed,
+      // so do not say it did. Only a clear decline from the server is a failure.
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Payment failed')),
+        const SnackBar(content: Text('Payment not confirmed. Check its status before paying again.')),
       );
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -331,7 +333,7 @@ In a `StatelessWidget` or a free function that receives a `BuildContext`, check 
 > `return future;` inside `try` does **not** catch that future's error. The function returns the pending future and leaves the `try` block before the error exists. Write `return await future;` when the `try/catch` (or `finally`) must cover it.
 
 > [!TRAP]
-> `catchError` on a `Future<T>` must return `FutureOr<T>`. Returning `null` from a handler on a `Future<int>`, or a `String`, fails at runtime, not at compile time. Prefer `try/catch` with `await`, or the typed `onError<E>()` extension.
+> `catchError` on a `Future<T>` must return `FutureOr<T>`. Returning `null` from a handler on a `Future<int>`, or a `String`, is not a compile error (the analyzer warns only when it can see the closure's type) and fails at runtime with an `ArgumentError`. Prefer `try/catch` with `await`, or the typed `onError<E>()` extension.
 
 > [!TRAP]
 > `future.timeout(...)` does **not** stop the underlying work. It completes the returned future with a `TimeoutException` (or the `onTimeout` value) while the original request keeps running and its result is discarded.
@@ -349,7 +351,7 @@ In a `StatelessWidget` or a free function that receives a `BuildContext`, check 
 
 ### Q1. What are the states of a Future and can a Future complete twice?
 
-Uncompleted, completed with a value, completed with an error. It completes at most once. A `Completer` enforces this by throwing `StateError` on a second `complete` or `completeError`, so code bridging callback APIs should check `isCompleted`. Listeners attached before completion run synchronously as it completes; listeners attached afterwards run in a new microtask.
+Uncompleted, completed with a value, completed with an error. It completes at most once. A `Completer` enforces this by throwing `StateError` on a second `complete` or `completeError`, so code bridging callback APIs should check `isCompleted`. Listeners attached before completion run synchronously as the future completes; listeners attached afterwards run in a new microtask. With a normal `Completer`, `complete()` completes the future in a microtask, so code after the call still runs first; only `Completer.sync()` completes on the spot.
 
 ### Q2. When does the body of an `async` function run, and what does it return?
 
@@ -365,11 +367,11 @@ Without `await`, the `return` hands the pending future to the caller and the `tr
 
 ### Q5. What is wrong with `catchError`, and what do you use instead?
 
-`catchError` has a loosely typed handler (`Function`), so the compiler cannot check that the handler returns the right type or accepts the right parameters. Returning the wrong type throws at runtime. It also catches every error unless you pass `test:`, which hides bugs such as `TypeError`. Prefer `try/catch` with `on SpecificException` around `await`, or `future.onError<SpecificException>((e, s) => fallback)`, which is generic, type-checked and only handles the named type.
+`catchError` has a loosely typed handler (`Function`), so the compiler does not reject a handler with the wrong return type or parameters; at best the analyzer warns. Returning the wrong type fails at runtime. It also catches every error unless you pass `test:`, which hides bugs such as `TypeError`. Prefer `try/catch` with `on SpecificException` around `await`, or `future.onError<SpecificException>((e, s) => fallback)`, which is generic, type-checked and only handles the named type.
 
 ### Q6. What happens to an error in a future nobody listens to?
 
-It is an **unhandled async error**. When the future completes with an error and has no handler, the error goes to the current zone's uncaught error handler. In Flutter that ends at `PlatformDispatcher.instance.onError`, which is where a crash reporter should hook in. The app keeps running, which is good for users but means the error is invisible unless you report it. If you intentionally ignore a future's error, say so with `future.ignore()`.
+It is an **unhandled async error**. When the future completes with an error and has no handler, the error goes to the current zone's uncaught error handler. In Flutter that ends at `PlatformDispatcher.instance.onError`, which is where a crash reporter should hook in. The Flutter app keeps running, which is good for users but means the error is invisible unless you report it. If you intentionally ignore a future's error, say so with `future.ignore()`.
 
 ### Q7. How do you run several futures in parallel and collect their results?
 
@@ -385,11 +387,13 @@ You cannot cancel a `Future` itself. A future is a result handle, not a task han
 
 - **Cancellation tokens**: pass a token down; the work checks it between steps and stops.
 - **`CancelableOperation`** from `package:async`: wraps a future, `cancel()` runs an `onCancel` callback and the operation's `value` never completes (or `valueOrCancellation()` completes with a fallback).
-- **Library support**: dio's `CancelToken` aborts the HTTP request and throws a `DioException` of type `cancel`; closing an `http.Client` aborts its in-flight requests.
+- **Library support**: dio's `CancelToken` aborts the HTTP request and throws a `DioException` of type `cancel`; in `package:http`, an `AbortableRequest` (1.5+) has an `abortTrigger`, and closing the `Client` aborts all its in-flight requests.
 - **Streams**: a `StreamSubscription` is cancellable, so `switchMap`-style designs get cancellation for free.
 - **Ignore the result**: a request ID or generation counter so stale results are dropped even if the work runs to completion.
 
 ```dart
+import 'dart:async';
+
 import 'package:async/async.dart';
 
 class SearchController {
@@ -397,13 +401,15 @@ class SearchController {
 
   Future<List<String>?> search(String query, SearchApi api) async {
     // Cancel the previous operation; its value will never be delivered.
-    await _current?.cancel();
+    // Do not await here: two quick calls could both pass the gap, and one
+    // operation would never be cancelled.
+    unawaited(_current?.cancel());
     final op = CancelableOperation.fromFuture(
       api.search(query),
       onCancel: () => api.abort(query), // free the underlying resource if the API allows
     );
     _current = op;
-    return op.valueOrCancellation(null);
+    return op.valueOrCancellation(null); // null means superseded: ignore it
   }
 }
 
@@ -464,7 +470,7 @@ Future<T> withRetry<T>(
 }
 ```
 
-Interview follow-ups: add exponential backoff with jitter, retry only idempotent operations, and stop retrying on 4xx responses. The concurrency patterns topic has the full version.
+Interview follow-ups: add exponential backoff with jitter, retry only idempotent operations (or writes that reuse the same idempotency key), and do not retry 4xx responses other than 408 and 429. The concurrency patterns topic has the full version.
 
 ### Problem 2: Convert a callback API that can fire many times
 

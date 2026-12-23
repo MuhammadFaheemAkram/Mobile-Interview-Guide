@@ -28,7 +28,7 @@ flowchart LR
   end
   subgraph E["Element tree: long-lived instances"]
     E1["SingleChildRenderObjectElement"] --> E2["StatelessElement for Text"]
-    E2 --> E3["LeafRenderObjectElement for RichText"]
+    E2 --> E3["MultiChildRenderObjectElement for RichText"]
   end
   subgraph R["Render tree: layout and paint"]
     R1["RenderPadding"] --> R2["RenderParagraph"]
@@ -142,9 +142,9 @@ The three `RenderObjectWidget` flavours map to child counts:
 
 | Widget base class | Element | Children | Examples |
 |---|---|---|---|
-| `LeafRenderObjectWidget` | `LeafRenderObjectElement` | None | `RichText`, `RawImage`, `ErrorWidget` |
+| `LeafRenderObjectWidget` | `LeafRenderObjectElement` | None | `RawImage`, `ErrorWidget` |
 | `SingleChildRenderObjectWidget` | `SingleChildRenderObjectElement` | One | `Padding`, `Opacity`, `ClipRRect`, `ColoredBox`, `SizedBox` |
-| `MultiChildRenderObjectWidget` | `MultiChildRenderObjectElement` | Many | `Flex` (`Row`, `Column`), `Stack`, `Wrap`, `Flow` |
+| `MultiChildRenderObjectWidget` | `MultiChildRenderObjectElement` | Many | `Flex` (`Row`, `Column`), `Stack`, `Wrap`, `Flow`, `RichText` (its children are the `WidgetSpan`s) |
 
 ### How build produces widgets and the element reconciles them
 
@@ -193,7 +193,7 @@ flowchart TD
 - `RenderObjectElement`: calls `widget.updateRenderObject(this, renderObject)`, then updates its children.
 - `InheritedElement`: calls `updateShouldNotify` and notifies dependents if needed.
 
-For multi-child elements, `updateChildren` matches the old and new lists. It walks from the top while `canUpdate` succeeds, walks from the bottom the same way, and in the middle builds a map of the old **keyed** children so moved keyed children are found and reused. Un-keyed children in the middle are matched only by position.
+For multi-child elements, `updateChildren` matches the old and new lists. It walks from the top while `canUpdate` succeeds, walks from the bottom the same way, and in the middle builds a map of the old **keyed** children so moved keyed children are found and reused. Old un-keyed children left in the middle are deactivated, never reused: un-keyed children only match by lining up from the top or the bottom.
 
 ### The element lifecycle
 
@@ -219,7 +219,7 @@ People are surprised that Flutter happily rebuilds widgets on every animation fr
 - **Widgets are tiny immutable objects**, allocated in the young generation of Dart's generational garbage collector. Short-lived allocations are extremely cheap to create and collect.
 - **Rebuild does not mean relayout or repaint**. A rebuild produces new widgets; render objects only mark themselves dirty if a property *actually changed*, because setters compare old and new values.
 - **Elements are reused**, so no state is recreated and no render objects are rebuilt unless the type or key changes.
-- **`const` widgets are canonicalized**. The same instance comes back each build, `updateChild` sees `child.widget == newWidget`, and the whole subtree is skipped.
+- **`const` widgets are canonicalized**. The same instance comes back each build, `updateChild` sees `child.widget == newWidget`, and the whole subtree is skipped (unless something inside it is dirty itself).
 - **Rebuilds are scoped**. Only dirty elements and their descendants that receive new widgets rebuild. Pushing state down (smaller widgets) keeps that scope small.
 
 > [!SENIOR]
@@ -283,7 +283,7 @@ When `_loading` flips to false:
 4. `inflateWidget(Text('Done'))` creates a new `StatelessElement`, which mounts and builds a `RichText`, which creates a new `RenderParagraph`.
 5. The new render object is inserted into the parent's render object; the parent relayouts.
 
-The same thing happens, often by accident, when you wrap a subtree in a new widget conditionally (`if (highlight) return DecoratedBox(child: form); return form;`). The type at that position changes, so the whole `form` subtree loses its state. Fix it by keeping the wrapper always present with a neutral configuration, or by giving the moving subtree a `GlobalKey`.
+The same thing happens, often by accident, when you wrap a subtree in a new widget conditionally (`if (highlight) return DecoratedBox(decoration: border, child: form); return form;`). The type at that position changes, so the whole `form` subtree loses its state. Fix it by keeping the wrapper always present with a neutral configuration, or by giving the moving subtree a `GlobalKey`.
 
 ## Code examples
 
@@ -304,27 +304,37 @@ class ProgressBar extends LeafRenderObjectWidget {
 
   @override
   RenderProgressBar createRenderObject(BuildContext context) {
-    return RenderProgressBar(value: value, color: color);
+    return RenderProgressBar(
+      value: value,
+      color: color,
+      textDirection: Directionality.of(context),
+    );
   }
 
   @override
   void updateRenderObject(BuildContext context, RenderProgressBar renderObject) {
     renderObject
       ..value = value
-      ..color = color;
+      ..color = color
+      ..textDirection = Directionality.of(context);
   }
 }
 
 class RenderProgressBar extends RenderBox {
-  RenderProgressBar({required double value, required Color color})
-      : _value = value,
-        _color = color;
+  RenderProgressBar({
+    required double value,
+    required Color color,
+    required TextDirection textDirection,
+  })  : _value = value,
+        _color = color,
+        _textDirection = textDirection;
 
   double _value;
   set value(double v) {
     if (v == _value) return; // Skip work when nothing changed.
     _value = v;
     markNeedsPaint(); // Size does not depend on value, so no relayout.
+    markNeedsSemanticsUpdate(); // The spoken percentage changed too.
   }
 
   Color _color;
@@ -332,6 +342,13 @@ class RenderProgressBar extends RenderBox {
     if (c == _color) return;
     _color = c;
     markNeedsPaint();
+  }
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection t) {
+    if (t == _textDirection) return;
+    _textDirection = t;
+    markNeedsSemanticsUpdate();
   }
 
   @override
@@ -354,6 +371,7 @@ class RenderProgressBar extends RenderBox {
   @override
   void describeSemanticsConfiguration(SemanticsConfiguration config) {
     super.describeSemanticsConfiguration(config);
+    config.textDirection = _textDirection; // Required once there is a value or label.
     config.value = '${(_value * 100).round()}%'; // Read by screen readers.
   }
 }
@@ -399,7 +417,7 @@ class _LifecycleProbeState extends State<LifecycleProbe> {
 }
 ```
 
-Drop it inside a conditional wrapper and you will see `dispose` followed by `initState` each time the wrapper toggles.
+Drop it inside a conditional wrapper and you will see `initState` (the new element) followed by `dispose` (the old one, at the end of the frame) each time the wrapper toggles.
 
 ## Pitfalls and interview traps
 
@@ -456,7 +474,7 @@ Widgets are small immutable allocations that Dart's generational GC handles chea
 
 ### Q8. Why does `Text` not have a render object of its own?
 
-`Text` is a `StatelessWidget` that adds defaults from `DefaultTextStyle`, text scaling and selection registration, then builds a `RichText`. `RichText` is the `LeafRenderObjectWidget` that creates `RenderParagraph`. Many familiar widgets are like this: `Container` builds a combination of `Padding`, `Align`, `DecoratedBox`, `ConstrainedBox` and so on depending on which arguments you pass.
+`Text` is a `StatelessWidget` that adds defaults from `DefaultTextStyle`, text scaling and selection registration, then builds a `RichText`. `RichText` is the `MultiChildRenderObjectWidget` that creates `RenderParagraph` (multi-child because a `WidgetSpan` can embed widgets). Many familiar widgets are like this: `Container` builds a combination of `Padding`, `Align`, `DecoratedBox`, `ConstrainedBox` and so on depending on which arguments you pass.
 
 ### Q9. What happens when a Padding widget's padding changes from 8 to 16?
 
@@ -468,7 +486,7 @@ The parent rebuilds and produces a new `Padding`. `canUpdate` is true, so the el
 
 ### Q11. How are multi-child lists reconciled?
 
-`RenderObjectElement.updateChildren` matches the old and new child lists: it syncs from the top while `canUpdate` holds, then from the bottom, then for the middle it builds a map from key to old element for keyed children. New widgets with a matching key reuse that element even if it moved; un-keyed middle children are matched by position only, and leftovers are deactivated. This is why keys are needed when stateful items are reordered or removed.
+`RenderObjectElement.updateChildren` matches the old and new child lists: it syncs from the top while `canUpdate` holds, then from the bottom, then for the middle it builds a map from key to old element for keyed children. New widgets with a matching key reuse that element even if it moved; un-keyed old children left in the middle are deactivated, not reused, and so are keyed leftovers. This is why keys are needed when stateful items are reordered or removed.
 
 ### Q12. What are the layer tree and semantics tree, and who builds them?
 

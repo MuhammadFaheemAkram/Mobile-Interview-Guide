@@ -45,13 +45,13 @@ Because initializer lists run before any body, a final field is guaranteed to be
 
 ### Primary constructors (Dart 3.13)
 
-A **primary constructor** declares parameters in the class header. Each parameter marked `final` or `var` also declares a field with that name, so a value class becomes one line:
+A **primary constructor** declares parameters in the class header. Each parameter marked `final` or `var` also declares a field with that name, so a simple data class becomes one line (it does not generate `==`, `hashCode` or `copyWith`):
 
 ```dart
 class Point(final int x, final int y);
 ```
 
-The class can still have a body with getters, methods and other constructors. Dart 3.13 also added a shorter `new` and `factory` syntax for constructors declared inside the body. When to use primary constructors:
+The class can still have a body with getters, methods and other constructors, but any other generative constructor must redirect to the primary one. Dart 3.13 also added a shorter `new` and `factory` syntax for constructors declared inside the body. When to use primary constructors:
 
 - **Use them** for small value types, DTOs, events, state classes and simple services where the constructor only stores parameters.
 - **Avoid them** when the constructor has validation logic, complex initializer lists, or many named parameters with documentation per parameter; an explicit constructor stays easier to read and document.
@@ -59,7 +59,7 @@ The class can still have a body with getters, methods and other constructors. Da
 
 ### Implicit interfaces
 
-Every class declares an interface containing all its instance members (fields appear as getters and setters). Any other class can `implements` it and must then provide every member, inheriting no code. This is why Dart has no separate `interface` keyword for contracts before Dart 3, and why mocking libraries can implement any class. `extends` inherits implementation; `implements` inherits only the contract.
+Every class declares an interface containing all its instance members (fields appear as getters and setters). Any other class can `implements` it and must then provide every member, inheriting no code. This is why Dart has no separate `interface` keyword for contracts before Dart 3, and why mocking libraries can implement any class that is not `base`, `final` or `sealed`. `extends` inherits implementation; `implements` inherits only the contract.
 
 ### Dart 3 class modifiers
 
@@ -84,7 +84,7 @@ Modifiers restrict what code **outside the declaring library** may do. Inside th
 
 The columns describe use from **another library**. What each modifier protects:
 
-- `base`: guarantees every subtype inherits your implementation, so private members and invariants are always present. Nobody can fake the type with `implements`.
+- `base`: guarantees every subtype inherits from your class, so its private members are always present. Subclasses can still override public methods. Nobody can fake the type with `implements`.
 - `interface`: a contract others may implement but not inherit, so you can change method bodies without breaking subclasses that relied on internal call order.
 - `final`: closes the type completely outside the library. Safe to add members without breaking anyone.
 - `sealed`: implicitly abstract, its direct subtypes are a closed set known to the compiler, which enables exhaustive `switch`.
@@ -117,7 +117,7 @@ class Money {
   factory Money.fromJson(Map<String, Object?> json) {
     final amount = json['amount'];
     final currency = json['currency'];
-    if (amount is! int || currency is! String) {
+    if (amount is! int || amount < 0 || currency is! String) {
       throw FormatException('Invalid money: $json');
     }
     return Money(amount, currency);
@@ -229,7 +229,8 @@ abstract interface class PaymentGateway {
   Future<void> charge(int amountMinor);
 }
 
-/// Subclasses must inherit our implementation, so _audit always runs.
+/// Outside code must extend this class, so it cannot fake it with `implements`.
+/// `base` does not stop a subclass overriding charge(); @nonVirtual flags that.
 abstract base class AuditedGateway implements PaymentGateway {
   @override
   Future<void> charge(int amountMinor) async {
@@ -249,7 +250,7 @@ final class StripeLikeGateway extends AuditedGateway {
 }
 
 /// A namespace for constants that cannot be instantiated or subclassed.
-abstract final class Durations {
+abstract final class AppDurations {
   static const short = Duration(milliseconds: 150);
   static const medium = Duration(milliseconds: 300);
 }
@@ -352,7 +353,7 @@ Callers write `t.celsius = 20` whether `celsius` is a field or a setter, so you 
 
 ### Q1. What are the four pillars of OOP and how does Dart support each?
 
-Encapsulation through library-private `_` members, getters and setters, and class modifiers. Abstraction through abstract classes and implicit interfaces, with `abstract interface class` for pure contracts. Inheritance through single `extends`, plus mixins for horizontal reuse. Polymorphism through overriding with dynamic dispatch, interface implementation, and generics; Dart does not have method overloading. A good answer then gives a Flutter example, such as every widget being polymorphic through `build`, or a repository interface with a network and a fake implementation.
+Encapsulation through library-private `_` members, getters and setters, and class modifiers. Abstraction through abstract classes and implicit interfaces, with `abstract interface class` for pure contracts. Inheritance through single `extends`, plus mixins for horizontal reuse. Polymorphism through overriding with dynamic dispatch, interface implementation, and generics; Dart does not have method overloading. A good answer then gives a Flutter example, such as every `StatelessWidget` being polymorphic through `build`, or a repository interface with a network and a fake implementation.
 
 ### Q2. What is the difference between a generative and a factory constructor?
 
@@ -368,7 +369,7 @@ Since Dart 2.17 you can write `super.key` in a constructor's parameter list to p
 
 ### Q5. What are primary constructors and when would you use them?
 
-Dart 3.13 made primary constructors stable: you declare constructor parameters in the class header, and parameters marked `final` or `var` also declare fields, so `class Point(final int x, final int y);` is a complete value class. I use them for small immutable types such as events, DTOs, value objects and simple state classes, where the constructor does nothing but store. I keep explicit constructors when there is validation, complex initialization, or a public API where each parameter needs documentation. On a team, the important thing is a consistent convention and a lint, not mixing styles randomly.
+Dart 3.13 made primary constructors stable: you declare constructor parameters in the class header, and parameters marked `final` or `var` also declare fields, so `class Point(final int x, final int y);` is a complete class with two fields and a constructor. It does not add `==`, `hashCode` or `copyWith`. I use them for small immutable types such as events, DTOs, value objects and simple state classes, where the constructor does nothing but store. I keep explicit constructors when there is validation, complex initialization, or a public API where each parameter needs documentation. On a team, the important thing is a consistent convention and a lint, not mixing styles randomly.
 
 ### Q6. What is an implicit interface?
 
@@ -376,7 +377,7 @@ Every class defines an interface of its public instance members. Any class can `
 
 ### Q7. Explain the Dart 3 class modifiers and give a use case for each.
 
-`base` forces outside subtypes to extend, so your private members and invariants are always inherited; use it for a framework base class whose template method must always run. `interface` allows implementing but not extending, so you can change internal behaviour without breaking subclasses; good for service contracts. `final` forbids both outside the library, so you can evolve the class freely; good for concrete implementations and value types. `sealed` makes a closed, implicitly abstract family whose direct subtypes are all in the same library, enabling exhaustive `switch`; ideal for UI state, results and events. `mixin class` lets one declaration be used both as a class and as a mixin. `abstract final class` is the idiom for a static-only namespace.
+`base` forces outside subtypes to extend, so your private members and state are always inherited; use it for a framework base class that must not be faked with `implements` (a subclass can still override public methods). `interface` allows implementing but not extending, so you can change internal behaviour without breaking subclasses; good for service contracts. `final` forbids both outside the library, so you can evolve the class freely; good for concrete implementations and value types. `sealed` makes a closed, implicitly abstract family whose direct subtypes are all in the same library, enabling exhaustive `switch`; ideal for UI state, results and events. `mixin class` lets one declaration be used both as a class and as a mixin. `abstract final class` is the idiom for a static-only namespace.
 
 ### Q8. What is the difference between method overloading and overriding, and how do you live without overloading?
 

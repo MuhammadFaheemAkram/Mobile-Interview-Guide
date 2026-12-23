@@ -25,13 +25,13 @@ static bool canUpdate(Widget oldWidget, Widget newWidget) {
 }
 ```
 
-For a parent with many children (`Row`, `Column`, `ListView`, `Stack`), `updateChildren` compares the old and new child lists:
+For a parent with a fixed child list (`Row`, `Column`, `Stack`; lazy lists work by index, see below), `updateChildren` compares the old and new child lists:
 
 1. Walk from the **top** while `canUpdate` succeeds, updating in place.
 2. Walk from the **bottom** the same way.
-3. For the remaining middle section, build a map from **key to old element** for the old keyed children.
-4. For each new widget in the middle, if it has a key found in the map, reuse that element (even if it moved). Un-keyed widgets reuse an old un-keyed element at the same position if `canUpdate` allows.
-5. Deactivate any old element that was not reused.
+3. For the remaining middle section, build a map from **key to old element** for the old keyed children. Old un-keyed children here are deactivated.
+4. For each new widget in the middle, if it has a key found in the map, reuse that element (even if it moved). Un-keyed widgets in the middle always get a new element.
+5. Deactivate any keyed old element that was not reused.
 
 Two consequences follow directly:
 
@@ -40,7 +40,7 @@ Two consequences follow directly:
 
 ### The classic swap bug
 
-Two tiles, each a `StatefulWidget` that picks a random colour in `initState` and stores it in its `State`:
+Two tiles, each a `StatefulWidget` that picks a random colour once and stores it in its `State`:
 
 ```dart
 import 'dart:math';
@@ -121,7 +121,7 @@ List<Widget> _tiles = [
 Now the keys differ at each position, the top and bottom scans stop immediately, the middle section uses the key map, and each element moves with its widget. Note that if the colour were a field of the *widget* (a stateless tile), the swap would work without keys, because the configuration itself moves. Keys matter when **state lives in the element**.
 
 > [!TRAP]
-> Putting the key on the wrong widget. If each tile is wrapped in `Padding(child: ColorTile(key: ...))`, the `Row`'s direct children are two un-keyed `Padding`s. They match positionally, so the swap bug comes back. The key must go on the **top-most widget of the subtree being moved**, the direct child of the parent whose list changes: `Padding(key: ..., child: ColorTile())`.
+> Putting the key on the wrong widget. If each tile is wrapped in `Padding(child: ColorTile(key: ...))`, the `Row`'s direct children are two un-keyed `Padding`s. They match positionally, and then inside each `Padding` the old and new tile keys differ, so both tiles are destroyed and recreated: instead of swapping, you get two brand new random colours. The key must go on the **top-most widget of the subtree being moved**, the direct child of the parent whose list changes: `Padding(key: ..., child: ColorTile())`.
 
 ### Kinds of keys
 
@@ -155,7 +155,7 @@ A **GlobalKey** must be unique across the entire app. The `BuildOwner` keeps a r
 
 1. **Reparenting.** If a widget with a `GlobalKey` disappears from one place and appears in another place **in the same frame**, `inflateWidget` finds the element in the inactive list (`_retakeInactiveElement`), detaches it from its old parent and activates it at the new location. The `State` and the whole subtree, including render objects, survive.
 2. **Access from outside.** `key.currentState`, `key.currentContext` and `key.currentWidget` let other code reach the element. `GlobalKey<FormState>` is the canonical example.
-3. **Uniqueness enforcement.** Two widgets with the same global key in one frame throw "Multiple widgets used the same GlobalKey".
+3. **Uniqueness enforcement.** Two widgets with the same global key in one frame throw "Multiple widgets used the same GlobalKey" in debug builds.
 
 ```mermaid
 sequenceDiagram
@@ -172,14 +172,14 @@ sequenceDiagram
 Costs and pitfalls:
 
 - **Creating a `GlobalKey` in `build`** gives a new key every rebuild. The element is destroyed and recreated each time, and `currentState` points to a fresh state. Always store global keys in `State` fields or a long-lived object.
-- **Reparenting is not free**: the subtree's render objects are detached and reattached, layout and paint rerun, and inherited dependencies are re-resolved (`didChangeDependencies` runs if the new location has different inherited values).
+- **Reparenting is not free**: the subtree's render objects are detached and reattached, layout and paint rerun, and inherited dependencies are re-resolved (`didChangeDependencies` runs again if the element had any inherited dependencies, even if the values are the same).
 - **Coupling**: reaching into another widget's state through `currentState` is an imperative escape hatch. It makes data flow implicit and hard to test. Prefer lifting state up or passing a controller.
 - **Reparenting only works within one frame.** If the widget is absent for a frame, the element is unmounted and the state is gone.
-- **Duplicates crash.** A global key in a list item template, a reused screen pushed twice, or a key held in a global variable used by two instances all lead to the duplicate key error.
+- **Duplicates are an error.** A global key in a list item template, a reused screen pushed twice, or a key held in a global variable used by two instances all lead to the duplicate key error in debug. Release builds skip the check, and the subtree can simply go missing from one of the two places.
 
 ### PageStorageKey
 
-`PageStorage` is a bucket where scrollables and `ExpansionTile`-like widgets save small pieces of UI state (for example the scroll offset) keyed by their position and any `PageStorageKey` up the tree. A `PageStorageKey` gives that saved state a stable identifier, so when a tab's subtree is destroyed and rebuilt (as `TabBarView` does with offscreen tabs), the list restores its offset.
+`PageStorage` is a bucket where scrollables and `ExpansionTile`-like widgets save small pieces of UI state (for example the scroll offset) keyed by the `PageStorageKey`s on the widget and its ancestors. With no such key nothing is saved. The key gives the saved state a stable identifier, so when a tab's subtree is destroyed and rebuilt (as `TabBarView` does with offscreen tabs), the list restores its offset.
 
 ```dart
 TabBarView(
@@ -222,7 +222,7 @@ ListView.builder(
 )
 ```
 
-`ReorderableListView` and `Dismissible` **require** keys on their items, and assert if they are missing.
+`ReorderableListView` and `Dismissible` **require** keys: the list throws in debug if an item has none, and `Dismissible`'s `key` is a required constructor parameter.
 
 > [!TRAP]
 > Using the index as a key: `ValueKey(index)`. It is the same as no key for reorders and removals, because index 3 is always index 3. The key must identify the *item*, not the *slot*.
@@ -240,7 +240,7 @@ AnimatedSwitcher(
 )
 ```
 
-Same rule for `AnimatedCrossFade`-like patterns, `PageTransitionSwitcher` from the `animations` package, and any widget that compares children by `canUpdate`.
+Same rule for `PageTransitionSwitcher` from the `animations` package and any widget that compares children by `canUpdate`.
 
 > [!SENIOR]
 > Explain keys as "identity for reconciliation" and you can answer any variant: the right key is the most stable identifier of the thing whose state you want to keep, placed on the top-most widget that moves, with the smallest scope that works. Local keys by default, `GlobalKey` only for reparenting or imperative access, and never a key that is recreated every build unless resetting state is the goal.
@@ -372,7 +372,7 @@ Yes. If the colour is a constructor argument, the configuration moves with the w
 
 ### Q4. Where should the key go?
 
-On the top-most widget of the subtree being moved, which is the direct child of the parent whose child list changes. Keys are only compared among siblings. A key on a widget nested inside a `Padding` does not help the parent match the `Padding`s.
+On the top-most widget of the subtree being moved, which is the direct child of the parent whose child list changes. Keys are only compared among siblings. A key on a widget nested inside a `Padding` does not help the parent match the `Padding`s; the nested widget is just recreated when its key changes under the same `Padding`.
 
 ### Q5. What is the difference between ValueKey, ObjectKey and UniqueKey?
 
@@ -388,7 +388,7 @@ Reparent: move a subtree to a different parent within the same frame while keepi
 
 ### Q8. What are the costs and pitfalls of GlobalKey?
 
-Registration in a global map, reparenting work (detach, reattach, relayout, re-resolve inherited dependencies), coupling through imperative access to another widget's state, and crashes when duplicated. Recreating one in `build` destroys state every rebuild. Use them for `Form` validation, navigator keys and genuine reparenting, and prefer lifting state up or controllers otherwise.
+Registration in a global map, reparenting work (detach, reattach, relayout, re-resolve inherited dependencies), coupling through imperative access to another widget's state, and duplicate key errors. Recreating one in `build` destroys state every rebuild. Use them for `Form` validation, navigator keys and genuine reparenting, and prefer lifting state up or controllers otherwise.
 
 ### Q9. How does a GlobalKey reparent a widget internally?
 

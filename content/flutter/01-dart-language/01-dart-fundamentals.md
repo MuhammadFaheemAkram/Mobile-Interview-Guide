@@ -13,7 +13,7 @@ Dart is a client-optimized, object-oriented, garbage-collected language with a *
 - **Fast production apps**: an AOT compiler that produces native machine code with predictable startup and no warm-up.
 - **One language for UI**: a syntax that reads well as a declarative tree, plus collection `if`/`for`, cascades and named parameters that make widget code compact.
 
-Interviewers use fundamentals to calibrate you. A junior answer lists keywords. A senior answer explains *why* `const` widgets skip rebuild work, why `1 == 1.0` behaves differently from `identical(1, 1.0)` on the web, and why `_private` is a library boundary rather than a class boundary.
+Interviewers use fundamentals to calibrate you. A junior answer lists keywords. A senior answer explains *why* `const` widgets skip rebuild work, why `identical(1, 1.0)` is `false` on a phone but `true` in a JavaScript web build, and why `_private` is a library boundary rather than a class boundary.
 
 ## How it works under the hood
 
@@ -87,7 +87,7 @@ Interpolation (`'Hello $name, ${user.age + 1}'`) calls `toString()` on each valu
 
 ### Libraries, `part`, `export` and privacy
 
-Every Dart file is a **library**. `import` brings in another library's public names, with `show`, `hide`, `as` (prefix) and `deferred as` (lazy loading, used on web).
+Every Dart file is a **library**, except `part` files, which belong to the library that includes them. `import` brings in another library's public names, with `show`, `hide`, `as` (prefix) and `deferred as` (lazy loading, used on web).
 
 - `export 'src/foo.dart';` re-exports names so a package can offer one public entry file while keeping implementation in `lib/src/`.
 - `part` / `part of` splits **one** library across several files. Parts share the same namespace and privacy. Today `part` is mostly used for generated code (`user.g.dart`, `user.freezed.dart`).
@@ -156,8 +156,9 @@ class Request {
 void main() {
   String? name;
   print(name ?? 'guest'); // ?? : value if left is null
+  print(name?.length); // ?. : null-aware member access, prints null here
   name ??= 'admin'; // ??= : assign only if null
-  print(name?.length); // ?. : null-aware member access
+  print(name.length); // 5 : name was promoted to String by ??=
 
   // .. cascade: call several members on the same object, expression returns the object
   Request()
@@ -176,7 +177,7 @@ void main() {
   print(all); // [0, 1, 2]
 
   print(7 ~/ 2); // 3 : integer division
-  print(-7 % 3); // 2 : modulo is always non-negative for a positive divisor
+  print(-7 % 3); // 2 : Dart's modulo result is never negative
   print((-7).remainder(3)); // -1 : remainder keeps the sign of the dividend
 
   Object value = 'hi';
@@ -232,7 +233,7 @@ Object createClient() => Object();
 > `const` collection literals compile fine when you call `add`, then throw `UnsupportedError` at runtime. The type is still `List<int>`; immutability is a runtime property of that instance.
 
 > [!SENIOR]
-> Fundamentals become team policy at scale. A strong lead answer mentions the `analysis_options.yaml` that enforces them: `strict-casts`, `strict-inference` and `strict-raw-types` so `dynamic` cannot leak in, `prefer_const_constructors` and `prefer_final_locals` so immutability is the default, and a rule that server IDs are `String` so the web build cannot corrupt them. Lints turn interview knowledge into something every pull request gets for free.
+> Fundamentals become team policy at scale. A strong lead answer mentions the `analysis_options.yaml` that enforces them: `strict-casts`, `strict-inference` and `strict-raw-types` so `dynamic` cannot leak in (Dart 3.13 added the lints `no_dynamic_casts` and `no_raw_types` to replace the first and the last), `prefer_const_constructors` and `prefer_final_locals` so immutability is the default, and a rule that server IDs are `String` so the web build cannot corrupt them. Lints turn interview knowledge into something every pull request gets for free.
 
 ## Interview questions
 
@@ -258,7 +259,7 @@ There are no `public`, `private` or `protected` keywords. An identifier starting
 
 ### Q6. What is the difference between `==` and `identical`?
 
-`identical` checks reference identity and cannot be overridden. `==` is an overridable operator that defaults to identity in `Object`. Value types such as `String`, `int`, records, and well-written model classes override it to compare content. If you override `==` you must override `hashCode` consistently, or `Set` and `Map` break. Two quirks to mention: constants are canonicalized, so `identical(const A(), const A())` is true, and on the web `identical(1, 1.0)` is true because both are JS numbers.
+`identical` checks reference identity and cannot be overridden. `==` is an overridable operator that defaults to identity in `Object`. Value types such as `String`, `int`, records, and well-written model classes override it to compare content. If you override `==` you must override `hashCode` consistently, or `Set` and `Map` break. Two quirks to mention: constants are canonicalized, so `identical(const A(), const A())` is true, and in a dart2js web build `identical(1, 1.0)` is true because both are JS numbers.
 
 ### Q7. Which types are mutable and which are immutable in Dart?
 
@@ -324,7 +325,7 @@ Write a function that takes an `int` and returns the smallest multiple of 100 th
 
 ```dart
 int roundUpToHundred(int n) {
-  if (n <= 0) return 0; // define behaviour for non-positive input explicitly
+  if (n < 0) return (n ~/ 100) * 100; // ~/ truncates toward zero, so this already rounds up
   return ((n + 99) ~/ 100) * 100; // integer division avoids double rounding
 }
 

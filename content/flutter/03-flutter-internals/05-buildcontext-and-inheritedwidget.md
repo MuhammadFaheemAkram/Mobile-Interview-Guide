@@ -29,7 +29,7 @@ The key facts:
 | `findAncestorWidgetOfExactType<T>()` | Walks the `parent` chain |
 | `findAncestorStateOfType<T>()` | Walks parents, checking `StatefulElement.state` |
 | `findRenderObject()` | Its own or the nearest descendant render object |
-| `mounted` | Whether the element is still active in the tree |
+| `mounted` | Whether the element has not been unmounted yet |
 | `owner` | The `BuildOwner` |
 
 Two consequences matter constantly:
@@ -97,7 +97,7 @@ Important: dependents are rebuilt **even if a `const` widget or an unchanged par
 | `findAncestorStateOfType<T>()` | No | O(depth) | Imperative access to an ancestor's state, as `Navigator.of` and `Scaffold.of` do |
 | `findRootAncestorStateOfType<T>()` | No | O(depth) | The outermost match, for example the root navigator |
 
-This is the distinction behind Provider's `context.watch<T>()` (registers) vs `context.read<T>()` (does not), and why `read` in `build` is a lint warning: the widget would not rebuild when the value changes.
+This is the distinction behind Provider's `context.watch<T>()` (registers) vs `context.read<T>()` (does not), and why Provider's documentation tells you not to call `read` in `build`: the widget would not rebuild when the value changes.
 
 > [!TRAP]
 > Calling `dependOnInheritedWidgetOfExactType` (for example `Theme.of(context)`) in `initState` throws, because the element is not fully mounted and dependencies registered there would never trigger `didChangeDependencies` correctly. Do it in `didChangeDependencies` or `build`. Reading without subscribing (`getInheritedWidgetOfExactType`) is allowed, or use `context.read` in Provider.
@@ -180,7 +180,7 @@ Future<void> _save() async {
 After an `await`, the element may have been unmounted. Using its context then can throw, show a dialog on the wrong screen, or leak. Rules:
 
 - Check `context.mounted` (in a `StatelessWidget` or a function receiving a context) or `mounted` (inside `State`, which checks that the state's element is still attached) **after every await** before using the context.
-- Prefer capturing what you need **before** the gap: `final navigator = Navigator.of(context); final messenger = ScaffoldMessenger.of(context);` then use those objects after the await. They stay valid even if this element unmounts.
+- Prefer capturing what you need **before** the gap: `final navigator = Navigator.of(context); final messenger = ScaffoldMessenger.of(context);` then use those objects after the await. They stay usable even if this element unmounts. But never `pop()` a captured navigator without a `mounted` check: if the user already left, you would pop the screen below.
 - The `use_build_context_synchronously` lint catches most violations.
 
 > [!SENIOR]
@@ -199,8 +199,8 @@ After an `await`, the element may have been unmounted. Using its context then ca
 **Riverpod** uses `InheritedWidget` only to **locate the container**:
 
 - `ProviderScope` creates a `ProviderContainer` and exposes it through an inherited widget (`UncontrolledProviderScope`).
-- `ConsumerWidget`'s element finds the container from its context once, then subscribes to individual providers through the container's own listener system (`ref.watch`), calling `markNeedsBuild` when a watched provider changes.
-- State lives in the container, not in the widget tree, which is why Riverpod providers can be read outside widgets, overridden in tests by building a new `ProviderScope`, and are not affected by where in the tree you read them, unlike Provider, whose values are scoped to subtrees.
+- `ConsumerWidget`'s element finds the container from its context (and switches if the scope above it changes), then subscribes to individual providers through the container's own listener system (`ref.watch`), calling `markNeedsBuild` when a watched provider changes.
+- State lives in the container, not in the widget tree, which is why Riverpod providers can be read outside widgets, overridden in tests by building a new `ProviderScope`, and give the same value wherever in the tree you read them (unless a nested `ProviderScope` overrides them), unlike Provider, whose values are scoped to subtrees.
 
 ## Code examples
 
@@ -368,7 +368,7 @@ Because the context passed belongs to an element above the `Scaffold`, usually t
 
 ### Q10. How do you safely use a context after an await?
 
-Check `context.mounted` (or `mounted` in `State`) after the await and return if it is false. Or capture the objects you need, such as the `NavigatorState` or `ScaffoldMessengerState`, before the await and use them afterwards. The `use_build_context_synchronously` lint flags unsafe uses.
+Check `context.mounted` (or `mounted` in `State`) after the await and return if it is false. Or capture the objects you need, such as the `NavigatorState` or `ScaffoldMessengerState`, before the await and use them afterwards (but still check `mounted` before popping, or you may pop the wrong screen). The `use_build_context_synchronously` lint flags unsafe uses.
 
 ### Q11. How does Provider use InheritedWidget, and what is the difference between `watch`, `read` and `select`?
 
@@ -376,7 +376,7 @@ Provider wraps values in a custom inherited element that manages creation, dispo
 
 ### Q12. How is Riverpod's use of InheritedWidget different from Provider's?
 
-Riverpod uses an inherited widget only to find the `ProviderContainer` created by `ProviderScope`. State lives in the container, and widgets subscribe to providers through `ref.watch`, which uses the container's listeners and calls `markNeedsBuild` directly. So Riverpod providers are global declarations independent of tree position, can be read outside widgets, and are overridden in tests with a new `ProviderScope`, while Provider's values are scoped to the subtree where they are inserted.
+Riverpod uses an inherited widget only to find the `ProviderContainer` created by `ProviderScope`. State lives in the container, and widgets subscribe to providers through `ref.watch`, which uses the container's listeners and calls `markNeedsBuild` directly. So Riverpod providers are global declarations independent of tree position (unless a nested `ProviderScope` overrides them), can be read outside widgets, and are overridden in tests with a new `ProviderScope`, while Provider's values are scoped to the subtree where they are inserted.
 
 ### Q13. Design question: you need a value available to a whole feature subtree, changing several times per second, read by 200 widgets of which only 10 care about the fast-changing part. How do you avoid rebuilding all 200?
 

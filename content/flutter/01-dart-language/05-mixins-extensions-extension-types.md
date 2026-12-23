@@ -13,7 +13,7 @@ Dart gives you three ways to add behaviour to a type without classic inheritance
 - **Extension methods** add members to an existing type you do not own, resolved **statically** at compile time.
 - **Extension types** (Dart 3.3) wrap an existing representation in a new static type with **zero runtime cost**.
 
-Every Flutter developer uses all three daily: `SingleTickerProviderStateMixin`, `context.colorScheme`-style extensions, and extension types underneath `dart:js_interop`. Interviewers love the mixin ordering question ("a class extends A and mixes in B and C, all define `m()`; which one runs?"), the abstract class versus mixin comparison, and the static dispatch trap of extensions on `dynamic`.
+All three show up in Flutter code: `SingleTickerProviderStateMixin`, `context.colorScheme`-style extensions, and extension types underneath `dart:js_interop`. Interviewers love the mixin ordering question ("a class extends A and mixes in B and C, all define `m()`; which one runs?"), the abstract class versus mixin comparison, and the static dispatch trap of extensions on `dynamic`.
 
 ## How it works under the hood
 
@@ -42,7 +42,7 @@ This is why Dart has no diamond problem: there is always exactly one linear chai
 
 ### `on` constraints
 
-`mixin Tracking on BaseScreen` restricts the mixin to classes that extend or implement `BaseScreen`. Two benefits:
+`mixin Tracking on BaseScreen` restricts the mixin to classes whose **superclass** is a subtype of `BaseScreen`. Writing `implements BaseScreen` on the class itself is not enough. Two benefits:
 
 - The mixin can call `BaseScreen` members and `super` methods with full type safety.
 - Misuse is a compile error instead of a runtime surprise.
@@ -56,7 +56,7 @@ Flutter's `SingleTickerProviderStateMixin<T extends StatefulWidget> on State<T>`
 | Purpose | Reuse behaviour across unrelated classes | Share base state and behaviour with a family | Define a contract |
 | How applied | `with` (many allowed) | `extends` (only one) | `implements` (many allowed) |
 | Inherits code | Yes | Yes | No |
-| Generative constructors | No | Yes | Not relevant to implementers |
+| Constructors | No | Yes | Not relevant to implementers |
 | Can be instantiated | No | No | No (if abstract) |
 | Can restrict host type | Yes, with `on` | Not applicable | Not applicable |
 | Relationship | "can do" / "has capability" | "is a" | "behaves like" |
@@ -86,7 +86,7 @@ extension type UserId(String value) {}
 At compile time, `UserId` and `String` are different types: you cannot pass a `String` where a `UserId` is expected. At runtime the wrapper **does not exist**: a `UserId` is just the `String`, so there is no allocation, no indirection and no extra GC pressure.
 
 - `implements String` makes all `String` members available on the extension type, and makes it a subtype of `String`.
-- Without `implements`, only the members you declare are visible, so you can expose a deliberately narrow API.
+- Without `implements`, only the members you declare (plus `Object`'s, such as `toString`) are visible, so you can expose a deliberately narrow API.
 - Because the type is erased, `is` and `as` checks see the representation type. `(someString as Object) is UserId` is true for any string. Extension types give **compile-time** safety, not runtime safety.
 - `dart:js_interop` types such as `JSObject` and `JSString` are extension types, which is how modern web interop is zero-cost.
 
@@ -211,7 +211,7 @@ class _PulseDotState extends State<PulseDot>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
-      _controller.stop(); // save battery in the background
+      _controller.stop(); // frames already stop here; a place to pause real work too
     } else if (state == AppLifecycleState.resumed) {
       _controller.repeat(reverse: true);
     }
@@ -234,7 +234,7 @@ class _PulseDotState extends State<PulseDot>
 }
 ```
 
-Use `SingleTickerProviderStateMixin` for one controller and `TickerProviderStateMixin` for several. Both mute their tickers when the subtree is disabled by `TickerMode`, which is why animations in offstage routes stop consuming frames. For lifecycle events alone, `AppLifecycleListener` is a newer alternative that avoids the observer mixin.
+Use `SingleTickerProviderStateMixin` for one controller and `TickerProviderStateMixin` for several. Both mute their tickers when `TickerMode` disables the subtree, which is why animations in offstage routes stop consuming frames. For lifecycle events alone, `AppLifecycleListener` is a newer alternative that avoids the observer mixin.
 
 ### Extension methods: BuildContext, nullable and generic
 
@@ -336,7 +336,7 @@ void main() {
 > Extensions are **statically** dispatched. Calling an extension method on a `dynamic` value, or on a value whose static type is a supertype, does not find it. Code that decodes JSON into `dynamic` and then calls `value.toMoney()` crashes at runtime.
 
 > [!TRAP]
-> "Extension types are type-safe wrappers." Only at compile time. At runtime `UserId` is a `String`, so `is UserId` is true for any string and a cast from `Object` is unchecked. Validate in a factory constructor, and use a real class when you need runtime distinction, such as a `Set<Object>` holding both IDs.
+> "Extension types are type-safe wrappers." Only at compile time. At runtime `UserId` is a `String`, so `is UserId` is true for any string, and a cast from `Object` only checks that the value is a `String`. Validate in a factory constructor, and use a real class when you need runtime distinction, such as a `Set<Object>` holding both IDs.
 
 > [!WARNING]
 > Mixins that hold resources (timers, subscriptions, observers) must clean up in an overridden `dispose` that calls `super.dispose()`. Forgetting the `super` call breaks every other mixin in the chain, because the chain is a real superclass chain.
@@ -351,7 +351,7 @@ void main() {
 
 ### Q1. What is a mixin and how is it different from inheritance?
 
-A mixin is a reusable set of members applied to a class with `with`. Unlike `extends`, a class can apply many mixins, and mixins model capabilities ("can animate", "can log") rather than an "is a" relationship. Mixins cannot be instantiated and cannot declare generative constructors. Under the hood each application creates an intermediate class in a single linear superclass chain, so behaviour is reused without multiple inheritance's ambiguity.
+A mixin is a reusable set of members applied to a class with `with`. Unlike `extends`, a class can apply many mixins, and mixins model capabilities ("can animate", "can log") rather than an "is a" relationship. Mixins cannot be instantiated and cannot declare constructors. Under the hood each application creates an intermediate class in a single linear superclass chain, so behaviour is reused without multiple inheritance's ambiguity.
 
 ### Q2. If a class uses inheritance and several mixins that define the same method, which one wins?
 
@@ -363,7 +363,7 @@ Because mixin application is linearized into one superclass chain. There is neve
 
 ### Q4. What does `on` do in a mixin declaration?
 
-It restricts which classes may use the mixin to subtypes of the given type, and it lets the mixin call that type's members, including `super` calls, with static type safety. Without `on`, the mixin's superclass is `Object`, so it cannot call `super.handle()` for a method `Object` does not have. Flutter's ticker provider mixins use `on State<T>` so they can rely on the state lifecycle and `context`.
+It restricts the mixin to classes whose superclass is a subtype of the given type, and it lets the mixin call that type's members, including `super` calls, with static type safety. Without `on`, the mixin's superclass is `Object`, so it cannot call `super.handle()` for a method `Object` does not have. Flutter's ticker provider mixins use `on State<T>` so they can rely on the state lifecycle and `context`.
 
 ### Q5. Abstract class versus mixin: when do you use which?
 
@@ -387,7 +387,7 @@ An extension type gives a representation type a new compile-time identity with n
 
 ### Q10. What does `implements` do on an extension type?
 
-It declares that the extension type is a subtype of the given type and exposes that type's members. `extension type Email(String value) implements String` makes every `String` method usable on `Email` and lets you pass an `Email` where a `String` is expected, while a plain `String` still cannot be passed where `Email` is required. Without `implements`, only the members you declare are available, which is useful when you want to hide the representation's API entirely.
+It declares that the extension type is a subtype of the given type and exposes that type's members. `extension type Email(String value) implements String` makes every `String` method usable on `Email` and lets you pass an `Email` where a `String` is expected, while a plain `String` still cannot be passed where `Email` is required. Without `implements`, only the members you declare (and `Object`'s) are available, which is useful when you want to hide the representation's API entirely.
 
 ### Q11. Give real Flutter uses of mixins and extensions.
 

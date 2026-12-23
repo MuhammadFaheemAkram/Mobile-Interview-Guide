@@ -56,12 +56,12 @@ Promotion only applies to things the compiler can trust not to change between th
 | Getters | No | A getter can return a new value every time |
 | `this` in an extension on a nullable type | No | `this` is never promoted |
 
-Since **Dart 3.2**, a private `final` field promotes, as long as nothing else in the library declares a getter or non-final field with the same name, and the class does not have a `noSuchMethod` forwarder that could intercept it.
+Since **Dart 3.2**, a private `final` field promotes, as long as nothing else in the library declares a getter or non-final field with the same name, and no other class in the library gets an implicit `noSuchMethod` forwarder for that name (a hand-written fake in the same file can do this).
 
 ### `!`, `late`, and `required`
 
 - `expr!` is the **null assertion operator**. It casts away nullability and throws a `TypeError` ("Null check operator used on a null value") if the value is null.
-- `late` defers initialization of a non-nullable variable. Without an initializer, a read before the first write throws `LateInitializationError`. With an initializer, it becomes **lazy**: the initializer runs on first read. `late final` without an initializer may be written exactly once.
+- `late` defers initialization of a non-nullable variable. Without an initializer, a read before the first write throws `LateInitializationError`. With an initializer, it becomes **lazy**: the initializer runs on first read. `late final` without an initializer may be written at most once.
 - `required` marks a named parameter as mandatory. A non-nullable named parameter must be either `required` or have a default value.
 
 ### Null-aware operators and elements
@@ -173,7 +173,7 @@ List<String> chips(String? category, String? brand) => [
 > "`late` fields are always lazy." Only when they have an initializer. `late int x;` is just "assigned later", and reading it early throws.
 
 > [!TRAP]
-> Null-aware chains short-circuit the **whole chain**. `user?.address.city` does not need `?.` before `city` when `address` is non-nullable; adding it hides intent and triggers a lint.
+> Null-aware chains short-circuit the **whole chain**. `user?.address.city` does not need `?.` before `city` when `address` is non-nullable; adding it hides intent and triggers an analyzer warning.
 
 > [!SENIOR]
 > Treat nullability as part of API design. At layer boundaries (JSON, platform channels, deep links) values are untrusted, so parse once into non-nullable domain types and fail loudly there. Inside the domain, `null` should mean exactly one thing ("absent"), never "loading" or "error". Track `!` usage in code review the way you would track `catch (e) {}`: each one is a claim about an invariant.
@@ -202,7 +202,7 @@ It is a runtime cast from `T?` to `T` that throws `TypeError` if the value is nu
 
 ### Q6. Explain `late`, `LateInitializationError`, and lazy initialization.
 
-`late` lets you declare a non-nullable variable without initializing it immediately. Reading it before writing throws `LateInitializationError`. `late final` can be assigned once; assigning twice throws. If you give `late` an initializer, it becomes lazy: the initializer runs on first access, and it can use `this`, which a normal field initializer cannot. Top-level and static variables are already lazy, so `late` only adds value on instance fields and locals. The risk is that you trade a compile-time check for a runtime crash, and there is no API to ask whether a `late` variable has been set.
+`late` lets you declare a non-nullable variable without initializing it immediately. Reading it before writing throws `LateInitializationError`. `late final` can be assigned once; assigning twice throws. If you give `late` an initializer, it becomes lazy: the initializer runs on first access, and it can use `this`, which a normal field initializer cannot. Top-level and static variables with an initializer are already lazy, so `late` adds nothing there; it matters on instance fields, locals, and variables you assign later. The risk is that you trade a compile-time check for a runtime crash, and there is no API to ask whether a `late` variable has been set.
 
 ### Q7. When do you use `required` versus a default value versus a nullable parameter?
 

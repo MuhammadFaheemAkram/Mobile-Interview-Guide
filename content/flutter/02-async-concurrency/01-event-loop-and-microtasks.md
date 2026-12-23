@@ -64,7 +64,7 @@ flowchart TD
 
 ### Why `then` on a pending future is synchronous
 
-When a `_Future` completes with a value, it walks its listener list and calls each `then` callback right there. If a callback returns a plain value, the chained future completes too, and its listeners run in the same loop. That is why a chain like `Future(() => 1).then(...).then(...)` runs entirely inside the one timer event. Only listeners added **after** completion get a fresh microtask.
+When a `_Future` completes with a value, it walks its listener list and calls each `then` callback right there. If a callback returns a plain value, the chained future completes too, and its listeners run in the same loop. That is why a chain like `Future(() => 1).then(...).then(...)` runs entirely inside the one timer event. Only listeners added **after** completion get a fresh microtask. Note that calling `complete()` on a normal `Completer` does not run listeners on the spot: it completes the future in a microtask. Only `Completer.sync()` runs them inside the `complete()` call.
 
 ### What `await` turns into
 
@@ -137,7 +137,7 @@ Future<List<String>> normalizeInChunks(
 ### Running code after the current frame
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class ScrollToEnd extends StatefulWidget {
   const ScrollToEnd({super.key, required this.items});
@@ -188,6 +188,7 @@ class _ScrollToEndState extends State<ScrollToEnd> {
 ### Observing the scheduler phase
 
 ```dart
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
 void logPhase(String label) {
@@ -410,7 +411,7 @@ A frame is an event posted by the engine on vsync. Inside it, `SchedulerBinding`
 
 ### Q12. What is microtask starvation and how would you detect it?
 
-If code keeps scheduling microtasks, the loop never gets to the event queue, so no timers, I/O, input or frames are processed. In DevTools you see one enormous UI-thread slice with no frame boundaries and the app stops responding without crashing. Typical causes: recursive `scheduleMicrotask`, a stream controller with `sync: true` feeding itself, or a polling loop written with `Future.microtask`. The fix is to yield with a timer (`Future.delayed(Duration.zero)`) or redesign so the work is event-driven.
+If code keeps scheduling microtasks, the loop never gets to the event queue, so no timers, I/O, input or frames are processed. In DevTools you see one enormous UI-thread slice with no frame boundaries and the app stops responding without crashing. Typical causes: recursive `scheduleMicrotask`, a stream listener that keeps adding to its own controller, or a polling loop written with `Future.microtask`. The fix is to yield with a timer (`Future.delayed(Duration.zero)`) or redesign so the work is event-driven.
 
 > [!SENIOR]
 > A strong answer connects the queue model to user-visible performance: a frame is just another event, so anything that holds the loop (a long synchronous parse, a microtask storm, a huge `build`) shows up as a dropped frame on the UI thread. That is the bridge from "event loop trivia" to "I know how to diagnose jank in production".
@@ -515,7 +516,7 @@ Future<List<Entry>> loadIndexInIsolate(List<String> lines) =>
     Isolate.run(() => [for (final line in lines) _parse(line)]);
 ```
 
-The second option keeps the UI thread free entirely, at the cost of copying `lines` in and the result out (the result transfer is cheap because `Isolate.run` uses `Isolate.exit`).
+The second option keeps the UI thread free entirely, at the cost of copying the `lines` list in (the strings themselves are shared) and the result out (the result transfer is cheap because `Isolate.run` uses `Isolate.exit`).
 
 ## Recap
 

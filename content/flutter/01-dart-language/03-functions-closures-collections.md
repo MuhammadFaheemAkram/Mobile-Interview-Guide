@@ -27,7 +27,7 @@ Equality of tear-offs: tearing off the same static function or the same method o
 | Optional positional | `f(int a, [int b = 0])` | Must come after required positional |
 | Named | `f({required int a, int b = 0, int? c})` | Order-free at call site; `required`, default, or nullable |
 
-You cannot mix optional positional and named parameters in one function. Default values must be compile-time constants. Since Dart 2.17, named arguments can be placed anywhere in the argument list, which is why `child:` can go last in widget code.
+You cannot mix optional positional and named parameters in one function. Default values must be compile-time constants. Since Dart 2.17, named arguments can be placed anywhere in the argument list, even before positional ones, so `Text(style: heading, 'Hello')` is legal.
 
 ### Closures and captured variables
 
@@ -47,7 +47,7 @@ Nothing in a `sync*` body runs until something iterates the result.
 
 `Iterable` is the abstraction for "something you can walk". `List`, `Set` and `Map.keys` are iterables. Methods like `map`, `where`, `expand`, `skip`, `take` and `followedBy` return **lazy views**: they store the source and the function, and do the work only when iterated. Iterate twice, pay twice. Call `toList()` or `toSet()` to materialize.
 
-`length`, `last`, and `elementAt(i)` on a lazy iterable walk it, so they are O(n). On a `List` they are O(1).
+`length`, `last`, and `elementAt(i)` on a filtered or generated iterable (`where`, `expand`, `sync*`) walk it, so they are O(n). On a `List` they are O(1). `map` over a `List` is a special case: its `length` comes straight from the source list without calling your function, and `last` and `elementAt(i)` call it for one element only.
 
 ### Collection types
 
@@ -64,8 +64,8 @@ flowchart TD
   C --> K["SplayTreeSet"]
 ```
 
-- `{}` and `Map()` create a `LinkedHashMap`, which **preserves insertion order**. `{1, 2}` and `Set()` create a `LinkedHashSet`. This is a language guarantee, so iterating a JSON-decoded map gives keys in document order.
-- `HashMap` and `HashSet` (from `dart:collection`) drop the ordering bookkeeping and can be slightly lighter.
+- `{}` and `Map()` create a `LinkedHashMap`, which **preserves insertion order**. `{1, 2}` and `Set()` create a `LinkedHashSet`. The core library documents this order, so iterating a JSON-decoded map gives keys in document order (one exception: under dart2js, integer-like keys such as `"10"` come first, because the decoded JavaScript object orders them that way).
+- `HashMap` and `HashSet` (from `dart:collection`) make no ordering promise. Do not expect them to be faster: the VM's default map is a compact hash table and often performs better, so measure before switching.
 - `SplayTreeMap`/`SplayTreeSet` keep keys sorted by a comparator; operations are O(log n) amortized, and recently accessed keys are fast.
 - `Queue` (default implementation `ListQueue`, a circular buffer) gives O(1) `addFirst`, `addLast`, `removeFirst`, `removeLast`.
 - `dart:typed_data` provides `Uint8List`, `Int32List`, `Float64List`, `ByteData` and friends: fixed-length, contiguous, unboxed storage. Use them for image bytes, audio buffers and binary protocols. They also transfer efficiently between isolates.
@@ -74,7 +74,7 @@ flowchart TD
 
 | Operation | `List` | `Set` (hash) | `Map` (hash) | `SplayTreeMap` | `Queue` |
 | --- | --- | --- | --- | --- | --- |
-| Index / key lookup | O(1) | n/a | O(1) average | O(log n) | O(n) via `elementAt` |
+| Index / key lookup | O(1) | n/a | O(1) average | O(log n) | O(1) via `elementAt` (`ListQueue`) |
 | `contains` / `containsKey` | O(n) | O(1) average | O(1) average | O(log n) | O(n) |
 | Add at end | O(1) amortized | O(1) average | O(1) average | O(log n) | O(1) |
 | Add or remove at front | O(n) | n/a | n/a | n/a | O(1) |
@@ -171,6 +171,7 @@ void main() {
 import 'dart:async';
 
 /// Returns a function that only runs [action] after [delay] of silence.
+/// In a widget, keep the Timer in a field instead so dispose() can cancel it.
 void Function(T) debounce<T>(Duration delay, void Function(T) action) {
   Timer? timer;
   return (T value) {
@@ -226,18 +227,18 @@ void main() {
 void main() {
   var calls = 0;
   final source = [1, 2, 3];
-  final doubled = source.map((n) {
+  final big = source.where((n) {
     calls++;
-    return n * 2;
+    return n > 1;
   }); // nothing runs yet
 
   print(calls); // 0
-  print(doubled.length); // walks the iterable: calls is now 3
-  print(doubled.toList()); // walks again: calls is now 6
+  print(big.length); // 2: walks the iterable, calls is now 3
+  print(big.toList()); // [2, 3]: walks again, calls is now 6
   print(calls); // 6
 
-  final cached = source.map((n) => n * 2).toList(); // materialize once
-  print(cached);
+  final cached = source.where((n) => n > 1).toList(); // materialize once
+  print(cached.length); // 2: O(1), the filter does not run again
 }
 ```
 
@@ -341,15 +342,15 @@ A closure is a function that references variables from the scope where it was cr
 
 ### Q4. What is a tear-off, and why does it matter for listeners?
 
-A tear-off is a reference to an existing function, method or constructor without calling it: `print`, `controller.dispose`, `Text.new`. Method tear-offs capture the receiver. Tear-offs of the same method on the same object are equal, so `addListener(_onTick)` followed by `removeListener(_onTick)` works. A lambda such as `() => _onTick()` creates a new object each time, so removing it with another lambda silently fails and leaks the listener. Tear-offs are also slightly cheaper and are what the `unnecessary_lambdas` lint suggests.
+A tear-off is a reference to an existing function, method or constructor without calling it: `print`, `controller.dispose`, `Text.new`. Method tear-offs capture the receiver. Tear-offs of the same method on the same object are equal, so `addListener(_onTick)` followed by `removeListener(_onTick)` works. A lambda such as `() => _onTick()` creates a new object each time, so removing it with another lambda silently fails and leaks the listener. Tear-offs also avoid the extra wrapper call and are what the `unnecessary_lambdas` lint suggests.
 
 ### Q5. Explain `sync*` and `async*`.
 
-They are generator functions. `sync*` returns a lazy `Iterable`; its body runs only as the consumer pulls elements, pausing at each `yield`. `async*` returns a `Stream`; it starts when someone listens, `yield` emits an event, and it can `await` between events. `yield*` delegates to another iterable or stream. Use `sync*` for lazy sequences such as paging through cached rows or tree traversal; use `async*` to turn polling or multi-step async work into a stream, for example a Bloc event handler that emits progress states.
+They are generator functions. `sync*` returns a lazy `Iterable`; its body runs only as the consumer pulls elements, pausing at each `yield`. `async*` returns a `Stream`; it starts when someone listens, `yield` emits an event, and it can `await` between events. `yield*` delegates to another iterable or stream. Use `sync*` for lazy sequences such as paging through cached rows or tree traversal; use `async*` to turn polling or multi-step async work into a stream, for example a repository method that yields upload progress.
 
 ### Q6. Why are Iterables lazy and what are the consequences?
 
-`map`, `where`, `expand`, `take` and similar return views that compute on iteration. That avoids building intermediate lists and allows infinite sequences. The consequences: work is repeated on every iteration, `length` and `last` become O(n), and side effects run unpredictably (or not at all). Rule of thumb: chain lazily, then materialize once with `toList()` when the result is used more than once, especially in `build`.
+`map`, `where`, `expand`, `take` and similar return views that compute on iteration. That avoids building intermediate lists and allows infinite sequences. The consequences: work is repeated on every iteration, `length` and `last` become O(n) after a `where` or `expand`, and side effects run unpredictably (or not at all). Rule of thumb: chain lazily, then materialize once with `toList()` when the result is used more than once, especially in `build`.
 
 ### Q7. What is the difference between `fold` and `reduce`?
 
@@ -357,7 +358,7 @@ They are generator functions. `sync*` returns a lazy `Iterable`; its body runs o
 
 ### Q8. What order does a Dart `Map` iterate in?
 
-The default `Map` from a literal or `Map()` is a `LinkedHashMap`, which iterates in **insertion order**; re-assigning an existing key keeps its original position. `HashMap` makes no ordering promise. `SplayTreeMap` iterates in sorted key order. Insertion order is guaranteed by the core library, so relying on it is safe, and it is why JSON key order is preserved after `jsonDecode`.
+The default `Map` from a literal or `Map()` is a `LinkedHashMap`, which iterates in **insertion order**; re-assigning an existing key keeps its original position. `HashMap` makes no ordering promise. `SplayTreeMap` iterates in sorted key order. Insertion order is guaranteed by the core library, so relying on it is safe, and it is why `jsonDecode` keeps the document's key order (except integer-like keys under dart2js, which come first).
 
 ### Q9. How would you choose between `List`, `Set`, `Map` and `Queue`?
 
@@ -369,7 +370,7 @@ By access pattern. `List` for ordered, indexed data and anything rendered in a l
 
 ### Q11. When do you use `typed_data`?
 
-For binary or numeric data at scale: image bytes, audio samples, sensor buffers, protobuf payloads, cryptography. A `Uint8List` stores raw bytes contiguously with no per-element object, so a 10 MB image is 10 MB, not tens of millions of boxed `int`s. `Image.memory`, file and socket APIs, and platform channels all use `Uint8List`. For moving big buffers to or from an isolate, wrapping them in `TransferableTypedData` avoids a copy.
+For binary or numeric data at scale: image bytes, audio samples, sensor buffers, protobuf payloads, cryptography. A `Uint8List` stores raw bytes contiguously with no per-element object, so a 10 MB image takes about 10 MB. As a plain `List<int>` every byte would occupy a pointer-sized slot of 4 or 8 bytes, so 40 to 80 MB. `Image.memory`, file and socket APIs, and platform channels all use `Uint8List`. For moving big buffers to or from an isolate, `TransferableTypedData` copies the bytes once when you wrap them, then hands them over in constant time.
 
 ### Q12. Write a function that groups words by frequency. What is its complexity?
 

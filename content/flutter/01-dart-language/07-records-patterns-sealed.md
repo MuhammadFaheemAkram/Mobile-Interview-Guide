@@ -157,7 +157,7 @@ Trip? parseTrip(Object? json) {
       case {
         'id': String id,
         'fare': int fare,
-        'driver': {'name': String? driverName}, // nested map pattern, nullable value
+        'driver': {'name': String? driverName}, // both keys must exist; the name may be null
       } when fare >= 0) {
     return Trip(id: id, fareMinor: fare, driverName: driverName);
   }
@@ -346,7 +346,7 @@ With an ordinary abstract class, any library can add subtypes, so a chain of `is
 
 ### Q8. What do enhanced enums add over classic enums?
 
-Fields, a const constructor, methods, getters, static members, implementing interfaces and applying mixins. That lets an enum carry its own data and behaviour (`RideType.car.seats`, `HttpStatus.notFound.isClientError`) instead of scattering `switch` statements across the codebase. Enums are still closed and constant, so they remain exhaustive in switches. Use an enum when cases carry the same kind of constant data; use a sealed class when cases carry different runtime data.
+Fields, a const constructor, methods, getters, static members, implementing interfaces and applying mixins. That lets an enum carry its own data and behaviour (`RideType.car.seats`, `ApiStatus.notFound.isClientError`) instead of scattering `switch` statements across the codebase. Enums are still closed and constant, so they remain exhaustive in switches. Use an enum when cases carry the same kind of constant data; use a sealed class when cases carry different runtime data.
 
 ### Q9. What are dot shorthands and what are their limits?
 
@@ -372,7 +372,7 @@ Map and list patterns combined with typed variable patterns validate structure a
 
 ### Problem 1: Parse a deep link
 
-Given a path like `/trips/123/receipt` or `/profile`, return a sealed `Route` value using list patterns.
+Given a path like `/trips/123/receipt` or `/profile`, return a sealed `AppRoute` value using list patterns.
 
 #### Solution
 
@@ -401,12 +401,13 @@ final class UnknownRoute extends AppRoute {
 }
 
 AppRoute parse(String path) {
-  final segments = Uri.parse(path).pathSegments;
+  final segments = Uri.tryParse(path)?.pathSegments; // null if malformed
   return switch (segments) {
     [] => const HomeRoute(),
     ['profile'] => const ProfileRoute(),
-    ['trips', final id] => TripRoute(id),
-    ['trips', final id, 'receipt'] => TripRoute(id, showReceipt: true),
+    // `/trips/` has segments ['trips', ''], so reject an empty id.
+    ['trips', final id] when id.isNotEmpty => TripRoute(id),
+    ['trips', final id, 'receipt'] when id.isNotEmpty => TripRoute(id, showReceipt: true),
     _ => UnknownRoute(path), // a fallback is right here: input is open-ended
   };
 }
@@ -420,7 +421,7 @@ Note the deliberate `_` arm: the input (a string list) is not a closed set, unli
 
 ### Problem 2: Classify HTTP statuses
 
-Write a switch expression that maps an `int` status to a sealed `ApiError` or success, using relational patterns.
+Write a switch expression that maps an `int` status to a sealed `ApiOutcome`, using relational patterns.
 
 #### Solution
 

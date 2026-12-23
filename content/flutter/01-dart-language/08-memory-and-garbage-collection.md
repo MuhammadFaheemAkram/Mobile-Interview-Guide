@@ -15,7 +15,7 @@ Interviewers ask about memory at senior level for three reasons. They want to kn
 
 ### Heaps and isolates
 
-Each **isolate** is logically an independent heap with its own event loop: no object is ever shared between isolates, so the Dart heap needs no locks for mutation. Since Dart 2.15, isolates started with `Isolate.spawn` belong to the same **isolate group** and share the VM's internal heap structures and compiled code. That makes spawning cheaper and lets `Isolate.exit` hand its result to the receiving isolate without copying, but the programming model is unchanged: Dart objects are not shared, messages are copied (except transfers like `Isolate.exit` and `TransferableTypedData`), and each isolate sees its own globals and singletons.
+Each **isolate** is logically an independent heap with its own event loop: no mutable object is ever shared between isolates, so your Dart code needs no locks. Since Dart 2.15, isolates started with `Isolate.spawn` belong to the same **isolate group** and share one VM-managed heap and compiled code, so a stop-the-world GC pause stops every isolate in the group. That makes spawning cheaper and lets `Isolate.exit` hand its result to the receiving isolate without copying, but the programming model is unchanged: mutable Dart objects are not shared, messages are copied (except immutable objects such as strings, which are passed by reference, and transfers like `Isolate.exit` and `TransferableTypedData`), and each isolate sees its own globals and singletons.
 
 Large memory in Flutter apps often lives **outside** the Dart heap: decoded images, textures, platform views and native buffers are owned by the engine or the OS and referenced from small Dart handle objects. The Dart heap size alone does not tell you the app's memory footprint.
 
@@ -74,10 +74,10 @@ A leak in a GC language means an object you no longer need is still **reachable*
 
 | Pattern | What stays alive | Fix |
 | --- | --- | --- |
-| `AnimationController`, `TextEditingController`, `ScrollController`, `FocusNode` not disposed | Tickers, listeners, native text input connections | `dispose()` in `State.dispose` |
+| `AnimationController`, `TextEditingController`, `ScrollController`, `FocusNode` not disposed | A running ticker, the focus tree or a listener on another object can hold it (one referenced only by its `State` is collected with it, but skipping `dispose` is still a bug) | `dispose()` in `State.dispose` |
 | `StreamSubscription` not cancelled | The subscription keeps the closure, which keeps the `State` | Cancel in `dispose`, or use `StreamBuilder` / state management that owns the subscription |
 | Listener added to a long-lived object (singleton, `ChangeNotifier` service, `WidgetsBinding`) and never removed | The listener closure and the `State` it captures | Remove in `dispose`; store the callback so the same object is removed |
-| Closure capturing `BuildContext` or `State` stored in a global, a timer or a pending `Future` | The whole widget subtree's element and state | Cancel timers, check `context.mounted` after `await`, avoid storing UI callbacks in services |
+| Closure capturing `BuildContext` or `State` stored in a global, a timer or a pending `Future` | The `State` or element and everything it references | Cancel timers, check `context.mounted` after `await`, avoid storing UI callbacks in services |
 | Unbounded global caches (`Map` in a singleton) | Every entry forever | Size limits, LRU eviction, TTL, clearing on logout |
 | Image cache with full-resolution decodes | Native decoded bitmaps, tens of MB each | `cacheWidth`/`cacheHeight` or `ResizeImage`, tune `imageCache.maximumSizeBytes` |
 | Retained routes or `IndexedStack` pages | All their state and images | Keep only what needs to survive; use `AutomaticKeepAlive` selectively |
@@ -100,7 +100,7 @@ A leak in a GC language means an object you no longer need is still **reachable*
 
 | Aspect | Dart VM | iOS (Swift and Objective-C, ARC) | Android (Kotlin on ART) |
 | --- | --- | --- | --- |
-| Strategy | Tracing, generational (copying young gen, mark-sweep and compact old gen) | Reference counting inserted by the compiler | Tracing, generational concurrent copying collector |
+| Strategy | Tracing, generational (copying young gen, mark-sweep and compact old gen) | Reference counting inserted by the compiler | Tracing, concurrent and compacting: generational mark-compact on current versions, concurrent copying on older ones |
 | When memory is freed | When GC runs, non-deterministic | Immediately when the count hits zero, deterministic | When GC runs, non-deterministic |
 | Reference cycles | Collected automatically | Leak unless broken with `weak` or `unowned` | Collected automatically |
 | Typical leak | Reachable from a global, long-lived listener or pending closure | Retain cycles, especially closures capturing `self` | Static or long-lived references to an `Activity` or `Context` |
@@ -132,7 +132,7 @@ class _LeakyMapScreenState extends State<LeakyMapScreen> {
   void initState() {
     super.initState();
     // LEAK: an anonymous closure is registered on a singleton and never removed.
-    // The singleton keeps the closure, the closure keeps this State, the State keeps its Element.
+    // The singleton keeps the closure, the closure keeps this State and all its fields, and after disposal setState throws.
     LocationService.instance.addListener(() => setState(() {}));
   }
 
@@ -233,8 +233,8 @@ The finalizer token is the key, not the `Thumbnail`: a finalizer callback that r
 ```dart
 final _renderCount = Expando<int>('renderCount');
 
-void recordRender(Object widget) {
-  _renderCount[widget] = (_renderCount[widget] ?? 0) + 1; // does not keep widget alive
+void recordRender(Object element) {
+  _renderCount[element] = (_renderCount[element] ?? 0) + 1; // does not keep element alive
 }
 ```
 
@@ -270,10 +270,10 @@ A 4000 by 3000 photo decodes to about 48 MB of RGBA pixels. Decoding a 48-pixel 
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "Dart has a GC, so Flutter apps cannot leak." They leak whenever something long-lived still references something that should be gone: a singleton's listener list, a cancelled-but-never-removed subscription, a global map. GC only frees what is unreachable.
+> "Dart has a GC, so Flutter apps cannot leak." They leak whenever something long-lived still references something that should be gone: a singleton's listener list, a subscription that was never cancelled, a global map. GC only frees what is unreachable.
 
 > [!TRAP]
-> "Creating a new widget every build is expensive, so cache widgets in fields." Widgets are bump-allocated and die young, which the scavenger handles almost for free. Caching widget instances in fields often breaks updates and keeps stale data alive. Use `const` and good rebuild scoping instead.
+> "Creating a new widget every build is expensive, so cache widgets in fields." Widgets are bump-allocated and die young, which the scavenger handles almost for free. Caching an instance does let Flutter skip an identical subtree, but it shows stale data if you forget to refresh it. Reach for `const` and good rebuild scoping first.
 
 > [!TRAP]
 > Relying on `Finalizer` to close files, sockets or database handles. Finalizers run late or never. Use explicit `close`/`dispose` APIs, and keep finalizers only as a safety net and for native memory through `NativeFinalizer`.
@@ -282,7 +282,7 @@ A 4000 by 3000 photo decodes to about 48 MB of RGBA pixels. Decoding a 48-pixel 
 > The DevTools Dart heap can look small while the app is killed for memory. Decoded images, GPU textures, video buffers and platform views live in native memory. Check the whole process with Instruments or the Android profiler, and resize images at decode time.
 
 > [!TRAP]
-> "Isolates share memory because they are in the same process." Since Dart 2.15 isolates in one group share heap infrastructure, but Dart objects are never shared. Messages are copied, apart from explicit transfers such as `Isolate.exit` results and `TransferableTypedData`. Each isolate has its own globals.
+> "Isolates share memory because they are in the same process." Since Dart 2.15 isolates in one group share heap infrastructure, but mutable Dart objects are never shared. Messages are copied, apart from immutable objects such as strings and explicit transfers such as `Isolate.exit` results and `TransferableTypedData`. Each isolate has its own globals.
 
 > [!SENIOR]
 > Memory is an operational metric, not only a debugging topic. Track memory and out-of-memory terminations per release in your crash and performance tooling, run a "open and close every main screen N times" leak test in CI with `leak_tracker` on widget tests, and budget image memory for feed-heavy screens. For Add-to-App, decide explicitly whether a pre-warmed `FlutterEngine` is worth its resident memory on low-end Android devices.
@@ -303,7 +303,7 @@ The observation that most objects die young. Dart allocates everything in a smal
 
 ### Q4. Does each isolate have its own heap?
 
-Logically yes: no Dart object is shared between isolates, and each isolate has its own globals, event loop and garbage. Since Dart 2.15, isolates spawned with `Isolate.spawn` form an isolate group that shares the VM's heap infrastructure and code, which makes spawning cheaper and allows `Isolate.exit` to pass its result without copying. Normal `SendPort` messages are still deep-copied, and `TransferableTypedData` lets you move large byte buffers without a copy.
+Logically yes: no mutable Dart object is shared between isolates, and each isolate has its own globals and event loop. Since Dart 2.15, isolates spawned with `Isolate.spawn` form an isolate group that physically shares one garbage-collected heap and the code. The collector works per group, so a heavy allocator in one isolate can cause short GC pauses in the others. The group also makes spawning cheaper and allows `Isolate.exit` to pass its result without copying. Normal `SendPort` messages are still deep-copied, except immutable objects such as strings, and `TransferableTypedData` lets you move large byte buffers without a copy.
 
 ### Q5. What are the most common memory leaks in Flutter apps?
 
@@ -370,7 +370,7 @@ Three leaks and one crash risk:
 
 1. `_controller` is never disposed.
 2. `_sub` is never cancelled, so the singleton's stream keeps the closure and the whole `State` alive, and `setState` will be called after disposal.
-3. The periodic `Timer` is never stored or cancelled and captures `context`, so it runs forever and keeps the element alive.
+3. The periodic `Timer` is never stored or cancelled and its closure captures the `State`, so it runs forever, keeps the `State` alive, and reading `context` after disposal throws.
 
 ```dart
 class ChatScreenStateFixed extends State<ChatScreen> {
@@ -389,7 +389,7 @@ class ChatScreenStateFixed extends State<ChatScreen> {
     _presenceTimer = Timer.periodic(const Duration(seconds: 30), (_) => _refreshPresence());
   }
 
-  void _refreshPresence() {} // no context captured
+  void _refreshPresence() {} // no context needed
 
   @override
   void dispose() {
@@ -422,7 +422,7 @@ With `cacheWidth` at 360 x 3 = 1080 physical pixels, the height scales to 720: 1
 - Allocation is a bump pointer; scavenge cost tracks survivors, so short-lived widgets are nearly free.
 - Write barriers maintain the remembered set and keep concurrent marking correct.
 - Flutter tells the VM when frames are idle so GC work runs between frames.
-- Isolates never share Dart objects; isolate groups share infrastructure and enable zero-copy `Isolate.exit`.
+- Isolates never share mutable Dart objects; isolate groups share infrastructure and enable zero-copy `Isolate.exit`.
 - Leaks are reachability bugs: dispose controllers, cancel subscriptions and timers, remove listeners, bound caches.
 - Check `context.mounted` after `await`; keep long work out of widgets.
 - `WeakReference`, `Finalizer`, `NativeFinalizer`, `Expando` are tools, not substitutes for `dispose`.

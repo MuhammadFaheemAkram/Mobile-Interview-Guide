@@ -98,8 +98,9 @@ final class PriceFeed {
   }
 
   Future<void> dispose() async {
-    await _controller?.close();
-    _controller = null;
+    final controller = _controller;
+    _controller = null; // late socket messages are ignored, not added to a closed controller
+    await controller?.close();
   }
 }
 
@@ -215,7 +216,7 @@ StreamTransformer<String, String> lineSplitter() {
 ```dart
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class ConnectivityBanner extends StatefulWidget {
   const ConnectivityBanner({super.key, required this.status});
@@ -272,7 +273,7 @@ class _ConnectivityBannerState extends State<ConnectivityBanner> {
 ### StreamBuilder done right
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class OrdersScreen extends StatefulWidget {
   const OrdersScreen({super.key, required this.repository});
@@ -284,8 +285,8 @@ class OrdersScreen extends StatefulWidget {
 }
 
 class _OrdersScreenState extends State<OrdersScreen> {
-  // Created once. Creating it inside build would resubscribe on every rebuild,
-  // reset the snapshot to waiting and, for single-subscription streams, throw.
+  // Created once. A new stream on every build would resubscribe each time, put
+  // connectionState back to waiting and, over a single-subscription source, throw.
   late final Stream<List<String>> _orders = widget.repository.watchOrders();
 
   @override
@@ -340,7 +341,7 @@ Stream<List<String>> liveSearch(Stream<String> input, Future<List<String>> Funct
   return input
       .debounceTime(const Duration(milliseconds: 300)) // wait for typing to pause
       .distinct()
-      .switchMap((q) => Stream.fromFuture(api(q))); // newer query cancels older
+      .switchMap((q) => Stream.fromFuture(api(q))); // newer query drops the older result
 }
 
 Stream<bool> canSubmit(Stream<String> email, Stream<String> password) {
@@ -357,7 +358,7 @@ Stream<bool> canSubmit(Stream<String> email, Stream<String> password) {
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> Creating a stream in `build` (`StreamBuilder(stream: repo.watch(), ...)`) subscribes again on every rebuild. You lose the latest data, flash a spinner, multiply network listeners, and with a single-subscription stream you get "Stream has already been listened to". Create it once in `initState`, a `late final` field, or the state management layer.
+> Creating a stream in `build` (`StreamBuilder(stream: repo.watch(), ...)`) subscribes again on every rebuild. `connectionState` goes back to waiting (a spinner flashes if you check it), the source restarts its work each time, and if every new stream wraps the same single-subscription source you get "Stream has already been listened to". Create it once in `initState`, a `late final` field, or the state management layer.
 
 > [!TRAP]
 > "Broadcast streams buffer events for late listeners." They do not. Events added with no listeners are dropped. If late listeners need the latest value, use a `BehaviorSubject`, a `ValueNotifier`, or emit the current state on listen.
@@ -387,7 +388,7 @@ An async controller delivers each event in a later microtask, so `add` returns b
 
 ### Q4. Explain the StreamSubscription lifecycle and how leaks happen.
 
-`listen` creates the subscription and, for controllers, fires `onListen`. While active it can be paused (`pause`, optionally with a resume future), resumed and cancelled. `cancel` returns a future that completes when the source has cleaned up (for an `async*` generator, after its `finally` blocks). The stream ends either with a done event or cancellation. Leaks happen when a subscription outlives its owner: a `State` that never cancels in `dispose`, a BLoC that listens to a repository stream without cancelling in `close`, or a broadcast controller that is never closed. The closure captured by `onData` keeps the owner and its widget tree reachable. Fixes: cancel in `dispose`/`close`, prefer `StreamBuilder` or `emit.forEach` which manage the subscription, and run `leak_tracker` in tests.
+`listen` creates the subscription and, for controllers, fires `onListen`. While active it can be paused (`pause`, optionally with a resume future), resumed and cancelled. `cancel` returns a future that completes when the source has cleaned up (for an `async*` generator, after its `finally` blocks). The stream ends either with a done event or cancellation. Leaks happen when a subscription outlives its owner: a `State` that never cancels in `dispose`, a BLoC that listens to a repository stream without cancelling in `close`, or an app-wide broadcast stream whose short-lived listeners never unsubscribe. The closure captured by `onData` keeps the owner and its widget tree reachable. Fixes: cancel in `dispose`/`close`, prefer `StreamBuilder` or `emit.forEach` which manage the subscription, and run `leak_tracker` in tests.
 
 ### Q5. How do `async*`, `yield` and `yield*` work?
 
@@ -399,7 +400,7 @@ It pauses the subscription while the loop body is running asynchronously, so a s
 
 ### Q7. What is the difference between `map`, `asyncMap`, `asyncExpand` and `switchMap`?
 
-`map` converts each event synchronously. `asyncMap` converts each event with a future and preserves order by pausing the source until each future completes, so it processes one at a time. `asyncExpand` turns each event into a stream and forwards that stream completely before the next event, again sequentially. RxDart's `switchMap` also maps to a stream, but when a new source event arrives it cancels the previous inner stream and switches to the new one, which is what you want for search-as-you-type. For concurrent processing (all at once, results out of order), RxDart offers `flatMap`.
+`map` converts each event synchronously. `asyncMap` converts each event with a future and preserves order by pausing the source until each future completes, so it processes one at a time. `asyncExpand` turns each event into a stream and forwards that stream completely before the next event, again sequentially. RxDart's `switchMap` also maps to a stream, but when a new source event arrives it cancels its subscription to the previous inner stream and switches to the new one (a request already sent is ignored, not aborted), which is what you want for search-as-you-type. For concurrent processing (all at once, results out of order), RxDart offers `flatMap`.
 
 ### Q8. How do errors flow through a stream, and what does `cancelOnError` change?
 
@@ -418,13 +419,14 @@ Creating the stream in `build`, so every rebuild resubscribes. Passing a single-
 
 ### Q11. What do BehaviorSubject, PublishSubject and ReplaySubject do, and when do you not need RxDart?
 
-All three are broadcast controllers with extra behaviour. `BehaviorSubject` stores the latest value, replays it to each new listener and exposes it synchronously with `value`. `PublishSubject` is a plain broadcast stream. `ReplaySubject` replays all (or the last `maxSize`) events to new listeners. Operators like `debounceTime`, `throttleTime`, `switchMap`, `combineLatest` and `withLatestFrom` are the main reason to add the package. You do not need it when you only need a current value (`ValueNotifier`, a Cubit, a Riverpod provider), when `bloc_concurrency` transformers already give you `restartable` and `droppable`, or when one operator would pull a large dependency into a small app. Also note that `BehaviorSubject` makes it easy to read and write state from anywhere, which can erode a unidirectional architecture.
+All three are broadcast controllers with extra behaviour. `BehaviorSubject` stores the latest value, replays it to each new listener and exposes it synchronously with `value`. `PublishSubject` is a plain broadcast stream. `ReplaySubject` replays all (or the last `maxSize`) events to new listeners. Operators like `debounceTime`, `throttleTime`, `switchMap`, `combineLatest` and `withLatestFrom` are the main reason to add the package. You do not need it when you only need a current value (`ValueNotifier`, a Cubit, a Riverpod provider), when `bloc_concurrency` transformers already give you `restartable` and `droppable`, or when you would add the dependency for a single operator. Also note that `BehaviorSubject` makes it easy to read and write state from anywhere, which can erode a unidirectional architecture.
 
 ### Q12. How are streams used inside BLoC?
 
 A `Bloc` receives events and exposes `stream` of states (and `state` for the current one). Event handlers registered with `on<Event>` can take a `transformer` that controls how events are processed (sequential, concurrent, droppable, restartable), and that transformer is a stream transformation over the event stream. To react to an external stream inside a handler, use `await emit.forEach(stream, onData: ...)` or `emit.onEach`: the subscription is tied to the handler and cancelled automatically when the bloc closes or a restartable transformer starts a new handler. Listening manually in the constructor works but requires cancelling in `close()`. On the UI side, `BlocBuilder` and `BlocListener` subscribe to the state stream for you.
 
 ```dart
+import 'package:bloc_concurrency/bloc_concurrency.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 sealed class TripEvent {}
@@ -449,7 +451,7 @@ final class TripBloc extends Bloc<TripEvent, TripState> {
         onData: (pos) => TripState(lat: pos.$1, lng: pos.$2),
         onError: (_, _) => state, // keep the last position on error
       );
-    });
+    }, transformer: restartable()); // tracking a new trip stops the previous one
   }
 
   final LocationService _locations;
@@ -475,18 +477,42 @@ Expose `Stream<Status> pollStatus(Duration interval)` that calls `api.status()` 
 ```dart
 import 'dart:async';
 
-Stream<Status> pollStatus(StatusApi api, Duration interval) async* {
-  // async* gives pause and cancel handling for free:
-  // a paused listener suspends us at yield; a cancel stops us at the next yield.
-  while (true) {
-    try {
-      yield await api.status();
-    } on Exception catch (e, s) {
-      // Emit the failure as an error event but keep polling.
-      yield* Stream<Status>.error(e, s);
-    }
-    await Future<void>.delayed(interval);
+Stream<Status> pollStatus(StatusApi api, Duration interval) {
+  late final StreamController<Status> controller;
+  final sinceLastPoll = Stopwatch();
+  Timer? timer;
+  var busy = false; // a call is in flight
+  late final Future<void> Function() poll;
+
+  void schedule() {
+    timer?.cancel();
+    if (busy || !controller.hasListener || controller.isPaused) return;
+    // A zero or negative delay (long pause) fires at once.
+    timer = Timer(interval - sinceLastPoll.elapsed, poll);
   }
+
+  poll = () async {
+    busy = true;
+    try {
+      controller.add(await api.status()); // ignored if cancelled meanwhile
+    } on Exception catch (e, s) {
+      controller.addError(e, s); // emit the failure but keep polling
+    } finally {
+      busy = false;
+      sinceLastPoll
+        ..reset()
+        ..start();
+      schedule();
+    }
+  };
+
+  controller = StreamController<Status>(
+    onListen: poll,
+    onPause: () => timer?.cancel(),
+    onResume: schedule,
+    onCancel: () => timer?.cancel(),
+  );
+  return controller.stream;
 }
 
 abstract interface class StatusApi {
@@ -496,7 +522,7 @@ abstract interface class StatusApi {
 final class Status {}
 ```
 
-Discussion points: the body only starts on listen and stops on cancel, so no work happens without listeners. If several widgets need it, wrap with `asBroadcastStream()` or expose it through a state holder so you do not poll once per listener. To poll immediately on resume rather than waiting out the delay, use a `StreamController` with `onResume`.
+Discussion points: nothing runs before `listen`, and pause or cancel stops the timer, so no new call starts. The shorter `async*` version (`while (true) { yield await api.status(); await Future.delayed(interval); }`) looks right but breaks the requirement: a pause or cancel is only noticed at the next `yield`, so one more call goes out after the delay, and the future returned by `cancel` waits for it. If several widgets need the stream, share it through a state holder or a broadcast controller with `onListen`/`onCancel`. Plain `asBroadcastStream()` keeps its source subscription, and so keeps polling, after the last listener leaves.
 
 ### Problem 2: Merge two sorted streams
 

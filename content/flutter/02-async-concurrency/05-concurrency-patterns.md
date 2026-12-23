@@ -42,7 +42,7 @@ sequenceDiagram
   B->>S: "balance = 100 - 80 = 20, wrong"
 ```
 
-The bug is a classic **check-then-act** race and a **lost update**. The cure is one of: do the read-modify-write synchronously after the await, serialise the whole operation, or drop the second request.
+The bug is a classic **check-then-act** race and a **lost update**. The cure is one of: take the server's result or do the read-modify-write synchronously after the await, serialise the whole operation, or drop the second request.
 
 ### Ordering of responses
 
@@ -60,15 +60,16 @@ final class Wallet {
 
   // Buggy: check and write are separated by an await.
   Future<void> withdrawBuggy(int amount) async {
-    if (balance < amount) throw StateError('Insufficient funds');
+    final before = balance;
+    if (before < amount) throw StateError('Insufficient funds');
     await _api.withdraw(amount);
-    balance = balance - amount; // computed from a value that may be stale in intent
+    balance = before - amount; // `before` may be stale: another withdrawal's write is lost
   }
 
   // Fix A: trust the server and apply its authoritative result atomically.
   Future<void> withdraw(int amount) async {
     final newBalance = await _api.withdraw(amount); // server rejects overdrafts
-    balance = newBalance; // single synchronous write, no stale read
+    balance = newBalance; // single synchronous write, no stale local read
   }
 }
 
@@ -77,7 +78,7 @@ abstract interface class WalletApi {
 }
 ```
 
-Fix B, serialising the operation with a mutex, comes next.
+Fix A still trusts response order: if two withdrawals overlap and the first answer arrives last, the older balance wins. Fix B, serialising the operation with a mutex, comes next and closes that gap.
 
 ### 2. Mutex with a Completer chain
 
@@ -127,21 +128,31 @@ final class ProductSearchViewModel extends ChangeNotifier {
   int _generation = 0;
   List<String> results = const [];
   bool loading = false;
+  Exception? error;
 
   Future<void> search(String query) async {
     final ticket = ++_generation; // newest call owns the screen
     loading = true;
+    error = null;
     notifyListeners();
     try {
       final data = await _api.search(query);
       if (ticket != _generation) return; // a newer search started: drop this result
       results = data;
+    } on Exception catch (e) {
+      if (ticket == _generation) error = e; // a stale search's error is dropped too
     } finally {
       if (ticket == _generation) {
         loading = false;
         notifyListeners();
       }
     }
+  }
+
+  @override
+  void dispose() {
+    _generation++; // a late response must not notify a disposed notifier
+    super.dispose();
   }
 }
 
@@ -272,7 +283,9 @@ final class SingleFlight<K, V> {
     final future = fetch();
     _inFlight[key] = future;
     // Remove on success or error so the next call after completion refetches.
-    future.whenComplete(() => _inFlight.remove(key)).ignore();
+    future.whenComplete(() {
+      _inFlight.remove(key);
+    }).ignore();
     return future;
   }
 }
@@ -315,17 +328,18 @@ final class AuthenticatedClient {
     final response = await _http.send(request, token: tokenUsed);
     if (response.statusCode != 401) return response;
 
-    // Another request may already have refreshed while we were waiting.
-    final current = await _tokens.accessToken();
-    final fresh = current != tokenUsed ? current : await _refreshOnce();
+    final fresh = await _refreshOnce(tokenUsed);
     return _http.send(request, token: fresh); // replay once; a second 401 is final
   }
 
-  Future<String> _refreshOnce() {
-    return _refreshing ??= _doRefresh().whenComplete(() => _refreshing = null);
+  Future<String> _refreshOnce(String? tokenUsed) {
+    return _refreshing ??= _doRefresh(tokenUsed).whenComplete(() => _refreshing = null);
   }
 
-  Future<String> _doRefresh() async {
+  Future<String> _doRefresh(String? tokenUsed) async {
+    // Another request may already have refreshed while ours was in flight.
+    final current = await _tokens.accessToken();
+    if (current != null && current != tokenUsed) return current;
     final refreshToken = await _tokens.refreshToken();
     if (refreshToken == null) throw const SessionExpired();
     final pair = await _http.refresh(refreshToken); // must not go through send()
@@ -340,6 +354,9 @@ final class SessionExpired implements Exception {
 
 abstract interface class RawHttp {
   Future<HttpResult> send(HttpRequestSpec request, {required String? token});
+
+  /// Throws [SessionExpired] only when the server rejects the refresh token
+  /// (400/401). A timeout or 5xx throws something else and keeps the session.
   Future<({String access, String refresh})> refresh(String refreshToken);
 }
 
@@ -362,17 +379,23 @@ final class HttpResult {
 }
 ```
 
-With dio, `QueuedInterceptor` processes interceptor callbacks one at a time, which gives the queueing for free:
+With dio, `QueuedInterceptor` processes interceptor callbacks one at a time, which gives the queueing for free. The replay must use a client **without** this interceptor: through the same client, a replay that fails again would queue behind the very callback that is awaiting it, and both would hang.
 
 ```dart
 import 'package:dio/dio.dart';
 
 final class RefreshInterceptor extends QueuedInterceptor {
-  RefreshInterceptor(this._dio, this._tokens, this._refreshDio);
+  RefreshInterceptor(
+    this._tokens,
+    this._plainDio, {
+    required this.apiHost,
+    required this.onSessionExpired,
+  });
 
-  final Dio _dio; // the main client, used to replay
-  final Dio _refreshDio; // a separate client without this interceptor
   final TokenStore _tokens;
+  final Dio _plainDio; // same base URL, no auth interceptor: refresh and replay
+  final String apiHost;
+  final Future<void> Function() onSessionExpired; // clear tokens, route to login
 
   @override
   Future<void> onRequest(
@@ -380,35 +403,51 @@ final class RefreshInterceptor extends QueuedInterceptor {
     RequestInterceptorHandler handler,
   ) async {
     final token = await _tokens.accessToken();
-    if (token != null) options.headers['Authorization'] = 'Bearer $token';
+    // Never send the token to another host.
+    if (token != null && options.uri.host == apiHost) {
+      options.headers['Authorization'] = 'Bearer $token';
+    }
     handler.next(options);
   }
 
   @override
   Future<void> onError(DioException err, ErrorInterceptorHandler handler) async {
-    if (err.response?.statusCode != 401 || err.requestOptions.extra['retried'] == true) {
+    final sentWith = err.requestOptions.headers['Authorization'];
+    if (err.response?.statusCode != 401 || sentWith == null) {
       handler.next(err);
       return;
     }
     try {
-      final sentWith = err.requestOptions.headers['Authorization'];
       var token = await _tokens.accessToken();
       // Only refresh if nobody refreshed since this request was sent.
-      if ('Bearer $token' == sentWith) {
-        final refresh = await _tokens.refreshToken();
-        final res = await _refreshDio.post<Map<String, Object?>>(
-          '/auth/refresh',
-          data: {'refresh_token': refresh},
-        );
-        token = res.data!['access_token']! as String;
-        await _tokens.save(token, res.data!['refresh_token']! as String);
+      if (token != null && 'Bearer $token' == sentWith) token = await _refresh();
+      if (token == null) {
+        handler.next(err); // logged out, or the refresh token was rejected
+        return;
       }
-      final retry = err.requestOptions
-        ..headers['Authorization'] = 'Bearer $token'
-        ..extra['retried'] = true;
-      handler.resolve(await _dio.fetch<Object?>(retry));
+      final retry = err.requestOptions..headers['Authorization'] = 'Bearer $token';
+      // One replay. A second 401 lands in the catch and is final.
+      handler.resolve(await _plainDio.fetch<Object?>(retry));
     } on DioException catch (e) {
-      handler.next(e); // refresh failed: surface the error, app logs out
+      handler.next(e); // timeout, 5xx or failed replay: the session stays
+    }
+  }
+
+  /// Returns null when the server rejected the refresh token.
+  Future<String?> _refresh() async {
+    try {
+      final res = await _plainDio.post<Map<String, Object?>>(
+        '/auth/refresh',
+        data: {'refresh_token': await _tokens.refreshToken()},
+      );
+      final token = res.data!['access_token']! as String;
+      await _tokens.save(token, res.data!['refresh_token']! as String);
+      return token;
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status != 400 && status != 401) rethrow;
+      await onSessionExpired();
+      return null;
     }
   }
 }
@@ -418,6 +457,7 @@ final class RefreshInterceptor extends QueuedInterceptor {
 
 ```dart
 import 'dart:async';
+import 'dart:io';
 import 'dart:math';
 
 final _random = Random();
@@ -444,7 +484,7 @@ Future<T> retryWithBackoff<T>(
 }
 
 bool _isTransient(Object error) =>
-    error is TimeoutException || error is TransientHttpError;
+    error is TimeoutException || error is SocketException || error is TransientHttpError;
 
 final class TransientHttpError implements Exception {
   const TransientHttpError(this.statusCode); // e.g. 502, 503, 504, 429
@@ -452,7 +492,7 @@ final class TransientHttpError implements Exception {
 }
 ```
 
-Jitter spreads retries from many clients so they do not hit a recovering server in synchronised waves (the thundering herd). Only retry idempotent operations, or send an idempotency key with mutations such as payments. Honour `Retry-After` on 429 and 503 when the server sends it.
+Jitter spreads retries from many clients so they do not hit a recovering server in synchronised waves (the thundering herd). Only retry idempotent operations, or send an idempotency key with mutations such as payments (the same key on every attempt). Honour `Retry-After` on 429 and 503 when the server sends it.
 
 ### 8. Rate limiting: semaphore and token bucket
 
@@ -487,7 +527,7 @@ final class Semaphore {
   }
 }
 
-/// Limits how many operations start per time window.
+/// Limits the average start rate; bursts up to [capacity] are allowed.
 final class TokenBucket {
   TokenBucket({required this.capacity, required this.refillEvery})
       : _tokens = capacity;
@@ -495,7 +535,8 @@ final class TokenBucket {
   final int capacity;
   final Duration refillEvery; // one token added per interval
   int _tokens;
-  DateTime _lastRefill = DateTime.now();
+  final _clock = Stopwatch()..start(); // monotonic: immune to device clock changes
+  Duration _lastRefill = Duration.zero;
 
   Future<void> acquire() async {
     while (true) {
@@ -509,17 +550,17 @@ final class TokenBucket {
   }
 
   void _refill() {
-    final now = DateTime.now();
-    final elapsed = now.difference(_lastRefill);
+    final elapsed = _clock.elapsed - _lastRefill;
     final newTokens = elapsed.inMicroseconds ~/ refillEvery.inMicroseconds;
     if (newTokens > 0) {
       _tokens = (_tokens + newTokens).clamp(0, capacity);
-      _lastRefill = _lastRefill.add(refillEvery * newTokens);
+      _lastRefill += refillEvery * newTokens;
     }
   }
 }
 
-// Usage: at most 4 image uploads in parallel, and at most 10 starts per second.
+// Usage: at most 4 image uploads in parallel, and on average 10 starts per second
+// (after an idle period, up to 10 can start at once).
 final uploads = Semaphore(4);
 final starts = TokenBucket(capacity: 10, refillEvery: const Duration(milliseconds: 100));
 
@@ -596,7 +637,7 @@ final class JobQueue<T> {
     while (_active < workers && _backlog.isNotEmpty) {
       final job = _backlog.removeAt(0);
       _active++;
-      handle(job).catchError((Object e) {
+      Future.sync(() => handle(job)).catchError((Object e) {
         // Log and continue: one failed job must not stop the queue.
       }).whenComplete(() {
         _active--;
@@ -605,11 +646,12 @@ final class JobQueue<T> {
     }
   }
 
+  /// Stops accepting jobs; queued and running ones still finish.
   Future<void> close() => _controller.close();
 }
 ```
 
-For a strictly sequential consumer, the stream alone is enough: `stream.asyncMap(handle)` processes one job at a time in order, and pauses the controller while each runs.
+For a strictly sequential consumer, the stream alone is enough: listening to `stream.asyncMap(handle)` processes one job at a time in order, and pauses the controller while each runs.
 
 ### 11. bloc_concurrency transformers
 
@@ -643,7 +685,7 @@ final class CheckoutBloc extends Bloc<CheckoutEvent, String> {
 
   Future<void> _onQuery(QueryChanged e, Emitter<String> emit) async {
     await Future<void>.delayed(const Duration(milliseconds: 300)); // debounce-like
-    if (emit.isDone) return; // cancelled by a newer query
+    if (emit.isDone) return; // cancelled by a newer query: skip the remaining work
     emit('results for ${e.query}');
   }
 
@@ -680,7 +722,7 @@ You can write your own transformer for debouncing: `(events, mapper) => events.d
 > Refreshing the token from inside the same client and interceptor chain that triggers refresh on 401 can recurse forever if the refresh endpoint itself returns 401. Use a separate client for the refresh call and mark replayed requests so they are retried only once.
 
 > [!WARNING]
-> Retrying non-idempotent requests (payments, order creation) without an idempotency key can charge a customer twice when the first attempt actually succeeded but its response was lost.
+> Retrying non-idempotent requests (payments, order creation) without an idempotency key (created once and reused on every retry) can charge a customer twice when the first attempt actually succeeded but its response was lost.
 
 > [!TRAP]
 > Debounce on a "Submit" button is the wrong tool: the first tap is delayed, and a user who taps once and waits still pays the delay. Use `droppable` or disable the button while busy.
@@ -709,14 +751,14 @@ Single-flight deduplicates concurrent identical requests: the first caller start
 
 ### Q6. Ten requests get 401 at the same time. Design the refresh flow.
 
-Make refresh single-flight: the first 401 starts the refresh and stores its future; every other 401 awaits that same future. Before refreshing, compare the token the request was sent with against the current one; if it already changed, skip straight to replay. Replay each failed request once with the new token and mark it so a second 401 is final. Run the refresh call through a separate client so it cannot trigger itself. If refresh fails, clear the session and route to login exactly once. With dio, `QueuedInterceptor` provides the queueing; with plain `http`, a shared `Future<String>?` field does.
+Make refresh single-flight: the first 401 starts the refresh and stores its future; every other 401 awaits that same future. Before refreshing, compare the token the request was sent with against the current one; if it already changed, skip straight to replay. Replay each failed request once with the new token and mark it so a second 401 is final. Run the refresh call through a separate client so it cannot trigger itself. If the server rejects the refresh token (400/401), clear the session and route to login exactly once; on a timeout or 5xx keep the session and surface the error. With dio, `QueuedInterceptor` provides the queueing; with plain `http`, a shared `Future<String>?` field does.
 
 > [!SENIOR]
 > Mention the edge cases that bite in production: rotating refresh tokens (two refreshes in parallel invalidate each other), refresh racing with logout, background isolates or app extensions holding their own copies of the token, and clock skew making the client think a token is valid. Proactive refresh shortly before expiry reduces 401 storms but does not replace the reactive path.
 
 ### Q7. Explain exponential backoff with jitter.
 
-After each failure, wait `base * 2^attempt`, capped at a maximum, before retrying. Exponential growth gives a struggling server room to recover. Jitter randomises the wait (full jitter picks uniformly between zero and the cap) so that thousands of clients that failed together do not retry together. Limit attempts, retry only transient errors (timeouts, 502/503/504, 429 with `Retry-After`), and only for idempotent operations or with an idempotency key.
+After each failure, wait `base * 2^attempt`, capped at a maximum, before retrying. Exponential growth gives a struggling server room to recover. Jitter randomises the wait (full jitter picks uniformly between zero and that capped delay) so that thousands of clients that failed together do not retry together. Limit attempts, retry only transient errors (timeouts, 502/503/504, 429 with `Retry-After`), and only for idempotent operations or with an idempotency key.
 
 ### Q8. How do you limit concurrency, for example to four uploads at a time?
 
@@ -728,7 +770,7 @@ Cooperatively. Pass a token into the work; the work checks it between steps and 
 
 ### Q10. Map the four bloc_concurrency transformers to Rx operators and use cases.
 
-`concurrent` is `flatMap`: all events processed at once, the default. `sequential` is `asyncExpand`/`concatMap`: queue, strictly in order, for ordered writes. `droppable` is `exhaustMap`: ignore new events while busy, for payment and submit buttons. `restartable` is `switchMap`: cancel the current handler and start the new one, for search and filters. Inside a restartable handler, check `emit.isDone` after awaits so a cancelled handler stops emitting.
+`concurrent` is `flatMap`: all events processed at once, the default. `sequential` is `asyncExpand`/`concatMap`: queue, strictly in order, for ordered writes. `droppable` is `exhaustMap`: ignore new events while busy, for payment and submit buttons. `restartable` is `switchMap`: cancel the current handler and start the new one, for search and filters. Inside a restartable handler, check `emit.isDone` after awaits: bloc already ignores emits from a cancelled handler, but the check stops it doing further work.
 
 ### Q11. Where would you debounce: in the widget, the state layer, or the repository?
 
@@ -771,28 +813,43 @@ final class AutoSaver {
       _timer = Timer(interval, _flush);
       return;
     }
+    try {
+      await _save();
+    } on Exception {
+      _timer ??= Timer(interval, _flush); // the text is still pending: try again
+    }
+  }
+
+  Future<void> _save() async {
     final text = _pendingText;
     if (text == null) return;
     _pendingText = null;
-    _inFlight = _persist(text).whenComplete(() => _inFlight = null);
-    await _inFlight;
+    try {
+      await (_inFlight = _persist(text));
+    } on Object {
+      _pendingText ??= text; // failed: keep it unless a newer edit arrived
+      rethrow;
+    } finally {
+      _inFlight = null;
+    }
   }
 
   /// Call from dispose or on app pause: waits for the running save, then saves the rest.
+  /// Throws if that last save fails, so the caller can keep a local draft.
   Future<void> close() async {
+    try {
+      await _inFlight;
+    } on Object {
+      // Its text is pending again, so the save below retries it.
+    }
     _timer?.cancel();
     _timer = null;
-    await _inFlight;
-    final text = _pendingText;
-    if (text != null) {
-      _pendingText = null;
-      await _persist(text);
-    }
+    await _save();
   }
 }
 ```
 
-Key points to say out loud: coalescing (only the latest text matters), one save in flight, and an explicit flush on close and on `AppLifecycleState.paused`, because timers do not run after the process is suspended.
+Key points to say out loud: coalescing (only the latest text matters), one save in flight, and an explicit flush on close and on `AppLifecycleState.paused`, because timers do not run after the process is suspended. A failed save puts its text back, so it is retried instead of lost.
 
 ### Problem 2: Load a feed with partial failure and a total deadline
 
