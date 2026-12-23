@@ -39,11 +39,11 @@ Each subscriber holds a **slot** that records the index of the next value it nee
 
 ```mermaid
 flowchart LR
-  E["emit 7"] --> B["buffer: 3 4 5 6 7"]
+  E["emit 7"] --> B["buffer: 5 6 7"]
   B --> R["replay cache: last 2 values, 6 and 7"]
   B --> S1["subscriber A at index 5"]
   B --> S2["subscriber B at index 7"]
-  S1 -.->|"slowest subscriber holds 5 and 6 in the buffer"| B
+  S1 -.->|"slowest subscriber keeps 5 in the buffer"| B
 ```
 
 When an emitter has a value and the buffer is full because a subscriber is slow, `onBufferOverflow` decides:
@@ -71,7 +71,7 @@ A `StateFlow` behaves like `MutableSharedFlow(replay = 1, onBufferOverflow = DRO
 2. **Conflation.** Collectors are not guaranteed to see every value. If the value changes three times while a collector is busy, it gets the latest when it is ready. StateFlow represents state, not a log of changes.
 3. **Equality-based distinctness.** Setting a value `equals` to the current one does nothing. Collectors never see two equal consecutive values.
 
-Its implementation is simpler and cheaper than a general `SharedFlow`: a single value and a sequence number guarded by a lock, and per-collector slots that are either idle, waiting, or "pending" (a new value is available). Setting `value` updates the value and marks every slot pending; each collector wakes (resumed outside the lock), reads the current value, and compares it with the last value it delivered. Adding a subscriber is amortised O(1); updating the value is O(N) in the number of active collectors, which is one reason to keep one StateFlow per screen rather than many.
+Its implementation is simpler and cheaper than a general `SharedFlow`: a single value and a sequence number guarded by a lock, and per-collector slots that are either idle, waiting, or "pending" (a new value is available). Setting `value` updates the value and marks every slot pending; each collector wakes (resumed outside the lock), reads the current value, and compares it with the last value it delivered. Adding a subscriber is amortised O(1); updating the value is O(N) in the number of active collectors.
 
 Because these rules are built in, the documentation states that applying `flowOn`, `conflate`, `buffer` with `CONFLATED` or `RENDEZVOUS` capacity, `distinctUntilChanged` or `cancellable` to a StateFlow has no effect, and the library flags `distinctUntilChanged()` on a StateFlow at compile time.
 
@@ -148,7 +148,7 @@ A 5 second grace period rides out configuration changes and short interruptions 
 
 ### What happens to errors in `stateIn`
 
-The sharing coroutine is a child of `scope`. If the upstream throws, that coroutine fails. In `viewModelScope` (which uses a `SupervisorJob`) the exception goes to the thread's uncaught exception handler and **crashes the app**; the `StateFlow` silently stops updating in tests. Always handle errors in the cold part of the chain, before `stateIn`, by mapping them to UI state with `catch`.
+The sharing coroutine is a child of `scope`. If the upstream throws, that coroutine fails. In `viewModelScope` (which uses a `SupervisorJob`) the exception goes to the thread's uncaught exception handler and **crashes the app**; in a scope whose handler swallows it, the `StateFlow` silently stops updating. Always handle errors in the cold part of the chain, before `stateIn`, by mapping them to UI state with `catch`.
 
 ### One-off events: the debate
 
@@ -160,9 +160,9 @@ The sharing coroutine is a child of `scope`. If the upstream throws, that corout
 | `Channel<Event>(BUFFERED).receiveAsFlow()` | Buffered until collected | None for a single collector | Small: a received event can be dropped if the collector is cancelled before it handles it |
 | Event as state, then "consumed" | Kept in state | Possible if the consume call is forgotten | None |
 
-Google's current guidance (the "UI events" page in the architecture docs) is that ViewModel events should usually **become state**: the ViewModel sets `userMessage = "Saved"` in the UI state, the UI shows the snackbar and calls `onMessageShown()`, which clears it. That survives rotation and process-death restoration, is testable as plain state, and cannot be lost.
+Google's current guidance (the "UI events" page in the architecture docs) is that ViewModel events should usually **become state**: the ViewModel sets `userMessage = "Saved"` in the UI state, the UI shows the snackbar and calls `onMessageShown()`, which clears it. That survives rotation, can be put in `SavedStateHandle` to survive process death, is testable as plain state, and is not lost when nobody is collecting.
 
-A `Channel` is still common and defensible for navigation-style events, as long as the UI collects with `repeatOnLifecycle` on `Dispatchers.Main.immediate` (what `lifecycleScope` uses), which avoids the window where an element has been received but not yet handled. A `SharedFlow` with replay 0 for events is the option to argue against.
+A `Channel` is still common and defensible for navigation-style events, as long as the UI collects with `repeatOnLifecycle` on `Dispatchers.Main.immediate` (what `lifecycleScope` uses), which closes most of the window where an element has been received but not yet handled. A `SharedFlow` with replay 0 for events is the option to argue against.
 
 ### MutableStateFlow versus Compose `State`
 
@@ -218,23 +218,32 @@ class CartViewModel(
     private val transient = MutableStateFlow(TransientState())   // UI-only flags
 
     val uiState: StateFlow<CartUiState> =
-        combine(cart.observeItems(), transient) { items, t ->
+        combine(
+            cart.observeItems().catch {          // on the source only: after combine it would end the whole state
+                transient.update { it.copy(message = "Could not load cart") }
+                emit(emptyList())
+            },
+            transient,
+        ) { items, t ->
             CartUiState(items = items, isCheckingOut = t.checkingOut, userMessage = t.message)
         }
-            .catch { e -> emit(CartUiState(userMessage = "Could not load cart")) } // before stateIn
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CartUiState())
 
     fun checkout() {
         if (transient.value.checkingOut) return
         transient.update { it.copy(checkingOut = true) }
         viewModelScope.launch {
-            val result = runCatching { cart.checkout() }
-            transient.update {
-                it.copy(
-                    checkingOut = false,
-                    message = if (result.isSuccess) "Order placed" else "Checkout failed",
-                )
+            val message = try {
+                cart.checkout()                  // sends an idempotency key saved before the first try
+                "Order placed"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: OrderRejectedException) { // the server said no
+                "Checkout failed"
+            } catch (e: Exception) {             // timeout, offline, 5xx: the order may exist
+                "Still confirming your order"
             }
+            transient.update { it.copy(checkingOut = false, message = message) }
         }
     }
 
@@ -282,14 +291,17 @@ class SessionRepository(
     /** One upstream for the whole app, replaying the latest session to late subscribers. */
     val session: SharedFlow<Session?> =
         tokenStore.observeToken()                  // cold DataStore flow
-            .map { token -> token?.let { authApi.session(it) } }
             .distinctUntilChanged()
-            .catch { emit(null) }
+            .map { token -> token?.let { authApi.session(it) } }   // null only if the server rejects the token
+            .retryWhen { _, attempt ->             // offline or 5xx is not "signed out": wait and try again
+                delay(1_000L shl attempt.coerceAtMost(5).toInt())
+                true
+            }
             .shareIn(appScope, SharingStarted.Lazily, replay = 1)
 }
 ```
 
-`shareIn` with `replay = 1` behaves like a `StateFlow` without an initial value and without equality conflation. If every consumer wants "the current session", `stateIn` with an initial `null` is simpler.
+`shareIn` with `replay = 1` behaves like a `StateFlow` without an initial value and without equality conflation. If every consumer wants "the current session", `stateIn` with an explicit initial `Loading` state is simpler (an initial `null` would look like "signed out"). Do not turn a failed call into `null` with `catch`: one offline start would sign the user out, and the completed upstream would never recover.
 
 ### An event channel for navigation
 
@@ -309,7 +321,7 @@ class CheckoutViewModel : ViewModel() {
 }
 
 // UI: collect only while STARTED, and on Main.immediate so a received effect is handled
-// in the same dispatch, without a gap in which cancellation could drop it.
+// in the same dispatch, with almost no gap in which cancellation could drop it.
 LaunchedEffect(viewModel, lifecycleOwner) {
     lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
         withContext(Dispatchers.Main.immediate) {
@@ -324,7 +336,7 @@ LaunchedEffect(viewModel, lifecycleOwner) {
 }
 ```
 
-The channel buffers effects sent while the UI is stopped (for example after rotation), and each effect is received by exactly one collector.
+The channel buffers effects sent while the UI is stopped (for example during rotation), and each effect is received by one collector.
 
 ### A SharedFlow configured for `tryEmit`
 
@@ -379,6 +391,7 @@ fun `ui state reflects repository`() = runTest {
     val vm = CartViewModel(repo)
 
     // WhileSubscribed needs a subscriber, or the upstream never runs.
+    // Main is an UnconfinedTestDispatcher (JUnit rule), so updates arrive without runCurrent().
     backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { vm.uiState.collect() }
 
     repo.emit(listOf(CartItem("A")))
@@ -498,7 +511,7 @@ There are three options and I pick based on the event.
 
 My default is to model it as state: the UI state has `userMessage: String?`; the UI shows it and calls `onMessageShown()`, which clears it. It survives rotation, can be saved for process death, cannot be lost and is easy to test. This is what Google's architecture guidance recommends.
 
-For navigation that must happen exactly once, a `Channel(BUFFERED)` exposed with `receiveAsFlow()` is a reasonable choice. It buffers while the UI is stopped and delivers each event to one collector. The UI must collect it with `repeatOnLifecycle` on `Main.immediate`, which closes most of the window in which a received event can be lost.
+For navigation that must not repeat, a `Channel(BUFFERED)` exposed with `receiveAsFlow()` is a reasonable choice. It buffers while the UI is stopped and delivers each event to one collector. The UI must collect it with `repeatOnLifecycle` on `Main.immediate`, which closes most of the window in which a received event can be lost.
 
 I avoid `SharedFlow` with replay 0 for events, because anything emitted during rotation or in the background is silently dropped, and replay greater than 0 replays old events to new collectors.
 
@@ -662,8 +675,8 @@ For each requirement, choose `StateFlow`, `SharedFlow` (with configuration) or `
 | Case | Choice | Why |
 | --- | --- | --- |
 | a | `StateFlow` from `stateIn` | It is state; conflation and distinctness are wanted; both screens see the current list immediately |
-| b | `SharedFlow` from `shareIn(appScope, WhileSubscribed(5_000), replay = 0)`, or `replay = 1` if the badge needs the last message | Every message matters and has several consumers; StateFlow would drop equal messages and conflate bursts |
-| c | `Channel(BUFFERED)` exposed via `receiveAsFlow()`, collected by the top-level UI, or session state that becomes `LoggedOut` | Must be delivered exactly once to one consumer and must survive the UI being stopped; best of all as state |
+| b | `SharedFlow` from `shareIn(appScope, WhileSubscribed(5_000), replay = 0)`, or `replay = 1` if the badge needs the last message | Every message matters and has several consumers; StateFlow would drop equal messages and conflate bursts. Save messages to the database first: with no subscriber, replay 0 loses them |
+| c | `Channel(BUFFERED)` exposed via `receiveAsFlow()`, collected by the top-level UI, or session state that becomes `LoggedOut` | Must go to one consumer, not repeat, and survive the UI being stopped; best of all as state |
 | d | `MutableSharedFlow(extraBufferCapacity = 64, onBufferOverflow = DROP_OLDEST)` with `tryEmit` | Non-suspending emit from listeners; losing the oldest events under backpressure is acceptable; never blocks the main thread |
 
 The common thread: state goes in `StateFlow`; broadcasts to many consumers go in `SharedFlow`; work items for exactly one consumer go in a `Channel`.

@@ -20,10 +20,10 @@ Interviewers love this topic because it rewards understanding the mechanism over
 When code inside a coroutine throws and nothing in that coroutine catches it, the coroutine **fails**:
 
 1. Its `Job` moves to Cancelling with the exception as the cause, and all its children are cancelled.
-2. Once the children finish, it asks its **parent** to handle the failure (`childCancelled`).
-3. A regular parent (`Job`, or any coroutine) accepts: it cancels itself with the same exception, which cancels all its other children, and the process repeats one level up.
+2. At the same time, without waiting for those children to finish, it tells its **parent** about the failure (`childCancelled`).
+3. A regular parent (`Job`, or any coroutine) accepts: it cancels itself with the same exception, which cancels all its other children, and the process repeats one level up. A bare `Job()` at the top of a scope is cancelled too, but it cannot handle an exception, so the coroutine below it is still the root of failure.
 4. A supervising parent (`SupervisorJob`, `supervisorScope`) refuses: the failure stays with the child, and the child must handle it itself.
-5. A coroutine whose failure was not taken by a parent is a **root of failure**. It hands the exception to the `CoroutineExceptionHandler` in its context, or, if there is none, to the platform's uncaught exception handling, which on Android ends with the thread's uncaught exception handler and a crash.
+5. A coroutine whose failure was not taken by a parent is a **root of failure**. Once its children have finished, it hands the exception to the `CoroutineExceptionHandler` in its context, or, if there is none, to the platform's uncaught exception handling, which on Android ends with the thread's uncaught exception handler and a crash.
 
 ```mermaid
 flowchart TD
@@ -321,7 +321,7 @@ Unknown exceptions are deliberately not caught: a `NullPointerException` from a 
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"Wrap `launch` in try/catch to handle its errors."** `launch` returns immediately and the body runs later in another coroutine, so the `catch` never sees the exception. Put the `try` inside the coroutine, or around `coroutineScope {}`.
+> **"Wrap `launch` in try/catch to handle its errors."** `launch` returns a `Job` and never throws what its body throws: the exception fails the new coroutine and goes to the Job tree, so the `catch` never sees it. Put the `try` inside the coroutine, or around `coroutineScope {}`.
 
 > [!TRAP]
 > **"If I catch the exception from `await()`, I have handled it."** Inside a regular parent, a failed `async` has already cancelled its parent through the Job tree. The `catch` runs, but the parent coroutine still fails, and in `viewModelScope` the app crashes. Use `supervisorScope` (so `async` children are roots) or catch around a `coroutineScope`.
@@ -330,7 +330,7 @@ Unknown exceptions are deliberately not caught: a `NullPointerException` from a 
 > **"Install a `CoroutineExceptionHandler` on the inner `launch` that may fail."** Handlers are used only by roots of failure. A nested `launch` passes its failure to its parent, so its own handler is ignored. Install the handler on the scope or on a top-level `launch` in a supervisor scope.
 
 > [!WARNING]
-> `viewModelScope.launch(SupervisorJob()) { ... }` supervises nothing and detaches the coroutine from the ViewModel, so `onCleared` no longer cancels it. Use `viewModelScope.launch { supervisorScope { ... } }`. kotlinx.coroutines 1.11 lint flags passing a `Job` to builders.
+> `viewModelScope.launch(SupervisorJob()) { ... }` supervises nothing and detaches the coroutine from the ViewModel, so `onCleared` no longer cancels it. Use `viewModelScope.launch { supervisorScope { ... } }`. Since kotlinx.coroutines 1.11 the compiler warns when a `Job` is passed directly to a builder.
 
 > [!TRAP]
 > **"`SupervisorJob` means exceptions are swallowed."** It only stops failures spreading to siblings and the parent. An uncaught exception in a `launch` in a supervisor scope still goes to the handler or crashes the app. `viewModelScope` crashes on unhandled exceptions.
@@ -370,7 +370,7 @@ A root of failure that is a `launch` hands the exception to the `CoroutineExcept
 
 ### Q3. Why doesn't a try/catch around `launch` catch its exception?
 
-Because `launch` only creates and schedules a coroutine and returns its `Job` straight away. The `try` block has already finished by the time the coroutine body runs and throws, and the exception is thrown in a different coroutine with its own stack. There is no stack frame left for the `catch` to belong to.
+Because `launch` only creates and schedules a coroutine and returns its `Job` straight away. The `try` block has already finished by the time the coroutine body runs and throws, and the exception is thrown in a different coroutine with its own stack. There is no stack frame left for the `catch` to belong to. Even when the body starts inline (as with `Main.immediate`), the exception is captured by the new coroutine's `Job` and not thrown out of `launch`.
 
 The fix depends on intent. To recover, put the `try` inside the coroutine around the call that fails. To wait for work and get its failure as an exception, replace `launch` with a suspending construct: call the function directly, or use `coroutineScope { launch { ... } }` and catch around `coroutineScope`.
 
@@ -427,7 +427,7 @@ viewModelScope.launch { supervisorScope { launch { a() }; launch { b() } } }
 ```
 
 > [!SENIOR]
-> This is now enforced by tooling: kotlinx.coroutines 1.11 ships lint that marks passing a `Job` to coroutine builders as deprecated. A senior answer mentions that the same lint catches `launch(Job())` and `launch(NonCancellable)`, which are the same detachment in other clothes, and that the fix in each case is a scoping function (`supervisorScope`, `withContext(NonCancellable)`) or a properly owned scope.
+> This is now enforced by tooling: kotlinx.coroutines 1.11 deprecates passing a `Job` directly to a coroutine builder, so the compiler warns. A senior answer mentions that the same warning catches `launch(Job())` and `launch(NonCancellable)`, which are the same detachment in other clothes, and that the fix in each case is a scoping function (`supervisorScope`, `withContext(NonCancellable)`) or a properly owned scope.
 
 ### Q9. What happens when a coroutine launched in `viewModelScope` throws an unhandled exception?
 
@@ -545,7 +545,7 @@ Layered, with one owner per kind of error:
 2. **ViewModel**: catches nothing generic; maps outcomes to UI state with exhaustive `when`. Uses `coroutineScope` for all-or-nothing work and `supervisorScope` for independent work.
 3. **Long-lived scopes** (application, sync): `SupervisorJob` plus a `CoroutineExceptionHandler` that reports non-fatals with the `CoroutineName`, because a crash in invisible background work is worse for users than a logged failure.
 4. **UI and ViewModel scopes**: no handler; unexpected exceptions crash, are caught by crash reporting and fixed.
-5. **Tooling**: lint for passing a `Job` to builders (1.11), a Detekt rule against swallowed cancellation, a shared `outcomeOf` helper in a core module, and tests that assert failure states, not only success.
+5. **Tooling**: the compiler warning for passing a `Job` to builders (1.11), a Detekt rule against swallowed cancellation, a shared `outcomeOf` helper in a core module, and tests that assert failure states, not only success.
 
 > [!SENIOR]
 > The point to land is that "never crash" is not the goal. Hiding bugs behind broad catches trades a visible crash rate for invisible broken states. A senior strategy decides which failures are expected (model them as data), which are bugs (let them crash and fix them), and which background failures are reported as non-fatals, and then enforces it with shared helpers and lint rather than code-review memory.
@@ -670,9 +670,8 @@ class JobProcessor(
                 for (task in tasks) {               // fan-out: each task goes to one worker
                     try {
                         handle(task)
-                    } catch (e: CancellationException) {
-                        throw e                     // closing the processor stops the worker
                     } catch (e: Exception) {
+                        ensureActive()              // processor closed: rethrows cancellation
                         report(task.id, e)          // one bad task does not kill the worker
                     }
                 }
@@ -687,8 +686,8 @@ class JobProcessor(
 Design notes:
 
 - Failures are caught **per task inside the loop**, so a worker survives a bad task. If the catch were outside the loop, the worker would end after its first failure, and with `SupervisorJob` the others would continue with one worker fewer: a silent throughput loss.
-- `SupervisorJob` is a second line of defence: if a worker does die (an `Error`, or a bug outside the `try`), the other workers keep going. Add a `CoroutineExceptionHandler` to the scope to report such a death, and consider restarting the worker.
-- Cancellation is rethrown so `close()` (or cancelling the channel) stops all workers promptly.
+- `SupervisorJob` is a second line of defence: if a worker does die (an `Error`, or a bug outside the `try`), the scope and the other workers are not cancelled. On Android the uncaught exception still crashes the app unless the scope has a `CoroutineExceptionHandler`, so add one to report such a death, and consider restarting the worker.
+- `ensureActive()` rethrows cancellation after `close()`, so workers stop at their next suspension point. A plain `catch (e: CancellationException) { throw e }` would be a bug here: a `withTimeout` that fires inside `handle` throws a `CancellationException` too, and it would end the worker silently.
 - Catching `Exception` rather than `Throwable` lets `OutOfMemoryError` and other `Error`s escape; whether to report or crash on those is a deliberate choice.
 - Back-pressure comes from the channel: if producers outpace three workers, `send` suspends once the channel's buffer is full.
 
@@ -698,7 +697,7 @@ Design notes:
 - `launch` failures go up the tree and, at a root, to the handler or a crash. `async` stores the exception for `await()` but, inside a regular parent, still fails the parent immediately.
 - `CoroutineExceptionHandler` is used only by `launch` coroutines that are roots of failure: directly in a scope or `supervisorScope`. Never by nested coroutines or `async`. It cannot recover.
 - `coroutineScope` is all or nothing and rethrows to the caller: catch around it. `supervisorScope` keeps children independent: handle each child.
-- `SupervisorJob` is for the root of long-lived scopes. `launch(SupervisorJob())` supervises nothing and detaches from the scope; 1.11 lint flags it.
+- `SupervisorJob` is for the root of long-lived scopes. `launch(SupervisorJob())` supervises nothing and detaches from the scope; the compiler warns about it since 1.11.
 - `viewModelScope` and `lifecycleScope` are supervised but have no handler: an unhandled exception still crashes the app.
 - Multiple failures: the first wins and the rest are suppressed; exceptions in `finally` are aggregated too.
 - `try/catch` goes inside the coroutine or around `coroutineScope`, never around `launch` or `async`, and never catches `CancellationException`.

@@ -153,7 +153,7 @@ flowchart LR
 | `subscribeOn(io)` | `flowOn(io)` or `withContext(io)` inside the source | `flowOn` affects upstream only |
 | `observeOn(main)` | Collect in a main-thread scope | No operator needed: the collector's context decides |
 | `map`, `filter`, `take`, `skip`, `distinctUntilChanged`, `debounce`, `sample` | Same names | `debounce` and `sample` take a duration or milliseconds |
-| `flatMap` | `flatMapMerge` (concurrency limit, default 16) | Flow's default is bounded; Rx's is not |
+| `flatMap` | `flatMapMerge` (concurrency limit, default 16) | `Observable.flatMap` is unbounded by default; `Flowable`'s default is 128 |
 | `concatMap` | `flatMapConcat` | |
 | `switchMap` | `flatMapLatest` or `mapLatest` | |
 | `combineLatest` | `combine` | |
@@ -180,7 +180,7 @@ The table makes migration look mechanical; these differences are where bugs appe
 - **Threading defaults.** Rx without `subscribeOn` runs synchronously on the subscribing thread. A Flow without `flowOn` runs in the collector's context. Both mean "on main" in UI code; neither is automatically off main.
 - **Error type and cancellation.** Rx disposal is silent; coroutine cancellation is a `CancellationException` that generic `catch (e: Exception)` blocks can swallow. Ported Rx `onErrorReturn` logic written as broad `catch` blocks must rethrow cancellation.
 - **Equality.** A `BehaviorSubject` emits every `onNext`, including equal values; `StateFlow` drops equal consecutive values. A UI that relied on re-emitting the same value to "refresh" will stop refreshing.
-- **Concurrency of `flatMap`.** Rx `flatMap` subscribes to all inner sources at once (unbounded by default). Flow's `flatMapMerge` defaults to 16 concurrent inner flows.
+- **Concurrency of `flatMap`.** `Observable.flatMap` subscribes to all inner sources at once (unbounded by default; `Flowable.flatMap` allows 128). Flow's `flatMapMerge` defaults to 16 concurrent inner flows.
 - **Synchronous emission.** Some Rx sources emit during `subscribe`. A `StateFlow` emits its current value on collection, which is similar to `BehaviorSubject` but not to `PublishSubject`.
 
 ### kotlinx-coroutines-rx3
@@ -323,7 +323,7 @@ suspend fun cameraProvider(context: Context): ProcessCameraProvider =
     ProcessCameraProvider.getInstance(context).await()
 
 // Play Services: Task -> suspend, with cancellation forwarded via a token
-suspend fun lastLocation(client: FusedLocationProviderClient): Location? {
+suspend fun currentLocation(client: FusedLocationProviderClient): Location? {
     val cancellation = CancellationTokenSource()
     return client
         .getCurrentLocation(Priority.PRIORITY_BALANCED_POWER_ACCURACY, cancellation.token)
@@ -334,6 +334,9 @@ suspend fun lastLocation(client: FusedLocationProviderClient): Location? {
 ### Exposing a suspend API to Java callers
 
 ```kotlin
+// close() is redeclared without a checked exception, so Java callers need no try/catch.
+fun interface Subscription : AutoCloseable { override fun close() }
+
 class UserService(
     private val repo: UserRepository,
     private val scope: CoroutineScope,       // owned by whoever owns the service
@@ -345,11 +348,11 @@ class UserService(
     fun userAsync(id: String): CompletableFuture<User> = scope.future { user(id) }
 
     // Java facade for a stream: returns a handle Java code closes.
-    fun observeUser(id: String, listener: Consumer<User>): AutoCloseable {
+    fun observeUser(id: String, listener: Consumer<User>): Subscription {
         val job = scope.launch(Dispatchers.Main.immediate) {
             repo.observeUser(id).collect { listener.accept(it) }
         }
-        return AutoCloseable { job.cancel() }
+        return Subscription { job.cancel() }
     }
 }
 ```
@@ -357,9 +360,9 @@ class UserService(
 ```java
 // Java caller
 CompletableFuture<User> future = userService.userAsync("42");
-future.thenAccept(user -> render(user));
+future.thenAcceptAsync(this::render, ContextCompat.getMainExecutor(context));   // render on main
 
-AutoCloseable handle = userService.observeUser("42", this::render);
+Subscription handle = userService.observeUser("42", this::render);
 // later, e.g. in onStop:
 handle.close();
 ```
@@ -376,8 +379,8 @@ class LegacyProfileViewModel(
     val state = MutableLiveData<ProfileUi>()
 
     fun load(id: String) {
-        disposables += dao.observe(id)
-            .map(ProfileEntity::toUi)              // runs on the subscribeOn thread (io)
+        disposables += dao.observe(id)             // += is RxKotlin's operator for add()
+            .map(ProfileEntity::toUi)              // off main: before observeOn
             .subscribeOn(Schedulers.io())
             .observeOn(AndroidSchedulers.mainThread())
             .subscribe(state::setValue) { e -> Log.w("Profile", "observe failed", e) }
@@ -410,7 +413,13 @@ class ProfileViewModel(
 
     fun refresh() {
         viewModelScope.launch {
-            retrying(times = 2) { dao.upsert(api.profile(id).toEntity()) }
+            try {
+                retrying(times = 2) { dao.upsert(api.profile(id).toEntity()) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {               // as in the Rx version: uncaught, it would crash
+                Log.w("Profile", "refresh failed", e)
+            }
         }
     }
 }
@@ -423,7 +432,7 @@ suspend fun <T> retrying(times: Int, block: suspend () -> T): T {
 }
 ```
 
-No disposables, no schedulers: Room and Retrofit are main-safe, collection follows the UI lifecycle, and `viewModelScope` replaces `CompositeDisposable`. Note that `retrying` catches only `IOException`, so cancellation passes through.
+No disposables, no schedulers: Room and Retrofit are main-safe, collection follows the UI lifecycle, and `viewModelScope` replaces `CompositeDisposable`. Note that `retrying` catches only `IOException`, so cancellation passes through (Rx `retry(2)` retried every error).
 
 ### Bridging in both directions during migration
 
@@ -477,7 +486,7 @@ class WishlistViewModel(private val legacy: WishlistRepositoryRx) : ViewModel() 
 > **"A `BehaviorSubject` maps one to one onto `MutableStateFlow`."** StateFlow needs an initial value and drops equal consecutive values; BehaviorSubject does neither. UI that relied on re-emitting an equal value to trigger work breaks silently after migration.
 
 > [!TRAP]
-> **"Rx `flatMap` equals Flow `flatMapMerge`."** Rx subscribes to every inner source concurrently with no limit by default; `flatMapMerge` defaults to 16. For ordered processing use `flatMapConcat` (Rx `concatMap`); for latest-only use `flatMapLatest` (Rx `switchMap`).
+> **"Rx `flatMap` equals Flow `flatMapMerge`."** `Observable.flatMap` subscribes to every inner source concurrently with no limit by default (`Flowable.flatMap` allows 128); `flatMapMerge` defaults to 16. For ordered processing use `flatMapConcat` (Rx `concatMap`); for latest-only use `flatMapLatest` (Rx `switchMap`).
 
 > [!WARNING]
 > **Resuming twice.** Some SDKs call both a success and a completion callback, or call back again after an internal retry. The second `resume` throws "Already resumed" on an SDK thread, which crashes the app far from your code. Guard with `isActive` or an atomic flag, or model the API as a flow.
@@ -583,7 +592,7 @@ val results: StateFlow<SearchUi> = query
     .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUi.Idle)
 ```
 
-Differences to call out: `BehaviorRelay` or `PublishRelay` becomes `MutableStateFlow`; `switchMapSingle` becomes `mapLatest` (or `flatMapLatest` for inner flows), which cancels the previous Retrofit call at the socket; no schedulers because Retrofit is main-safe and the collector runs on main. One behavioural improvement: in the Rx version, an error terminates the chain and search stops working until the screen is recreated. In the Flow version as written, `catch` also ends the upstream, so for real code I would catch per query inside `mapLatest` so one failed search does not kill the stream.
+Differences to call out: `BehaviorRelay` or `PublishRelay` becomes `MutableStateFlow`; `switchMapSingle` becomes `mapLatest` (or `flatMapLatest` for inner flows), which cancels the previous Retrofit call at the socket; no schedulers because Retrofit is main-safe and the collector runs on main. One bug both versions share: in the Rx version, an error terminates the chain and search stops working until the screen is recreated, and in the Flow version as written, `catch` also ends the upstream. In real code I would catch per query inside `mapLatest`, so one failed search does not kill the stream.
 
 ### Q15. How do you migrate a large app from RxJava to coroutines without a big-bang rewrite?
 
@@ -665,7 +674,7 @@ class ChatRepository @Inject constructor(
 
 How it works: `rawMessages` registers the listener and connects per collection; `awaitClose` unregisters and disconnects. `shareIn` makes one collection shared by every screen, started on the first subscriber and stopped five seconds after the last (the stop cancels the upstream, which runs `awaitClose`). `retryWhen` restarts the upstream after an error with capped exponential backoff and jitter; because a restart re-runs the `callbackFlow` block, the reconnect is just "collect again".
 
-Trade-offs: `replay = 0` means a screen that subscribes later does not see older messages; message history belongs in Room, with this stream writing into it, and screens observe the database. Overflow closes the stream (and triggers a reconnect) instead of dropping messages silently; with history in Room, a reconnect followed by a delta sync recovers anything missed.
+Trade-offs: `replay = 0` means a screen that subscribes later does not see older messages; message history belongs in Room, with this stream writing into it, and screens observe the database. Overflow closes the stream (and triggers a reconnect) instead of dropping messages silently; with history in Room, a reconnect followed by a delta sync recovers anything missed. `retryWhen`'s `attempt` counts every failure since collection started, so after several drops in a long session each reconnect waits the full cap; to avoid that, keep your own counter and reset it when a connection succeeds.
 
 ### Problem 2: Port an Rx repository with a cache
 
@@ -715,7 +724,7 @@ private suspend inline fun runCatchingNonCancel(block: () -> Unit) {
 
 Mapping: `BehaviorSubject` without an initial value becomes `MutableStateFlow<T?>` plus `filterNotNull()`; `doOnSubscribe` becomes `onStart`; `subscribeOn(io)` disappears because Retrofit is main-safe; the fire-and-forget `refresh().subscribe()` becomes a launch in the injected application scope, so it is not cancelled when the first subscriber leaves and is not a leak like the original undisposed subscription.
 
-Deliberate behaviour changes to tell the reviewer: StateFlow drops a refresh that returns identical prices (the Rx version re-emitted; fine here because consumers render the same thing); concurrent refreshes are serialised by the mutex (the Rx version could run two at once and race on `onNext`); errors in the background refresh are logged instead of being lost in an `onError`-less `subscribe()` that would have crashed through `OnErrorNotImplementedException`.
+Deliberate behaviour changes to tell the reviewer: StateFlow drops a refresh that returns identical prices (the Rx version re-emitted; fine here because consumers render the same thing); concurrent refreshes are serialised by the mutex (the Rx version could run two at once and race on `onNext`); errors in the background refresh are logged, where the original's `subscribe()` without an `onError` would have crashed the app through `OnErrorNotImplementedException`.
 
 ### Problem 3: Make a coroutine-first SDK usable from Java and Rx clients
 
@@ -740,11 +749,12 @@ class Analytics internal constructor(
     @JvmName("flushAsync")
     fun flushFuture(): CompletableFuture<Void?> = scope.future { flush(); null }
 
-    fun observeEvents(executor: Executor, listener: Consumer<Event>): AutoCloseable {
+    // Subscription: an AutoCloseable whose close() declares no checked exception, as in UserService above.
+    fun observeEvents(executor: Executor, listener: Consumer<Event>): Subscription {
         val job = scope.launch(executor.asCoroutineDispatcher()) {
             events().collect { listener.accept(it) }
         }
-        return AutoCloseable { job.cancel() }
+        return Subscription { job.cancel() }
     }
 }
 
@@ -758,7 +768,7 @@ Design decisions:
 - **One source of truth**: the Kotlin API. Adapters contain no logic, so behaviour cannot diverge.
 - **Separate Rx artifact**: Java-only and Kotlin hosts do not pull RxJava or kotlinx-coroutines-rx3; Rx hosts get idiomatic types. Note that `rxCompletable` must not be given a context containing a `Job` (it throws), because an Rx subscription is its own lifetime.
 - **Threading is explicit for Java callbacks**: the caller passes an `Executor` (for example `ContextCompat.getMainExecutor(context)`), because Java developers expect to control the callback thread.
-- **Cancellation is wired through**: cancelling the `CompletableFuture`, closing the `AutoCloseable` or disposing the Rx type cancels the coroutine, and `shutdown()` cancels everything.
+- **Cancellation is wired through**: cancelling the `CompletableFuture`, closing the `Subscription` or disposing the Rx type cancels the coroutine, and `shutdown()` cancels everything.
 - **Minimal coroutine exposure in the Java facade**: no `Continuation`, no `Flow` in signatures.
 
 Complexity is mostly in testing: each facade gets a small test in its own language (a Java test and an Rx `TestObserver` test) to catch nullability and lifecycle surprises that Kotlin tests cannot see.

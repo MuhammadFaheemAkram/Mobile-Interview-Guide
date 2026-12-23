@@ -228,7 +228,7 @@ Marking a function `suspend` changes its calling convention. It does not move it
 suspend fun readConfig(file: File): String = file.readText()   // blocking I/O, no suspension point
 ```
 
-Called from `viewModelScope.launch`, it runs on the main thread and blocks the Looper for the duration of the read. A suspend function only frees the thread at a real suspension point, which means calling another suspend function that eventually returns `COROUTINE_SUSPENDED` (`withContext`, `delay`, a Retrofit suspend call, Room's suspend DAO method, `suspendCancellableCoroutine`). The convention in Android code is **main-safety**: a suspend function that does blocking work wraps it in `withContext(Dispatchers.IO)` or `Dispatchers.Default` itself, so callers can call it from Main. Android Studio's inspection "Inappropriate blocking method call" flags the obvious cases.
+Called from `viewModelScope.launch`, it runs on the main thread and blocks the Looper for the duration of the read. A suspend function only frees the thread at a real suspension point, which means calling another suspend function that eventually returns `COROUTINE_SUSPENDED` (`withContext`, `delay`, a Retrofit suspend call, Room's suspend DAO method, `suspendCancellableCoroutine`). The convention in Android code is **main-safety**: a suspend function that does blocking work wraps it in `withContext(Dispatchers.IO)` or `Dispatchers.Default` itself, so callers can call it from Main. Android Studio's inspection "Inappropriate thread-blocking method call" flags the obvious cases.
 
 ### Coroutines versus threads: the cost
 
@@ -283,7 +283,7 @@ After a coroutine resumes, the thread's stack contains only what is running now:
 
 Tools:
 
-- **Debug mode**: run with `-Dkotlinx.coroutines.debug` (on the JVM, also enabled by `-ea`). On Android, set it in a debug build before any coroutine is created: `System.setProperty(DEBUG_PROPERTY_NAME, DEBUG_PROPERTY_VALUE_ON)`. Thread names then include the coroutine, such as `DefaultDispatcher-worker-1 @sync#42`, and each coroutine gets an ID.
+- **Debug mode**: run with `-Dkotlinx.coroutines.debug` (on the JVM, also enabled by `-ea`). On Android, set it in a debug build before any coroutine is created: `System.setProperty(DEBUG_PROPERTY_NAME, DEBUG_PROPERTY_VALUE_ON)`. Thread names then include the coroutine, such as `DefaultDispatcher-worker-1 @sync#42`, and each coroutine gets an ID. It has no effect in R8-minified builds: the library's bundled R8 rules hard-code debug mode and stack trace recovery to off.
 - **Stack trace recovery**: in debug mode, when an exception crosses a coroutine boundary (for example out of `withContext` or `await`), the library creates a copy of it with the caller's frames appended, separated by a `_COROUTINE._BOUNDARY` marker frame. Controlled by `kotlinx.coroutines.stacktrace.recovery`. It needs exception classes with standard constructors to copy them.
 - **`CoroutineName`**: name long-lived coroutines (`launch(CoroutineName("token-refresh"))`) so logs and dumps are readable.
 - **`DebugProbes`** (`kotlinx-coroutines-debug`, JVM only) can dump all live coroutines with their suspended stacks, useful in JVM unit tests to find a coroutine that never completes. The IDE coroutine debugger on the JVM builds on the same agent.
@@ -491,16 +491,18 @@ A plain `ThreadLocal` would be lost the moment the coroutine resumes on another 
 
 ```kotlin
 import android.app.Application
+import android.content.Context
 import kotlinx.coroutines.DEBUG_PROPERTY_NAME
 import kotlinx.coroutines.DEBUG_PROPERTY_VALUE_ON
 
 class DebugApp : Application() {
-    override fun onCreate() {
-        // Must run before the first coroutine is created anywhere in the process.
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(base)
+        // Must run before the first coroutine in the process. onCreate is too late if a library's
+        // ContentProvider (App Startup, for example) already used coroutines.
         if (BuildConfig.DEBUG) {
             System.setProperty(DEBUG_PROPERTY_NAME, DEBUG_PROPERTY_VALUE_ON)
         }
-        super.onCreate()
     }
 }
 ```
@@ -535,7 +537,7 @@ fun main() {
 > **"Making a function `suspend` moves it off the main thread."** No. `suspend` changes the calling convention. Blocking code inside a suspend function still blocks the caller's thread. Only `withContext(...)` or another dispatcher switch changes threads. Every suspend function that does blocking work should be main-safe by switching internally.
 
 > [!TRAP]
-> **"A suspended coroutine is sleeping on a thread."** A suspended coroutine has no thread at all. Its state is a chain of continuation objects on the heap, referenced by whatever will resume it (a timer, a network callback, a channel's waiter list). If nothing references it, it is garbage and simply never resumes.
+> **"A suspended coroutine is sleeping on a thread."** A suspended coroutine has no thread at all. Its state is a chain of continuation objects on the heap, referenced by whatever will resume it (a timer, a network callback, a channel's waiter list). If nothing will ever resume it, it simply never continues, and a live parent scope keeps it in memory.
 
 > [!WARNING]
 > **Resuming twice crashes.** Both `suspendCoroutine` and `suspendCancellableCoroutine` throw `IllegalStateException` if resumed more than once. Listener-style APIs that call back repeatedly (location updates, progress callbacks) must be wrapped in `callbackFlow`, not a one-shot continuation, or guarded so only the first callback resumes.
@@ -544,7 +546,7 @@ fun main() {
 > **"`suspendCoroutine` is fine for wrapping callbacks."** It ignores cancellation: if the screen closes, the coroutine stays suspended until the SDK calls back, the SDK request is never cancelled, and anything the continuation captured stays alive. Use `suspendCancellableCoroutine` with `invokeOnCancellation` on Android.
 
 > [!TRAP]
-> **"A continuation that is never resumed is a crash."** It is a silent hang. The caller waits forever, the coroutine's Job never completes, and a parent `coroutineScope` never returns. This is a classic bug when an SDK calls neither its success nor its error callback in an edge case. Wrap such calls with `withTimeout`, and log which branch is missing.
+> **"A continuation that is never resumed is a crash."** It is a silent hang. The caller waits forever, the coroutine's Job never completes, and a parent `coroutineScope` never returns. This is a classic bug when an SDK calls neither its success nor its error callback in an edge case. Wrap such calls with `withTimeout` (it only helps if the wrapper uses `suspendCancellableCoroutine`; a plain `suspendCoroutine` ignores the timeout), and log which branch is missing.
 
 > [!WARNING]
 > **Lost values on cancellation.** With the prompt cancellation guarantee, a value delivered at the moment of cancellation is dropped. If that value is a resource (camera, cursor, socket, `ParcelFileDescriptor`), close it in the `onCancellation` lambda of `resume`.
@@ -582,7 +584,7 @@ For a function with N suspension points, the compiler generates a continuation c
 On the first call, the function allocates its continuation, sets `label = 1`, saves needed locals and calls the first suspend function, passing its own continuation. If that call returns `COROUTINE_SUSPENDED`, the function returns the marker too. When the callee later finishes, it resumes our continuation; `invokeSuspend` calls the function again with our continuation, which recognises it (a sign bit on `label`), restores the locals, rethrows if the result is a failure, and continues at case 1. The last case returns the final value, which `BaseContinuationImpl.resumeWith` passes to the caller's continuation.
 
 > [!SENIOR]
-> Mention the optimisations: no state machine when there are no suspension points, tail-call pass-through when the suspend call is the last expression, inlining for suspend lambdas passed to inline functions, and the fast path when a callee returns without suspending. And the cost model: one allocation per suspend call that suspends, plus spilled locals, which is why a suspend call inside a tight loop over a million elements is measurably slower than a plain call.
+> Mention the optimisations: no state machine when there are no suspension points, tail-call pass-through when the suspend call is the last expression, inlining for suspend lambdas passed to inline functions, and the fast path when a callee returns without suspending. And the cost model: one continuation allocated per call of a function that has its own state machine, whether or not it ends up suspending, which is why a suspend call inside a tight loop over a million elements is measurably slower than a plain call.
 
 ### Q5. What is `COROUTINE_SUSPENDED` and can a suspend function finish without suspending?
 
@@ -613,9 +615,9 @@ suspend fun awaitThing(): Thing = suspendCancellableCoroutine { cont ->
 
 ### Q8. What happens if you resume a continuation twice, or never?
 
-Twice: `IllegalStateException` ("Already resumed"). This happens when an SDK calls both `onSuccess` and `onComplete`, retries internally, or calls back after cancellation. Guard with `if (cont.isActive)` or an atomic flag, or, if the API is genuinely multi-shot, use `callbackFlow`.
+Twice: `IllegalStateException` ("Already resumed"). This happens when an SDK calls both `onSuccess` and `onComplete`, or retries internally. (One late callback after cancellation is harmless with `suspendCancellableCoroutine`: it is ignored.) Guard with `if (cont.isActive)` or an atomic flag, or, if the API is genuinely multi-shot, use `callbackFlow`.
 
-Never: the coroutine hangs silently. Its Job stays active, its parent scope never completes, a `coroutineScope {}` around it never returns, and every object captured by the continuation is retained. In practice this shows up as a loading spinner that never stops. Defend with `withTimeout` around third-party callbacks and with tests that assert completion.
+Never: the coroutine hangs silently. Its Job stays active, its parent scope never completes, a `coroutineScope {}` around it never returns, and every object captured by the continuation is retained. In practice this shows up as a loading spinner that never stops. Defend with `withTimeout` around third-party callbacks wrapped with `suspendCancellableCoroutine`, and with tests that assert completion.
 
 ### Q9. What is the prompt cancellation guarantee and why does it matter?
 
@@ -647,7 +649,7 @@ A thread costs a native stack reservation (on the order of 1 MB of virtual addre
 So yes: 100,000 coroutines that each `delay` or await I/O run comfortably on a few threads. 100,000 threads would fail with `OutOfMemoryError` ("pthread_create failed") on a phone. But coroutines do not add CPU: 100,000 coroutines doing CPU work still run on `Dispatchers.Default`'s worker count (the number of cores, minimum two), and the dispatch overhead makes them marginally slower than a tight loop.
 
 > [!SENIOR]
-> The practical lesson: coroutines make concurrency cheap, so the risk shifts from "too many threads" to "too much concurrent work". 500 coroutines all calling the backend at once is a self-inflicted load spike. Bound fan-out with `limitedParallelism`, a `Semaphore` or a fixed worker pool over a channel.
+> The practical lesson: coroutines make concurrency cheap, so the risk shifts from "too many threads" to "too much concurrent work". 500 coroutines all calling the backend at once is a self-inflicted load spike. Bound fan-out with a `Semaphore` or a fixed worker pool over a channel; `limitedParallelism` caps threads, not suspended requests.
 
 ### Q12. What is the split between the Kotlin standard library and kotlinx.coroutines?
 
@@ -682,7 +684,7 @@ What helps:
 5. **`-Xdebug`** compiler flag in debug builds when the debugger says a variable was optimised out.
 
 > [!SENIOR]
-> Mention the production side: release builds should not run debug mode, so make exceptions informative at the boundary instead (wrap low-level exceptions in domain errors with context), and check that R8 keeps exception class constructors if you rely on recovery in debug or internal builds.
+> Mention the production side: release builds should not run debug mode, so make exceptions informative at the boundary instead (wrap low-level exceptions in domain errors with context). Also know that the library's R8 rules switch debug mode and recovery off in any minified build, so an internal build that goes through R8 does not have them even if you set the property.
 
 ### Q16. How does a suspend function look when called from Java, and what does that tell you?
 
@@ -703,7 +705,7 @@ Fixes: batch the work (one `withContext` around the loop instead of one per item
 Walk them through the continuation: a coroutine is only resumed if something holds its continuation and calls `resumeWith`. Possible causes, from most to least common:
 
 1. A callback API was wrapped with `suspendCoroutine` or `suspendCancellableCoroutine`, and one code path in the SDK never calls back (for example an error case that only logs).
-2. The coroutine is waiting on a `Channel.receive()`, `Deferred.await()` or `Job.join()` whose producer was never started (a `CoroutineStart.LAZY` coroutine) or was cancelled in a different scope.
+2. The coroutine is waiting on a `Channel.receive()` whose sender stopped without closing the channel, or on a `CompletableDeferred` nobody completes. Or its body is done, but a `CoroutineStart.LAZY` child that was never started keeps it from completing (`await()` or `join()` would have started that child).
 3. It is collecting a hot flow (`StateFlow`, `SharedFlow`), which never completes by design, and the code after `collect` is unreachable.
 4. It is waiting on a dispatcher that is blocked: for example `runBlocking` on the main thread waiting for something that needs the main thread.
 
@@ -833,7 +835,7 @@ class Receipt(val id: String)
 class PaymentException(val code: Int) : Exception("Payment failed: $code")
 ```
 
-Trade-off to discuss: for a payment, cancelling on screen exit may be wrong. If the charge may already be in progress, the safer design is to run the payment in an application-scoped coroutine or WorkManager, persist its state, and let the screen observe it. Cancellation semantics are a product decision, not only a technical one. `onStatus` updates, if the UI needs them, belong in a `callbackFlow`.
+Trade-off to discuss: for a payment, cancelling on screen exit may be wrong. A timeout or cancel leaves the outcome unknown, because the charge may already have gone through: show "pending" and check the status of the same payment, never "failed, try again" with a new one. The caller must also catch `TimeoutCancellationException` itself, since `launch` treats it as an ordinary cancellation and shows nothing. If the charge may already be in progress, the safer design is to run the payment in an application-scoped coroutine or WorkManager, persist its state, and let the screen observe it. Cancellation semantics are a product decision, not only a technical one. `onStatus` updates, if the UI needs them, belong in a `callbackFlow`.
 
 ### Problem 3: Count the states and spilled variables
 

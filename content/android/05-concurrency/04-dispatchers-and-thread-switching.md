@@ -167,7 +167,7 @@ flowchart LR
     R -->|"already main-safe"| API["Retrofit suspend or Room suspend DAO"]
 ```
 
-The class that does the blocking work owns the switch. The ViewModel never wraps calls in `withContext(Dispatchers.IO)`, because it cannot know whether the callee blocks, and because suspend APIs from Retrofit and Room are already main-safe: Retrofit enqueues the call on OkHttp's own threads, and Room runs suspend DAO methods on its own executors. Wrapping them adds a pointless hop.
+The class that does the blocking work owns the switch. The ViewModel never wraps calls in `withContext(Dispatchers.IO)`, because it cannot know whether the callee blocks, and because suspend APIs from Retrofit and Room are already main-safe: Retrofit enqueues the call on OkHttp's own threads, and Room runs suspend DAO methods on its own background executor or coroutine context. Wrapping them adds a pointless hop.
 
 ### flowOn
 
@@ -326,7 +326,7 @@ class MapRenderer : Closeable {
     }
 
     override fun close() {
-        glDispatcher.close()                          // shuts the executor down
+        glDispatcher.close()                          // shuts the executor down; destroy the engine on map-gl first if it needs it
     }
 }
 ```
@@ -341,7 +341,7 @@ class SearchRepository @Inject constructor(
     @DefaultDispatcher private val cpu: CoroutineDispatcher,
 ) {
     fun observeHits(query: String): Flow<List<Hit>> =
-        dao.observeDocuments()                        // Room Flow: query runs on Room's executor
+        dao.observeDocuments()                        // Room Flow: Room runs the query off main
             .map { docs -> rank(docs, query) }        // CPU-heavy ranking
             .flowOn(cpu)                              // applies to map and everything above
             .distinctUntilChanged()                   // runs in the collector's context
@@ -391,7 +391,7 @@ suspend fun logWhereWeRun(tag: String) {
 }
 ```
 
-Useful when diagnosing which dispatcher a library resumes you on. Run the debug build with `-Dkotlinx.coroutines.debug` (or `System.setProperty(DEBUG_PROPERTY_NAME, DEBUG_PROPERTY_VALUE_ON)` early in a debug `Application`) to add coroutine names and ids to thread names.
+Useful when diagnosing which dispatcher a library resumes you on. To add coroutine names and ids to thread names, call `System.setProperty(DEBUG_PROPERTY_NAME, DEBUG_PROPERTY_VALUE_ON)` in a debug `Application` before anything uses coroutines. In local JVM tests and programs you can pass `-Dkotlinx.coroutines.debug` instead.
 
 ## Pitfalls and interview traps
 
@@ -491,14 +491,14 @@ lifecycleScope.launch {                          // Main.immediate
 println("E")
 ```
 
-`A` prints first. Then `E` and `C` print in either order, and finally `B` followed by `D`.
+`A` prints first. `E`, `B` and `D` then print in that order. `C` can land anywhere between `A` and `D`.
 
-Walk through it. `lifecycleScope` uses `Main.immediate`, and `onCreate` runs on the main thread, so the outer coroutine starts inline: `A`. `launch(Dispatchers.Main)` always dispatches, so `B` is posted to the main `MessageQueue`. `withContext(Default)` suspends the outer coroutine and runs `C` on a worker thread. Because the outer coroutine is suspended, `launch` returns to `onCreate`: `E`. `C` runs on another thread at the same time, so `C` versus `E` is a race. When `C` finishes, the resumption of the outer coroutine is posted to the main queue. `B` was posted earlier, so the looper runs `B`, then the resumption prints `D`.
+Walk through it. `lifecycleScope` uses `Main.immediate`, and `onCreate` runs on the main thread, so the outer coroutine starts inline: `A`. `launch(Dispatchers.Main)` always dispatches, so `B` is posted to the main `MessageQueue`. `withContext(Default)` suspends the outer coroutine and runs `C` on a worker thread. Because the outer coroutine is suspended, `launch` returns to `onCreate`: `E`. `B` can run only after `onCreate` returns to the looper, so it comes after `E`. `C` runs on another thread at the same time, so `C` races with both `E` and `B`. When the `C` block finishes, the resumption of the outer coroutine is posted to the main queue. `B` was posted earlier, so the looper runs `B` first, then the resumption prints `D`.
 
 If you replaced `Dispatchers.Main` with nothing (inheriting `Main.immediate`), the answer changes in an interesting way: a coroutine launched with an immediate dispatcher while another one is already running inline is placed in a thread-local event loop rather than run recursively, so it runs when the outer coroutine suspends. The documentation calls the exact order of such nested immediate or unconfined starts an implementation detail, which is a good reason never to rely on it.
 
 > [!SENIOR]
-> The answer that impresses names which orders are guaranteed and which are races. Interviewers deliberately write puzzles where one pair of prints runs on different threads. Saying "`C` is on a worker, so `C` versus `E` is a race, but `B` before `D` is guaranteed by queue order" shows you reason from the dispatch mechanism instead of memorising outputs.
+> The answer that impresses names which orders are guaranteed and which are races. Interviewers deliberately write puzzles where one pair of prints runs on different threads. Saying "`C` is on a worker, so it races with `E` and `B`, but `B` before `D` is guaranteed by queue order" shows you reason from the dispatch mechanism instead of memorising outputs.
 
 ### Q7. What is `Dispatchers.Unconfined`, and why is it rarely used in app code?
 
@@ -530,7 +530,7 @@ class SettingsDataSource(private val file: File, private val io: CoroutineDispat
 
 ### Q10. Should you wrap Retrofit or Room suspend calls in `withContext(Dispatchers.IO)`?
 
-No. Retrofit's suspend support enqueues the call on OkHttp's dispatcher threads and suspends until the callback fires, so the calling thread is never blocked. Room generates suspend DAO methods that run on Room's own executors. Both are main-safe.
+No. Retrofit's suspend support enqueues the call on OkHttp's dispatcher threads and suspends until the callback fires, so the calling thread is never blocked. Room generates suspend DAO methods that run on Room's own background executor or coroutine context. Both are main-safe.
 
 Wrapping them adds two dispatches and, worse, teaches the team that suspend functions might block, which erodes the main-safety convention. Where you do need a switch is around the work you do with the result: parsing a large payload, mapping thousands of rows, writing a file.
 
@@ -644,11 +644,12 @@ Problems, in order of impact:
 2. A blocking database write and a `Thread.sleep` run on `Default`, holding CPU slots. Under load this stalls unrelated CPU work.
 3. `Thread.sleep` ignores cancellation and should not exist; if a wait is truly needed, use `delay`.
 4. `withContext(Dispatchers.IO)` around a suspend Retrofit call is redundant.
-5. `newSingleThreadContext` creates a thread per ViewModel and is never closed: a thread leak on every screen visit. It is also unused.
+5. `newSingleThreadContext` creates an executor per ViewModel that is never closed. It is unused here, so its thread has not started yet, but the first dispatch to it would leak one thread per screen visit.
 6. Dispatchers are hard-coded, so the class cannot be tested on virtual time.
 7. Threading decisions live in the ViewModel instead of the layer that does the work.
 
 ```kotlin
+@Singleton // one instance, so every caller shares the same dbWriter
 class FeedRepository @Inject constructor(
     private val api: FeedApi,
     private val db: LegacyFeedDb,
@@ -666,6 +667,7 @@ class FeedRepository @Inject constructor(
     }
 }
 
+@HiltViewModel
 class FeedViewModel @Inject constructor(private val repository: FeedRepository) : ViewModel() {
     private val _state = MutableStateFlow<FeedState>(FeedState.Loading)
     val state: StateFlow<FeedState> = _state.asStateFlow()
@@ -678,7 +680,7 @@ class FeedViewModel @Inject constructor(private val repository: FeedRepository) 
 }
 ```
 
-Better still, have Retrofit decode with a kotlinx.serialization converter (the converter runs on OkHttp's thread), which removes the explicit decode step. The ViewModel now has no dispatcher code, the repository is testable with injected test dispatchers, and the serial view replaces the leaked thread without creating a new one. Error handling is left out here; the exception-handling topic covers it.
+Better still, have Retrofit decode with a kotlinx.serialization converter (the converter runs on OkHttp's thread), which removes the explicit decode step. The ViewModel now has no dispatcher code, the repository is testable with injected test dispatchers, and the serial view replaces the single-thread context without creating a thread. Error handling is left out here; the exception-handling topic covers it.
 
 ### Problem 2: Per-key serial writes with a global cap
 

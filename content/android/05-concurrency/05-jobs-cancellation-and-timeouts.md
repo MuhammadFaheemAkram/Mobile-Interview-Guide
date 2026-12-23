@@ -87,7 +87,7 @@ The child "notices" cancellation only when it is at, or next reaches, a cancella
 
 ### Cooperative cancellation
 
-All suspending functions in kotlinx.coroutines are cancellable: `delay`, `withContext`, `await`, `join`, channel `send` and `receive`, `Mutex.lock`, `yield`, flow collection. Library APIs built on `suspendCancellableCoroutine`, such as Retrofit's suspend calls, are cancellable too, and Retrofit cancels the OkHttp `Call` when the coroutine is cancelled.
+Suspending functions in kotlinx.coroutines are cancellable: `delay`, `withContext`, `await`, `join`, channel `send` and `receive`, `Mutex.lock`, `yield`. A few check only when they really have to wait: `Mutex.lock` on a free mutex, `send` or `receive` that can complete at once and `await` on a finished `Deferred` succeed even in a cancelled coroutine. Library APIs built on `suspendCancellableCoroutine`, such as Retrofit's suspend calls, are cancellable too, and Retrofit cancels the OkHttp `Call` when the coroutine is cancelled.
 
 A loop that only computes never reaches such a point. Three tools let it cooperate:
 
@@ -171,7 +171,7 @@ Note the word **completion**. A cancelled job reaches its final state only after
 | `job.cancelAndJoin()` | Cancels and suspends until fully stopped, including `finally` blocks | Not applicable |
 | Throwing `CancellationException` in a child | Cancels only that child | Parent unaffected |
 
-On Android the scopes you use most are cancelled for you: `viewModelScope` in `ViewModel.onCleared`, `lifecycleScope` when the lifecycle reaches `DESTROYED`, and the block of `repeatOnLifecycle(STARTED)` each time the lifecycle drops below `STARTED`.
+On Android the scopes you use most are cancelled for you: `viewModelScope` when the ViewModel is cleared (just before `onCleared` runs, so it is too late to launch there), `lifecycleScope` when the lifecycle reaches `DESTROYED`, and the block of `repeatOnLifecycle(STARTED)` each time the lifecycle drops below `STARTED`.
 
 ### Cancellation before the coroutine starts
 
@@ -186,7 +186,7 @@ It only works when the blocking API responds to interruption. Classic `java.io` 
 | Blocking API | Responds to interrupt? | How to cancel |
 | --- | --- | --- |
 | `Thread.sleep`, `Object.wait`, `BlockingQueue.take`, `Future.get` | Yes | `runInterruptible` |
-| NIO `InterruptibleChannel` (FileChannel, SocketChannel) | Yes, and the channel closes | `runInterruptible`, then reopen |
+| NIO `InterruptibleChannel` (FileChannel, SocketChannel) | Yes: the channel closes and the call throws `ClosedByInterruptException`, an `IOException` | `runInterruptible`, call `ensureActive()` in the `catch`, then reopen |
 | `java.io.InputStream.read` on a socket | No | Close the socket on cancellation |
 | Synchronous OkHttp `call.execute()` | No | `call.cancel()` on cancellation, or use the async API |
 | JNI or native SDK call | Depends on the SDK | Use the SDK's own cancel method |
@@ -259,16 +259,19 @@ class UploadSession(private val api: UploadApi, private val dao: UploadDao) {
 
     suspend fun upload(file: LocalFile) {
         val sessionId = api.startSession(file.name)
+        var commitSent = false
         try {
             for (chunk in file.chunks()) {
                 api.uploadChunk(sessionId, chunk)        // cancellable
             }
+            commitSent = true
             api.commit(sessionId)
         } finally {
-            if (!currentCoroutineContext().isActive) {
-                // We were cancelled. Tell the server, but never hang the cleanup.
+            // A commit that was already sent may have succeeded: check its status, don't abort it.
+            if (!commitSent && !currentCoroutineContext().isActive) {
+                // We were cancelled. Tell the server, but never hang the cleanup or throw from it.
                 withContext(NonCancellable) {
-                    withTimeoutOrNull(3.seconds) { api.abort(sessionId) }
+                    suspendRunCatching { withTimeoutOrNull(3.seconds) { api.abort(sessionId) } }
                     dao.markAborted(sessionId)          // local, fast
                 }
             }
@@ -277,7 +280,7 @@ class UploadSession(private val api: UploadApi, private val dao: UploadDao) {
 }
 ```
 
-Without `NonCancellable`, `api.abort` would throw `CancellationException` at its first suspension, because the job is already cancelling. The inner `withTimeoutOrNull` matters: a cleanup network call without a bound can delay the parent's completion indefinitely, because the parent waits for this child.
+Without `NonCancellable`, `api.abort` would throw `CancellationException` at its first suspension, because the job is already cancelling. The inner `withTimeoutOrNull` matters: a cleanup network call without a bound can delay the parent's completion indefinitely, because the parent waits for this child. `suspendRunCatching` (from the previous example) matters too: an `IOException` thrown from `finally` would replace the cancellation, turn it into a failure and skip `markAborted`.
 
 ### withTimeout without leaking
 
@@ -323,9 +326,14 @@ Wrapping the value means a block that legitimately returns `null` is not confuse
 // InputStream.read ignores Thread.interrupt, so closing the socket is the only way out.
 suspend fun readFrame(socket: Socket, io: CoroutineDispatcher): ByteArray = coroutineScope {
     val reading = async(io) {
-        val input = DataInputStream(socket.getInputStream())
-        val length = input.readInt()
-        ByteArray(length).also { input.readFully(it) }
+        try {
+            val input = DataInputStream(socket.getInputStream())
+            val length = input.readInt()
+            ByteArray(length).also { input.readFully(it) }
+        } catch (e: IOException) {
+            ensureActive()               // closed because we were cancelled: report cancellation
+            throw e                      // a real network failure
+        }
     }
     try {
         reading.await()                  // suspended here, so cancellation reaches us at once
@@ -336,7 +344,7 @@ suspend fun readFrame(socket: Socket, io: CoroutineDispatcher): ByteArray = coro
 }
 ```
 
-The blocking read runs in a child on IO. The parent body is suspended in `await()`, which is a cancellable suspension point, so when the caller is cancelled the body resumes immediately with `CancellationException` even though the child is still blocked. Closing the socket makes the blocked read throw `SocketException`; because the child was already cancelled, it completes as cancelled, and `coroutineScope` finishes promptly.
+The blocking read runs in a child on IO. The parent body is suspended in `await()`, which is a cancellable suspension point, so when the caller is cancelled the body resumes immediately with `CancellationException` even though the child is still blocked. Closing the socket makes the blocked read throw `SocketException`, and `ensureActive()` in the child turns that into cancellation, so `coroutineScope` finishes promptly as cancelled. Without that check the caller would get the `SocketException`: a real exception thrown while a coroutine is cancelling replaces the `CancellationException` and counts as a failure.
 
 A tempting alternative, `coroutineContext.job.invokeOnCompletion { socket.close() }` inside the blocking block, does not work: that job cannot complete while its body is stuck in `read`, so the handler never fires. The caller would hang until the peer sends data or the socket times out.
 
@@ -373,7 +381,7 @@ class SearchViewModel(private val search: SearchRepository) : ViewModel() {
 }
 ```
 
-A `Flow` with `debounce` and `mapLatest` (or `collectLatest`) expresses the same thing declaratively and is usually preferable, but the explicit job is what interviewers ask you to write first. Note that `cancel()` does not wait: the old job may still be running its `finally` when the new one starts. If the two must not overlap, use `searchJob?.cancelAndJoin()` inside the new coroutine.
+A `Flow` with `debounce` and `mapLatest` (or `collectLatest`) expresses the same thing declaratively and is usually preferable, but the explicit job is what interviewers ask you to write first. Note that `cancel()` does not wait: the old job may still be running its `finally` when the new one starts. If the two must not overlap, keep the old job in a local variable (`val previous = searchJob`) and call `previous?.cancelAndJoin()` first inside the new coroutine. Error handling is left out here: a failing `search.find` would still crash the app.
 
 ## Pitfalls and interview traps
 
@@ -451,7 +459,7 @@ while (true) {
 }
 ```
 
-Every iteration, `delay` throws `CancellationException`, the catch logs it and the loop continues. This coroutine never ends, keeps the parent in Cancelling forever, and in a ViewModel prevents nothing from being cleaned up while it spins. The fix is catching specific exceptions or rethrowing `CancellationException`, and preferring `ensureActive()` in a broad catch.
+Once cancelled, `poll()` or `delay` throws `CancellationException` immediately on every iteration, the catch logs it and the loop continues without ever suspending. This coroutine never ends, keeps the parent in Cancelling forever, and in `viewModelScope` it spins on the main thread and freezes the app. The fix is catching specific exceptions, rethrowing `CancellationException`, or calling `ensureActive()` first in a broad catch.
 
 > [!SENIOR]
 > At team scale, `runCatching` around suspend calls is the most common source of this bug, because it looks idiomatic. A senior answer proposes a shared `suspendRunCatching` helper that rethrows cancellation, plus a lint rule (Detekt has `SuspendFunSwallowedCancellation`) to keep it out of code review.
@@ -511,7 +519,7 @@ It depends on whether the blocking API responds to thread interruption.
 
 If it does (`Thread.sleep`, `BlockingQueue.take`, `Future.get`, interruptible NIO channels), wrap it in `runInterruptible(dispatcher) { ... }`. On cancellation, it interrupts the thread, the call throws `InterruptedException`, and the caller receives `CancellationException`.
 
-If it does not (classic socket `InputStream.read`, synchronous OkHttp `execute()`, many native SDKs), you must stop it from the outside: close the socket, call `call.cancel()`, or the SDK's own cancel method. Trigger it from code that sees cancellation immediately: run the blocking call in a child (`async(io)`) and close the resource in a `catch (e: CancellationException)` around `await()`, or use `suspendCancellableCoroutine` with `invokeOnCancellation`. The blocked call then throws, and the child completes as cancelled.
+If it does not (classic socket `InputStream.read`, synchronous OkHttp `execute()`, many native SDKs), you must stop it from the outside: close the socket, call `call.cancel()`, or the SDK's own cancel method. Trigger it from code that sees cancellation immediately: run the blocking call in a child (`async(io)`) and close the resource in a `catch (e: CancellationException)` around `await()`, or use `suspendCancellableCoroutine` with `invokeOnCancellation`. The blocked call then throws its own exception, usually an `IOException`, so call `ensureActive()` in the child's `catch` to report cancellation instead of a failure.
 
 If neither is possible, isolate the call on a bounded IO view, accept that it runs to completion, and make sure its result is ignored after cancellation.
 
@@ -538,7 +546,7 @@ Options: acquire inside the coroutine, release in `invokeOnCompletion`, or start
 
 ### Q15. How do Android's scopes cancel work, and what does that mean for your code?
 
-`viewModelScope` is cancelled in `onCleared`, when the ViewModel's owner is finished for good (not on rotation). `lifecycleScope` is cancelled when the lifecycle reaches `DESTROYED`. `repeatOnLifecycle(Lifecycle.State.STARTED) { ... }` cancels its block every time the lifecycle drops below `STARTED` and relaunches it when it comes back. `CoroutineWorker` is cancelled when WorkManager stops the work, for example when constraints are no longer met.
+`viewModelScope` is cancelled when the ViewModel is cleared, just before `onCleared`, because its owner is finished for good (not on rotation). `lifecycleScope` is cancelled when the lifecycle reaches `DESTROYED`. `repeatOnLifecycle(Lifecycle.State.STARTED) { ... }` cancels its block every time the lifecycle drops below `STARTED` and relaunches it when it comes back. `CoroutineWorker` is cancelled when WorkManager stops the work, for example when constraints are no longer met.
 
 Consequences: work that must survive the screen (an upload the user started) does not belong in `viewModelScope`; it belongs in WorkManager or an application-scoped component. Work that must stop in the background (location updates, UI flow collection) belongs in `repeatOnLifecycle`. And every suspending path in those scopes must be cancellation-safe, because cancellation is a normal daily event, not an edge case.
 
@@ -553,7 +561,7 @@ This prevents a cleared ViewModel from receiving a late result and touching a de
 
 ### Q17. You cancel a scope during a database transaction. What happens to the data?
 
-With Room, a suspend `withTransaction` block that is cancelled throws `CancellationException` from its next suspension point; Room catches it, rolls the transaction back and rethrows. The database stays consistent: either everything in the transaction committed or nothing did.
+With Room, a suspend `withTransaction` block (`withWriteTransaction` in Room 3.0) that is cancelled throws `CancellationException` from its next suspension point, and Room rolls the transaction back as the exception passes through. The database stays consistent: either everything in the transaction committed or nothing did.
 
 The real risks are outside the transaction. Work split across two transactions, or across a database write and a network call, can be cut in half by cancellation. The answer is designing for it: one transaction per logical change, idempotent server operations, and an outbox (a pending-operations table processed by WorkManager) for writes that must reach the server even if the user leaves the screen.
 
@@ -561,7 +569,7 @@ The real risks are outside the transaction. Work split across two transactions, 
 
 Separate the lifetime of the work from the lifetime of the UI. The upload runs in WorkManager (a `CoroutineWorker` with foreground info for long transfers), not in `viewModelScope`. The ViewModel only observes the work's progress and exposes a cancel action that calls `WorkManager.cancelWorkById`.
 
-Inside the worker, each chunk upload is a cancellable suspend call, and a loop checks cancellation between chunks. Progress is persisted (uploaded chunk indices) so a retried or restarted worker resumes rather than starting over. The server session is aborted in `finally` under `withContext(NonCancellable)` with a short `withTimeoutOrNull`, and the server also expires idle sessions, because the process can die without running any `finally` at all.
+Inside the worker, each chunk upload is a cancellable suspend call, and a loop checks cancellation between chunks. Progress is persisted (uploaded chunk indices) so a retried or restarted worker resumes rather than starting over. The server session is aborted only when the **user** cancelled, not when WorkManager stops the worker because a constraint was lost, since the next run resumes that session. The cancel action saves that intent before it cancels the work, then enqueues a small unique job that aborts the session. The server also expires idle sessions, because the process can die without running any `finally` at all.
 
 > [!SENIOR]
 > The key insight is that cancellation is not the only way work stops. Process death skips every `finally`. A design that relies only on client-side cleanup leaks server resources; a robust design pairs best-effort cleanup with server-side expiry and idempotent resumption.
@@ -675,31 +683,35 @@ class SyncEngine(
                         dao.apply(api.fetchChanges())
                     } catch (e: IOException) {
                         Log.w("Sync", "fetch failed, will retry", e)
+                    } catch (e: HttpException) {
+                        Log.w("Sync", "server error ${e.code()}, will retry", e)
                     }
                     delay(30.seconds)
                 }
             } finally {
                 withContext(NonCancellable) {
-                    withTimeoutOrNull(2.seconds) { api.releaseLease() }
+                    // Must not throw: an exception from finally would crash the app.
+                    suspendRunCatching { withTimeoutOrNull(2.seconds) { api.releaseLease() } }
                 }
             }
         }
     }
 
     suspend fun restart() {
-        loop?.cancelAndJoin()            // old loop fully stopped, lease released
+        stop()
         start()
     }
 
-    fun stop() {
-        loop?.cancel()                   // finally releases the lease, bounded
+    // Suspends until the old loop has released its lease, so a later start() cannot race with it.
+    suspend fun stop() {
+        loop?.cancelAndJoin()
     }
 
     fun close() = scope.cancel()         // only when the engine itself is destroyed
 }
 ```
 
-Now cancellation propagates, the scope stays usable across restarts, the lease release is part of the loop's own cleanup (and so awaited by `cancelAndJoin`), and it cannot hang. `HttpException` could be caught alongside `IOException` if the API throws it.
+Now cancellation propagates, the scope stays usable across restarts, the lease release is part of the loop's own cleanup (and so awaited by `cancelAndJoin`), and it cannot hang. `HttpException` is not an `IOException`, so it needs its own `catch`. `suspendRunCatching` is the helper from the code examples. Call `start`, `stop` and `restart` from one thread, because `loop` is not synchronised.
 
 ### Problem 3: Per-attempt and overall deadlines
 
@@ -724,7 +736,7 @@ suspend fun <T> retrying(
             null
         }
         if (result != null) return@withTimeoutOrNull result.value
-        delay((200L shl attempt).milliseconds)           // simple exponential backoff
+        if (attempt < attempts - 1) delay((200L shl attempt).milliseconds) // exponential backoff
     }
     throw lastError ?: TimeoutException("All $attempts attempts timed out")
 }

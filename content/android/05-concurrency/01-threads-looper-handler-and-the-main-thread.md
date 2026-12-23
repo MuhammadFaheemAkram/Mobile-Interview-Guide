@@ -7,7 +7,7 @@ tags: [android, kotlin, concurrency, looper, handler, main-thread, messagequeue,
 
 ## Overview
 
-Every Android app process has one thread that owns the UI: the **main thread**. It is not special because of its name. It is special because it runs a **Looper**, an endless loop that takes **Messages** from a **MessageQueue** and hands each one to the **Handler** that posted it. Activity lifecycle callbacks, input events, view traversals (measure, layout, draw), broadcast `onReceive`, service callbacks and every `Dispatchers.Main` coroutine resumption are all just messages on that one queue.
+Every Android app process has one thread that owns the UI: the **main thread**. It is not special because of its name. It is special because it runs a **Looper**, an endless loop that takes **Messages** from a **MessageQueue** and hands each one to the **Handler** that posted it. Activity lifecycle callbacks, view traversals (measure, layout, draw), broadcast `onReceive`, service callbacks and every `Dispatchers.Main` coroutine resumption are messages on that one queue. Input events reach the same loop through a file descriptor it polls, so they wait their turn too.
 
 That single fact explains most of what interviewers probe here:
 
@@ -118,7 +118,7 @@ The barrier API (`postSyncBarrier`) is hidden from apps. You only need to know t
 
 ### Idle handlers
 
-`MessageQueue.addIdleHandler(IdleHandler)` registers a callback that runs when the queue has nothing due right now. Return `true` to stay registered, `false` to run once. Libraries use it for "do this after the first frame settles" work (for example LeakCanary uses an idle handler to delay its checks). It is a useful tool for deferring non-urgent startup work, but there is no guarantee it ever runs on a busy queue.
+`MessageQueue.addIdleHandler(IdleHandler)` registers a callback that runs when the queue has nothing due right now. Return `true` to stay registered, `false` to run once. It suits "do this after the first frame settles" work, and the framework itself uses one to trigger a garbage collection when the main thread goes idle. It is a useful tool for deferring non-urgent startup work, but there is no guarantee it ever runs on a busy queue.
 
 ### Choreographer and frames
 
@@ -137,8 +137,9 @@ sequenceDiagram
   Ch->>Ch: wait for VSYNC
   Ch->>MQ: async frame message
   MQ->>Ch: doFrame
-  Ch->>VRI: performTraversals measure layout draw
+  Ch->>VRI: run TRAVERSAL callback
   VRI->>MQ: remove barrier
+  VRI->>VRI: performTraversals measure layout draw
   VRI->>RT: sync display list
   RT->>RT: issue GPU commands
 ```
@@ -154,7 +155,7 @@ If the stall is long enough, the system declares an ANR. The thresholds (from AO
 | Trigger | Threshold |
 | --- | --- |
 | Input event not handled (key or touch dispatch) | 5 seconds |
-| `BroadcastReceiver.onReceive` | 10 s for foreground broadcasts, 60 s for background |
+| `BroadcastReceiver.onReceive` | 10 s for foreground broadcasts, 60 s for background; on Android 14+ up to double that if the process was starved of CPU |
 | Service lifecycle callbacks | 20 s foreground, 200 s background |
 | `startForeground()` after `startForegroundService()` | 5 seconds (documented value) |
 
@@ -189,9 +190,9 @@ The `runOnUiThread` difference matters: code that assumes "this runs later, afte
 `kotlinx-coroutines-android` provides `Dispatchers.Main` through a `ServiceLoader`-discovered `MainDispatcherFactory` (`AndroidDispatcherFactory`). The dispatcher is a `HandlerContext` wrapping `Looper.getMainLooper().asHandler(async = true)`.
 
 - **`dispatch(context, block)`** calls `handler.post(block)`. Resuming a coroutine on Main is literally posting a Runnable.
-- **`async = true`** makes its messages asynchronous, so a pending traversal sync barrier does not hold back coroutine resumptions. (On API 28+ this uses `Handler.createAsync`; on older versions a hidden constructor or `setAsynchronous` per message.)
+- **`async = true`** makes its messages asynchronous, so a pending traversal sync barrier does not hold back coroutine resumptions. (On API 28+ this uses `Handler.createAsync`; on older versions a hidden `Handler` constructor.)
 - **`delay(ms)`** on Main becomes `handler.postDelayed(...)`, and cancellation removes the callback with `removeCallbacks`.
-- **`Dispatchers.Main.immediate`** overrides `isDispatchNeeded` to return `false` when `Looper.myLooper() == handler.looper`. If you are already on the main thread, the coroutine continues inline instead of posting and waiting a turn. `viewModelScope` and `lifecycleScope` use `Dispatchers.Main.immediate`.
+- **`Dispatchers.Main.immediate`** overrides `isDispatchNeeded` to return `false` when `Looper.myLooper() == handler.looper`. If you are already on the main thread, the coroutine continues inline instead of posting and waiting a turn. (One exception: a coroutine launched from inside another one that is itself running inline is queued until that one suspends or finishes.) `viewModelScope` and `lifecycleScope` use `Dispatchers.Main.immediate`.
 - `Handler.asCoroutineDispatcher()` turns any Handler (for example a `HandlerThread`'s) into a dispatcher.
 
 ```mermaid
@@ -220,7 +221,7 @@ Google reported fewer missed frames and less main-thread time in lock contention
 
 - Code that reflects on `MessageQueue` private fields breaks. `mMessages` still exists for binary compatibility but **is always null** under the new implementation.
 - Old test tooling that peeked inside the queue breaks: update to Espresso 3.7.0 or later (it uses `TestLooperManager`) and Robolectric 4.17 or later, and move from `@LooperMode(LEGACY)` to `PAUSED`.
-- You can test before raising `targetSdk`: `adb shell am compat enable USE_NEW_MESSAGEQUEUE <package>` (and `disable` to go back), or the App Compatibility Changes screen in Developer Options.
+- You can test a debuggable build before raising `targetSdk`: `adb shell am compat enable USE_NEW_MESSAGEQUEUE <package>` (and `disable` to go back), or the App Compatibility Changes screen in Developer Options.
 
 Public APIs (`post`, `sendMessage`, `removeCallbacks`, `addIdleHandler`, `isIdle`) keep working. Anything that hooked the queue through reflection (some ANR watchdogs, "main thread monitor" libraries, old test idling resources) needs checking.
 
@@ -230,8 +231,8 @@ Public APIs (`post`, `sendMessage`, `removeCallbacks`, `addIdleHandler`, `isIdle
 
 1. **Leaks and crashes on configuration change**: a non-static `AsyncTask` inner class captured the Activity. Rotation destroyed the Activity, but the task kept it alive and then called `onPostExecute` on a dead UI.
 2. **No lifecycle ownership**: nothing cancelled it automatically. `cancel(true)` only interrupted the thread and set a flag that the task had to check.
-3. **Inconsistent execution**: tasks ran serially on one thread by default since API 11 (`SERIAL_EXECUTOR`), in parallel before that. One slow task blocked every other `execute()` in the app unless you used `executeOnExecutor(THREAD_POOL_EXECUTOR)`.
-4. **Exceptions in `doInBackground`** crashed the worker rather than flowing to a result callback; error handling was ad hoc.
+3. **Inconsistent execution**: tasks run one at a time by default since API 11 (`SERIAL_EXECUTOR`), but ran in parallel on API 4 to 10. One slow task blocked every other `execute()` in the app unless you used `executeOnExecutor(THREAD_POOL_EXECUTOR)`.
+4. **Exceptions in `doInBackground`** crashed the app rather than flowing to a result callback; error handling was ad hoc.
 5. **Callbacks on the main thread only**, with an API (`Params, Progress, Result`) that composed poorly.
 
 Its replacements: coroutines with `viewModelScope` for UI-scoped work, WorkManager for work that must survive the process, and `java.util.concurrent` executors where Java is still in play.
@@ -266,8 +267,8 @@ class SerialWorker(name: String) : AutoCloseable {
     }
 
     override fun close() {
-        handler.removeCallbacksAndMessages(null) // drop anything pending, including delayed work
-        thread.quitSafely()                      // deliver what is already due, then stop
+        handler.removeCallbacksAndMessages(null) // drop everything still queued, due or delayed
+        thread.quitSafely()                      // let the running message finish, then stop
     }
 }
 
@@ -572,7 +573,7 @@ When another thread enqueues a message that becomes the new head (or the queue w
 
 Rendering is also a main-thread message. Each VSYNC, Choreographer runs input, animation and traversal callbacks on the main Looper. If your message is still running when the VSYNC arrives, that frame's work waits, the frame misses its deadline and the display repeats the previous frame. At 60 Hz the budget is 16.7 ms per frame, at 120 Hz 8.3 ms, and that budget is shared with the framework's own work.
 
-An ANR is the extreme case: the system's input dispatcher waits up to 5 seconds for the focused window to finish handling an input event. Receivers (10 s foreground, 60 s background) and services (20 s foreground, 200 s background) have their own timeouts. When one expires, the system dumps thread stacks to `/data/anr` and shows the dialog or kills the app.
+An ANR is the extreme case: the system's input dispatcher waits up to 5 seconds for the focused window to finish handling an input event. Receivers (10 s foreground, 60 s background, longer on Android 14+ when the process is starved of CPU) and services (20 s foreground, 200 s background) have their own timeouts. When one expires, the system dumps thread stacks to `/data/anr` and shows the dialog or kills the app.
 
 Typical causes: synchronous disk or database access, network on main (blocked by `NetworkOnMainThreadException` since API 11 but still possible through wrappers), heavy JSON parsing, synchronous `SharedPreferences.commit`, lock contention with background threads, Binder calls to a slow system service, and long `Application.onCreate`.
 
@@ -603,7 +604,7 @@ Fixes, in order of preference:
 2. If you must use a Handler, remove pending work in the matching lifecycle callback: `handler.removeCallbacksAndMessages(null)` in `onDestroy` or `onStop`.
 3. Make the Handler not capture the Activity: a top-level class or a `Handler.Callback` with a `WeakReference`.
 
-LeakCanary shows exactly this chain (`MessageQueue.mMessages` ... `Message.target` ... `MyActivity$1.this$0`), which makes it easy to recognise in interviews.
+LeakCanary shows exactly this chain (on the legacy queue: `MessageQueue.mMessages` ... `Message.target` ... `MyActivity$1.this$0`), which makes it easy to recognise in interviews.
 
 ### Q9. What is a HandlerThread and when would you still use one?
 
@@ -611,7 +612,7 @@ A `HandlerThread` is a Thread that prepares a Looper and loops, giving you a ser
 
 Use cases in 2026 are mostly APIs that want a Handler to know which thread to call you back on: Camera2 (`CameraDevice.StateCallback` with a Handler), `SensorManager.registerListener(..., handler)`, `MediaCodec.setCallback(callback, handler)`, `LocationManager` legacy overloads, `ContentObserver(handler)`. You can bridge that thread into coroutines with `handler.asCoroutineDispatcher()`.
 
-For general background work, a coroutine dispatcher is better: `Dispatchers.IO.limitedParallelism(1)` gives serial execution without dedicating a thread and with structured cancellation.
+For general background work, a coroutine dispatcher is better: `Dispatchers.IO.limitedParallelism(1)` runs one block at a time without dedicating a thread and with structured cancellation (a coroutine that suspends lets the next one in, so it is not a lock across suspension points).
 
 ### Q10. Why was AsyncTask deprecated?
 
@@ -619,7 +620,7 @@ AsyncTask was deprecated in API 30 because its design caused bugs that most apps
 
 - It encouraged non-static inner classes that captured the Activity, causing leaks and `onPostExecute` on destroyed UIs after rotation.
 - It had no lifecycle owner, so nothing cancelled it; `cancel(true)` only interrupted the thread and the task had to poll `isCancelled()`.
-- Execution semantics changed across versions: parallel on API 4 to 10, serial on one shared thread from API 11 onwards. A single slow task blocked all others app-wide.
+- Execution semantics changed across versions: parallel on API 4 to 10, one task at a time from API 11 onwards. A single slow task blocked all others app-wide.
 - Error handling was not part of the API.
 
 The replacements map directly: `viewModelScope.launch` with `withContext(Dispatchers.IO)` for UI-driven work (cancelled with the ViewModel), WorkManager for deferrable guaranteed work, and executors for legacy Java.
@@ -633,9 +634,9 @@ The replacements map directly: `viewModelScope.launch` with `withContext(Dispatc
 Why it matters: with plain `Main`, updating UI state from a coroutine started on the main thread costs at least one extra message, which can mean an extra frame of latency or a flash of stale UI. `viewModelScope` and `lifecycleScope` default to `Main.immediate` for that reason. The trade-off is ordering: immediate code runs before previously posted work, which can surprise code that expects FIFO.
 
 ```kotlin
-// From the main thread:
-launch(Dispatchers.Main) { println("B") }
-launch(Dispatchers.Main.immediate) { println("A") }
+// In a plain main-thread callback such as onCreate, not inside another coroutine:
+scope.launch(Dispatchers.Main) { println("B") }
+scope.launch(Dispatchers.Main.immediate) { println("A") }
 println("C")
 // Prints A, C, B
 ```
@@ -652,7 +653,7 @@ In a team, enable it in debug builds only, route violations through the listener
 
 For apps targeting API 37, `android.os.MessageQueue` is replaced with a lock-free implementation. The legacy queue used a single monitor for enqueueing and dequeueing, so a background thread posting at the wrong moment could make the main thread wait on a lock, costing frames. The new design lets producers push onto a lock-free stack with compare-and-swap, while the Looper thread alone moves messages into a deadline-ordered heap it owns, so neither side blocks the other. Google reported reduced main-thread lock contention and fewer missed frames from it.
 
-The compatibility impact is on reflection. The internal fields are gone or meaningless; `mMessages` is kept but always null. Libraries that inspected the queue (old Espresso idling, Robolectric legacy looper mode, some ANR and jank monitors) need updates: Espresso 3.7.0+, Robolectric 4.17+ with `LooperMode.PAUSED`. You can enable the new queue early with `adb shell am compat enable USE_NEW_MESSAGEQUEUE <package>`.
+The compatibility impact is on reflection. The internal fields are gone or meaningless; `mMessages` is kept but always null. Libraries that inspected the queue (old Espresso idling, Robolectric legacy looper mode, some ANR and jank monitors) need updates: Espresso 3.7.0+, Robolectric 4.17+ with `LooperMode.PAUSED`. You can enable the new queue early on a debuggable build with `adb shell am compat enable USE_NEW_MESSAGEQUEUE <package>`.
 
 > [!SENIOR]
 > Treat it as a dependency audit item in the `targetSdk` 37 migration plan: grep the dependency tree for reflection on `MessageQueue`, check APM and ANR SDK versions, and run the instrumented suite with the compat flag on before the bump. That is the lead-level framing: a platform change that is invisible in your own code but breaks your tooling.
@@ -674,9 +675,9 @@ Several layers:
 
 Yes. Any thread can call `Looper.prepare()` then `Looper.loop()`; `HandlerThread` does exactly that. Until `prepare()` is called, `Looper.myLooper()` returns null.
 
-`Handler()` with no arguments uses `Looper.myLooper()`, and on a thread without a Looper it throws `RuntimeException: Can't create handler inside thread that has not called Looper.prepare()`. Worse, on a thread that happens to have one, it silently binds to the wrong thread. That is why the no-arg constructors were deprecated in API 30: always pass a Looper, usually `Looper.getMainLooper()` or a HandlerThread's looper.
+`Handler()` with no arguments uses `Looper.myLooper()`, and on a thread without a Looper it throws `RuntimeException: Can't create handler inside thread ... that has not called Looper.prepare()`. Worse, on a thread that happens to have one, it silently binds to the wrong thread. That is why the no-arg constructors were deprecated in API 30: always pass a Looper, usually `Looper.getMainLooper()` or a HandlerThread's looper.
 
-A related trap: callbacks registered without a Handler (some sensor, location or media APIs) are delivered on the calling thread's Looper, or the main Looper if none, so registering from a coroutine on `Dispatchers.IO` can deliver callbacks somewhere unexpected.
+A related trap: APIs you call without a Handler each pick their own thread. `SensorManager` delivers on the main Looper, `MediaPlayer` uses the creating thread's Looper or falls back to main, and the older `LocationManager` overloads need the calling thread to have a Looper. So registering from a coroutine on `Dispatchers.IO` can deliver callbacks somewhere unexpected, or throw.
 
 ### Q16. What is the difference between `View.post` and `Handler(Looper.getMainLooper()).post`?
 
@@ -735,6 +736,7 @@ class MainThreadWatchdog(
     fun start() {
         if (running) return
         running = true
+        lastTick.set(SystemClock.uptimeMillis())  // measure from now, not from construction
         thread = Thread({ loop() }, "main-watchdog").apply {
             isDaemon = true
             start()
@@ -772,7 +774,7 @@ class MainThreadWatchdog(
 
 How it works: the watchdog thread posts a tiny Runnable to the main queue every interval. If the main Looper is healthy, it runs within milliseconds and refreshes `lastTick`. If the main thread is stuck in one long message, `lastTick` stops moving and the watchdog captures the stack. One report per stall avoids flooding.
 
-Trade-offs: the stack is a snapshot at detection time, not necessarily the cause of the stall (the main thread may have moved on to a second slow call). Sampling the stack several times during a stall and reporting the most frequent frame gives better signal. Posting every 500 ms has negligible cost. Using `uptimeMillis` means deep sleep does not cause false positives. Do not report in-process network calls from the callback; write to disk and upload later.
+Trade-offs: the stack is a snapshot at detection time, not necessarily the cause of the stall (the main thread may have moved on to a second slow call). Sampling the stack several times during a stall and reporting the most frequent frame gives better signal. Posting every 500 ms has negligible cost. Using `uptimeMillis` means deep sleep does not cause false positives, but the cached-app freezer can: when the process thaws, `lastTick` is old, so discard a check where the watchdog's own sleep took far longer than `checkIntervalMs`. Do not make network calls from the callback; write to disk and upload later.
 
 ### Problem 2: Debounce text input with a Handler, then with coroutines
 
@@ -833,11 +835,12 @@ class SearchViewModel(private val repository: SearchRepository) : ViewModel() {
 }
 
 interface SearchRepository {
+    // Returns an empty list on failure: an exception thrown here would end the flow and crash the app.
     suspend fun search(query: String): List<String>
 }
 ```
 
-Both use the same primitive underneath: a delayed message that is removed when a newer keystroke arrives. The Handler version only debounces; it does not cancel an in-flight search, and it leaks the lambda's captures until `clear()` is called. The Flow version gets cancellation of stale searches (`mapLatest`), deduplication and lifecycle ownership for free. Complexity is O(1) per keystroke in both.
+Both use the same primitive underneath: a delayed message that is removed when a newer keystroke arrives. The Handler version only debounces; it does not cancel an in-flight search, and a pending action still fires after the screen is gone unless `clear()` is called. The Flow version gets cancellation of stale searches (`mapLatest`), deduplication and lifecycle ownership for free. The cost per keystroke is trivial in both.
 
 ### Problem 3: Predict the output
 
@@ -867,10 +870,10 @@ Output: **B, D, H, F, A, C, E, G**.
 - `H`: the rest of `onCreate`.
 - After `onCreate` returns (and the rest of the current launch transaction, which also runs `onStart` and `onResume` in the same message on modern versions), the queue runs in `when` order:
   - `F` first: `postAtFrontOfQueue` set `when = 0`.
-  - `A`, `C`, `E` in FIFO order: `postDelayed(..., 0)` and `post` both have `when = now`; `Dispatchers.Main` posts the coroutine's first dispatch. All have equal `when` and run in insertion order. (Strictly, `E` is an asynchronous message, but asynchronous messages only jump ahead when a sync barrier is present.)
+  - `A`, `C`, `E` in FIFO order: `postDelayed(..., 0)` and `post` both have `when = now`; `Dispatchers.Main` posts the coroutine's first dispatch. Each `when` is equal to or later than the one before, and ties keep insertion order. (Strictly, `E` is an asynchronous message, but asynchronous messages only jump ahead when a sync barrier is present.)
   - `G`: the decor view is not attached yet in `onCreate`, so `View.post` stores the Runnable and posts it when the view attaches during the first traversal, which comes after the messages above.
 
-The senior detail: `onResume` (still inside the same message) adds the window, which calls `requestLayout` and posts a traversal sync barrier. Could that barrier hold back `A` and `C` while letting the asynchronous `E` through? No: `postSyncBarrier` inserts the barrier after every message whose `when` is not later than its own, and `F`, `A`, `C` and `E` were all posted earlier. They run before the barrier is reached; the traversal follows, and `G` after it. A message posted with a longer delay, say `postDelayed(..., 16)`, would usually land behind the barrier, and an asynchronous one could overtake it.
+The senior detail: `onResume` (still inside the same message) adds the window, which calls `requestLayout` and posts a traversal sync barrier. Could that barrier hold back `A` and `C` while letting the asynchronous `E` through? No: `postSyncBarrier` inserts the barrier after every message whose `when` is not later than its own, and `F`, `A`, `C` and `E` were all posted earlier. They run before the barrier is reached; the traversal follows, and `G` after it. A message posted with a longer delay, one not yet due when the barrier is posted, would land behind the barrier, and an asynchronous one could overtake it.
 
 ## Recap
 
@@ -878,7 +881,7 @@ The senior detail: `onResume` (still inside the same message) adds the window, w
 - A Handler is bound to one Looper; `post` enqueues, the Looper thread runs. `postDelayed` is a minimum delay in uptime, which pauses in deep sleep.
 - `Looper` sleeps in native `epoll` when idle; enqueueing an earlier message wakes it.
 - Sync barriers plus asynchronous messages give Choreographer's VSYNC frame work priority; `Dispatchers.Main` uses an async Handler.
-- Frame budget is the VSYNC period (16.7, 11.1, 8.3 ms). ANR thresholds: 5 s input, 10/60 s receivers, 20/200 s services. Lock contention is a common hidden ANR cause.
+- Frame budget is the VSYNC period (16.7, 11.1, 8.3 ms). ANR thresholds: 5 s input, 10/60 s receivers (longer on Android 14+ under CPU starvation), 20/200 s services. Lock contention is a common hidden ANR cause.
 - Handler leaks come from pending Messages holding a Handler that holds an Activity; remove callbacks with the owner's lifecycle or use lifecycle-aware coroutine scopes.
 - `Dispatchers.Main.immediate` runs inline when already on main; `viewModelScope` and `lifecycleScope` use it.
 - Android 17 (API 37 target) uses a lock-free MessageQueue; reflection on its internals breaks (`mMessages` is always null). Update Espresso to 3.7.0+ and Robolectric to 4.17+.

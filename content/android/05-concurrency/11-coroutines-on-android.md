@@ -155,7 +155,7 @@ The big libraries already follow the convention:
 | Room 3.0 (`androidx.room3`) | Coroutine-only APIs; the same main-safety rule, built on the SQLite driver with suspend connection access |
 | DataStore | `data` is a `Flow`, `updateData` and `edit` are suspend, I/O on its own scope |
 | WorkManager | `CoroutineWorker.doWork` runs on a background dispatcher |
-| Paging 3 | `PagingSource.load` is suspend and is called off main |
+| Paging 3 | Diffing runs off main, but `PagingSource.load` runs in the context that collects or caches the pager flow (main for `cachedIn(viewModelScope)`), so what you call inside it must be main-safe; Room's and Retrofit's calls are |
 
 What is **not** main-safe: your own blocking code (file I/O, `SharedPreferences.commit`, bitmap decoding, JSON parsing of a large payload, crypto, `ContentResolver` queries). Those need an explicit dispatcher in the class that owns them.
 
@@ -220,6 +220,7 @@ A plain `Service` has no scope. Either extend `LifecycleService` (artifact `life
 `BroadcastReceiver.onReceive` runs on the main thread and must return quickly. For short async work, `goAsync()` returns a `PendingResult` that keeps the broadcast alive until you call `finish()`; the platform's broadcast timeout still applies, so anything longer goes to WorkManager.
 
 ```kotlin
+@AndroidEntryPoint
 class LocaleChangedReceiver : BroadcastReceiver() {
     @Inject @ApplicationScope lateinit var appScope: CoroutineScope
     @Inject lateinit var catalog: CatalogRepository
@@ -229,6 +230,8 @@ class LocaleChangedReceiver : BroadcastReceiver() {
         appScope.launch {
             try {
                 withTimeout(8_000) { catalog.refreshLocalisedStrings() }
+            } catch (e: IOException) {
+                // offline: the next sync refreshes them; uncaught, this would crash the app
             } finally {
                 pending.finish()               // always, or the broadcast is held until it times out
             }
@@ -260,7 +263,7 @@ The ViewModel exposes plain (non-suspend) functions for user events, such as `fu
 
 ### Configuration changes and Android 17
 
-Rotation recreates the Activity: `lifecycleScope` and `viewLifecycleOwner.lifecycleScope` are cancelled and recreated, `viewModelScope` is untouched, and `repeatOnLifecycle` collectors restart and receive the current `StateFlow` value. For apps targeting API 37, Android 17 no longer restarts activities by default for keyboard, navigation, touchscreen and colour-mode changes (they receive `onConfigurationChanged` instead; `android:recreateOnConfigChanges` opts back in). Code that relied on recreation to restart lifecycle-scoped coroutines after, say, a dark-mode change must now react to the configuration change itself, typically by observing it in the UI layer.
+Rotation recreates the Activity: `lifecycleScope` and `viewLifecycleOwner.lifecycleScope` are cancelled and recreated, `viewModelScope` is untouched, and `repeatOnLifecycle` collectors restart and receive the current `StateFlow` value. For apps targeting API 37, Android 17 no longer restarts activities by default for keyboard, navigation, touchscreen and colour-mode (HDR and wide-gamut) changes (they receive `onConfigurationChanged` instead; `android:recreateOnConfigChanges` opts back in). Rotation and dark theme still recreate. Code that relied on recreation to restart lifecycle-scoped coroutines after, say, a keyboard being attached must now react to the configuration change itself, typically by observing it in the UI layer.
 
 ### Leaks: what actually leaks
 
@@ -272,7 +275,7 @@ A coroutine leaks memory when it outlives the object it references and keeps it 
 - A `Job` stored in a singleton and never cancelled.
 - A suspend callback (`suspendCancellableCoroutine`) whose SDK never calls back, holding the continuation (and through it the caller's state) forever. Always add a timeout around such SDK calls and `invokeOnCancellation` to unregister.
 
-LeakCanary catches most of these as retained Activities, Fragments and Views; `DebugProbes.dumpCoroutines()` in debug builds shows coroutines still alive after a screen is gone.
+LeakCanary catches most of these as retained Activities, Fragments and Views; `DebugProbes` does not work on the Android runtime, so for coroutines that hold no UI object, assert in a unit test that clearing the ViewModel cancels its jobs and stops its upstream.
 
 ## Code examples
 
@@ -328,6 +331,8 @@ class ArticlesViewModel @Inject constructor(
                 throw e
             } catch (e: IOException) {
                 error.value = "You are offline"
+            } catch (e: HttpException) {              // non-2xx: uncaught, it would crash the app
+                error.value = "Something went wrong, try again"
             } finally {
                 refreshing.value = false
             }
@@ -348,6 +353,7 @@ Note the guard in `onRefresh`: because `viewModelScope` uses `Main.immediate` an
 ### Collecting safely in a Fragment
 
 ```kotlin
+@AndroidEntryPoint
 class ArticlesFragment : Fragment(R.layout.fragment_articles) {
     private val viewModel: ArticlesViewModel by viewModels()
     private var _binding: FragmentArticlesBinding? = null
@@ -423,8 +429,8 @@ fun ComposerScreen(viewModel: ComposerViewModel) {
             state = state,
             modifier = Modifier.padding(padding),
             onSend = viewModel::onSend,                  // business work: ViewModel launches it
-            onDismissKeyboardHint = {
-                scope.launch { snackbar.currentSnackbarData?.dismiss() }  // UI-only work: UI scope
+            onHintDismissed = {
+                scope.launch { snackbar.showSnackbar("Hint hidden") }     // UI-only work: UI scope
             },
         )
     }
@@ -443,15 +449,17 @@ class DraftRepository @Inject constructor(
 ) {
     /** Persist locally right away; schedule the upload so it survives process death. */
     suspend fun send(draft: Draft) {
-        // The local write must not be lost if the caller's screen closes mid-way.
-        appScope.launch { dao.markQueued(draft.toEntity()) }.join()
-
         val request = OneTimeWorkRequestBuilder<SendDraftWorker>()
             .setInputData(workDataOf(SendDraftWorker.KEY_ID to draft.id))
             .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
-        workManager.enqueueUniqueWork("send-${draft.id}", ExistingWorkPolicy.KEEP, request)
+
+        // Write and enqueue together: if the caller's screen closes mid-way, both still happen.
+        appScope.async {
+            dao.markQueued(draft.toEntity())
+            workManager.enqueueUniqueWork("send-${draft.id}", ExistingWorkPolicy.KEEP, request)
+        }.await()
     }
 }
 
@@ -471,29 +479,41 @@ class SendDraftWorker @AssistedInject constructor(
             dao.markSent(id)
             Result.success()
         } catch (e: IOException) {
-            if (runAttemptCount < 5) Result.retry() else Result.failure()
+            retryOrGiveUp(id)
+        } catch (e: HttpException) {
+            if (e.code() >= 500) retryOrGiveUp(id) else giveUp(id)   // 4xx: retrying cannot help
         }
         // CancellationException is not caught: a stopped worker unwinds and WorkManager reschedules.
+    }
+
+    private suspend fun retryOrGiveUp(id: String) = if (runAttemptCount < 5) Result.retry() else giveUp(id)
+
+    private suspend fun giveUp(id: String): Result {
+        dao.markNotConfirmed(id)        // the UI offers a manual retry, with the same id as key
+        return Result.failure()
     }
 
     companion object { const val KEY_ID = "draft_id" }
 }
 ```
 
-`appScope.launch { ... }.join()` is a small but important idiom: the caller still waits for the result, but if the caller is cancelled, only its `join` is cancelled, and the write completes in the application scope.
+`appScope.async { ... }.await()` is a small but important idiom: the caller still waits, and a failed write is thrown to it, but if the caller is cancelled, only its `await` is cancelled, and the block completes in the application scope. (With `launch { }.join()` a failed write would go to the uncaught exception handler instead of the caller.) Each draft is its own unique work here, so two drafts can be sent in any order; for a chat, use one unique work per conversation that drains its queue in order.
 
 ### A service with its own scope
 
 ```kotlin
+@AndroidEntryPoint
 class RecordingService : LifecycleService() {
 
     @Inject lateinit var recorder: AudioRecorder
+    private var recording: Job? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         startForeground(NOTIFICATION_ID, buildNotification())   // with the right foreground service type
 
-        lifecycleScope.launch {
+        if (recording?.isActive == true) return START_NOT_STICKY   // started again: one recording only
+        recording = lifecycleScope.launch {
             try {
                 recorder.levels().collect { level -> updateNotification(level) }
             } finally {
@@ -521,6 +541,7 @@ class ArticlesViewModelTest {
 
     @Test
     fun refreshFailureShowsOfflineMessage() = runTest(mainRule.dispatcher) {
+        // Assumes ArticlesRepository has been extracted to an interface, so a fake can replace it.
         val vm = ArticlesViewModel(FakeArticlesRepository(failRefresh = true))
         backgroundScope.launch { vm.uiState.collect {} }      // activate WhileSubscribed
         advanceUntilIdle()
@@ -572,7 +593,7 @@ So data loading and business logic go in `viewModelScope`, where rotation does n
 
 `SupervisorJob` so that one failing coroutine does not cancel the whole scope: a failed refresh should not kill the coroutine collecting the database. Note it does not catch the exception; an uncaught exception in a `launch` still goes to the thread's handler and crashes the app.
 
-`Main.immediate` because these scopes are mostly used from the main thread. When already on main, `immediate` runs the coroutine body synchronously until it first suspends, instead of posting it to the next loop iteration. That removes a frame of latency (state set at the start of a launch is rendered in the current frame) and avoids ordering surprises, for example a `StateFlow` collector registered synchronously so it does not miss the first value.
+`Main.immediate` because these scopes are mostly used from the main thread. When already on main, `immediate` runs the coroutine body synchronously until it first suspends, instead of posting it to the next loop iteration. That removes a frame of latency (state set at the start of a launch is rendered in the current frame) and avoids ordering surprises, for example a `SharedFlow` collector is subscribed before `launch` returns, so it does not miss an event emitted right after.
 
 ### Q3. What does `repeatOnLifecycle` do exactly?
 
@@ -607,7 +628,7 @@ It collects a flow into Compose `State` only while the lifecycle is at least `ST
 
 A main-safe suspend function can be called from the main thread without blocking it. The responsibility lies with the function that does the blocking work: it switches dispatcher internally (`withContext(io)`), so callers never need to know. ViewModels then call repositories directly from `viewModelScope` on main.
 
-Retrofit, Room, DataStore and Paging are already main-safe, so wrapping their calls is redundant. Your own blocking work (files, bitmaps, crypto, large parsing, `ContentResolver`) needs an explicit, injected dispatcher in the class that does it. Injecting the dispatcher also makes the class testable with a `TestDispatcher`.
+Retrofit, Room and DataStore are already main-safe, so wrapping their calls is redundant. Your own blocking work (files, bitmaps, crypto, large parsing, `ContentResolver`) needs an explicit, injected dispatcher in the class that does it. Injecting the dispatcher also makes the class testable with a `TestDispatcher`.
 
 ### Q8. How do Retrofit's suspend functions work, and what happens on cancellation?
 
@@ -623,20 +644,20 @@ The generated DAO creates a flow that registers an observer with Room's `Invalid
 
 The save was launched in `viewModelScope`. Pressing back pops the screen, the ViewModel is cleared, the scope is cancelled, and the save coroutine is cancelled at its next suspension point, possibly before the database write or the request completes.
 
-The fix depends on what "save" means. A local write that must complete: run it in an injected application scope and `join` it from the ViewModel (`appScope.launch { dao.save(x) }.join()`), or wrap just the write in `withContext(NonCancellable)`. A server call that must eventually happen: persist it locally (an outbox row) and enqueue unique WorkManager work with network constraints and an idempotency key. I would not use `GlobalScope`: it cannot be replaced in tests and has no structure.
+The fix depends on what "save" means. A local write that must complete: run it in an injected application scope and `join` it from the ViewModel (`appScope.async { dao.save(x) }.await()`), or wrap just the write in `withContext(NonCancellable)`. A server call that must eventually happen: persist it locally (an outbox row) and enqueue unique WorkManager work with network constraints and an idempotency key. I would not use `GlobalScope`: it cannot be replaced in tests and has no structure.
 
 > [!SENIOR]
 > The senior addition is the product framing: "must this survive the screen, the process, or neither?" is a product decision per action. I would classify actions in a table (refresh: screen; save draft: process; send message: guaranteed delivery) and give each class a standard mechanism, so engineers do not choose ad hoc.
 
 ### Q11. How do you inject and use an application scope, and why not `GlobalScope`?
 
-Provide one `CoroutineScope(SupervisorJob() + Dispatchers.Default)` as a singleton with a qualifier (`@ApplicationScope`) and inject it where work must outlive callers: repositories that write through caches, analytics, a session manager. It behaves like `GlobalScope` in production (never cancelled), but it is a dependency: tests inject a `TestScope` or `backgroundScope` and can wait for or cancel the work, and you can add a `CoroutineExceptionHandler` for logging in one place. `GlobalScope` is a hidden global with no job, so nothing can wait for or cancel its work, and its failures go straight to the default handler.
+Provide one `CoroutineScope(SupervisorJob() + Dispatchers.Default)` as a singleton with a qualifier (`@ApplicationScope`) and inject it where work must outlive callers: repositories that write through caches, analytics, a session manager. It behaves like `GlobalScope` in production (never cancelled), but it is a dependency: tests inject a `TestScope` or `backgroundScope` and can wait for or cancel the work, and you can add a `CoroutineExceptionHandler` for logging in one place. `GlobalScope` is a hidden global with no job, so nothing can wait for or cancel its work as a whole, and its failures go straight to the default handler.
 
 ### Q12. How does `CoroutineWorker` handle threading and cancellation?
 
 `doWork()` is a suspend function. By default it runs on `Dispatchers.Default`; since WorkManager 2.10 you can set `Configuration.workerCoroutineContext` to choose the context for all coroutine workers. Inside, you call suspend APIs (Retrofit, Room) or switch to an injected IO dispatcher for blocking work.
 
-When WorkManager stops the worker (constraints lost, work cancelled, execution time limit reached), it cancels the coroutine. The worker must cooperate: use suspend calls or `ensureActive()` in loops, and clean up in `finally`. Do not catch `CancellationException` broadly, or the worker keeps running after the system asked it to stop. The result of a stopped worker is ignored and the work is retried according to its policy.
+When WorkManager stops the worker (constraints lost, work cancelled, execution time limit reached), it cancels the coroutine. The worker must cooperate: use suspend calls or `ensureActive()` in loops, and clean up in `finally`. Do not catch `CancellationException` broadly, or the worker keeps running after the system asked it to stop. The result of a stopped worker is ignored; if the system stopped it, WorkManager runs the work again later, and if the app cancelled it, it does not.
 
 ### Q13. How do you run coroutines in a `Service` or a `BroadcastReceiver`?
 
@@ -658,7 +679,7 @@ Because the UI's subscription disappears in two situations that should be treate
 
 A coroutine leaks when it outlives what it references. Typical cases: a long-lived scope capturing an Activity, View or binding; collecting with `Fragment.lifecycleScope` instead of the view lifecycle; a `callbackFlow` without `awaitClose { unregister() }`, so the listener (and its captured objects) stays registered; a suspended continuation waiting for an SDK callback that never comes; a `Job` in a singleton that is never cancelled.
 
-To find them: LeakCanary reports retained Activities, Fragments and Views and shows the reference chain, which often goes through a continuation or a lambda in a coroutine. `DebugProbes.dumpCoroutines()` in a debug build lists coroutines still alive after leaving a screen. Structurally, prevention is choosing the right scope and never storing UI objects in anything longer-lived than the UI.
+To find them: LeakCanary reports retained Activities, Fragments and Views and shows the reference chain, which often goes through a continuation or a lambda in a coroutine. `DebugProbes` can list live coroutines, but only in JVM tests, not on a device. Structurally, prevention is choosing the right scope and never storing UI objects in anything longer-lived than the UI.
 
 ### Q17. You see ANRs from a screen that "does everything with coroutines". What do you look for?
 
@@ -671,7 +692,7 @@ Tools: StrictMode in debug builds flags disk and network on main; Perfetto or a 
 
 ### Q18. How do Android 17's configuration-change changes affect lifecycle-scoped coroutines?
 
-For apps targeting API 37, activities are no longer recreated by default for keyboard, navigation, touchscreen and colour-mode (UI mode) changes; they receive `onConfigurationChanged` instead. Rotation and other changes still recreate unless handled. For coroutines this means `lifecycleScope` and `repeatOnLifecycle` collectors are **not** cancelled and restarted on those changes any more. That is usually good (less work), but code that relied on recreation, for example reading the theme once when a collector started or reloading resources in a block that ran on recreation, must now observe the configuration explicitly. `viewModelScope` behaviour is unchanged because it never depended on recreation. Apps can opt back in with `android:recreateOnConfigChanges`.
+For apps targeting API 37, activities are no longer recreated by default for keyboard, navigation, touchscreen and colour-mode changes; they receive `onConfigurationChanged` instead. Colour mode here means HDR and wide colour gamut; UI mode is included only for entering or leaving desk mode, so dark theme still recreates. Rotation and other changes still recreate unless handled. For coroutines this means `lifecycleScope` and `repeatOnLifecycle` collectors are **not** cancelled and restarted on those changes any more. That is usually good (less work), but code that relied on recreation, for example checking once in `onCreate` whether a hardware keyboard is attached, or reloading `-keyboard` resources in a block that ran on recreation, must now observe the configuration explicitly. `viewModelScope` behaviour is unchanged because it never depended on recreation. Apps can opt back in with `android:recreateOnConfigChanges`.
 
 ## Problem solving
 
@@ -704,7 +725,7 @@ class LocationRepository @Inject constructor(
 @HiltViewModel
 class MapViewModel @Inject constructor(repo: LocationRepository) : ViewModel() {
     val location: StateFlow<Location?> = repo.locations()
-        .catch { emit(null) }                                       // permission revoked or settings off
+        .catch { }                       // permission revoked: keep the last fix; the next subscription tries again
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initialValue = null)
 }
 
@@ -765,6 +786,7 @@ Problems:
 Fixed version:
 
 ```kotlin
+@AndroidEntryPoint
 class ProfileFragment : Fragment(R.layout.fragment_profile) {
     private val viewModel: ProfileViewModel by viewModels()
     private var _binding: FragmentProfileBinding? = null
@@ -833,8 +855,8 @@ The pattern behind the table is the one from the Overview: pick the shortest lif
 - `repeatOnLifecycle(STARTED)` launches on start, cancels on stop, and returns only at destruction; cancelling collection is what stops upstream work.
 - `launchWhenStarted` paused instead of cancelling, keeping upstreams alive; deprecated in Lifecycle 2.6.0.
 - In Compose, `collectAsStateWithLifecycle` is the Android default; `collectAsState` keeps collecting in the background.
-- Main-safety: the class doing blocking work picks the dispatcher. Retrofit, Room, DataStore and Paging are already main-safe.
+- Main-safety: the class doing blocking work picks the dispatcher. Retrofit, Room and DataStore are already main-safe.
 - Retrofit cancellation cancels the OkHttp call, but a cancelled request may still have been processed: use idempotency keys.
-- Work that must outlive the screen: application scope (`launch { }.join()`), `NonCancellable` for short writes, WorkManager for guaranteed work, foreground services for user-visible ongoing work.
+- Work that must outlive the screen: application scope (`async { }.await()`), `NonCancellable` for short writes, WorkManager for guaranteed work, foreground services for user-visible ongoing work.
 - `CoroutineWorker` runs on `Dispatchers.Default` by default (configurable via `Configuration.workerCoroutineContext` since 2.10) and is cancelled when stopped; do not swallow cancellation.
 - Layering: data exposes `suspend` and `Flow`, ViewModel exposes one `StateFlow` and plain functions, UI collects with lifecycle awareness.

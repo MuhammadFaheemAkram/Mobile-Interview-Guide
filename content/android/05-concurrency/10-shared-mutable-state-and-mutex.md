@@ -156,7 +156,7 @@ suspend fun refresh() = lock.withLock {
 }                              // unlock() on the wrong thread: IllegalMonitorStateException
 ```
 
-Even if it happens to resume on the same thread, the lock blocks every other caller's **thread** for the whole network call, which on `Dispatchers.IO` can exhaust the pool and on the main thread is an ANR.
+Even if it happens to resume on the same thread, the lock blocks every other **thread** that wants it for the whole network call, which on `Dispatchers.IO` can exhaust the pool and on the main thread is an ANR. And because the lock is reentrant per thread, a second coroutine on the holder's own thread walks straight in, so it does not even exclude.
 
 `synchronized` is still fine for a short, non-suspending section, such as copying a small map or bumping two fields together, especially in code shared with Java callers. Keep it off the main thread path if the other side can hold the monitor for long (lock contention is a common, invisible ANR cause).
 
@@ -215,7 +215,7 @@ The actor shape (Channels topic) is the right tool when transitions themselves s
 
 | Need | Use | Note |
 | --- | --- | --- |
-| Map shared across threads | `ConcurrentHashMap` | Use `compute`, `merge`, `putIfAbsent` for atomic per-key updates. `getOrPut` on it is **not** atomic (it is a Kotlin extension doing get then put) |
+| Map shared across threads | `ConcurrentHashMap` | Use `compute`, `merge`, `putIfAbsent` for atomic per-key updates. `getOrPut` on it is a Kotlin extension that may run the factory more than once, although every caller gets the one stored value |
 | Rarely written list, often iterated | `CopyOnWriteArrayList` | Each write copies the array: fine for listener lists, bad for large hot lists |
 | Producer and consumer | `Channel` (coroutines) or `ConcurrentLinkedQueue` | Prefer channels inside coroutine code |
 | Snapshot state | `kotlinx.collections.immutable` (`PersistentList`, `PersistentMap`) in a `StateFlow` | Cheap structural sharing, also stable for Compose |
@@ -285,7 +285,7 @@ For a counter, fix 1 is the obvious choice. The point of showing all four is the
 ```kotlin
 class ProfileRepository(
     private val api: ProfileApi,
-    private val scope: CoroutineScope,          // application-lifetime scope
+    private val scope: CoroutineScope,          // application-lifetime scope with a SupervisorJob
 ) {
     private val mutex = Mutex()
     private var cached: Profile? = null
@@ -406,6 +406,7 @@ sealed interface CheckoutEvent {
 data class CheckoutState(
     val items: List<String> = emptyList(),
     val coupon: String? = null,
+    val idempotencyKey: String = UUID.randomUUID().toString(),   // one per order, reused by retries
     val submitting: Boolean = false,
     val error: String? = null,
 )
@@ -440,18 +441,21 @@ class CheckoutStore(
 
     private suspend fun submit() {
         val snapshot = _state.value
-        if (snapshot.submitting || snapshot.items.isEmpty()) return
+        if (snapshot.items.isEmpty()) return              // nothing to buy, or the order just went through
         _state.update { it.copy(submitting = true, error = null) }
-        val result = runCatching { api.submit(snapshot.items, snapshot.coupon) }
-        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
-        _state.update {
-            it.copy(submitting = false, error = result.exceptionOrNull()?.message)
+        try {
+            api.submit(snapshot.items, snapshot.coupon, snapshot.idempotencyKey)
+            _state.value = CheckoutState()                // empty cart and a new key for the next order
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.update { it.copy(submitting = false, error = e.message) }   // same key on retry
         }
     }
 }
 ```
 
-No `Mutex` anywhere, yet double-submit is impossible: `Submit` events are processed sequentially by one coroutine, and the second one sees `submitting = true`. Events added while a submit is in flight wait in the channel, which is the queueing behaviour you usually want for a checkout.
+No `Mutex` anywhere, yet a double tap cannot create two orders. The second `Submit` waits in the channel until the first one finishes. After a success it finds an empty cart and does nothing; after a failure it is a retry with the same idempotency key, so the server can recognise an order it already accepted. A check on `submitting` would not help inside the reducer: by the time the second event is read, the flag is `false` again (it is there for the UI). To survive process death, persist the key before the first send.
 
 ### Bounding concurrency with `Semaphore`
 
@@ -488,9 +492,8 @@ fun concurrentCallersShareOneLoad() = runTest {
 
     val a = async { repo.profile() }
     val b = async { repo.profile() }
-    advanceUntilIdle()
 
-    assertEquals("ada", a.await().name)
+    assertEquals("ada", a.await().name)         // awaiting lets virtual time run
     assertEquals("ada", b.await().name)
     assertEquals(1, calls)                      // fails with profileBroken(): calls == 2
 }
@@ -523,7 +526,7 @@ fun concurrentCallersShareOneLoad() = runTest {
 > **Holding a lock during I/O.** `mutex.withLock { api.fetch() }` serialises every caller behind the slowest request, and if the request has no timeout, one hung socket freezes every feature that needs the lock. Keep network calls outside the critical section and lock only the bookkeeping, or use an in-flight `Deferred` so callers share one request without waiting on a lock.
 
 > [!WARNING]
-> **`ConcurrentHashMap.getOrPut` is not atomic.** It is Kotlin's generic extension (get, then compute, then put). Two threads can both compute and one result is discarded, which is a real bug if the factory opens a connection. Use `computeIfAbsent` for synchronous factories, and a `Mutex` plus a map of `Deferred` for suspending ones.
+> **`ConcurrentHashMap.getOrPut` can run its factory twice.** It is a Kotlin extension (get, then compute, then `putIfAbsent`). All callers end up with the same stored value, but two threads can both compute and one result is discarded, which is a real bug if the factory opens a connection. Use `computeIfAbsent` for synchronous factories, and a `Mutex` plus a map of `Deferred` for suspending ones.
 
 > [!WARNING]
 > **Side effects inside `update {}` or `updateAndGet`.** The lambda can run several times under contention. Logging, analytics or emitting to another flow from inside it produces duplicates in production only, under load.
@@ -570,7 +573,7 @@ A reentrant lock needs to recognise "the current holder is calling again". For t
 To avoid deadlocks: acquire the lock only at public entry points, and have private helpers that assume it is held (name them `fooLocked` or document the precondition). Never call a public locking function from inside a locked region. During development, pass an `owner`: locking twice with the same owner throws instead of hanging. Across several mutexes, always acquire them in a fixed global order, exactly as with thread locks.
 
 > [!SENIOR]
-> Point out that a deadlock in coroutines is quieter than a thread deadlock: no thread is stuck, so thread dumps look healthy and there is no ANR. The symptom is a feature that silently never completes. `DebugProbes.dumpCoroutines()` in a debug build shows coroutines suspended in `Mutex.lock`, which is how you find it.
+> Point out that a deadlock in coroutines is quieter than a thread deadlock: no thread is stuck, so thread dumps look healthy and there is no ANR. The symptom is a feature that silently never completes. `DebugProbes.dumpCoroutines()` shows coroutines suspended in `Mutex.lock`, but it works only on the JVM, not on the Android runtime, so you reproduce the hang in a unit test; on a device, a `withTimeout` with logging around the suspect section is the practical detector.
 
 ### Q5. Why is calling a suspend function inside `synchronized` rejected, and why is `ReentrantLock` across suspension a bug?
 
@@ -601,7 +604,7 @@ Two requirements follow. The lambda must be pure, because it can run more than o
 By the shape of the invariant. One variable with a simple transition (counter, flag, swapping an immutable snapshot): an atomic, or `StateFlow.update` if it is observed. Several variables that must change together, with no suspension in between: confinement to a serial context, or a short `synchronized` block if you are not in coroutine code. A critical section that must include a suspend call, such as "check cache, if empty load, then store": a `Mutex`, ideally holding it only for the bookkeeping. A complex state machine whose transitions suspend and must be strictly ordered: a single-writer actor.
 
 > [!SENIOR]
-> A senior answer adds the cost and failure modes. Atomics never block but can livelock under very heavy contention with slow lambdas. A `Mutex` around I/O couples unrelated callers to the slowest request. Confinement adds a dispatch per access. An actor adds a queue whose length you must think about (unbounded queues hide overload). Pick the least powerful tool that is correct, and document which one each class uses.
+> A senior answer adds the cost and failure modes. Atomics never block, but under very heavy contention with slow lambdas a writer can retry many times and waste CPU. A `Mutex` around I/O couples unrelated callers to the slowest request. Confinement adds a dispatch per access. An actor adds a queue whose length you must think about (unbounded queues hide overload). Pick the least powerful tool that is correct, and document which one each class uses.
 
 ### Q10. What is the difference between `@Volatile` and an atomic?
 
@@ -613,7 +616,7 @@ An atomic (`AtomicInteger`, `AtomicReference`) gives volatile semantics plus ato
 
 First, try not to: keep an immutable collection in a `StateFlow` or `AtomicReference` and replace it on every change (`kotlinx.collections.immutable` makes replacement cheap through structural sharing). Readers then iterate a snapshot with no locking and no `ConcurrentModificationException`.
 
-If a mutable collection is needed, pick a concurrent one for the access pattern: `ConcurrentHashMap` with `compute`, `merge` or `computeIfAbsent` for per-key atomic updates; `CopyOnWriteArrayList` for listener lists that are rarely written; a `Channel` for queues. If the collection must change together with other state, or the update calls a suspend function, guard it with a `Mutex` or confine it. Watch for `getOrPut` on a `ConcurrentHashMap`, which is not atomic, and for `Collections.synchronizedList`, whose iteration still needs an explicit lock.
+If a mutable collection is needed, pick a concurrent one for the access pattern: `ConcurrentHashMap` with `compute`, `merge` or `computeIfAbsent` for per-key atomic updates; `CopyOnWriteArrayList` for listener lists that are rarely written; a `Channel` for queues. If the collection must change together with other state, or the update calls a suspend function, guard it with a `Mutex` or confine it. Watch for `getOrPut` on a `ConcurrentHashMap`, whose factory may run more than once, and for `Collections.synchronizedList`, whose iteration still needs an explicit lock.
 
 ### Q12. What happens to a `Mutex` if the coroutine holding it is cancelled? And one that is waiting?
 
@@ -633,6 +636,7 @@ Deadlock by lock ordering. Transfer A to B locks A then B; a simultaneous transf
 
 ```kotlin
 suspend fun transfer(from: Account, to: Account, amount: Long) {
+    require(from.id != to.id) { "same account" }     // would lock one mutex twice and hang
     val (first, second) = if (from.id < to.id) from to to else to to from
     first.mutex.withLock {
         second.mutex.withLock {
@@ -650,14 +654,14 @@ Fixes, in order of preference: acquire locks in a global order (by a stable id);
 
 Split it by kind. For logical races, use `runTest` with fakes that `delay`: start two callers with `async`, advance virtual time so both are suspended inside the risky region, and assert invariants such as "the API was called once". Virtual time makes these tests fast and deterministic.
 
-For data races, `runTest` is the wrong tool because it is single threaded. Run the code on real dispatchers (`Dispatchers.Default`) with many coroutines and many iterations, and assert totals. Better, use Lincheck for data structures: you declare operations and it explores interleavings and checks the results are linearisable. In production, StrictMode and `DebugProbes` in debug builds help find blocked or forever-suspended coroutines.
+For data races, `runTest` is the wrong tool because it is single threaded. Run the code on real dispatchers (`Dispatchers.Default`) with many coroutines and many iterations, and assert totals. Better, use Lincheck for data structures: you declare operations and it explores interleavings and checks the results are linearisable. Alongside tests, StrictMode in debug builds finds blocking calls on the main thread, and `DebugProbes` in JVM tests finds coroutines suspended forever.
 
 > [!SENIOR]
 > Mention what you do in review rather than test: every class that holds mutable state documents its threading policy in one line ("confined to main", "guarded by `mutex`", "immutable"), and a reviewer checks each new field against it. Most concurrency bugs are policy drift, not clever interleavings.
 
 ### Q16. Is `by lazy` thread safe? What are the modes?
 
-The default is `LazyThreadSafetyMode.SYNCHRONIZED`: the initialiser runs at most once, guarded by a lock with double-checked locking, and the value is safely published. `PUBLICATION` lets several threads run the initialiser concurrently but only the first result is kept, which avoids a lock and suits idempotent, cheap initialisers. `NONE` has no synchronisation and is for values confined to one thread, such as a view's lazily created helper used only on main.
+The default is `LazyThreadSafetyMode.SYNCHRONIZED`: the initialiser runs under a lock with double-checked locking until it succeeds once (if it throws, the next access tries again), and the value is safely published. `PUBLICATION` lets several threads run the initialiser concurrently but only the first result is kept, which avoids a lock and suits idempotent, cheap initialisers. `NONE` has no synchronisation and is for values confined to one thread, such as a view's lazily created helper used only on main.
 
 Two traps: a `SYNCHRONIZED` lazy whose initialiser does slow I/O blocks every other thread that touches it (including main, which is an ANR); and the initialiser cannot call suspend functions. For a suspending lazy value, keep a `Deferred` from `scope.async(start = CoroutineStart.LAZY)` or use the single-flight pattern.
 
@@ -712,22 +716,32 @@ class SuspendingCache<K : Any, V>(
         return deferred.await()       // cancelling this caller cancels only its await
     }
 
-    suspend fun invalidate(key: K) = mutex.withLock { values.remove(key) }
+    suspend fun invalidate(key: K) {
+        mutex.withLock {
+            values.remove(key)
+            inFlight.remove(key)      // a load that started before this must not be cached
+        }
+    }
 
     private fun startLoad(key: K): Deferred<V> =
-        scope.async(start = CoroutineStart.LAZY) {
+        scope.async {
+            val self = coroutineContext.job
             try {
                 val value = loader(key)                         // outside the lock
                 mutex.withLock {
-                    values[key] = Entry(value, timeSource.markNow())
-                    inFlight.remove(key)
+                    if (inFlight[key] === self) {               // not invalidated meanwhile
+                        values[key] = Entry(value, timeSource.markNow())
+                        inFlight.remove(key)
+                    }
                 }
                 value
             } catch (t: Throwable) {
-                withContext(NonCancellable) { mutex.withLock { inFlight.remove(key) } }
+                withContext(NonCancellable) {
+                    mutex.withLock { if (inFlight[key] === self) inFlight.remove(key) }
+                }
                 throw t                                         // failures are not cached
             }
-        }.also { it.start() }
+        }
 }
 ```
 
@@ -738,7 +752,7 @@ Why it meets each requirement:
 - **Failures not cached**: the `catch` removes the in-flight entry and rethrows; the next caller starts a fresh load. Cleanup runs in `NonCancellable` so a cancelled load still removes its entry.
 - **Caller cancellation isolated**: the load runs in `scope`, not in the caller. Cancelling a caller cancels its `await` only. If the whole app scope is cancelled, the load is cancelled too, which is correct.
 
-Two details worth mentioning. `getOrPut` is safe here because it runs on a plain `HashMap` inside the mutex; the danger is `getOrPut` on a `ConcurrentHashMap` without a lock. And `CoroutineStart.LAZY` plus `start()` is belt and braces: the load's own `withLock` already waits until `get` releases the mutex, but the lazy start makes "registered before running" explicit to a reader. For production, add a max size (LRU) and make `timeSource` injectable everywhere so tests can use `testScheduler.timeSource`. Complexity: O(1) average per call, memory O(keys).
+Two details worth mentioning. `getOrPut` is safe here because it runs on a plain `HashMap` inside the mutex; on a `ConcurrentHashMap` without a lock, two callers could each start a load. And the load may begin running before `getOrPut` has stored its `Deferred`, which is harmless: its own `withLock` waits until `get` releases the mutex. For production, add a max size (LRU); in tests, pass `testScheduler.timeSource`. Complexity: O(1) average per call, memory O(keys).
 
 ### Problem 2: Find the concurrency bugs
 
@@ -770,11 +784,11 @@ class DownloadManager(private val api: Api) {
 The bugs, in order of severity:
 
 1. **`ReentrantLock` held across a suspend call.** Every download is serialised behind one lock, threads block on `IO` for the whole transfer, and `unlock()` may run on a different thread and throw `IllegalMonitorStateException`.
-2. **`active` is a plain `HashMap` touched from the caller's thread (`start`, `cancelAll`) and from `IO` threads (`remove`).** Data race: corrupted map or `ConcurrentModificationException` in `cancelAll`.
+2. **`active` is a plain, unsynchronised map touched from the caller's thread (`start`, `cancelAll`) and from `IO` threads (`remove`).** Data race: corrupted map or `ConcurrentModificationException` in `cancelAll`.
 3. **`completed++` from several `IO` threads.** Lost increments.
 4. **Check-then-act in `start`.** Two quick calls with the same id can both pass the `null` check if called from different threads.
 5. **`active[id] = scope.launch { ... active.remove(id) }`.** If the job finishes very fast on another thread, `remove` can run before the assignment, leaving a dead job in the map forever.
-6. **No `SupervisorJob`, no cancellation of the scope, no error handling.** One failed download cancels the scope and every later `launch` is dead on arrival.
+6. **No `SupervisorJob`, no cancellation of the scope, no error handling.** One failed download is an uncaught exception, which crashes an Android app; even with a handler installed, it cancels the scope and every later `launch` is dead on arrival.
 
 A corrected version confines all bookkeeping to one serial context and keeps I/O outside it:
 
@@ -795,19 +809,23 @@ class DownloadManager(
 
     fun start(id: String) {
         scope.launch(bookkeeping) {
-            if (active.containsKey(id)) return@launch                 // check and act, no suspension between
-            val job = scope.launch(io, start = CoroutineStart.LAZY) {
+            if (active[id]?.isActive == true) return@launch           // check and act, no suspension between
+            val job = scope.launch(io) {
                 try {
                     downloadPermits.withPermit {
                         store.save(id, api.download(id))
                     }
                     _completed.update { it + 1 }
-                } finally {
-                    withContext(NonCancellable + bookkeeping) { active.remove(id) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // report the failure for this id; it must not crash the app
                 }
             }
-            active[id] = job                                          // registered before it can run
-            job.start()
+            active[id] = job
+            job.invokeOnCompletion {                                  // also runs if cancelled before starting
+                scope.launch(bookkeeping) { active.remove(id, job) }  // removes only this job's entry
+            }
         }
     }
 
@@ -817,7 +835,7 @@ class DownloadManager(
 }
 ```
 
-The map is only touched on `bookkeeping`, and each access block is non-suspending, so confinement is enough. The lazy start guarantees the job is in the map before it can remove itself. The semaphore replaces the global lock and allows three downloads in parallel instead of one. The counter is a `StateFlow` updated with CAS, which also lets the UI observe it. The child scope gets its own `SupervisorJob` parented to the caller's job, so one failure does not kill the manager, and cancelling the parent still stops everything.
+The map is only touched on `bookkeeping`, and each access block is non-suspending, so confinement is enough. The removal is dispatched to `bookkeeping`, so it can only run after the block that registered the job. It uses `invokeOnCompletion` rather than a `finally` inside the job, because a job cancelled before it starts never runs its body and would stay in the map forever. The semaphore replaces the global lock and allows three downloads in parallel instead of one. The counter is a `StateFlow` updated with CAS, which also lets the UI observe it. The child scope gets its own `SupervisorJob` parented to the caller's job, so one failure does not kill the manager, and cancelling the parent still stops everything.
 
 ### Problem 3: Make `refreshToken` safe
 
@@ -842,18 +860,17 @@ class TokenStore(
         val now = tokens ?: persistence.read()
         if (now == null) return null                                   // logged out
         if (now.access != rejected) return now.also { tokens = it }    // someone already refreshed
-        val fresh = try {
-            authApi.refresh(now.refresh)
+        try {
+            withContext(NonCancellable) {                              // a cancelled caller must not lose a rotated token
+                authApi.refresh(now.refresh).also { persistence.write(it); tokens = it }
+            }
         } catch (e: HttpException) {
-            if (e.code() == 401) {                                     // refresh token rejected
+            if (e.code() == 400 || e.code() == 401) {                  // refresh token rejected (OAuth: 400 invalid_grant)
                 persistence.clear(); tokens = null
                 return null
             }
-            throw e                                                    // transient: let caller decide
+            throw e                                                    // transient: stay logged in, let caller decide
         }
-        persistence.write(fresh)                                       // persist rotated token inside the lock
-        tokens = fresh
-        fresh
     }
 }
 
@@ -862,7 +879,11 @@ class TokenAuthenticator(private val store: TokenStore) : Authenticator {
         if (response.request.header("X-Retry-Auth") != null) return null     // already retried once
         val rejected = response.request.header("Authorization")?.removePrefix("Bearer ") ?: return null
         // OkHttp calls this on its own thread and expects a blocking answer.
-        val fresh = runBlocking { store.refreshAfter(rejected) } ?: return null
+        val fresh = try {
+            runBlocking { store.refreshAfter(rejected) } ?: return null
+        } catch (e: HttpException) {
+            throw IOException("token refresh failed", e)              // anything but IOException would crash here
+        }
         return response.request.newBuilder()
             .header("Authorization", "Bearer ${fresh.access}")
             .header("X-Retry-Auth", "1")
@@ -873,7 +894,7 @@ class TokenAuthenticator(private val store: TokenStore) : Authenticator {
 
 The key idea is **compare with what was rejected**. The first caller holding the mutex sees its rejected token is still current and refreshes. Every queued caller then acquires the mutex in FIFO order, sees the token has changed, and returns the new one without another network call.
 
-Here the mutex is deliberately held across the refresh call, unlike Problem 1, because the invariant really is "only one refresh at a time, and nobody reads half-rotated state". It is acceptable because refreshes are rare and short, and the Retrofit call should have a timeout. `runBlocking` in the authenticator is acceptable only because OkHttp's authenticator runs on an OkHttp worker thread and is itself blocking by contract; never call this path from the main thread. Persisting the rotated refresh token inside the lock matters: if the process dies after the server rotated it but before you saved it, the user is logged out. The Retrofit and OkHttp topic covers the interceptor side.
+Here the mutex is deliberately held across the refresh call, unlike Problem 1, because the invariant really is "only one refresh at a time, and nobody reads half-rotated state". It is acceptable because refreshes are rare and short, and the Retrofit call should have a timeout. `runBlocking` in the authenticator is acceptable only because OkHttp's authenticator runs on an OkHttp worker thread and is itself blocking by contract; never call this path from the main thread. Persisting the rotated refresh token inside the lock, in `NonCancellable`, matters: if the caller is cancelled or the process dies after the server rotated it but before you saved it, the user is logged out. `NonCancellable` closes the first gap and keeps the second as short as possible. The Retrofit and OkHttp topic covers the interceptor side.
 
 ## Recap
 
@@ -885,5 +906,5 @@ Here the mutex is deliberately held across the refresh call, unlike Problem 1, b
 - `limitedParallelism(1)` confines non-suspending accesses; it serialises segments, not whole suspend functions.
 - Atomics and `StateFlow.update` are CAS loops: pure, fast lambdas over immutable values. `value = value.copy()` loses updates.
 - Best design needs no locks: immutable snapshots, one writer, pure transitions. Use an actor or reducer when transitions suspend and must be ordered.
-- `ConcurrentHashMap.getOrPut` is not atomic; prefer `computeIfAbsent`, or a `Mutex` plus a map of `Deferred` for suspending loads.
+- `ConcurrentHashMap.getOrPut` may run its factory twice; prefer `computeIfAbsent`, or a `Mutex` plus a map of `Deferred` for suspending loads.
 - Test logical races with `runTest` and virtual time, data races with real dispatchers or Lincheck, and document every class's threading policy.

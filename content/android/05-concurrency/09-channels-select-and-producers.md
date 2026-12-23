@@ -109,7 +109,7 @@ stateDiagram-v2
 
 ### `onUndeliveredElement`: not leaking resources
 
-If elements are resources (open files, bitmaps, database cursors), an element can be lost in three ways: the channel is cancelled with items in the buffer, a `send` is cancelled after its element was accepted, or a `receive` resumed with an element but the receiving coroutine was cancelled before it got to run (coroutines guarantee prompt cancellation, so a cancelled receiver does not return the element). `onUndeliveredElement` is called in each of those cases so you can close the resource. It must be fast and must not throw, because it can run inside internal operations.
+If elements are resources (open files, bitmaps, database cursors), an element can be lost in three ways: the channel is cancelled with items in the buffer, a `send` fails before its element gets in (its coroutine is cancelled, or the channel is closed or cancelled), or a `receive` resumed with an element but the receiving coroutine was cancelled before it got to run (coroutines guarantee prompt cancellation, so a cancelled receiver does not return the element). `onUndeliveredElement` is called in each of those cases so you can close the resource. It must be fast and must not throw, because it can run inside internal operations.
 
 ### `produce`: a coroutine plus a channel
 
@@ -273,9 +273,8 @@ suspend fun uploadAll(
             for ((index, file) in queue) {                            // fan-out: each file to one worker
                 val result = try {
                     upload(file)
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: Exception) {
+                    ensureActive()                // rethrows if we are cancelled; a timeout in upload is a failed file
                     UploadResult.Failed(file, e)
                 }
                 results.send(IndexedValue(index, result))
@@ -333,13 +332,13 @@ suspend fun fastestConfig(primary: ConfigApi, mirror: ConfigApi): Config? = coro
 }
 ```
 
-If either `fetch` throws before the other finishes, `onAwait` rethrows and `coroutineScope` fails. To make it "first success wins", wrap each call in `runCatching` and loop until one succeeds (the concurrency patterns topic covers the full version).
+If either `fetch` throws before the other finishes, `onAwait` rethrows and `coroutineScope` fails. To make it "first success wins", turn each call's failure into a value (still rethrowing cancellation) and loop until one succeeds (the concurrency patterns topic covers the full version).
 
 ### A hand-written actor that serialises a cache
 
 ```kotlin
 class TokenStore(
-    scope: CoroutineScope,
+    scope: CoroutineScope,                               // application lifetime: callers wait on this actor
     private val refresh: suspend (old: Token?) -> Token,
 ) {
     private sealed interface Msg {
@@ -352,17 +351,18 @@ class TokenStore(
     init {
         scope.launch {
             var current: Token? = null                   // owned by this coroutine only
+            var valid = false                            // kept apart, so refresh still gets the old token
             for (msg in mailbox) {
                 when (msg) {
                     is Msg.Get -> {
-                        val token = current?.takeUnless { it.isExpired() }
+                        val token = current?.takeIf { valid && !it.isExpired() }
                             ?: runCatching { refresh(current) }
-                                .onFailure { if (it is CancellationException) throw it }
+                                .onFailure { ensureActive() }        // only our own cancellation ends the actor
                                 .getOrElse { e -> msg.reply.completeExceptionally(e); continue }
-                                .also { current = it }
+                                .also { current = it; valid = true }
                         msg.reply.complete(token)
                     }
-                    is Msg.Invalidate -> if (current == msg.token) current = null  // ignore stale invalidations
+                    is Msg.Invalidate -> if (current == msg.token) valid = false  // ignore stale invalidations
                 }
             }
         }
@@ -380,7 +380,7 @@ class TokenStore(
 }
 ```
 
-Ten concurrent requests that get a 401 all call `invalidate` and then `token()`. The actor processes messages in order: the first `Get` refreshes, the following ones find a fresh token, and stale invalidations for an old token are ignored. That is the "only one refresh at a time" requirement of an OkHttp `Authenticator`, solved without a lock. The trade-off is that every request waits behind a refresh in progress, which is exactly what you want here.
+Ten concurrent requests that get a 401 all call `invalidate` and then `token()`. The actor processes messages in order: the first `Get` refreshes, the following ones find a fresh token, and stale invalidations for an old token are ignored. That is the "only one refresh at a time" requirement of an OkHttp `Authenticator`, solved without a lock. The trade-off is that every request waits behind a refresh in progress, which is exactly what you want here. If the refresh fails, each queued `Get` tries again in turn, so in production remember a rejected refresh token and fail those callers at once.
 
 ### Batching by size or time with `select`
 
@@ -435,7 +435,7 @@ fun cameraFrames(sdk: LegacyCameraSdk): Flow<Frame> = callbackFlow {
 }.buffer(capacity = 2)                                 // fused into the callbackFlow channel
 ```
 
-`trySendBlocking` is the right choice only on a thread you are allowed to block. On the main thread, use `trySend` with a drop strategy (`buffer(1, BufferOverflow.DROP_OLDEST)`) instead.
+`trySendBlocking` is the right choice only on a thread you are allowed to block. On the main thread, use `trySend` with a drop strategy (`buffer(1, BufferOverflow.DROP_OLDEST)`) instead. Frames still in the buffer when the collector is cancelled, or dropped by such a strategy, are not released: `callbackFlow` has no `onUndeliveredElement`, so use your own `Channel` if they must be.
 
 ## Pitfalls and interview traps
 
@@ -452,7 +452,7 @@ fun cameraFrames(sdk: LegacyCameraSdk): Flow<Frame> = callbackFlow {
 > **"I can collect `consumeAsFlow()` again after rotation."** It can be collected once; the second collection throws `IllegalStateException`, and the first collector's cancellation cancels the channel. Use `receiveAsFlow()` for anything collected by lifecycle-aware UI.
 
 > [!WARNING]
-> A channel that nobody closes keeps its producer suspended forever and its receivers waiting forever. With `produce` the channel closes automatically when the coroutine ends, which is a good reason to prefer it over a bare `Channel` plus `launch`. With a bare channel, always `close()` in a `finally`.
+> A channel that nobody closes keeps its receivers waiting forever, and one that nobody reads or cancels keeps its producer suspended forever once the buffer is full. With `produce` the channel closes automatically when the coroutine ends, which is a good reason to prefer it over a bare `Channel` plus `launch`. With a bare channel, always `close()` in a `finally`.
 
 > [!WARNING]
 > `Channel.UNLIMITED` turns a slow consumer into an out-of-memory crash. Use it only when the number of elements is bounded elsewhere (as in the results channel of a worker pool sized to the input), and prefer a bounded buffer with explicit overflow handling.
@@ -492,7 +492,7 @@ A fixed capacity `n`: an explicit bound for backpressure, for example the number
 
 ### Q3. What happens when a channel is closed, and how is that different from cancelling it?
 
-`close()` marks the channel closed for sending: further `send` calls throw `ClosedSendChannelException`. Elements already in the buffer are still delivered, because close is like a token at the end of the queue. Once they are drained, `receive` throws `ClosedReceiveChannelException` (or the cause passed to `close`), `receiveCatching` returns a closed result, and `for` loops end normally.
+`close()` marks the channel closed for sending: further `send` calls throw `ClosedSendChannelException`. Elements already in the buffer are still delivered, because close is like a token at the end of the queue. Once they are drained, `receive` throws `ClosedReceiveChannelException` (or the cause passed to `close`), `receiveCatching` returns a closed result, and `for` loops end normally (or throw the cause, if there was one).
 
 `cancel()` is the consumer's way to say "I am not interested any more". It closes the channel and **discards** buffered elements, calling `onUndeliveredElement` for each, and pending sends and receives fail with `CancellationException`.
 
@@ -504,7 +504,7 @@ The convention: producers close when they are done; consumers cancel when they s
 
 It ties the channel's lifetime to the coroutine. When the block finishes, the channel is closed; if the block throws, the channel is closed with that exception and the consumer sees it; if the consumer cancels the channel, the producer coroutine is cancelled. It is also a child of the scope, so cancelling the scope cancels the producer.
 
-With a bare `Channel` plus `launch` you must remember to close it in a `finally`, propagate failures yourself, and stop the producer when the consumer leaves. `produce` is still experimental in the API, which mostly signals that exposing `ReceiveChannel` in public APIs is discouraged in favour of `Flow`.
+With a bare `Channel` plus `launch` you must remember to close it in a `finally`, propagate failures yourself, and stop the producer when the consumer leaves. `produce` is still marked experimental, and for public APIs a `Flow` is preferred to a `ReceiveChannel` anyway.
 
 ### Q5. Explain fan-out and fan-in with channels.
 
@@ -555,7 +555,7 @@ I use it when the state machine is complex and its operations suspend, for examp
 
 ### Q10. What is `onUndeliveredElement` for?
 
-It is a callback you pass to the `Channel` factory, called for every element that was sent but will never be delivered. That happens when the channel is cancelled with elements still in the buffer, when a `send` is cancelled after the element was accepted, and when a `receive` had an element ready but the receiving coroutine was cancelled before it resumed (prompt cancellation means it throws instead of returning the element).
+It is a callback you pass to the `Channel` factory, called for every element that was sent but will never be delivered. That happens when the channel is cancelled with elements still in the buffer, when a `send` fails before the element gets in (cancelled, or the channel was closed or cancelled), and when a `receive` had an element ready but the receiving coroutine was cancelled before it resumed (prompt cancellation means it throws instead of returning the element).
 
 It matters when elements are resources: open streams, `Bitmap`s you recycle, database cursors, pooled buffers. Without it, those leak silently under cancellation, which is common on Android because screens cancel work all the time.
 
@@ -571,7 +571,7 @@ Because they are buffered, a fast callback source can fill the buffer; `trySend`
 
 ### Q12. What happened to `BroadcastChannel` and `ConflatedBroadcastChannel`?
 
-They were the original hot broadcast primitives: a channel where every subscriber receives every element. They had awkward semantics (subscriptions were channels that had to be cancelled), and `SharedFlow` and `StateFlow`, added in 1.4, replaced them with a cleaner model. `ConflatedBroadcastChannel` maps to `StateFlow`, and `BroadcastChannel` maps to `SharedFlow` with an appropriate buffer.
+They were the original hot broadcast primitives: a channel where every subscriber receives every element. They had awkward semantics (subscriptions were channels that had to be cancelled), and `StateFlow` (1.3.6) and `SharedFlow` (1.4) replaced them with a cleaner model. `ConflatedBroadcastChannel` maps to `StateFlow`, and `BroadcastChannel` maps to `SharedFlow` with an appropriate buffer.
 
 They have been deprecated for a long time, and 1.9 raised the deprecation level of the `BroadcastChannel` APIs further. In an old codebase, they are a straightforward migration target: replace `offer` and `send` with setting `value` or `emit`, and `openSubscription()` with `collect`.
 
@@ -603,11 +603,11 @@ Two mitigations. Collect on `Dispatchers.Main.immediate`, which is what `lifecyc
 
 The socket library (OkHttp's `WebSocket`) calls a listener on its own thread for incoming messages and offers a non-suspending `send`. I wrap it so the rest of the app only sees flows and suspend functions.
 
-Incoming: a `callbackFlow` that opens the socket, `trySend`s each message in `onMessage`, closes the channel with the error in `onFailure`, and calls `webSocket.close` in `awaitClose`. It is shared with `shareIn(appScope, WhileSubscribed(5_000))`, so several features read the same connection.
+Incoming: a `callbackFlow` that opens the socket, `trySend`s each message in `onMessage` (or `trySendBlocking`, on OkHttp's reader thread, if none may be dropped), closes the channel with the error in `onFailure`, and calls `webSocket.close` in `awaitClose`. It is shared with `shareIn(appScope, WhileSubscribed(5_000))`, so several features read the same connection.
 
-Outgoing: an outbox `Channel<Outgoing>(capacity = 256)` consumed by one coroutine that writes to the socket when connected and holds messages while reconnecting. Callers `send` and suspend if the outbox is full, which is real backpressure rather than unbounded memory.
+Outgoing: an outbox `Channel<Outgoing>(capacity = 256)` consumed by one coroutine that writes to the socket when connected and holds messages while reconnecting. Callers `send` and suspend if the outbox is full, which is real backpressure rather than unbounded memory. For chat, the outbox is a database table instead: a message leaves it only when the server acknowledges its client ID, and messages of one conversation go in order, because an accepted `WebSocket.send` only means "queued".
 
-Reconnection lives in the consumer coroutine with `retryWhen` and backoff on the incoming flow; the outbox survives reconnects because it is not tied to one socket instance.
+Reconnection is a `retryWhen` with backoff on the incoming flow, before `shareIn`; the outbox survives reconnects because it is not tied to one socket instance.
 
 ### Q16. What does `select` with `onSend` give you that a plain `send` does not?
 
@@ -655,7 +655,7 @@ class ProfileLoader(
                             waiting[msg.id] = mutableListOf(msg.reply)
                             scope.launch {                          // long work outside the actor
                                 val result = runCatching { api(msg.id) }
-                                    .onFailure { if (it is CancellationException) throw it }
+                                    .onFailure { ensureActive() }   // a timeout inside api must still reach Done
                                 mailbox.send(Msg.Done(msg.id, result))
                             }
                         }
@@ -738,9 +738,8 @@ class RateLimitedUploader(
                 window.addLast(now())
                 try {
                     upload(event)
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: Exception) {
+                    ensureActive()                        // rethrows only if this consumer is cancelled
                     // log; a production version would requeue with backoff or persist to disk
                 }
             }
@@ -749,7 +748,7 @@ class RateLimitedUploader(
 }
 ```
 
-The bounded channel with `DROP_OLDEST` implements "at most 500 waiting, drop oldest" without any locking, and `trySend` lets non-suspending callers submit. A single consumer preserves order. The sliding window of send timestamps guarantees no more than `perSecond` sends in any one-second window, and `delay` suspends rather than blocking.
+The bounded channel with `DROP_OLDEST` implements "at most 500 waiting, drop oldest" without any locking, and `trySend` lets non-suspending callers submit. A single consumer preserves order. The sliding window of send timestamps starts no more than `perSecond` sends in any one-second window (leave a margin for network jitter at the server), and `delay` suspends rather than blocking.
 
 Complexity is O(1) amortised per event. Production notes: events in memory are lost on process death, so a real analytics pipeline persists them (Room) and uploads in batches with WorkManager; and the server's limit is better enforced with batching, sending 50 events in one request, than with per-event calls. The pattern is still the standard interview answer for "rate limit a stream of work".
 

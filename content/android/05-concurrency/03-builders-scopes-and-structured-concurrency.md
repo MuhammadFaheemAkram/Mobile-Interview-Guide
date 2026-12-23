@@ -15,7 +15,7 @@ Interviewers probe this area in three ways:
 
 - **Semantics**: the difference between `launch`, `async`, `runBlocking`, `withContext`, `coroutineScope` and `supervisorScope`, and what happens to siblings when one child fails.
 - **Design**: which scope owns which work. Work that must survive a screen (saving a draft, an upload) cannot live in `viewModelScope`; work tied to a screen must not live in an application scope.
-- **Anti-patterns**: `GlobalScope`, `launch(Job())`, `launch(SupervisorJob())` inside `viewModelScope`, `runBlocking` on the main thread, `async { }.await()` immediately. kotlinx.coroutines 1.11 now flags passing a `Job` to `launch`, `async` and `produce` as deprecated through lint.
+- **Anti-patterns**: `GlobalScope`, `launch(Job())`, `launch(SupervisorJob())` inside `viewModelScope`, `runBlocking` on the main thread, `async { }.await()` immediately. Since kotlinx.coroutines 1.11, passing a `Job` to `launch`, `async` or `produce` is deprecated and gives a compiler warning.
 
 Cancellation details and exception handling each have their own topic in this section (Jobs, Cancellation & Timeouts, and Exception Handling & Supervision). This page is about the tree: who creates coroutines, who owns them, and how their lifetimes nest.
 
@@ -46,7 +46,7 @@ When you call `scope.launch(context) { }`:
 
 1. **Combine**: `scope.coroutineContext + context`. Elements in `context` override the scope's (right side wins).
 2. **Default dispatcher**: if no `ContinuationInterceptor` is present, add `Dispatchers.Default`. In debug mode a `CoroutineId` is added too.
-3. **New Job**: the coroutine object itself (`StandaloneCoroutine` for `launch`, `DeferredCoroutine` for `async`) is a `Job`. On start it looks up the `Job` in the combined context and attaches itself as a child of it (`parent.attachChild(this)`).
+3. **New Job**: the coroutine object itself (`StandaloneCoroutine` for `launch`, `DeferredCoroutine` for `async`) is a `Job`. When it is created, even with `LAZY`, it looks up the `Job` in the combined context and attaches itself as a child of it (`parent.attachChild(this)`).
 4. **Start** according to `CoroutineStart`.
 
 ```mermaid
@@ -205,7 +205,7 @@ A cancelled scope cannot be reused: anything launched in it later is cancelled i
 | `ATOMIC` | Like DEFAULT, but cannot be cancelled before it starts executing; it runs at least until its first suspension point | Rare: guaranteeing a cleanup or hand-off coroutine starts |
 | `UNDISPATCHED` | Runs immediately on the **current thread** until its first suspension; after resuming, uses its dispatcher | Starting a collector synchronously so it does not miss the first emissions; avoiding a dispatch hop |
 
-`UNDISPATCHED` and `Dispatchers.Main.immediate` overlap: on the main thread, `viewModelScope.launch { }` already runs inline until the first suspension because the dispatcher reports that no dispatch is needed. `UNDISPATCHED` forces that behaviour on any dispatcher, from any thread.
+`UNDISPATCHED` and `Dispatchers.Main.immediate` overlap: called from an ordinary main-thread callback, `viewModelScope.launch { }` already runs inline until the first suspension because the dispatcher reports that no dispatch is needed. `UNDISPATCHED` forces that behaviour on any dispatcher, from any thread.
 
 ### Why passing a `Job` to a builder breaks structure
 
@@ -222,7 +222,7 @@ Because a builder uses whatever `Job` is in the combined context as the parent, 
 - With `Job()`, a failure cancels that `Job`. If the same `Job` instance is stored in a field and reused for later launches, every later launch is cancelled immediately and silently.
 - Developers usually write `launch(SupervisorJob())` believing it makes the child "supervised". It does the opposite of what they intend: it detaches it. A `SupervisorJob` passed to `launch` supervises nothing, because the new coroutine is its only child.
 
-kotlinx.coroutines 1.11 adds lint-style deprecations that flag passing a `Job` as the context of `launch`, `async` and `produce`, with documentation saying the passed Job becomes the sole parent and severs the tie to the original parent. `withContext(Job())` has the same structural problem.
+kotlinx.coroutines 1.11 adds deprecated overloads of `launch`, `async` and `produce` that take a `Job`, so the compiler warns that this breaks structured concurrency. The warning only covers an argument that is itself a `Job`: `launch(Dispatchers.IO + Job())` compiles without one and is just as broken. `withContext(Job())` has the same structural problem and is not flagged either.
 
 What to use instead:
 
@@ -355,6 +355,7 @@ No child ever fails for expected reasons, so a plain `coroutineScope` is enough,
 ### An injected application scope for work that outlives the screen
 
 ```kotlin
+import javax.inject.Inject
 import javax.inject.Qualifier
 import javax.inject.Singleton
 import dagger.Module
@@ -384,7 +385,7 @@ object CoroutineScopesModule {
     )
 }
 
-class DraftRepository(
+class DraftRepository @Inject constructor(
     private val dao: DraftDao,
     @ApplicationScope private val appScope: CoroutineScope,
 ) {
@@ -401,7 +402,7 @@ interface DraftDao { suspend fun upsert(draft: Draft) }
 class Draft
 ```
 
-`appScope.launch { }.join()`: the write is owned by the application scope, so it completes even if the ViewModel is cleared mid-write; the caller's `join()` is cancelled with the caller, but cancelling a `join()` does not cancel the joined Job. For work that must survive process death (an upload), use WorkManager instead.
+`appScope.launch { }.join()`: the write is owned by the application scope, so it completes even if the ViewModel is cleared mid-write; the caller's `join()` is cancelled with the caller, but cancelling a `join()` does not cancel the joined Job. `join()` also hides a failed write (it only reaches the scope's handler), so use `async` and `await()` if the caller must know. For work that must survive process death (an upload), use WorkManager instead.
 
 ### A scope tied to a custom component's lifecycle
 
@@ -422,7 +423,7 @@ class StockTickerView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : FrameLayout(context, attrs) {
 
-    var prices: Flow<Double>? = null
+    var prices: Flow<Double>? = null   // set before the view is attached
     private var scope: CoroutineScope? = null
 
     override fun onAttachedToWindow() {
@@ -607,10 +608,10 @@ The rule "the parent is whatever Job is in the combined context" explains both c
 
 The passed Job replaces the scope's Job in the combined context, so the new coroutine becomes a child of that Job instead of the scope. The scope no longer cancels it, waits for it or sees its failure. With `launch(SupervisorJob())` inside `viewModelScope`, the coroutine survives `onCleared` and keeps running against a dead ViewModel. With a stored `Job()` reused across launches, the first failure cancels that Job and every subsequent launch is silently cancelled.
 
-kotlinx.coroutines 1.11 adds deprecations through lint functions that flag passing a `Job` as the context of `launch`, `async` and `produce`; the KDoc states that the passed Job becomes the sole parent and severs the tie to the original parent. The correct tools depend on the intent: `supervisorScope` for independent children, an explicit application scope for work that must outlive the caller, and `withContext(NonCancellable)` in `finally` for cleanup.
+kotlinx.coroutines 1.11 deprecates passing a `Job` as the context of `launch`, `async` and `produce`: the compiler warns that it breaks structured concurrency, and the deprecation is planned to become an error. It does not catch a Job hidden in a combined context such as `Dispatchers.IO + Job()`. The correct tools depend on the intent: `supervisorScope` for independent children, an explicit application scope for work that must outlive the caller, and `withContext(NonCancellable)` in `finally` for cleanup.
 
 > [!SENIOR]
-> In a codebase review, treat every `launch(Job())`, `launch(SupervisorJob())`, `async(NonCancellable)` and `CoroutineScope(...)` created inside a function as a finding, and make the lint deprecation an error in CI. The senior point is ownership: every root coroutine in the app should belong to a small set of named, injected scopes.
+> In a codebase review, treat every `launch(Job())`, `launch(SupervisorJob())`, `async(NonCancellable)` and `CoroutineScope(...)` created inside a function as a finding, and make the deprecation warning an error in CI. The senior point is ownership: every root coroutine in the app should belong to a small set of named, injected scopes.
 
 ### Q7. Why is `GlobalScope` discouraged, and what do you use instead?
 
@@ -662,7 +663,7 @@ On the Android main thread it is a bug: it blocks the Looper for the full durati
 
 The work outlives the screen, so it must not be owned by the screen. Options, in order of durability:
 
-1. **Application scope**: the repository launches the save in an injected `@ApplicationScope` scope. The ViewModel calls a suspend function that does `appScope.launch { dao.save(draft) }.join()`: the save is owned by the app, and the ViewModel's waiting is cancellable without cancelling the save.
+1. **Application scope**: the repository launches the save in an injected `@ApplicationScope` scope. The ViewModel calls a suspend function that does `appScope.launch { dao.save(draft) }.join()`: the save is owned by the app, and the ViewModel's waiting is cancellable without cancelling the save. Trigger it from the exit event, not from `onCleared`: `viewModelScope` is already cancelled by then, so a coroutine launched in it never starts.
 2. **WorkManager**: if the save involves the network or must survive process death, enqueue unique work with the data persisted locally first.
 3. **Save continuously**: often the best design is to persist edits as they happen (debounced), so "save on exit" becomes unnecessary.
 
@@ -675,7 +676,7 @@ Avoid `GlobalScope`, `NonCancellable` around the whole save from `viewModelScope
 
 Say a `coroutineScope` has children A, B and C, and B throws `IOException`:
 
-1. B completes exceptionally and calls `parent.childCancelled(cause)`. The scope's Job is not a supervisor, so it accepts the failure and moves to Cancelling with that cause.
+1. B fails and calls `parent.childCancelled(cause)`. The scope's Job is not a supervisor, so it accepts the failure and moves to Cancelling with that cause.
 2. Cancelling the scope cancels A and C: they receive `CancellationException` at their next suspension point (or cancellation check).
 3. The scope waits for A and C to finish cancelling (their `finally` blocks run).
 4. `coroutineScope` rethrows B's `IOException` to its caller. If other children also failed with real exceptions during cancellation, those are attached as suppressed exceptions.
@@ -715,7 +716,7 @@ Treat it as an ownership migration, not a search and replace.
 
 ### Q18. How do you test code that launches coroutines into an injected scope?
 
-Inject the scope (and dispatchers) rather than creating them inside the class. In tests, pass `TestScope`'s `backgroundScope` for long-running work or the test scope itself, and use `runTest`. Because the coroutines are children of the test's scope, `advanceUntilIdle()` runs them deterministically on virtual time, and `runTest` fails the test if a child throws or if coroutines are left running in the test scope at the end.
+Inject the scope (and dispatchers) rather than creating them inside the class. In tests, pass `TestScope`'s `backgroundScope` for long-running work or the test scope itself, and use `runTest`. The coroutines then run deterministically on virtual time: `advanceUntilIdle()` runs the test scope's own children (it does not wait for work that is only in `backgroundScope`; use `runCurrent()` or `advanceTimeBy()` for that), and `runTest` fails the test if a child throws or if coroutines are left running in the test scope at the end.
 
 ```kotlin
 @Test
@@ -820,9 +821,9 @@ Given several mirror URLs, download from all of them at once, return the first s
 #### Solution
 
 ```kotlin
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -842,10 +843,9 @@ suspend fun fetchFromFastestMirror(
             launch {
                 try {
                     winner.complete(download(url))           // only the first complete() wins
-                } catch (e: CancellationException) {
-                    throw e
                 } catch (e: Exception) {
-                    failures += e
+                    ensureActive()                          // we lost or the caller left: stop here
+                    failures += e                           // includes this mirror's own timeout
                     if (remaining.decrementAndGet() == 0) {
                         winner.completeExceptionally(AllMirrorsFailed(failures.toList()))
                     }
@@ -861,7 +861,7 @@ suspend fun fetchFromFastestMirror(
 }
 ```
 
-Why this shape: catching inside each child means no child failure cancels the scope, so the other mirrors keep trying. A `CompletableDeferred` acts as a race result; `complete` returns `false` for every caller after the first. The `finally` cancels the losers, and `coroutineScope` waits for them to finish cancelling before returning, so no download outlives the call. If the caller is cancelled, the scope cancels every child automatically.
+Why this shape: catching inside each child means no child failure cancels the scope, so the other mirrors keep trying. `ensureActive()` separates "this coroutine was cancelled" (rethrow) from "`download` timed out by itself" (`TimeoutCancellationException`, which must count as a failure, or the function would wait forever when every other mirror fails). A `CompletableDeferred` acts as a race result; `complete` returns `false` for every caller after the first. The `finally` cancels the losers, and `coroutineScope` waits for them to finish cancelling before returning, so no download outlives the call. If the caller is cancelled, the scope cancels every child automatically.
 
 An alternative is `select { }` over the deferreds (Channels, Select & Producers covers it); the `CompletableDeferred` version is easier to explain on a whiteboard.
 
@@ -931,6 +931,6 @@ The lessons, which is why interviewers like this one: cancelling a scope does no
 - `awaitAll` returns results in order and fails fast; a never-started `LAZY` child keeps its parent from completing.
 - `GlobalScope` has no owner; use injected application or session scopes with a SupervisorJob, a chosen dispatcher and a handler, and WorkManager for durable work.
 - Android scopes (`viewModelScope`, `lifecycleScope`, `viewLifecycleOwner.lifecycleScope`, `rememberCoroutineScope`) use `SupervisorJob + Main.immediate` or the composition context; pick the one whose lifetime matches the work.
-- Passing a Job (`Job()`, `SupervisorJob()`, `NonCancellable`) to `launch`, `async` or `produce` detaches the coroutine from its scope; kotlinx.coroutines 1.11 flags it as deprecated.
+- Passing a Job (`Job()`, `SupervisorJob()`, `NonCancellable`) to `launch`, `async` or `produce` detaches the coroutine from its scope; kotlinx.coroutines 1.11 deprecates it with a compiler warning.
 - `CoroutineStart`: DEFAULT, LAZY, ATOMIC, UNDISPATCHED; `Main.immediate` gives undispatched-like starts on the main thread.
 - `runBlocking` blocks the thread: never on the Android main thread (ANR and deadlock risk); use `runTest` in tests.

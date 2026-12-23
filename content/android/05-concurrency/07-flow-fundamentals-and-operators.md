@@ -17,7 +17,7 @@ Interviewers use Flow to test whether you understand the mechanism rather than t
 
 ### Two interfaces and a suspend call
 
-The entire abstraction is two functional interfaces:
+The entire abstraction is two single-method interfaces:
 
 ```kotlin
 public interface Flow<out T> {
@@ -164,7 +164,7 @@ sequenceDiagram
 | `zip(a, b)` | Both sides have a new value, pairing them in order | A partner for each value | Either side completes (the other is cancelled) |
 | `merge(a, b)` | Any source emits, forwarding the value as is | Nothing | All sources complete |
 
-`combine` is the workhorse for UI state: "the latest user, the latest settings and the latest list, whenever any changes". Its gotcha is the first emission: if one source never emits, `combine` never emits. `zip` is rare in apps because it pairs by position; if one side is faster, its values queue up waiting for partners. `merge` interleaves several flows of the same type, for example user actions from several sources.
+`combine` is the workhorse for UI state: "the latest user, the latest settings and the latest list, whenever any changes". Its gotcha is the first emission: if one source never emits, `combine` never emits. `zip` is rare in apps because it pairs by position; the faster side is suspended until its value gets a partner. `merge` interleaves several flows of the same type, for example user actions from several sources.
 
 `combine` is also conflating in practice: each source is collected in its own coroutine and the combining lambda sees only the latest values, so if two sources update in quick succession you may see one combined emission, not two.
 
@@ -189,7 +189,7 @@ That is why error handling uses operators that only see **upstream** failures:
 - `catch { e -> }` catches exceptions from operators **above** it. It does not see exceptions from below, including from the `collect` lambda. Inside it you can `emit` a fallback value, rethrow, or log and complete.
 - `retry(n) { e -> predicate }` and `retryWhen { cause, attempt -> }` resubscribe to the upstream (re-run the cold producer) when it fails.
 - `onCompletion { cause -> }` runs when the flow completes for any reason: normally (`cause == null`), with an exception, or by cancellation. It **observes** but does not handle: the exception continues downstream after it runs. Unlike `catch`, it also sees downstream exceptions.
-- `CancellationException` is not caught by `catch`; cancellation is not an error to recover from.
+- Cancellation of the collecting coroutine passes through `catch` untouched; it is not an error to recover from. A `CancellationException` thrown while the coroutine is still active, such as the `TimeoutCancellationException` of a `withTimeout` inside the upstream, **is** caught.
 
 ```mermaid
 flowchart LR
@@ -289,12 +289,12 @@ class ProfileViewModel(
 
 ```kotlin
 fun <T> Flow<T>.retryWithBackoff(
-    maxAttempts: Long = 3,
+    maxRetries: Long = 3,                            // up to 4 attempts in total
     initialDelayMs: Long = 500,
     maxDelayMs: Long = 8_000,
     shouldRetry: (Throwable) -> Boolean = { it is IOException },
 ): Flow<T> = retryWhen { cause, attempt ->
-    if (attempt >= maxAttempts || !shouldRetry(cause)) return@retryWhen false
+    if (attempt >= maxRetries || !shouldRetry(cause)) return@retryWhen false
     val backoff = (initialDelayMs shl attempt.toInt()).coerceAtMost(maxDelayMs)
     val jitter = Random.nextLong(backoff / 4 + 1)    // spread retries from many devices
     delay(backoff + jitter)                          // suspends, so it is cancellable
@@ -307,18 +307,19 @@ val prices: Flow<Prices> = flow { emit(api.prices()) }
     .catch { emit(Prices.Unavailable) }              // after retries are exhausted
 ```
 
-`retryWhen` resubscribes to the upstream, which for a cold flow means running the producer again. It never retries `CancellationException`, and a `catch` placed after it handles the final failure.
+`retryWhen` resubscribes to the upstream, which for a cold flow means running the producer again. Its lambda is not called when the collecting coroutine is cancelled, and a `catch` placed after it handles the final failure.
 
 ### Merging concurrent sources with `channelFlow`
 
 ```kotlin
 // Emit cached data immediately and fresh data when it arrives, from two concurrent coroutines.
 fun observeFeed(): Flow<FeedState> = channelFlow {
-    launch {
-        cache.read()?.let { send(FeedState.Cached(it)) }     // fast, local
+    val cached = launch {
+        cache.read()?.let { send(FeedState.Cached(it)) }     // usually fast, local
     }
     launch {
         val fresh = runCatching { api.feed() }               // slow, remote
+        cached.join()                                        // the old copy must never land after the fresh one
         fresh.onSuccess { cache.write(it); send(FeedState.Fresh(it)) }
             .onFailure { if (it is CancellationException) throw it; send(FeedState.Offline) }
     }
@@ -406,7 +407,8 @@ repo.observeOrders()
     .catch { e -> logger.error("orders stream failed", e) }
     .launchIn(viewModelScope)
 
-// 3) Model results explicitly so the stream never completes on a single failure.
+// 3) Model results explicitly: the failure becomes the last value, then the stream completes.
+//    To survive a failure, catch around each unit of work (inside flatMapLatest) or retry.
 fun <T> Flow<T>.asResult(): Flow<Result<T>> =
     map { Result.success(it) }
         .catch { e -> emit(Result.failure(e)) }
@@ -446,7 +448,7 @@ repo.observeOrders()
 > Collecting a flow in `lifecycleScope.launch { }` from an Activity keeps collecting while the app is in the background, which wastes work and can update views that are stopped. Use `repeatOnLifecycle(Lifecycle.State.STARTED)` or `collectAsStateWithLifecycle` in Compose. The Coroutines on Android topic covers this in depth.
 
 > [!WARNING]
-> `launchIn(scope)` without `onEach` collects and throws the values away. And `collect` inside `init` suspends forever for an infinite flow, so a second `collect` on the next line never runs. Launch each collection separately.
+> `launchIn(scope)` without `onEach` collects and throws the values away. And `collect` on an infinite flow never returns, so a second `collect` on the next line of the same coroutine never runs. Launch each collection separately.
 
 > [!TRAP]
 > **"`(1..1_000_000).asFlow()` stops at once when cancelled."** Collection-based flows skip the per-emission cancellation check for speed. A tight loop over them is cancelled only at the next suspension point that checks. Add `.cancellable()`.
@@ -517,7 +519,7 @@ The trap is the first emission of `combine`: one source that never emits blocks 
 
 ### Q7. What does `catch` catch, and what is exception transparency?
 
-`catch` catches exceptions thrown by the operators and producer **upstream** of it. It does not catch exceptions from operators below it or from the collector's lambda, and it does not catch `CancellationException`.
+`catch` catches exceptions thrown by the operators and producer **upstream** of it. It does not catch exceptions from operators below it or from the collector's lambda, and it does not intercept cancellation of the collecting coroutine.
 
 Exception transparency is the rule behind that design: a flow must not swallow exceptions thrown by its downstream. When the collector throws, the exception propagates up through `emit` into the producer. If the producer caught it and kept emitting, it would hide a consumer bug and break the collector's expectations. The `flow {}` builder detects an emit after a downstream failure and throws `IllegalStateException`.
 
@@ -567,9 +569,9 @@ The cost is a channel between producer and collector, which buffers (64 by defau
 
 `retry(n) { cause -> shouldRetry }` and `retryWhen { cause, attempt -> }` catch an upstream exception and resubscribe to the upstream, which for a cold flow re-runs the producer, for example the network call.
 
-`retryWhen` is the general form. Its lambda is a suspend function, so you can `delay` for an exponential backoff with jitter and return `true` to retry or `false` to let the exception through. It does not retry on cancellation.
+`retryWhen` is the general form. Its lambda is a suspend function, so you can `delay` for an exponential backoff with jitter and return `true` to retry or `false` to let the exception through. Cancelling the collector stops everything, including a backoff `delay`.
 
-Production details: retry only on transient errors such as `IOException` or HTTP 5xx, never on 4xx; cap the delay; add jitter so many devices that failed together do not retry together; and place a `catch` after the retry to map the final failure to a UI state. If the request is not idempotent (a payment), retry needs an idempotency key on the server, not just a client loop.
+Production details: retry only on transient errors such as `IOException` or HTTP 5xx, never on 4xx; cap the delay; add jitter so many devices that failed together do not retry together; and place a `catch` after the retry to map the final failure to a UI state. If the request is not idempotent (a payment), every attempt must send the same idempotency key, saved before the first try, and the server must honour it.
 
 ### Q13. Is a flow cancellable? What happens to the producer when the collector stops?
 
@@ -605,7 +607,7 @@ First, `combine`. If the list and the label are combined, nothing renders until 
 
 Second, the collector. If the screen collects in a `lifecycleScope.launch` block that also collects another infinite flow first, the second `collect` never starts. Each flow needs its own coroutine, or a combined state.
 
-Third, threading and work. Heavy mapping in the collector on Main, without `flowOn`, delays the first frame. And Room re-emits on every write to the table; without `distinctUntilChanged`, each unrelated write recomposes the list.
+Third, threading and work. Heavy mapping in the collector on Main, without `flowOn`, delays the first frame. And Room re-emits on every write to the table; without `distinctUntilChanged` before the heavy mapping, each unrelated write repeats that work.
 
 > [!SENIOR]
 > A senior answer brings a method, not a guess: add `onEach` logging with timestamps per source, or a Perfetto trace section around the first emission, then fix the slowest source. Then encode the lesson in the architecture: every UI state has a sensible initial value, and the ViewModel exposes one `StateFlow` built with `stateIn`.
@@ -617,7 +619,7 @@ With `runTest` and virtual time. Inject the dispatcher, drive the input with a `
 ```kotlin
 @Test
 fun `only the last query is searched`() = runTest {
-    val repo = FakeSearchRepository()               // records searched terms
+    val repo = FakeSearchRepository()               // records terms; search() delays, or Loading may be conflated away
     val vm = SearchViewModel(repo)
     vm.results.test {
         assertEquals(SearchUiState.Idle, awaitItem())
@@ -654,7 +656,7 @@ The strongest argument for Flow on Android is structured cancellation tied to `v
 
 The database is the single source of truth. The repository exposes `Flow<List<Item>>` from Room; the UI never reads the network directly. A separate `suspend fun refresh()` fetches from the network and writes to the database; Room's invalidation then re-emits the list.
 
-The ViewModel combines three things: the Room flow, a refresh status (`MutableStateFlow<RefreshState>`), and connectivity as a `Flow<Boolean>` from a `callbackFlow` around `ConnectivityManager`. `combine` produces one `UiState`, and `stateIn(viewModelScope, WhileSubscribed(5_000), initial)` shares it. Refresh is triggered on start and when connectivity returns, through `connectivity.filter { it }.onEach { refresh() }`.
+The ViewModel combines three things: the Room flow, a refresh status (`MutableStateFlow<RefreshState>`), and connectivity as a `Flow<Boolean>` from a `callbackFlow` around `ConnectivityManager`. `combine` produces one `UiState`, and `stateIn(viewModelScope, WhileSubscribed(5_000), initial)` shares it. Refresh is triggered on start and when connectivity returns, through `connectivity.filter { it }.onEach { refresh() }.launchIn(viewModelScope)`.
 
 Errors from refresh update the refresh status and never complete the Room flow, so cached data stays on screen with an "offline, showing saved data" banner.
 
@@ -721,7 +723,7 @@ fun searchState(
     search: suspend (String) -> List<Hit>,
     scope: CoroutineScope,
 ): StateFlow<SearchState> {
-    val cache = mutableMapOf<String, List<Hit>>()       // touched only from the collecting coroutine
+    val cache = mutableMapOf<String, List<Hit>>()       // never touched by two coroutines at once
 
     return queries
         .map { it.trim().lowercase() }
@@ -743,9 +745,9 @@ fun searchState(
 }
 ```
 
-Why each piece is there: `debounce` limits requests to pauses in typing; `distinctUntilChanged` after normalisation avoids searching "Kotlin" and "kotlin " twice; `flatMapLatest` cancels the in-flight request, so a slow response for "ko" can never overwrite "kotlin"; the inner `catch` keeps the outer pipeline alive after a failure.
+Why each piece is there: `debounce` limits requests to pauses in typing; `distinctUntilChanged` after normalisation avoids searching "Kotlin" and "kotlin " twice; `flatMapLatest` cancels the in-flight request, so a slow response for "ko" can never overwrite "kotlin"; the inner `catch` keeps the outer pipeline alive after a failure. One gap remains: during the 300 ms debounce the previous search is still running and may deliver, which is why every state carries its `query`, so the UI can compare it with the text field.
 
-The cache is safe without a lock because `flatMapLatest` runs inner flows one at a time in the collecting coroutine's context (sequentially, with cancellation of the previous one), and nothing else touches the map. An unbounded map is fine for a screen; for longer lifetimes, use an `LruCache`. Requests per typing burst drop from one per keystroke to one per pause.
+The cache is safe without a lock because `flatMapLatest` runs one inner flow at a time (it cancels the previous one and waits for it to finish before starting the next), and nothing else touches the map. An unbounded map is fine for a screen; for longer lifetimes, use an `LruCache`. Requests per typing burst drop from one per keystroke to one per pause.
 
 ### Problem 3: Predict the output
 
@@ -795,5 +797,5 @@ Remove `flowOn` and the output interleaves (`emit 1`, `got 10`, `emit 2`, `got 2
 - Flattening: `flatMapConcat` for order, `flatMapMerge` for bounded parallelism (default 16), `flatMapLatest` for "only the newest matters".
 - `combine` uses the latest of each source but waits for every source to emit once; `zip` pairs by position; `merge` interleaves.
 - `buffer` queues, `conflate` keeps the latest and lets current work finish, `collectLatest` cancels current work.
-- `catch` sees only upstream failures and never cancellation; `onCompletion` observes every ending; `retryWhen` resubscribes, with backoff and jitter in production.
+- `catch` sees only upstream failures, not the collector's own cancellation; `onCompletion` observes every ending; `retryWhen` resubscribes, with backoff and jitter in production.
 - `debounce` and `sample` are `FlowPreview`; the flatMap family and `chunked` are experimental. 1.10 added `any`, `all`, `none`; 1.11 added `associate`-style terminal operators.

@@ -394,7 +394,7 @@ Fix: put the handler in the scope (`CoroutineScope(SupervisorJob() + handler)`) 
 ### Q12. What does this print?
 
 ```kotlin
-fun main() = runBlocking {
+fun main() = runBlocking<Unit> {      // <Unit>: the last expression is a Job, and main must return Unit
     launch {
         withTimeout(50) { delay(100) }
         println("A")
@@ -593,7 +593,7 @@ fun main() = runBlocking {
 
 The collector is only scheduled when the three assignments run, so it starts after `delay(10)` suspends the body and sees the current value, `3`. Values `0`, `1` and `2` were never observed by anyone: `StateFlow` holds state, not a history. Setting `3` again is ignored because `StateFlow` compares with `equals` and skips equal values. `cancelChildren()` stops the collector, which would otherwise keep `runBlocking` alive forever.
 
-The production version of this puzzle is "why did my UI not show the loading state?": the ViewModel set `Loading` and then `Success` without suspending in between, and the collector only ever saw `Success`.
+The production version of this puzzle is "why did my UI not show the loading state?": the ViewModel set `Loading` and then `Success` without suspending in between, and a collector that has to be dispatched first (or Compose, which reads state once per frame) only ever saw `Success`.
 
 ### Q20. What does this print?
 
@@ -685,13 +685,15 @@ class SearchViewModel(private val repo: SearchRepository) : ViewModel() {
         .debounce { q -> if (q.isEmpty()) 0L else 300L }      // clearing the field reacts at once
         .distinctUntilChanged()                               // "kotlin " then "kotlin" is one search
         .flatMapLatest { q ->
-            if (q.length < 2) flowOf(SearchState.Idle)
-            else flow {
+            if (q.length < 2) flowOf<SearchState>(SearchState.Idle)
+            else flow<SearchState> {                          // explicit type: Loading, Results or Error
                 emit(SearchState.Loading(q))
                 val next = try {
                     SearchState.Results(q, repo.search(q))    // cancelled if a newer query arrives
                 } catch (e: IOException) {
                     SearchState.Error(q)                      // per query: the outer stream survives
+                } catch (e: HttpException) {
+                    SearchState.Error(q)                      // non-2xx, for example a 500
                 }
                 emit(next)
             }
@@ -712,9 +714,10 @@ How each requirement is met:
 A virtual-time test proves the timing:
 
 ```kotlin
+// mainRule is the MainDispatcherRule from the Coroutines on Android topic. Do not call resetMain()
+// inside the test body: background collectors are cancelled after it and still need Main.
 @Test
-fun onlyLatestQueryIsSearched() = runTest {
-    Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+fun onlyLatestQueryIsSearched() = runTest(mainRule.dispatcher) {
     val repo = FakeSearchRepository(latency = 500.milliseconds)
     val vm = SearchViewModel(repo)
     backgroundScope.launch { vm.state.collect {} }
@@ -725,7 +728,6 @@ fun onlyLatestQueryIsSearched() = runTest {
     assertEquals(listOf("ko", "kotlin"), repo.started)
     assertEquals(listOf("kotlin"), repo.completed)
     assertEquals("kotlin", (vm.state.value as SearchState.Results).query)
-    Dispatchers.resetMain()
 }
 ```
 
@@ -749,7 +751,7 @@ class RetryPolicy(
     val initialDelay: Duration = 500.milliseconds,
     val maxDelay: Duration = 10.seconds,
     val factor: Double = 2.0,
-    val jitter: Double = 0.5,                          // +/- 50 percent
+    val jitter: Double = 0.5,                          // up to 50 percent shorter, so never above maxDelay
     val random: Random = Random.Default,
     val retryOn: (Throwable) -> Boolean = { it is IOException },
 ) {
@@ -757,8 +759,7 @@ class RetryPolicy(
 
     fun delayFor(attempt: Int): Duration {             // attempt 0 = first retry
         val base = (initialDelay * factor.pow(attempt)).coerceAtMost(maxDelay)
-        val spread = base * jitter
-        return base + spread * (random.nextDouble() * 2 - 1)
+        return base * (1.0 - jitter * random.nextDouble())
     }
 }
 
@@ -799,7 +800,7 @@ Points to make out loud:
 - **Jitter** spreads retries so clients that failed together do not retry together. Without it, a backend recovering from an outage receives synchronised waves.
 - **Honour the server.** If a 429 or 503 carries `Retry-After`, wait at least that long; a `retryOn` that returns a suggested delay is a natural extension.
 - **Cap the total.** Bound attempts and the maximum delay, and wrap the whole call in `withTimeout` if the user is waiting on screen.
-- **Cancellation**: the `CancellationException` branch and the cancellable `delay` mean leaving the screen stops retries at once.
+- **Cancellation**: the `CancellationException` branch and the cancellable `delay` mean leaving the screen stops retries at once. A coroutine `withTimeout` inside `block` also throws a `CancellationException`, so it is not retried; OkHttp's own timeouts are `IOException`s and are.
 - **Testability**: inject a seeded `Random` (or `jitter = 0.0`) and run under `runTest`, where the delays cost no real time; assert the exact virtual times of each attempt.
 
 Retry belongs at one layer. If OkHttp already retries connection failures and the repository retries again and the ViewModel retries again, one tap can become dozens of requests.
@@ -902,8 +903,8 @@ The decisions to explain:
 
 - **`supervisorScope`, not `coroutineScope`.** In `coroutineScope`, a failing banner request would cancel the feed request too. Under supervision, children fail independently and each `await()` reports its own outcome.
 - **Required failure still fails fast.** If `feed.await()` throws, the block throws, `supervisorScope` cancels the other children and rethrows to the caller.
-- **The timeout subtlety.** `withTimeout` inside `async` throws `TimeoutCancellationException`, so that `Deferred` completes as *cancelled*, and `await()` throws a `CancellationException`. A naive `catch (e: CancellationException) { throw e }` would then crash the whole load because of a slow optional section. `ensureActive()` distinguishes the two cases: if the caller's own job is still active, the cancellation came from the child, and null is correct.
-- **Order and latency.** Total time is the slowest required request, not the sum; optional sections are bounded by their own timeout.
+- **The timeout subtlety.** `withTimeout` inside `async` throws `TimeoutCancellationException`, so that `Deferred` completes as *cancelled*, and `await()` throws a `CancellationException`. A naive `catch (e: CancellationException) { throw e }` would then abort the whole load because of a slow optional section. `ensureActive()` distinguishes the two cases: if the caller's own job is still active, the cancellation came from the child, and null is correct.
+- **Order and latency.** Total time is the slowest request, not the sum. Recommendations can add at most two seconds; the banner is bounded only by the HTTP client's timeouts, so give it its own limit too if it can be slow.
 
 For a screen that should render sections as they arrive rather than all at once, launch one coroutine per section in `viewModelScope` and write each into its slot of the UI state with `update {}`. The Exception Handling topic has that variant.
 
@@ -1031,7 +1032,7 @@ class PartnerClient(private val api: PartnerApi, private val limiter: TokenBucke
 Why it is shaped like this:
 
 - **The lock never covers `delay`.** Waiting callers sleep outside the mutex, so `acquire` costs a short critical section per attempt.
-- **Fractional tokens** make the refill continuous rather than stepped, so the long-run rate is exact.
+- **Fractional tokens** make the refill continuous rather than stepped, so the long-run rate is exact. A full bucket still allows a burst plus a second's refill, up to 10 calls in the first second here; if the partner counts calls in a strict one-second window, use a smaller capacity or a sliding-window log.
 - **Injected `TimeSource`**: in tests, pass `testScheduler.timeSource`; `delay` and time then both follow the virtual clock.
 - **Fairness**: `Mutex` is FIFO, but a caller that wakes from `delay` competes again with newcomers, so ordering under heavy contention is approximately, not strictly, first come first served. For strict ordering, queue requests through a `Channel` served by one coroutine that releases them at the allowed rate.
 
@@ -1095,6 +1096,8 @@ class OrderRepository(private val api: OrderApi) {
                 Result.success(api.status(orderId))
             } catch (e: IOException) {
                 Result.failure(e)
+            } catch (e: HttpException) {                         // a 5xx is a failed poll, not a crash
+                Result.failure(e)
             }
             emit(result)
 
@@ -1108,23 +1111,25 @@ class OrderRepository(private val api: OrderApi) {
 }
 
 class TrackingViewModel(repo: OrderRepository, orderId: String) : ViewModel() {
+    private var last: Tracking = Tracking.Loading      // survives upstream restarts; main thread only
+
     val tracking: StateFlow<Tracking> = repo.track(orderId)
-        .scan<Result<OrderStatus>, Tracking>(Tracking.Loading) { previous, result ->
+        .map<Result<OrderStatus>, Tracking> { result ->
             result.fold(
                 onSuccess = { Tracking.Live(it) },
-                onFailure = { if (previous is Tracking.Live) previous.copy(stale = true) else previous },
+                onFailure = { (last as? Tracking.Live)?.copy(stale = true) ?: last },
             )
         }
-        .distinctUntilChanged()
+        .onEach { last = it }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Tracking.Loading)
 }
 ```
 
 How the requirements are met:
 
-- **Only while visible**: the flow is cold and shared with `WhileSubscribed(5_000)`; the UI collects with `collectAsStateWithLifecycle`. Five seconds after the screen stops, the upstream is cancelled during `delay` or during the request (Retrofit cancels the HTTP call). Returning to the screen restarts polling immediately, and the last status is still shown from the `StateFlow`.
+- **Only while visible**: the flow is cold and shared with `WhileSubscribed(5_000)`; the UI collects with `collectAsStateWithLifecycle`. Five seconds after the screen stops, the upstream is cancelled during `delay` or during the request (Retrofit cancels the HTTP call). Returning to the screen restarts polling immediately, and the last status is still shown from the `StateFlow`. This is why the code does not use `scan(Loading)`: `scan` emits its initial value on every restart, which would replace the last status with a spinner.
 - **Backoff on errors**: failures double the wait up to one minute; a success resets it. Errors are values (`Result`), so one failed poll does not end the flow, and the UI marks the last good status as stale instead of replacing it with an error.
-- **Terminal state**: returning from the `flow` block completes it; `stateIn` keeps the final value.
+- **Terminal state**: returning from the `flow` block completes it; `stateIn` keeps the final value. Coming back to the screen later polls once more and completes again.
 - **No overlapping polls**: the loop is sequential, so a slow response delays the next poll instead of stacking requests, which a `Timer`-style fixed schedule would do.
 
 ```kotlin
