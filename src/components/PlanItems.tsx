@@ -5,9 +5,13 @@ import { Link } from '../lib/router';
 import { setDone, tickPlanItem, useDone, useDrill } from '../lib/storage';
 import { CheckIcon } from './Icons';
 
+const roundOf = (item: PlanItem) => (item.kind === 'case' && item.view === 'full' && item.topic ? findTopic(item.topic)?.topic.round : undefined);
+
 /** Where an item of the plan is done. */
 export function itemPath(plan: Plan, item: PlanItem): string {
   if (item.kind === 'drill') return `/${plan.track}/drill?set=plan&day=${item.id.split(':')[1]}`;
+  // With time to practise, a design case starts as a timed round and not as a page to read.
+  if (roundOf(item)) return `/${plan.track}/round?case=${item.topic!.split('/')[2]}`;
   return `/${item.topic}?view=${item.view ?? 'full'}`;
 }
 
@@ -34,6 +38,7 @@ function itemHint(item: PlanItem): string {
     case 'drill':
       return 'Answer out loud, then check';
     case 'case':
+      if (roundOf(item)) return 'Timed round: 45 minutes, then score yourself';
       return item.view === 'short' ? 'Design case: talk the outline through out loud' : 'Design case: sketch your own answer first, then compare';
     case 'rapid':
       return 'Read the question, answer in one line, move on';

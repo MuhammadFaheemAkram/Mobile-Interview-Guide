@@ -18,6 +18,10 @@ export interface Topic {
   mustKnow?: number;
   /** Numbers of the critical questions on this page. */
   critical?: number[];
+  /** The interviewer's opening line. Only on design cases that open as a timed round. */
+  round?: string;
+  /** Ids of the topics in other tracks that this page joins into one answer. */
+  joins?: string[];
 }
 
 export interface Section {

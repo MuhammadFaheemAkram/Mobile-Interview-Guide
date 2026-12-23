@@ -70,6 +70,19 @@ export function comparisonsOf(topicId: string): ComparisonMeta[] {
   return comparisons.filter((page) => Object.values(page.from).some((sources) => sources.some(([topic]) => topic === topicId)));
 }
 
+/** Design cases of a track that open as a timed round, in track order. */
+export function roundsOf(platform: Platform): TopicRef[] {
+  return topicsOf(platform).filter((ref) => ref.topic.round);
+}
+
+/** Tracks with a timed round, for links from elsewhere. */
+export const roundTracks = platforms.filter((platform) => platform.sections.some((section) => section.topics.some((topic) => topic.round)));
+
+/** Pages that join this topic with its twins in other tracks. */
+export function joinedBy(topicId: string): TopicRef[] {
+  return allTopics.filter((ref) => ref.topic.joins?.includes(topicId));
+}
+
 export function topicPath(topic: Topic): string {
   return `/${topic.id}`;
 }

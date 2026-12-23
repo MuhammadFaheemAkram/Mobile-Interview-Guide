@@ -4,13 +4,15 @@ import { primaryButton, secondaryButton } from '../components/ui';
 import { dayLabel, dayOf, isoDay, plural, today } from '../lib/day';
 import { usePageMeta } from '../lib/meta';
 import { pageText } from '../site';
-import { createBackup, readBackup, restoreBackup, useDone, useDrill, usePlan, type Backup } from '../lib/storage';
+import { createBackup, readBackup, restoreBackup, useDone, useDrill, usePlan, useRounds, type Backup } from '../lib/storage';
 
-function describe(backup: Pick<Backup, 'done' | 'drill' | 'plan'>): string {
+function describe(backup: Pick<Backup, 'done' | 'drill' | 'plan' | 'rounds'>): string {
   const parts = [plural(Object.keys(backup.done).length, 'topic') + ' done', plural(Object.keys(backup.drill.cards).length, 'drill answer')];
+  const practised = Object.values(backup.rounds ?? {}).reduce((sum, list) => sum + list.length, 0);
+  if (practised) parts.push(plural(practised, 'design round'));
   const track = backup.plan ? findPlatform(backup.plan.track)?.name : undefined;
   if (backup.plan && track) parts.push(`a plan for ${track} on ${dayLabel(backup.plan.interview)}`);
-  return parts.length === 3 ? `${parts[0]}, ${parts[1]} and ${parts[2]}` : parts.join(' and ');
+  return `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
 }
 
 /** Progress lives in this browser only, so this page moves it: to a new phone, a new address, or a safe place. */
@@ -19,10 +21,11 @@ export function ProgressPage() {
   const done = useDone();
   const drill = useDrill();
   const plan = usePlan();
+  const rounds = useRounds();
   const input = useRef<HTMLInputElement>(null);
   const [found, setFound] = useState<Backup | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const empty = Object.keys(done).length === 0 && Object.keys(drill.cards).length === 0 && !plan;
+  const empty = Object.keys(done).length === 0 && Object.keys(drill.cards).length === 0 && Object.keys(rounds).length === 0 && !plan;
 
   const save = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(createBackup())], { type: 'application/json' }));
@@ -53,13 +56,13 @@ export function ProgressPage() {
         There is no account. Your progress stays in this browser, so a new phone or a cleared browser starts empty. Save a copy now and then, and restore it anywhere.
       </p>
       <p className="mt-6 font-bold text-slate-900 dark:text-white">
-        {empty ? 'Nothing to save on this device yet.' : `On this device: ${describe({ done, drill, plan })}.`}
+        {empty ? 'Nothing to save on this device yet.' : `On this device: ${describe({ done, drill, plan, rounds })}.`}
       </p>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <section className="card flex flex-col p-5">
           <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Save a copy</h2>
-          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Downloads one small file with your finished topics, drill answers, plan and reading settings.</p>
+          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Downloads one small file with your finished topics, drill answers, design rounds, plan and reading settings.</p>
           <button type="button" className={`${primaryButton} mt-auto`} disabled={empty} onClick={save}>
             Save progress
           </button>

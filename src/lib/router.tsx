@@ -9,6 +9,7 @@ import { useSyncExternalStore, type ComponentPropsWithRef, type MouseEvent } fro
  *   /:platform                     platform overview
  *   /:platform/drill               quick drill
  *   /:platform/shared?q=           a set of questions someone shared
+ *   /:platform/round?case=        timed design round, in the system design track
  *   /:platform/must-know           must-know topics and critical questions
  *   /:platform/:section            section overview
  *   /:platform/:section/:topic     topic

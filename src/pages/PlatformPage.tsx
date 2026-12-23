@@ -1,4 +1,4 @@
-import { comparisons, platformStats, findTopic } from '../content';
+import { comparisons, platformStats, findTopic, roundsOf } from '../content';
 import { COMPARED } from '../content/compare';
 import type { Platform } from '../content/types';
 import { Link } from '../lib/router';
@@ -39,7 +39,9 @@ export function PlatformPage({ platform }: { platform: Platform }) {
 
   const due = dueCards(drill, platform.id).length;
   const mustKnow = platform.sections.flatMap((section) => section.topics).filter((topic) => topic.mustKnow);
+  const rounds = roundsOf(platform).length;
   const coach: [to: string, title: string, text: string][] = [
+    ...(rounds ? [[`/${platform.id}/round`, 'Timed design round', `45 minutes, one of ${rounds} cases, the answer hidden. Then score yourself.`] as [string, string, string]] : []),
     plan?.track === platform.id
       ? ['/plan', "Today's plan", 'Your list for the days left before the interview.']
       : [`/plan?track=${platform.id}`, 'Make a plan', 'Say how many days you have and get a list for each one.'],
@@ -57,7 +59,7 @@ export function PlatformPage({ platform }: { platform: Platform }) {
         {Math.round(stats.minutes / 60)} hours of reading
       </p>
 
-      <div className="mt-8 grid gap-3 md:grid-cols-3">
+      <div className={`mt-8 grid gap-3 ${coach.length > 3 ? 'sm:grid-cols-2' : 'md:grid-cols-3'}`}>
         {coach.map(([to, title, text], index) => (
           <Link
             key={to}

@@ -1,4 +1,5 @@
-import { comparisons, findPlatform, findTopic, platformGroups, platformStats } from '../content';
+import type { ReactNode } from 'react';
+import { comparisons, findPlatform, findTopic, platformGroups, platformStats, roundsOf, roundTracks } from '../content';
 import { COMPARED } from '../content/compare';
 import type { Platform } from '../content/types';
 import { PlanForm } from '../components/PlanForm';
@@ -58,19 +59,18 @@ export function HomePage() {
               {group.platforms.map((platform) => (
                 <TrackCard key={platform.id} platform={platform} done={done} />
               ))}
+              {group.platforms
+                .filter((platform) => roundTracks.includes(platform))
+                .map((platform) => (
+                  <WideCard key={`${platform.id}-round`} to={`/${platform.id}/round`} title="Timed design round">
+                    45 minutes on the clock, one of {roundsOf(platform).length} cases, and the sample answer hidden until you stop. Then score yourself: mid-level, senior or staff.
+                  </WideCard>
+                ))}
             </div>
             {comparisons.length > 0 && group.platforms.some((platform) => COMPARED.some(([id]) => id === platform.id)) && (
-              <Link to="/compare" className="card group mt-4 flex items-center gap-4 p-5 hover:border-brand-300 dark:hover:border-brand-700 sm:p-6">
-                <span className="min-w-0 flex-1">
-                  <span className="block text-xl font-extrabold tracking-tight text-slate-900 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300">
-                    One question, four platforms
-                  </span>
-                  <span className="mt-1.5 block leading-relaxed text-slate-600 dark:text-slate-300">
-                    {comparisons.length} questions answered side by side for iOS, Android, Flutter and React Native. For lead roles, and for anyone changing platform.
-                  </span>
-                </span>
-                <ChevronRight className="shrink-0 text-slate-400" />
-              </Link>
+              <WideCard className="mt-4" to="/compare" title="One question, four platforms">
+                {comparisons.length} questions answered side by side for iOS, Android, Flutter and React Native. For lead roles, and for anyone changing platform.
+              </WideCard>
             )}
           </div>
         ))}
@@ -92,6 +92,18 @@ export function HomePage() {
         </Link>
       </section>
     </div>
+  );
+}
+
+function WideCard({ to, title, className = '', children }: { to: string; title: string; className?: string; children: ReactNode }) {
+  return (
+    <Link to={to} className={`card group flex items-center gap-4 p-5 hover:border-brand-300 dark:hover:border-brand-700 sm:p-6 ${className}`}>
+      <span className="min-w-0 flex-1">
+        <span className="block text-xl font-extrabold tracking-tight text-slate-900 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300">{title}</span>
+        <span className="mt-1.5 block leading-relaxed text-slate-600 dark:text-slate-300">{children}</span>
+      </span>
+      <ChevronRight className="shrink-0 text-slate-400" />
+    </Link>
   );
 }
 

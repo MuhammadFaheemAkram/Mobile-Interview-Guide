@@ -47,6 +47,10 @@ interface Frontmatter {
   summary?: string;
   level?: string;
   tags?: string[];
+  /** Design cases that open as a timed round: what the interviewer asks. */
+  question?: string;
+  /** Topics of other tracks that this page joins, by track. */
+  joins?: Record<string, string>;
 }
 
 export interface TopicMeta {
@@ -65,6 +69,10 @@ export interface TopicMeta {
   mustKnow?: number;
   /** Numbers of the critical questions on this page. */
   critical?: number[];
+  /** The interviewer's opening line. Only on design cases that open as a timed round. */
+  round?: string;
+  /** Ids of the topics in other tracks that this page joins into one answer. */
+  joins?: string[];
 }
 
 export interface SectionMeta {
@@ -350,6 +358,8 @@ export function scan(root: string) {
           short,
           mustKnow: ranks.get(localId),
           critical: numbers.length ? numbers : undefined,
+          round: data.question,
+          joins: data.joins ? Object.entries(data.joins).map(([track, topic]) => `${track}/${topic}`) : undefined,
         };
       });
 

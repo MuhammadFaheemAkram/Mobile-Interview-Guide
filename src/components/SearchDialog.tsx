@@ -71,6 +71,7 @@ const searchable = platforms.filter((platform) => platform.status === 'ready' &&
 const EXAMPLES: Record<string, string[]> = {
   flutter: ['isolates', 'keys', 'riverpod', 'ride hailing'],
   ios: ['actors', 'retain cycle', 'diffable', 'ride hailing'],
+  'system-design': ['idempotency', 'cursor', 'fan-out', 'offline'],
   python: ['asyncio', 'GIL', 'N+1', 'dependency injection'],
   'ai-engineering': ['tool calling', 'RAG', 'prompt injection', 'evals'],
 };

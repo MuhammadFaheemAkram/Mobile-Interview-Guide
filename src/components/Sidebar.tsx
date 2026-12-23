@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Platform } from '../content/types';
 import { Link } from '../lib/router';
+import { roundTracks } from '../content';
 import { useDone } from '../lib/storage';
 import { CheckIcon, ChevronDown } from './Icons';
 
@@ -74,6 +75,11 @@ export function Sidebar({ platform, activeSection, activeTopic, onNavigate }: Si
         <Link to={`/${platform.id}/drill`} onClick={onNavigate} className={shortcut}>
           Quick drill
         </Link>
+        {roundTracks.includes(platform) && (
+          <Link to={`/${platform.id}/round`} onClick={onNavigate} className={`${shortcut} col-span-2`}>
+            Timed design round
+          </Link>
+        )}
       </div>
 
       <div className="scrollbar-thin flex-1 overflow-y-auto overscroll-contain px-2 py-3">

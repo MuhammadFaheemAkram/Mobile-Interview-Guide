@@ -178,9 +178,26 @@ Each file in `content/_compare/` is one page under `/compare`. It answers one in
 
 An answer here must agree with the topic it comes from. When one changes, read the other.
 
+## Design cases with a timed round
+
+A topic whose frontmatter has a `question` opens as a 45-minute round at `/<track>/round?case=<topic>`. The round takes everything from the page, so there is nothing else to write:
+
+```yaml
+question: "Design a chat app like WhatsApp: ..."   # shown when the clock starts
+joins:                                             # optional: the same case in other tracks, linked both ways
+  ios: system-design/design-chat-messaging-app
+```
+
+- `## Step 1: Requirements`, `## Step 2: Estimates`, `## Step 3: The contract`, `## Step 4: The drawing`, `## Step 5: Deep dives` and `## Step 6: Wrap-up` are the sample answers. The steps, their minutes and hints are in `src/content/rounds.ts`.
+- Step 1 starts with a table `| You ask | They answer | What it changes |`. In the round, the reader taps a question and the interviewer answers.
+- `## What each level covers` holds `### Mid-level`, `### Senior` and `### Staff`. Each bullet starts with its step, like `- **Contract:** Lets the phone make the message id.` These bullets are the score list, so each one is a single thing a reader can tick, without links.
+- Diagrams: at most three boxes side by side. Arrows between the app and the server carry only a number, with a numbered list below that says what they carry. That keeps them readable on a phone.
+
+`npm run check:content` names every missing part.
+
 ## Short versions
 
-The short version of a topic is cut from the page itself: Overview, Pitfalls and interview traps, its critical questions, and Recap. System design cases also keep their requirements and architecture. So keep those headings, and write the overview and recap so they stand alone. Pages with 100 questions or more are revision pages and have no short version.
+The short version of a topic is cut from the page itself: Overview, Pitfalls and interview traps, its critical questions, and Recap. System design cases also keep their requirements, their architecture and what each level covers. So keep those headings, and write the overview and recap so they stand alone. Pages with 100 questions or more are revision pages and have no short version.
 
 ## Adding a new track
 

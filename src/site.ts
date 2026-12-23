@@ -2,7 +2,7 @@
 export const SITE_NAME = 'Tech Interview Guide';
 export const SITE_URL = 'https://tech-interview-guide.vercel.app';
 export const DEFAULT_DESCRIPTION =
-  'Prepare for a senior interview in the days you have. Daily plans, must-know topics, critical questions and a quick drill for iOS, Android, Flutter, React Native, Python and AI engineering.';
+  'Prepare for a senior interview in the days you have. Daily plans, must-know topics, critical questions and a quick drill for iOS, Android, Flutter, React Native, system design, Python and AI engineering.';
 
 /** Title and description of the pages that aren't topics, sections or tracks. */
 export const pageText = {
@@ -27,6 +27,10 @@ export const pageText = {
     title: `${track} quick drill`,
     description: `Ten ${track} interview questions, one at a time, with a 90-second timer. The questions you miss come back.`,
   }),
+  round: {
+    title: 'Timed system design round',
+    description: 'Practise a 45-minute system design interview. A clock moves you through six steps, you type your notes, then score them against what a mid-level, senior and staff answer covers.',
+  },
   mustKnow: (track: string, topics: number, questions: number) => ({
     title: `${track}: must-know topics and critical questions`,
     description: `The ${topics} ${track} topics and ${questions} interview questions a senior interviewer is most likely to ask, most important first.`,

@@ -88,6 +88,8 @@ interface Candidate {
   questions?: string[];
   /** Fills spare time, so nobody needs to hear that it was left out. */
   extra?: boolean;
+  /** A design case to work through, not only to talk through in outline. */
+  practise?: boolean;
 }
 
 export interface PlanInput {
@@ -133,7 +135,10 @@ function candidatesFor(platform: Platform, shape: PlanShape, minutesPerDay: numb
   const stories = page('stories', pages.stories, () => Math.min(shape === 'day' ? 15 : 30, boxed));
   const puzzles = page('puzzles', pages.puzzles, () => Math.min(45, boxed));
   const outline = (id: string | undefined) => page('case', id, (topic) => shortMinutes(topic) + 10);
-  const practice = (id: string | undefined) => page('case', id, () => Math.min(45, boxed));
+  const timed = (id: string | undefined) => Boolean(id && byId.get(id)?.topic.round);
+  // A timed round takes 45 minutes and the scoring after it, however short the day is.
+  const practice = (id: string | undefined): Candidate[] =>
+    page('case', id, () => (timed(id) ? 60 : Math.min(45, boxed))).map((item) => ({ ...item, practise: true }));
   const [first, second] = pages.cases;
 
   let list: Candidate[];
@@ -145,7 +150,7 @@ function candidatesFor(platform: Platform, shape: PlanShape, minutesPerDay: numb
       ...must.slice(0, 8).map((topic) => read(topic)),
       ...stories,
       ...rapid,
-      ...outline(first),
+      ...(timed(first) && minutesPerDay >= 120 ? practice(first) : outline(first)),
       ...must.slice(8).map((topic) => read(topic)),
       ...drill(40, 70),
       ...outline(second),
@@ -242,7 +247,7 @@ export function buildPlan(input: PlanInput, skip: (id: string) => boolean = () =
       for (let index = last - 2; index >= 0; index--) if (free[index] > free[best] + 1) best = index;
     }
     free[best] -= item.minutes;
-    extras[best].push({ id: `${item.kind}:${item.topic!.id}`, kind: item.kind as PlanKind, topic: item.topic!.id, minutes: item.minutes, view: item.kind === 'case' && !daily ? 'short' : 'full' });
+    extras[best].push({ id: `${item.kind}:${item.topic!.id}`, kind: item.kind as PlanKind, topic: item.topic!.id, minutes: item.minutes, view: item.kind === 'case' && !item.practise ? 'short' : 'full' });
   }
 
   const reading = [...taken].filter((item) => item.kind === 'read').map((item) => item.topic!);

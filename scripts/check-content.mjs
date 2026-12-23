@@ -55,6 +55,7 @@ function check(file) {
   const report = (message) => problems.push(`${rel}: ${message}`);
 
   checkFrontmatter(file);
+  checkRound(file);
 
   let inFence = false;
   let fenceLine = 0;
@@ -93,7 +94,7 @@ function checkMustKnow(track) {
   const files = new Map();
   for (const folder of fs.readdirSync(path.join(root, track), { withFileTypes: true })) {
     if (!folder.isDirectory()) continue;
-    if (['drill', 'must-know', 'shared'].includes(plain(folder.name))) problems.push(`${track}/${folder.name}: this address belongs to a page of the site, rename the folder`);
+    if (['drill', 'must-know', 'shared', 'round'].includes(plain(folder.name))) problems.push(`${track}/${folder.name}: this address belongs to a page of the site, rename the folder`);
     for (const name of fs.readdirSync(path.join(root, track, folder.name))) {
       files.set(`${plain(folder.name)}/${plain(name)}`, path.join(root, track, folder.name, name));
     }
@@ -182,6 +183,42 @@ function checkComparison(file) {
     if (!data.from?.[track]?.length) report(`"from" names no question for ${track}`);
     for (const entry of data.from?.[track] ?? []) checkQuestion(track, entry, report);
   }
+}
+
+/** A design case with a `question` opens as a timed round, so it needs a sample answer and points for every step. */
+const STEP_HEADINGS = ['Step 1: Requirements', 'Step 2: Estimates', 'Step 3: The contract', 'Step 4: The drawing', 'Step 5: Deep dives', 'Step 6: Wrap-up'];
+const STEP_NAMES = ['Requirements', 'Estimates', 'Contract', 'Drawing', 'Deep dives', 'Wrap-up'];
+function checkRound(file) {
+  const report = (message) => problems.push(`${path.relative(root, file)}: ${message}`);
+  const [, front, body] = fs.readFileSync(file, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/) ?? [];
+  let data;
+  try {
+    data = parseYaml(front ?? '') ?? {};
+  } catch {
+    return; // named by checkFrontmatter
+  }
+  for (const [track, topic] of Object.entries(data.joins ?? {})) if (!questionsOf(track, topic)) report(`"joins" names no topic "${topic}" in ${track}`);
+  if (!data.question) return;
+  const text = body.replace(/^```[\s\S]*?^```/gm, '');
+  const part = (name) => (text.split(/^## /m).find((item) => item.split('\n')[0].trim() === name) ?? '').split('\n').slice(1);
+  for (const heading of STEP_HEADINGS) if (!part(heading).some((line) => line.trim())) report(`a timed round needs the part "${heading}"`);
+  const asks = part(STEP_HEADINGS[0]).filter((line) => line.startsWith('|'));
+  if (!/^\|\s*You ask\s*\|\s*They answer\s*\|/.test(asks[0] ?? '')) report('Step 1 must start with the table "You ask | They answer | What it changes"');
+  const levels = new Map([['Mid-level', []], ['Senior', []], ['Staff', []]]);
+  let level;
+  for (const line of part('What each level covers')) {
+    const heading = line.match(/^### (.+?)\s*$/);
+    if (heading) level = levels.get(heading[1]);
+    if (!line.startsWith('- ')) continue;
+    const name = line.match(/^- \*\*(.+?):\*\* \S/)?.[1];
+    if (!level || !STEP_NAMES.includes(name)) report(`"${line.slice(0, 60)}" must stand under a level and start with a step, like "- **Contract:** ..."`);
+    else if (level.includes(line)) report(`"${line.slice(0, 60)}" is listed twice`);
+    else level.push(line);
+    if (/\]\(/.test(line)) report(`"${line.slice(0, 60)}" has a link, which the round can't show`);
+  }
+  for (const [name, lines] of levels) if (lines.length < 3) report(`"${name}" needs at least three points`);
+  const all = [...levels.values()].flat();
+  for (const name of STEP_NAMES) if (!all.some((line) => line.startsWith(`- **${name}:**`))) report(`no point for the step "${name}"`);
 }
 
 walk(root);

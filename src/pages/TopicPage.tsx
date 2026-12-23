@@ -8,6 +8,7 @@ import { planStatus } from '../lib/plan';
 import { prerenderedArticle } from '../lib/prerendered';
 import { rememberTopic, setPractice, setView, toggleDone, useDone, useDrill, usePlan, usePractice, useView, type TopicView } from '../lib/storage';
 import { FollowUpContext } from '../components/FollowUps';
+import { JoinedLinks, TryRound } from '../components/Joined';
 import { itemPath, itemTitle } from '../components/PlanItems';
 import { MustKnowChip, primaryButton, secondaryButton } from '../components/ui';
 import { plural } from '../lib/day';
@@ -331,6 +332,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
             )}
           </div>
 
+          <TryRound refInfo={refInfo} />
           {topic.short !== undefined && <ViewSwitch topic={topic} view={view} onChange={chooseView} />}
 
           {items.length > 1 && (
@@ -397,6 +399,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
               </button>
               <PlanNext topicId={topic.id} />
 
+              <JoinedLinks refInfo={refInfo} />
               {compared.length > 0 && (
                 <div className="mt-8">
                   <h2 className="text-sm font-bold text-slate-600 dark:text-slate-400">The same subject on four platforms</h2>

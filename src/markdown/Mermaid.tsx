@@ -32,6 +32,13 @@ function smallestWidth(svg: string): number | undefined {
   return width ? Math.round(width * SMALLEST_SCALE) : undefined;
 }
 
+/** Tighter spacing on a narrow screen, so more of a diagram fits before it has to scroll. */
+const NARROW = '(max-width: 640px)';
+const COMPACT = {
+  flowchart: { nodeSpacing: 24, rankSpacing: 36, padding: 8, wrappingWidth: 130, diagramPadding: 4 },
+  sequence: { width: 110, actorMargin: 16, diagramMarginX: 8, messageFontSize: 14, actorFontSize: 14 },
+};
+
 export function Mermaid({ code }: { code: string }) {
   const id = 'mmd-' + useId().replace(/[^a-zA-Z0-9]/g, '');
   const [svg, setSvg] = useState<string | null>(null);
@@ -50,15 +57,17 @@ export function Mermaid({ code }: { code: string }) {
     let cancelled = false;
     loadMermaid()
       .then(async (mermaid) => {
-        if (initialisedFor !== theme) {
+        const compact = window.matchMedia(NARROW).matches;
+        if (initialisedFor !== `${theme}-${compact}`) {
           mermaid.initialize({
             startOnLoad: false,
             theme: theme as 'dark' | 'default',
             securityLevel: 'strict',
             fontFamily: 'Manrope, system-ui, sans-serif',
-            flowchart: { htmlLabels: true, curve: 'basis' },
+            flowchart: { htmlLabels: true, curve: 'basis', ...(compact && COMPACT.flowchart) },
+            ...(compact && { sequence: COMPACT.sequence }),
           });
-          initialisedFor = theme;
+          initialisedFor = `${theme}-${compact}`;
         }
         const { svg: rendered } = await mermaid.render(`${id}-${theme}`, normalise(code));
         if (!cancelled) setSvg(rendered);

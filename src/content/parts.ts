@@ -10,7 +10,7 @@ export const QUESTION = /^Q(\d+)[.:)]\s*/;
 
 /** The `##` parts that make up the short version. The last ones only appear in system design cases. */
 const SHORT_PARTS =
-  /^(Overview|Pitfalls and interview traps|Recap|Clarifying questions and requirements|Requirements and (scope|estimates)|(High-level )?Architecture|Step 1: .*|Step 4: .*)$/i;
+  /^(Overview|Pitfalls and interview traps|Recap|Clarifying questions and requirements|Requirements and (scope|estimates)|(High-level )?Architecture|Step 1: .*|Step 4: .*|What each level covers)$/i;
 
 /** A page with this many questions is a revision page already, so it has no short version. */
 export const REVISION_PAGE_QUESTIONS = 100;

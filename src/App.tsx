@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState } from 'react';
-import { comparisons, findComparison, findPlatform, findSection, findTopic } from './content';
+import { comparisons, findComparison, findPlatform, findSection, findTopic, roundTracks } from './content';
 import { useRoute } from './lib/router';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -10,7 +10,7 @@ import { PlatformPage } from './pages/PlatformPage';
 import { SectionPage } from './pages/SectionPage';
 import { TopicPage } from './pages/TopicPage';
 import { NotFound } from './pages/NotFound';
-import { CompareIndexPage, ComparePage, DrillPage, MustKnowPage, PlanPage, ProgressPage } from './pages/split';
+import { CompareIndexPage, ComparePage, DrillPage, MustKnowPage, PlanPage, ProgressPage, RoundPage } from './pages/split';
 
 export default function App() {
   const route = useRoute();
@@ -49,14 +49,15 @@ export default function App() {
   else if (route.segments.length === 1) page = <PlatformPage platform={platform} />;
   else if (route.segments.length === 2 && sectionSlug === 'drill' && platform.sections.length > 0) page = <DrillPage key={platform.id} platform={platform} />;
   else if (route.segments.length === 2 && sectionSlug === 'shared' && platform.sections.length > 0) page = <DrillPage key={`${platform.id}-shared`} platform={platform} shared />;
+  else if (route.segments.length === 2 && sectionSlug === 'round' && roundTracks.includes(platform)) page = <RoundPage platform={platform} />;
   else if (route.segments.length === 2 && sectionSlug === 'must-know' && platform.critical.length > 0) page = <MustKnowPage key={platform.id} platform={platform} />;
   else if (route.segments.length === 2 && section) page = <SectionPage platform={platform} section={section} />;
   else if (route.segments.length === 3 && topic) page = <TopicPage key={topic.topic.id} refInfo={topic} />;
   else notFound = true;
   if (notFound) page = <NotFound />;
 
-  // The drill is one question on a quiet page.
-  const hasSidebar = Boolean(platform && platform.sections.length > 0 && !notFound && sectionSlug !== 'drill' && sectionSlug !== 'shared');
+  // The drill and the timed round are quiet pages with one thing to do.
+  const hasSidebar = Boolean(platform && platform.sections.length > 0 && !notFound && !['drill', 'shared', 'round'].includes(sectionSlug ?? ''));
 
   return (
     <div className="min-h-screen">

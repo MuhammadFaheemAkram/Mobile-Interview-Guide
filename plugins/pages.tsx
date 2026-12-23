@@ -18,7 +18,7 @@ import { DEFAULT_DESCRIPTION, pageText, SITE_NAME, SITE_URL } from '../src/site'
 import { remarkCallouts, remarkCollapsibles, remarkHeadingIds } from '../src/markdown/remark';
 import { CompareTable } from '../src/components/CompareTable';
 import { COMPARED, splitComparison } from '../src/content/compare';
-import type { Content, FollowUpRow, PlatformMeta } from './content';
+import type { Content, FollowUpRow, PlatformMeta, TopicMeta } from './content';
 
 interface Page {
   path: string;
@@ -174,6 +174,11 @@ function pagesOf(content: Content, base: string): Page[] {
   render({ path: '/plan', ...pageText.plan, image: image() }, <Listing title={pageText.plan.title} text={pageText.plan.description} />);
   render({ path: '/progress', ...pageText.progress, image: image() }, <Listing title={pageText.progress.title} text={pageText.progress.description} />);
 
+  const topicsById = new Map(ready.flatMap((platform) => platform.sections.flatMap((section) => section.topics.map((topic) => [topic.id, { platform, topic }] as const))));
+  const joinedBy = (id: string) => [...topicsById.values()].filter(({ topic }) => topic.joins?.includes(id));
+  /** Links between a joined case and the pages it joins, both ways. */
+  const related = (topic: TopicMeta) => [...(topic.joins ?? []).flatMap((id) => topicsById.get(id) ?? []), ...joinedBy(topic.id)];
+
   const markdown = components(base);
   const comparisons = content.comparisons.list;
   if (comparisons.length) {
@@ -261,6 +266,11 @@ function pagesOf(content: Content, base: string): Page[] {
           <li>
             <a href={link(`/${platform.id}/drill`)}>Quick drill</a>
           </li>
+          {topics.some((topic) => topic.round) && (
+            <li>
+              <a href={link(`/${platform.id}/round`)}>{pageText.round.title}</a>
+            </li>
+          )}
         </ul>
         {platform.sections.map((section) => (
           <section key={section.id}>
@@ -281,6 +291,22 @@ function pagesOf(content: Content, base: string): Page[] {
 
     const drill = pageText.drill(platform.name);
     render({ path: `/${platform.id}/drill`, ...drill, image: common.image }, <Listing title={drill.title} text={drill.description} />);
+
+    const rounds = topics.filter((topic) => topic.round);
+    if (rounds.length) {
+      render(
+        { path: `/${platform.id}/round`, ...pageText.round, image: common.image },
+        <Listing title={pageText.round.title} text={pageText.round.description}>
+          <ul>
+            {rounds.map((topic) => (
+              <li key={topic.id}>
+                <a href={link(`/${platform.id}/round?case=${topic.slug}`)}>{topic.title}</a>: {topic.round}
+              </li>
+            ))}
+          </ul>
+        </Listing>,
+      );
+    }
 
     const shared = pageText.shared(platform.name);
     render(
@@ -347,6 +373,17 @@ function pagesOf(content: Content, base: string): Page[] {
                   {content.bodies.get(topic.id) ?? ''}
                 </ReactMarkdown>
               </div>
+              {related(topic).length > 0 && (
+                <ul className="mt-8">
+                  {related(topic).map((other) => (
+                    <li key={other.topic.id}>
+                      <a href={link(`/${other.topic.id}`)}>
+                        {other.platform.name}: {other.topic.title}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </article>
           </div>,
         );

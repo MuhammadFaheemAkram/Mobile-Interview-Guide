@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { dayOf, today } from './day';
 import { buildPlan, respread, type Plan, type PlanInput } from './plan';
+import type { RoundCount } from '../content/rounds';
 import { firstTry, missedDays } from './weak';
 
 /**
@@ -279,6 +280,80 @@ export function deletePlan() {
   plan.set(null);
 }
 
+// ---- Timed design round ---------------------------------------------------------------------
+
+/** A round that is going on. It survives a reload, so nobody loses 30 minutes of notes. */
+export interface ActiveRound {
+  /** Id of the case. */
+  topic: string;
+  phase: 'design' | 'score';
+  /** The step on the screen. The clock can be in another one. */
+  step: number;
+  /** Time used before the clock last started, in ms. */
+  used: number;
+  /** When the clock last started, or null while it is paused. */
+  since: number | null;
+  /** Last sign of life, so a reader who comes back an hour later can choose what counts. */
+  seen: number;
+  notes: string[];
+  /** Questions put to the interviewer, by number. */
+  asked: number[];
+  /** Points of the checklist the answer had, by their words. */
+  ticks: string[];
+}
+
+const activeRound = createStore<ActiveRound | null>('mig.round', null);
+
+export function useActiveRound() {
+  return activeRound.use();
+}
+
+export function getActiveRound() {
+  return activeRound.get();
+}
+
+export function startRound(topic: string, steps: number) {
+  const now = Date.now();
+  activeRound.set({ topic, phase: 'design', step: 0, used: 0, since: now, seen: now, notes: Array.from({ length: steps }, () => ''), asked: [], ticks: [] });
+}
+
+export function updateRound(change: Partial<ActiveRound> | ((round: ActiveRound) => Partial<ActiveRound>)) {
+  activeRound.set((round) => (round ? { ...round, ...(typeof change === 'function' ? change(round) : change) } : round));
+}
+
+export function dropRound() {
+  activeRound.set(null);
+}
+
+/** Time on the clock of a round, in ms. */
+export const roundTime = (round: ActiveRound, now = Date.now()) => round.used + (round.since === null ? 0 : Math.max(0, now - round.since));
+
+export interface RoundResult {
+  at: number;
+  minutes: number;
+  got: RoundCount;
+  of: RoundCount;
+  notes: string[];
+}
+
+/** Finished rounds by case, the newest first. */
+export type RoundHistory = Record<string, RoundResult[]>;
+
+const ROUNDS_KEPT = 5;
+const rounds = createStore<RoundHistory>('mig.rounds', {});
+
+export function useRounds() {
+  return rounds.use();
+}
+
+export function saveRound(topic: string, result: RoundResult) {
+  rounds.set((previous) => ({ ...previous, [topic]: [result, ...(previous[topic] ?? [])].slice(0, ROUNDS_KEPT) }));
+  activeRound.set(null);
+  // A plan asks for the same practice, so it counts there too.
+  const item = plan.get()?.days.flatMap((day) => day.items).find((entry) => entry.kind === 'case' && entry.topic === topic);
+  if (item) tickPlanItem(item.id, true);
+}
+
 // ---- Save and restore -----------------------------------------------------------------------
 
 export interface Backup {
@@ -289,6 +364,8 @@ export interface Backup {
   lastRead: Record<string, string>;
   drill: DrillState;
   plan: Plan | null;
+  /** Missing in files saved before the timed round existed. */
+  rounds?: RoundHistory;
   settings: { fontSize?: string; theme?: string; view?: string; practice?: boolean };
 }
 
@@ -301,6 +378,7 @@ export function createBackup(): Backup {
     lastRead: lastRead.get(),
     drill: drill.get(),
     plan: plan.get(),
+    rounds: rounds.get(),
     settings: { fontSize: fontSize.get(), theme: theme.get() ?? undefined, view: view.get(), practice: practice.get() },
   };
 }
@@ -324,6 +402,17 @@ const isCard = (value: unknown): value is DrillCard =>
   isNumber(value.at) &&
   isNumber(value.due) &&
   isNumber(value.streak);
+
+const isCount = (value: unknown): value is RoundCount => isRecord(value) && isNumber(value.mid) && isNumber(value.senior) && isNumber(value.staff);
+
+const isRound = (value: unknown): value is RoundResult =>
+  isRecord(value) &&
+  isNumber(value.at) &&
+  isNumber(value.minutes) &&
+  isCount(value.got) &&
+  isCount(value.of) &&
+  Array.isArray(value.notes) &&
+  value.notes.every((note) => typeof note === 'string');
 
 function isPlan(value: unknown): value is Plan {
   return (
@@ -377,6 +466,7 @@ export function readBackup(text: string): Backup | null {
     lastRead: pick(data.lastRead, (value): value is string => typeof value === 'string'),
     drill: { cards: pick(state.cards, isCard), log: pick(state.log, isNumber) },
     plan: isPlan(data.plan) ? data.plan : null,
+    rounds: pick(data.rounds, (value): value is RoundResult[] => Array.isArray(value) && value.length > 0 && value.every(isRound)),
     settings: {
       fontSize: ['sm', 'md', 'lg', 'xl'].includes(String(settings.fontSize)) ? String(settings.fontSize) : undefined,
       theme: ['light', 'dark'].includes(String(settings.theme)) ? String(settings.theme) : undefined,
@@ -400,6 +490,14 @@ export function restoreBackup(backup: Backup) {
     const log = { ...here.log };
     for (const [day, count] of Object.entries(backup.drill.log)) log[day] = Math.max(count, log[day] ?? 0);
     return { cards, log };
+  });
+  rounds.set((here) => {
+    const next = { ...here };
+    for (const [topic, saved] of Object.entries(backup.rounds ?? {})) {
+      const own = next[topic] ?? [];
+      next[topic] = [...own, ...saved.filter((round) => !own.some((other) => other.at === round.at))].sort((a, b) => b.at - a.at).slice(0, ROUNDS_KEPT);
+    }
+    return next;
   });
   const current = plan.get();
   if (backup.plan && (!current || backup.plan.created > current.created)) plan.set(backup.plan);
