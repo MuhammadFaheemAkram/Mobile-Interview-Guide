@@ -172,7 +172,7 @@ export type TransferState =
   | 'draft' // being edited, nothing persisted
   | 'submitting' // persisted with an idempotency key, request in flight
   | 'unknown' // timeout or transport error: we do not know the outcome
-  | 'pending' // server accepted, settlement in progress
+  | 'pending' // the server has it, the outcome is not final yet
   | 'completed'
   | 'failed'; // definitive failure from the server, with a code
 
@@ -231,8 +231,8 @@ X-App-Assertion: ...                     # App Attest assertion or Play Integrit
 -> 409 { code: "insufficient_funds" | "limit_exceeded" | "recipient_blocked" }
 
 # Reconciliation by key
-GET /v1/transfers/by-key/{idempotencyKey}
--> 200 transfer
+GET /v1/transfers/by-key/{idempotencyKey}?challenge=...
+-> 200 transfer                # state "pending" while the first request is still running, never 404
 -> 404 { expired: boolean }  # never received; expired: its challenge has lapsed, so a late copy is refused
 
 GET /v1/balance
@@ -247,7 +247,9 @@ Contract rules:
 
 - **Amounts are strings of integer minor units** in JSON, because JSON numbers become JavaScript doubles and lose precision above 2^53 and on decimal fractions.
 - **4xx with a business code means definitely not done; timeouts, 5xx, 408, 429 and dropped connections mean unknown.** `idempotency_key_reused` is not a business code: the first request with that key may have moved money, so look it up. The client must never map "unknown" to "failed".
-- **The server stores the idempotency key with a hash of the request** for a retention window (for example 7 days), returning the stored result for the same key and payload.
+- **The server stores the idempotency key with a hash of the request** and returns the stored result for the same key and payload. The full response can be deleted after, for example, 7 days, but the key and the outcome stay with the transfer for good. If keys expired, a phone that was off for longer would get a 404 for a transfer that did execute, and say "nothing was sent". The hash leaves out the step-up proof, so a retry with proof is not a mismatch.
+- **The key is looked up before the single-use challenge is checked.** Otherwise a resend of the same envelope is refused as "challenge used" after the money has moved, and the client shows a false failure.
+- **A key whose first request is still running answers `pending`.** Otherwise a slow request could commit just after the client heard "404, expired" and told the user that nothing was sent.
 - **FX quotes have an ID and expiry**; the confirmed quote is the charged rate.
 
 ### Exactly-once transfers, explained
@@ -284,7 +286,7 @@ Client rules:
 2. **Persist the intent and key before the first byte is sent.** If the app is killed after sending, the next launch finds a `submitting` row and reconciles.
 3. **Timeouts and transport errors move the intent to `unknown`, never to `failed`.**
 4. **Reconcile unknown intents by key**: found means adopt the server's state; "never received" while the envelope's challenge is still valid means resend the **same signed envelope** with the same key; once the server says that challenge has expired, it will refuse even a late copy, so mark the intent failed and tell the user nothing was sent. The server decides expiry, not the phone's clock.
-5. **On launch and on foreground, reconcile every `submitting` and `unknown` intent** before the send screen shows any result.
+5. **On launch and on foreground, reconcile every `submitting`, `unknown` and `pending` intent** before the send screen shows any result.
 6. **Single-flight reconciliation**: launch and a push notification can both trigger it; coalesce them into one run so the same intent is not resent twice in parallel (harmless thanks to the key, but wasteful and confusing in logs).
 
 > [!SENIOR]
@@ -674,7 +676,7 @@ import type { TransferIntent } from './types';
 
 export interface OutboxRepository {
   save(intent: TransferIntent): Promise<void>;
-  pending(): Promise<TransferIntent[]>; // submitting or unknown
+  pending(): Promise<TransferIntent[]>; // submitting, unknown or pending: none of them is final
 }
 
 type ConfirmDraft = Pick<TransferIntent, 'recipientId' | 'amount' | 'note'>;
@@ -695,7 +697,7 @@ export class TransferService {
     private readonly http: {
       postTransfer(intent: TransferIntent, timeoutMs: number): Promise<Outcome>;
       getByKey(intent: TransferIntent): Promise<
-        | { found: true; transferId: string; state: 'pending' | 'completed' | 'failed'; code?: string }
+        | { found: true; transferId?: string; state: 'pending' | 'completed' | 'failed'; code?: string }
         | { found: false; expired: boolean } // expired: the server now refuses this envelope
       >;
     },
@@ -1207,7 +1209,7 @@ The rule to state: **only a definitive, coded rejection is a failure; everything
 
 ## Recap
 
-- Exactly-once effect: one idempotency key per Confirm, persisted before sending, reused on retries, stored with the result on the server.
+- Exactly-once effect: one idempotency key per Confirm, persisted before sending, reused on retries, kept with the transfer on the server for good.
 - Timeouts and 5xx are unknown, never failed; reconcile by key on launch, foreground and push, single-flight.
 - No offline transfers; offline is read-only with an "as of" balance from an encrypted cache.
 - Money as integer minor units (`bigint` or strings), parsed from strings, formatted with `Intl`, never mixed across currencies.

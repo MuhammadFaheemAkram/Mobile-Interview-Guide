@@ -236,7 +236,7 @@ There is no single strategy; there is a **policy per entity type and field**, wr
 
 **Three-way merge per field**: each dirty field remembers the `base_server_version` and the value it was edited from. When a pull brings a newer server version for the same entity, compare base, local and server for each field: if only local changed, keep local and leave it dirty; if only server changed, take server; if both changed to the same value, take it and clear dirty; if both changed differently, apply the rule for that field and record a conflict when a human should know.
 
-**Server-side checks** are the real authority. A push carries `baseVersion` (a newer version that came from this same device's earlier mutations is not a conflict); the server applies the same rules and answers `applied`, `applied_with_merge` (with the resulting entity), or `rejected` with a reason (for example, the job was reassigned and the technician can no longer change it). Rejected mutations move to a **dead-letter state**, visible in the sync screen with the data preserved and exportable, never silently dropped.
+**Server-side checks** are the real authority. A push carries `baseVersion` (a newer version that came from this same device's earlier mutations is not a conflict); the server applies the same rules and answers `applied`, `applied_with_merge` (with the resulting entity), or `rejected` with a reason and the current server copy (for example, the job was reassigned and the technician can no longer change it). Rejected mutations move to a **dead-letter state**, visible in the sync screen with the data preserved and exportable, never silently dropped. In the same transaction, the field takes the server's value and stops being dirty, unless a newer edit of it is still pending. A field that stayed dirty would show the refused value for ever, and the merge would keep it over later server values.
 
 > [!NOTE]
 > **CRDTs?** For collaborative free text or concurrent list editing, CRDTs (for example Yjs or Automerge) give automatic convergence. This domain is mostly structured fields with clear ownership and append-only evidence, so per-field rules are simpler, explainable to auditors, and cheaper to store. Mention CRDTs, then explain why the rules fit better here.
@@ -371,7 +371,7 @@ Technicians and their supervisors need to trust the app. The UI makes sync state
 | App killed mid-form | Answers autosaved per field; reopening restores state |
 | Crash during a transaction | SQLite rolls back; the intent was not committed, so the UI never showed it as saved |
 | Push request times out after the server applied it | Resent with the same mutation IDs; server de-duplicates |
-| Server rejects a mutation | Dead-letter state, visible, exportable, never dropped |
+| Server rejects a mutation | Dead-letter state, visible, exportable, never dropped; the form shows the server's value again |
 | Job reassigned while technician works offline | Pull brings a tombstone with reason; local unsynced work is pushed first; server routes it to review |
 | Dispatcher cancels a job the technician completed | Completion accepted and flagged; both histories visible |
 | Device offline for weeks, cursor compacted | `410 Gone`; push outbox, then scoped re-snapshot preserving unsynced rows |
@@ -774,15 +774,17 @@ async function pushOutbox(db: Db, signal: AbortSignal) {
       for (const r of results) {
         if (r.status === 'applied' || r.status === 'applied_with_merge') {
           await tx.runAsync('DELETE FROM outbox WHERE mutation_id = ?', r.mutationId);
-          // Clears local_dirty only for fields with no other outbox row: a newer edit may be waiting.
+          // Clears local_dirty only for fields with no other PENDING outbox row: a newer edit may be waiting.
           if (r.entity) await applyServerRecord(tx, r.entity, { fromPush: true });
         } else {
-          // Rejected: keep the data, move it aside, surface it in the sync screen.
+          // Rejected: the refused value stays in the dead row, for the sync screen.
           await tx.runAsync(
             `UPDATE outbox SET state = 'dead', last_error = ? WHERE mutation_id = ?`,
             r.reason,
             r.mutationId,
           );
+          // The form goes back to the server's copy. Left dirty, it would show the refused value for ever.
+          if (r.entity) await applyServerRecord(tx, r.entity, { fromPush: true });
         }
       }
     });
@@ -826,7 +828,7 @@ async function pullScope(db: Db, scope: string, signal: AbortSignal) {
 }
 ```
 
-`authEvents`, `rebuildScope` and the `api` client are small modules of their own; the important properties are the ordering (push before pull), the cursor advancing only after a full page, and rejected mutations never being deleted.
+`authEvents`, `rebuildScope` and the `api` client are small modules of their own; the important properties are the ordering (push before pull), the cursor advancing only after a full page, and rejected mutations never being deleted while the form returns to the server's value.
 
 ### Three-way merge for a form field
 
@@ -998,7 +1000,7 @@ SQLite, because I need transactions spanning several tables (data plus outbox), 
 
 ### Q3. How do you record local changes so none are lost and none are sent twice?
 
-Each command writes the changed rows and an outbox entry in one SQLite transaction. The outbox entry is an intent such as `set_field` with the job, field, value and the base server version, plus a client-created mutation UUID and a schema version. The sync engine sends pending entries in sequence order, in batches, and the server records applied mutation IDs per device, so a batch resent after a timeout is applied once. Entries are deleted only after the server acknowledges them. Rejected entries move to a dead-letter state that is visible and exportable, never deleted. I coalesce repeated edits to the same field only while the entry has not been sent yet, so an in-flight payload is never rewritten.
+Each command writes the changed rows and an outbox entry in one SQLite transaction. The outbox entry is an intent such as `set_field` with the job, field, value and the base server version, plus a client-created mutation UUID and a schema version. The sync engine sends pending entries in sequence order, in batches, and the server records applied mutation IDs per device, so a batch resent after a timeout is applied once. Entries are deleted only after the server acknowledges them. Rejected entries move to a dead-letter state that is visible and exportable, never deleted, and the form shows the server's value again. I coalesce repeated edits to the same field only while the entry has not been sent yet, so an in-flight payload is never rewritten.
 
 ### Q4. How does the pull side work?
 

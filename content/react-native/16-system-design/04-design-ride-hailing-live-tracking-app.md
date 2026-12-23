@@ -260,7 +260,7 @@ stateDiagram-v2
   requesting --> searching: server ack
   requesting --> unknown: timeout after send
   unknown --> searching: active ride found
-  unknown --> idle: no active ride
+  unknown --> requesting: none, same key
   requesting --> idle: definite failure
   searching --> driver_assigned
   searching --> no_drivers
