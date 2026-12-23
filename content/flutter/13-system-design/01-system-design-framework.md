@@ -217,7 +217,7 @@ Every realtime design needs: authentication on connect, heartbeats, reconnect wi
 - **Startup**: defer non-critical initialisation, avoid synchronous disk reads before first frame, warm the Flutter engine early in Add-to-App setups.
 - **Rendering**: lazy lists, fixed item extents where possible, `RepaintBoundary` around expensive animations, images decoded at display size.
 - **Heavy work**: JSON parsing of large payloads, image processing, hashing and encryption run in isolates (`Isolate.run`).
-- **Network**: batch requests, compress, use HTTP/2 multiplexing, avoid chatty polling, adapt to connection type and Data Saver.
+- **Network**: batch requests, compress, use HTTP/2 multiplexing (Dart's own `HttpClient` speaks only HTTP/1.1, so this needs `cronet_http`, `cupertino_http` or similar), avoid chatty polling, adapt to connection type and Data Saver.
 - **Battery**: radio wake-ups are expensive; one burst of five requests costs less than five requests spread over a minute. GPS and wake locks are the other big costs.
 
 ### Step 9: Security and privacy
@@ -269,7 +269,7 @@ Client concerns:
 - **Defaults compiled in**: the app must work if the flag service is unreachable on first launch.
 - **Fetch and activate timing**: fetch in background, activate at a safe point (next cold start or screen entry), never flip a flag mid-flow.
 - **Stickiness**: experiments assign users server side by a stable ID, so reinstalling does not change the variant.
-- **Evaluation logging**: log when a flag is evaluated, not when it is fetched, to avoid diluting experiment results.
+- **Evaluation logging**: log exposure when the flag is evaluated for something the user actually sees, not when it is fetched, to avoid diluting experiment results.
 - **Cleanup**: every flag has an owner and an expiry date; stale flags are technical debt that multiplies test paths.
 
 ### Forced and soft updates
@@ -475,7 +475,7 @@ class FeatureFlags {
   T value<T>(Flag<T> flag) {
     final raw = _source.rawValue(flag.key);
     final resolved = raw is T ? raw : flag.defaultValue;
-    _onEvaluated(flag.key, resolved as Object); // log exposure at use time
+    _onEvaluated(flag.key, resolved as Object); // exposure at use time; the log de-duplicates
     return resolved;
   }
 }
@@ -494,7 +494,8 @@ final class AppVersion implements Comparable<AppVersion> {
   static AppVersion parse(String value) {
     // Accepts '3.12.1' and ignores build metadata like '3.12.1+452'.
     final core = value.split('+').first.split('-').first;
-    final parts = core.split('.').map(int.parse).toList();
+    // A malformed remote value counts as 0, so it can never lock users out.
+    final parts = core.split('.').map((p) => int.tryParse(p) ?? 0).toList();
     while (parts.length < 3) {
       parts.add(0);
     }
@@ -533,7 +534,7 @@ UpdateRequirement checkUpdate({
 > **Designing the backend instead of the app.** If you spend 15 minutes on database sharding in a mobile round, you have used a third of the time on the part that is not scored. Name the backend services as boxes, agree on the contract, and spend your time on the client.
 
 > [!TRAP]
-> **"We will just use WebSockets for everything."** A socket that stays open in the background will be killed by iOS within seconds of suspension and costs battery on Android. Realtime is a foreground concern; background delivery is push, and catch-up happens on resume.
+> **"We will just use WebSockets for everything."** iOS suspends the app within seconds of it leaving the foreground and the socket dies with it; on Android a socket kept open in the background costs battery and is cut off in Doze. Realtime is a foreground concern; background delivery is push, and catch-up happens on resume.
 
 > [!TRAP]
 > **Assuming you can roll back.** You can roll back the server and remote config. You cannot roll back a binary on users' phones. The right answer is flags, staged rollout, server-side kill switches, and a forced-update path as last resort.
@@ -589,7 +590,7 @@ Layered boxes: presentation (screens and state holders), domain (use cases and m
 
 ### Q9. How do feature flags fit into a mobile design, and what goes wrong with them?
 
-They separate shipping the binary from releasing the feature, which matters because binaries cannot be rolled back. I use release toggles, experiments, kill switches and entitlement flags, each with an owner and expiry. On the client, every flag needs a compiled-in default so the app works before the first fetch, values are activated at a safe point rather than mid-flow, and exposure is logged when the flag is evaluated so experiment data is clean. What goes wrong: flags that never get removed multiply test paths, flags flipping mid-session produce inconsistent UI, and experiments assigned on the device change when users reinstall.
+They separate shipping the binary from releasing the feature, which matters because binaries cannot be rolled back. I use release toggles, experiments, kill switches and entitlement flags, each with an owner and expiry. On the client, every flag needs a compiled-in default so the app works before the first fetch, values are activated at a safe point rather than mid-flow, and exposure is logged when the variant is actually used on screen, not when flags are fetched, so experiment data is clean. What goes wrong: flags that never get removed multiply test paths, flags flipping mid-session produce inconsistent UI, and experiments assigned on the device change when users reinstall.
 
 ### Q10. How do you design forced updates?
 

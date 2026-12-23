@@ -29,7 +29,7 @@ A **composition root** is the single place where the object graph is assembled: 
 | --- | --- | --- | --- | --- |
 | Lookup | `getIt<T>()` anywhere | Same, registrations generated from annotations | `context.read<T>()` in the tree | `ref.watch(provider)` in providers and widgets |
 | Needs `BuildContext` | No | No | Yes | No for providers, a `WidgetRef` in widgets |
-| Missing dependency detected | Runtime | Build time for the generated graph, runtime for lookups | Runtime (`ProviderNotFoundException`) | Compile time: a provider is a global symbol |
+| Missing dependency detected | Runtime | Build-time warning for the generated graph (an error with `throwOnMissingDependencies: true`), runtime for lookups | Runtime (`ProviderNotFoundException`) | Compile time: a provider is a global symbol |
 | Lifetimes | Singleton, lazy singleton, factory, scopes | Same via annotations | Tied to the widget subtree | Cached, `autoDispose`, family keys, scoped overrides |
 | Test overrides | Re-register or push a scope | Environments, re-register | Wrap with test providers | `ProviderScope(overrides: [...])` or `ProviderContainer` |
 | Reactive | No, DI only | No | Partly | Yes, DI and state in one model |
@@ -182,22 +182,24 @@ Run `dart run build_runner build` to generate the `init` extension.
 Riverpod providers are a declared, typed dependency graph. A provider that reads another provider is constructor injection done by the framework.
 
 ```dart
-@riverpod
+// keepAlive: one instance for the whole app. Plain @riverpod would dispose it
+// whenever nobody listens.
+@Riverpod(keepAlive: true)
 Dio dio(Ref ref) {
   final config = ref.watch(appConfigProvider);
   return Dio(BaseOptions(baseUrl: config.apiBaseUrl));
 }
 
-@riverpod
+@Riverpod(keepAlive: true)
 RideRepository rideRepository(Ref ref) =>
     RideRepositoryImpl(api: RidesApi(ref.watch(dioProvider)), store: ref.watch(activeRideStoreProvider));
 
-// Session-scoped by construction: depends on auth, so it is rebuilt on user change.
+// Session-scoped by construction: it is rebuilt whenever the session changes.
 @riverpod
 ChatSocket chatSocket(Ref ref) {
   final session = ref.watch(sessionProvider);
   final socket = ChatSocket(session.token);
-  ref.onDispose(socket.close); // closed when the user changes or nobody listens
+  ref.onDispose(socket.close); // closed when the session changes or nobody listens
   return socket;
 }
 ```
@@ -232,7 +234,7 @@ ShellRoute(
 );
 ```
 
-The limitation: no `BuildContext`, no access. Background isolates, push handlers and some Add-to-App entry points cannot reach tree-based DI, which is one reason teams combine a locator at the root with tree or Riverpod injection in the UI.
+The limitation: no `BuildContext`, no access. Push handlers and some Add-to-App entry points cannot reach tree-based DI, which is one reason teams combine a locator at the root with tree or Riverpod injection in the UI. A background isolate shares no objects with the main one, so it has to build its own graph whichever tool you use; the main isolate's `GetIt` registrations do not exist there.
 
 ### Testing with DI
 
@@ -244,12 +246,12 @@ void main() {
     await GetIt.instance.reset(); // isolate tests from each other
     GetIt.instance
       ..registerSingleton<RideRepository>(FakeRideRepository())
+      ..registerSingleton<BalanceRepository>(FakeBalance(Money(12000)))
       ..registerSingleton<AnalyticsTracker>(RecordingTracker());
   });
 
   testWidgets('shows the unpaid balance message', (tester) async {
-    final rides = GetIt.instance<RideRepository>() as FakeRideRepository
-      ..next = const Result.error(UnpaidBalance(Money(12000)));
+    final rides = GetIt.instance<RideRepository>() as FakeRideRepository;
     await tester.pumpWidget(const TestApp(child: ConfirmRideRoute()));
     await tester.tap(find.text('Confirm ride'));
     await tester.pumpAndSettle();
@@ -314,7 +316,7 @@ Rules:
 1. **Features never depend on other features.** They depend on `contracts`, `core` and `design_system` only.
 2. **The app shell depends on everything** and is the composition root: it wires adapters to contracts and registers every feature.
 3. **Vendor SDKs live only in adapter packages.** Feature packages never list `firebase_*` or `google_maps_flutter` in their `pubspec.yaml`.
-4. **Core packages do not depend on Flutter unless they must.** Pure Dart packages test and compile faster.
+4. **Core packages do not depend on Flutter unless they must.** Pure Dart packages test faster and also run outside Flutter.
 5. **No cycles.** A cycle means the boundary is wrong; extract the shared part into a contract.
 
 #### Pub workspaces
@@ -334,7 +336,7 @@ workspace:
   - packages/design_system
   - packages/features/rides
   - packages/features/payments
-  # ... every package listed (glob patterns need a recent SDK)
+  # ... every package listed (or a glob such as packages/features/*, since Dart 3.11)
 dev_dependencies:
   melos: ^8.0.0
 ```
@@ -367,13 +369,14 @@ melos:
     analyze:
       run: melos exec -- dart analyze --fatal-infos .
     test:changed:
-      run: melos exec --diff=origin/main...HEAD --dir-exists=test -- flutter test
+      # Dependents are added after filtering, so --dir-exists does not apply to them.
+      run: melos exec --diff=origin/main...HEAD --include-dependents --dir-exists=test -- flutter test
       description: Test only packages changed since main, and their dependents.
     gen:
-      run: melos exec --depends-on=build_runner -- dart run build_runner build -d
+      run: melos exec --depends-on=build_runner -- dart run build_runner build
 ```
 
-The `--diff` filter is what keeps CI fast in a large repository: a change to `chat` runs the `chat` tests and the app shell's tests, not the payments suite.
+The `--diff` filter is what keeps CI fast in a large repository, and `--include-dependents` keeps it safe: a change to `chat` runs the `chat` tests and the app shell's tests, not the payments suite.
 
 #### Inter-feature navigation and communication contracts
 
@@ -398,7 +401,11 @@ final class PaymentMethodsRoute extends AppRoute {
   const PaymentMethodsRoute({this.returnTo});
   final String? returnTo;
   @override
-  String get location => Uri(path: '/payments/methods', queryParameters: {'returnTo': ?returnTo}).toString();
+  String get location => Uri(
+        path: '/payments/methods',
+        // null, not an empty map: an empty map would leave a trailing '?'.
+        queryParameters: returnTo == null ? null : {'returnTo': returnTo},
+      ).toString();
 }
 
 abstract interface class AppNavigator {
@@ -476,8 +483,8 @@ Ownership by path works only because the folder structure matches team structure
 
 | Mechanism | What it enforces | Strength |
 | --- | --- | --- |
-| Package boundaries | You cannot import what is not in `pubspec.yaml` | Strongest; the analyzer reports it |
-| `depend_on_referenced_packages` lint | Every imported package is declared | Catches accidental transitive imports |
+| Package boundaries | Dependencies are declared per package in `pubspec.yaml` | Strong only with the next lint: inside a pub workspace an undeclared import still resolves and compiles |
+| `depend_on_referenced_packages` lint | Every imported package is declared | In the standard lint sets, but only an info: fail CI with `--fatal-infos`. Also catches transitive imports |
 | `implementation_imports` lint | No imports of another package's `lib/src` | Keeps public APIs honest |
 | Custom lints (`custom_lint`, or analyzer plugins via `analysis_server_plugin`) | Rules like "no `package:dio` in feature `ui/`" | Flexible, team-specific |
 | CI dependency graph check | "features must not depend on features", no cycles | Simple script over all `pubspec.yaml` files |
@@ -510,7 +517,7 @@ Modularisation affects build and CI time in both directions:
 
 ### Q1. What is dependency injection and why does it matter in Flutter?
 
-It means a class receives its collaborators from outside rather than constructing them or looking them up globally. It matters because it makes dependencies explicit in constructors, lets tests replace the network, storage, clock or SDK with fakes, lets flavors swap implementations without code changes, and keeps lifetimes (app, session, screen) in one place. In Flutter it also decouples business logic from `BuildContext`, so the same repository works in widgets, background isolates and Add-to-App entry points.
+It means a class receives its collaborators from outside rather than constructing them or looking them up globally. It matters because it makes dependencies explicit in constructors, lets tests replace the network, storage, clock or SDK with fakes, lets flavors swap implementations without code changes, and keeps lifetimes (app, session, screen) in one place. In Flutter it also decouples business logic from `BuildContext`, so the same repository class works in widgets, background isolates (each builds its own instance) and Add-to-App entry points.
 
 ### Q2. Singleton vs DI: defend your choice.
 
@@ -526,7 +533,7 @@ An eager singleton is created at registration: configuration, logger. A lazy sin
 
 ### Q5. How do you set up flavors or environments with DI?
 
-One entry point per flavor (`main_dev.dart`, `main_staging.dart`, `main_prod.dart`), each passing an environment to the composition root, combined with native flavors or `--dart-define-from-file` for bundle IDs and keys. With injectable, implementations are annotated with `env: [Environment.dev]` and the generated `init` registers the right ones. With Riverpod, each `main` overrides the config provider. Implementations that differ by environment are usually the API base URL, payment sandbox versus live, analytics sinks (log locally in dev) and feature flag defaults. The rest of the code never checks the environment.
+One entry point per flavor (`main_dev.dart`, `main_staging.dart`, `main_prod.dart`), each passing an environment to the composition root, combined with native flavors for bundle IDs, app names and icons, and `--dart-define-from-file` for config values. Those values are compiled into the app, so they are never a place for secrets. With injectable, implementations are annotated with `env: [Environment.dev]` and the generated `init` registers the right ones. With Riverpod, each `main` overrides the config provider. Implementations that differ by environment are usually the API base URL, payment sandbox versus live, analytics sinks (log locally in dev) and feature flag defaults. The rest of the code never checks the environment.
 
 ### Q6. How do you test widgets and view models with DI in place?
 
@@ -549,7 +556,7 @@ Through a contract interface owned by the providing feature's domain but publish
 
 ### Q10. How do you enforce architecture boundaries?
 
-In layers of strength. First, package boundaries: if `payments` is not in a feature's `pubspec.yaml`, the import does not resolve. Second, built-in lints: `depend_on_referenced_packages` and `implementation_imports`. Third, custom rules for what packages cannot express, such as "no `package:dio` imports under `lib/src/ui/`" or "no `GetIt.instance` outside the DI folder", written with `custom_lint` or the analyzer plugin system, or a banned-imports rule in a lint tool. Fourth, a CI script that reads every `pubspec.yaml` and fails on feature-to-feature dependencies or cycles. Fifth, CODEOWNERS on contracts, the DI root and the root `pubspec.yaml`. Wiki pages without automation erode within a quarter.
+In layers of strength. First, package boundaries: each feature declares its dependencies in its own `pubspec.yaml`. Second, the lints that give those declarations teeth: `depend_on_referenced_packages` and `implementation_imports`, failing CI. Without the first one, an undeclared import of `payments` still resolves in a pub workspace, because all members share one package config. Third, custom rules for what packages cannot express, such as "no `package:dio` imports under `lib/src/ui/`" or "no `GetIt.instance` outside the DI folder", written with `custom_lint` or the analyzer plugin system, or a banned-imports rule in a lint tool. Fourth, a CI script that reads every `pubspec.yaml` and fails on feature-to-feature dependencies or cycles. Fifth, CODEOWNERS on contracts, the DI root and the root `pubspec.yaml`. Wiki pages without automation erode within a quarter.
 
 ### Q11. Does modularisation speed up Flutter builds?
 

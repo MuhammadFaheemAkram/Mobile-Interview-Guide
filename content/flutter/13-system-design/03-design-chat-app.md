@@ -147,8 +147,8 @@ sequenceDiagram
   GW-->>OW: ack with seq and serverTime
   OW->>DB: set seq, status sent, delete outbox row
   DB-->>UI: bubble shows single tick
-  GW-->>OW: delivered watermark later
-  OW->>DB: status delivered
+  GW-->>DB: delivered watermark later, through the sync engine
+  DB-->>UI: bubble shows two ticks
 ```
 
 Properties of this design:
@@ -157,7 +157,7 @@ Properties of this design:
 2. **Durability**: once the transaction commits, the message survives process death. On next launch the worker finds the outbox row.
 3. **Idempotent server**: the server de-duplicates on `(senderId, clientMessageId)`. A retry after a lost ack returns the original `seq`.
 4. **Per-conversation FIFO, cross-conversation parallel**: messages in one conversation are sent one at a time in enqueue order, so the server assigns sequence numbers in the order the user typed. Different conversations proceed in parallel, so one stuck conversation does not block others.
-5. **Retry policy**: transient errors back off exponentially with jitter (1 s up to 60 s). Permanent errors (blocked by recipient, conversation deleted, message too large) mark the message `failed` with a reason and a manual retry button. After about 24 hours of transient failure, mark failed and tell the user.
+5. **Retry policy**: transient errors back off exponentially with jitter (1 s up to 60 s). Permanent errors (blocked by recipient, conversation deleted, message too large) mark the message `failed` with a reason and a manual retry button. After about 24 hours of transient failure, mark failed and tell the user. A manual retry reuses the same client ID, because an attempt that timed out may have reached the server.
 6. **Pending messages render at the bottom** in local creation order, below all server-sequenced messages, until they get a sequence number.
 
 > [!TIP]
@@ -169,11 +169,11 @@ Properties of this design:
 | --- | --- | --- |
 | Pending | In local outbox | Local |
 | Sent | Server accepted and sequenced | Ack from server |
-| Delivered | Reached at least one device of the recipient (1:1) or all members (group, optional) | Server event |
-| Read | Recipient opened the conversation past this message | Server event |
+| Delivered | Reached at least one device of the recipient (1:1) or all members (group, optional) | Derived from the delivered watermark |
+| Read | Recipient opened the conversation past this message | Derived from the read watermark |
 | Failed | Permanent error or gave up retrying | Local |
 
-The scalable design is **watermarks**: each member's device reports "delivered up to seq N" and "read up to seq M" for a conversation. The server stores two integers per member per conversation and fans out watermark changes. The client derives each message's state by comparing its `seq` with the watermarks.
+The scalable design is **watermarks**: each member's device reports "delivered up to seq N" and "read up to seq M" for a conversation, where N is the highest sequence with no hole before it. The server stores two integers per member per conversation and fans out watermark changes. The client derives each message's state by comparing its `seq` with the watermarks.
 
 In a 1,000-member group, per-message receipts would be 1,000 events per message; watermarks collapse that to one small update per member per reading session, and the sender's UI can show "read by 312" by counting watermarks at or above the message's `seq`. Large groups typically show detailed receipts only on demand ("Message info").
 
@@ -197,13 +197,13 @@ Connection lifecycle:
 4. **Each downstream event carries the per-user cursor**; the client persists the cursor in the same transaction that applies the event. That makes resume exact: what is in the DB is what the cursor says.
 5. **Close the socket** a few seconds after going to the background. On iOS the app is suspended anyway; on Android keeping it open drains battery. Push takes over.
 
-**Gap filling per conversation**: the client tracks the highest **contiguous** sequence number it has for each conversation. If it receives `seq = 105` while its contiguous high is 101, it stores 105, marks the range 102 to 104 as missing, and fetches it with `GET /conversations/{id}/messages?afterSeq=101&limit=...`. Gaps happen when a push arrives with one message while the socket was down, or when the server's replay log was trimmed.
+**Gap filling per conversation**: the client tracks the highest **contiguous** sequence number it has for each conversation. If it receives `seq = 105` while its contiguous high is 101, it stores 105, marks the range 102 to 104 as missing, and fetches it with `GET /conversations/{id}/messages?afterSeq=101&limit=...`. For a conversation that is new on this device, the marker starts at the `seq` of the first snapshot, not at 0, or the first message would trigger a download of the whole history. Gaps happen when a push arrives with one message while the socket was down, or when the server's replay log was trimmed.
 
 ### Ordering
 
 - **Display order** is `seq` ascending for sequenced messages, then the user's own pending messages by local creation time.
 - **Never sort by device timestamps across users.** Two phones with clocks a minute apart will interleave messages wrongly.
-- When a pending message gets its `seq`, it may move up if someone else's message was sequenced first. That is correct (everyone sees the same order) and rarely visible because it only happens when two people send within the same few hundred milliseconds.
+- When a pending message gets its `seq`, it may move up, above a message from someone else that arrived before the ack but was sequenced later. That is correct (everyone sees the same order) and rarely visible, because it needs someone else to send between the server accepting my message and my phone receiving the ack.
 - Edits, deletes and reactions are events that **reference** a message by client ID; they do not change the referenced message's position.
 
 ### Local database and history pagination
@@ -212,19 +212,19 @@ Tables (drift on SQLite):
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
-| `conversations` | `id`, `title`, `lastSeq`, `lastMessagePreview`, `lastActivityAt`, `unreadCount`, `readWatermark`, `muted` | Drives the conversation list; updated in the same transaction as messages |
+| `conversations` | `id`, `title`, `lastSeq`, `contiguousSeq`, `lastPreview`, `lastActivityAt`, `unreadCount`, `readWatermark`, `muted` | Drives the conversation list; updated in the same transaction as messages |
 | `messages` | `id` (client ID), `conversationId`, `seq` (nullable), `senderId`, `kind`, `body`, `status`, `serverTime`, `createdAtLocal` | Index on `(conversationId, seq)`; unique on that pair when not null |
 | `outbox` | `id`, `messageId` or event payload, `conversationId`, `attempts`, `nextAttemptAt`, `lastError` | Processed by the worker |
 | `attachments` | `id`, `messageId`, `mime`, `size`, `width`, `height`, `localPath`, `remoteId`, `uploadState`, `thumbnail` | Separate so media state changes do not rewrite messages |
 | `members_watermarks` | `conversationId`, `userId`, `deliveredSeq`, `readSeq` | Derived message states |
-| `sync_state` | `userCursor`, per-conversation contiguous seq and known gaps | Resume and gap filling |
+| `sync_state` | `userCursor`, known gaps per conversation | Resume and gap filling |
 | `messages_fts` | FTS5 virtual table on message text | Local search |
 
 **History pagination** uses keyset on `seq`:
 
 - Open a conversation: query the newest 50 messages locally and render immediately.
 - Scroll up: query `seq < oldestLoadedSeq` limit 50 locally. If the local DB has fewer than requested, or the range overlaps a known gap, fetch `beforeSeq` from the server, insert, and the reactive query updates.
-- Use a reversed list (`reverse: true`) so the newest message sits at the bottom and new arrivals do not shift the scroll position of someone reading older messages.
+- Use a reversed list (`reverse: true`) so the newest message sits at the bottom and loading an older page at the far end does not move the reading position. A new message is inserted at index 0, which does shift the content for someone who has scrolled up, because Flutter measures the offset from the bottom: put messages that arrive meanwhile in a second sliver before the `center` sliver of a reversed `CustomScrollView`, or show a "new messages" button and insert them when the user returns to the bottom.
 - Keep the query window bounded (for example last 200 loaded messages) and drop far-away pages from memory, not from the DB.
 
 **Storage management**: text stays (cheap); media files are evicted LRU when the cache passes a user-configurable cap, keeping thumbnails so the chat still renders. Show a storage screen per conversation so users can free space.
@@ -250,7 +250,7 @@ Two kinds of FCM message matter:
 
 | Type | Android behaviour | iOS behaviour (via APNs) |
 | --- | --- | --- |
-| Notification message | System displays it when the app is in the background; app code runs only on tap | Displayed by the system |
+| Notification message | System displays it when the app is in the background; the app cannot decrypt, rewrite or suppress it (FlutterFire still calls the Dart background handler, but the notification is already the system's) | Displayed by the system |
 | Data message | Delivered to the app's handler (in Flutter, a background isolate handler) which can fetch and build a local notification | Silent background push with `content-available`; heavily throttled and not delivered if the user force-quit the app |
 
 Design for chat:
@@ -262,7 +262,7 @@ Design for chat:
 - **Payload size**: at most 4 KB, so long messages are truncated or fetched by the extension.
 
 > [!NOTE]
-> With E2EE the server cannot put message text in the push, so it sends ciphertext (or just an ID), and the device decrypts. On iOS that means the Notification Service Extension must access the crypto session store, which is why apps put keys in a shared Keychain access group and the session database in a shared app group container. The extension is native code; the Flutter engine is not available there.
+> With E2EE the server cannot put message text in the push, so it sends ciphertext (or just an ID), and the device decrypts. On iOS that means the Notification Service Extension must access the crypto session store, which is why apps put keys in a shared Keychain access group and the session database in a shared app group container. The extension is native code: its memory limit leaves no room for a Flutter engine.
 
 ### Typing indicators and presence
 
@@ -330,12 +330,14 @@ import 'package:drift/drift.dart';
 
 part 'chat_database.g.dart';
 
-enum MessageStatus { pending, sent, delivered, read, failed }
+// Delivered and read are derived from the member watermarks, not stored here.
+enum MessageStatus { pending, sent, failed }
 
 class Conversations extends Table {
   TextColumn get id => text()();
   TextColumn get title => text()();
   IntColumn get lastSeq => integer().withDefault(const Constant(0))();
+  // Highest seq with no hole before it; starts at the first snapshot's lastSeq.
   IntColumn get contiguousSeq => integer().withDefault(const Constant(0))();
   IntColumn get readWatermark => integer().withDefault(const Constant(0))();
   IntColumn get unreadCount => integer().withDefault(const Constant(0))();
@@ -346,7 +348,12 @@ class Conversations extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-@TableIndex(name: 'idx_messages_conversation_seq', columns: {#conversationId, #seq})
+// Unique, but SQLite lets any number of rows with a NULL seq coexist.
+@TableIndex(
+  name: 'idx_messages_conversation_seq',
+  columns: {#conversationId, #seq},
+  unique: true,
+)
 class Messages extends Table {
   TextColumn get id => text()(); // client message ID, UUID v7
   TextColumn get conversationId => text().references(Conversations, #id)();
@@ -388,6 +395,8 @@ class ChatDatabase extends _$ChatDatabase {
         (m) => OrderingTerm.desc(m.seq.isNull()),
         (m) => OrderingTerm.desc(m.seq),
         (m) => OrderingTerm.desc(m.createdAtLocal),
+        // drift stores DateTime in whole seconds by default, so break ties by insertion.
+        (m) => OrderingTerm.desc(m.rowId),
       ])
       ..limit(limit);
     return query.watch();
@@ -428,6 +437,7 @@ class ChatDatabase extends _$ChatDatabase {
         conversationId: conversationId,
         nextAttemptAt: now,
       ));
+      // The conversation's preview and lastActivityAt are updated here too.
     });
   }
 
@@ -488,8 +498,9 @@ typedef OutboxEntry = ({
 });
 
 abstract interface class OutboxStore {
-  /// The oldest outbox entry of every conversation, due or not.
-  Future<List<OutboxEntry>> headPerConversation();
+  Future<Set<String>> conversationsWithPending();
+  /// The conversation's oldest outbox entry, due or not.
+  Future<OutboxEntry?> head(String conversationId);
   Future<void> markSent(String messageId, int seq, DateTime serverTime);
   Future<void> reschedule(int outboxId, int attempts, DateTime next, String error);
   /// Marks the message failed AND removes its outbox entry, so a permanent
@@ -503,56 +514,69 @@ class OutboxWorker {
   final OutboxStore _store;
   final MessageTransport _transport;
   final _random = Random();
-  final _busyConversations = <String>{};
-  bool _draining = false;
+  final _busy = <String>{};
+  final _kickedAgain = <String>{};
 
-  /// Call on enqueue, on reconnect, on app start and after a push.
+  /// Call on enqueue, on reconnect, on app start and after a push. Each
+  /// conversation drains on its own, so a slow one does not hold up the rest.
   Future<void> kick() async {
-    if (_draining) return; // a drain loop is already running
-    _draining = true;
+    final drains = <Future<void>>[];
+    for (final id in await _store.conversationsWithPending()) {
+      if (_busy.add(id)) {
+        drains.add(_drain(id));
+      } else {
+        _kickedAgain.add(id); // its drain looks once more before it ends
+      }
+    }
+    await Future.wait(drains);
+  }
+
+  Future<void> _drain(String conversationId) async {
     try {
       while (true) {
-        final now = DateTime.now();
-        // Only the head of each conversation's queue may be sent, and only
-        // when it is due. A later message never overtakes an earlier one
-        // that is waiting out its backoff, which preserves typed order.
-        final heads = (await _store.headPerConversation())
-            .where((e) => !e.nextAttemptAt.isAfter(now))
-            .where((e) => !_busyConversations.contains(e.conversationId))
-            .toList();
-        if (heads.isEmpty) break;
-        await Future.wait(heads.map(_process));
+        _kickedAgain.remove(conversationId);
+        // Only the head of the queue may be sent, and only when it is due. A
+        // later message never overtakes an earlier one that is waiting out
+        // its backoff, which preserves typed order.
+        final head = await _store.head(conversationId);
+        if (head == null || head.nextAttemptAt.isAfter(DateTime.now())) {
+          // A message enqueued during the query above would otherwise be missed.
+          if (_kickedAgain.contains(conversationId)) continue;
+          return;
+        }
+        await _process(head);
       }
     } finally {
-      _draining = false;
+      _busy.remove(conversationId);
     }
   }
 
   Future<void> _process(OutboxEntry item) async {
-    _busyConversations.add(item.conversationId);
+    SendResult result;
     try {
-      final result = await _transport.send(item.messageId);
-      switch (result) {
-        case Acked(:final seq, :final serverTime):
-          await _store.markSent(item.messageId, seq, serverTime);
-        case PermanentFailure(:final reason):
-          await _store.markFailed(item.messageId, reason);
-        case TransientFailure(:final reason):
-          final attempts = item.attempts + 1;
-          final capSeconds = min(60, pow(2, attempts).toInt());
-          final next = DateTime.now()
-              .add(Duration(milliseconds: _random.nextInt(capSeconds * 1000) + 1));
-          await _store.reschedule(item.id, attempts, next, reason);
-      }
-    } finally {
-      _busyConversations.remove(item.conversationId);
+      result = await _transport.send(item.messageId);
+    } catch (e) {
+      result = TransientFailure('$e'); // unknown outcome: retry with the same ID
+    }
+    switch (result) {
+      case Acked(:final seq, :final serverTime):
+        await _store.markSent(item.messageId, seq, serverTime);
+      case PermanentFailure(:final reason):
+        await _store.markFailed(item.messageId, reason);
+      case TransientFailure(:final reason):
+        final attempts = item.attempts + 1;
+        // Cap the exponent too: 2^63 overflows after enough retries.
+        final capSeconds = min(60, pow(2, min(attempts, 6)).toInt());
+        final next = DateTime.now()
+            .add(Duration(milliseconds: _random.nextInt(capSeconds * 1000) + 1));
+        await _store.reschedule(item.id, attempts, next, reason);
     }
   }
 }
 ```
 
 > [!NOTE]
-> The loop exits when nothing is due right now; rescheduled items are picked up by the next `kick`. A production worker also sets a timer for the earliest `nextAttemptAt` and is kicked by connectivity changes, so backoff waits do not depend on the user doing something.
+> A drain ends when its conversation has nothing due right now; a rescheduled item is picked up by the next `kick`. A production worker also sets a timer for the earliest `nextAttemptAt`, and when the network returns it clears the backoff before it kicks, so backoff waits do not depend on the user doing something.
 
 ### Applying incoming messages with gap detection
 
@@ -577,13 +601,14 @@ final class IncomingMessage {
 
 abstract interface class SyncStore {
   Future<int> contiguousSeq(String conversationId);
-  /// Upsert by client ID; never moves a status backwards.
+  /// Upsert by client ID; the echo of my own pending message marks it sent.
   Future<void> upsert(IncomingMessage message);
   /// Advance the contiguous marker while the next seq is present locally.
   Future<void> advanceContiguous(String conversationId);
 }
 
 abstract interface class HistoryApi {
+  /// The oldest missing messages first; may return fewer than asked (page limit).
   Future<List<IncomingMessage>> range(String conversationId,
       {required int afterSeq, required int upToSeq});
 }
@@ -593,33 +618,43 @@ class IncomingApplier {
 
   final SyncStore _store;
   final HistoryApi _api;
-  final _fillsInFlight = <String, Future<void>>{};
+  final _fillsInFlight = <String, Future<bool>>{};
 
+  /// Throws if a fill fails (offline, 5xx). The message is stored by then and
+  /// the marker has not moved, so the next event or reconnect tries again.
   Future<void> apply(IncomingMessage message) async {
-    final contiguous = await _store.contiguousSeq(message.conversationId);
+    final id = message.conversationId;
     await _store.upsert(message); // duplicates are harmless upserts
-    if (message.seq <= contiguous + 1) {
-      await _store.advanceContiguous(message.conversationId);
-      return;
+    await _store.advanceContiguous(id);
+    // Still below message.seq means a hole. Fetch it once per conversation even
+    // if several messages arrive meanwhile, then look again: a fill that was
+    // already running may have stopped below this message.
+    while (await _store.contiguousSeq(id) < message.seq) {
+      final running = _fillsInFlight[id];
+      if (running != null) {
+        await running;
+        continue;
+      }
+      final fill = _fill(id, upToSeq: message.seq - 1).whenComplete(() {
+        // Braces matter: `=> _fillsInFlight.remove(id)` would return the fill
+        // itself, and whenComplete would then wait for it for ever.
+        _fillsInFlight.remove(id);
+      });
+      _fillsInFlight[id] = fill;
+      if (!await fill) return; // the server has nothing more to give
     }
-    // Gap: we have up to `contiguous` and now `message.seq`. Fetch the hole
-    // once per conversation even if several messages arrive during the fill.
-    _fillsInFlight[message.conversationId] ??= _fill(
-      message.conversationId,
-      afterSeq: contiguous,
-      upToSeq: message.seq - 1,
-    ).whenComplete(() => _fillsInFlight.remove(message.conversationId));
-    await _fillsInFlight[message.conversationId];
   }
 
-  Future<void> _fill(String conversationId,
-      {required int afterSeq, required int upToSeq}) async {
+  /// Fetches one page of the hole. Returns false if that made no progress.
+  Future<bool> _fill(String conversationId, {required int upToSeq}) async {
+    final from = await _store.contiguousSeq(conversationId);
     final missing =
-        await _api.range(conversationId, afterSeq: afterSeq, upToSeq: upToSeq);
+        await _api.range(conversationId, afterSeq: from, upToSeq: upToSeq);
     for (final m in missing) {
       await _store.upsert(m);
     }
     await _store.advanceContiguous(conversationId);
+    return await _store.contiguousSeq(conversationId) > from;
   }
 }
 ```
@@ -670,7 +705,9 @@ class TypingTracker {
   void onMessageFrom(String userId) => _remove(userId);
 
   void _remove(String userId) {
-    _timers.remove(userId)?.cancel();
+    final timer = _timers.remove(userId);
+    if (timer == null) return; // was not typing
+    timer.cancel();
     _controller.add(_timers.keys.toSet());
   }
 
@@ -700,7 +737,9 @@ Future<void> onBackgroundMessage(RemoteMessage message) async {
 
   // Open the database in this isolate, fetch anything missing up to `seq`,
   // decrypt if needed, then show a grouped local notification. Keep the work
-  // short: the OS gives a data message handler limited time.
+  // short: the OS gives a data message handler limited time. drift streams in the
+  // UI isolate do not see this isolate's writes unless both share one connection
+  // (shareAcrossIsolates), so otherwise refresh the queries on resume.
   // await BackgroundSync.open().catchUp(conversationId, upToSeq: seq);
   // await ChatNotifications.showForConversation(conversationId);
 }
@@ -748,7 +787,7 @@ Other common misses:
 
 - Using the server message ID as the only identity, so retries create duplicates.
 - Trusting a push to contain the message (payloads are truncated, pushes are dropped).
-- Forgetting the iOS Notification Service Extension cannot run Flutter code.
+- Forgetting that the iOS Notification Service Extension has to be native code, not Dart.
 - Unbounded media cache and no storage manager.
 - Typing indicators queued in the outbox and delivered minutes later.
 
@@ -764,7 +803,7 @@ A sequencer on the server assigns a strictly increasing sequence number per conv
 
 ### Q3. Walk me through what happens when I send a message in a lift with no signal.
 
-The tap inserts the message as pending and an outbox row in one transaction; the reactive query shows the bubble with a clock icon immediately. The outbox worker tries, fails with a transient error, and schedules a retry with exponential backoff and jitter. If I close the app, the rows are still on disk. When the network comes back, the connectivity listener and the socket reconnect kick the worker, it sends with the same client ID, receives the ack with a sequence number, and marks the message sent in the same transaction that removes the outbox row. If something in between delivered it already, the server returns the original sequence number.
+The tap inserts the message as pending and an outbox row in one transaction; the reactive query shows the bubble with a clock icon immediately. The outbox worker tries, fails with a transient error, and schedules a retry with exponential backoff and jitter. If I close the app, the rows are still on disk. When the network comes back, the connectivity listener clears the backoff and kicks the worker, it sends with the same client ID, receives the ack with a sequence number, and marks the message sent in the same transaction that removes the outbox row. If something in between delivered it already, the server returns the original sequence number.
 
 ### Q4. How do you implement delivered and read receipts efficiently?
 
@@ -772,11 +811,11 @@ As watermarks per member per conversation: "delivered up to seq N" and "read up 
 
 ### Q5. How does the client know it missed messages, and how does it recover?
 
-Two levels. Globally, every event carries a per-user sync cursor that I persist in the same transaction that applies the event; on reconnect I send it and the server replays what I missed or tells me to resync. Per conversation, I track the highest contiguous sequence I have; receiving a sequence beyond it means a hole, so I fetch that range from the history endpoint, once per conversation even if more messages arrive meanwhile. Pushes that arrive while the socket is down trigger the same catch-up.
+Two levels. Globally, every event carries a per-user sync cursor that I persist in the same transaction that applies the event; on reconnect I send it and the server replays what I missed or tells me to resync. Per conversation, I track the highest contiguous sequence I have; receiving a sequence beyond it means a hole, so I fetch that range from the history endpoint, once per conversation even if more messages arrive meanwhile, and check again when the fetch ends. Pushes that arrive while the socket is down trigger the same catch-up.
 
 ### Q6. What does your local schema look like and how do you paginate history?
 
-Conversations, messages, outbox, attachments, member watermarks, sync state and an FTS5 table, in drift. Messages are keyed by client ID with an index on conversation and sequence. Opening a chat renders the newest 50 from the DB immediately; scrolling up uses keyset pagination on sequence locally and falls back to the server when the local range is short or overlaps a known gap. The list is reversed so new messages do not move the reading position, and only a bounded window stays in memory.
+Conversations, messages, outbox, attachments, member watermarks, sync state and an FTS5 table, in drift. Messages are keyed by client ID with an index on conversation and sequence. Opening a chat renders the newest 50 from the DB immediately; scrolling up uses keyset pagination on sequence locally and falls back to the server when the local range is short or overlaps a known gap. The list is reversed so older pages load without moving the reading position; while the user is scrolled up, new messages go into a sliver before the `center` one or wait behind a "new messages" button, because inserting at index 0 shifts the content. Only a bounded window stays in memory.
 
 ### Q7. How do you upload a 200 MB video reliably?
 

@@ -17,7 +17,7 @@ They are the most realistic and the most expensive tests you have: slow to run, 
 
 The `integration_test` package (part of the Flutter SDK) reuses the `flutter_test` API, so tests look like widget tests, but they run inside the real app process on a device:
 
-- `IntegrationTestWidgetsFlutterBinding.ensureInitialized()` replaces the test binding with one that drives the real engine: real vsync, real rendering, real plugins, real clock.
+- `IntegrationTestWidgetsFlutterBinding.ensureInitialized()` replaces the test binding with one that drives the real engine: real rendering, real plugins, real clock. By default it still draws only the frames the test pumps; `framePolicy` changes that.
 - Tests live in `integration_test/` and are run with `flutter test integration_test -d <device>`, which builds the app, installs it, runs the tests and streams results back.
 - On Android the tests can also be packaged as an instrumentation test (a `MainActivityTest` using `FlutterTestRunner`), and on iOS as an XCTest bundle, which is how they run on device farms like Firebase Test Lab.
 - `flutter drive` with a driver script is still used when you need host-side reporting, for example writing performance timelines to files.
@@ -110,7 +110,8 @@ import 'package:material_ui/material_ui.dart';
 enum Scenario { riderWithSavedPlaces, riderWithLongHistory, newRider, paymentDeclined }
 
 Future<void> launch({required Scenario scenario}) async {
-  final fakeBackend = FakeRidesBackend.forScenario(scenario); // In-process fake server
+  // In-process fake server; wait until it is listening before reading its URL.
+  final fakeBackend = await FakeRidesBackend.start(scenario);
   runApp(
     ProviderScope(
       overrides: [
@@ -154,6 +155,7 @@ void main() {
     await harness.launch(scenario: harness.Scenario.riderWithSavedPlaces);
     await $.pumpAndSettle();
 
+    // Assumes notifications are already allowed; else grant the permission first.
     await $.platform.mobile.pressHome();             // Put the app in background
     await harness.triggerTripStartedNotification();  // Fake backend sends a push or local notification
     await $.platform.mobile.openNotifications();
@@ -178,6 +180,8 @@ import 'package:rides/main_test_harness.dart' as harness;
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // Draw every frame the app asks for, as in production, not only pumped ones.
+  binding.framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.benchmarkLive;
 
   testWidgets('trip history scrolls without jank', (tester) async {
     await harness.launch(scenario: harness.Scenario.riderWithLongHistory);
@@ -215,7 +219,7 @@ Future<void> main() {
 }
 ```
 
-Run on a real device in profile mode: `flutter drive --driver=test_driver/perf_driver.dart --target=integration_test/scroll_perf_test.dart --profile`. CI then parses the summary JSON and fails if, for example, the 90th percentile frame build time exceeds the budget.
+Run on a real device in profile mode: `flutter drive --driver=test_driver/perf_driver.dart --target=integration_test/scroll_perf_test.dart --profile --no-dds` (the Flutter docs ask for `--no-dds` on mobile devices). CI then parses the summary JSON and fails if, for example, the 90th percentile frame build time exceeds the budget.
 
 ### Running on Firebase Test Lab (Android)
 
@@ -234,8 +238,7 @@ gcloud firebase test android run \
   --test build/app/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
   --device model=oriole,version=33 \
   --device model=redfin,version=30 \
-  --timeout 10m \
-  --num-uniform-shards 4
+  --timeout 10m
 ```
 
 This requires the `MainActivityTest` instrumentation class described in the `integration_test` docs. iOS follows the same idea with `xcodebuild build-for-testing`, a zipped test bundle and `gcloud firebase test ios run`. Patrol's CLI can produce the same artefacts for Patrol tests.
@@ -293,7 +296,7 @@ A **contract test** checks that the client and the API agree on requests and res
 
 ### Q9. How do you test flows that involve native screens in an add-to-app setup?
 
-From the native side and the Flutter side. Native UI tests (Espresso or XCUITest) open the Flutter container, interact with it through accessibility identifiers that Flutter exposes via semantics, and verify the result returned to native. The Flutter module has its own integration tests running standalone with fake host adapters. Patrol can also drive native views in tests that start from the Flutter side. The bridge between the two gets contract tests on both sides. What I avoid is testing the whole hybrid app only through long E2E journeys, because failures then take hours to localise.
+From the native side and the Flutter side. Native UI tests (UI Automator on Android, XCUITest on iOS; Espresso alone sees `FlutterView` as one view, not the widgets inside) open the Flutter container, interact with it through accessibility identifiers that Flutter exposes via semantics, and verify the result returned to native. The Flutter module has its own integration tests running standalone with fake host adapters. Patrol can also drive native views in tests that start from the Flutter side. The bridge between the two gets contract tests on both sides. What I avoid is testing the whole hybrid app only through long E2E journeys, because failures then take hours to localise.
 
 ### Q10. How do you organise integration testing across a large team?
 
@@ -304,7 +307,7 @@ Ownership and budgets. Each journey test has an **owning team** in a CODEOWNERS-
 
 ### Q11. How do you shard and parallelise device tests?
 
-Split the suite into roughly equal shards by historical duration, not by file count, and run each shard on its own device or emulator in parallel. Device farms support this directly, for example uniform shards in Firebase Test Lab. Patrol's bundling exposes each test as a separate native test case, which farms can distribute. In CI, a matrix job per shard with merged JUnit reports works for emulators. Two requirements make sharding work: tests must be independent (no ordering or shared accounts), and app state must be reset per test.
+Split the suite into roughly equal shards by historical duration, not by file count, and run each shard on its own device or emulator in parallel. Device farms can split a run by native test case, for example uniform shards in Firebase Test Lab. That does not help plain `integration_test`, whose `FlutterTestRunner` presents one bundle to Android as a single test, so there you start one run per target file. Patrol's bundling exposes each test as a separate native test case, which farms can distribute. In CI, a matrix job per shard with merged JUnit reports works for emulators. Two requirements make sharding work: tests must be independent (no ordering or shared accounts), and app state must be reset per test.
 
 ### Q12. When would you not write an integration test?
 

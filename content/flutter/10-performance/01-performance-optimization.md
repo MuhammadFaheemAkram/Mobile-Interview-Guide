@@ -22,8 +22,8 @@ Senior interviews go beyond "use `const`". They expect you to:
 
 A frame is produced in a pipeline:
 
-1. **UI thread** (the Dart UI isolate, which since 3.29 runs on the platform main thread on iOS and Android): runs animations (tickers), then `build`, `layout`, `paint`. Paint does not draw pixels; it records drawing commands into a **layer tree** of display lists.
-2. **Raster thread**: takes the layer tree and turns it into GPU commands through **Impeller** (or Skia on web and legacy devices), then presents the frame.
+1. **UI thread** (the Dart UI isolate, which runs on the platform main thread: on iOS and Android since 3.29, now on desktop too): runs animations (tickers), then `build`, `layout`, `paint`. Paint does not draw pixels; it records drawing commands into a **layer tree** of display lists.
+2. **Raster thread**: takes the layer tree and turns it into GPU commands through **Impeller** (or Skia on web and on Android below API 29), then presents the frame.
 
 ```mermaid
 flowchart LR
@@ -60,7 +60,7 @@ Each of the three has its own tools to limit scope, covered below.
 
 ### Shader compilation and Impeller
 
-With Skia, shaders were compiled on first use, at runtime, which caused visible stutter the first time an effect appeared ("shader compilation jank"). The mitigation was capturing SkSL shaders and bundling them. **Impeller** compiles its shaders ahead of time when the engine is built, so first-run shader jank is gone. Impeller is the only renderer on iOS, the default on Android API 29+ with Vulkan, and the default on desktop since 3.47. Devices without Vulkan or on older API levels fall back to the legacy OpenGL renderer, where first-use stutter can still appear, so test on such a device if your user base includes them. Web still uses CanvasKit or skwasm.
+With Skia, shaders were compiled on first use, at runtime, which caused visible stutter the first time an effect appeared ("shader compilation jank"). The mitigation was capturing SkSL shaders and bundling them. **Impeller** compiles its shaders ahead of time when the engine is built, so first-run shader jank is gone. Impeller is the only renderer on iOS, the default on Android API 29+ (on Vulkan, or on OpenGL ES where Vulkan is not usable), and the default on desktop since 3.47. Android below API 29 still uses Skia, where first-use stutter can still appear, so test on such a device if your user base includes them. Web still uses CanvasKit or skwasm.
 
 ## Code examples
 
@@ -71,25 +71,25 @@ With Skia, shaders were compiled on first use, at runtime, which caused visible 
 # Profile mode is AOT-compiled like release, but keeps tracing for DevTools.
 flutter run --profile
 
-# Profile mode is not available on simulators or emulators: use a physical,
-# preferably mid-range or low-end, device.
+# Profile mode does not run on the iOS Simulator, and an Android emulator's timings
+# say nothing about a phone: use a physical, preferably mid-range or low-end, device.
 ```
 
 ### Shrinking rebuild scope
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 final class CartState {
-  const CartState({required this.items, required this.total, required this.isSyncing});
+  const CartState({required this.items, required this.totalLabel, required this.isSyncing});
   final List<String> items;
-  final double total;
+  final String totalLabel; // formatted from integer minor units, never a double
   final bool isSyncing;
 }
 
 final class CartCubit extends Cubit<CartState> {
-  CartCubit() : super(const CartState(items: [], total: 0, isSyncing: false));
+  CartCubit() : super(const CartState(items: [], totalLabel: '', isSyncing: false));
 }
 
 class CartScreen extends StatelessWidget {
@@ -116,12 +116,12 @@ class _TotalBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Rebuilds only when the total changes, not when isSyncing flips.
-    return BlocSelector<CartCubit, CartState, double>(
-      selector: (state) => state.total,
-      builder: (context, total) => Padding(
+    return BlocSelector<CartCubit, CartState, String>(
+      selector: (state) => state.totalLabel,
+      builder: (context, totalLabel) => Padding(
         padding: const EdgeInsets.all(16),
         child: Text(
-          'Total: ${total.toStringAsFixed(2)}',
+          'Total: $totalLabel',
           style: Theme.of(context).textTheme.titleLarge,
         ),
       ),
@@ -150,7 +150,7 @@ The same idea in other libraries: `context.select` and `Selector` in Provider, `
 ```dart
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class SpinningLogo extends StatefulWidget {
   const SpinningLogo({super.key});
@@ -192,7 +192,7 @@ class _SpinningLogoState extends State<SpinningLogo> with SingleTickerProviderSt
 ### Avoiding saveLayer
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class StatusPill extends StatelessWidget {
   const StatusPill({super.key, required this.visible, required this.label});
@@ -205,6 +205,7 @@ class StatusPill extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return AnimatedOpacity(
       // Animates an opacity layer without rebuilding or repainting the child each frame.
+      // Between 0 and 1 the raster thread may still need an offscreen pass.
       opacity: visible ? 1 : 0,
       duration: const Duration(milliseconds: 200),
       child: DecoratedBox(
@@ -226,7 +227,7 @@ class StatusPill extends StatelessWidget {
 
 | Instead of | Prefer | Why |
 | --- | --- | --- |
-| `Opacity` animated with `setState` | `FadeTransition` or `AnimatedOpacity` | Only the layer's alpha changes per frame; the child is not rebuilt or re-recorded |
+| `Opacity` animated with `setState` | `FadeTransition` or `AnimatedOpacity` | Only the layer's alpha changes per frame; the child is not rebuilt or re-recorded. This saves UI-thread work, not the offscreen pass |
 | `Opacity` around a coloured box or text | Colour with alpha (`withValues(alpha: ...)`) | No group opacity, no offscreen pass |
 | `Opacity` around an image | `Image(opacity: animation)` or `FadeInImage` | Alpha applied while drawing the image |
 | `ClipRRect` around a container | `BoxDecoration(borderRadius: ...)` | Drawn as a rounded rect, no clip |
@@ -237,7 +238,7 @@ class StatusPill extends StatelessWidget {
 ### Lazy lists done right
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class ContactList extends StatelessWidget {
   const ContactList({super.key, required this.contacts});
@@ -254,7 +255,8 @@ class ContactList extends StatelessWidget {
       itemBuilder: (context, index) {
         final contact = contacts[index];
         return ListTile(
-          // A stable key keeps state attached to the right contact when the list changes.
+          // A stable key stops one contact's state from ending up on another row. To keep
+          // the state when rows move, a lazy list also needs findChildIndexCallback.
           key: ValueKey(contact.id),
           leading: CircleAvatar(child: Text(contact.initials)),
           title: Text(contact.name),
@@ -272,12 +274,12 @@ final class Contact {
 }
 ```
 
-When items have the same but unknown height, use `prototypeItem:` and the list measures one prototype. For variable but computable heights, `itemExtentBuilder` gives the same benefit. Never use `ListView(children: [...])` or `Column` inside `SingleChildScrollView` for long or unbounded data: every child is built and laid out up front. `shrinkWrap: true` on a long list defeats laziness for the same reason.
+When items have the same but unknown height, use `prototypeItem:` and the list measures one prototype. For variable but computable heights, `itemExtentBuilder` gives the same benefit. Never use a `Column` inside `SingleChildScrollView` for long or unbounded data: every child is built and laid out up front. `ListView(children: [...])` is milder, since it still builds and lays out lazily, but it creates every child widget object up front. `shrinkWrap: true` in unbounded height (a list inside a `Column` or another scrollable) lays out every item and defeats laziness.
 
 ### Images sized for the screen
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class Thumbnail extends StatelessWidget {
   const Thumbnail({super.key, required this.url});
@@ -288,9 +290,11 @@ class Thumbnail extends StatelessWidget {
   Widget build(BuildContext context) {
     const logicalSize = 64.0;
     final dpr = MediaQuery.devicePixelRatioOf(context);
-    // Decode at display size: a 4000x3000 photo shown at 64x64 would otherwise
+    // Decode near display size: a 4000x3000 photo shown at 64x64 would otherwise
     // be decoded at full resolution (about 48 MB) for every thumbnail.
-    final cachePx = (logicalSize * dpr).round();
+    // Only the width is set, so the height follows the photo's shape. The 1.5 keeps
+    // landscape photos up to 3:2 sharp when BoxFit.cover fills the square.
+    final cachePx = (logicalSize * dpr * 1.5).round();
     return Image.network(
       url,
       width: logicalSize,
@@ -302,6 +306,7 @@ class Thumbnail extends StatelessWidget {
 }
 
 /// Warm the cache before a hero transition or a page that must appear instantly.
+/// The page must use the same provider (same url and width), or it decodes again.
 Future<void> warmHeroImage(BuildContext context, String url) {
   return precacheImage(
     ResizeImage(NetworkImage(url), width: 1080), // ResizeImage wraps any provider
@@ -315,7 +320,7 @@ Future<void> warmHeroImage(BuildContext context, String url) {
 ### Startup: show the first frame early
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -369,17 +374,17 @@ void enablePerfDebugging() {
   debugProfileBuildsEnabled = true; // adds an event per widget build to the timeline
   debugProfileLayoutsEnabled = true; // per render object layout
   debugProfilePaintsEnabled = true; // per render object paint
-  debugRepaintRainbowEnabled = true; // rotates colours on every repainted layer
+  debugRepaintRainbowEnabled = true; // debug builds only: rotates colours on repainted layers
 }
 ```
 
-These are also available as "Enhance tracing" toggles in the DevTools Performance view. They add overhead, so compare timings with them off. `MaterialApp(showPerformanceOverlay: true)` draws two graphs on the device: the top one is the raster thread, the bottom one the UI thread, with a red bar for each frame over budget.
+The first three are also available as "Enhance tracing" toggles in the DevTools Performance view; the repaint rainbow is "Highlight repaints" in the inspector. They add overhead, so compare timings with them off. `MaterialApp(showPerformanceOverlay: true)` draws two graphs on the device: the top one is the raster thread, the bottom one the UI thread, with a red bar for each frame over budget.
 
 ### Measuring in CI with integration_test
 
 ```dart
 // integration_test/scroll_perf_test.dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:my_app/main.dart' as app;
@@ -445,10 +450,10 @@ Track the 90th and 99th percentile frame build and raster times over builds and 
 > "`const` makes the app fast." `const` avoids rebuilding a subtree when its parent rebuilds, which helps, but it does nothing for a slow layout, a `saveLayer`, or a 12-megapixel image decode. Diagnose first, then pick the tool.
 
 > [!TRAP]
-> Adding `RepaintBoundary` everywhere. Each boundary creates a layer with its own memory and compositing cost, and the engine may cache its raster. Use one where a frequently repainting region sits next to static content, and verify with the repaint rainbow. `ListView` already wraps each item in one.
+> Adding `RepaintBoundary` everywhere. Each boundary creates a layer with its own memory and compositing cost. Use one where a frequently repainting region sits next to static content, and verify with the repaint rainbow. `ListView` already wraps each item in one.
 
 > [!WARNING]
-> `MediaQuery.of(context)` subscribes to every MediaQuery field, so the widget rebuilds when the keyboard opens (`viewInsets` changes on every animation frame). Use the field-specific accessors such as `MediaQuery.sizeOf(context)` and `MediaQuery.paddingOf(context)`.
+> `MediaQuery.of(context)` subscribes to every MediaQuery field, so the widget rebuilds when the keyboard opens (`viewInsets` changes on every animation frame). Use the field-specific accessors such as `MediaQuery.sizeOf(context)` and `MediaQuery.viewPaddingOf(context)` (`padding` itself shrinks as the keyboard opens).
 
 > [!TRAP]
 > Using `UniqueKey()` inside `build` "to force a refresh". It recreates the element and state on every build, throwing away caches, animations and scroll positions. Use stable `ValueKey`s from data IDs.
@@ -464,7 +469,7 @@ At 60 Hz each frame has 16.6 ms, at 120 Hz 8.3 ms. The UI thread runs build, lay
 
 ### Q2. A screen is janky. Walk me through how you diagnose it.
 
-Reproduce in **profile mode** on a real, ideally low-end, device. Open DevTools, Performance view, and record while reproducing. In the frame chart, look at the red frames and see which bar is tall: UI or raster. For UI-bound frames, open the timeline events for that frame, turn on "Track widget builds" and "Track layouts" if needed, and find the expensive build, layout or Dart work. For raster-bound frames, look for offscreen layers and large images, check the Raster Stats tab where the renderer supports it, and use the CPU profiler or flame chart to find hot Dart code. Form a hypothesis, change one thing, measure again, and compare percentiles, not a single run.
+Reproduce in **profile mode** on a real, ideally low-end, device. Open DevTools, Performance view, and record while reproducing. In the frame chart, look at the red frames and see which bar is tall: UI or raster. For UI-bound frames, open the timeline events for that frame, turn on "Track widget builds" and "Track layouts" if needed, and find the expensive build, layout or Dart work. For raster-bound frames, look for offscreen layers and large images in the raster events (the old Raster Stats tab was removed from DevTools). Use the CPU profiler or flame chart to find hot Dart code. Form a hypothesis, change one thing, measure again, and compare percentiles, not a single run.
 
 ### Q3. How do you tell UI-thread jank from raster-thread jank without DevTools?
 
@@ -476,19 +481,19 @@ Turn on the performance overlay. It shows two graphs: the top graph is the raste
 
 ### Q5. What does `RepaintBoundary` do and when do you use it?
 
-It gives its subtree its own compositing layer. When something inside repaints, only that layer is re-recorded; when something outside repaints, the inside is not touched and the engine can reuse its cached content. Use it to separate a frequently animating widget (a spinner, a progress ring, a custom painter that ticks, a video) from expensive static content around it. Do not add it blindly: each layer costs memory and compositing work, and if the boundary repaints together with its neighbours anyway, it only adds overhead. Confirm with `debugRepaintRainbowEnabled`.
+It gives its subtree its own compositing layer. When something inside repaints, only that layer is re-recorded; when something outside repaints, the inside is not re-recorded and its existing layer is reused. The raster thread still draws that layer each frame, so this mainly saves paint work on the UI thread. Use it to separate a frequently animating widget (a spinner, a progress ring, a custom painter that ticks, a video) from expensive static content around it. Do not add it blindly: each layer costs memory and compositing work, and if the boundary repaints together with its neighbours anyway, it only adds overhead. Confirm with `debugRepaintRainbowEnabled`.
 
 ### Q6. Why is `Opacity` expensive and what do you use instead?
 
-For values between 0 and 1, `Opacity` has to apply alpha to the group as a whole, which needs an offscreen buffer (`saveLayer`) and a composite. Animating it with `setState` also rebuilds and repaints the child every frame. For animation use `FadeTransition` or `AnimatedOpacity`, which change only the layer's alpha. For static translucency of simple content, put alpha on the colour, on the image (`Image.opacity`) or use `FadeInImage`. `Opacity` at exactly 0 or 1 is optimised (0 skips painting, 1 paints normally), and `Visibility` or `Offstage` are clearer when the goal is hiding.
+For values between 0 and 1, `Opacity` has to apply alpha to the group as a whole, which needs an offscreen buffer (`saveLayer`) and a composite. Animating it with `setState` also rebuilds and repaints the child every frame. For animation use `FadeTransition` or `AnimatedOpacity`, which change only the layer's alpha: that removes the UI-thread work, though the raster thread may still pay for the offscreen pass while the value is between 0 and 1. For static translucency of simple content, put alpha on the colour, on the image (`Image.opacity`) or use `FadeInImage`. `Opacity` at exactly 0 or 1 is optimised (0 skips painting, 1 paints normally), and `Visibility` or `Offstage` are clearer when the goal is hiding.
 
 ### Q7. Which widgets trigger `saveLayer` and how do you find them?
 
-`Opacity` between 0 and 1, `ShaderMask`, `ColorFiltered`, `BackdropFilter`, and clips with `Clip.antiAliasWithSaveLayer`. Custom painters can call `canvas.saveLayer` directly. To find them, look at the raster thread in DevTools for expensive frames and at the layer tree, and use `debugDisableOpacityLayers`, `debugDisableClipLayers` and `debugDisablePhysicalShapeLayers` from `package:flutter/rendering.dart` to switch effects off and see which one removes the cost.
+`Opacity` between 0 and 1, `ShaderMask`, `ColorFiltered`, `BackdropFilter`, and clips with `Clip.antiAliasWithSaveLayer`. Custom painters can call `canvas.saveLayer` directly. To find them, look at the raster thread in DevTools for expensive frames and at the layer tree, and use `debugDisableOpacityLayers`, `debugDisableClipLayers` and `debugDisablePhysicalShapeLayers` from `package:flutter/rendering.dart` to switch effects off and see which one matters. Those flags work only in debug builds, so confirm the saving by removing the effect and measuring in profile mode.
 
 ### Q8. How does Impeller change performance work compared with Skia?
 
-Impeller precompiles all its shaders when the engine is built, so the first-use shader compilation stutter that Skia apps suffered is gone and SkSL warm-up bundling is no longer needed. It is the only renderer on iOS and the default on modern Android with Vulkan and on desktop. What does not change: the frame budget, the cost of offscreen passes, overdraw, huge images and UI-thread work. On Android devices that fall back to the legacy OpenGL renderer, old Skia-era issues can resurface, so keep one such device in the test matrix if your analytics show those users.
+Impeller precompiles all its shaders when the engine is built, so the first-use shader compilation stutter that Skia apps suffered is gone and SkSL warm-up bundling is no longer needed. It is the only renderer on iOS and the default on Android API 29+ and on desktop. What does not change: the frame budget, the cost of offscreen passes, overdraw, huge images and UI-thread work. Android devices below API 29 still run Skia, where the old issues remain, so keep one such device in the test matrix if your analytics show those users.
 
 ### Q9. How do you make long lists fast?
 
@@ -511,7 +516,7 @@ When a single synchronous piece of Dart work on the UI isolate takes a meaningfu
 
 ### Q13. Why do keys matter for performance in lists?
 
-Without keys, elements are matched to new widgets by position. Inserting at the top of a list then makes every element update to a different item, rebuilding them all and moving state (text field contents, expansion state, animations) to the wrong row. With `ValueKey(item.id)`, the framework matches by identity, moves elements instead of rebuilding them, and keeps state with the right item. `UniqueKey` in `build` is the opposite: no element is ever reused.
+Without keys, elements are matched to new widgets by position. Inserting at the top of a list then makes every element update to a different item, rebuilding them all and moving state (text field contents, expansion state, animations) to the wrong row. With `ValueKey(item.id)` in a `Column` or `Row`, the framework matches by identity, moves elements instead of recreating them, and keeps state with the right item. Lazy lists look children up by index, so `ListView.builder` also needs `findChildIndexCallback` (`findItemIndexCallback` in `ListView.separated`); with the key alone, moved rows lose their state. `UniqueKey` in `build` is the opposite: no element is ever reused.
 
 ### Q14. How do you prevent performance regressions over time?
 
@@ -521,7 +526,7 @@ Automate measurement. `integration_test` with `traceAction` or `watchPerformance
 
 ### Problem 1: A map screen drops frames while the driver marker animates
 
-On a ride-hailing map screen, the car marker moves smoothly in a demo but the bottom sheet, ETA text and route polyline stutter on mid-range Android phones. DevTools shows the UI thread at 14 ms per frame during the animation, with `Build` dominated by the whole screen.
+On a ride-hailing map screen, the car marker moves smoothly in a demo but the bottom sheet, ETA text and route polyline stutter on mid-range Android phones. DevTools shows the UI thread at 24 ms per frame during the animation, with `Build` dominated by the whole screen.
 
 #### Solution
 
@@ -535,7 +540,7 @@ The animation is driving a `setState` near the top of the screen, so every tick 
 6. Re-measure in profile mode: the target is UI time comfortably below the budget at 60 Hz and at 120 Hz.
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class DriverMarker extends StatelessWidget {
   const DriverMarker({super.key, required this.position, required this.icon});
@@ -601,6 +606,6 @@ List what you would change and why.
 - Avoid `saveLayer`: no animated `Opacity`, alpha on colours, decoration radii instead of clips, careful with `BackdropFilter` and `ShaderMask`.
 - Lists: builders, `itemExtent`/`prototypeItem`, stable `ValueKey`s, no `shrinkWrap` on long lists.
 - Images: decode at display size with `cacheWidth` or `ResizeImage`; precache before transitions.
-- Impeller removes shader compilation jank; legacy OpenGL fallback devices still need testing.
+- Impeller removes shader compilation jank; Android devices below API 29 still run Skia and need testing.
 - Startup: await only first-screen needs, defer the rest, native splash, deferred imports, pre-warmed engines in add-to-app.
 - Guard with `integration_test` performance traces and percentile thresholds in CI.

@@ -35,7 +35,7 @@ The ratio is a guide, not a target. The real rule: test each behaviour at the **
 
 ### How `flutter test` runs
 
-`flutter test` compiles each test file and runs it in the Dart VM on the host machine. Unit tests use `package:test` semantics. Widget tests add a `TestWidgetsFlutterBinding` that replaces the real engine with a fake one: no GPU, no real vsync, a fixed default surface size, and a **fake clock** controlled by `pump`. Tests in different files run in parallel isolates; tests inside one file run sequentially.
+`flutter test` compiles each test file and runs it in the Dart VM on the host machine. Unit tests use `package:test` semantics. Widget tests add a `TestWidgetsFlutterBinding` on top of a headless build of the engine: no GPU, no real vsync, a fixed default surface size, and a **fake clock** controlled by `pump`. Each test file runs in its own `flutter_tester` process, several at a time; tests inside one file run sequentially.
 
 ### Test doubles
 
@@ -99,7 +99,7 @@ void main() {
     final controller = StreamController<TripStatus>();
     final tracker = TripTracker(controller.stream);
 
-    // Register the expectation BEFORE emitting, then return it so the test waits.
+    // Register the expectation BEFORE emitting, then return it.
     final expectation = expectLater(
       tracker.statuses,
       emitsInOrder([TripStatus.driverAssigned, TripStatus.arrived, TripStatus.completed, emitsDone]),
@@ -270,7 +270,7 @@ void main() {
 ### Coverage
 
 ```bash
-# Produces coverage/lcov.info
+# Produces coverage/lcov.info (only for files that some test imports)
 flutter test --coverage
 
 # Remove generated code before measuring
@@ -286,7 +286,7 @@ genhtml coverage/lcov.info -o coverage/html
 > "We have 90% coverage, so we are well tested." Coverage only proves lines were executed, not that results were asserted. A test that calls a function and checks nothing raises coverage. Use coverage to find untested areas, gate on it not dropping, and judge quality by whether tests fail when behaviour breaks.
 
 > [!TRAP]
-> `expectLater` on a stream must be set up before events are emitted, and the test must await or return it. Writing `expect(stream, emits(1))` after adding events, or forgetting to return the future, gives a test that passes or fails randomly.
+> Set up `expectLater` before events are emitted, and await or return it. A broadcast stream drops events that nobody listens to, so a late `expect(stream, emits(1))` waits until the test times out (a single-subscription stream buffers them). Plain `test` waits for an un-awaited async matcher, but the lines after it run too early; in `testWidgets`, an un-awaited one can hang, because time only moves when you pump.
 
 > [!WARNING]
 > Shared mutable state between tests (a top-level singleton, a static cache, a `late` variable initialised in `setUpAll` and mutated) makes tests order-dependent. Create fresh objects in `setUp`, and reset singletons in `tearDown` if you cannot remove them.
@@ -333,7 +333,7 @@ I create a `ProviderContainer` with overrides, in Riverpod 3 usually `ProviderCo
 
 ### Q9. What does code coverage tell you, and what target would you set?
 
-Coverage tells you which lines ran during tests. It says nothing about whether outcomes were asserted, or whether edge cases were covered. I use it in two ways: to spot untested modules, and as a **ratchet** in CI that fails if coverage drops on changed files. I avoid a single global target like 80%, because teams then write assertion-free tests to hit it. Better targets are per layer: domain and state logic near full coverage, UI covered by widget tests per state, generated code excluded. I also look at mutation-style thinking in reviews: "if I flip this condition, does a test fail?"
+Coverage tells you which lines ran during tests. It says nothing about whether outcomes were asserted, or whether edge cases were covered. I also know that `flutter test --coverage` leaves out files no test imports, so a fully untested file does not lower the number unless a script or an import-all test adds it. I use coverage in two ways: to spot untested code, and as a **ratchet** in CI that fails if coverage drops on changed files. I avoid a single global target like 80%, because teams then write assertion-free tests to hit it. Better targets are per layer: domain and state logic near full coverage, UI covered by widget tests per state, generated code excluded. I also look at mutation-style thinking in reviews: "if I flip this condition, does a test fail?"
 
 ### Q10. Do you practise TDD? How does it work in Flutter?
 
@@ -341,7 +341,7 @@ For logic with clear rules, yes: pricing, validation, state machines, parsing, r
 
 ### Q11. Your test suite takes 25 minutes and is flaky. What do you do?
 
-Measure first: time per file, slowest tests, flake rate per test from CI history. Then: quarantine flaky tests into a separate non-blocking job with owners and a fix deadline, so the main signal becomes trustworthy again. Remove real delays and network calls, replacing them with fake clocks and fakes. Move tests down the pyramid where possible: an integration test that checks a validation message can be a widget test. Shard the remaining suite across CI machines and run only affected packages on pull requests in a monorepo, with the full suite on main or nightly. And watch for shared state, which is the most common cause of flakes that appear only when files run in a different order.
+Measure first: time per file, slowest tests, flake rate per test from CI history. Then: quarantine flaky tests into a separate non-blocking job with owners and a fix deadline, so the main signal becomes trustworthy again. Remove real delays and network calls, replacing them with fake clocks and fakes. Move tests down the pyramid where possible: an integration test that checks a validation message can be a widget test. Shard the remaining suite across CI machines and run only affected packages on pull requests in a monorepo, with the full suite on main or nightly. And watch for shared state, a common cause of flakes that appear only when the tests in a file run in a different order; `--test-randomize-ordering-seed=random` exposes them.
 
 > [!SENIOR]
 > The senior view of testing is about feedback loops and trust. A suite is only valuable if engineers believe a red build means a real problem and a green build means they can ship. Budget the pull request pipeline (for example, under 10 minutes), measure flake rate as a team metric, assign owners to slow and flaky tests, and design code for testability from the start: injected I/O, time and platform dependencies, thin widgets over testable state holders. Coverage is a trend to watch, not a target to game.

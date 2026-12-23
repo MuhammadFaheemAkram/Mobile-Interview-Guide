@@ -99,8 +99,6 @@ The **OWASP Mobile Application Security Verification Standard (MASVS)** v2 group
 ### Token storage and a single-flight refresh
 
 ```dart
-import 'dart:async';
-
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class TokenStore {
@@ -124,36 +122,38 @@ class TokenRefresher {
 
   final TokenStore _store;
   final AuthApi _authApi;
-  Completer<String>? _inFlight;
+  Future<String>? _inFlight;
 
   /// Many 401s at once trigger exactly one refresh; everyone awaits the same result.
-  Future<String> refresh() {
-    if (_inFlight case final pending?) return pending.future;
-    final completer = Completer<String>();
-    _inFlight = completer;
+  /// [failedToken] is the access token the server rejected, or null at app start.
+  Future<String> refresh({required String? failedToken}) {
+    if (_inFlight case final pending?) return pending;
+    final current = _store.accessToken;
+    if (current != null && current != failedToken) {
+      return Future.value(current); // Already refreshed since that request was sent
+    }
+    return _inFlight = _refresh().whenComplete(() {
+      _inFlight = null;
+    });
+  }
 
-    () async {
-      try {
-        final refreshToken = await _store.readRefreshToken();
-        if (refreshToken == null) throw const SessionExpired();
-        final tokens = await _authApi.refresh(refreshToken); // Server rotates the refresh token
-        _store.accessToken = tokens.accessToken;
-        await _store.saveRefreshToken(tokens.refreshToken);
-        completer.complete(tokens.accessToken);
-      } catch (e, st) {
-        await _store.clear(); // Reuse detected or revoked: force sign-in
-        completer.completeError(e, st);
-      } finally {
-        _inFlight = null;
-      }
-    }();
-
-    return completer.future;
+  Future<String> _refresh() async {
+    try {
+      final refreshToken = await _store.readRefreshToken();
+      if (refreshToken == null) throw const SessionExpired();
+      final tokens = await _authApi.refresh(refreshToken); // Server rotates the refresh token
+      _store.accessToken = tokens.accessToken;
+      await _store.saveRefreshToken(tokens.refreshToken);
+      return tokens.accessToken;
+    } on SessionExpired {
+      await _store.clear(); // Really rejected: force sign-in. Timeouts and 5xx keep the session.
+      rethrow;
+    }
   }
 }
 ```
 
-`AuthApi` and `SessionExpired` stand for your auth client and domain error.
+`AuthApi` and `SessionExpired` stand for your auth client and domain error. `AuthApi.refresh` throws `SessionExpired` only when the refresh endpoint rejects the token (400 or 401), never for a timeout, being offline or a 5xx.
 
 ### Pinning with dart:io (when using the Dart HTTP stack)
 
@@ -169,7 +169,9 @@ Future<http.Client> pinnedClient() async {
   final context = SecurityContext(withTrustedRoots: false);
   for (final asset in ['assets/certs/primary_ca.pem', 'assets/certs/backup_ca.pem']) {
     final bytes = await rootBundle.load(asset);
-    context.setTrustedCertificatesBytes(bytes.buffer.asUint8List());
+    context.setTrustedCertificatesBytes(
+      bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+    );
   }
   final ioClient = HttpClient(context: context)
     // Never return true here: this callback is only for certificates that already failed.
@@ -199,13 +201,14 @@ class MainActivity : FlutterActivity() {
 }
 ```
 
-To protect only some screens, toggle the flag through a method channel when those routes are shown. iOS has no public API to block screenshots; you can hide content in the app switcher by covering it when the app becomes inactive, detect screenshots via `UIApplication.userDidTakeScreenshotNotification`, and detect screen recording through `UIScreen` capture state.
+To protect only some screens, toggle the flag through a method channel when those routes are shown. iOS has no public API to block screenshots; you can hide content in the app switcher by covering it when the app becomes inactive, detect screenshots via `UIApplication.userDidTakeScreenshotNotification`, and detect screen recording through the `sceneCaptureState` trait (iOS 17+; `UIScreen.isCaptured` before that).
 
 ### Hiding sensitive content in the app switcher
 
 ```dart
 import 'package:material_ui/material_ui.dart';
 
+/// Put it in `MaterialApp.builder`, above the Navigator, so it also covers dialogs.
 class PrivacyShield extends StatefulWidget {
   const PrivacyShield({super.key, required this.child});
   final Widget child;
@@ -225,7 +228,7 @@ class _PrivacyShieldState extends State<PrivacyShield> with WidgetsBindingObserv
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // inactive happens before the OS takes the app switcher snapshot.
+    // inactive arrives before the app switcher snapshot, and frames still run in it.
     setState(() => _obscured = state != AppLifecycleState.resumed);
   }
 
@@ -238,6 +241,7 @@ class _PrivacyShieldState extends State<PrivacyShield> with WidgetsBindingObserv
   @override
   Widget build(BuildContext context) {
     return Stack(
+      fit: StackFit.passthrough, // Keep the child's own constraints
       children: [
         widget.child,
         if (_obscured)
@@ -346,7 +350,7 @@ Use **verified links**: Android App Links with an `assetlinks.json` file and iOS
 
 ### Q12. How do you prevent personal data from leaking through logs and analytics?
 
-Classify data first: what is personal, what is sensitive. Then: a logging facade with levels, where release builds drop debug output and never log request bodies, headers or tokens; redaction helpers for identifiers; analytics events designed with an allow-list of properties and no free-text fields that might contain personal data; crash reports scrubbed of personal data before sending (both Crashlytics and Sentry support hooks for that); and a review step for new events. This also feeds privacy obligations: Apple's privacy manifests and nutrition labels and Google Play's data safety form must match what the app actually collects.
+Classify data first: what is personal, what is sensitive. Then: a logging facade with levels, where release builds drop debug output and never log request bodies, headers or tokens; redaction helpers for identifiers; analytics events designed with an allow-list of properties and no free-text fields that might contain personal data; crash reports scrubbed of personal data before sending (Sentry has a `beforeSend` hook; Crashlytics has none, so scrub messages, keys and logs before you pass them to it); and a review step for new events. This also feeds privacy obligations: Apple's privacy manifests and nutrition labels and Google Play's data safety form must match what the app actually collects.
 
 > [!SENIOR]
 > A senior security answer is about trade-offs and ownership. Every control has a cost: pinning risks outages, root detection blocks legitimate users, attestation adds latency and quotas, aggressive screenshot blocking annoys users. Choose controls from the threat model, put trust decisions on the server, make risky controls remotely switchable, and map everything to MASVS so security and product can discuss coverage in shared language. And make security part of the delivery process: dependency review, secret scanning in CI, and a security review for features that touch auth, payments or personal data.

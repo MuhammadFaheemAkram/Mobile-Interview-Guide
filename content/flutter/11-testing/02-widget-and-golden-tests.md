@@ -17,13 +17,13 @@ Interviewers probe whether you understand the fake clock behind `pump`, why `pum
 
 ### The test binding and the fake clock
 
-`testWidgets` runs on **`TestWidgetsFlutterBinding`** (the automated variant in `flutter test`). It replaces the real engine with a test one:
+`testWidgets` runs on **`TestWidgetsFlutterBinding`** (the automated variant in `flutter test`). It sits on a headless build of the engine and controls frames and time itself:
 
 - There is no real vsync. Frames happen only when the test calls **`pump`**.
 - Time is **fake**. `Timer`s, animations and `Future.delayed` advance only when the test pumps with a duration.
-- The default surface is 800 by 600 logical pixels at device pixel ratio 1.0 (configurable through `tester.view`).
+- The default surface is 800 by 600 logical pixels at device pixel ratio 3.0, so 2400 by 1800 physical (configurable through `tester.view`).
 - Text renders with a test font that draws glyphs as solid boxes unless you load real fonts, which makes text layout deterministic across machines.
-- Real HTTP is blocked: `HttpClient` requests return errors, so `Image.network` fails unless you provide images another way.
+- Real HTTP is blocked: every `HttpClient` request gets status 400, so `Image.network` fails unless you provide images another way.
 
 ### pump, pumpAndSettle and friends
 
@@ -32,7 +32,7 @@ flowchart LR
   A["pumpWidget"] --> B["Attach tree and render first frame"]
   C["pump"] --> D["Run one frame now"]
   E["pump with duration"] --> F["Advance fake clock then run one frame"]
-  G["pumpAndSettle"] --> H{"More frames scheduled?"}
+  G["pumpAndSettle pumps 100 ms"] --> H{"More frames scheduled?"}
   H -->|"yes"| I["pump 100 ms"]
   I --> H
   H -->|"no"| J["Return"]
@@ -43,7 +43,7 @@ flowchart LR
 | `pumpWidget(widget)` | Mounts the widget as the root and renders a frame | Start of every test |
 | `pump()` | Renders one frame at the current fake time | After `setState`, taps, or a resolved Future |
 | `pump(duration)` | Advances the clock by `duration`, fires due timers, renders one frame | Debounce, a specific point in an animation |
-| `pumpAndSettle()` | Pumps repeatedly until no frames are scheduled, or times out | Finite animations: route transitions, dialogs, ripples |
+| `pumpAndSettle()` | Pumps at least once, then repeatedly until no frames are scheduled, or times out; pending timers and futures don't count | Finite animations: route transitions, dialogs, ripples |
 | `runAsync(callback)` | Runs real async work (real I/O) outside the fake zone | Rare: decoding real files, platform-like work |
 
 **Why `pumpAndSettle` hangs:** it waits until no frame is scheduled. An indeterminate `CircularProgressIndicator`, a repeating `AnimationController`, a shimmer or a Lottie loop schedules frames forever, so `pumpAndSettle` fails with a timeout. Use `pump` with explicit durations in those tests, or disable animations for loading states in test builds.
@@ -68,7 +68,7 @@ Matchers: `findsOneWidget`, `findsNothing`, `findsNWidgets(n)`, `findsAtLeastNWi
 
 ### How golden comparison works
 
-`matchesGoldenFile('goldens/trip_card.png')` renders the found widget's layer to an image and hands it to the global **`goldenFileComparator`**. The default `LocalFileComparator` compares bytes exactly against the file next to the test. `flutter test --update-goldens` writes new references instead of comparing. Because rasterisation, anti-aliasing and font hinting differ slightly between macOS, Linux and Windows, goldens are only stable when generated and compared on the **same platform**, which is why teams run golden tests on one OS in CI, typically Linux in a pinned container.
+`matchesGoldenFile('goldens/trip_card.png')` renders the nearest `RepaintBoundary` at or above the found widget to an image (often the whole route, so wrap the widget in one to capture it alone) and hands it to the global **`goldenFileComparator`**. The default `LocalFileComparator` compares pixels exactly against the file next to the test. `flutter test --update-goldens` writes new references instead of comparing. Because rasterisation, anti-aliasing and font hinting differ slightly between macOS, Linux and Windows, goldens are only stable when generated and compared on the **same platform**, which is why teams run golden tests on one OS in CI, typically Linux in a pinned container.
 
 ## Code examples
 
@@ -78,6 +78,7 @@ Most screens need a theme, localisation, a router and dependency overrides. Wrap
 
 ```dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -91,6 +92,8 @@ extension PumpApp on WidgetTester {
     return pumpWidget(
       ProviderScope(
         overrides: overrides,
+        // Riverpod 3 retries failed providers; without this, error states show up late.
+        retry: (_, _) => null,
         child: MaterialApp(
           theme: theme ?? AppTheme.light(),
           localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -257,7 +260,8 @@ void main() {
       addTearDown(tester.view.reset);
 
       await tester.pumpApp(
-        const Center(child: TripCard(trip: tripFixture)),
+        // The boundary makes the image exactly the card, not the whole screen.
+        const Center(child: RepaintBoundary(child: TripCard(trip: tripFixture))),
         theme: theme,
       );
 
@@ -274,27 +278,30 @@ Generate or refresh references with `flutter test --update-goldens`, review the 
 
 ### Real fonts and a tolerant comparator
 
-Put this in `test/flutter_test_config.dart`; Flutter runs `testExecutable` around every test file in that directory:
+Put this in `test/flutter_test_config.dart`; Flutter runs `testExecutable` around every test file in that directory and below:
 
 ```dart
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<void> testExecutable(FutureOr<void> Function() testMain) async {
+  TestWidgetsFlutterBinding.ensureInitialized(); // rootBundle needs a binding
   // Load the app font so goldens show real glyphs instead of test boxes.
   final loader = FontLoader('Inter')..addFont(rootBundle.load('assets/fonts/Inter-Regular.ttf'));
   await loader.load();
 
   if (goldenFileComparator case final LocalFileComparator local) {
-    goldenFileComparator = TolerantComparator(local.basedir.resolve('golden.png'), tolerance: 0.005);
+    goldenFileComparator = TolerantComparator(local.basedir.resolve('golden.png'), tolerance: 0.001);
   }
   await testMain();
 }
 
-/// Accepts up to [tolerance] (0.5%) differing pixels, to absorb tiny anti-aliasing noise.
+/// Accepts up to [tolerance] (0.1%) differing pixels, to absorb tiny anti-aliasing noise.
+/// Keep it tiny: a one-pixel text shift can change well under 1% of the image.
 class TolerantComparator extends LocalFileComparator {
   TolerantComparator(super.testFile, {required this.tolerance});
   final double tolerance;
@@ -325,7 +332,7 @@ testWidgets('booking screen meets basic accessibility guidelines', (tester) asyn
   await expectLater(tester, meetsGuideline(labeledTapTargetGuideline)); // Tappables have labels
   await expectLater(tester, meetsGuideline(textContrastGuideline));     // WCAG contrast
 
-  semantics.dispose();
+  semantics.dispose(); // inside the test: addTearDown would run too late and fail it
 });
 ```
 
@@ -354,7 +361,7 @@ A **widget test** mounts a widget tree in a headless test binding, drives it wit
 
 ### Q2. Explain pump, pump with a duration, and pumpAndSettle.
 
-The test binding has no real frame scheduler, so nothing renders until you ask. **`pump()`** renders one frame at the current fake time, which is what you need after `setState` or after a Future resolves. **`pump(duration)`** first advances the fake clock by that duration, firing due timers and advancing animations, then renders a frame; I use it for debounce, timeouts, and checking an animation mid-way. **`pumpAndSettle()`** keeps pumping in 100 ms steps until no more frames are scheduled; it is convenient for route transitions and dialogs, but it times out on anything that animates forever.
+The test binding has no real frame scheduler, so nothing renders until you ask. **`pump()`** renders one frame at the current fake time, which is what you need after `setState` or after a Future resolves. **`pump(duration)`** first advances the fake clock by that duration, firing due timers, then renders one frame; I use it for debounce, timeouts, and checking an animation mid-way. An animation takes its start time from its first frame, so after triggering it I call a bare `pump()` before `pump(duration)`. **`pumpAndSettle()`** keeps pumping in 100 ms steps until no more frames are scheduled, and it does not wait for timers or futures; it is convenient for route transitions and dialogs, but it times out on anything that animates forever.
 
 ### Q3. Why does pumpAndSettle sometimes time out?
 
@@ -374,7 +381,7 @@ With a real router configured for the test rather than mocking navigation calls.
 
 ### Q7. Network images fail in widget tests. Why, and what do you do?
 
-The test binding overrides HTTP so real requests do not run, which makes `Image.network` fail to load and log errors. Options: depend on an image abstraction and inject a `MemoryImage` or asset in tests; or wrap the test in `mockNetworkImages` from `mocktail_image_network`, which answers every image request with a transparent image. For cached image packages, override their cache manager or image provider through DI. I avoid real network in any widget test, because it makes tests slow, non-deterministic and dependent on the CI network.
+The test binding overrides HTTP so real requests do not run and every response is a 400. `Image.network` then reports an exception, which fails the test unless the widget has an `errorBuilder`. Options: depend on an image abstraction and inject a `MemoryImage` or asset in tests; or wrap the test in `mockNetworkImages` from `mocktail_image_network`, which answers every image request with a transparent image. For cached image packages, override their cache manager or image provider through DI. I avoid real network in any widget test, because it makes tests slow, non-deterministic and dependent on the CI network.
 
 ### Q8. What are golden tests and when are they worth it?
 
@@ -390,7 +397,7 @@ Run `flutter test --update-goldens` (scoped to the affected test files) in the s
 
 ### Q11. How do you test accessibility in widget tests?
 
-Call `tester.ensureSemantics()` to build the semantics tree, then use the built-in guidelines: `androidTapTargetGuideline` and `iOSTapTargetGuideline` for minimum tap target sizes, `labeledTapTargetGuideline` for tappable elements without labels, and `textContrastGuideline` for WCAG contrast. I also assert semantics directly with `find.bySemanticsLabel` and `tester.getSemantics(finder)` with `matchesSemantics(...)` for important controls. And I run layout tests at 2x text scale on a small screen to catch overflows. These checks are cheap and catch most accessibility regressions before manual testing with TalkBack and VoiceOver.
+Keep the semantics tree on (`testWidgets` enables it by default; `tester.ensureSemantics()` makes that explicit), then use the built-in guidelines: `androidTapTargetGuideline` and `iOSTapTargetGuideline` for minimum tap target sizes, `labeledTapTargetGuideline` for tappable elements without labels, and `textContrastGuideline` for WCAG contrast. I also assert semantics directly with `find.bySemanticsLabel` and `tester.getSemantics(finder)` with `matchesSemantics(...)` for important controls. And I run layout tests at 2x text scale on a small screen to catch overflows. These checks are cheap and catch most accessibility regressions before manual testing with TalkBack and VoiceOver.
 
 ### Q12. How would you test that a screen does not overflow on small devices?
 

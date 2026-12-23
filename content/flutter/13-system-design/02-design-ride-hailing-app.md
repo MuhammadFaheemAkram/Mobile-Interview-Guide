@@ -64,7 +64,7 @@ Driver app:
 
 Assumptions, to be adjusted with the interviewer:
 
-- 5 million trips per day globally, peak around 150 trips started per second.
+- 2 million trips per day globally, peak around 60 trips started per second; at about 27 minutes from assignment to drop-off that is roughly 100 thousand live trips.
 - 300 thousand drivers online at peak; about 100 thousand on a trip or en route, 200 thousand available.
 - Location update cadence: **3 to 5 s while en route or on trip**, **5 to 15 s while available** depending on speed, **15 to 30 s when stationary**, nothing when offline.
 - One location update in compact JSON is about 80 to 120 bytes (timestamp, latitude and longitude with 5 decimal places, which is about 1 m precision, heading, speed, accuracy). In protobuf it is about 30 to 40 bytes.
@@ -152,9 +152,9 @@ sequenceDiagram
 
 Details that matter:
 
-1. **Quotes are server objects with an expiry** (for example 2 to 5 minutes). The ride request references `quoteId`, so the price the passenger saw is the price they are charged, and the server can reject a stale quote with a specific error code that makes the client re-quote.
+1. **Quotes are server objects with an expiry** (for example 2 to 5 minutes). The ride request references `quoteId`, so the price the passenger saw is the price they are charged unless the trip itself changes, and the server can reject a stale quote with a specific error code that makes the client re-quote.
 2. **The request carries a client-generated `clientRequestId`** (UUID v7), created when the user taps Request and persisted before the first network call. Retries reuse it. The server enforces uniqueness per passenger.
-3. **Searching state is shown optimistically** as soon as the request is persisted locally, but the ride only exists once the server acknowledges it. If the request ultimately fails, the UI goes back to the quote screen with an explanation.
+3. **A local "Requesting" state is shown at once**, as soon as the request is persisted, but the ride only exists once the server acknowledges it. If the server rejects the request, the UI goes back to the quote screen with an explanation. If the retries run out without an answer, the outcome is **unknown, not failed**: the UI says "Checking your request" and reads the active ride.
 4. **The server enforces "one active ride per passenger"**. A second request with a different key while a ride is active returns a conflict with the existing ride, which the client adopts.
 
 > [!NOTE]
@@ -171,6 +171,7 @@ flowchart LR
   S --> N["no_drivers"]
   A --> R["driver_arrived"]
   A --> C
+  A --> S
   R --> T["on_trip"]
   R --> C
   T --> F["completed"]
@@ -179,10 +180,10 @@ flowchart LR
 
 Rules for the clients:
 
-- **Server-authoritative, snapshot-based sync.** Every ride has a monotonically increasing `version`. Every message about the ride (socket event, push payload, HTTP response) carries the full relevant snapshot or at least `status` and `version`. The client applies a snapshot only if its version is greater than the one it holds. This makes the client immune to duplicated, reordered or missed events.
+- **Server-authoritative, snapshot-based sync.** Every ride has a monotonically increasing `version`. Every message about the ride (socket event, push payload, HTTP response) carries the full relevant snapshot or at least `status` and `version`. The client applies a snapshot only if its version is greater than the one it holds for the same ride, and drops a late snapshot of an earlier ride. This makes the client immune to duplicated, reordered or missed events.
 - **Intents, not state writes.** The driver app sends "I have arrived", not "set status to arrived". The server validates the transition (you cannot start a trip that was cancelled a second ago) and returns the new snapshot or a conflict with the current one.
 - **Sealed classes on the client.** The Dart model uses a sealed class per state with exactly the data valid in that state. `switch` exhaustiveness then guarantees every screen handles every state, including `unknown` for statuses added later.
-- **Recovery on launch.** On cold start, both apps call `GET /rides/active` before rendering the home screen. If the app was killed mid-trip, the user lands back in the trip.
+- **Recovery on launch.** On cold start, both apps render the ride snapshot cached on disk, then call `GET /rides/active`. If the app was killed mid-trip, the user lands back in the trip. If the server returns no active ride while the cached one is unfinished, `GET /rides/{id}` gives its final state.
 
 ### Live driver location: choosing the transport
 
@@ -205,17 +206,19 @@ My choice: one **WebSocket per foreground session** in both apps for ride events
 | Available, stationary | 15 to 30 s | 50 m | Balanced |
 | En route to pickup | 3 to 5 s | 10 m | High accuracy |
 | On trip | 3 to 5 s | 10 m | High accuracy, navigation activity type |
-| Battery saver or below 15 percent | interval doubled | larger | Balanced |
+| Battery saver or below 15 percent | interval doubled | larger | Balanced while available; unchanged en route and on trip |
 
-**Batching when offline**: the native location module keeps a ring buffer (for example the last 10 minutes of points) in a small on-disk store. When the connection returns it uploads them in one batch. The server uses the batch for trip distance and fare calculation and only fans out the newest point to the passenger. This avoids the passenger's marker replaying ten minutes of history.
+A parked driver may not move past the distance filter for minutes, so "still online" is a separate heartbeat, not the arrival of fixes.
+
+**Batching when offline**: the native location module keeps a ring buffer (for example the last 10 minutes of points) in a small on-disk store. When the connection returns it uploads them in one batch and deletes only what the server acknowledged; the server drops points it already has, because a batch that timed out is sent again. The server uses the batch for trip distance and fare calculation and only fans out the newest point to the passenger. This avoids the passenger's marker replaying ten minutes of history.
 
 ### Interpolation and marker animation on the passenger map
 
 Updates every 4 s make a marker jump. Users read a jumping car as "the app is broken". The client smooths it:
 
-1. **Animate from the currently displayed position to the new one** over roughly the expected interval (the gap between the two fixes' device timestamps, clamped to 0.5 to 6 s). The car is then always slightly behind reality, which is fine and much better than jumping.
+1. **Animate from the currently displayed position to the new one** over roughly the expected interval (the gap between the two fixes' `recordedAt` device timestamps, clamped to 0.5 to 6 s). The car is then always slightly behind reality, which is fine and much better than jumping.
 2. **Interpolate heading along the shortest arc** so a car turning from 350 to 10 degrees rotates 20 degrees, not 340.
-3. **Drop out-of-order points** using the device timestamp in the payload.
+3. **Drop out-of-order points** by the sequence number the server adds per ride. The driver's clock is good only for spacing: it can jump, and a re-dispatched ride has a new driver with another clock.
 4. **Teleport on large gaps**: if the gap is above about 15 s or the distance above about 500 m, jump instead of animating a car through buildings.
 5. **Snap to road server side** (map matching) rather than on the device: the server has the road graph and can smooth GPS noise for everyone.
 6. **Short dead reckoning**: if the next update is late, continue along the current heading and speed for at most one interval, then stop. Never extrapolate far.
@@ -230,8 +233,8 @@ This is where many designs are wrong. State the two platforms separately.
 
 **iOS (driver app):**
 
-- Request **When In Use** first; request **Always** only if a feature truly needs location when the app was not started by the user (for example relaunch after termination while online). Many driver apps work with When In Use plus the location background mode, because location updates started in the foreground continue in the background with the system location indicator.
-- Enable the `location` background mode (`UIBackgroundModes`), set `allowsBackgroundLocationUpdates = true` while online, `pausesLocationUpdatesAutomatically = false` while online, `activityType = .automotiveNavigation`, and show the background location indicator so drivers know they are being tracked.
+- Request **When In Use** first; request **Always** only if a feature truly needs location when the app was not started by the user (for example relaunch after termination while online). Many driver apps can work with When In Use plus the location background mode, because location updates started in the foreground continue in the background with the system location indicator.
+- Enable the `location` background mode (`UIBackgroundModes`), set `allowsBackgroundLocationUpdates = true` while online, `pausesLocationUpdatesAutomatically = false` while online, `activityType = .automotiveNavigation`, and show the background location indicator so drivers know they are being tracked. Core Location has a distance filter but no interval setting, so the native module applies the intervals of the table itself.
 - iOS 17 added `CLLocationUpdate.liveUpdates()` and `CLBackgroundActivitySession`, a more modern way to keep receiving updates in the background; the classic `CLLocationManager` delegate still works.
 - **Significant-change location service** (roughly 500 m granularity) is low power and can relaunch a terminated app in the background; useful to restore an online driver session, useless for live tracking.
 - If the app is terminated while the driver is online, the server must notice through missing heartbeats and set the driver offline after a timeout (for example 60 to 120 s), and the passenger sees a "connection with driver lost" state rather than a frozen car.
@@ -240,11 +243,12 @@ This is where many designs are wrong. State the two platforms separately.
 
 - While online, run a **foreground service** with `android:foregroundServiceType="location"`, the `FOREGROUND_SERVICE` and (Android 14+) `FOREGROUND_SERVICE_LOCATION` permissions, and an ongoing notification ("You are online").
 - Start the service **while the app is visible** (the Go Online tap). Since Android 12 apps generally cannot start foreground services from the background, and a location foreground service started from the foreground does not need `ACCESS_BACKGROUND_LOCATION`. Asking for background location triggers a separate settings flow on Android 11+ and a Play Console declaration, so avoid it unless needed.
+- Return `START_NOT_STICKY`. A sticky restart happens from the background, where the service gets no location without background location permission, so the driver would look online and report nothing. Let the server notice the missing heartbeats and invite the driver back with a notification.
 - On Android 13+, request `POST_NOTIFICATIONS`; without it the service still runs but its notification is hidden from the drawer, and offer notifications will not show.
 - Use the Fused Location Provider with `Priority.PRIORITY_HIGH_ACCURACY`, an interval and a minimum update distance from the policy table.
 - Doze and app standby do not stop a foreground service, but some manufacturers add aggressive battery managers. Detect it (location gaps while the service is supposedly running), guide drivers to exempt the app, and measure gaps per manufacturer.
 
-**Flutter-specific decision**: the location pipeline (subscribe, buffer, upload) lives in **native code**, with Dart controlling it through a typed interface (Pigeon, or direct FFIgen and JNIgen bindings). The reasons: it must survive the Flutter UI being detached, the OS may restart the service without an engine, and uploading from native avoids spinning up a Flutter engine just to post a coordinate. Dart receives the stream for display and decides policy (mode changes, intervals from remote config).
+**Flutter-specific decision**: the location pipeline (subscribe, buffer, upload) lives in **native code**, with Dart controlling it through a typed interface (Pigeon, or direct FFIgen and JNIgen bindings). The reasons: it must survive the Flutter UI being detached (the driver swipes the app away while the service keeps running), iOS may relaunch the app in the background for a location event, and uploading from native avoids spinning up a Flutter engine just to post a coordinate. Dart receives the stream for display and decides policy (mode changes, intervals from remote config).
 
 > [!SENIOR]
 > Saying "we use the geolocator package with a background flag" is a junior answer for a driver app. The senior answer separates **policy** (in Dart, remotely configurable, testable) from **mechanism** (in native code, tied to OS lifecycle), explains why, and describes how you detect when the OS or the manufacturer silently stopped the mechanism.
@@ -303,10 +307,10 @@ The connection layer is a small state machine: `connecting`, `connected`, `waiti
 
 The full pattern:
 
-1. User taps Request. The app creates `clientRequestId`, writes a `PendingRideRequest` row (quote ID, options, key, createdAt) to the local DB, and shows the searching UI.
-2. The request is sent with the key. On timeout or 5xx, it retries with backoff, same key, for up to about 30 to 60 s.
+1. User taps Request. The app creates `clientRequestId`, writes a `PendingRideRequest` row (quote ID, options, key, createdAt) to the local DB, and shows "Requesting". A second tap joins the attempt in progress.
+2. The request is sent with the key. On timeout or 5xx, it retries with backoff, same key, for up to about 30 to 60 s. After that the outcome is unknown: the row stays, the UI says "Checking your request", and step 4 settles it.
 3. The server stores the key with the created ride. A retry with the same key returns the same ride, not a new one.
-4. If the app is killed in between, on next launch it finds the pending row, calls `GET /rides/active` first, and only resends if no active ride exists. The key makes the resend safe either way.
+4. If the app is killed in between, on next launch (and on every return to the foreground) it finds the pending row, calls `GET /rides/active` first, and only resends if no active ride exists. The key makes the resend safe either way.
 5. Pending rows older than the quote expiry are discarded and the user is told the request did not go through.
 
 ### Driver app specifics
@@ -376,20 +380,24 @@ Incident handling patterns:
 final class RideSnapshot {
   const RideSnapshot({
     required this.rideId,
+    required this.requestedAt,
     required this.version,
     required this.status,
     this.driver,
     this.etaSeconds,
-    this.fareCents,
+    this.fareMinor,
+    this.currency,
     this.cancelReason,
   });
 
   final String rideId;
+  final DateTime requestedAt; // server time; tells an earlier ride from a later one
   final int version; // strictly increasing per ride, assigned by the server
   final String status; // wire value, may be unknown to this app version
   final DriverInfo? driver;
   final int? etaSeconds;
-  final int? fareCents;
+  final int? fareMinor; // minor units of [currency], never a double
+  final String? currency; // for example 'PKR'
   final String? cancelReason;
 }
 
@@ -402,54 +410,60 @@ final class DriverInfo {
 
 // Each state carries only the data that is valid in that state.
 sealed class RideState {
-  const RideState(this.version);
-  final int version; // version of the ride this state came from
+  const RideState();
   String? get rideId;
 }
 
 final class NoActiveRide extends RideState {
-  const NoActiveRide() : super(0);
+  const NoActiveRide();
   @override
   String? get rideId => null;
 }
 
 final class Searching extends RideState {
-  const Searching(this.rideId, super.version);
+  const Searching(this.rideId);
+  @override
+  final String rideId;
+}
+
+final class NoDrivers extends RideState {
+  const NoDrivers(this.rideId);
   @override
   final String rideId;
 }
 
 final class DriverAssigned extends RideState {
-  const DriverAssigned(this.rideId, this.driver, this.etaSeconds, super.version);
+  const DriverAssigned(this.rideId, this.driver, this.etaSeconds);
   @override
   final String rideId;
   final DriverInfo driver;
-  final int etaSeconds;
+  final int? etaSeconds; // null while the server has no estimate
 }
 
 final class DriverArrived extends RideState {
-  const DriverArrived(this.rideId, this.driver, super.version);
+  const DriverArrived(this.rideId, this.driver);
   @override
   final String rideId;
   final DriverInfo driver;
 }
 
 final class OnTrip extends RideState {
-  const OnTrip(this.rideId, this.driver, super.version);
+  const OnTrip(this.rideId, this.driver);
   @override
   final String rideId;
   final DriverInfo driver;
 }
 
 final class Completed extends RideState {
-  const Completed(this.rideId, this.fareCents, super.version);
+  const Completed(this.rideId, this.fareMinor, this.currency);
   @override
   final String rideId;
-  final int fareCents;
+  final int? fareMinor; // null until the server has calculated the final fare
+  final String? currency;
 }
 
 final class Cancelled extends RideState {
-  const Cancelled(this.rideId, this.reason, super.version);
+  const Cancelled(this.rideId, this.reason);
   @override
   final String rideId;
   final String reason;
@@ -457,30 +471,33 @@ final class Cancelled extends RideState {
 
 // Unknown status from a newer server: render a safe generic screen.
 final class UnknownRideState extends RideState {
-  const UnknownRideState(this.rideId, super.version);
+  const UnknownRideState(this.rideId);
   @override
   final String rideId;
 }
 
 RideState toRideState(RideSnapshot s) => switch (s.status) {
-      'searching' => Searching(s.rideId, s.version),
+      'searching' => Searching(s.rideId),
+      'no_drivers' => NoDrivers(s.rideId),
       'driver_assigned' when s.driver != null =>
-        DriverAssigned(s.rideId, s.driver!, s.etaSeconds ?? 0, s.version),
-      'driver_arrived' when s.driver != null =>
-        DriverArrived(s.rideId, s.driver!, s.version),
-      'on_trip' when s.driver != null => OnTrip(s.rideId, s.driver!, s.version),
-      'completed' => Completed(s.rideId, s.fareCents ?? 0, s.version),
-      'cancelled' => Cancelled(s.rideId, s.cancelReason ?? 'unknown', s.version),
-      _ => UnknownRideState(s.rideId, s.version),
+        DriverAssigned(s.rideId, s.driver!, s.etaSeconds),
+      'driver_arrived' when s.driver != null => DriverArrived(s.rideId, s.driver!),
+      'on_trip' when s.driver != null => OnTrip(s.rideId, s.driver!),
+      'completed' || 'paid' => Completed(s.rideId, s.fareMinor, s.currency),
+      'cancelled' => Cancelled(s.rideId, s.cancelReason ?? 'unknown'),
+      _ => UnknownRideState(s.rideId),
     };
 
-/// Applies a snapshot only if it is newer. Duplicates and reordered
-/// deliveries from socket, push and HTTP become harmless. Versions are
-/// per ride, so a new ride (version 1) replaces a finished one.
-RideState reduce(RideState current, RideSnapshot incoming) {
-  final sameRide = current.rideId == incoming.rideId;
-  if (sameRide && incoming.version <= current.version) return current;
-  return toRideState(incoming);
+/// Keeps the newer snapshot. Duplicates and reordered deliveries from
+/// socket, push and HTTP become harmless. Versions are per ride, so two
+/// different rides are compared by when they were requested: a new ride
+/// replaces a finished one, and late news about the old ride is dropped.
+RideSnapshot reduce(RideSnapshot? current, RideSnapshot incoming) {
+  if (current == null) return incoming;
+  final isNewer = current.rideId == incoming.rideId
+      ? incoming.version > current.version
+      : incoming.requestedAt.isAfter(current.requestedAt);
+  return isNewer ? incoming : current;
 }
 ```
 
@@ -490,6 +507,9 @@ RideState reduce(RideState current, RideSnapshot incoming) {
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 abstract interface class RideRepository {
+  /// The last snapshot saved on disk, so a cold start shows the trip at once.
+  Future<RideSnapshot?> cachedRide();
+
   /// Merges HTTP snapshot on start, socket events and push hints,
   /// and emits every snapshot it sees, in arrival order.
   Stream<RideSnapshot> watchActiveRide();
@@ -503,13 +523,13 @@ final rideRepositoryProvider = Provider<RideRepository>(
 // The reducer turns an unreliable event stream into a consistent state.
 final activeRideProvider = StreamProvider<RideState>((ref) async* {
   final repo = ref.watch(rideRepositoryProvider);
-  RideState state = const NoActiveRide();
-  yield state;
+  var current = await repo.cachedRide();
+  yield current == null ? const NoActiveRide() : toRideState(current);
   await for (final snapshot in repo.watchActiveRide()) {
-    final next = reduce(state, snapshot);
-    if (!identical(next, state)) {
-      state = next;
-      yield state;
+    final next = reduce(current, snapshot);
+    if (!identical(next, current)) {
+      current = next;
+      yield toRideState(next);
     }
   }
 });
@@ -518,8 +538,8 @@ final activeRideProvider = StreamProvider<RideState>((ref) async* {
 Screens then switch exhaustively:
 
 ```dart
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 class TripScreen extends ConsumerWidget {
   const TripScreen({super.key});
@@ -533,11 +553,14 @@ class TripScreen extends ConsumerWidget {
       data: (state) => switch (state) {
         NoActiveRide() => const Text('Where to?'),
         Searching() => const Text('Finding you a driver'),
-        DriverAssigned(:final driver, :final etaSeconds) =>
-          Text('${driver.name} arrives in about ${(etaSeconds / 60).ceil()} min'),
+        NoDrivers() => const Text('No drivers nearby. Try again?'),
+        DriverAssigned(:final driver, etaSeconds: final eta?) =>
+          Text('${driver.name} arrives in about ${(eta / 60).ceil()} min'),
+        DriverAssigned(:final driver) => Text('${driver.name} is on the way'),
         DriverArrived(:final driver) => Text('${driver.name} has arrived'),
         OnTrip() => const Text('On your way'),
-        Completed(:final fareCents) => Text('Trip complete: $fareCents'),
+        // The fare goes through a formatter that knows the currency's digits.
+        Completed() => const Text('Trip complete'),
         Cancelled(:final reason) => Text('Ride cancelled: $reason'),
         UnknownRideState() => const Text('Updating your ride'),
       },
@@ -575,8 +598,9 @@ abstract interface class PendingRequestStore {
 }
 
 abstract interface class RidesApi {
-  /// Throws [TransientError] for timeouts and 5xx, [ConflictError] when
-  /// another ride is active (carrying that ride), other errors are final.
+  /// Throws [TransientError] for no connection, timeouts, 408, 429 and 5xx,
+  /// [ConflictError] when another ride is active (carrying that ride), and
+  /// [RejectedError] for a final answer such as an expired quote.
   Future<RideSnapshot> createRide({
     required String quoteId,
     required String clientRequestId,
@@ -591,6 +615,11 @@ final class ConflictError implements Exception {
   final RideSnapshot activeRide;
 }
 
+final class RejectedError implements Exception {
+  RejectedError(this.code);
+  final String code;
+}
+
 class RideRequester {
   RideRequester(this._api, this._store);
 
@@ -598,20 +627,39 @@ class RideRequester {
   final PendingRequestStore _store;
   final _random = Random();
 
+  Future<RideSnapshot?>? _inFlight;
+
+  /// A second tap joins the attempt in progress instead of creating a new key.
   Future<RideSnapshot> request(String quoteId, DateTime quoteExpiresAt) async {
-    // Persist intent BEFORE the network call, so a crash cannot lose the key.
-    final pending = PendingRideRequest(
-      clientRequestId: const Uuid().v7(),
-      quoteId: quoteId,
-      createdAt: DateTime.now(),
-      quoteExpiresAt: quoteExpiresAt,
-    );
-    await _store.save(pending);
-    return _send(pending);
+    while (true) {
+      final ride = await _joinOrStart(() async {
+        // Settle an earlier unknown outcome first: never a second key beside it.
+        final earlier = await _resolveLeftover();
+        if (earlier != null) return earlier;
+        // Persist intent BEFORE the network call, so a crash cannot lose the key.
+        final pending = PendingRideRequest(
+          clientRequestId: const Uuid().v7(),
+          quoteId: quoteId,
+          createdAt: DateTime.now(),
+          quoteExpiresAt: quoteExpiresAt,
+        );
+        await _store.save(pending);
+        return _send(pending);
+      });
+      if (ride != null) return ride; // null: it joined a check that found nothing
+    }
   }
 
-  /// Called on cold start: finish or discard a request from a killed process.
-  Future<RideSnapshot?> resumePending() async {
+  /// Called on cold start and on every return to the foreground: finish or
+  /// discard a request left by a killed process or an unknown outcome.
+  Future<RideSnapshot?> resumePending() => _joinOrStart(_resolveLeftover);
+
+  Future<RideSnapshot?> _joinOrStart(Future<RideSnapshot?> Function() attempt) =>
+      _inFlight ??= attempt().whenComplete(() {
+        _inFlight = null;
+      });
+
+  Future<RideSnapshot?> _resolveLeftover() async {
     final pending = await _store.load();
     if (pending == null) return null;
     final active = await _api.fetchActiveRide();
@@ -640,14 +688,20 @@ class RideRequester {
       } on ConflictError catch (e) {
         await _store.clear();
         return e.activeRide; // adopt the ride that already exists
+      } on RejectedError {
+        await _store.clear(); // no ride was created: re-quote or show why
+        rethrow;
       } on TransientError {
         attempt++;
-        if (DateTime.now().isAfter(deadline)) rethrow;
         // Full jitter: random delay up to an exponential cap of 8 s.
-        final capMs = min(8000, 500 * pow(2, attempt).toInt());
+        final capMs = 500 * pow(2, min(attempt, 4)).toInt();
         await Future<void>.delayed(
           Duration(milliseconds: _random.nextInt(capMs) + 1),
         );
+        // Past the deadline the outcome is UNKNOWN, not failed: the row stays for
+        // resumePending() and the UI says "Checking your request". Checked after the
+        // delay, so a phone that slept does not send a stale request on waking.
+        if (DateTime.now().isAfter(deadline)) rethrow;
       }
     }
   }
@@ -683,6 +737,7 @@ class RealtimeClient {
   int _attempt = 0;
   int _lastSeq = 0; // last server sequence number we processed
   bool _wanted = false;
+  int _generation = 0; // a newer connect, reconnect or stop outdates older ones
   DateTime _lastFrame = DateTime.now();
 
   Stream<Map<String, Object?>> get events => _events.stream;
@@ -696,9 +751,16 @@ class RealtimeClient {
 
   Future<void> stop() async {
     _wanted = false;
+    _generation++;
     _retry?.cancel();
-    await _teardown();
     _status.add(ConnectionStatus.closed);
+    await _teardown();
+  }
+
+  Future<void> dispose() async {
+    await stop();
+    await _events.close();
+    await _status.close();
   }
 
   /// Call on connectivity changes to skip the backoff wait.
@@ -706,28 +768,32 @@ class RealtimeClient {
     if (!_wanted) return;
     _retry?.cancel();
     _attempt = 0;
-    _teardown().then((_) => _connect());
+    final generation = ++_generation;
+    _teardown().then((_) {
+      if (generation == _generation) _connect();
+    });
   }
 
   void send(Map<String, Object?> message) =>
       _channel?.sink.add(jsonEncode(message));
 
   Future<void> _connect() async {
+    final generation = ++_generation;
     _status.add(ConnectionStatus.connecting);
     try {
       final token = await accessToken();
+      if (generation != _generation) return; // stopped or replaced while waiting
       final channel = IOWebSocketChannel.connect(
         endpoint,
         headers: {'Authorization': 'Bearer $token'}, // not in the URL: URLs get logged
         connectTimeout: const Duration(seconds: 10),
       );
       await channel.ready; // throws if the handshake fails
-      if (!_wanted) {
-        await channel.sink.close();
+      if (generation != _generation) {
+        await channel.sink.close(); // never leave a second socket open
         return;
       }
       _channel = channel;
-      _attempt = 0;
       _lastFrame = DateTime.now();
       _status.add(ConnectionStatus.connected);
       // Ask the gateway to replay anything after the last event we saw.
@@ -745,14 +811,20 @@ class RealtimeClient {
         }
       });
     } catch (_) {
-      await _teardown();
-      _scheduleRetry();
+      if (generation == _generation) _reconnectLater();
     }
   }
 
   void _onFrame(dynamic frame) {
     _lastFrame = DateTime.now();
-    final message = jsonDecode(frame as String) as Map<String, Object?>;
+    // Reset only now: a gateway that accepts and then drops us must not cause a tight loop.
+    _attempt = 0;
+    final Map<String, Object?> message;
+    try {
+      message = jsonDecode(frame as String) as Map<String, Object?>;
+    } catch (_) {
+      return; // log it; one bad frame must not break the ones after it
+    }
     final seq = (message['seq'] as num?)?.toInt();
     if (seq != null) {
       if (seq <= _lastSeq) return; // duplicate after resume
@@ -767,16 +839,22 @@ class RealtimeClient {
 
   void _onDisconnected() {
     if (_channel == null) return; // already handled
+    _reconnectLater();
+  }
+
+  void _reconnectLater() {
+    final generation = ++_generation;
     _teardown().then((_) {
-      if (_wanted) _scheduleRetry();
+      if (generation == _generation) _scheduleRetry();
     });
   }
 
   void _scheduleRetry() {
-    if (!_wanted) return;
     _status.add(ConnectionStatus.waitingToRetry);
     _attempt++;
-    final capMs = min(30000, 1000 * pow(2, _attempt).toInt());
+    // The inner min matters: 1000 * 2^54 overflows to a negative number, and
+    // nextInt would throw after some 13 minutes offline.
+    final capMs = min(30000, 1000 * pow(2, min(_attempt, 5)).toInt());
     final delay = Duration(milliseconds: _random.nextInt(capMs) + 1);
     _retry = Timer(delay, _connect);
   }
@@ -784,10 +862,11 @@ class RealtimeClient {
   Future<void> _teardown() async {
     _heartbeat?.cancel();
     _heartbeat = null;
-    await _subscription?.cancel();
-    _subscription = null;
+    final subscription = _subscription;
     final channel = _channel;
+    _subscription = null;
     _channel = null;
+    await subscription?.cancel();
     await channel?.sink.close();
   }
 }
@@ -837,7 +916,8 @@ LocationPolicy policyFor({
   return LocationPolicy(
     interval: base.interval * 2,
     minDistanceMeters: base.minDistanceMeters * 2,
-    highAccuracy: mode == DriverMode.onTrip, // keep accuracy only on trip
+    // Keep accuracy while a passenger is waiting or on board.
+    highAccuracy: base.highAccuracy && mode != DriverMode.available,
   );
 }
 ```
@@ -854,10 +934,11 @@ final class GeoPoint {
 }
 
 final class DriverFix {
-  const DriverFix(this.position, this.bearing, this.timestamp);
+  const DriverFix(this.seq, this.position, this.bearing, this.recordedAt);
+  final int seq; // set by the server, increasing per ride
   final GeoPoint position;
   final double bearing; // degrees 0..360
-  final DateTime timestamp; // device time of the fix, from the payload
+  final DateTime recordedAt; // driver's device time, used only for spacing
 }
 
 double distanceMeters(GeoPoint a, GeoPoint b) {
@@ -884,63 +965,64 @@ final class MarkerSegment {
   final double toBearing;
   final Duration duration; // Duration.zero means jump
 
-  ({GeoPoint position, double bearing}) at(double t) => (
-        position: GeoPoint(
-          from.lat + (to.lat - from.lat) * t,
-          from.lng + (to.lng - from.lng) * t, // fine at city scale
-        ),
-        bearing: lerpBearing(fromBearing, toBearing, t),
-      );
+  ({GeoPoint position, double bearing}) at(double t) {
+    if (duration == Duration.zero) return (position: to, bearing: toBearing);
+    return (
+      position: GeoPoint(
+        from.lat + (to.lat - from.lat) * t,
+        from.lng + (to.lng - from.lng) * t, // fine at city scale
+      ),
+      bearing: lerpBearing(fromBearing, toBearing, t),
+    );
+  }
 }
 
 class MarkerTrack {
   DriverFix? _last;
-  GeoPoint? _displayed;
-  double _displayedBearing = 0;
+  MarkerSegment? _segment;
 
   /// Returns the animation segment for a new fix, or null to ignore it.
-  MarkerSegment? onFix(DriverFix fix) {
+  /// [progress] is the running animation's value, so a fix that arrives early
+  /// starts from where the car is drawn, not from where it was heading.
+  MarkerSegment? onFix(DriverFix fix, {required double progress}) {
     final last = _last;
-    if (last != null && !fix.timestamp.isAfter(last.timestamp)) {
-      return null; // out of order or duplicate
-    }
+    if (last != null && fix.seq <= last.seq) return null; // out of order or duplicate
     _last = fix;
-    final from = _displayed ?? fix.position;
-    final gap = last == null ? Duration.zero : fix.timestamp.difference(last.timestamp);
+    final shown = _segment?.at(progress);
+    final from = shown?.position ?? fix.position;
+    final gap =
+        last == null ? Duration.zero : fix.recordedAt.difference(last.recordedAt);
     final far = distanceMeters(from, fix.position) > 500;
-    final stale = gap > const Duration(seconds: 15);
-    final duration = (last == null || far || stale)
+    // Zero or negative: first fix, or the driver's clock jumped back.
+    final unusable = gap <= Duration.zero || gap > const Duration(seconds: 15);
+    final duration = (far || unusable)
         ? Duration.zero // teleport instead of driving through buildings
         : Duration(milliseconds: gap.inMilliseconds.clamp(500, 6000));
-    final segment = MarkerSegment(
-        from, fix.position, _displayedBearing, fix.bearing, duration);
-    _displayed = fix.position; // where we will be when the segment ends
-    _displayedBearing = fix.bearing;
-    return segment;
+    return _segment = MarkerSegment(
+        from, fix.position, shown?.bearing ?? fix.bearing, fix.bearing, duration);
   }
 }
 ```
 
-A widget drives `MarkerSegment.at(t)` from an `AnimationController` whose duration is the segment duration, and pushes the result to the map at about 10 to 15 updates per second.
+A widget drives `MarkerSegment.at(t)` from an `AnimationController` whose duration is the segment duration, passes the controller's value to `onFix` as `progress`, and pushes the result to the map at about 10 to 15 updates per second.
 
 ### Server-synchronised countdown for driver offers
 
 ```dart
 class ServerClock {
-  Duration _offset = Duration.zero;
+  DateTime? _serverAtSample;
+  final _sinceSample = Stopwatch(); // monotonic, so changing the phone's clock has no effect
 
-  /// Update from any response that carries the server time.
-  void sample({
-    required DateTime requestSentAt,
-    required DateTime responseReceivedAt,
-    required DateTime serverTime,
-  }) {
-    final rtt = responseReceivedAt.difference(requestSentAt);
-    final serverNowAtReceive = serverTime.add(rtt ~/ 2);
-    _offset = serverNowAtReceive.difference(responseReceivedAt);
+  /// Update from any response that carries the server time. Sample again when
+  /// the app resumes, because a stopwatch may not count time spent asleep.
+  void sample({required DateTime serverTime, required Duration roundTrip}) {
+    _serverAtSample = serverTime.add(roundTrip ~/ 2);
+    _sinceSample
+      ..reset()
+      ..start();
   }
 
-  DateTime now() => DateTime.now().add(_offset);
+  DateTime now() => _serverAtSample?.add(_sinceSample.elapsed) ?? DateTime.now();
 }
 
 Duration remainingForOffer(DateTime offerExpiresAtServer, ServerClock clock) {
@@ -990,19 +1072,19 @@ On iOS: location background mode, updates started while the app is in the foregr
 
 ### Q4. Why put the location pipeline in native code in a Flutter app?
 
-Because its lifecycle is the OS's lifecycle, not the Flutter UI's. A foreground service may be restarted by Android without any Flutter engine, iOS may relaunch the app in the background for a location event, and in an Add-to-App setup the Flutter engine might not even be running. Native code can subscribe, buffer to disk and upload without booting Dart. Dart still owns policy: mode, intervals and accuracy from remote config, sent to the native side through a typed interface generated with Pigeon or FFIgen and JNIgen. That split keeps the risky mechanism small and the business logic testable in Dart.
+Because its lifecycle is the OS's lifecycle, not the Flutter UI's. An Android foreground service usually keeps running after the driver swipes the app away and its Flutter engine is gone, iOS may relaunch the app in the background for a location event, and in an Add-to-App setup the Flutter engine might not even be running. Native code can subscribe, buffer to disk and upload without booting Dart. Dart still owns policy: mode, intervals and accuracy from remote config, sent to the native side through a typed interface generated with Pigeon or FFIgen and JNIgen. That split keeps the risky mechanism small and the business logic testable in Dart.
 
 ### Q5. How do you make the car move smoothly on the passenger's map?
 
-Animate from the displayed position to each new fix over roughly the time between fixes, clamped to a sensible range, interpolate heading along the shortest arc, drop out-of-order points by device timestamp, and teleport instead of animating when the gap is long or the jump is far. Road snapping is done server side with map matching. Short dead reckoning covers a late update for one interval at most. I throttle marker updates to 10 to 15 per second because each update crosses into the native map view, or draw the car as a Flutter overlay positioned from the map projection when I need frame-perfect control.
+Animate from the displayed position to each new fix over roughly the time between fixes, clamped to a sensible range, interpolate heading along the shortest arc, drop out-of-order points by the server's sequence number, and teleport instead of animating when the gap is long or the jump is far. Road snapping is done server side with map matching. Short dead reckoning covers a late update for one interval at most. I throttle marker updates to 10 to 15 per second because each update crosses into the native map view, or draw the car as a Flutter overlay positioned from the map projection when I need frame-perfect control.
 
 ### Q6. How do you model ride state on the client?
 
-As a sealed class hierarchy mirroring the server state machine, each state carrying only the data valid in it, plus an `unknown` state for statuses added later. The server is authoritative and every snapshot has a monotonically increasing version; the client applies a snapshot only if its version is higher. Socket events, push payloads and HTTP responses all feed the same reducer, so duplicates and reordering are harmless. Clients send intents, never state writes. Exhaustive `switch` on the sealed type ensures every screen handles every state.
+As a sealed class hierarchy mirroring the server state machine, each state carrying only the data valid in it, plus an `unknown` state for statuses added later. The server is authoritative and every snapshot has a monotonically increasing version; the client applies a snapshot only if its version is higher for the same ride, or if it belongs to a more recently requested ride. Socket events, push payloads and HTTP responses all feed the same reducer, so duplicates and reordering are harmless. Clients send intents, never state writes. Exhaustive `switch` on the sealed type ensures every screen handles every state.
 
 ### Q7. A passenger taps Request, the network times out, and they tap again. What happens?
 
-Nothing bad. The first tap created a `clientRequestId`, stored it locally with the quote, and sent it. The second tap is ignored while a request is pending, and the automatic retry reuses the same key. If the first attempt actually reached the server, the retry returns the same ride. If the app is killed and relaunched, it calls the active-ride endpoint first and only resends with the same key if no ride exists. The server also enforces one active ride per passenger and returns the existing ride on conflict.
+Nothing bad. The first tap created a `clientRequestId`, stored it locally with the quote, and sent it. The second tap joins the request already in progress, and the automatic retry reuses the same key. If the first attempt actually reached the server, the retry returns the same ride. If the retries run out, the outcome is unknown rather than failed, so the app says "Checking your request" and reads the active ride instead of inviting a new request. If the app is killed and relaunched, it calls the active-ride endpoint first and only resends with the same key if no ride exists. The server also enforces one active ride per passenger and returns the existing ride on conflict.
 
 ### Q8. How does the driver app handle the accept timeout and competing drivers?
 
@@ -1010,7 +1092,7 @@ The server owns the deadline and sends it with the offer as a server timestamp. 
 
 ### Q9. How do you handle a driver who goes through a tunnel for two minutes?
 
-The native location module keeps collecting and writes points to its buffer. The socket heartbeat fails, the client enters backoff and reconnects as soon as connectivity returns, or immediately on a connectivity change event. It then uploads the buffered points as a batch for distance and fare, and the server fans out only the newest to the passenger. On the passenger side, the marker stops after one interval of dead reckoning and an age label appears; after reconnect the next fix teleports if the gap is large. The server tolerates gaps up to a threshold before marking the driver as lost.
+The native location module keeps running and writes whatever fixes it still gets to its buffer; in the tunnel itself there may be none, because satellites are out of view, so the server bridges the gap with the road graph. The socket heartbeat fails, the client enters backoff and reconnects as soon as connectivity returns, or immediately on a connectivity change event. It then uploads the buffered points as a batch for distance and fare, and the server fans out only the newest to the passenger. On the passenger side, the marker stops after one interval of dead reckoning and an age label appears; after reconnect the next fix teleports if the gap is large. The server tolerates gaps up to a threshold before marking the driver as lost.
 
 ### Q10. In-app navigation or handoff to Google Maps or Waze?
 

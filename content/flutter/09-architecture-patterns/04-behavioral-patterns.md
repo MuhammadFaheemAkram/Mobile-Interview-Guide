@@ -7,7 +7,7 @@ tags: [architecture, design-patterns, behavioral, observer, strategy, command, s
 
 ## Overview
 
-**Behavioural patterns** describe how objects communicate and divide responsibilities at runtime. They are the patterns you use most often in Flutter, frequently without naming them: every `Stream` and `ChangeNotifier` is an Observer, every `Dio` interceptor is a link in a Chain of Responsibility, every `State` subclass fills in a Template Method, and the official Flutter architecture guide puts a Command between every button and its view model.
+**Behavioural patterns** describe how objects communicate and divide responsibilities at runtime. They are the patterns you use most often in Flutter, frequently without naming them: every `Stream` and `ChangeNotifier` is an Observer, every `Dio` interceptor is a link in a Chain of Responsibility, every `State` subclass fills in a Template Method, and the official Flutter architecture guide recommends a Command between a button and its view model's action.
 
 Interviewers use these patterns to probe two things. First, whether you understand the framework's own mechanics (how does `ChangeNotifier` notify, why can a stream subscription leak). Second, whether you can model business behaviour cleanly: a ride lifecycle as an explicit state machine, pricing as swappable strategies, user actions as commands with loading and error state.
 
@@ -21,7 +21,7 @@ Flutter has three observer mechanisms, each with different guarantees:
 | --- | --- | --- | --- |
 | `Listenable` / `ChangeNotifier` / `ValueNotifier` | "Something changed", listener re-reads state | Synchronous, in the same call stack as `notifyListeners()` | View models, controllers (`TextEditingController`, `ScrollController`, `AnimationController`) |
 | `Stream` | Each event carries data | Asynchronous by default (scheduled as microtasks), or synchronous with `sync: true` controllers | Sockets, location updates, database watches, BLoC |
-| `InheritedWidget` | Dependents marked dirty | On the next frame, through the element tree | Theme, MediaQuery, providers |
+| `InheritedWidget` | Dependents marked dirty | In the same build pass that updates the inherited widget | Theme, MediaQuery, providers |
 
 `ChangeNotifier.notifyListeners()` iterates its listener list and calls each one synchronously. Its internal listener list tolerates listeners being added or removed during notification. A `ListenableBuilder` (or `AnimatedBuilder`) subscribes in `initState`, calls `setState` in the listener, and unsubscribes in `dispose`, so the observer relationship is tied to the element's lifetime.
 
@@ -37,11 +37,11 @@ sequenceDiagram
 
 ### State machines and sealed classes
 
-The **State pattern** lets an object change behaviour when its internal state changes. The textbook version uses polymorphic state objects. In Dart 3, a `sealed` class hierarchy plus exhaustive `switch` gives you the same thing with compiler-checked completeness: add a new state and every `switch` that does not handle it fails to compile.
+The **State pattern** lets an object change behaviour when its internal state changes. The textbook version uses polymorphic state objects. In Dart 3, a `sealed` class hierarchy plus exhaustive `switch` gives you the same thing with compiler-checked completeness: add a new state and every `switch` that does not handle it fails to compile, unless that `switch` has a `_` case.
 
 ### Chain of Responsibility in networking
 
-`Dio`'s interceptors form a chain: each `Interceptor` receives the request options and a handler, and decides to pass it on (`handler.next`), short-circuit with a response (`handler.resolve`), or fail (`handler.reject`). Responses and errors travel back through the chain. `QueuedInterceptor` serialises calls through one interceptor, which is what you want for token refresh.
+`Dio`'s interceptors form a chain: each `Interceptor` receives the request options and a handler, and decides to pass it on (`handler.next`), short-circuit with a response (`handler.resolve`), or fail (`handler.reject`). Responses and errors go through the chain too, in the same order as requests, not reversed. `QueuedInterceptor` serialises calls through one interceptor, which is what you want for token refresh.
 
 ## Code examples
 
@@ -64,6 +64,7 @@ class DriverTrackingViewModel extends ChangeNotifier {
 
   DriverPosition? position;
   int? etaMinutes;
+  Object? error;
 
   void start(String rideId) {
     _sub?.cancel();
@@ -71,7 +72,11 @@ class DriverTrackingViewModel extends ChangeNotifier {
     _sub = _tracking.watch(rideId).listen((p) {
       position = p;
       etaMinutes = p.etaMinutes;
-      notifyListeners(); // one notification for two field updates
+      error = null;
+      notifyListeners(); // one notification for all field updates
+    }, onError: (Object e) {
+      error = e; // without onError, a stream error is an uncaught error
+      notifyListeners();
     });
   }
 
@@ -145,6 +150,7 @@ Duration? exponentialJitter(int attempt, Object error) {
   return base + Duration(milliseconds: Random().nextInt(250));
 }
 
+/// Only for calls that are safe to repeat: reads, or writes with an idempotency key.
 Future<T> withRetry<T>(Future<T> Function() op, {RetryDelay delay = exponentialJitter}) async {
   for (var attempt = 0;; attempt++) {
     try {
@@ -172,6 +178,7 @@ typedef CommandAction1<T, A> = Future<Result<T>> Function(A);
 
 abstract class Command<T> extends ChangeNotifier {
   bool _running = false;
+  bool _disposed = false;
   Result<T>? _result;
 
   bool get running => _running;
@@ -193,8 +200,14 @@ abstract class Command<T> extends ChangeNotifier {
       _result = await action();
     } finally {
       _running = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners(); // the screen may have closed meanwhile
     }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }
 
@@ -221,6 +234,12 @@ class BookRideViewModel extends ChangeNotifier {
   late final Command1<Ride, RideRequest> book;
 
   Future<Result<Ride>> _book(RideRequest request) => _rides.request(request);
+
+  @override
+  void dispose() {
+    book.dispose();
+    super.dispose();
+  }
 }
 
 // View: the button reflects the command's state.
@@ -378,10 +397,12 @@ RideState transition(RideState s, RideEvent e) => switch ((s, e)) {
         const Cancelled(by: CancelledBy.passenger),
       (DriverArrived(:final arrivedAt), PassengerCancelled(:final now)) => Cancelled(
           by: CancelledBy.passenger,
-          // Late cancellation fee after a 2-minute grace period.
+          // Late cancellation fee after a 2-minute grace period. This is an
+          // estimate for the UI: the server's clock and fee are final.
           fee: now.difference(arrivedAt) > const Duration(minutes: 2) ? Money(15000) : null,
         ),
-      // Anything else is an illegal or duplicate event: ignore it, but log it.
+      // Anything else is an illegal or duplicate event: the state stays the same.
+      // The caller logs it, so this function stays pure.
       _ => s,
     };
 ```
@@ -419,45 +440,60 @@ Each handler either processes the request or passes it on. Interceptors are the 
 
 ```dart
 final class AuthInterceptor extends QueuedInterceptor {
-  AuthInterceptor(this._tokens, this._refreshDio);
+  AuthInterceptor(this._tokens, this._refreshDio, {required this.apiHost});
   final TokenStore _tokens;
   final Dio _refreshDio; // a separate Dio without this interceptor, to avoid loops
+  final String apiHost;
 
   @override
   void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
     final token = _tokens.accessToken;
-    if (token != null) options.headers['authorization'] = 'Bearer $token';
+    if (token != null && options.uri.host == apiHost) { // never send it to another host
+      options.headers['authorization'] = 'Bearer $token';
+    }
     handler.next(options); // pass along the chain
   }
 
   @override
   Future<void> onError(DioException err, ErrorInterceptorHandler handler) async {
-    if (err.response?.statusCode != 401) {
-      handler.next(err);
+    final request = err.requestOptions;
+    final sent = request.headers['authorization'];
+    var token = _tokens.accessToken;
+    if (err.response?.statusCode != 401 || sent == null || token == null) {
+      handler.next(err); // not ours to handle, or already signed out
       return;
     }
     try {
-      final fresh = await _tokens.refresh(_refreshDio);
-      final retry = await _refreshDio.fetch<dynamic>(
-        err.requestOptions..headers['authorization'] = 'Bearer $fresh',
-      );
+      // Another queued 401 may already have refreshed: then only retry.
+      if (sent == 'Bearer $token') token = await _tokens.refresh(_refreshDio);
+      request.headers['authorization'] = 'Bearer $token';
+      final retry = await _refreshDio.fetch<dynamic>(request);
       handler.resolve(retry); // short-circuit: the caller sees the retried response
-    } on Object {
-      await _tokens.clear();
-      handler.reject(err); // end of the line: surface the original error
+    } on SessionExpiredException {
+      await _tokens.clear(); // the server rejected the refresh token (400 or 401)
+      handler.next(err);
+    } on DioException catch (e) {
+      handler.next(e); // offline, timeout, 5xx or failed retry: still signed in
     }
   }
 }
 
-final dio = Dio(BaseOptions(baseUrl: 'https://api.example.com'))
+final options = BaseOptions(
+  baseUrl: 'https://api.example.com',
+  connectTimeout: const Duration(seconds: 10),
+  receiveTimeout: const Duration(seconds: 20),
+);
+
+final dio = Dio(options)
   ..interceptors.addAll([
     RequestIdInterceptor(), // adds x-request-id for tracing
-    AuthInterceptor(tokens, Dio(BaseOptions(baseUrl: 'https://api.example.com'))),
-    LogInterceptor(requestBody: false, responseBody: false),
+    AuthInterceptor(tokens, Dio(options), apiHost: 'api.example.com'),
+    // Headers are logged by default, and they hold the token.
+    LogInterceptor(requestHeader: false, responseHeader: false),
   ]);
 ```
 
-Other chains in Flutter: `go_router` redirects evaluated top-level then per route, `NotificationListener` bubbling notifications up the tree until one returns `true`, and gesture arena members competing for a pointer.
+Other chains in Flutter: `go_router` redirects evaluated top-level then per route, `NotificationListener` bubbling notifications up the tree until one returns `true`, and key events bubbling from the focused node up its ancestors until one handles them.
 
 ### Template Method
 
@@ -470,6 +506,7 @@ abstract base class PaginatedController<T, Cursor> extends ChangeNotifier {
   final List<T> items = [];
   Cursor? _cursor;
   bool _loading = false;
+  bool _disposed = false;
   bool hasMore = true;
   Object? error;
 
@@ -486,6 +523,7 @@ abstract base class PaginatedController<T, Cursor> extends ChangeNotifier {
     notifyListeners();
     try {
       final (page, next) = await fetchPage(_cursor);
+      if (_disposed) return;
       items.addAll(page.where((p) => !items.any((e) => isSame(e, p))));
       _cursor = next;
       hasMore = next != null;
@@ -494,8 +532,14 @@ abstract base class PaginatedController<T, Cursor> extends ChangeNotifier {
       error = e;
     } finally {
       _loading = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners();
     }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }
 
@@ -564,7 +608,7 @@ Iterable<GeoPoint> interpolate(GeoPoint a, GeoPoint b, {required int steps}) syn
   }
 }
 
-final firstTen = interpolate(start, end, steps: 10000).take(10); // only 10 computed
+final firstTen = interpolate(start, end, steps: 10000).take(10); // iterating it computes only 10
 ```
 
 `Iterable` methods (`map`, `where`, `take`) are **lazy**: nothing runs until iterated, and iterating twice runs the pipeline twice. `Stream` with `async*` is the asynchronous counterpart.
@@ -616,15 +660,15 @@ The guide wraps each view model action in a `Command` object that is itself a `C
 
 ### Q5. How would you model a ride lifecycle, and why not booleans?
 
-As a sealed state hierarchy (`Searching`, `DriverAssigned`, `DriverArrived`, `OnTrip`, `Completed`, `Cancelled`) with a pure transition function from `(state, event)` to the next state. Booleans like `isSearching`, `hasDriver`, `isOnTrip` allow impossible combinations (on trip with no driver), which become crash reports. A sealed hierarchy makes illegal states unrepresentable, each state carries only the data valid in it, and exhaustive `switch` in the UI forces every state to be handled. Server events, local actions and timeouts all feed the same transition function, which makes behaviour testable and replayable.
+As a sealed state hierarchy (`Searching`, `DriverAssigned`, `DriverArrived`, `OnTrip`, `Completed`, `Cancelled`) with a pure transition function from `(state, event)` to the next state. Booleans like `isSearching`, `hasDriver`, `isOnTrip` allow impossible combinations (on trip with no driver), which become crash reports. A sealed hierarchy makes illegal states unrepresentable, each state carries only the data valid in it, and an exhaustive `switch` without a `_` case in the UI forces every state to be handled. Server events, local actions and timeouts all feed the same transition function, which makes behaviour testable and replayable.
 
 ### Q6. How does a Dio interceptor chain implement Chain of Responsibility, and how do you handle token refresh in it?
 
-Each interceptor gets the request and a handler. It can call `next` to pass along, `resolve` to answer without hitting the network, or `reject` to fail. For token refresh I use a `QueuedInterceptor` so concurrent 401s are processed one at a time: the first refreshes the token, later ones see the new token and just retry. The refresh call uses a separate `Dio` without the auth interceptor to avoid recursion. If refresh fails, I clear the session, reject the request and emit a session-expired signal so the router redirects to login.
+Each interceptor gets the request and a handler. It can call `next` to pass along, `resolve` to answer without hitting the network, or `reject` to fail. For token refresh I use a `QueuedInterceptor` so concurrent 401s are processed one at a time: the first refreshes the token, later ones compare the token they were sent with to the current one, see a newer token and just retry. The refresh call and the retry use a separate `Dio` without the auth interceptor, to avoid recursion or a stuck queue. Only when the server rejects the refresh token (400 or 401) do I clear the session and emit a session-expired signal so the router redirects to login. On a timeout, a 5xx or no network the request fails but the user stays signed in.
 
 ### Q7. Give an example of Template Method in the Flutter framework.
 
-`State<T>`. The framework owns the algorithm: create the state, call `initState`, call `didChangeDependencies`, call `build` whenever dirty, call `didUpdateWidget` when the parent supplies a new configuration, call `deactivate` and `dispose` on removal. You override the hooks and must call `super` in the ones that require it (`initState`, `dispose`), which is enforced by the `@mustCallSuper` annotation. `CustomPainter` is another: the framework decides when to call `paint`, and `shouldRepaint` is the hook that controls repainting.
+`State<T>`. The framework owns the algorithm: create the state, call `initState`, call `didChangeDependencies`, call `build` whenever dirty, call `didUpdateWidget` when the parent supplies a new configuration, call `deactivate` and `dispose` on removal. You override the hooks and must call `super` in the ones that require it (`initState`, `dispose`), which the analyzer checks through the `@mustCallSuper` annotation. `CustomPainter` is another: the framework decides when to call `paint`, and `shouldRepaint` is the hook that controls repainting.
 
 ### Q8. What are the dangers of a global event bus?
 
@@ -647,7 +691,7 @@ Yes. `map`, `where`, `expand` and `take` return lazy iterables that run when ite
 
 ### Q12. How would you make the ride state machine robust against out-of-order or duplicate socket events?
 
-Give every server event a monotonic sequence number or version per ride, and drop events older than the last applied one. Make transitions idempotent so a duplicate `DriverMatched` while already `DriverAssigned` is a no-op. On reconnect, fetch the authoritative ride snapshot from REST and replace local state, then resume applying events after the snapshot's version. Log illegal transitions with the state and event for monitoring. Keep the transition function pure so the same logic can be unit tested with recorded event logs from real incidents.
+Give every server event a monotonic sequence number or version per ride, and drop events older than the last applied one. Make transitions idempotent so a duplicate `DriverMatched` while already `DriverAssigned` is a no-op. On reconnect or when a number is skipped, buffer live events, fetch the authoritative ride snapshot from REST, replace local state, then apply the buffered events that are newer than the snapshot's version. Log illegal transitions with the state and event for monitoring. Keep the transition function pure so the same logic can be unit tested with recorded event logs from real incidents.
 
 ## Recap
 

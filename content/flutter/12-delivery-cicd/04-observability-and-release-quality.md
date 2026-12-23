@@ -97,7 +97,8 @@ Future<void> main() async {
     return true; // Handled: do not also print as unhandled
   };
 
-  // 3. Errors in the root isolate reported through the isolate API (for completeness).
+  // 3. Errors outside the Flutter context that reach the root isolate's own listener.
+  // Isolates you spawn need their own: pass a port as `onError` to Isolate.spawn.
   Isolate.current.addErrorListener(
     RawReceivePort((List<dynamic> pair) async {
       await crashlytics.recordError(pair.first, StackTrace.fromString(pair.last.toString()), fatal: true);
@@ -212,7 +213,8 @@ final class RideRequested extends AnalyticsEvent {
   String get name => 'ride_requested'; // object_action, snake_case
 
   @override
-  Map<String, Object> get params => {'product_type': productType, 'eta_s': etaSeconds, 'surge': surge};
+  Map<String, Object> get params => {'product_type': productType, 'eta_s': etaSeconds, 'surge': surge ? 1 : 0};
+  // Only strings and numbers: Firebase Analytics rejects bool values.
 }
 
 abstract interface class Analytics {
@@ -264,15 +266,18 @@ void monitorFrames(void Function(int slow, int frozen, int total) report) {
   SchedulerBinding.instance.addTimingsCallback((timings) {
     for (final t in timings) {
       total++;
-      final ms = t.totalSpan.inMilliseconds; // Build plus raster, including waiting
-      if (ms > 700) {
+      // Build and raster run in parallel on two threads, so each has its own 16 ms
+      // budget. totalSpan (vsync to raster end) can exceed it with no dropped frame.
+      final build = t.buildDuration.inMilliseconds;
+      final raster = t.rasterDuration.inMilliseconds;
+      if (t.totalSpan.inMilliseconds > 700) {
         frozen++;
-      } else if (ms > 16) {
+      } else if (build > 16 || raster > 16) {
         slow++;
       }
     }
     if (total >= 600) {
-      report(slow, frozen, total); // Roughly every 10 s at 60 fps
+      report(slow, frozen, total); // About 10 s of continuous motion at 60 fps
       slow = frozen = total = 0;
     }
   });
@@ -287,7 +292,7 @@ On 90 or 120 Hz devices the frame budget is smaller; derive it from the display 
 > "We set `FlutterError.onError`, so all crashes are reported." That handler only sees errors the framework catches. Uncaught async errors need `PlatformDispatcher.instance.onError`, other isolates need their own listeners, and native crashes are captured by the SDK's native side. A senior answer names all four paths.
 
 > [!TRAP]
-> "We can roll back the release." Not on devices. Halting a staged rollout stops new installs, but existing users keep the bad build. The real levers are remote flags and kill switches, server-side fixes, Shorebird patches for Dart code, a hotfix release, and, for severe cases, a forced update.
+> "We can roll back the release." Not on devices. Halting a rollout stops more users from getting it, but existing users keep the bad build. The real levers are remote flags and kill switches, server-side fixes, Shorebird patches for Dart code, a hotfix release, and, for severe cases, a forced update.
 
 > [!WARNING]
 > Obfuscated release builds without uploaded symbols give you crash reports nobody can read, usually discovered during an incident. Upload Dart symbols, dSYMs and R8 mappings in the same pipeline step that builds the release, and alert if an upload fails.

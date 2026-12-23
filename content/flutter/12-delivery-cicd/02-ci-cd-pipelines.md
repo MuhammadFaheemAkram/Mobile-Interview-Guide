@@ -60,10 +60,10 @@ A **release train** ships on a fixed schedule (for example weekly or every two w
 | Can be patched | Cannot be patched (needs a store release) |
 | --- | --- |
 | Dart code, including pure Dart packages | Native code: Kotlin, Java, Swift, Objective-C, plugin native code |
-| Flutter assets declared in `pubspec.yaml` (on Android and iOS releases built with Flutter 3.50.2 or newer, within size limits) | Native resources: launcher icons, splash screens, `Info.plist` and manifest changes |
-|  | New font families, the Flutter version itself |
+| Flutter assets declared in `pubspec.yaml` (on Android and iOS releases built with Flutter 3.50.2 or newer, within size limits), including updates to fonts already in the release | Native resources: launcher icons, splash screens, `Info.plist` and manifest changes |
+|  | New font families or weights, the Flutter version itself |
 
-Store policy: Google Play's rules exempt code that runs in a virtual machine or interpreter, and App Store guideline 3.3.1(B) allows interpreted code that does not change the app's primary purpose, bypass OS security or create a storefront. In practice, use patches for bug fixes and small changes, not for shipping new features that would need review.
+Store policy: Google Play's rules exempt code that runs in a virtual machine or interpreter, and Apple's Developer Program License Agreement, section 3.3.1(B), allows downloaded interpreted code that does not change the app's primary purpose, bypass OS security or create a storefront. App Review guideline 2.5.2 is stricter: no downloaded code that introduces or changes features. In practice, use patches for bug fixes and small changes, not for shipping new features that would need review.
 
 ## Code examples
 
@@ -79,13 +79,13 @@ on:
     branches: [main]
 
 concurrency:
-  # Cancel superseded runs on the same branch to save minutes.
+  # Cancel superseded pull request runs to save minutes, but let runs on main finish.
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # Pinned: golden images depend on the environment
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -94,13 +94,7 @@ jobs:
         with:
           channel: stable
           flutter-version: 3.50.2
-          cache: true # Caches the Flutter SDK between runs
-
-      - name: Cache pub packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.pub-cache
-          key: pub-${{ runner.os }}-${{ hashFiles('**/pubspec.lock') }}
+          cache: true # Caches the Flutter SDK and the pub cache between runs
 
       - run: flutter pub get
       - run: dart format --output=none --set-exit-if-changed .
@@ -170,6 +164,12 @@ jobs:
             build/app/outputs/bundle/${{ matrix.flavor }}Release/*.aab
             build/symbols/
 
+      - uses: ruby/setup-ruby@v1 # Installs fastlane from android/Gemfile
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+          working-directory: android
+
       - name: Upload to Play internal track
         if: matrix.flavor == 'prod'
         env:
@@ -203,6 +203,14 @@ jobs:
           BUILD_NUMBER: ${{ github.run_number }}
         run: bundle exec fastlane ios beta
         working-directory: ios
+
+      # The runner is deleted after the job: keep the symbols for this exact build.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-symbols
+          path: |
+            build/symbols/ios/
+            build/ios/archive/*.xcarchive/dSYMs/
 ```
 
 ### fastlane: match, pilot and supply
@@ -326,7 +334,8 @@ Codemagic's strength for Flutter is managed signing (it can fetch or create cert
 
 ```bash
 # Authenticate with a service account or workload identity, never a personal token.
-firebase appdistribution:distribute build/app/outputs/bundle/stagingRelease/app-staging-release.aab \
+# An APK is simplest here: an AAB needs the same package published on Google Play and linked to Firebase.
+firebase appdistribution:distribute build/app/outputs/flutter-apk/app-staging-release.apk \
   --app "$FIREBASE_ANDROID_APP_ID_STAGING" \
   --groups "qa-team,product" \
   --release-notes "Build ${BUILD_NUMBER} from ${GIT_SHA}"
@@ -339,21 +348,24 @@ firebase appdistribution:distribute build/app/outputs/bundle/stagingRelease/app-
 shorebird release android --flavor prod -- --dart-define-from-file=config/prod.json
 shorebird release ios --flavor prod -- --dart-define-from-file=config/prod.json
 
-# Later: fix a Dart bug and patch users of release 4.12.0+4120 without a store update.
-shorebird patch android --flavor prod --release-version 4.12.0+4120 -- --dart-define-from-file=config/prod.json
+# Later: fix a Dart bug and patch release 4.12.0+4120 without a store update.
+# Without --track=staging the patch goes straight to users on the stable track.
+shorebird patch android --flavor prod --track=staging --release-version 4.12.0+4120 -- --dart-define-from-file=config/prod.json
 
-# Try the patch on a device before it reaches users.
-shorebird preview --release-version 4.12.0+4120
+# Try the staged patch on a device, then promote it to users.
+shorebird preview --track staging --release-version 4.12.0+4120
+shorebird patches set-track --release-version 4.12.0+4120 --patch-number 1 --track stable
 ```
 
 ### Monorepo: test only what changed
 
 ```yaml
-# Step in a GitHub Actions job using melos on a pub workspace
+# Step in a GitHub Actions job using melos on a pub workspace (melos is a root dev_dependency).
+# actions/checkout needs fetch-depth: 0, otherwise origin/main is missing and the diff fails.
 - name: Test changed packages and their dependents
   run: |
-    dart pub global activate melos
-    melos exec --diff=origin/main --include-dependents --dir-exists=test -- flutter test
+    # Dependents are added after the other filters, so every package needs a test folder.
+    dart run melos exec --diff=origin/main...HEAD --include-dependents --dir-exists=test -- flutter test
 ```
 
 Filter names differ slightly between melos versions; check the CLI help for your version. A path filter at job level (for example skipping the iOS job when nothing under `ios/` or the plugin graph changed) saves the most expensive minutes.
@@ -364,7 +376,7 @@ Filter names differ slightly between melos versions; check the CLI help for your
 > "Shorebird means we can ship anything without store review." Patches only change Dart code and pubspec assets; native code, plugin upgrades with native changes, permissions, icons and the Flutter version still need a store release. Store rules also forbid changing the app's primary purpose through downloaded code. Code push is a hotfix tool, not a way around review.
 
 > [!TRAP]
-> "We roll back the release if something goes wrong." A mobile binary cannot be rolled back on users' devices. You can halt a staged rollout so no new users get it, but those who installed it keep it. Real rollback tools are remote feature flags and kill switches, server-side changes, code push patches for Dart bugs, and a forced update for severe cases.
+> "We roll back the release if something goes wrong." A mobile binary cannot be rolled back on users' devices. You can halt a rollout so no new users get it (on Play, even a release already at 100%), but those who installed it keep it. Real rollback tools are remote feature flags and kill switches, server-side changes, code push patches for Dart bugs, and a forced update for severe cases.
 
 > [!WARNING]
 > Secrets printed in logs: `set -x` in a script, `echo` of a variable, or a tool's verbose mode can dump keystore passwords or API keys into CI logs that many people can read. Mask secrets, avoid verbose flags in signing steps, and scope release secrets to protected environments that only run on protected branches or tags.
@@ -395,7 +407,7 @@ A **release train** ships on a fixed schedule: the branch is cut at a known time
 
 ### Q5. What is Shorebird and what are its limits?
 
-**Shorebird** is code push for Flutter. You build store binaries with `shorebird release`, and later publish `shorebird patch` updates that replace the Dart code (and, for recent releases, pubspec assets) of that release on users' devices on next launch. On iOS patched code runs in an interpreter to comply with Apple's rules. Limits: no native code changes, no native resources like icons or `Info.plist` entries, no new fonts, no Flutter version change; a patch applies to one specific release. Policy-wise, patches must not change the app's primary purpose. I treat it as a hotfix channel for Dart bugs, with the same review and testing as a normal release, and I still ship a regular store release that includes the fix.
+**Shorebird** is code push for Flutter. You build store binaries with `shorebird release`, and later publish `shorebird patch` updates that replace the Dart code (and, for recent releases, pubspec assets) of that release on users' devices: the patch downloads in the background and applies on the next launch. On iOS patched code runs in an interpreter to comply with Apple's rules. Limits: no native code changes, no native resources like icons or `Info.plist` entries, no new font families, no Flutter version change; a patch applies to one specific release. Policy-wise, patches must not change the app's primary purpose or bring new features past App Review. I treat it as a hotfix channel for Dart bugs, with the same review and testing as a normal release, and I still ship a regular store release that includes the fix.
 
 ### Q6. How do you manage secrets in a mobile CI pipeline?
 
@@ -403,7 +415,7 @@ Store them in the CI's secret store or a secrets manager, never in the repositor
 
 ### Q7. How do you make a Flutter pipeline fast?
 
-Measure each step, then: cache the Flutter SDK, pub cache and Gradle (and SwiftPM or CocoaPods artifacts on macOS); run independent stages in parallel jobs; shard tests; in a monorepo, test only changed packages and their dependents and run the full suite on main; run expensive iOS builds only when needed; cancel superseded runs with `concurrency`; use larger or self-hosted Apple silicon runners for iOS; avoid rebuilding the same artefact twice, for example by building once and promoting the same binary through tracks. A target I like is under 10 minutes for pull request feedback.
+Measure each step, then: cache the Flutter SDK, pub cache and Gradle (and SwiftPM or CocoaPods artifacts on macOS); run independent stages in parallel jobs; shard tests; in a monorepo, test only changed packages and their dependents and run the full suite on main; run expensive iOS builds only when needed; cancel superseded pull request runs with `concurrency`; use larger or self-hosted Apple silicon runners for iOS; avoid rebuilding the same artefact twice, for example by building once and promoting the same binary through tracks. A target I like is under 10 minutes for pull request feedback.
 
 > [!SENIOR]
 > Treat the pipeline as a product with service levels: time to feedback on a pull request, release lead time, change failure rate and time to restore. Own it like production code with reviews and dashboards. The biggest wins are usually organisational: a release train everyone trusts, flags so unfinished work can merge, and a culture where a red main branch is fixed or reverted within minutes.

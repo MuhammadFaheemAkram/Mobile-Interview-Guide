@@ -27,8 +27,8 @@ The Dart VM uses a **generational garbage collector**: a fast scavenger for shor
 
 ### Common leak shapes in Flutter
 
-- A `StreamSubscription`, `Timer`, `AnimationController`, `ScrollController`, `TextEditingController`, `FocusNode` or `ChangeNotifier` listener that is never cancelled or disposed. The callback closure captures the `State`, and through `context` the whole element subtree.
-- A singleton or service holding a `BuildContext`, a `State`, or a callback from a screen.
+- A `StreamSubscription`, `Timer`, running `AnimationController`, or listener on a longer-lived `ChangeNotifier` that is never cancelled, disposed or removed. The callback closure captures the `State`, and with it everything its fields and its widget reference. (An undisposed controller held only by its own `State` is collected with it; dispose it anyway, because you rarely control who else listens to it.)
+- A singleton or service holding a `BuildContext` (which keeps the element subtree alive), a `State`, or a callback from a screen.
 - Caches with no bound (a `Map` of decoded images, responses or view models keyed by ID).
 - Navigation stacks that grow forever (pushing instead of replacing in a loop).
 - Native resources: a platform view, player or database handle that is never released.
@@ -51,7 +51,7 @@ A decoded image costs **width x height x 4 bytes** (RGBA), independent of the co
 ```dart
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class ChatInput extends StatefulWidget {
   const ChatInput({super.key, required this.typingEvents, required this.onSend});
@@ -69,6 +69,7 @@ class _ChatInputState extends State<ChatInput> with SingleTickerProviderStateMix
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 600),
+    value: 1, // fully visible until someone types
   );
   StreamSubscription<bool>? _typingSub;
   Timer? _draftTimer;
@@ -76,8 +77,13 @@ class _ChatInputState extends State<ChatInput> with SingleTickerProviderStateMix
   @override
   void initState() {
     super.initState();
+    // If the parent can pass a new stream, resubscribe in didUpdateWidget.
     _typingSub = widget.typingEvents.listen((typing) {
-      typing ? _pulse.repeat(reverse: true) : _pulse.stop();
+      if (typing) {
+        _pulse.repeat(reverse: true);
+      } else {
+        _pulse.value = 1; // setting the value also stops the animation
+      }
     });
     _text.addListener(_scheduleDraftSave);
   }
@@ -91,7 +97,7 @@ class _ChatInputState extends State<ChatInput> with SingleTickerProviderStateMix
 
   @override
   void dispose() {
-    // Reverse order of creation; every resource that holds a callback is released.
+    // Stop callbacks first, then dispose what this State created.
     _draftTimer?.cancel();
     _typingSub?.cancel();
     _text.removeListener(_scheduleDraftSave);
@@ -130,14 +136,16 @@ import 'dart:async';
 import 'package:leak_tracker_flutter_testing/leak_tracker_flutter_testing.dart';
 
 FutureOr<void> testExecutable(FutureOr<void> Function() testMain) async {
-  // Every testWidgets in this package now checks that disposable objects
-  // (controllers, notifiers, focus nodes...) are disposed and garbage collected.
+  // Objects created in testWidgets (controllers, notifiers, focus nodes...) must
+  // now be disposed. Leaks are reported at the end of each test file.
   LeakTesting.enable();
+  // Off by default and experimental: also check they are garbage collected.
+  LeakTesting.settings = LeakTesting.settings.withTracked(experimentalAllNotGCed: true);
   await testMain();
 }
 ```
 
-`leak_tracker` reports three kinds of problems: objects **not disposed** before being garbage collected, objects **not GCed** after disposal (something still references them), and objects **GCed late**. The Flutter framework itself runs its tests this way. Individual tests can tune or opt out through the `experimentalLeakTesting` parameter of `testWidgets`, which is how teams adopt it gradually on a large codebase.
+`leak_tracker` reports three kinds of problems: objects **not disposed** before being garbage collected, objects **not GCed** after disposal (something still references them), and objects **GCed late**. The Flutter framework itself runs its tests this way. To adopt it gradually on a large codebase, ignore known leaking classes with `LeakTesting.settings.withIgnored(classes: [...])`. A single test can opt out through the `experimentalLeakTesting` parameter of `testWidgets`, which is documented as experimental.
 
 ### A bounded LRU cache
 
@@ -146,7 +154,7 @@ import 'dart:collection';
 
 /// Least-recently-used cache with a hard size limit.
 /// LinkedHashMap keeps insertion order, so the first key is the least recently used.
-final class LruCache<K, V> {
+final class LruCache<K, V extends Object> {
   LruCache(this.maxEntries) : assert(maxEntries > 0);
 
   final int maxEntries;
@@ -177,7 +185,7 @@ For caches whose entries vary greatly in size (images, response bodies), bound b
 ### Tuning the image cache and decode sizes
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 void configureImageCache({required bool lowMemoryDevice}) {
   final cache = PaintingBinding.instance.imageCache;
@@ -188,12 +196,14 @@ void configureImageCache({required bool lowMemoryDevice}) {
 
 /// Respond to OS memory warnings by dropping what can be rebuilt.
 final class MemoryPressureObserver with WidgetsBindingObserver {
+  MemoryPressureObserver(this.responses);
+  final LruCache<String, Object> responses;
+
   @override
   void didHaveMemoryPressure() {
-    PaintingBinding.instance.imageCache
-      ..clear() // decoded images not currently on screen
-      ..clearLiveImages();
-    // Also clear your own LRU caches here.
+    // The framework has already called imageCache.clear() for this signal.
+    // clearLiveImages() would free nothing: widgets still hold those images.
+    responses.clear(); // your own caches are your job
   }
 }
 
@@ -204,6 +214,7 @@ class Avatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final px = (40 * MediaQuery.devicePixelRatioOf(context)).round();
+    // Assumes square avatars; exact width and height would distort other shapes.
     // ResizeImage decodes at display size: 40 dp at 3x is 120 x 120 px, about 58 KB decoded.
     return CircleAvatar(
       radius: 20,
@@ -213,13 +224,14 @@ class Avatar extends StatelessWidget {
 }
 ```
 
-Register the observer with `WidgetsBinding.instance.addObserver(...)` at startup. On iOS, receiving memory warnings and reacting reduces the chance of the system terminating the app in the background.
+Register the observer with `WidgetsBinding.instance.addObserver(...)` at startup. Reacting to memory warnings reduces the chance of the system killing the app for using too much memory.
 
 ### Measuring and shrinking app size
 
 ```bash
 # Size analysis needs a single target platform. Produces a JSON breakdown
 # you open in DevTools > App Size to see Dart packages, assets and native libs.
+# It cannot be combined with --split-debug-info.
 flutter build appbundle --analyze-size --target-platform android-arm64
 flutter build apk --analyze-size --target-platform android-arm64
 flutter build ios --analyze-size
@@ -241,6 +253,7 @@ flutter symbolize -i crash.txt -d build/symbols/1.4.0+120/app.android-arm64.symb
 
 ```kotlin
 // android/app/build.gradle.kts (Kotlin DSL), release build type
+// Flutter already turns both flags on for release builds; shown here explicitly.
 android {
     buildTypes {
         release {
@@ -260,7 +273,7 @@ android {
 ```dart
 // Rarely used, heavy feature: loaded only when the user opens it.
 import 'package:my_app/features/reports/reports_screen.dart' deferred as reports;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class ReportsEntry extends StatelessWidget {
   const ReportsEntry({super.key});
@@ -286,7 +299,7 @@ On **Android**, deferred imports can become **deferred components**: separate Da
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "Dart has a garbage collector, so Flutter apps can't leak." GC only frees unreachable objects. A forgotten subscription, timer or listener keeps a `State` reachable, and through its `context` the whole element subtree, plus every image and controller it references.
+> "Dart has a garbage collector, so Flutter apps can't leak." GC only frees unreachable objects. A forgotten subscription, timer or listener on something long-lived keeps a `State` reachable, plus its widget and every model, image and controller it references.
 
 > [!TRAP]
 > "The image is 200 KB, so it uses 200 KB." Memory cost is the **decoded** size: width x height x 4 bytes. A 2 MB JPEG at 12 megapixels uses about 48 MB in memory. Always decode at display size.
@@ -307,7 +320,7 @@ On **Android**, deferred imports can become **deferred components**: separate Da
 
 ### Q1. What is a memory leak in a garbage-collected language like Dart?
 
-An object that is no longer needed but is still reachable from a GC root, so the collector cannot free it. In Flutter the usual roots are statics, singletons, long-lived streams and notifiers, timers, and platform callbacks. The typical chain is: a service's stream holds a subscription, the subscription's closure captures a `State`, the `State` holds its `context`, and the element tree hangs off that. One missing `cancel()` can keep a whole screen and its images alive after the user left.
+An object that is no longer needed but is still reachable from a GC root, so the collector cannot free it. In Flutter the usual roots are statics, singletons, long-lived streams and notifiers, timers, and platform callbacks. The typical chain is: a service's stream holds a subscription, the subscription's closure captures a `State`, and the `State` holds its widget, controllers, models and image handles. (The framework clears the `State`'s link to its element on unmount, but a stored `BuildContext` still keeps the element subtree.) One missing `cancel()` can keep a screen's data and images alive after the user left.
 
 ### Q2. How do you find a leak with DevTools?
 
@@ -315,7 +328,7 @@ Run in profile mode (or debug for exploration), open the Memory view and watch t
 
 ### Q3. What is `leak_tracker` and how do you use it?
 
-A Flutter team package that tracks disposable objects (controllers, notifiers, focus nodes and your own classes that opt in) and reports those not disposed, not garbage collected after disposal, or collected late. The practical use is in tests: enable it in `flutter_test_config.dart` with `LeakTesting.enable()` from `leak_tracker_flutter_testing`, and every widget test fails when it leaks. On a large codebase, adopt it gradually by ignoring known leaks and burning them down.
+A Flutter team package that tracks disposable objects (controllers, notifiers, focus nodes and your own classes that opt in) and reports those not disposed and, if you turn that check on, those not garbage collected after disposal or collected late. The practical use is in tests: enable it in `flutter_test_config.dart` with `LeakTesting.enable()` from `leak_tracker_flutter_testing`, and a test file fails when any of its widget tests leaks; by default only missing `dispose` calls count, and the garbage collection check is an experimental setting. On a large codebase, adopt it gradually by ignoring known leaks and burning them down.
 
 ### Q4. What must you dispose in a StatefulWidget?
 
@@ -323,11 +336,11 @@ Anything you create that holds resources or callbacks: `AnimationController`, `T
 
 ### Q5. Why do images dominate memory in Flutter apps and how do you control it?
 
-Because decoded size is width times height times four bytes and photos are large. Control it by decoding at display size (`cacheWidth`/`cacheHeight`, `ResizeImage`), serving appropriately sized images from the backend or CDN, bounding the `ImageCache` (`maximumSize`, `maximumSizeBytes`), clearing caches on `didHaveMemoryPressure`, and using lazy lists so offscreen images are released. For galleries, use thumbnails in the grid and full resolution only on the detail page.
+Because decoded size is width times height times four bytes and photos are large. Control it by decoding at display size (`cacheWidth`/`cacheHeight`, `ResizeImage`), serving appropriately sized images from the backend or CDN, bounding the `ImageCache` (`maximumSize`, `maximumSizeBytes`), clearing your own caches on `didHaveMemoryPressure` (the framework already clears the `ImageCache` then), and using lazy lists so offscreen images can be evicted. For galleries, use thumbnails in the grid and full resolution only on the detail page.
 
 ### Q6. How do large lists affect memory?
 
-The builder constructors keep only visible items and a cache extent alive, so widget and element memory stays flat. The data model is a different story: holding 50,000 rich model objects, each with decoded images or large strings, can cost far more than the widgets. Paginate, keep lightweight models in the list and load details on demand, and avoid `ListView(children: ...)` or `shrinkWrap` on long lists, which build everything at once.
+The builder constructors keep only visible items and a cache extent alive, so widget and element memory stays flat. The data model is a different story: holding 50,000 rich model objects, each with decoded images or large strings, can cost far more than the widgets. Paginate, keep lightweight models in the list and load details on demand, and avoid `ListView(children: ...)`, which creates every child widget up front, and `shrinkWrap` inside an unbounded parent, which builds and lays out every item.
 
 ### Q7. How would you design a cache that cannot grow without bound?
 
@@ -342,7 +355,7 @@ Per platform, on what users actually download. For Android, build an App Bundle 
 
 ### Q9. What levers reduce Android download size?
 
-Ship an App Bundle so Play serves only the user's ABI and screen density. Enable R8 (`isMinifyEnabled`) and resource shrinking (`isShrinkResources`). Keep icon tree shaking on. Remove unused packages, whose native SDKs are often the biggest items. Compress and resize assets, prefer vector or WebP, and move large rarely used assets to on-demand download. Use deferred components for big optional features. For sideloaded APKs, `--split-per-abi`. `--split-debug-info` also removes Dart debug symbols from the binary.
+Ship an App Bundle so Play serves only the user's ABI and screen density. Keep R8 (`isMinifyEnabled`) and resource shrinking (`isShrinkResources`) on, as Flutter release builds do by default, and avoid overly broad keep rules. Keep icon tree shaking on. Remove unused packages, whose native SDKs are often the biggest items. Compress and resize assets, prefer vector or WebP, and move large rarely used assets to on-demand download. Use deferred components for big optional features. For sideloaded APKs, `--split-per-abi`. `--split-debug-info` also removes Dart debug symbols from the binary.
 
 ### Q10. What do `--obfuscate` and `--split-debug-info` do?
 
@@ -370,13 +383,13 @@ Crash reports show OOM on 3 GB devices. The feed shows user photos in a `ListVie
 
 1. Reproduce in profile mode on a low-end device and watch external memory in DevTools while scrolling: it climbs because each photo is decoded at full camera resolution.
 2. Decode feed images at display size: `cacheWidth` from the item width times device pixel ratio, or `ResizeImage`. Request resized images from the CDN as well, which also cuts bandwidth.
-3. Bound the image cache in bytes for low-memory devices and clear it in `didHaveMemoryPressure`.
+3. Bound the image cache in bytes for low-memory devices, and drop your own caches in `didHaveMemoryPressure` (the framework clears the image cache itself).
 4. Load full resolution only on the detail page, and evict it when the page is popped.
 5. Check for leaks while navigating feed to detail and back ten times with a snapshot diff; look for retained detail states or zoom controllers.
 6. Add a regression check: a scripted scroll in a performance test on a low-memory device, tracking peak memory.
 
 ```dart
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class FeedPhoto extends StatelessWidget {
   const FeedPhoto({super.key, required this.url});
@@ -410,7 +423,7 @@ The Android App Bundle download for arm64 is 48 MB. Product wants it under 40 MB
 #### Solution
 
 1. **Measure**: `flutter build appbundle --analyze-size --target-platform android-arm64`, open the JSON in DevTools App Size, and list the top contributors: Dart code by package, assets, native libraries.
-2. **Native SDKs**: usually the biggest wins. Remove unused plugins, replace a heavy SDK with a lighter one or a REST call, and check that R8 and resource shrinking are enabled.
+2. **Native SDKs**: usually the biggest wins. Remove unused plugins, replace a heavy SDK with a lighter one or a REST call, and check that nobody turned off R8 and resource shrinking.
 3. **Assets**: convert PNGs to WebP or vectors, remove unused images and animation files, drop unused font weights, and subset large fonts.
 4. **Dart code**: `--split-debug-info` (and `--obfuscate` if you also want it), remove dead features and unused packages, keep icon tree shaking on.
 5. **On-demand delivery**: move an optional, heavy feature (for example a document scanner with an ML model) to a deferred component, or download its model at first use.
@@ -421,7 +434,7 @@ The Android App Bundle download for arm64 is 48 MB. Product wants it under 40 MB
 - A Dart leak is a reachable object that should be gone; roots are statics, singletons, streams, timers and platform callbacks.
 - Dispose what you create, cancel what you listen to, remove listeners you added; check `mounted` after awaits.
 - DevTools Memory: watch for a staircase, diff heap snapshots, follow the retaining path.
-- `leak_tracker` in widget tests catches not-disposed and not-GCed objects automatically.
+- `leak_tracker` in widget tests catches undisposed objects, and with an experimental setting objects that are never garbage collected.
 - Decoded images cost width x height x 4 bytes; decode at display size and bound the image cache.
 - Caches need bounds (LRU by count or bytes), TTLs and memory-pressure handling.
 - Measure size on what users download: App Bundle per ABI on Android, app thinning report on iOS.

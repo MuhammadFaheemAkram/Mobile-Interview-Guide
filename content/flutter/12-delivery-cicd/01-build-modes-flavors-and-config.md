@@ -18,7 +18,7 @@ Interviewers ask about build modes to test whether you understand what really ru
 | Mode | Dart compilation | Assertions and debug tools | Performance | Runs on |
 | --- | --- | --- | --- | --- |
 | **Debug** | JIT in the Dart VM, with hot reload | `assert` on, service extensions, debug banner, slow-mode checks | Slow, not representative | Devices, emulators, simulators |
-| **Profile** | AOT to native machine code | Asserts off, tracing and DevTools performance tools on | Close to release | Physical devices only (not emulators or simulators) |
+| **Profile** | AOT to native machine code | Asserts off, tracing and DevTools performance tools on | Close to release | Physical devices; an Android emulator also runs it (useless numbers), the iOS Simulator does not |
 | **Release** | AOT, tree-shaken, optimised | Asserts and service extensions removed | Production | Devices; what users get |
 
 Three consequences worth stating in an interview:
@@ -75,11 +75,12 @@ plugins {
 // Signing secrets come from a file that is never committed; CI writes it from secrets.
 val keystoreProperties = Properties().apply {
     val file = rootProject.file("key.properties")
-    if (file.exists()) load(FileInputStream(file))
+    if (file.exists()) FileInputStream(file).use { load(it) }
 }
 
 android {
     namespace = "com.example.rides"
+    compileSdk = flutter.compileSdkVersion
 
     defaultConfig {
         applicationId = "com.example.rides"
@@ -112,7 +113,7 @@ android {
         create("release") {
             keyAlias = keystoreProperties["keyAlias"] as String?
             keyPassword = keystoreProperties["keyPassword"] as String?
-            storeFile = (keystoreProperties["storeFile"] as String?)?.let(::file)
+            storeFile = (keystoreProperties["storeFile"] as String?)?.let { file(it) }
             storePassword = keystoreProperties["storePassword"] as String?
         }
     }
@@ -120,11 +121,15 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("release")
-            isMinifyEnabled = true   // R8 for Kotlin/Java code
+            isMinifyEnabled = true   // R8; Flutter already defaults both flags to true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
+}
+
+flutter {
+    source = "../.."
 }
 ```
 
@@ -283,7 +288,7 @@ On Android a second flavor dimension (`brand`) combines with `environment`. On i
 > "We store the API key in `--dart-define`, so it is not in the source code, which makes it secure." It is not in the repository, but it is in the binary as plain data. Anyone can extract it from the APK or IPA. dart-define is for configuration. Anything secret must stay on a server, with the app authenticating to that server.
 
 > [!TRAP]
-> "Profile mode on the iOS simulator shows the app is fast." Profile mode does not run on simulators or emulators, and debug mode numbers are meaningless. Performance must be measured in profile mode on a physical device, ideally a low-end one.
+> "Profile mode on the iOS simulator shows the app is fast." Profile mode does not run on the iOS Simulator at all, so that was a debug build, whose numbers are meaningless. An Android emulator does run profile mode, but it doesn't perform like a phone. Performance must be measured in profile mode on a physical device, ideally a low-end one.
 
 > [!WARNING]
 > Building with `--obfuscate` without keeping the `--split-debug-info` output, or without uploading it to your crash reporter, makes every production Dart stack trace unreadable. Archive symbols per build number as a CI artifact and upload them in the same pipeline step that builds the release.
@@ -298,7 +303,7 @@ On Android a second flavor dimension (`brand`) combines with `environment`. On i
 
 ### Q1. What is the difference between debug, profile and release builds?
 
-**Debug** compiles Dart just-in-time in the VM, enabling hot reload, assertions, service extensions and debugging; it is slow and not representative. **Profile** compiles ahead of time like release but keeps tracing and DevTools performance support; it runs only on physical devices and is the mode for measuring performance. **Release** is AOT-compiled, tree-shaken and stripped of asserts and debug tooling; it is what users get. `kDebugMode`, `kProfileMode` and `kReleaseMode` are compile-time constants, so mode-specific code is removed from other builds.
+**Debug** compiles Dart just-in-time in the VM, enabling hot reload, assertions, service extensions and debugging; it is slow and not representative. **Profile** compiles ahead of time like release but keeps tracing and DevTools performance support; it is the mode for measuring performance, on a physical device (the iOS Simulator cannot run it). **Release** is AOT-compiled, tree-shaken and stripped of asserts and debug tooling; it is what users get. `kDebugMode`, `kProfileMode` and `kReleaseMode` are compile-time constants, so mode-specific code is removed from other builds.
 
 ### Q2. What are flavors and when do you need them?
 
@@ -341,7 +346,7 @@ Make configuration impossible to mix. Each flavor has exactly one defines file, 
 
 ### Q11. How do you reduce app size?
 
-Measure first with `flutter build appbundle --analyze-size` (or `apk`/`ipa`) and DevTools' app size tool. Then: ship an App Bundle so Play delivers per-ABI and per-density splits; use `--split-debug-info` to strip symbols; enable R8 and resource shrinking on Android; compress and resize images, prefer vector assets and remove unused ones; subset icon fonts (Flutter tree-shakes Material icons by default in release); audit plugins that pull large native SDKs; and consider deferred components on Android for rarely used features. Track size per release in CI so growth is visible.
+Measure first with `flutter build appbundle --analyze-size` (or `apk`/`ipa`) and DevTools' app size tool. Then: ship an App Bundle so Play delivers per-ABI and per-density splits; use `--split-debug-info` to strip symbols; keep R8 and resource shrinking on for Android (Flutter's release default); compress and resize images, prefer vector assets and remove unused ones; keep icon tree shaking on (Flutter subsets icon fonts by default in release); audit plugins that pull large native SDKs; and consider deferred components on Android for rarely used features. Track size per release in CI so growth is visible.
 
 ### Q12. What are flavor-specific assets and appFlavor?
 
@@ -349,7 +354,7 @@ Since recent Flutter versions, `pubspec.yaml` can declare an asset path with a `
 
 ## Recap
 
-- Debug is JIT with tooling, profile is AOT with tracing on physical devices, release is AOT and stripped.
+- Debug is JIT with tooling, profile is AOT with tracing (measure on physical devices), release is AOT and stripped.
 - Never measure performance in debug or on emulators.
 - Flavors map to Gradle product flavors and Xcode schemes plus configurations; use them when native settings differ.
 - `--dart-define-from-file` gives compile-time config read with `const String.fromEnvironment`; it is never secret.

@@ -27,13 +27,13 @@ Dart changes the textbook versions of these patterns. **Factory constructors** a
 
 ### Lazy initialisation and isolates
 
-A top-level or static `final` variable with an initialiser is evaluated **the first time it is read**, not at program start. Dart runs one isolate's code on one thread, so there is no double-checked locking problem inside an isolate. But each isolate has **its own copy of every static**, so a "singleton" is per isolate. An object you create in the main isolate does not exist in an `Isolate.run` worker; the worker gets a fresh, uninitialised static.
+A top-level or static `final` variable with an initialiser is evaluated **the first time it is read**, not at program start. An isolate runs its Dart code on one thread at a time, so there is no double-checked locking problem inside an isolate. But each isolate has **its own copy of every static**, so a "singleton" is per isolate. An object you create in the main isolate does not exist in an `Isolate.run` worker; the worker gets a fresh, uninitialised static.
 
 ```mermaid
 flowchart LR
   A["Main isolate"] --> B["AnalyticsClient.instance A"]
   C["Worker isolate"] --> D["AnalyticsClient.instance B"]
-  B -.-> E["No shared memory"]
+  B -.-> E["Statics are not shared"]
   D -.-> E
 ```
 
@@ -98,7 +98,7 @@ The fix is to separate **"there is one instance"** (a lifetime decision, made in
 | --- | --- | --- |
 | How a class gets a dependency | Pulls it: `getIt<RideRepository>()` | Receives it: `RideViewModel(this._rides)` |
 | Dependencies visible in the signature | No | Yes |
-| Missing registration detected | At runtime, on first lookup | At compile time, the constructor will not compile |
+| Missing registration detected | At runtime, on first lookup | At compile time: a constructor call without it does not compile (a Provider lookup still fails at runtime) |
 | Works outside the widget tree | Yes | Yes |
 | Typical Flutter tools | `get_it`, `injectable` | Plain constructors, Provider, Riverpod |
 
@@ -117,7 +117,9 @@ void configure() {
 // Only the route builder touches the locator; RideViewModel never does.
 GoRoute(
   path: '/ride',
-  builder: (context, state) => RideScreen(viewModel: getIt<RideViewModel>()),
+  // Pass a factory: builder can run many times. The screen's State calls it
+  // once in initState and disposes the view model in dispose.
+  builder: (context, state) => RideScreen(createViewModel: () => getIt<RideViewModel>()),
 );
 ```
 
@@ -243,7 +245,7 @@ flowchart TD
   C --> CS["CupertinoSwitch"]
 ```
 
-When **not** to use it: if you only have one product (just a button), a Factory Method is enough. And for adaptive UI, many teams find `.adaptive` constructors (`Switch.adaptive`, `CircularProgressIndicator.adaptive`) or a single `if (Platform.isIOS)` in a design-system widget simpler than a factory hierarchy.
+When **not** to use it: if you only have one product (just a button), a Factory Method is enough. And for adaptive UI, many teams find `.adaptive` constructors (`Switch.adaptive`, `CircularProgressIndicator.adaptive`) or a single `defaultTargetPlatform == TargetPlatform.iOS` check in a design-system widget simpler than a factory hierarchy.
 
 ### Builder
 
@@ -326,7 +328,7 @@ final routePath = Path()
   ..quadraticBezierTo(control.dx, control.dy, end.dx, end.dy);
 ```
 
-Flutter also uses builder **callbacks** everywhere (`ListView.builder`, `LayoutBuilder`, `StreamBuilder`). Those are a different idea: deferring creation of children until they are needed. Do not confuse them with the GoF Builder in an interview.
+Flutter also uses builder **callbacks** everywhere (`ListView.builder`, `LayoutBuilder`, `StreamBuilder`). Those are a different idea: a callback the framework calls when it needs a child or has new input for it. Do not confuse them with the GoF Builder in an interview.
 
 > [!TRAP]
 > Writing a Java-style builder for a class with five optional fields is a Dart code smell. Named parameters with defaults, plus `copyWith`, already give readable construction. Reserve Builder for genuinely incremental or validated assembly, such as a request built by several interceptors or a complex `SliverList` configuration assembled from feature flags.
@@ -380,12 +382,12 @@ final danger = Theme.of(context).textTheme.bodyMedium!.copyWith(
 
 ### Object Pool, briefly
 
-**Object Pool** reuses expensive objects instead of creating and destroying them. Dart's garbage collector is generational and very fast at short-lived allocations, so pooling ordinary objects is almost always a pessimisation. It is worth it only for expensive **native or I/O resources**:
+**Object Pool** reuses expensive objects instead of creating and destroying them. Dart's garbage collector is generational and very fast at short-lived allocations, so pooling ordinary objects is almost always a pessimisation. It is worth it only for things that are **expensive to create**, mostly native or I/O resources:
 
 - database connections (a SQLite plugin with a fixed set of connections),
 - HTTP connections (`http.Client` and `HttpClient` already keep a connection pool; create one client and reuse it),
-- decoded images (Flutter's `ImageCache` is effectively a bounded pool keyed by provider),
-- `Paint` and `Path` objects inside a hot `CustomPainter.paint`, cached as fields rather than allocated per frame.
+- decoded images (Flutter's `ImageCache` is a bounded cache keyed by the image provider's key),
+- complex `Path`s and laid-out `TextPainter`s in a hot `CustomPainter.paint`, cached rather than rebuilt per frame (a plain `Paint` is cheap).
 
 ```dart
 // The most common real "pool" mistake: a new client per request.
@@ -403,7 +405,7 @@ Future<Ride> fetchRide(String id) async {
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> A static singleton in Dart is **per isolate**. Code that runs in `Isolate.run` or a background isolate for push handling sees a fresh, uninitialised instance. If your Firebase messaging background handler reads `AuthSession.instance.token`, it gets nothing. Re-initialise what the isolate needs, or pass data in the message.
+> A static singleton in Dart is **per isolate**. Code that runs in `Isolate.run` or a background isolate for push handling sees a fresh, uninitialised instance. If your Firebase Messaging background handler reads `AuthSession.instance.token` on Android, where it runs in its own isolate, it gets nothing. Re-initialise what the isolate needs, or pass data in the message.
 
 > [!TRAP]
 > Dart singletons keep their state across **hot reload** (that is the point of hot reload) and are re-created on **hot restart**, but native-side singletons in plugins survive both, which confuses debugging. More importantly, Dart singletons **survive between tests** in one test file. A test that sets `FeatureFlags.instance.apply({...})` changes the result of the next test. Reset global state in `setUp`, or better, inject.
@@ -415,7 +417,7 @@ Future<Ride> fetchRide(String id) async {
 
 ### Q1. How do you implement a singleton in Dart, and is it thread-safe?
 
-Private named constructor, a `static final` instance, and optionally a `factory` constructor that returns it. Static fields with initialisers are lazily evaluated on first access. Inside one isolate, Dart code runs on a single thread, so there is no race and no need for double-checked locking. Across isolates there is no sharing at all: each isolate has its own static state, so you effectively have one singleton per isolate. That is the important nuance for push-notification background handlers and `Isolate.run` workers.
+Private named constructor, a `static final` instance, and optionally a `factory` constructor that returns it. Static fields with initialisers are lazily evaluated on first access. Inside one isolate, Dart code runs on a single thread, so there is no race and no need for double-checked locking. Across isolates static state is not shared: each isolate has its own copy, so you effectively have one singleton per isolate. That is the important nuance for push-notification background handlers on Android and `Isolate.run` workers.
 
 ### Q2. What is wrong with singletons, exactly?
 
@@ -431,7 +433,7 @@ Factory Method creates **one product** and lets a subclass or a factory function
 
 ### Q5. What is a factory constructor in Dart and how is it different from a generative constructor?
 
-A generative constructor always creates a new instance of exactly its class and can initialise `final` fields through an initialiser list. A `factory` constructor is a function that must return an instance of the class or a subtype; it can return a cached instance, choose a subtype, or delegate to another constructor. It has no access to `this` and cannot use an initialiser list. Use cases: singletons, caches keyed by an id, `fromJson` that picks a subtype, and redirecting factories such as `const factory Result.ok(T value) = Ok;`.
+A generative constructor creates a new instance of exactly its class (or, in a `const` expression, the shared canonical one) and can initialise `final` fields through an initialiser list. A `factory` constructor is a function that must return an instance of the class or a subtype; it can return a cached instance, choose a subtype, or delegate to another constructor. It has no access to `this` and cannot use an initialiser list. Use cases: singletons, caches keyed by an id, `fromJson` that picks a subtype, and redirecting factories such as `const factory Result.ok(T value) = Ok;`.
 
 ### Q6. When is a Builder justified in Dart?
 
@@ -447,11 +449,11 @@ Rarely for plain objects, because Dart's generational GC makes short-lived alloc
 
 ### Q9. How would you initialise a singleton that needs async setup, like remote config?
 
-Not in a constructor. Options: a static `Future<RemoteConfigService> create()` awaited in `main` before `runApp`; `registerSingletonAsync` in get_it with `await getIt.allReady()` or `isReady<T>()`; or an `AsyncNotifier` / `FutureProvider` in Riverpod so the UI can show loading. I avoid blocking the first frame on network: I load cached values synchronously, start the app, and refresh in the background, because a remote config fetch on a 2G connection should never delay the splash screen.
+Not in a constructor. Options: a static `Future<RemoteConfigService> create()` awaited in `main` before `runApp`; `registerSingletonAsync` in get_it with `await getIt.allReady()` or `isReady<T>()`; or an `AsyncNotifier` / `FutureProvider` in Riverpod so the UI can show loading. I avoid blocking the first frame on network: I load the last cached values from local storage, start the app, and refresh in the background, because a remote config fetch on a 2G connection should never hold the user on the splash screen.
 
 ### Q10. How would you design creation of payment providers for a white-label app shipped to 12 clients?
 
-I would define a `PaymentsKit` abstract factory per brand that creates the payment provider, the checkout sheet widget and the receipt formatter as one family. The concrete kit is chosen once from the flavor or brand config at the composition root and registered in DI. Features depend only on the abstract interfaces. Each client's kit lives in its own package so a client-specific SDK never ends up in another client's binary, which matters for app size and for licensing. New clients add a package and a registration line; checkout code does not change.
+I would define a `PaymentsKit` abstract factory per brand that creates the payment provider, the checkout sheet widget and the receipt formatter as one family. The concrete kit is created once at each brand's composition root and registered in DI. Features depend only on the abstract interfaces. Each client's kit lives in its own package, and each client gets a thin app package that depends only on its own kit. A flavor alone is not enough, because Flutter links every plugin in the app's `pubspec.yaml` into every flavor. That keeps one client's SDK out of another client's binary, which matters for app size and licensing. New clients add a kit and a thin app; checkout code does not change.
 
 > [!SENIOR]
 > The senior angle on creational patterns is **where creation happens**. Concentrate all `new`-ing of services in a composition root per app or per feature, so lifetimes, environment switches and test overrides live in one place. Everywhere else, objects receive their collaborators. That single rule makes most creational patterns an implementation detail of the root rather than something every engineer has to reason about.

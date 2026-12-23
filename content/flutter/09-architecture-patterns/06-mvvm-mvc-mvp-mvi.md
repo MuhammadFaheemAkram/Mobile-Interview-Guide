@@ -9,7 +9,7 @@ tags: [architecture, mvvm, mvi, bloc, mvc, mvp, presentation-layer]
 
 MVC, MVP, MVVM and MVI are **presentation patterns**: they answer "where does UI logic live, and how does the screen learn about changes?". They are not whole-app architectures; each one sits in the presentation layer and talks to repositories or use cases below it.
 
-Flutter interviews ask about them for two reasons. First, the Flutter team now publishes an official **app architecture guide** that recommends **MVVM** with views, view models, repositories and services, so "explain the recommended architecture" is a fair question. Second, BLoC, the most common state management library in large Flutter codebases, is effectively **MVI**: unidirectional data flow from events to states. A senior candidate should explain all four, show how each looks in Dart, and argue which one fits a given team.
+Flutter interviews ask about them for two reasons. First, the Flutter team now publishes an official **app architecture guide** that recommends **MVVM** with views, view models, repositories and services, so "explain the recommended architecture" is a fair question. Second, BLoC, one of the most common state management libraries in large Flutter codebases, is effectively **MVI**: unidirectional data flow from events to states. A senior candidate should explain all four, show how each looks in Dart, and argue which one fits a given team.
 
 ## How it works under the hood
 
@@ -139,7 +139,7 @@ class _PromoScreenState extends State<PromoScreen> implements PromoView {
 }
 ```
 
-The `mounted` checks everywhere are the tell: the presenter pushes into the view, so it must know whether the view still exists. MVVM and MVI invert that, and the problem disappears.
+The `mounted` checks everywhere are the tell: the presenter pushes into the view, so it must know whether the view still exists. MVVM and MVI invert that: the view subscribes and unsubscribes, and the view model never touches it. What remains is smaller: a view model must not notify, and a bloc must not emit, after it is disposed.
 
 ### MVVM per the official guide: a chat conversation
 
@@ -164,7 +164,9 @@ class ChatApiService {
         queryParameters: {'before': ?before}, // null-aware map entry: omitted when null
       );
       return Result.ok([
-        for (final m in res.data!) MessageDto.fromJson(m as Map<String, dynamic>),
+        // tryParse returns null for a message it cannot read, so one bad item
+        // does not hide the rest.
+        for (final m in res.data!) ?MessageDto.tryParse(m),
       ]);
     } on DioException catch (e) {
       return Result.error(e);
@@ -177,19 +179,23 @@ class ChatApiService {
         '/v1/conversations/$conversationId/messages',
         data: {'text': text, 'client_id': clientId}, // client_id makes retries idempotent
       );
-      return Result.ok(MessageDto.fromJson(res.data!));
+      final dto = MessageDto.tryParse(res.data);
+      if (dto == null) return const Result.error(FormatException('Unreadable message'));
+      return Result.ok(dto);
     } on DioException catch (e) {
       return Result.error(e);
     }
   }
 
   Stream<MessageDto> incoming(String conversationId) =>
-      _sockets.channel('conversation:$conversationId').map(MessageDto.fromJson);
+      _sockets
+          .channel('conversation:$conversationId')
+          .expand((json) => [?MessageDto.tryParse(json)]);
 }
 ```
 
 > [!NOTE]
-> `{'before': ?before}` uses Dart's null-aware map entry syntax (Dart 3.8), which omits the entry when the value is null. On older SDKs, write `{if (before != null) 'before': before}`.
+> `{'before': ?before}` uses Dart's null-aware elements (Dart 3.8), which omit the entry when the value is null; `[?x]` does the same in a list. On older SDKs, write `{if (before != null) 'before': before}`.
 
 #### Repository: source of truth, exposes domain models
 
@@ -198,7 +204,8 @@ class ChatApiService {
 abstract class ChatRepository {
   Stream<List<Message>> watch(String conversationId);
   Future<Result<void>> loadOlder(String conversationId);
-  Future<Result<Message>> send(String conversationId, String text);
+  /// To retry a failed message, pass its [clientId] so the server can deduplicate.
+  Future<Result<Message>> send(String conversationId, String text, {String? clientId});
 }
 
 class ChatRepositoryRemote implements ChatRepository {
@@ -216,27 +223,34 @@ class ChatRepositoryRemote implements ChatRepository {
   final _controllers = <String, StreamController<List<Message>>>{};
 
   @override
-  Stream<List<Message>> watch(String id) {
-    final controller = _controllers.putIfAbsent(id, () {
-      late final StreamController<List<Message>> c;
-      StreamSubscription<MessageDto>? live;
-      c = StreamController<List<Message>>.broadcast(
-        onListen: () {
-          c.add(_cache[id] ?? const []);
-          live = _api.incoming(id).listen((dto) => _upsert(id, dto.toDomain(_me)));
-          unawaited(loadOlder(id)); // first page, fire and forget
-        },
-        onCancel: () => live?.cancel(),
-      );
-      return c;
-    });
-    return controller.stream;
-  }
+  Stream<List<Message>> watch(String id) => Stream.multi((out) {
+        out.add(_cache[id] ?? const []); // every listener starts with the current list
+        final sub = _changes(id).stream.listen(out.add);
+        out.onCancel = sub.cancel;
+      });
+
+  StreamController<List<Message>> _changes(String id) => _controllers.putIfAbsent(id, () {
+        StreamSubscription<MessageDto>? live;
+        return StreamController<List<Message>>.broadcast(
+          onListen: () {
+            live = _api.incoming(id).listen((dto) => _upsert(id, dto.toDomain(_me)));
+            // Newest page on every open, to pick up what arrived while nobody listened.
+            // Production code pages back until it meets the cache, or a gap stays.
+            unawaited(_load(id));
+          },
+          onCancel: () => live?.cancel(),
+        );
+      });
 
   @override
-  Future<Result<void>> loadOlder(String id) async {
-    final oldest = _cache[id]?.lastOrNull?.id;
-    switch (await _api.history(id, before: oldest)) {
+  Future<Result<void>> loadOlder(String id) {
+    // Pending and failed messages have no server id yet.
+    final oldest = _cache[id]?.where((m) => m.id != null).lastOrNull?.id;
+    return _load(id, before: oldest);
+  }
+
+  Future<Result<void>> _load(String id, {String? before}) async {
+    switch (await _api.history(id, before: before)) {
       case Ok(:final value):
         for (final dto in value) {
           _upsert(id, dto.toDomain(_me), notify: false);
@@ -249,8 +263,8 @@ class ChatRepositoryRemote implements ChatRepository {
   }
 
   @override
-  Future<Result<Message>> send(String id, String text) async {
-    final clientId = _uuid.v4();
+  Future<Result<Message>> send(String id, String text, {String? clientId}) async {
+    clientId ??= _uuid.v4();
     // Optimistic insert: the UI shows the message immediately as pending.
     _upsert(id, Message.pending(clientId: clientId, text: text, authorId: _me));
     final result = await _api.send(id, text, clientId);
@@ -260,6 +274,8 @@ class ChatRepositoryRemote implements ChatRepository {
         _upsert(id, sent); // replaces the pending message, matched by clientId
         return Result.ok(sent);
       case Error(:final error):
+        final echo = _cache[id]!.where((m) => m.clientId == clientId && m.id != null).firstOrNull;
+        if (echo != null) return Result.ok(echo); // the socket already delivered it
         _upsert(id, Message.failed(clientId: clientId, text: text, authorId: _me));
         return Result.error(error);
     }
@@ -269,7 +285,7 @@ class ChatRepositoryRemote implements ChatRepository {
     final list = [...?_cache[id]]..removeWhere((e) => e.sameAs(m));
     list
       ..add(m)
-      ..sort((a, b) => b.sentAt.compareTo(a.sentAt)); // newest first
+      ..sort((a, b) => b.sentAt.compareTo(a.sentAt)); // newest first; better: the server's sequence
     _cache[id] = List.unmodifiable(list);
     if (notify) _emit(id);
   }
@@ -287,6 +303,9 @@ class ChatViewModel extends ChangeNotifier {
       : _repository = repository {
     loadOlder = Command0<void>(() => _repository.loadOlder(conversationId));
     send = Command1<Message, String>(_send);
+    retry = Command1<Message, Message>(
+      (m) => _repository.send(conversationId, m.text, clientId: m.clientId),
+    );
     _sub = _repository.watch(conversationId).listen((messages) {
       _messages = messages;
       notifyListeners();
@@ -299,6 +318,7 @@ class ChatViewModel extends ChangeNotifier {
 
   late final Command0<void> loadOlder;
   late final Command1<Message, String> send;
+  late final Command1<Message, Message> retry;
 
   List<Message> _messages = const [];
   List<Message> get messages => _messages;
@@ -314,12 +334,13 @@ class ChatViewModel extends ChangeNotifier {
     _sub.cancel();
     loadOlder.dispose();
     send.dispose();
+    retry.dispose();
     super.dispose();
   }
 }
 ```
 
-`Command0` and `Command1` are the small `ChangeNotifier`-based classes shown in the Behavioral Patterns topic: each tracks `running`, `error`, `completed` and its last `Result`, and ignores `execute` while already running.
+`Command0` and `Command1` are the small `ChangeNotifier`-based classes shown in the Behavioral Patterns topic: each tracks `running`, `error`, `completed` and its last `Result`, and ignores `execute` while already running. A send can outlive the screen, so they must also skip `notifyListeners` once disposed.
 
 #### View: minimal logic, binds to the view model
 
@@ -342,12 +363,16 @@ class _ChatScreenState extends State<ChatScreen> {
     widget.viewModel.send.addListener(_onSendChanged); // one-off effects live here
   }
 
+  void _submit() {
+    final text = _input.text;
+    if (text.trim().isEmpty) return;
+    _input.clear(); // from here on the pending bubble shows the text
+    widget.viewModel.send.execute(text);
+  }
+
   void _onSendChanged() {
     final send = widget.viewModel.send;
-    if (send.completed) {
-      _input.clear();
-      send.clearResult();
-    } else if (send.error) {
+    if (send.error) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Message not sent. Tap it to retry.')),
       );
@@ -373,7 +398,13 @@ class _ChatScreenState extends State<ChatScreen> {
             builder: (context, _) => ListView.builder(
               reverse: true,
               itemCount: vm.messages.length,
-              itemBuilder: (context, i) => MessageBubble(message: vm.messages[i]),
+              itemBuilder: (context, i) {
+                final message = vm.messages[i]; // the list may shift before a tap
+                return MessageBubble(
+                  message: message,
+                  onRetry: () => vm.retry.execute(message),
+                );
+              },
             ),
           ),
         ),
@@ -384,7 +415,7 @@ class _ChatScreenState extends State<ChatScreen> {
               listenable: vm.send,
               builder: (context, _) => IconButton(
                 icon: const Icon(Icons.send),
-                onPressed: vm.send.running ? null : () => vm.send.execute(_input.text),
+                onPressed: vm.send.running ? null : _submit,
               ),
             ),
           ],
@@ -413,20 +444,22 @@ MultiProvider(
   child: const App(),
 );
 
-// Route builder creates the view model and hands it to the view.
+// The provider creates the view model once per conversation and disposes it.
 GoRoute(
   path: '/chat/:id',
-  builder: (context, state) => ChatScreen(
-    viewModel: ChatViewModel(
+  builder: (context, state) => ChangeNotifierProvider(
+    key: ValueKey(state.pathParameters['id']), // a new id gets a new view model
+    create: (context) => ChatViewModel(
       repository: context.read(),
       conversationId: state.pathParameters['id']!,
     ),
+    child: Builder(builder: (context) => ChatScreen(viewModel: context.read())),
   ),
 );
 ```
 
 > [!WARNING]
-> A view model created inside a route builder is not disposed by anyone unless you arrange it. Either create it in a `StatefulWidget` that disposes it, use `ChangeNotifierProvider(create: ...)` which disposes for you, or use a Riverpod `autoDispose` notifier. Leaked view models keep socket subscriptions alive.
+> A view model created directly in a route builder (`ChatScreen(viewModel: ChatViewModel(...))`) is not disposed by anyone, and a new one is created each time the builder runs again. Either create it in a `StatefulWidget` that disposes it, use `ChangeNotifierProvider(create: ...)` which disposes for you, or use a Riverpod `autoDispose` notifier. Leaked view models keep socket subscriptions alive.
 
 #### Testing the view model
 
@@ -440,7 +473,7 @@ class FakeChatRepository implements ChatRepository {
   @override
   Future<Result<void>> loadOlder(String id) async => const Result.ok(null);
   @override
-  Future<Result<Message>> send(String id, String text) async => nextSend;
+  Future<Result<Message>> send(String id, String text, {String? clientId}) async => nextSend;
 }
 
 void main() {
@@ -504,8 +537,9 @@ final class PlaceChosen extends PlaceSearchState {
   final Place place;
 }
 
-// Debounce then restart: wait for typing to pause, and cancel any in-flight search
-// when a new query arrives, so stale results can never overwrite fresh ones.
+// Debounce then restart: wait for typing to pause, then cancel the handler still
+// waiting for the previous query, so stale results can never overwrite fresh ones.
+// During the pause itself the previous query's results can still appear.
 EventTransformer<E> debounceRestartable<E>(Duration duration) =>
     (events, mapper) => restartable<E>().call(events.debounce(duration), mapper);
 
@@ -535,7 +569,7 @@ class PlaceSearchBloc extends Bloc<PlaceSearchEvent, PlaceSearchState> {
 }
 ```
 
-`restartable` comes from `bloc_concurrency`; `debounce` is an extension from `stream_transform`. When a handler is cancelled by `restartable`, its `Emitter` is closed and later `emit` calls are ignored, which is exactly the stale-result protection you want.
+`restartable` comes from `bloc_concurrency`; `debounce` is an extension from `stream_transform`. When a handler is cancelled by `restartable`, its `Emitter` is cancelled and later `emit` calls are ignored, which is exactly the stale-result protection you want. The HTTP request itself still runs to the end unless you cancel it too.
 
 ```dart
 // View: render state, send events. No logic beyond mapping.
@@ -545,7 +579,8 @@ class PlaceSearchView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocListener<PlaceSearchBloc, PlaceSearchState>(
-      listenWhen: (_, s) => s is PlaceChosen,
+      // Only the first choice pops: a quick double tap must not pop twice.
+      listenWhen: (prev, s) => prev is! PlaceChosen && s is PlaceChosen,
       listener: (context, s) => context.pop((s as PlaceChosen).place), // one-off effect
       child: Column(
         children: [
@@ -582,13 +617,13 @@ blocTest<PlaceSearchBloc, PlaceSearchState>(
     ..add(const QueryChanged('Dolmen')),
   wait: const Duration(milliseconds: 350),
   expect: () => [
-    const SearchLoading('Dolmen'),
+    isA<SearchLoading>().having((s) => s.query, 'query', 'Dolmen'),
     isA<SearchResults>().having((s) => s.query, 'query', 'Dolmen'),
   ],
 );
 ```
 
-`SearchLoading` needs value equality (`==` and `hashCode`, or `equatable`) for the `expect` list to match; with plain classes compare using `isA<...>()` matchers as on the second line.
+These states are plain classes without value equality, so the test uses `isA<...>()` matchers. Writing `const SearchLoading('Dolmen')` in the `expect` list would fail unless the state has `==` and `hashCode` (by hand or with `equatable`).
 
 ### MVVM vs MVI with Riverpod
 

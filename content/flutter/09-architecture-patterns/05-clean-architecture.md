@@ -87,7 +87,7 @@ final class Error<T> extends Result<T> {
 
 ### Full walkthrough: "request a ride"
 
-The feature: the passenger confirms pickup, drop-off and product. The app must check the passenger has no unpaid balance, request the ride from the backend with an idempotency key, store the active ride locally so it survives an app kill, and show either the searching screen or a specific error.
+The feature: the passenger confirms pickup, drop-off and product. The app must check the passenger has no unpaid balance, request the ride from the backend with an idempotency key, store the request before sending it and the ride once it exists, so both survive an app kill, and show either the searching screen or a specific error.
 
 #### Folder structure (feature-first, layers inside)
 
@@ -184,6 +184,8 @@ final class OutsideServiceArea extends RideRequestException {
   const OutsideServiceArea();
 }
 
+/// [retryable]: no definite answer came (timeout, offline, 5xx), so the ride may
+/// already exist. Ask again with the same key, never with a new one.
 final class RideNetworkFailure extends RideRequestException {
   const RideNetworkFailure({required this.retryable});
   final bool retryable;
@@ -318,25 +320,35 @@ final class RideRepositoryImpl implements RideRepository {
 
   @override
   Future<Result<Ride>> request(RideRequest request) async {
+    await _store.savePending(request); // body and key, before the first send
     try {
       final dto = await _api.create(request.toJson(), idempotencyKey: request.idempotencyKey);
       final ride = dto.toDomain(request);
-      await _store.write(ride); // survives process death
+      await _store.write(ride); // replaces the pending request
       return Result.ok(ride);
     } on DioException catch (e) {
       // Translate transport errors into domain errors here, and only here.
-      return Result.error(switch (e.response?.data) {
+      final status = e.response?.statusCode;
+      final failure = switch (e.response?.data) {
         {'code': 'NO_DRIVERS'} => const NoDriversNearby(),
         {'code': 'OUT_OF_AREA'} => const OutsideServiceArea(),
         _ => RideNetworkFailure(
-            retryable: e.type == DioExceptionType.connectionTimeout ||
-                e.type == DioExceptionType.connectionError,
+            retryable: status == null || status == 408 || status == 429 || status >= 500,
           ),
-      });
+      };
+      if (failure is! RideNetworkFailure || !failure.retryable) {
+        await _store.clearPending(); // definitely rejected, so no ride exists
+      }
+      return Result.error(failure);
+    } on TypeError {
+      // A 2xx body we cannot read: the ride exists, so ask again with the same key.
+      return const Result.error(RideNetworkFailure(retryable: true));
     }
   }
 }
 ```
+
+On the next start the app resends a pending request, with its stored body and key, before it lets the passenger confirm a new one.
 
 The `switch (e.response?.data)` uses a **map pattern**: `{'code': 'NO_DRIVERS'}` matches any map whose `code` key equals that string, ignoring other keys.
 
@@ -355,27 +367,47 @@ class ConfirmRideViewModel extends ChangeNotifier {
   final Uuid _uuid;
   late final Command0<Ride> confirm;
 
-  GeoPoint? pickup;
-  GeoPoint? dropoff;
+  GeoPoint? _pickup;
+  GeoPoint? _dropoff;
   RideProduct product = RideProduct.economy;
-  String? _key; // stable across retries of the same confirmation
+  RideRequest? _unanswered; // sent, but no definite answer yet
 
-  bool get canConfirm => pickup != null && dropoff != null;
+  bool get canConfirm => _pickup != null && _dropoff != null;
 
-  void selectProduct(RideProduct p) {
-    product = p;
-    _key = null; // a different request deserves a new key
+  void setRoute(GeoPoint pickup, GeoPoint dropoff) {
+    if (_unanswered != null) return; // that request may already be a ride
+    _pickup = pickup;
+    _dropoff = dropoff;
     notifyListeners();
   }
 
-  Future<Result<Ride>> _confirm() {
-    _key ??= _uuid.v4();
-    return _requestRide(RideRequest(
-      pickup: pickup!,
-      dropoff: dropoff!,
+  void selectProduct(RideProduct p) {
+    if (_unanswered != null) return;
+    product = p;
+    notifyListeners();
+  }
+
+  Future<Result<Ride>> _confirm() async {
+    // A retry sends the unanswered request again as it was: same body, same key.
+    final request = _unanswered ??= RideRequest(
+      pickup: _pickup!,
+      dropoff: _dropoff!,
       product: product,
-      idempotencyKey: _key!,
-    ));
+      idempotencyKey: _uuid.v4(),
+    );
+    final result = await _requestRide(request);
+    final unknown = switch (result) {
+      Error(error: RideNetworkFailure(retryable: true)) => true,
+      _ => false,
+    };
+    if (!unknown) _unanswered = null; // a definite answer: the next confirm gets a new key
+    return result;
+  }
+
+  @override
+  void dispose() {
+    confirm.dispose();
+    super.dispose();
   }
 }
 
@@ -384,7 +416,7 @@ String messageFor(Exception e) => switch (e) {
       UnpaidBalance(:final amount) => 'Please settle ${amount.format()} to book a new ride.',
       NoDriversNearby() => 'No drivers nearby right now. Try again in a minute.',
       OutsideServiceArea() => 'We do not serve this pickup point yet.',
-      RideNetworkFailure(retryable: true) => 'Connection problem. Tap to retry.',
+      RideNetworkFailure(retryable: true) => 'We could not confirm your ride. Tap to check again.',
       _ => 'Something went wrong. Please try again.',
     };
 ```
@@ -418,7 +450,7 @@ class ConfirmRideScreen extends StatelessWidget {
 }
 ```
 
-Navigation to the searching screen when `confirm.completed` becomes true belongs in a listener (for example `addListener` in a `StatefulWidget`, or `BlocListener` in a BLoC setup), not inside `build`.
+`Command0` is the class from the Behavioral Patterns topic. A request can outlive the screen, so it must skip `notifyListeners` once disposed. Navigation to the searching screen when `confirm.completed` becomes true belongs in a listener (for example `addListener` in a `StatefulWidget`, or `BlocListener` in a BLoC setup), not inside `build`.
 
 #### Composition root
 
@@ -573,7 +605,7 @@ Inject them. Pass a `DateTime Function() now` or a small `Clock` interface and a
 
 ### Q13. How do you enforce the dependency rule so it does not erode?
 
-The strongest mechanism is **package boundaries**: put the domain in a pure Dart package with no Flutter or data dependencies in its `pubspec.yaml`; then an illegal import simply fails to resolve. Within one package, use import rules: a custom lint (via `custom_lint` or the newer analyzer plugin system), a banned-imports rule from a lint tool, or a CI script that greps for forbidden paths. The built-in `implementation_imports` lint stops reaching into another package's `src/`. Combine with CODEOWNERS on `domain/` so architecture-sensitive changes get the right reviewers.
+The strongest mechanism is **package boundaries**: put the domain in a pure Dart package with no Flutter or data dependencies in its `pubspec.yaml`, and fail CI on the `depend_on_referenced_packages` lint. The lint matters: a transitive dependency, or any package of the same pub workspace, still resolves when it is not declared. Within one package, use import rules: a custom lint (via `custom_lint` or the newer analyzer plugin system), a banned-imports rule from a lint tool, or a CI script that greps for forbidden paths. The built-in `implementation_imports` lint stops reaching into another package's `src/`. Combine with CODEOWNERS on `domain/` so architecture-sensitive changes get the right reviewers.
 
 ## Recap
 

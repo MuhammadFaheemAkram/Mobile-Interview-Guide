@@ -34,12 +34,12 @@ Good design aims for **low coupling and high cohesion**. SOLID is five concrete 
 
 ### Dart features that matter here
 
-Dart has no `interface` keyword in the Java sense: **every class declares an implicit interface**, and any class can `implements` it. Dart 3 added **class modifiers** that let you state intent and have the compiler enforce it:
+Dart has no `interface` keyword in the Java sense: **every class declares an implicit interface**, and any other class can `implements` it unless a modifier forbids that. Dart 3 added **class modifiers** that let you state intent and have the compiler enforce it:
 
 | Modifier | Can be extended outside its library | Can be implemented outside its library | Use it for |
 | --- | --- | --- | --- |
 | `abstract interface class` | No | Yes | Pure contracts such as `PaymentGateway` |
-| `abstract base class` | Yes | No | Template-method bases where subclasses must call `super` |
+| `abstract base class` | Yes | No | Template-method bases that must be extended, so the shared code always comes along |
 | `final class` | No | No | Value types and closed implementations |
 | `sealed class` | No (only in same library) | No | Closed hierarchies you switch over exhaustively |
 | `mixin class` | Yes | Yes | Something usable both as a class and as a mixin |
@@ -84,6 +84,7 @@ class _FareEstimateScreenState extends State<FareEstimateScreen> {
     var amount = (json['base'] as num).toDouble();
     // 3. Business rule
     if (DateTime.now().hour >= 22) amount *= 1.3;
+    if (!mounted) return;
     // 4. Presentation formatting
     setState(() => _label = 'PKR ${amount.toStringAsFixed(0)}');
   }
@@ -106,6 +107,7 @@ class FareApi {
       'from': '${from.latitude},${from.longitude}',
       'to': '${to.latitude},${to.longitude}',
     }));
+    if (res.statusCode != 200) throw http.ClientException('HTTP ${res.statusCode}');
     return FareDto.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 }
@@ -123,7 +125,8 @@ class FareCalculator {
 class FareFormatter {
   const FareFormatter(this._format);
   final NumberFormat _format;
-  String label(Money m) => _format.format(m.amount);
+  // Money holds integer minor units; convert only for display.
+  String label(Money m) => _format.format(m.majorUnits);
 }
 ```
 
@@ -322,15 +325,25 @@ class RideViewModel extends ChangeNotifier {
 
   Ride? ride;
   Object? error;
+  bool _disposed = false;
 
   Future<void> requestRide(RideRequest r) async {
-    switch (await _rides.request(r)) {
+    final result = await _rides.request(r);
+    if (_disposed) return; // the screen closed while we waited
+    switch (result) {
       case Ok(:final value):
         ride = value;
+        error = null;
       case Error(:final error):
         this.error = error;
     }
     notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 }
 
@@ -376,7 +389,11 @@ class BrandButton extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return FilledButton(
       onPressed: busy ? null : onPressed,
-      style: FilledButton.styleFrom(backgroundColor: colors.primary),
+      style: FilledButton.styleFrom(
+        backgroundColor: colors.primary,
+        // Busy also disables the button; keep the brand colour behind the spinner.
+        disabledBackgroundColor: busy ? colors.primary : null,
+      ),
       child: busy
           ? SizedBox.square(
               dimension: 18,
@@ -388,7 +405,7 @@ class BrandButton extends StatelessWidget {
 }
 ```
 
-Dart **mixins** sit between the two: they let you share implementation without a deep hierarchy (`TickerProviderStateMixin`, `WidgetsBindingObserver` as an interface, `AutomaticKeepAliveClientMixin`). Use them for cross-cutting capabilities, not for modelling "is-a" domain relationships.
+Dart **mixins** sit between the two: they let you share implementation without a deep hierarchy (`TickerProviderStateMixin`, `AutomaticKeepAliveClientMixin`, `WidgetsBindingObserver`). Use them for cross-cutting capabilities, not for modelling "is-a" domain relationships.
 
 ### Law of Demeter
 
@@ -427,7 +444,7 @@ Money fareNow(TripMetrics m, FareTable t) {
 }
 ```
 
-**Immutability** means an object cannot change after construction. In Flutter it matters for three reasons: widgets are immutable by design (`@immutable`), state comparisons (`==`, `select`, `buildWhen`) only work if old and new states are different objects, and immutable data can be shared across isolates and async gaps without races.
+**Immutability** means an object cannot change after construction. In Flutter it matters for three reasons: widgets are immutable by design (`@immutable`), state comparisons (`==`, `select`, `buildWhen`) only work if old and new states are different objects, and code that holds a value across an `await` never sees it change underneath.
 
 ```dart
 @immutable
@@ -435,13 +452,14 @@ final class TripState {
   const TripState({required this.status, required this.stops, this.driver});
 
   final RideStatus status;
-  final List<Stop> stops; // expose as unmodifiable
+  final List<Stop> stops; // never mutated in place
   final Driver? driver;
 
   TripState copyWith({RideStatus? status, List<Stop>? stops, Driver? driver}) =>
       TripState(
         status: status ?? this.status,
-        stops: List.unmodifiable(stops ?? this.stops),
+        // Copy only a new list, so an unrelated change keeps the same `stops`.
+        stops: stops == null ? this.stops : List.unmodifiable(stops),
         driver: driver ?? this.driver,
       );
 }
@@ -501,7 +519,7 @@ It is a **source of requirements**, usually a person or team. Robert Martin late
 
 ### Q3. How do Dart class modifiers help enforce SOLID?
 
-They move intent into the compiler. `abstract interface class` declares a pure contract that cannot be extended, which stops people inheriting implementation by accident and supports DIP and ISP. `final class` prevents subclassing, which protects invariants and avoids LSP surprises in value types. `base` forces subclasses to go through your constructor and `super` calls, useful for template-method bases. `sealed` gives a closed hierarchy with exhaustive `switch`, which is the functional alternative to Open/Closed when the set of variants is fixed. In a package boundary, these modifiers are the difference between "please do not subclass this" in a comment and a compile error.
+They move intent into the compiler. `abstract interface class` declares a pure contract that cannot be extended, which stops people inheriting implementation by accident and supports DIP and ISP. `final class` prevents subtyping outside its library, which protects invariants and avoids LSP surprises in value types. `base` forces outside subtypes to extend rather than implement, so your constructor always runs and your methods are inherited, which suits template-method bases (add `@mustCallSuper` where an override must call `super`). `sealed` gives a closed hierarchy with exhaustive `switch`, which is the functional alternative to Open/Closed when the set of variants is fixed. In a package boundary, these modifiers are the difference between "please do not subclass this" in a comment and a compile error.
 
 ### Q4. When would you choose a sealed class over an open interface?
 
@@ -525,11 +543,11 @@ A pure function's output depends only on its inputs and it has no observable sid
 
 ### Q9. Why does immutability matter for state management?
 
-Most state tools decide whether to rebuild by comparing the old and new state. `BlocBuilder` uses `buildWhen` and `==`, Riverpod's `select` and `ValueNotifier` compare values, `Selector` in Provider compares results. If you mutate a list inside the existing state object and emit the same instance, the comparison says "unchanged" and the UI goes stale. Immutable state with `copyWith` guarantees a new identity per change, makes time-travel debugging and undo trivial, and removes data races across `await` gaps. The cost is allocation, which is negligible for UI-sized state; for very large collections use persistent data structures or targeted notifiers.
+Most state tools decide whether to rebuild by comparing the old and new state. A Bloc's `emit` drops a state that is `==` to the current one, Riverpod's `select` and `ValueNotifier` compare values, `Selector` in Provider compares results. If you mutate a list inside the existing state object and emit the same instance, the comparison says "unchanged" and the UI goes stale. Immutable state with `copyWith` guarantees a new identity per change, makes time-travel debugging and undo easy, and means a state read before an `await` is still intact after it (it may be out of date, so read the latest state again before you `copyWith`). The cost is allocation, which is negligible for UI-sized state; for very large collections use persistent data structures or targeted notifiers.
 
 ### Q10. Is an interface with one implementation a YAGNI violation?
 
-Sometimes. It is justified when it marks a **boundary**: the implementation touches I/O, a third-party SDK, a platform channel or the clock, and tests need a fake. It is also justified when it is the public API of a package consumed by other teams, because it lets you change the implementation without a breaking change. It is not justified for pure in-module logic such as a formatter, where a concrete class is easier to read and still testable. Dart helps here: since every class has an implicit interface, you can `implements` a concrete class in a test later, so you rarely need to add an interface speculatively.
+Sometimes. It is justified when it marks a **boundary**: the implementation touches I/O, a third-party SDK, a platform channel or the clock, and tests need a fake. It is also justified when it is the public API of a package consumed by other teams, because it lets you change the implementation without a breaking change. It is not justified for pure in-module logic such as a formatter, where a concrete class is easier to read and still testable. Dart helps here: since every class has an implicit interface, a test can later `implements` a concrete class that is not marked `base`, `final` or `sealed`, so you rarely need to add an interface speculatively.
 
 ### Q11. Walk me through how you would refactor a 1,500-line StatefulWidget.
 

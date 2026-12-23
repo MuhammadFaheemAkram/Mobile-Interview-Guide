@@ -46,7 +46,7 @@ flowchart TD
 
 ### Why const widgets are a Flyweight
 
-The Dart compiler **canonicalises** constant expressions: two `const` expressions with the same type and identical constant arguments evaluate to the **same instance** (`identical(const Text('Pay'), const Text('Pay'))` is `true`). The framework exploits this. When `Element.updateChild` sees the new widget is the same object as the old one (`Widget.operator ==` is identity and cannot be overridden), it skips rebuilding that child entirely. So `const` gives you shared memory **and** a free rebuild short-circuit.
+The Dart compiler **canonicalises** constant expressions: two `const` expressions with the same type and identical constant arguments evaluate to the **same instance** (`identical(const EdgeInsets.all(8), const EdgeInsets.all(8))` is `true`). For widgets there is a catch: in debug builds and tests, Flutter's widget creation tracking adds the source location to each widget constant, so `identical(const Text('Pay'), const Text('Pay'))` is `false` there and `true` in profile and release. One `const` expression that runs again always gives the same instance. The framework exploits this. When `Element.updateChild` sees the new widget is the same object as the old one (`Widget.operator ==` is identity and cannot be overridden), it skips rebuilding that child entirely. So `const` gives you shared memory **and** a free rebuild short-circuit.
 
 ## Code examples
 
@@ -132,15 +132,17 @@ final class GoogleMapControllerAdapter implements MapController {
       );
 
   @override
-  Future<void> fitBounds(List<GeoPoint> points, {EdgeInsets padding = const EdgeInsets.all(48)}) {
+  Future<void> fitBounds(List<GeoPoint> points, {EdgeInsets padding = const EdgeInsets.all(48)}) async {
+    if (points.isEmpty) return; // reduce throws on an empty list
     final lats = points.map((p) => p.lat);
     final lngs = points.map((p) => p.lng);
     final bounds = LatLngBounds(
       southwest: LatLng(lats.reduce(min), lngs.reduce(min)),
       northeast: LatLng(lats.reduce(max), lngs.reduce(max)),
     );
-    // Google's API takes a single padding value; adapt from EdgeInsets.
-    return _controller.animateCamera(CameraUpdate.newLatLngBounds(bounds, padding.top));
+    // Google's API takes a single padding value, so use the largest side.
+    final inset = max(max(padding.left, padding.right), max(padding.top, padding.bottom));
+    await _controller.animateCamera(CameraUpdate.newLatLngBounds(bounds, inset));
   }
 }
 ```
@@ -171,20 +173,38 @@ final class CheckoutFacade {
   final ReceiptStore _receipts;
   final AnalyticsTracker _analytics;
 
-  /// The only method the UI needs. Ordering and error mapping live here.
-  Future<Result<Receipt>> payForTrip(TripId trip, Money fare, {String? promoCode}) async {
+  /// The only method the UI needs. The order of steps and the outcome live here.
+  ///
+  /// [attemptId] is saved before the first call and reused for every retry of
+  /// the same attempt. Create a new one only after a definite decline.
+  Future<Result<Receipt>> payForTrip(
+    TripId trip,
+    Money fare, {
+    required String attemptId,
+    String? promoCode,
+  }) async {
     final total = promoCode == null ? fare : await _promos.apply(promoCode, fare);
     final signals = await _fraud.collect();
     final charge = await _payments.charge(
       total,
-      idempotencyKey: 'trip-${trip.value}', // retries must not double-charge
+      idempotencyKey: attemptId, // retries must not double-charge
       signals: signals,
     );
     switch (charge) {
       case PaymentSucceeded(:final reference):
-        final receipt = await _receipts.save(trip, total, reference);
-        unawaited(_analytics.track(PaymentCompleted(amountMinor: total.minor)));
+        final receipt = Receipt(trip: trip, total: total, reference: reference);
+        try {
+          await _receipts.save(receipt);
+        } on Exception catch (e) {
+          // The money is taken, so a failed local save is not a failed payment.
+          debugPrint('receipt not saved locally: $e');
+        }
+        // Analytics must not delay or fail a paid trip.
+        _analytics.track(PaymentCompleted(amountMinor: total.minor)).ignore();
         return Result.ok(receipt);
+      case PaymentPending():
+        // Timeout or 5xx: the outcome is unknown. Check its status, never say "failed".
+        return Result.error(PaymentPendingException(attemptId));
       case PaymentFailed(:final reason):
         return Result.error(PaymentException(reason));
     }
@@ -215,7 +235,7 @@ final class RemotePlacesRepository implements PlacesRepository {
   Future<List<Place>> search(String query, {required GeoPoint near}) => _api.search(query, near);
 }
 
-// Decorator 1: in-memory cache with a TTL.
+// Decorator 1: small in-memory cache with a TTL.
 final class CachedPlacesRepository implements PlacesRepository {
   CachedPlacesRepository(this._inner, {this.ttl = const Duration(minutes: 5)});
   final PlacesRepository _inner;
@@ -225,10 +245,13 @@ final class CachedPlacesRepository implements PlacesRepository {
   @override
   Future<List<Place>> search(String query, {required GeoPoint near}) async {
     final key = '${query.trim().toLowerCase()}@${near.geohash(6)}';
-    if (_cache[key] case (final at, final places) when DateTime.now().difference(at) < ttl) {
-      return places;
+    if (_cache[key] case (final at, final places)) {
+      final age = DateTime.now().difference(at);
+      if (!age.isNegative && age < ttl) return places; // negative: the clock moved back
     }
-    final fresh = await _inner.search(query, near: near);
+    final fresh = List<Place>.unmodifiable(await _inner.search(query, near: near));
+    _cache.remove(key); // re-insert at the end, so the first key is the oldest
+    if (_cache.length >= 50) _cache.remove(_cache.keys.first);
     _cache[key] = (DateTime.now(), fresh);
     return fresh;
   }
@@ -267,7 +290,8 @@ final PlacesRepository places = LoggingPlacesRepository(
 Wrapping a widget in `Padding`, `DecoratedBox`, `Opacity`, `Semantics` or `RepaintBoundary` is the Decorator idea expressed through composition: the child is unchanged and the wrapper adds one concern. A reusable example:
 
 ```dart
-/// Adds a "loading" overlay and blocks input, without the child knowing.
+/// Adds a "loading" overlay and blocks taps, without the child knowing.
+/// Keyboard input to a focused field still gets through.
 class BusyOverlay extends StatelessWidget {
   const BusyOverlay({super.key, required this.busy, required this.child});
   final bool busy;
@@ -275,6 +299,7 @@ class BusyOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Stack(
+        fit: StackFit.passthrough, // the child keeps the constraints it had
         children: [
           AbsorbPointer(absorbing: busy, child: child),
           if (busy)
@@ -322,7 +347,7 @@ Future<void> openOnboarding(BuildContext context) async {
 }
 ```
 
-On Android, deferred components let Flutter split Dart code into dynamic feature modules delivered through Play; on web, deferred imports produce separate JS or Wasm chunks. On iOS, deferred imports compile but everything ships in the main binary.
+On Android, deferred components (opt-in, with extra project setup) let Flutter split Dart code into dynamic feature modules delivered through Play; on web, deferred imports produce separate JS chunks. In a Wasm build they are split only with the `--enable-wasm-deferred-loading` flag, which is off by default. On iOS, deferred imports compile but everything ships in the main binary.
 
 A **protection proxy** checks permissions before delegating:
 
@@ -402,21 +427,23 @@ class AppLogger {
 
 // A refined abstraction (feature-scoped logger) still works with every sink.
 class FeatureLogger extends AppLogger {
-  FeatureLogger(super.sink, this.feature);
+  FeatureLogger(super.sink, this.feature, {super.minLevel});
   final String feature;
   @override
   void info(String m) => super.info('[$feature] $m');
+  @override
+  void error(String m, Object e, StackTrace st) => super.error('[$feature] $m', e, st);
 }
 ```
 
-Flutter's engine is a Bridge at scale: the same framework (`dart:ui` abstraction) runs over Impeller with Metal, Impeller with Vulkan, OpenGL and CanvasKit.
+Flutter's engine is a Bridge at scale: the same framework (`dart:ui` abstraction) runs over Impeller (Metal, Vulkan or OpenGL ES) and over Skia (older Android devices, and CanvasKit or skwasm on web).
 
 ### Flyweight: const canonicalisation and shared resources
 
 **Flyweight** shares intrinsic, immutable state across many uses. In Flutter you get it three ways:
 
 1. **`const` widgets and values.** The compiler creates one instance per unique constant expression and the framework skips rebuilding identical widget instances.
-2. **Caches keyed by value.** `ImageCache` keeps one decoded image per `ImageProvider` key, so 200 list rows showing the same driver avatar share one decoded bitmap.
+2. **Caches keyed by value.** `ImageCache` keeps one decoded image per `ImageProvider` key (URL, scale and any resize), so 200 list rows showing the same driver avatar share one decoded bitmap.
 3. **Shared style objects.** `TextStyle`, `BorderRadius`, `EdgeInsets` and `Duration` values defined once as `const` in a design system.
 
 ```dart
@@ -446,7 +473,7 @@ void main() {
 ```
 
 > [!NOTE]
-> The `prefer_const_constructors` and `prefer_const_literals_to_create_immutables` lints in `flutter_lints` exist precisely to make this Flyweight automatic. In a large list, `const` on static subtrees is one of the cheapest rebuild optimisations available.
+> The `prefer_const_constructors` and `prefer_const_literals_to_create_immutables` lints exist to make this Flyweight a habit. `flutter_lints` dropped both in version 5.0, so enable them yourself in `analysis_options.yaml` if you want them. In a large list, `const` on static subtrees is one of the cheapest rebuild optimisations available.
 
 ## Pitfalls and interview traps
 
@@ -479,15 +506,15 @@ Same structure, different intent. A decorator **adds behaviour** and is chosen a
 
 ### Q5. Why is the Flutter widget tree an example of Composite?
 
-Because leaves and containers share one interface, `Widget`, and the framework processes them recursively without distinguishing them. `Text`, `Padding` and `Column` are all just widgets; their elements all implement `mount`, `update` and `visitChildren`; their render objects all implement `performLayout` and `paint`. That uniformity is what lets you nest anything inside anything and lets the framework implement build, layout, paint and hit testing as generic tree walks.
+Because leaves and containers share one interface, `Widget`, and the framework processes them recursively without distinguishing them. `Text`, `Padding` and `Column` are all just widgets; their elements all implement `mount`, `update` and `visitChildren`; the render objects below them all share the same layout and paint protocol. That uniformity is what lets you nest anything inside anything and lets the framework implement build, layout, paint and hit testing as generic tree walks.
 
 ### Q6. How do const widgets relate to the Flyweight pattern?
 
-Constant expressions are canonicalised: every `const Icon(Icons.chevron_right)` in the program is the same instance. That is Flyweight: shared, immutable, intrinsic state. Flutter adds a performance benefit on top. When a parent rebuilds and `Element.updateChild` receives a widget that is identical to the current one, it returns early without rebuilding that subtree. So `const` saves allocations and saves build work. It does not stop rebuilds triggered by inherited dependencies or by the widget's own state.
+Constant expressions are canonicalised: in a release build, every `const Icon(Icons.chevron_right)` in the program is the same instance (debug builds keep one per source location). That is Flyweight: shared, immutable, intrinsic state. Flutter adds a performance benefit on top. When a parent rebuilds and `Element.updateChild` receives a widget that is identical to the current one, it returns early without rebuilding that subtree. So `const` saves allocations and saves build work. It does not stop rebuilds triggered by inherited dependencies or by the widget's own state.
 
 ### Q7. Give a real use of a Proxy in a Flutter app.
 
-Three I have used. A **virtual proxy** with `late final` to delay initialising a heavy SDK (fraud detection, a video SDK) until the feature that needs it is opened, which cuts cold-start time. **Deferred imports** with `loadLibrary()` to split a rarely used flow into a separate chunk on web or a Play dynamic feature module on Android. A **protection proxy** around location or camera access that requests permission and maps denial to a typed error before delegating to the real source.
+Three I have used. A **virtual proxy** with `late final` to delay initialising a heavy SDK (fraud detection, a video SDK) until the feature that needs it is opened, which cuts cold-start time. **Deferred imports** with `loadLibrary()` to split a rarely used flow into a separate JS chunk on web or a Play dynamic feature module on Android. A **protection proxy** around location or camera access that requests permission and maps denial to a typed error before delegating to the real source.
 
 ### Q8. When is a Facade the wrong choice?
 
@@ -495,7 +522,7 @@ When it becomes the only way to reach a subsystem and starts absorbing unrelated
 
 ### Q9. What is the Bridge pattern and where does Flutter use it?
 
-Bridge separates an abstraction from its implementation so each can be extended independently, avoiding a combinatorial class explosion. A logger abstraction with feature-specific refinements over interchangeable sinks (console, file, crash reporter) is a small example. At large scale, the Flutter framework talks to the engine through `dart:ui`, and the engine provides different rendering back ends (Impeller on Metal or Vulkan, OpenGL fallback, CanvasKit on web) behind it. Framework code does not change per back end.
+Bridge separates an abstraction from its implementation so each can be extended independently, avoiding a combinatorial class explosion. A logger abstraction with feature-specific refinements over interchangeable sinks (console, file, crash reporter) is a small example. At large scale, the Flutter framework talks to the engine through `dart:ui`, and the engine provides different rendering back ends (Impeller on Metal or Vulkan with an OpenGL ES fallback, CanvasKit or skwasm on web) behind it. Framework code does not change per back end.
 
 ### Q10. Design the data access for a place-search box that must feel instant, work offline and be observable in production.
 

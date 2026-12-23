@@ -71,7 +71,7 @@ The `Column` gives the `ListView` a max height of infinity. A viewport's job is 
 1. Wrap it in `Expanded` so the `Column` gives it the remaining, finite height.
 2. Give it a fixed height with `SizedBox`.
 3. Use one scrollable for the whole screen: `CustomScrollView` with slivers instead of nesting.
-4. `shrinkWrap: true` only for short lists, because it forces the list to lay out every child to measure its total height, which defeats lazy building.
+4. `shrinkWrap: true` only for short lists, because inside an unbounded parent it forces the list to lay out every child to measure its total height, which defeats lazy building.
 
 The mirror error, "RenderFlex children have non-zero flex but incoming height constraints are unbounded", happens when you put a `Column` with an `Expanded` child inside a `SingleChildScrollView`: the scroll view gives unbounded height, so there is no remaining space to divide.
 
@@ -190,7 +190,7 @@ Normal layout is one pass. Some widgets need to know a child's size *before* lay
 Related is **dry layout** (`getDryLayout`/`computeDryLayout`): "what size would you be for these constraints?" without actually laying out or changing state. It is cheaper than a full speculative layout and is used by widgets that need a size answer.
 
 > [!TIP]
-> Replace `IntrinsicHeight` in long lists with a fixed height, `Table` with fixed or flex column widths (`IntrinsicColumnWidth` is as expensive), a `CrossAxisAlignment.stretch` inside a parent that already has a bounded height, or a custom `RenderBox`. Keep intrinsics for small, shallow subtrees.
+> Replace `IntrinsicHeight` in long lists with a fixed height, a `CrossAxisAlignment.stretch` inside a parent that already has a bounded height, or a custom `RenderBox`. Keep intrinsics for small, shallow subtrees.
 
 ### The scheduler and its phases
 
