@@ -414,7 +414,7 @@ Each question below lists what the interviewer is assessing, an outline of a str
 **Strong answer outline:**
 
 - Situation: the observable performance gap and its impact.
-- Actions: an early, private conversation to understand causes, clear expectations, a support plan with checkpoints, and involving their manager or HR appropriately if you were not the manager.
+- Actions: an early, private conversation to understand causes, clear expectations, a support plan with checkpoints, and involving HR, or their manager if that was not you, at the right point.
 - Result: improvement, or a fair and documented outcome if not.
 
 **Red flag:** ignoring it, quietly redoing their work, or gossiping about it.

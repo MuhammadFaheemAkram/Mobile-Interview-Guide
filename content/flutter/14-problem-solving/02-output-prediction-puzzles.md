@@ -36,7 +36,7 @@ flowchart TD
 | `Future.sync(f)` | `f` runs now, synchronously |
 | `scheduleMicrotask(f)`, `Future.microtask(f)` | Microtask queue |
 | `.then` on an already completed future | Microtask queue |
-| Code after `await` | Resumes in a microtask once the awaited future completes |
+| Code after `await` | Microtask if the future is already complete (or the value is not a future); otherwise it runs when the future completes |
 | `Future(f)`, `Future.delayed(d, f)`, `Timer` | Event queue, after the delay |
 
 **2. An `async` function runs synchronously until its first `await`.** Calling it does not defer the body. Only the part after the first `await` is deferred.
@@ -718,7 +718,7 @@ void main() {
 
 `3.5`, `3`, `-3`, `1`, `-1`, `-7`, `Infinity`.
 
-`/` always returns a `double`. `~/` is integer division that truncates toward zero. `%` returns a non-negative result for a positive divisor, while `remainder` keeps the sign of the dividend. `-7.abs()` parses as `-(7.abs())` because member access binds tighter than unary minus, so it prints `-7`. Dividing a double by zero gives `Infinity`; `7 ~/ 0` would throw at runtime instead.
+`/` always returns a `double`. `~/` is integer division that truncates toward zero. `%` returns a non-negative result for a positive divisor, while `remainder` keeps the sign of the dividend. `-7.abs()` parses as `-(7.abs())` because member access binds tighter than unary minus, so it prints `-7`. `/` converts both operands to `double`, so `7 / 0` gives `Infinity`; `7 ~/ 0` would throw at runtime instead.
 
 ### Puzzle 27: int overflow and precision on native vs web
 
@@ -830,12 +830,12 @@ void main() {
 
 `true`, then in practice `2`.
 
-`==` is overridden, but `hashCode` is not, so two equal tags have different identity-based hash codes. A hash set looks up by hash first and never compares them, so both are stored. The rule is: if you override `==`, override `hashCode` with the same fields, for example `Object.hash(name)`. Records, `Equatable`, or code generation such as `freezed` do this for you.
+`==` is overridden, but `hashCode` is not, so two equal tags have different identity-based hash codes. A hash set looks up by hash first and never compares them, so both are stored. The rule is: if you override `==`, override `hashCode` with the same fields, for example `name.hashCode` for one field or `Object.hash(a, b)` for several (`Object.hash` needs at least two arguments). Records, `Equatable`, or code generation such as `freezed` do this for you.
 
 ## Recap
 
 - Order of execution: synchronous code, then all microtasks, then one event, then all microtasks again.
-- An `async` function runs synchronously until its first `await`; `await` always resumes in a microtask.
+- An `async` function runs synchronously until its first `await`; `await` never continues synchronously, even on a completed future.
 - `Future.wait` waits for all futures by default and reports the first error; nothing is cancelled.
 - `for (var i ...)` gives each closure its own `i`; a variable declared outside the loop is shared.
 - Equal `const` values are one canonical object; list and map `==` is identity; records compare structurally.

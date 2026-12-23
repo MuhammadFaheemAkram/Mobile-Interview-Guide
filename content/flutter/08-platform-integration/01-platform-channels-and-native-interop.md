@@ -66,7 +66,7 @@ Since Flutter 3.29 on iOS and Android, the Dart UI isolate runs on the platform'
 - By default, native channel handlers run on the **platform main thread**, and replies must be sent from that thread.
 - Because Dart now shares that thread, a slow native handler no longer just blocks native UI; it also stalls Dart frame building. Heavy native work must move off the main thread.
 - A **TaskQueue** (`makeBackgroundTaskQueue()` on the messenger, available on Android and iOS) lets a channel's handler run on a background queue. Replies can then be sent from that queue.
-- On the Dart side, channels can also be used from a background isolate after calling `BackgroundIsolateBinaryMessenger.ensureInitialized(rootIsolateToken)`.
+- On the Dart side, a background isolate can also call channels after `BackgroundIsolateBinaryMessenger.ensureInitialized(rootIsolateToken)`. It cannot receive calls or event channel messages from native code; those reach only the root isolate.
 
 ### Where the others fit
 

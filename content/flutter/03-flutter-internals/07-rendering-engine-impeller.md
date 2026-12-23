@@ -75,7 +75,7 @@ The trade-off: Impeller had to re-implement Skia's long tail of features and qui
 ### Backends and current status
 
 - **iOS and macOS**: Metal. On iOS Impeller is the only renderer; the old opt-out no longer exists.
-- **Android**: Vulkan on API 29 and above when the device supports it. Devices on API 29+ without suitable Vulkan support fall back automatically to Impeller's OpenGL ES backend, and devices below API 29 still use the legacy Skia renderer on OpenGL ES. You do not need to configure this.
+- **Android**: Vulkan on API 29 and above when the device supports it. Devices on API 29+ without suitable Vulkan support fall back automatically to Impeller's OpenGL ES backend, and devices below API 29 still use the legacy Skia renderer on OpenGL ES (the Flutter docs call both cases "the legacy OpenGL renderer"). You do not need to configure this.
 - **Desktop**: Impeller is the default on macOS, Windows and Linux since Flutter 3.47. An opt-out still exists there, but the Flutter docs say it will be removed.
 - **Web**: still Skia, through CanvasKit (Skia compiled to WebAssembly) or skwasm. Impeller does not run on the web.
 

@@ -76,7 +76,7 @@ Keep the core logic a pure function of its inputs, inject anything that depends 
 
 ### Q5. What do you say about complexity when the input is a stream instead of a list?
 
-You lose random access and often cannot hold everything in memory. Counting and top-K still work with a map and a bounded heap, which keeps memory at O(k). Sorting the whole input does not. Say which parts of your solution are online (process one item at a time) and which need the full input.
+You lose random access and often cannot hold everything in memory. Counting still works, but needs a map with one entry per distinct value. Keeping the K largest items needs only a bounded heap, O(k) memory. Sorting the whole input does not work. Say which parts of your solution are online (process one item at a time) and which need the full input.
 
 ## Problem solving
 
@@ -93,8 +93,9 @@ Given a block of text, return a map of word to count, ignoring case and punctuat
 ```dart
 Map<String, int> wordFrequency(String text) {
   final counts = <String, int>{};
-  // Letters, digits and apostrophes form a word: "don't" stays one word.
-  final wordPattern = RegExp(r"[a-z0-9']+");
+  // An apostrophe counts only inside a word: "don't" is one word, quotes are not.
+  // ASCII only. For all languages use \p{L}, \p{M} and \p{N} with unicode: true.
+  final wordPattern = RegExp(r"[a-z0-9]+(?:'[a-z0-9]+)*");
   for (final match in wordPattern.allMatches(text.toLowerCase())) {
     counts.update(match[0]!, (c) => c + 1, ifAbsent: () => 1);
   }
@@ -221,7 +222,7 @@ You receive log entries as JSON maps. Keep only the first entry per `username`, 
 typedef Json = Map<String, Object?>;
 
 List<Json> dedupeByUser(List<Json> logs, {Set<String> strip = const {'password'}}) {
-  final seen = <Object?>{};
+  final seen = <Object?>{}; // Entries without a username share the key null.
   return [
     for (final entry in logs)
       if (seen.add(entry['username']))
@@ -328,7 +329,8 @@ Group words that are anagrams of each other: `['eat', 'tea', 'tan', 'ate', 'nat'
 List<List<String>> groupAnagrams(List<String> words) {
   final groups = <String, List<String>>{};
   for (final word in words) {
-    final key = (word.split('')..sort()).join();
+    // Runes, not split(''), so that emoji are not cut in half.
+    final key = String.fromCharCodes(word.runes.toList()..sort());
     groups.putIfAbsent(key, () => []).add(word);
   }
   return groups.values.toList();
@@ -380,6 +382,7 @@ Return the length of the longest substring with all distinct characters. `'abcab
 
 ```dart
 int longestUniqueSubstring(String s) {
+  // Works on UTF-16 code units. If emoji matter, loop over s.runes.toList().
   final lastSeen = <int, int>{}; // Code unit to its last index.
   var best = 0;
   var start = 0;
@@ -417,7 +420,7 @@ Given intervals as `(start, end)` records, merge all overlapping ones. `[(1, 3),
 import 'dart:math' as math;
 
 List<(int, int)> mergeIntervals(List<(int, int)> intervals) {
-  if (intervals.isEmpty) return const [];
+  if (intervals.isEmpty) return [];
   final sorted = [...intervals]..sort((a, b) => a.$1.compareTo(b.$1));
   final merged = [sorted.first];
   for (final (start, end) in sorted.skip(1)) {
@@ -459,14 +462,14 @@ Map<int, int> _count(List<int> nums) {
   return counts;
 }
 
-/// Simple version: sort all distinct values by count.
+/// Simple version: sort all distinct values by count. Ties come in any order.
 List<int> topKSorted(List<int> nums, int k) {
   final entries = _count(nums).entries.toList()
     ..sort((a, b) => b.value.compareTo(a.value));
   return [for (final e in entries.take(k)) e.key];
 }
 
-/// Heap version: keeps only k entries in memory.
+/// Heap version: the heap never holds more than k entries after each step.
 List<int> topKHeap(List<int> nums, int k) {
   // Min-heap by count: the least frequent of the current top k is on top.
   final heap = HeapPriorityQueue<MapEntry<int, int>>(
@@ -535,7 +538,7 @@ void main() {
 
 Flatten `[1, [2, [3, 4]], 5]` into `[1, 2, 3, 4, 5]` to any depth.
 
-**Approach.** A recursive `sync*` generator with `yield*` is short and lazy. For very deep nesting, an explicit stack avoids deep recursion.
+**Approach.** A recursive `sync*` generator with `yield*` is short and lazy. A plain recursive function can overflow the call stack on very deep nesting; the version with an explicit stack cannot.
 
 **Complexity.** O(n) over all elements.
 
@@ -585,7 +588,7 @@ Implement a least-recently-used cache with a fixed capacity, O(1) `get` and `put
 
 **Approach.** A `LinkedHashMap` keeps insertion order. On access, remove the key and insert it again to move it to the end. On overflow, evict the first key, which is the least recently used. This replaces the classic hand-written doubly linked list plus hash map.
 
-**Complexity.** O(1) average for both operations.
+**Complexity.** O(1) average for lookup, insert and remove. One honest caveat: on the Dart VM, `keys.first` has to skip the slots of recently removed keys, so evictions get slower as the capacity grows. This is negligible for hundreds of entries. For tens of thousands, use a `HashMap` plus a doubly linked list, such as `LinkedList` from `dart:collection`, which is strictly O(1).
 
 #### Solution
 
@@ -635,7 +638,7 @@ void main() {
 
 Allow at most `capacity` requests in a burst and refill at `refillPerSecond`. Return whether a request is allowed. Make it testable without waiting in real time.
 
-**Approach.** A **token bucket**: tokens refill continuously based on elapsed time, and each request spends one. Inject the clock. A sliding-window log is the alternative: keep timestamps in a queue and drop those older than the window.
+**Approach.** A **token bucket**: tokens refill continuously based on elapsed time, and each request spends one. Inject the clock, and make the default a monotonic one: `DateTime.now` jumps when the device time changes, and a jump back would block every request. A sliding-window log is the alternative: keep timestamps in a queue and drop those older than the window.
 
 **Complexity.** O(1) per call for the token bucket. The sliding log is O(1) amortised but stores up to `limit` timestamps.
 
@@ -645,24 +648,29 @@ Allow at most `capacity` requests in a burst and refill at `refillPerSecond`. Re
 import 'dart:collection';
 import 'dart:math' as math;
 
+final _uptime = Stopwatch()..start();
+
+/// Monotonic: unlike DateTime.now, it never goes back.
+Duration _monotonicNow() => _uptime.elapsed;
+
 class TokenBucket {
   TokenBucket({
     required this.capacity,
     required this.refillPerSecond,
-    DateTime Function()? clock,
-  })  : _clock = clock ?? DateTime.now,
+    Duration Function()? clock,
+  })  : _clock = clock ?? _monotonicNow,
         _tokens = capacity.toDouble(),
-        _lastRefill = (clock ?? DateTime.now)();
+        _lastRefill = (clock ?? _monotonicNow)();
 
   final int capacity;
   final double refillPerSecond;
-  final DateTime Function() _clock;
+  final Duration Function() _clock;
   double _tokens;
-  DateTime _lastRefill;
+  Duration _lastRefill;
 
   bool tryAcquire() {
     final now = _clock();
-    final elapsed = now.difference(_lastRefill).inMicroseconds / 1e6;
+    final elapsed = (now - _lastRefill).inMicroseconds / 1e6;
     _tokens = math.min(capacity.toDouble(), _tokens + elapsed * refillPerSecond);
     _lastRefill = now;
     if (_tokens < 1) return false;
@@ -673,17 +681,17 @@ class TokenBucket {
 
 /// At most [limit] calls in any rolling [window].
 class SlidingWindowLimiter {
-  SlidingWindowLimiter({required this.limit, required this.window, DateTime Function()? clock})
-      : _clock = clock ?? DateTime.now;
+  SlidingWindowLimiter({required this.limit, required this.window, Duration Function()? clock})
+      : _clock = clock ?? _monotonicNow;
 
   final int limit;
   final Duration window;
-  final DateTime Function() _clock;
-  final _timestamps = Queue<DateTime>();
+  final Duration Function() _clock;
+  final _timestamps = Queue<Duration>();
 
   bool tryAcquire() {
     final now = _clock();
-    while (_timestamps.isNotEmpty && now.difference(_timestamps.first) >= window) {
+    while (_timestamps.isNotEmpty && now - _timestamps.first >= window) {
       _timestamps.removeFirst();
     }
     if (_timestamps.length >= limit) return false;
@@ -693,11 +701,11 @@ class SlidingWindowLimiter {
 }
 
 void main() {
-  var now = DateTime(2026);
+  var now = Duration.zero;
   final bucket = TokenBucket(capacity: 2, refillPerSecond: 1, clock: () => now);
   print([bucket.tryAcquire(), bucket.tryAcquire(), bucket.tryAcquire()]);
   // [true, true, false]
-  now = now.add(const Duration(seconds: 1));
+  now += const Duration(seconds: 1);
   print(bucket.tryAcquire()); // true
 }
 ```
@@ -953,7 +961,7 @@ void main() {
 
 Return whether a string is a palindrome, ignoring case and anything that is not a letter or digit. `'A man, a plan, a canal: Panama'` is a palindrome.
 
-**Approach.** Two pointers that skip non-alphanumeric characters. This avoids building a cleaned copy.
+**Approach.** Two pointers that skip anything outside ASCII letters and digits (say that accented letters are skipped too). This avoids building a cleaned copy.
 
 **Complexity.** O(n) time, O(1) extra space.
 
@@ -1036,7 +1044,7 @@ void main() {
 
 Write `retry` that calls an async function up to `maxAttempts` times, waiting longer after each failure, with jitter. Only retry errors the caller says are retryable.
 
-**Approach.** A loop with `try` and `catch`. Delay doubles each time up to a cap. Random jitter spreads retries from many clients so they do not hit the server at the same moment.
+**Approach.** A loop with `try` and `catch`. The maximum delay doubles each time up to a cap, and the exponent is capped too, because a very large power overflows a 64-bit `int`. Random jitter spreads retries from many clients so they do not hit the server at the same moment.
 
 **Complexity.** O(maxAttempts) calls.
 
@@ -1048,10 +1056,10 @@ import 'dart:math' as math;
 
 Future<T> retry<T>(
   Future<T> Function() task, {
+  required bool Function(Object error) retryIf,
   int maxAttempts = 3,
   Duration baseDelay = const Duration(milliseconds: 200),
   Duration maxDelay = const Duration(seconds: 5),
-  bool Function(Object error) retryIf = _always,
   math.Random? random,
 }) async {
   final rng = random ?? math.Random();
@@ -1060,15 +1068,13 @@ Future<T> retry<T>(
       return await task(); // The await is required for the catch to see async errors.
     } catch (error) {
       if (attempt >= maxAttempts || !retryIf(error)) rethrow;
-      final exponential = baseDelay.inMilliseconds * math.pow(2, attempt - 1);
-      final capped = math.min(exponential.toInt(), maxDelay.inMilliseconds);
+      final exponential = baseDelay.inMilliseconds * (1 << math.min(attempt - 1, 20));
+      final capped = math.min(exponential, maxDelay.inMilliseconds);
       final jittered = rng.nextInt(capped + 1); // "Full jitter": 0..capped.
       await Future<void>.delayed(Duration(milliseconds: jittered));
     }
   }
 }
-
-bool _always(Object _) => true;
 
 Future<void> main() async {
   var calls = 0;
@@ -1088,7 +1094,7 @@ Future<void> main() async {
 
 Given a list of inputs and an async task, run at most `limit` tasks at the same time and return the results in input order. Typical use: uploading 200 photos with at most 4 uploads in flight.
 
-**Approach.** Start `limit` workers. Each worker takes the next index from a shared counter until the list is exhausted. Inside one isolate, `next++` is safe because Dart code never runs in parallel within an isolate; workers only interleave at `await` points.
+**Approach.** Start `limit` workers. Each worker takes the next index from a shared counter until the list is exhausted. Inside one isolate, `next++` is safe because Dart code never runs in parallel within an isolate; workers only interleave at `await` points. If a task throws, its worker stops, the others keep going, and the call then fails with the first error. For uploads, return a success-or-failure value per item instead of throwing.
 
 **Complexity.** O(n) tasks, at most `limit` in flight.
 
@@ -1102,6 +1108,7 @@ Future<List<R>> mapWithConcurrency<T, R>(
   Future<R> Function(T item) task, {
   int limit = 4,
 }) async {
+  if (limit <= 0) throw ArgumentError.value(limit, 'limit', 'must be positive');
   final results = List<R?>.filled(items.length, null);
   var next = 0;
 

@@ -7,9 +7,9 @@ tags: [interview, study-plan, roadmap, flutter, senior]
 
 ## Overview
 
-A senior Flutter interview is not a quiz about widgets. It is a set of four or five conversations, each testing a different thing: can you write correct Dart quickly, do you understand what Flutter does between `setState` and pixels, can you design a mobile system that survives bad networks and large teams, and can you lead people without authority. Most candidates prepare for the first one and lose the job in the other three.
+A senior Flutter interview is not a quiz about widgets. It is a set of four to six conversations that test different things: can you write correct Dart quickly, do you understand what Flutter does between `setState` and pixels, can you design a mobile system that survives bad networks and large teams, and can you lead people without authority. Most candidates prepare for the first one and lose the job in the other three.
 
-This guide is built for that loop. It covers the Dart language and Flutter internals at the depth a lead is expected to know, then architecture, performance, testing, delivery and system design, and finally the leadership and behavioral rounds. Every topic follows the same layout, so you can revise in a predictable way, and every question is written as an answer you can say out loud.
+This guide is built for that loop. It covers the Dart language and Flutter internals at the depth a lead is expected to know, then architecture, performance, testing, delivery and system design, and finally the leadership and behavioral rounds. Most topics follow the same layout, so you can revise in a predictable way, and every question is written as an answer you can say out loud.
 
 This page explains how the loop works, how to move through the guide, a study plan for four weeks or one week, and a structure for answering any technical question.
 
@@ -45,7 +45,7 @@ At mid level, the bar is "can build features correctly". At senior and above, th
 3. **Scope.** Your examples involve teams, releases, incidents and metrics, not only screens.
 
 > [!SENIOR]
-> The level decision is usually made in system design and behavioral rounds. A candidate who is strong in coding but gives feature-level answers in design is often levelled down. Spend at least a third of your preparation on sections 13 and 15.
+> The level decision is usually made in system design and behavioral rounds. A candidate who is strong in coding but gives feature-level answers in design is often levelled down. Spend at least a quarter of your preparation on sections 13 and 15.
 
 ## How this guide is organised
 
@@ -54,18 +54,18 @@ The Flutter track has sixteen sections, numbered 00 to 15. They are ordered so t
 | No. | Section | What it covers | Typical round |
 | --- | --- | --- | --- |
 | 00 | Start Here | The loop, study plans, answer structure | All |
-| 01 | Dart Language | Type system, null safety, OOP, mixins, generics, records, patterns, class modifiers | Deep dive, coding |
+| 01 | Dart Language | Type system, null safety, OOP, mixins, generics, records, patterns, class modifiers, garbage collection | Deep dive, coding |
 | 02 | Async & Concurrency | Event loop, microtasks, Futures, Streams, isolates | Deep dive, coding |
 | 03 | Flutter Internals | Widget, Element and RenderObject trees, frame pipeline, keys, BuildContext, Impeller | Deep dive |
 | 04 | UI, Layout & Animation | Constraints, slivers, custom painting, animations, theming, accessibility | Deep dive, live coding |
 | 05 | State Management | setState to InheritedWidget, Provider, Riverpod 3, BLoC, choosing at scale | Deep dive, architecture |
-| 06 | Navigation & Routing | Navigator 1.0 and 2.0, go_router, deep links, Add-to-App navigation | Deep dive, design |
+| 06 | Navigation & Routing | Navigator 1.0 and 2.0, go_router, deep links, Add-to-App navigation, forms and gestures | Deep dive, design |
 | 07 | Data, Networking & Storage | API clients, serialization, local storage, caching, offline sync | Design, deep dive |
 | 08 | Platform Integration | Platform channels, Pigeon, FFI, FFIgen and JNIgen, Add-to-App, plugins | Deep dive |
 | 09 | Architecture & Design Patterns | SOLID, GoF patterns in Dart, clean architecture, MVVM, DI, modularisation | Architecture, design |
 | 10 | Performance | Frame budget, DevTools, rebuild and repaint control, memory, app size | Deep dive, design |
 | 11 | Testing | Unit, widget, golden, integration and E2E tests, test strategy | Deep dive, architecture |
-| 12 | Build, Release & CI/CD | Build modes, flavors, signing, pipelines, code push, observability | Deep dive, design |
+| 12 | Build, Release & CI/CD | Build modes, flavors, signing, pipelines, code push, security, observability | Deep dive, design |
 | 13 | Mobile System Design | A design framework plus full case studies | System design |
 | 14 | Problem Solving & Live Coding | Dart problems, output puzzles, Flutter live-coding tasks | Live coding |
 | 15 | Senior, Leadership & Behavioral | Leadership questions, STAR stories, rapid-fire revision | Behavioral, all |
@@ -74,17 +74,17 @@ The iOS, Android and React Native tracks follow the same idea with their own sec
 
 ## How each topic is structured
 
-Every topic page uses the same parts in the same order. Knowing the order lets you skim fast on revision days.
+Almost every topic page uses the same parts in the same order, so you can skim fast on revision days. The exceptions are this page, the case studies in section 13, and the pages in sections 14 and 15, which add or swap a part or two.
 
 | Part | What it gives you | How to use it |
 | --- | --- | --- |
 | Overview | What the topic is and why interviewers ask | Read once |
 | How it works under the hood | The mechanism behind the API | Read carefully, then explain it out loud without looking |
-| Code examples | Compiling, idiomatic Dart 3 and Flutter code | Type the important ones yourself |
+| Code examples | Idiomatic Dart 3 and Flutter code | Type the important ones yourself |
 | Pitfalls and interview traps | The answers that sound right but are wrong | Re-read the day before |
-| Interview questions | 8 to 15 questions, fundamentals first, senior last | Practise in Practice mode |
-| Problem solving | Exercises with collapsed solutions | Attempt before opening |
-| Recap | 5 to 10 bullets | Final revision |
+| Interview questions | Usually 10 to 15 questions, fundamentals first, senior last | Practise in Practice mode |
+| Problem solving | Exercises with collapsed solutions, on about half of the pages | Attempt before opening |
+| Recap | 7 to 11 bullets | Final revision |
 
 Callouts carry the highest-value lines on each page:
 
@@ -98,16 +98,16 @@ Callouts carry the highest-value lines on each page:
 
 ### Practice mode and progress tracking
 
-**Practice mode** hides every answer on a page, so each question becomes a card you reveal one at a time. Use it like flashcards:
+**Practice mode**, the button at the top of any page with questions, hides every answer, so each question becomes a card you reveal one at a time. Use it like flashcards:
 
 1. Turn Practice mode on before you read the questions.
 2. Answer each question out loud, in full sentences, as if the interviewer is listening. Aim for 60 to 90 seconds per answer.
 3. Reveal the answer and compare. Note what you missed: the mechanism, the trade-off, or the example.
-4. Mark weak questions and come back to them in two or three days.
+4. Write down weak questions and come back to them in two or three days.
 
 Solutions in problem sections start collapsed whether or not Practice mode is on, so you can always attempt a problem first.
 
-Use the progress tracking to mark topics as finished. Treat a topic as finished only when you can answer its questions in Practice mode without hesitating, not when you have read it once.
+Use the "Mark as done" button at the end of each page to track progress. Treat a topic as done only when you can answer its questions in Practice mode without hesitating, not when you have read it once.
 
 > [!TIP]
 > Record yourself answering five questions on your phone, then listen back. Most candidates discover they never state the direct answer in the first sentence. Fix that and every round improves.
@@ -118,7 +118,7 @@ Both plans assume you already ship Flutter in production. They prioritise what i
 
 ### The 4-week plan
 
-Plan for about 90 minutes on weekdays and 3 hours on one weekend day. Each week ends with a mock round.
+Plan for about 90 minutes a day, every day. Each week ends with a mock round.
 
 **Week 1: Language and runtime**
 
@@ -154,7 +154,7 @@ Plan for about 90 minutes on weekdays and 3 hours on one weekend day. Each week 
 | 18 | Platform integration, Pigeon, FFI, Add-to-App | Explain the cost of a platform channel call |
 | 19 | Performance and DevTools | Diagnose one real jank issue in your app |
 | 20 | Testing strategy and CI/CD | Write a test pyramid for a 20-person team |
-| 21 | Mock: Flutter live-coding task from section 14, timed | Review against "what the interviewer looks for" |
+| 21 | Mock: Flutter live-coding task from section 14, timed | Review against "What the interviewer looks for" |
 
 **Week 4: Design and leadership**
 
@@ -245,7 +245,7 @@ Answer for the business first, then for the engineering.
 
 **Business:** one codebase and one team shipping to iOS and Android at the same time reduces cost and keeps features in sync. Flutter also reaches web and desktop when a product needs it.
 
-**Engineering:** Flutter owns its rendering, so the UI is pixel-consistent across platforms and does not depend on OEM widget quirks. Dart compiles ahead of time to native machine code for release builds and uses a JIT with hot reload in debug, which gives both fast startup and fast iteration. The widget model is declarative and composable, and the framework source is readable Dart, so you can debug into it.
+**Engineering:** Flutter owns its rendering, so the UI looks nearly the same on every platform and does not depend on OEM widget quirks. Dart compiles ahead of time to native machine code for mobile and desktop release builds and uses a JIT with hot reload in debug, which gives both fast startup and fast iteration. The widget model is declarative and composable, and the framework source is readable Dart, so you can debug into it.
 
 **Honest costs:** app size is larger than a minimal native app, platform features arrive through plugins or interop, and very platform-specific UX, such as deep system integrations, still needs native code. Direct native interop with FFIgen and JNIgen reduces that cost, because Dart can call Apple and Android APIs without hand-written channels.
 
@@ -312,9 +312,9 @@ The Behavioral page in section 15 has a longer list grouped by interviewer type.
 
 - The senior loop has six kinds of round; the level decision is mostly made in system design and behavioral.
 - Senior signals are depth on demand, trade-offs instead of favourites, and team-level scope.
-- Every topic follows the same structure: overview, mechanism, code, traps, questions, problems, recap.
+- Most topics follow the same structure: overview, mechanism, code, traps, questions, problems, recap.
 - Use Practice mode as flashcards: answer out loud first, then reveal.
-- The 4-week plan goes language, internals, engineering at scale, then design and leadership. The 1-week plan keeps the same order at double speed.
+- The 4-week plan goes language, internals, engineering at scale, then design and leadership. The 1-week plan covers the same ground in about four hours a day.
 - Answer every technical question with: direct answer, mechanism, trade-off, real example.
 - Prepare a two-minute "tell me about yourself": present, past, proof, purpose.
 - Know when not to use Flutter. Honest trade-offs score higher than enthusiasm.

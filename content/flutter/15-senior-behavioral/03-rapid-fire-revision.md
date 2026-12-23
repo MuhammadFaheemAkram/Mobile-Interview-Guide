@@ -61,7 +61,7 @@ A mixin is a reusable set of members applied to a class with `with`. Mixins are 
 
 ### Q7. What is a sealed class for?
 
-It declares a closed set of subtypes, all in the same library. The compiler can then check that a `switch` over it is exhaustive, which makes it ideal for UI states, events and results.
+It declares a closed set of direct subtypes, all in the same library. The compiler can then check that a `switch` over it is exhaustive, which makes it ideal for UI states, events and results.
 
 ### Q8. What are records?
 
@@ -139,11 +139,11 @@ You cannot cancel a Dart `Future` itself. You ignore its result (a generation co
 
 ### Q26. How is data passed between isolates?
 
-Isolates do not share memory, so messages are copied. `Isolate.exit`, which `Isolate.run` uses, hands the result back without a copy, and `TransferableTypedData` moves large byte buffers without copying.
+Isolates share no mutable objects, so messages are copied, except immutable values such as strings. `Isolate.exit`, which `Isolate.run` uses, hands the result back without a copy, and `TransferableTypedData` copies large byte buffers once, when you create it, and then moves them freely.
 
 ### Q27. Can a background isolate use platform channels?
 
-Yes. Pass `RootIsolateToken.instance` from the root isolate and call `BackgroundIsolateBinaryMessenger.ensureInitialized(token)` in the background isolate before using channels or plugins.
+Yes. Pass `RootIsolateToken.instance` from the root isolate and call `BackgroundIsolateBinaryMessenger.ensureInitialized(token)` in the background isolate before making channel or plugin calls. Messages started by native code, such as event channels, still reach only the root isolate.
 
 ### Q28. Do isolates work on the web?
 
@@ -151,7 +151,7 @@ No. On the web, `compute` runs the function on the main thread. True parallelism
 
 ### Q29. What is a Zone?
 
-An execution context that follows async callbacks, used to intercept uncaught errors, timers or `print`. For app-wide error handling, Flutter recommends `FlutterError.onError` for framework errors and `PlatformDispatcher.instance.onError` for everything else.
+An execution context that follows async callbacks, used to intercept uncaught errors, timers or `print`. For app-wide error handling, Flutter recommends `FlutterError.onError` for framework errors and `PlatformDispatcher.instance.onError` for other uncaught Dart errors in the root isolate.
 
 ### Q30. When would you use a Completer?
 
@@ -181,7 +181,7 @@ When widgets of the same type move, are inserted or are removed in a list and th
 
 ### Q36. What decides whether an element is updated or replaced?
 
-`Widget.canUpdate`: if the new widget has the same `runtimeType` and `key` as the old one, the element is updated in place. Otherwise the old element is unmounted and a new one is created.
+`Widget.canUpdate`: if the new widget has the same `runtimeType` and `key` as the old one, the element is updated in place. Otherwise the old element is deactivated (and unmounted at the end of the frame) and a new one is created.
 
 ### Q37. Why are `const` widgets cheaper?
 
@@ -201,11 +201,11 @@ Hot reload injects changed code into the running VM and rebuilds, keeping state,
 
 ### Q41. What is Impeller and why does it matter?
 
-Flutter's rendering engine that compiles shaders ahead of time, which removes first-run shader compilation jank. It is the only renderer on iOS, the default on Android API 29 and above with Vulkan (older devices fall back to OpenGL), and the default on desktop; the web still uses CanvasKit or skwasm.
+Flutter's rendering engine that compiles shaders ahead of time, which removes first-run shader compilation jank. It is the only renderer on iOS, the default on Android API 29 and above (on Vulkan, or OpenGL ES where Vulkan is not usable), and the default on desktop since 3.47. Android below API 29 still uses Skia, and the web uses CanvasKit or skwasm.
 
 ### Q42. Which threads does Flutter use?
 
-On iOS and Android since Flutter 3.29, the Dart UI isolate runs on the platform's main thread. The raster thread is separate and turns layer trees into GPU commands, and an IO thread pool handles tasks such as image decoding.
+On iOS and Android since Flutter 3.29, the Dart UI isolate runs on the platform's main thread, and now on desktop too. The raster thread is separate and turns layer trees into GPU commands, and an IO thread pool handles tasks such as image decoding.
 
 ### Q43. What is a relayout boundary?
 
@@ -235,7 +235,7 @@ Implicit animations such as `AnimatedContainer` or `TweenAnimationBuilder` anima
 
 ### Q49. Why does AnimationController need `vsync`?
 
-The `TickerProvider` ties the controller to the frame clock and stops ticking when the widget is not visible, which saves CPU and battery. Use `SingleTickerProviderStateMixin` for one controller.
+The `TickerProvider` ties the controller to the frame clock and mutes it when `TickerMode` is off, for example on a route fully covered by another, which saves CPU and battery. Use `SingleTickerProviderStateMixin` for one controller.
 
 ### Q50. How does a Hero animation work?
 
@@ -285,7 +285,7 @@ A Cubit exposes methods that emit states directly. A Bloc receives events and ma
 
 ### Q61. What do `bloc_concurrency` transformers do?
 
-They set how a Bloc handles overlapping events: `concurrent` (the default), `sequential`, `droppable` (ignore new events while one runs) and `restartable` (cancel the running one, as for search).
+They set how a Bloc handles overlapping events: `concurrent` (the default), `sequential`, `droppable` (ignore new events while one runs) and `restartable` (cancel the running one, as for search; its later emits are ignored, but the HTTP request itself is not cancelled).
 
 ### Q62. What does the Flutter team's architecture guide recommend?
 
@@ -329,7 +329,7 @@ Android App Links with a verified `assetlinks.json`, and iOS Universal Links wit
 
 ### Q71. How do you refresh an expired token with dio?
 
-An interceptor catches 401 responses, refreshes the token once, and retries the queued requests. `QueuedInterceptor` serialises requests so several failures do not trigger several refreshes.
+A `QueuedInterceptor` handles 401s one at a time: the first refreshes the token, and later ones see that the token has changed and only retry. Send the refresh and the retries through a separate `Dio` without that interceptor, and log out only if the server rejects the refresh token.
 
 ### Q72. Which local storage fits which data?
 
@@ -349,7 +349,7 @@ Offset pagination skips or duplicates items when the list changes between pages.
 
 ### Q76. What is an idempotency key?
 
-A unique id sent with a non-idempotent request, such as a payment, so the server can recognise a retry and avoid doing the work twice. It makes automatic retries safe.
+A unique id sent with a non-idempotent request, such as a payment, so the server can recognise a retry and avoid doing the work twice. Retries are safe only if they reuse the same key, saved before the first send.
 
 ### Q77. Why use the repository pattern?
 
@@ -363,11 +363,11 @@ It hides where data comes from, such as API, cache or database, behind one inter
 
 ### Q79. What does Pigeon give you?
 
-Type-safe generated APIs on both sides instead of stringly-typed channel calls. Pigeon also has an opt-in native interop mode that generates FFIgen and JNIgen bindings instead of channel code.
+Type-safe generated APIs on both sides instead of stringly-typed channel calls. Pigeon also has an opt-in native interop mode, still labelled a preview, that generates FFIgen and JNIgen bindings instead of channel code.
 
 ### Q80. What are FFI, FFIgen and JNIgen?
 
-`dart:ffi` calls C APIs directly. FFIgen generates bindings for Apple APIs and JNIgen for Android Java and Kotlin APIs, so Dart can call native code without platform channels, synchronously where appropriate.
+`dart:ffi` calls C APIs directly. FFIgen generates bindings for C and Apple (Objective-C, `@objc` Swift) APIs, and JNIgen for Android Java and Kotlin APIs, so Dart can call native code without platform channels, synchronously where appropriate.
 
 ### Q81. What does Add-to-App involve?
 
@@ -379,7 +379,7 @@ They embed native views such as maps or web views in the Flutter tree. They add 
 
 ### Q83. Swift Package Manager or CocoaPods for iOS plugins?
 
-Swift Package Manager is the path forward. CocoaPods trunk stops accepting updates in December 2026, and Flutter warns when SPM support is turned off.
+Swift Package Manager, Flutter's default since 3.44. CocoaPods is only a fallback for plugins without SwiftPM support: its trunk has been read-only since 2 December 2026, and Flutter warns when SwiftPM is turned off.
 
 ### Q84. What is a federated plugin?
 
@@ -387,7 +387,7 @@ A plugin split into an app-facing package, a platform interface package and sepa
 
 ### Q85. What is the Android 16 KB page size requirement?
 
-Apps targeting Google Play must support devices with 16 KB memory pages, which means native libraries must be built and aligned for it. Keep the NDK, Android Gradle Plugin and native plugins up to date.
+New apps and updates on Google Play that target Android 15 or higher must support devices with 16 KB memory pages, which means native libraries must be built and aligned for it. Keep the NDK, Android Gradle Plugin and native plugins up to date.
 
 ## Architecture and design patterns
 
@@ -417,7 +417,7 @@ Split it into local packages per feature and for shared core code, managed with 
 
 ### Q92. Result types or exceptions?
 
-A `Result` type makes failure part of the function's signature, so callers must handle it. Exceptions are fine for truly exceptional cases; the important part is one consistent convention.
+A `Result` type makes failure part of the function's signature, so callers have to deal with the failure case to read the value. Exceptions are fine for truly exceptional cases; the important part is one consistent convention.
 
 ## Performance
 
@@ -439,11 +439,11 @@ It gives a subtree its own layer, so repainting it does not repaint its neighbou
 
 ### Q97. Why is Opacity expensive and what to use instead?
 
-An `Opacity` widget with a value between 0 and 1 can force an offscreen `saveLayer`. Prefer `FadeTransition` or `AnimatedOpacity` for animation, or a colour with alpha for simple shapes.
+An `Opacity` widget with a value between 0 and 1 can force an offscreen `saveLayer`. For simple shapes, put the alpha in the colour, which avoids it. For animation use `FadeTransition` or `AnimatedOpacity`: they save rebuilds and repaints, though not the offscreen pass.
 
 ### Q98. What are common memory leaks?
 
-Undisposed controllers, timers and stream subscriptions, and long-lived objects holding a `BuildContext` or `State` in a closure. Find them with the DevTools memory view and `leak_tracker` in tests.
+Timers, stream subscriptions and running animation controllers that are never stopped, listeners left on longer-lived objects, and singletons holding a `BuildContext` or `State` in a closure. Find them with the DevTools memory view and `leak_tracker` in tests.
 
 ### Q99. How do you reduce app size?
 
@@ -499,7 +499,7 @@ Android uses an upload keystore with Play App Signing holding the app signing ke
 
 ### Q111. What can Shorebird code push update?
 
-Dart code in a released app, delivered as a patch without a store release. Native code, plugins with native changes and assets need a normal store release.
+Dart code in a released app, and on releases built with Flutter 3.50.2 or newer also pubspec assets, delivered as a patch without a store release. Native code, plugins with native changes, native resources such as icons, and a new Flutter version need a normal store release.
 
 ### Q112. What is a staged rollout?
 

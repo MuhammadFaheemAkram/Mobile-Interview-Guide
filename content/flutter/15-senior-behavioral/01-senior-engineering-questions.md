@@ -75,7 +75,7 @@ analyzer:
 linter:
   rules:
     - avoid_print                 # Use the app logger.
-    - unawaited_futures           # Forces a decision on every fire-and-forget future.
+    - unawaited_futures           # Flags futures not awaited inside async functions.
     - use_build_context_synchronously
     - prefer_final_locals
     - always_declare_return_types
@@ -224,7 +224,7 @@ During an incident my priorities are: mitigate first, then diagnose, then fix. F
 
 After mitigation, I lead or support a **blameless postmortem**: a timeline, the impact in numbers, the root cause and contributing factors, what went well, and action items with owners and dates. "Blameless" means we ask why the system allowed the mistake, not who made it. I follow up on the action items, because a postmortem without follow-up is just a story.
 
-Example: a release crashed on launch for users on one Android OEM's devices. We halted the staged rollout at 10 percent within an hour from crash alerts, turned off the new feature by flag, and shipped a fix in two days. The postmortem added that OEM's devices to our pre-release device matrix and added crash-free sessions as an automatic gate on rollout expansion.
+Example: a new camera feature crashed for users on one Android OEM's devices. We halted the staged rollout at 10 percent within an hour from crash alerts, turned off the feature by flag, and shipped a fix in two days. The postmortem added that OEM's devices to our pre-release device matrix and added crash-free sessions as an automatic gate on rollout expansion.
 
 ### Q11. How do you set and enforce performance budgets?
 
@@ -236,7 +236,7 @@ Then I make the budgets visible and enforced. Size is checked in CI on every PR 
 
 I aim for a predictable **release train**: a fixed cadence such as weekly or every two weeks, a branch cut on a fixed day, a short stabilisation window, and staged rollout. Features that are not ready ship dark behind flags rather than holding the train.
 
-The rollout itself is staged, for example 1, 10, 50 and 100 percent over several days, with automatic gates on crash-free rate, ANR rate and key business metrics. Every release has an owner who watches dashboards and can halt it. Hotfixes follow the same pipeline with an expedited path. I also maintain a minimum supported version policy with a forced-upgrade flow, because old versions accumulate and constrain backend changes.
+The rollout itself is staged, for example 1, 10, 50 and 100 percent over several days on Google Play (the App Store's phased release has fixed steps over seven days, which I can pause), with automatic gates on crash-free rate, ANR rate and key business metrics. Every release has an owner who watches dashboards and can halt it. Hotfixes follow the same pipeline with an expedited path. I also maintain a minimum supported version policy with a forced-upgrade flow, because old versions accumulate and constrain backend changes.
 
 ### Q13. How do you measure engineering quality on a mobile team?
 

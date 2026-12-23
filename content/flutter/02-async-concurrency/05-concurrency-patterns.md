@@ -476,7 +476,7 @@ Future<T> retryWithBackoff<T>(
     } catch (error, stack) {
       final last = attempt + 1 >= maxAttempts;
       if (last || !retryIf(error)) Error.throwWithStackTrace(error, stack);
-      final exp = base.inMilliseconds * pow(2, attempt);
+      final exp = base.inMilliseconds * pow(2, min(attempt, 20)); // capped: no overflow
       final ceiling = min(cap.inMilliseconds, exp.toInt());
       await Future<void>.delayed(Duration(milliseconds: _random.nextInt(ceiling + 1)));
     }

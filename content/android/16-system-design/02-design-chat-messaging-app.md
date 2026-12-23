@@ -187,7 +187,7 @@ sequenceDiagram
 | --- | --- | --- | --- |
 | `SENDING` | In Room and the outbox, not acknowledged | Local write | Clock icon |
 | `SENT` | Server accepted and assigned `seq` | Send response, or the echoed event | One tick |
-| `DELIVERED` | Every recipient device acknowledged (1:1), or a count for groups | `deliveredSeq` watermark is at least `seq` | Two ticks |
+| `DELIVERED` | A device of the recipient acknowledged (1:1), or a count for groups | `deliveredSeq` watermark is at least `seq` | Two ticks |
 | `READ` | Recipient read it | `readSeq` watermark is at least `seq` | Two coloured ticks |
 | `FAILED` | Rejected permanently (blocked, too large, not a member) or retry window exceeded | Error code from the server, or outbox age | Error badge, tap to retry (same `localId`) or delete |
 

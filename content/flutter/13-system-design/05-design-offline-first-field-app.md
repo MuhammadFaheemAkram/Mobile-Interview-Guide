@@ -54,7 +54,7 @@ Assumptions:
 
 - 15 work orders per day, 5 days offline: 75 work orders, each with a form of about 50 fields. Structured data per work order is a few tens of KB. **Structured data is small.**
 - Reference data scoped to the technician's region: 5,000 to 10,000 assets at about 1 KB each and 20,000 parts at about 200 bytes each, so **10 to 15 MB**. Initial sync must be compressed and paged, and delta sync afterwards.
-- Local mutations: roughly 200 field edits and status changes per day, so about 1,000 pending mutations after 5 days offline. Pushing them in batches of 100 to 200 takes a handful of requests.
+- Local mutations: 15 forms of 50 fields plus status changes is roughly 800 per day, so about 4,000 pending mutations after 5 days offline. Pushing them in batches of 100 to 200 takes 20 to 40 requests.
 - Photos: 15 per work order at about 300 KB after compression is 4.5 MB per order and **over 300 MB for 75 orders**. Media dominates storage and upload time, so it gets its own pipeline and storage policy.
 - On a weak 3G link of about 1 Mbps upstream, 300 MB takes about 40 minutes. Uploads must be resumable and run in the background.
 
@@ -115,11 +115,11 @@ A technician does not need the whole company database. The server defines **scop
 | Scope | Content | Size | Change rate |
 | --- | --- | --- | --- |
 | `assignments:{technicianId}` | Work orders assigned to the technician, plus their forms, parts used, notes | Small | High |
-| `sites:{siteIds}` | Sites and assets referenced by those work orders | Medium | Low |
+| `site:{siteId}` | One scope per site in those work orders, with its assets, so a new site does not reset the others' cursors | Medium | Low |
 | `catalogue:{region}` | Parts catalogue and price lists | 5 to 10 MB | Low, weekly |
 | `templates:{orgId}` | Form templates and validation rules | Small | Low |
 
-When a work order is reassigned to someone else, the server emits a **removal** for that scope, and the device deletes the local copy, after first pushing any pending mutations for it, which the server then resolves (for example accepts measurements already taken and notifies the dispatcher).
+When a work order is reassigned to someone else, the server emits a **removal** for that scope, and the device deletes the local copy, after first pushing any pending mutations and photos for it, which the server then resolves (for example accepts measurements already taken and notifies the dispatcher).
 
 ### The sync protocol
 
@@ -142,16 +142,17 @@ sequenceDiagram
 **Push** (local to server):
 
 - Mutations are sent oldest first in batches of 100 to 200, with the device ID and the client's schema version.
-- Each mutation carries: mutation ID (UUID v7), entity type and ID, operation, payload, the **hybrid logical clock** (HLC) timestamp when it was made, and the **base version** of the entity the device last saw.
-- The server applies each mutation idempotently and answers per mutation: `applied` (with the new server version), `rejected` (validation or permission, with a reason), or `conflict` (with the server's current state).
-- The device marks applied mutations as confirmed. It does **not** delete them until a pull has brought back the corresponding server state, so the UI never flickers back to an older value.
+- Each mutation carries: mutation ID (UUID v7), entity type and ID, operation, payload, the **hybrid logical clock** (HLC) timestamp when it was made and, for changes the server validates such as status, the **base version** of the entity the device last saw. The server ignores versions created by this same device when it checks the base, otherwise "on site" and "completed" in one batch would conflict with each other.
+- The server applies each mutation idempotently and answers per mutation: `applied` (with the new server version), `rejected` (validation or permission, with a reason), or `conflict`. The last two include the server's current state, and the device writes that state over its own value: merging by HLC would let the refused value win locally forever, because it is newer.
+- An unanswered push is repeated unchanged, with the same IDs and bodies, because the server may already have applied it.
+- The device marks applied mutations as confirmed. It does **not** delete them until its local copy has reached that server version, so the UI never flickers back to an older value. After a lost answer, an earlier pull may already have brought it, and then they go at once.
 
 **Pull** (server to local):
 
 - For each scope, the device sends its cursor; the server returns changes after it from the scope's change log: upserts, and **tombstones** for deletes.
 - Changes are applied and the new cursor saved **in the same transaction**, so a crash can never skip or double-apply a page.
 - First sync (no cursor) gets a compressed snapshot and a cursor. Very large scopes are downloaded as a file and imported in an isolate with a progress screen.
-- If a cursor is too old (the server trimmed its log), the server answers "reset", and the device re-downloads the scope snapshot while keeping its pending mutations.
+- If a cursor is too old (the server trimmed its log), the server answers "reset", and the device re-downloads the scope snapshot, deletes synced rows that are not in it, and keeps its pending mutations.
 
 **Push first, then pull.** Pushing first means the pull already contains the server's merge of our own changes, and the device can drop confirmed mutations. Pulling first works too but causes an extra round of rebasing.
 
@@ -182,7 +183,7 @@ For this app, a mix:
 
 ### Clocks: why hybrid logical clocks
 
-Device wall clocks are wrong, sometimes by hours (manual time zones, dead RTC batteries on rugged devices). Last-writer-wins by wall clock lets a device with a fast clock win every conflict.
+Device wall clocks are wrong, sometimes by hours (a time set by hand, dead RTC batteries on rugged devices). Last-writer-wins by wall clock lets a device with a fast clock win every conflict.
 
 A **hybrid logical clock** combines a physical timestamp with a logical counter and a node ID:
 
@@ -190,7 +191,7 @@ A **hybrid logical clock** combines a physical timestamp with a logical counter 
 - On receiving a remote HLC: advance to the maximum of local wall clock, local HLC and remote HLC, adjusting the counter.
 - Compare by physical part, then counter, then node ID for a deterministic tie-break.
 
-HLCs stay close to real time (useful for humans and audits) but respect causality: a change made after seeing another change always has a larger HLC. Reject or clamp remote HLCs that are absurdly far in the future to stop one broken device from poisoning the clocks.
+HLCs stay close to real time (useful for humans and audits) but respect causality: a change made after seeing another change always has a larger HLC. The **server** rejects HLCs more than a few minutes ahead of its own time, to stop one broken device from poisoning the clocks; that device then resets its clock to the server's time and gives its unsent edits new timestamps. A device cannot make this check on what it pulls: if its own clock is behind, every good timestamp looks too far ahead.
 
 ### Deletes and tombstones
 
@@ -203,7 +204,7 @@ HLCs stay close to real time (useful for humans and audits) but respect causalit
 - **Content addressing**: when a photo is captured, it is compressed (in an isolate or natively), hashed with SHA-256, and stored in the app's private directory under its hash. Records reference attachments by hash.
 - **Separate pipeline**: a record mutation saying "photo abc123 belongs to work order W" syncs in milliseconds; the file uploads on its own schedule. The server shows "photo pending upload" until the bytes arrive.
 - **Dedup**: before uploading, ask the server whether it has the hash; a re-taken or re-attached photo is uploaded once.
-- **Resumable uploads** with presigned URLs or a resumable protocol; the server verifies the hash after upload, which also detects corruption.
+- **Resumable uploads**: multipart with a presigned URL per part, or a resumable protocol. Presigned URLs expire, so ask for them when the upload starts, and never send the API token to the storage host. The server verifies the hash after upload, which also detects corruption.
 - **Upload order**: small and recent first (signatures, then photos of completed orders, then the rest), so compliance-critical evidence lands early.
 - **Storage policy**: after a confirmed upload, keep a thumbnail and evict the original after a retention period or under storage pressure. Never evict an un-uploaded original; warn the user when free space runs low instead.
 - **Downloads** of attachments from other users (site photos from previous visits) are lazy and thumbnail-first, with prefetch for the next day's work orders on Wi-Fi.
@@ -213,9 +214,9 @@ HLCs stay close to real time (useful for humans and audits) but respect causalit
 Sync will run in four situations, in order of reliability:
 
 1. **App in the foreground**: sync on launch, on resume, on connectivity regained, after local changes (debounced by a few seconds), and on "Sync now". This is the most reliable path and covers most real usage.
-2. **Android background**: WorkManager periodic work (minimum interval 15 minutes, and the OS batches it) with a network constraint, plus one-time work enqueued on local change with a network constraint, so it runs as soon as connectivity appears even if the app is closed. Large uploads run as long-running work with a foreground notification, or as user-initiated data transfer jobs on Android 14+.
+2. **Android background**: WorkManager periodic work (minimum interval 15 minutes, and the OS batches it) with a network constraint, plus one-time work enqueued on local change with a network constraint, so it usually runs soon after connectivity appears, even if the app was swiped away (but not after a force stop). Large uploads run as long-running work with a foreground notification, or as user-initiated data transfer jobs on Android 14+.
 3. **iOS background**: `BGAppRefreshTask` for short syncs, scheduled opportunistically by the system based on how often the user opens the app; `BGProcessingTask` for longer work, often at night and on power; a background `URLSession` for attachment uploads, which the system continues even if the app is suspended; and silent push as a throttled hint. iOS 26 adds `BGContinuedProcessingTask` for user-started work that should continue with system-visible progress after the user leaves the app.
-4. **Push hint**: the server sends a data push when something important changes for the technician (an urgent new work order). It wakes the app on Android reliably and on iOS only best effort.
+4. **Push hint**: the server sends a data push when something important changes for the technician (an urgent new work order). A high-priority message that shows a notification normally wakes an Android app, though not a force-stopped one; on iOS it is best effort.
 
 Flutter specifics:
 
@@ -231,8 +232,8 @@ Offline-first apps have a harder migration problem than online apps, on two side
 **Local database migrations**:
 
 - drift tracks `schemaVersion`; migrations are written step by step from each version to the next, and drift's tooling can export schema snapshots and generate tests that migrate a real database from every old version.
-- Migrations run before the database is used, in a transaction, with a progress screen if heavy. Large data rewrites run in an isolate.
-- Take a copy of the database file before a risky migration and keep it until the first successful sync after the upgrade.
+- Migrations run before the database is used, with a progress screen if heavy. Drift does not wrap `onUpgrade` in a transaction, so do that yourself: otherwise a crash halfway leaves a schema that the next start cannot upgrade. Large data rewrites run in an isolate.
+- Take a copy of the database before a risky migration (with `VACUUM INTO`, because copying the main file alone can miss recent writes in the WAL file) and keep it until the first successful sync after the upgrade.
 
 **Pending mutations created by an old version**:
 
@@ -249,7 +250,7 @@ Offline-first apps have a harder migration problem than online apps, on two side
 
 ### Encryption and device security
 
-- **Database encryption** with SQLCipher (drift supports it through the SQLCipher libraries). A random 256-bit key is generated on first launch and stored in the Keychain or in Android Keystore-protected storage. On iOS the Keychain item uses an accessibility class available after first unlock, otherwise background sync cannot open the database while the device is locked.
+- **Database encryption** with SQLCipher (the `sqlite3` package's build hook can bundle it for drift). A random 256-bit key is generated on first launch and stored in the Keychain or in Android Keystore-protected storage. On iOS the Keychain item uses an accessibility class available after first unlock, otherwise background sync cannot open the database while the device is locked.
 - **Files**: iOS Data Protection classes on attachment files (complete-until-first-authentication for the same background reason); on Android, app-private storage plus file-level encryption for sensitive documents.
 - **Offline authentication policy**: tokens expire, but a technician on day 3 offline must keep working. Allow offline use for a bounded period (for example 7 to 14 days) with local unlock (device biometrics or PIN), then require online re-authentication before more data is created. This is a security versus productivity trade-off to agree with the business.
 - **Lost device**: MDM remote wipe; plus a server-side device revocation that, on next contact, tells the app to push what it has (if the user is still legitimate) and wipe local data.
@@ -327,15 +328,19 @@ final class Hlc implements Comparable<Hlc> {
 }
 
 class HlcClock {
-  HlcClock(this.nodeId, {int Function()? wallClock, Hlc? last})
+  HlcClock(this.nodeId, {int Function()? wallClock, Hlc? last, this.maxDrift})
       : _wall = wallClock ?? (() => DateTime.now().millisecondsSinceEpoch),
         _last = last ?? Hlc(0, 0, nodeId);
 
   final String nodeId;
   final int Function() _wall;
-  Hlc _last; // persist this so the clock never goes backwards after restart
+  // Save and reload this in the same transaction as each write: the clock must
+  // not go back after a restart, and two isolates must not issue the same stamp.
+  Hlc _last;
 
-  static const maxDrift = Duration(minutes: 5);
+  /// Set on the server only (say 5 minutes). A device whose own clock is behind
+  /// would refuse every good timestamp and could never pull.
+  final Duration? maxDrift;
 
   /// Timestamp for a local event.
   Hlc tick() {
@@ -349,7 +354,7 @@ class HlcClock {
   /// Merge a timestamp received from the server or another device.
   Hlc receive(Hlc remote) {
     final wall = _wall();
-    if (remote.millis - wall > maxDrift.inMilliseconds) {
+    if (maxDrift case final limit? when remote.millis - wall > limit.inMilliseconds) {
       throw StateError('Remote clock too far ahead, refusing to adopt it');
     }
     final millis = max(wall, max(_last.millis, remote.millis));
@@ -381,6 +386,7 @@ sealed class Mutation {
 
   static const payloadVersion = 2; // bump when a payload shape changes
 
+  /// Called once, when the mutation is saved. The stored JSON is what gets sent.
   Map<String, Object?> toJson();
 }
 
@@ -491,14 +497,18 @@ Map<String, FieldValue> mergeFields(
 ```dart
 final class PushResult {
   const PushResult.applied(this.mutationId, this.serverVersion)
-      : rejectedReason = null;
-  const PushResult.rejected(this.mutationId, String reason)
+      : rejectedReason = null,
+        serverState = null;
+  const PushResult.rejected(this.mutationId, String this.rejectedReason, this.serverState)
+      : serverVersion = null;
+  const PushResult.conflict(this.mutationId, Map<String, Object?> this.serverState)
       : serverVersion = null,
-        rejectedReason = reason;
+        rejectedReason = null;
 
   final String mutationId;
   final int? serverVersion;
   final String? rejectedReason;
+  final Map<String, Object?>? serverState; // replaces the refused local value
 }
 
 final class ChangeBatch {
@@ -513,17 +523,21 @@ abstract interface class SyncApi {
   Future<List<PushResult>> push({
     required String deviceId,
     required int schemaVersion,
-    required List<Mutation> mutations,
+    // The stored JSON, unchanged: a retry must send the same body, even if the
+    // app was updated in between.
+    required List<Map<String, Object?>> mutations,
   });
   Future<ChangeBatch> pull(String scope, {String? cursor, int limit});
 }
 
 abstract interface class SyncStore {
-  Future<List<Mutation>> pendingMutations({int limit});
+  /// Unanswered mutations only (not confirmed or refused ones), oldest first.
+  Future<List<Map<String, Object?>>> pendingMutations({int limit});
   Future<void> applyPushResults(List<PushResult> results);
   Future<Map<String, String?>> cursors(); // scope -> cursor
   /// Merges changes AND stores the new cursor in ONE transaction.
   Future<void> applyChanges(ChangeBatch batch);
+  /// True if the lease is free or expired. [owner] is unique per isolate.
   Future<bool> tryAcquireSyncLease(String owner, Duration lease);
   Future<void> releaseSyncLease(String owner);
 }
@@ -536,19 +550,39 @@ class SyncEngine {
   final String deviceId;
   final int schemaVersion;
 
+  Future<bool>? _running;
+  bool _requested = false;
+
   /// Safe to call from the UI isolate or a background isolate. Every step
   /// is a transaction, so an interrupted run can simply be repeated.
-  Future<void> run({required String owner}) async {
-    // Foreground and background syncs can overlap; the lease lives in the DB
-    // because isolates do not share memory.
-    if (!await _store.tryAcquireSyncLease(owner, const Duration(minutes: 2))) {
-      return;
-    }
+  /// Calls during a run share it and add one more round, so an edit made while
+  /// it is pulling is not left behind. False means another isolate holds the
+  /// lease and may be past our newest edit: try again later.
+  Future<bool> run({required String owner}) {
+    _requested = true;
+    return _running ??= _runRounds(owner);
+  }
+
+  Future<bool> _runRounds(String owner) async {
     try {
-      await _pushAll();
-      await _pullAll();
+      while (_requested) {
+        _requested = false;
+        // Foreground and background syncs can overlap; the lease lives in the DB
+        // because isolates do not share memory. It only saves work: it can expire
+        // during a long run, and an overlap is safe because steps are repeatable.
+        if (!await _store.tryAcquireSyncLease(owner, const Duration(minutes: 2))) {
+          return false;
+        }
+        try {
+          await _pushAll();
+          await _pullAll();
+        } finally {
+          await _store.releaseSyncLease(owner);
+        }
+      }
+      return true;
     } finally {
-      await _store.releaseSyncLease(owner);
+      _running = null; // same synchronous step as the last check of _requested
     }
   }
 
@@ -561,22 +595,31 @@ class SyncEngine {
         schemaVersion: schemaVersion,
         mutations: batch,
       );
-      // Applied ones become confirmed; rejected ones go to the attention inbox.
+      if (results.length != batch.length) {
+        throw StateError('Unanswered mutations would be sent in an endless loop');
+      }
+      // Applied ones become confirmed; for the others the server's state is
+      // restored and the refused change goes to the attention inbox.
       await _store.applyPushResults(results);
-      if (batch.length < 150) return;
     }
   }
 
   Future<void> _pullAll() async {
-    final cursors = await _store.cursors();
-    for (final entry in cursors.entries) {
-      var cursor = entry.value;
+    final done = <String>{};
+    while (true) {
+      // Read the scopes again each time: a new work order can add a site scope,
+      // and the technician may drive off before the next sync.
+      final cursors = await _store.cursors();
+      final scope = cursors.keys.where((s) => !done.contains(s)).firstOrNull;
+      if (scope == null) return;
+      var cursor = cursors[scope];
       while (true) {
-        final batch = await _api.pull(entry.key, cursor: cursor, limit: 500);
+        final batch = await _api.pull(scope, cursor: cursor, limit: 500);
         await _store.applyChanges(batch); // merge + cursor, atomically
         cursor = batch.nextCursor;
         if (!batch.hasMore) break;
       }
+      done.add(scope);
     }
   }
 }
@@ -628,13 +671,14 @@ const syncTaskName = 'field_sync';
 @pragma('vm:entry-point')
 void callbackDispatcher() {
   Workmanager().executeTask((task, inputData) async {
+    // final deps = await BackgroundDependencies.open(); // DB, API, clock
     try {
-      // final deps = await BackgroundDependencies.open(); // DB, API, clock
-      // await deps.syncEngine.run(owner: 'background');
-      // await deps.close();
+      // return await deps.syncEngine.run(owner: 'background-${uuid.v4()}');
       return true;
     } catch (_) {
-      return false; // let the OS retry with its own backoff
+      return false; // WorkManager retries with backoff; iOS does not
+    } finally {
+      // await deps.close();
     }
   });
 }
@@ -644,14 +688,14 @@ Future<void> scheduleBackgroundSync() async {
   await Workmanager().registerPeriodicTask(
     'periodic-sync',
     syncTaskName,
-    frequency: const Duration(hours: 1), // Android minimum is 15 minutes
+    frequency: const Duration(hours: 1), // Android minimum is 15 minutes; iOS ignores it
     constraints: Constraints(networkType: NetworkType.connected),
   );
 }
 ```
 
 > [!NOTE]
-> Periodic background work is best effort on both platforms. The plugin maps to WorkManager on Android and to the BackgroundTasks framework on iOS, where the system decides when, and whether, to run it. The design must be correct if background sync never runs; it only makes syncs happen sooner.
+> Periodic background work is best effort on both platforms. The plugin maps to WorkManager on Android and to the BackgroundTasks framework on iOS, where the unique name must be listed under `BGTaskSchedulerPermittedIdentifiers` in `Info.plist` and the system decides when, and whether, to run it. The design must be correct if background sync never runs; it only makes syncs happen sooner.
 
 ### Local schema migration with drift
 
@@ -677,7 +721,8 @@ class PendingMutations extends Table {
   TextColumn get entityId => text()();
   TextColumn get hlc => text()(); // packed HLC, sortable as text
   TextColumn get payload => text()(); // JSON with its own payload version
-  BoolColumn get confirmed => boolean().withDefault(const Constant(false))();
+  // Server version from the answer; null while unanswered.
+  IntColumn get confirmedVersion => integer().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -694,10 +739,13 @@ class FieldDatabase extends _$FieldDatabase {
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) => m.createAll(),
         onUpgrade: (m, from, to) async {
-          // Step by step: a device can jump from any old version.
-          if (from < 2) {
-            await m.addColumn(workOrders, workOrders.priority);
-          }
+          // Step by step: a device can jump from any old version. All steps or
+          // none: drift does not open a transaction here by itself.
+          await transaction(() async {
+            if (from < 2) {
+              await m.addColumn(workOrders, workOrders.priority);
+            }
+          });
           // Pending mutations are left as they are: each carries its own
           // payload version and the server accepts older versions.
         },
@@ -714,7 +762,7 @@ class FieldDatabase extends _$FieldDatabase {
 > **"Offline support means we retry failed API calls later."** A retry queue of raw HTTP requests has no ordering guarantees, no merge semantics, no idempotency and breaks the moment the API changes between app versions. Offline-first needs a local source of truth, a mutation log of domain operations with IDs, and a defined sync protocol.
 
 > [!TRAP]
-> **Last writer wins by device clock.** One device with a wrong clock wins every conflict, forever. Use hybrid logical clocks or server-assigned versions, and clamp absurd future timestamps.
+> **Last writer wins by device clock.** One device with a wrong clock wins every conflict, forever. Use hybrid logical clocks or server-assigned versions, and have the server refuse absurd future timestamps.
 
 > [!TRAP]
 > **Deleting by omission.** If the server simply stops sending a record, devices never learn it was deleted, and a device that edits it resurrects it. Sync deletes as tombstones and keep tombstones longer than the longest supported offline period.
@@ -741,7 +789,7 @@ Offline-first means the local database is the primary copy for the user: every r
 
 ### Q2. Walk me through your sync protocol.
 
-Push, then pull. Push sends pending mutations oldest first in batches with the device ID and schema version; each mutation has an ID, an HLC timestamp and a base version. The server applies them idempotently and answers per mutation with applied, rejected or conflict. Pull then reads each sync scope's change log after the stored cursor, returning upserts and tombstones in pages; each page is merged and its cursor saved in one transaction. Every step is resumable. First sync gets a snapshot, and an expired cursor triggers a scope reset that keeps pending mutations.
+Push, then pull. Push sends pending mutations oldest first in batches with the device ID and schema version; each mutation has an ID, an HLC timestamp and, for status changes, a base version. The server applies them idempotently and answers per mutation with applied, rejected or conflict. Pull then reads each sync scope's change log after the stored cursor, returning upserts and tombstones in pages; each page is merged and its cursor saved in one transaction. Every step is resumable. First sync gets a snapshot, and an expired cursor triggers a scope reset that keeps pending mutations.
 
 ### Q3. Why send operations instead of whole records?
 
@@ -753,7 +801,7 @@ Per kind of data. Evidence such as photos, notes, signatures and audit events is
 
 ### Q5. What is a hybrid logical clock and why use one?
 
-It is a timestamp made of a physical time component, a logical counter and a node ID. Local events take the maximum of the wall clock and the last HLC, incrementing the counter if time did not advance; received timestamps push the local clock forward. It stays close to real time for humans and audits, but it respects causality, so a change made after seeing another change always sorts after it, even if the device clock is behind. With a drift limit to reject absurd future values, it makes last-writer-wins safe on devices with bad clocks.
+It is a timestamp made of a physical time component, a logical counter and a node ID. Local events take the maximum of the wall clock and the last HLC, incrementing the counter if time did not advance; received timestamps push the local clock forward. It stays close to real time for humans and audits, but it respects causality, so a change made after seeing another change always sorts after it, even if the device clock is behind. With a server-side drift limit that refuses absurd future values, one fast clock can no longer win every conflict. A device whose clock is behind can still lose to an older edit it had not seen, so I use it only for fields where that is acceptable.
 
 ### Q6. How do you handle deletes?
 
@@ -761,11 +809,11 @@ As tombstones with an HLC, synced like any other change. A tombstone beats older
 
 ### Q7. How do you sync 300 MB of photos taken offline?
 
-Separately from records. Each photo is compressed, hashed and stored under its hash; the record mutation references the hash and syncs immediately. An uploader checks whether the server already has the hash, then uploads resumably through presigned URLs, ordered by importance: signatures and completed orders first. It runs in the foreground, through a background URLSession on iOS, and through WorkManager long-running or user-initiated transfer work on Android. The server verifies the hash. After a confirmed upload the original can be evicted, keeping a thumbnail; un-uploaded originals are never evicted.
+Separately from records. Each photo is compressed, hashed and stored under its hash; the record mutation references the hash and syncs immediately. An uploader checks whether the server already has the hash, then uploads resumably, for example multipart with presigned URLs requested at upload time, ordered by importance: signatures and completed orders first. It runs in the foreground, through a background URLSession on iOS, and through WorkManager long-running or user-initiated transfer work on Android. The server verifies the hash. After a confirmed upload the original can be evicted, keeping a thumbnail; un-uploaded originals are never evicted.
 
 ### Q8. What can you rely on for background sync on iOS and Android?
 
-Very little, so I design for foreground sync first: on launch, resume, connectivity change and after local edits. On Android, WorkManager one-time work with a network constraint runs reliably soon after connectivity returns, and periodic work runs at a minimum of 15 minutes, batched by the OS. On iOS, `BGAppRefreshTask` and `BGProcessingTask` run when the system decides, based on usage and conditions; background URLSession uploads are reliable; silent pushes are throttled hints. In Flutter, background tasks start a headless engine, so the sync engine must be independent of the UI and cheap to construct, and a database lease prevents foreground and background syncs from overlapping.
+Very little, so I design for foreground sync first: on launch, resume, connectivity change and after local edits. On Android, WorkManager one-time work with a network constraint usually runs soon after connectivity returns, and periodic work runs at a minimum of 15 minutes, batched by the OS. On iOS, `BGAppRefreshTask` and `BGProcessingTask` run when the system decides, based on usage and conditions; background URLSession uploads are reliable; silent pushes are throttled hints. In Flutter, background tasks start a headless engine, so the sync engine must be independent of the UI and cheap to construct, and a database lease prevents foreground and background syncs from overlapping.
 
 ### Q9. A technician comes back after two weeks offline on an old app version. What happens?
 

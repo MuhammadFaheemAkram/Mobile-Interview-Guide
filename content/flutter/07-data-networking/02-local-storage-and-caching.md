@@ -173,9 +173,10 @@ class AppDatabase extends _$AppDatabase {
   MigrationStrategy get migration => MigrationStrategy(
         onCreate: (m) => m.createAll(),
         onUpgrade: (m, from, to) async {
-          if (from < 2) {
-            await m.addColumn(places, places.category);
-          }
+          // Drift adds no transaction here, so a crash halfway must not leave half a migration.
+          await transaction(() async {
+            if (from < 2) await m.addColumn(places, places.category);
+          });
         },
         beforeOpen: (details) async {
           await customStatement('PRAGMA foreign_keys = ON');

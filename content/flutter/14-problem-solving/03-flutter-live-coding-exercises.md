@@ -65,7 +65,7 @@ flowchart LR
 
 ### Q1. Where should async work live in a live-coding solution: in the State or in a separate class?
 
-Put it in a separate class, a view model, a Cubit or a Notifier, as soon as there is more than one request or any race to handle. The widget then only renders state and forwards user intents. This makes the logic testable with plain unit tests and fake time, and it removes most `mounted` checks because the state holder outlives individual rebuilds. For a ten-line one-off fetch, a `State` with a stored future is acceptable, and saying "I would extract this if it grows" shows judgement.
+Put it in a separate class, a view model, a Cubit or a Notifier, as soon as there is more than one request or any race to handle. The widget then only renders state and forwards user intents. This makes the logic testable with plain unit tests and fake time, and it replaces a `mounted` check after every `await` with one disposed guard inside the state holder. For a ten-line one-off fetch, a `State` with a stored future is acceptable, and saying "I would extract this if it grows" shows judgement.
 
 ### Q2. How do you test code that uses timers, such as a debounce or countdown?
 
@@ -130,7 +130,7 @@ class SearchViewModel extends ChangeNotifier {
   final ProductApi _api;
   final Duration debounce;
   Timer? _timer;
-  int _latestRequestId = 0; // Increments for every request that starts.
+  int _latestRequestId = 0; // Only the request holding the latest id may change the state.
   bool _disposed = false;
 
   SearchState _state = const SearchIdle();
@@ -138,15 +138,17 @@ class SearchViewModel extends ChangeNotifier {
 
   void onQueryChanged(String query) {
     _timer?.cancel(); // Debounce: only the last keystroke in the window survives.
-    _timer = Timer(debounce, () => _search(query.trim()));
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      _latestRequestId++; // Drop any request in flight: its results no longer match the empty box.
+      _emit(const SearchIdle());
+      return;
+    }
+    _timer = Timer(debounce, () => _search(trimmed));
   }
 
   Future<void> _search(String query) async {
     final requestId = ++_latestRequestId;
-    if (query.isEmpty) {
-      _emit(const SearchIdle());
-      return;
-    }
     _emit(const SearchLoading());
     try {
       final results = await _api.search(query);
@@ -328,7 +330,8 @@ class FeedViewModel extends ChangeNotifier {
   final FeedRepository _repository;
   final _items = <Post>[];
   int _nextPage = 1;
-  int _generation = 0; // Bumped by refresh so in-flight pages from before are ignored.
+  int _requestedPage = 1; // What retry() asks for again.
+  int _generation = 0; // Bumped by every load, so a refresh makes an older load's answer ignored.
   bool _hasMore = true;
   bool _isLoading = false;
   Object? _error;
@@ -341,32 +344,34 @@ class FeedViewModel extends ChangeNotifier {
 
   Future<void> loadMore() async {
     if (_isLoading || !_hasMore) return; // Guard against duplicate page loads.
-    final generation = _generation;
+    await _load(_nextPage);
+  }
+
+  Future<void> refresh() => _load(1); // The old posts stay on screen until page 1 arrives.
+
+  Future<void> retry() async {
+    if (!_isLoading) await _load(_requestedPage);
+  }
+
+  Future<void> _load(int pageNumber) async {
+    final generation = ++_generation;
+    _requestedPage = pageNumber;
     _isLoading = true;
     _error = null;
     _notify();
     try {
-      final page = await _repository.fetchPage(_nextPage);
+      final page = await _repository.fetchPage(pageNumber);
       if (generation != _generation) return; // A refresh replaced this load.
+      if (pageNumber == 1) _items.clear();
       _items.addAll(page.items);
       _hasMore = page.hasMore;
-      _nextPage++;
+      _nextPage = pageNumber + 1;
     } catch (e) {
       if (generation != _generation) return;
       _error = e;
     }
     _isLoading = false;
     _notify();
-  }
-
-  Future<void> refresh() async {
-    _generation++;
-    _items.clear();
-    _nextPage = 1;
-    _hasMore = true;
-    _isLoading = false;
-    _error = null;
-    await loadMore();
   }
 
   void _notify() {
@@ -433,7 +438,7 @@ class _FeedPageState extends State<FeedPage> {
           final vm = _viewModel;
           final items = vm.items;
           if (items.isEmpty) {
-            if (vm.error != null) return _ErrorView(onRetry: vm.loadMore);
+            if (vm.error != null) return _ErrorView(onRetry: vm.retry);
             if (vm.isLoading) return const Center(child: CircularProgressIndicator());
             if (!vm.hasMore) return const Center(child: Text('Nothing here yet'));
           }
@@ -468,7 +473,7 @@ class _Footer extends StatelessWidget {
     if (viewModel.isLoading) {
       child = const CircularProgressIndicator();
     } else if (viewModel.error != null) {
-      child = TextButton(onPressed: viewModel.loadMore, child: const Text('Retry'));
+      child = TextButton(onPressed: viewModel.retry, child: const Text('Retry'));
     } else if (!viewModel.hasMore) {
       child = const Text("You're all caught up");
     } else {
@@ -500,7 +505,7 @@ class _ErrorView extends StatelessWidget {
 
 **What the interviewer looks for**
 
-- One guard prevents duplicate loads, and a generation counter stops a refresh from mixing with a stale page.
+- One guard prevents duplicate loads, and a generation counter stops a refresh from mixing with a stale page. A failed refresh keeps the posts already on screen.
 - Every state is visible: first-load spinner, first-load error, footer spinner, footer retry, end of list, empty.
 - The list is lazy (`ListView.builder`) and rows have stable keys.
 - The "short first page" case is handled, which most candidates miss.
@@ -518,10 +523,19 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 class CountdownTimer extends StatefulWidget {
-  const CountdownTimer({super.key, required this.duration, this.onFinished});
+  const CountdownTimer({
+    super.key,
+    required this.duration,
+    this.onFinished,
+    this.createStopwatch = Stopwatch.new,
+  });
 
   final Duration duration;
   final VoidCallback? onFinished;
+
+  /// A real [Stopwatch] ignores fake time, so widget tests pass `clock.stopwatch`
+  /// from `package:clock`, which follows `tester.pump`.
+  final Stopwatch Function() createStopwatch;
 
   @override
   State<CountdownTimer> createState() => _CountdownTimerState();
@@ -529,7 +543,8 @@ class CountdownTimer extends StatefulWidget {
 
 class _CountdownTimerState extends State<CountdownTimer> {
   Timer? _ticker;
-  final _stopwatch = Stopwatch(); // Monotonic: not affected by the user changing the clock.
+  // Monotonic: not affected by the user changing the clock.
+  late final _stopwatch = widget.createStopwatch();
   Duration _remaining = Duration.zero;
   bool _finished = false;
 
@@ -604,7 +619,7 @@ class _CountdownTimerState extends State<CountdownTimer> {
 **What the interviewer looks for**
 
 - The timer is cancelled in `dispose` and on restart.
-- Remaining time is computed from a monotonic stopwatch, not by subtracting one second per tick.
+- Remaining time is computed from a monotonic stopwatch, not by subtracting one second per tick, and the stopwatch can be replaced in tests.
 - `didUpdateWidget` handles a changed duration, which shows you know the State outlives the widget.
 - `onFinished` fires exactly once, and rebuilds happen once per visible second.
 - Follow-up: for a countdown that must survive the app being backgrounded or killed, such as an OTP resend or a ride arrival, persist the deadline (ideally from server time) and recompute on resume.
@@ -638,6 +653,8 @@ class _SignUpFormState extends State<SignUpForm> {
   final _password = TextEditingController();
   final _passwordFocus = FocusNode();
   bool _submitting = false;
+  // Quiet until the first submit, then errors update as the user types.
+  AutovalidateMode _autovalidateMode = AutovalidateMode.disabled;
   String? _emailServerError; // Shown through the validator so it uses the normal error UI.
   String? _formError;
 
@@ -662,6 +679,7 @@ class _SignUpFormState extends State<SignUpForm> {
     setState(() {
       _emailServerError = null;
       _formError = null;
+      _autovalidateMode = AutovalidateMode.onUserInteraction;
     });
     if (!_formKey.currentState!.validate()) return;
 
@@ -698,7 +716,7 @@ class _SignUpFormState extends State<SignUpForm> {
     final colors = Theme.of(context).colorScheme;
     return Form(
       key: _formKey,
-      autovalidateMode: AutovalidateMode.onUserInteraction,
+      autovalidateMode: _autovalidateMode,
       child: AutofillGroup(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -738,7 +756,10 @@ class _SignUpFormState extends State<SignUpForm> {
               child: _submitting
                   ? const SizedBox.square(
                       dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        semanticsLabel: 'Creating account',
+                      ),
                     )
                   : const Text('Create account'),
             ),
@@ -752,7 +773,7 @@ class _SignUpFormState extends State<SignUpForm> {
 
 **What the interviewer looks for**
 
-- `GlobalKey<FormState>` with validators, and validation feedback that does not shout before the user has typed (`onUserInteraction`).
+- `GlobalKey<FormState>` with validators, and validation feedback that does not shout before the first submit (`disabled`, then `onUserInteraction`). Setting `onUserInteraction` on the `Form` from the start is a trap: typing in one field validates them all.
 - Double submit prevented both by disabling the button and by a guard in `_submit`.
 - `mounted` checked after every `await`; controllers and focus nodes disposed.
 - Server errors mapped to the right field and cleared when the user edits it.
@@ -849,6 +870,7 @@ class _RingPainter extends CustomPainter {
       ..color = color;
 
     canvas.drawArc(rect, 0, 2 * math.pi, false, track);
+    if (progress <= 0) return; // No stray round cap at 0%.
     // Start at 12 o'clock (-pi/2) and sweep clockwise.
     canvas.drawArc(rect, -math.pi / 2, 2 * math.pi * progress, false, arc);
   }
@@ -933,6 +955,7 @@ class _InboxPageState extends State<InboxPage> {
 
           final selected = _selected;
           return Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch, // Short messages start at the top.
             children: [
               SizedBox(width: 360, child: list),
               const VerticalDivider(width: 1),
@@ -965,6 +988,7 @@ class MessageList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView.builder(
+      key: const PageStorageKey('inbox-list'), // Keeps the scroll offset when the layout switches.
       itemCount: messages.length,
       itemBuilder: (context, index) {
         final message = messages[index];
@@ -1064,18 +1088,20 @@ class TodosCubit extends Cubit<TodosState> {
   Future<void> toggle(String id) async {
     final current = state;
     if (current is! TodosLoaded) return;
-    final previous = current.todos;
-    final updated = [
-      for (final todo in previous) todo.id == id ? todo.copyWith(done: !todo.done) : todo,
-    ];
-    emit(TodosLoaded(updated)); // Optimistic: the UI updates immediately.
+    final done = !current.todos.firstWhere((t) => t.id == id).done;
+    emit(TodosLoaded(_withDone(current.todos, id, done))); // Optimistic: the UI updates immediately.
     try {
-      final done = updated.firstWhere((t) => t.id == id).done;
       await _repository.setDone(id, done);
     } catch (_) {
-      if (!isClosed) emit(TodosLoaded(previous)); // Roll back on failure.
+      // Roll back this todo only, in the latest list: others may have been toggled since.
+      final latest = state;
+      if (isClosed || latest is! TodosLoaded) return;
+      emit(TodosLoaded(_withDone(latest.todos, id, !done)));
     }
   }
+
+  static List<Todo> _withDone(List<Todo> todos, String id, bool done) =>
+      [for (final todo in todos) todo.id == id ? todo.copyWith(done: done) : todo];
 }
 
 class TodosPage extends StatelessWidget {
@@ -1210,7 +1236,7 @@ void main() {
 
 - Sealed states and an exhaustive `switch` in the UI, so a new state cannot be forgotten.
 - The Cubit depends on an interface, injected through `RepositoryProvider`, so tests can mock it.
-- Optimistic update with rollback, and no `emit` after `close`.
+- Optimistic update with a rollback that touches only the failed item (restoring a saved copy of the whole list would undo other toggles), and no `emit` after `close`.
 - Tests at two levels: the Cubit's state sequence with `blocTest`, and one widget test proving the wiring.
 - Follow-ups: what happens if the user taps twice quickly (two saves in flight; consider per-item pending state or `bloc_concurrency` transformers with a Bloc), and how the same feature looks in Riverpod 3 with an `AsyncNotifier`.
 
@@ -1321,7 +1347,7 @@ class _EditableTaskTileState extends State<EditableTaskTile> {
 | A: `setState` on every animation tick | The whole screen, including the list and the `FutureBuilder`, rebuilds every frame: a rebuild storm | Scope the animation: `ScaleTransition` or `AnimatedBuilder` around the avatar only |
 | B: periodic timer never stored or cancelled | Keeps firing after the screen closes, leaks the State, and keeps making network calls | Store the `Timer` and cancel it in `dispose` |
 | C: `setState` after `await` without a `mounted` check | "setState() called after dispose()" when the user leaves during a request | `if (!mounted) return;` before `setState` |
-| D: `dispose` disposes nothing | The `AnimationController` keeps ticking; debug builds report a Ticker that was not disposed | Dispose the controller and cancel the timer, then call `super.dispose()` last |
+| D: `dispose` disposes nothing | The `AnimationController` keeps ticking; debug builds throw "was disposed with an active Ticker" | Dispose the controller and cancel the timer, then call `super.dispose()` last |
 | E: `MediaQuery.of(context)` | The screen depends on all of `MediaQuery`, so it rebuilds on keyboard open, insets and text scale changes | `MediaQuery.sizeOf(context)` subscribes only to size |
 | F: future created in `build` | A new network request on every rebuild, which with bug A means every frame | Create the future once in `initState` and store it |
 | G: stateful rows without keys | After a refresh that removes or reorders tasks, text being edited appears on the wrong task | `ValueKey(task.id)` on each row |
@@ -1368,7 +1394,7 @@ class _ProfileScreenState extends State<ProfileScreen> with SingleTickerProvider
     return Scaffold(
       body: ListView(
         children: [
-          // Only the transition repaints each frame; build() is not called.
+          // Only the transition rebuilds and repaints each frame; this build() does not run.
           ScaleTransition(
             scale: _scale,
             child: CircleAvatar(radius: width * 0.1),
@@ -1491,6 +1517,7 @@ class CachedPhotoTile extends StatelessWidget {
 
 - A lazy `GridView.builder`, never a `GridView` with a list of children for hundreds of items.
 - Decoding at display size with `cacheWidth` or `memCacheWidth`. A 4000 by 4000 photo decoded in full takes about 64 MB of memory (4 bytes per pixel); at tile size it takes a tiny fraction of that.
+- With `BoxFit.cover`, a wide photo decoded to the tile's width is shorter than the tile and gets scaled up, so it looks soft. Square thumbnails from the server fix that.
 - The difference between the in-memory `ImageCache` (decoded images, limited by count and bytes) and a disk cache (encoded bytes).
 - Placeholder, fade-in and error states without layout jumps, because grid tiles have a fixed size.
 - Follow-ups: request thumbnails from the server or a CDN at the right size, `precacheImage` for the next screen, tuning `PaintingBinding.instance.imageCache.maximumSizeBytes`, and checking memory in the DevTools memory view.
@@ -1531,7 +1558,7 @@ class ConnectivityPlusStatus implements ConnectivityStatus {
       _connectivity.onConnectivityChanged.map(_hasNetwork).distinct();
 }
 
-enum _RetryPhase { idle, waitingForNetwork, retrying }
+enum _RetryPhase { idle, checking, waitingForNetwork, retrying }
 
 class RetryWhenOnlineButton extends StatefulWidget {
   const RetryWhenOnlineButton({
@@ -1554,22 +1581,30 @@ class _RetryWhenOnlineButtonState extends State<RetryWhenOnlineButton> {
   StreamSubscription<bool>? _waitForOnline;
 
   Future<void> _onPressed() async {
-    if (await widget.connectivity.isOnline()) {
-      await _retry();
-      return;
-    }
-    if (!mounted) return;
-    setState(() => _phase = _RetryPhase.waitingForNetwork);
-    await _waitForOnline?.cancel();
-    // First "online" event triggers exactly one retry.
+    setState(() => _phase = _RetryPhase.checking); // Disables the button at once: no double tap.
+    // Listen before asking, so a network that returns during the check is not missed.
+    // The first "online" event triggers exactly one retry.
     _waitForOnline = widget.connectivity.onChange
         .where((online) => online)
         .take(1)
         .listen((_) => _retry());
+    bool online;
+    try {
+      online = await widget.connectivity.isOnline();
+    } catch (_) {
+      online = true; // The check itself failed: let the request decide.
+    }
+    // The widget is gone, or an "online" event already started the retry.
+    if (!mounted || _phase != _RetryPhase.checking) return;
+    if (online) {
+      await _retry();
+    } else {
+      setState(() => _phase = _RetryPhase.waitingForNetwork);
+    }
   }
 
   Future<void> _retry() async {
-    await _waitForOnline?.cancel();
+    unawaited(_waitForOnline?.cancel());
     _waitForOnline = null;
     if (!mounted) return;
     setState(() => _phase = _RetryPhase.retrying);
@@ -1582,10 +1617,10 @@ class _RetryWhenOnlineButtonState extends State<RetryWhenOnlineButton> {
     }
   }
 
-  Future<void> _cancelWait() async {
-    await _waitForOnline?.cancel();
+  void _cancelWait() {
+    unawaited(_waitForOnline?.cancel());
     _waitForOnline = null;
-    if (mounted) setState(() => _phase = _RetryPhase.idle);
+    setState(() => _phase = _RetryPhase.idle);
   }
 
   @override
@@ -1607,11 +1642,11 @@ class _RetryWhenOnlineButtonState extends State<RetryWhenOnlineButton> {
           icon: const Icon(Icons.wifi_off),
           label: const Text('Waiting for connection. Tap to cancel'),
         ),
-      _RetryPhase.retrying => const FilledButton(
+      _RetryPhase.checking || _RetryPhase.retrying => const FilledButton(
           onPressed: null,
           child: SizedBox.square(
             dimension: 20,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: CircularProgressIndicator(strokeWidth: 2, semanticsLabel: 'Retrying'),
           ),
         ),
     };
@@ -1647,7 +1682,7 @@ class FakeConnectivity implements ConnectivityStatus {
 
 - The plugin hidden behind an app-owned interface, with a fake for tests.
 - The subscription cancelled on success, on cancel and on dispose, so a retry never fires on a dead widget.
-- Exactly one retry per reconnect (`take(1)`), and no double retries while one is in flight.
+- Exactly one retry per reconnect (`take(1)`), no double retries while one is in flight, and no gap between checking the network and listening to it.
 - The key caveat: connectivity is not reachability. Being on Wi-Fi does not mean the backend is reachable (captive portals, VPNs, DNS failures). Treat connectivity as a hint to retry, and treat the request result as the truth.
 - Follow-ups: retrying on app resume with `AppLifecycleListener`, backoff with jitter for automatic retries, and moving this into an offline queue for writes so the user does not have to stay on the screen.
 

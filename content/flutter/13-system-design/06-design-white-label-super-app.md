@@ -20,7 +20,7 @@ The core idea: **a stable platform core, features as independent packages behind
 | Question | Why it matters | Assumption |
 | --- | --- | --- |
 | How deep is customisation: theme only, or custom screens per tenant? | Custom screens break the "configuration only" model | Theme, copy, feature set and flows are configurable; custom code per tenant only through extension points, rarely |
-| Whose store accounts? | Signing, access, release ownership | Mostly the client's own developer accounts, some under ours |
+| Whose store accounts? | Signing, access, release ownership, and App Store guidelines 4.2.6 and 4.3, which reject template apps not submitted by the content's provider | The client's own developer accounts |
 | Same version for all tenants? | Release train vs per-tenant branches | One release train; tenants can pin for a limited time |
 | Who builds mini-apps: internal teams or third parties? | Compiled modules vs sandboxed web or server-driven content | Internal teams compiled in; selected partners as sandboxed web mini-apps |
 | Per-tenant backends or one multi-tenant backend? | Endpoints, auth, data isolation | Multi-tenant backend with per-tenant endpoints for some clients; per-tenant identity providers |
@@ -127,7 +127,7 @@ Two ways to produce many apps:
 
 | Approach | How | Works up to | Problems |
 | --- | --- | --- | --- |
-| Flavors per tenant | One Gradle product flavor and one Xcode scheme and configuration per tenant | About 5 to 10 tenants | Gradle and Xcode files explode, merge conflicts, every tenant's config lives in every checkout, slow sync |
+| Flavors per tenant | One Gradle product flavor and one Xcode scheme and configuration per tenant | About 5 to 10 tenants | Gradle and Xcode files explode, merge conflicts, every tenant's native config sits in one app project, slow sync |
 | Generated configuration per build | One app; CI generates native config, assets and a Dart define file for one tenant before building | Hundreds | Needs a generator and validation; local development uses a "current tenant" switch |
 
 At 40 to 100 tenants, **generate per build**. Flavors are still useful for environments (dev, staging, prod), which are few and fixed.
@@ -180,6 +180,7 @@ flowchart LR
 
 - **Entitlements** (what the tenant paid for) are different from **release toggles** (is the feature ready). Keep them as separate concepts so a release toggle cannot accidentally enable an unpaid module.
 - **Kill switches** win over everything and can be scoped to tenant, platform, app version and module.
+- **Entitlements and kill switches are gates, not overrides**: they can only turn a module off. A tenant setting, segment or experiment later in the chain never enables something the tenant has not paid for.
 - Flags are evaluated by the platform core and exposed to modules through a small interface; modules never read the raw config.
 - Config changes roll out in stages (one internal tenant, then 10 percent of tenants, then all), because a bad config is a production change without a release.
 
@@ -194,7 +195,7 @@ Each feature is a package that exposes one entry object implementing a contract 
 - An `initialize` hook that runs **lazily**, the first time the module is used, not at app startup.
 - Required capabilities (camera, location, payments) so the host can check permissions and entitlements.
 
-The **registry is generated at build time** from the tenant manifest: Flutter has no runtime reflection on mobile, and a generated list of `const` module entries lets the compiler tree-shake modules that are not included.
+The **registry is generated at build time** from the tenant manifest: Flutter has no runtime reflection on mobile, and a generated list whose entries are guarded by `const` flags lets the compiler tree-shake modules that are not included.
 
 **Cross-module communication**:
 
@@ -204,9 +205,9 @@ The **registry is generated at build time** from the tenant manifest: Flutter ha
 
 ### Routing and deep links
 
-- The host builds a single `GoRouter` from all active modules' routes. Each module's routes live under its own path prefix (`/loyalty/...`, `/payments/...`) to avoid collisions.
+- The host builds a single `GoRouter` from all compiled modules' routes; a redirect blocks the inactive ones, so a module can be switched on or off while the app runs. Each module's routes live under its own path prefix (`/loyalty/...`, `/payments/...`) to avoid collisions.
 - A top-level `redirect` enforces cross-cutting rules: authentication, module entitlement (route belongs to a disabled module goes to a "not available" page or home), forced update.
-- Tabs are a `StatefulShellRoute` whose branches come from the navigation entries of active modules, ordered by tenant config.
+- Tabs are a `StatefulShellRoute` whose branches come from the navigation entries of active modules, ordered by tenant config. The branches are fixed when the router is created, so a new tab layout normally applies at the next launch.
 - **Deep links per tenant**: each tenant has its own domain for universal links and app links (`apple-app-site-association` and `assetlinks.json` hosted per tenant domain), generated with the native config. The path part is shared across tenants, so one routing table serves all.
 - Unknown or disabled routes from old links resolve to a safe page, never a crash.
 
@@ -222,9 +223,9 @@ A super app hosts features from many teams and sometimes from partners. Options:
 | Code push for the host's own Dart code (for example Shorebird) | Hot fixes of our own code | Fast fixes without store review | Must stay within store policies; not a way to add third-party features |
 | Android deferred components | Large optional modules on Android | Download Dart code on demand through Play Feature Delivery | Android only; iOS has no equivalent, so it cannot be the cross-platform design |
 
-App Store rules do not allow downloading new executable code that changes an app's features, and on iOS Flutter's release code is compiled ahead of time anyway. So **third-party mini-apps are web or server-driven**, and native-quality mini-apps are **internal modules compiled in**.
+App Store rules (guideline 2.5.2) do not allow downloading new executable code that changes an app's features. The exception is HTML5 and JavaScript mini apps, under the extra rules of guideline 4.7. On iOS Flutter's release code is compiled ahead of time anyway. So **third-party mini-apps are web or server-driven**, and native-quality mini-apps are **internal modules compiled in**.
 
-The **mini-app bridge** exposes a narrow, versioned, permission-checked API to web mini-apps: get a scoped token for the partner (never the user's main token), open a payment sheet hosted by the platform, read limited profile fields with user consent, navigate to host routes, close. Every call is checked against the partner's declared and approved permissions and logged.
+The **mini-app bridge** exposes a narrow, versioned, permission-checked API to web mini-apps: get a scoped token for the partner (never the user's main token), open a payment sheet hosted by the platform, read limited profile fields with user consent, navigate to host routes, close. Every call is checked against the partner's declared and approved permissions and logged. On iOS, guideline 4.7.2 requires Apple's permission before the bridge exposes native platform APIs to mini-apps.
 
 ### The build pipeline for many branded apps
 
@@ -256,10 +257,10 @@ flowchart LR
 ### Performance with many features
 
 - **Startup is independent of module count**: the host registers modules (cheap metadata) at startup and initialises a module only when its first route opens or its home card becomes visible. Heavy services (maps, chat sockets, payment SDKs) start lazily.
-- **Compile out what a tenant does not use**: `const` module flags from the define file mean excluded modules and their dependencies are tree-shaken. Native SDK dependencies of excluded plugins are harder: a plugin listed in `pubspec.yaml` is linked even if unused, so the generator also writes the dependency list for the tenant, or the module's native SDK is behind its own plugin package that is only added when the module is enabled.
+- **Compile out what a tenant does not use**: `const` module flags from the define file mean excluded modules and their dependencies are tree-shaken. Native SDK dependencies of excluded plugins are harder: a plugin listed in `pubspec.yaml` is linked even if unused, so the generator also writes the tenant's dependency list and leaves the module's import and entry out of the registry, or the module's native SDK is behind its own plugin package that is only added when the module is enabled.
 - **Deferred loading** with `deferred as` reduces initial download on web and on Android through deferred components; on iOS all code is in the binary, so do not rely on it for iOS size.
 - **Assets per brand**: only the tenant's brand assets are copied into the build; Flutter's flavor-conditional assets help for small sets, the generator for large ones.
-- **Measure per tenant**: app size with `flutter build --analyze-size`, cold start and memory on reference devices, with budgets in CI that fail the build when a tenant's binary grows beyond its budget.
+- **Measure per tenant**: app size with `flutter build appbundle --analyze-size` (or `ipa`), cold start and memory on reference devices, with budgets in CI that fail the build when a tenant's binary grows beyond its budget.
 
 ### Governance for many teams
 
@@ -330,10 +331,15 @@ abstract final class TenantBuild {
   static const storeLocator = bool.fromEnvironment('MODULE_STORE_LOCATOR');
   static const supportChat = bool.fromEnvironment('MODULE_SUPPORT_CHAT');
 
-  static void assertValid() {
-    // Fail fast in debug and in CI smoke tests if generation went wrong.
-    assert(id.isNotEmpty, 'TENANT_ID missing: was --dart-define-from-file passed?');
-    assert(apiBaseUrl.startsWith('https://'), 'API_BASE_URL must be https');
+  /// Call first in main(). Throws rather than asserts: asserts are removed
+  /// from the release binaries that the CI smoke tests launch.
+  static void validate() {
+    if (id.isEmpty) {
+      throw StateError('TENANT_ID missing: was --dart-define-from-file passed?');
+    }
+    if (!apiBaseUrl.startsWith('https://')) {
+      throw StateError('API_BASE_URL must be https');
+    }
   }
 }
 ```
@@ -379,29 +385,56 @@ class ModuleHost {
 
   List<FeatureModule> get active => _modules.where((m) => isActive(m.id)).toList();
 
-  Future<void> ensureInitialized(String moduleId) {
+  /// Concurrent callers share one run. A failed run is not cached, so the
+  /// next visit tries again.
+  Future<void> ensureInitialized(String moduleId) async {
     final module = _modules.firstWhere((m) => m.id == moduleId);
-    return _initialized[moduleId] ??= module.initialize(_services);
+    final running = _initialized[moduleId] ??= module.initialize(_services);
+    try {
+      await running;
+    } catch (_) {
+      if (identical(_initialized[moduleId], running)) {
+        _initialized.remove(moduleId);
+      }
+      rethrow;
+    }
   }
 
-  GoRouter buildRouter({required bool Function() isSignedIn}) {
+  GoRouter buildRouter({
+    required bool Function() isSignedIn,
+    required Listenable refresh, // notifies when the session or tenant config changes
+  }) {
     return GoRouter(
       initialLocation: '/home',
+      refreshListenable: refresh, // runs the redirect again
+      onException: (context, state, router) => router.go('/unavailable'), // unknown links
       routes: [
         GoRoute(path: '/home', builder: (context, state) => const SizedBox()),
         GoRoute(path: '/login', builder: (context, state) => const SizedBox()),
         GoRoute(path: '/unavailable', builder: (context, state) => const SizedBox()),
-        for (final module in active) ...module.routes(_services),
+        // All compiled modules: the redirect below blocks inactive ones.
+        for (final module in _modules) ...module.routes(_services),
       ],
       redirect: (context, state) async {
         final location = state.matchedLocation;
-        if (!isSignedIn() && location != '/login') return '/login';
-        // A deep link into a module this tenant does not have.
-        final owner = _modules.where((m) => location.startsWith(m.pathPrefix));
-        if (owner.isNotEmpty) {
-          final module = owner.first;
+        if (location == '/login') {
+          // After sign-in, continue to where the user was going.
+          return isSignedIn() ? state.uri.queryParameters['from'] ?? '/home' : null;
+        }
+        if (!isSignedIn()) {
+          return Uri(path: '/login', queryParameters: {'from': '${state.uri}'}).toString();
+        }
+        for (final module in _modules) {
+          final prefix = module.pathPrefix;
+          if (location != prefix && !location.startsWith('$prefix/')) continue;
+          // A deep link into a module that is switched off for this tenant.
           if (!isActive(module.id)) return '/unavailable';
-          await ensureInitialized(module.id); // lazy module start-up
+          try {
+            await ensureInitialized(module.id); // lazy module start-up
+          } catch (_) {
+            _services.track('module_init_failed', {'module': module.id});
+            return '/unavailable';
+          }
         }
         return null;
       },
@@ -492,9 +525,16 @@ final class PaymentCancelled extends PaymentOutcome {
   const PaymentCancelled();
 }
 
+/// The provider definitely declined the payment.
 final class PaymentFailed extends PaymentOutcome {
   const PaymentFailed(this.code);
   final String code;
+}
+
+/// Timeout, 5xx or app killed: the money may have moved. The payments module
+/// checks the status with the same idempotency key.
+final class PaymentPending extends PaymentOutcome {
+  const PaymentPending();
 }
 
 abstract interface class PaymentLauncher {
@@ -502,23 +542,35 @@ abstract interface class PaymentLauncher {
 }
 
 // In the loyalty module: depends on payments_api, not on payments.
+enum BuyPointsResult { bought, notBought, pending, unavailable }
+
 class BuyPointsUseCase {
   BuyPointsUseCase(this._services);
   final PlatformServices _services;
 
-  Future<bool> buy(int points, String idempotencyKey) async {
-    if (!_services.isEnabled('payments')) return false; // tenant may not have it
+  /// Price and currency come from the server's offer. The caller saves
+  /// [idempotencyKey] before the first call and reuses it for the same purchase.
+  Future<BuyPointsResult> buy({
+    required int points,
+    required int amountMinor,
+    required String currency,
+    required String idempotencyKey,
+  }) async {
+    if (!_services.isEnabled('payments')) {
+      return BuyPointsResult.unavailable; // tenant may not have it
+    }
     final outcome = await _services.resolve<PaymentLauncher>().pay(
           PaymentRequest(
-            amountMinor: points * 10,
-            currency: 'USD',
+            amountMinor: amountMinor,
+            currency: currency,
             reference: 'points:$points',
             idempotencyKey: idempotencyKey,
           ),
         );
     return switch (outcome) {
-      PaymentSucceeded() => true,
-      PaymentCancelled() || PaymentFailed() => false,
+      PaymentSucceeded() => BuyPointsResult.bought,
+      PaymentPending() => BuyPointsResult.pending, // show "checking", never "try again"
+      PaymentCancelled() || PaymentFailed() => BuyPointsResult.notBought,
     };
   }
 }
@@ -529,7 +581,7 @@ class BuyPointsUseCase {
 ```dart
 import 'dart:ui' show lerpDouble;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 @immutable
 class BrandTokens extends ThemeExtension<BrandTokens> {
@@ -543,7 +595,7 @@ class BrandTokens extends ThemeExtension<BrandTokens> {
   final double cardRadius;
   final Color illustrationTint;
 
-  /// Built from the brand's generated token JSON.
+  /// Built from the brand's generated token JSON. Colours are 'AARRGGBB'.
   factory BrandTokens.fromJson(Map<String, Object?> json) => BrandTokens(
         heroGradient: [
           for (final v in (json['heroGradient'] as List<Object?>))
@@ -655,7 +707,7 @@ final class TenantRuntimeConfig {
     return TenantRuntimeConfig(
       version: version,
       activeModules: active,
-      tabOrder: tabs.whereType<String>().where(active.contains).toList(),
+      tabOrder: tabs.whereType<String>().where(active.contains).toSet().toList(), // no duplicates
       flags: {
         for (final entry in flags.entries)
           if (entry.key is String && entry.value is bool) entry.key as String: entry.value as bool,
@@ -687,9 +739,11 @@ jobs:
         run: dart run tooling/generate_tenant.dart --tenant ${{ matrix.tenant }}
       - name: Build Android
         if: matrix.platform == 'android'
+        working-directory: apps/host_app # the generator writes build/tenant.json here
         run: flutter build appbundle --release --dart-define-from-file=build/tenant.json
       - name: Build iOS
         if: matrix.platform == 'ios'
+        working-directory: apps/host_app
         run: flutter build ipa --release --dart-define-from-file=build/tenant.json
       - name: Smoke test
         run: dart run tooling/smoke_test.dart --tenant ${{ matrix.tenant }} --platform ${{ matrix.platform }}
@@ -701,13 +755,13 @@ jobs:
 > **Tenant checks in feature code.** `if (tenant == 'acme')` scattered through features works for three tenants and is unmaintainable at forty. Every difference must be configuration: a flag, a setting, a token, or an extension point defined by the platform.
 
 > [!TRAP]
-> **Runtime flags to exclude features for legal or size reasons.** A hidden feature is still in the binary: it adds size, store reviewers and reverse engineers can find it, and it may violate market regulations. Exclude at build time with `const` values so the code is tree-shaken.
+> **Runtime flags to exclude features for legal or size reasons.** A hidden feature is still in the binary: it adds size, store reviewers and reverse engineers can find it, and it may violate market regulations. Exclude at build time with `const` values so the Dart code is tree-shaken, and drop the module's plugins from that tenant's dependencies, because native SDKs are linked even when unused.
 
 > [!TRAP]
-> **"Partners can ship Dart mini-apps that we download at runtime."** On iOS, release Dart code is compiled ahead of time, and the App Store does not allow downloading new executable code that adds features. Third-party mini-apps are web-based in a sandboxed WebView with a permissioned bridge, or server-driven UI.
+> **"Partners can ship Dart mini-apps that we download at runtime."** On iOS, release Dart code is compiled ahead of time, and the App Store does not allow downloading new executable code that adds features. Third-party mini-apps are web-based in a sandboxed WebView with a permissioned bridge (guideline 4.7 allows them), or server-driven UI.
 
 > [!TRAP]
-> **One flavor per tenant.** Fine for five, unmanageable for fifty: enormous Gradle and Xcode files, every tenant's secrets in every checkout, painful merges. Generate one tenant's configuration per build.
+> **One flavor per tenant.** Fine for five, unmanageable for fifty: enormous Gradle and Xcode files, every tenant's native config in one project, painful merges. Generate one tenant's configuration per build.
 
 > [!WARNING]
 > **Unvalidated runtime config.** A typo in one tenant's JSON becomes a production incident on every device of that tenant at the next launch, without any release. Validate with a schema at publish time and in the app, keep the last good config, and roll config out in stages.
@@ -740,11 +794,11 @@ Through contract packages that contain only interfaces and models, for example `
 
 ### Q5. How does routing work when modules are optional per tenant?
 
-The host assembles one `GoRouter` from the routes of active modules, each module under its own path prefix. A top-level redirect enforces authentication, entitlement and forced update, and lazily initialises a module on first navigation. Tabs come from active modules' navigation entries in an order from tenant config. Deep links share paths across tenants with per-tenant domains for universal and app links; a link into a disabled or unknown module resolves to a safe page.
+The host assembles one `GoRouter` from the routes of all compiled modules, each module under its own path prefix. A top-level redirect enforces authentication, entitlement (inactive modules are blocked) and forced update, and lazily initialises a module on first navigation. Tabs come from active modules' navigation entries in an order from tenant config. Deep links share paths across tenants with per-tenant domains for universal and app links; a link into a disabled or unknown module resolves to a safe page.
 
 ### Q6. How would you let partners add mini-apps to the super app?
 
-Not as downloadable Dart code, because App Store rules forbid downloading executable code that adds features and iOS release builds are ahead-of-time compiled. Partners ship web mini-apps loaded in a sandboxed WebView, talking to the host through a narrow, versioned, permission-checked bridge: scoped partner tokens, platform-hosted payment sheets, consented profile fields, navigation. Simple content can be server-driven UI. Internal teams that need native quality build compiled modules on the release train. Android deferred components can download Dart code on demand, but only on Android, so they are an optimisation, not the architecture.
+Not as downloadable Dart code, because App Store rules forbid downloading executable code that adds features and iOS release builds are ahead-of-time compiled. HTML5 and JavaScript mini apps are the exception, under guideline 4.7. So partners ship web mini-apps loaded in a sandboxed WebView, talking to the host through a narrow, versioned, permission-checked bridge: scoped partner tokens, platform-hosted payment sheets, consented profile fields, navigation. Simple content can be server-driven UI. Internal teams that need native quality build compiled modules on the release train. Android deferred components can download Dart code on demand, but only on Android, so they are an optimisation, not the architecture.
 
 ### Q7. How do you keep cold start fast when the codebase has 30 modules?
 
@@ -760,7 +814,7 @@ A matrix of tenant by platform, run in parallel with `fail-fast` off so one tena
 
 ### Q10. How do you separate tenant entitlements from feature flags?
 
-They answer different questions. Entitlement: has this tenant bought the module, set by contracts and the admin console. Release toggle: is the feature ready to show, set by engineering. Experiments: which variant does this user get. Kill switch: turn it off now. They are resolved in a defined order with kill switches winning, evaluated by the platform core, and exposed to modules through one interface. Keeping them separate prevents a release toggle from enabling a module a tenant has not paid for.
+They answer different questions. Entitlement: has this tenant bought the module, set by contracts and the admin console. Release toggle: is the feature ready to show, set by engineering. Experiments: which variant does this user get. Kill switch: turn it off now. They are resolved in a defined order; entitlements and kill switches can only turn things off, and kill switches win, evaluated by the platform core, and exposed to modules through one interface. Keeping them separate prevents a release toggle from enabling a module a tenant has not paid for.
 
 ### Q11. How do you govern ten teams working in one app?
 
@@ -768,7 +822,7 @@ Clear ownership with `CODEOWNERS`, dependency rules enforced in CI, a module cer
 
 ### Q12. A config change breaks one tenant's app in production. How should the system have prevented it, and how do you recover?
 
-Prevention: schema validation in the config service at publish time, the same validation in the app, compiled defaults, and staged rollout of config across tenants and users. Recovery: the app keeps the last valid config when it receives an invalid one, so the blast radius is limited to logic errors in valid config. Operators revert the config version, which takes effect at the next fetch. Every event carries the applied config version, so the dashboards show the correlation immediately.
+Prevention: schema validation in the config service at publish time, the same validation in the app, compiled defaults, and staged rollout of config across tenants and users. Recovery: the app keeps the last valid config when it receives an invalid one, so the blast radius is limited to logic errors in valid config. Operators revert the config version, which takes effect at the next fetch. If the bad config crashes the app before it can fetch, a crash-loop guard starts it with the compiled defaults after a few failed launches. Every event carries the applied config version, so the dashboards show the correlation immediately.
 
 ### Q13. How do you make sure one tenant's binary contains nothing from another tenant?
 

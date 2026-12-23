@@ -113,18 +113,18 @@ What to say while drawing:
 
 - Android 13 (API 33) and later: `READ_MEDIA_IMAGES` and `READ_MEDIA_VIDEO` replace the old storage permission for media. Android 14 (API 34) adds **partial access** with `READ_MEDIA_VISUAL_USER_SELECTED`, the counterpart of iOS limited access: the user can grant only selected photos, and the app must handle that state and let the user change the selection.
 - Android 12 and lower: `READ_EXTERNAL_STORAGE`.
-- **Location metadata**: since Android 10, EXIF location is redacted unless the app holds `ACCESS_MEDIA_LOCATION`. A gallery that shows a map of photos needs it; a backup app that wants to preserve originals byte for byte needs it too, or the uploaded copy loses its location.
+- **Location metadata**: since Android 10, EXIF location is redacted unless the app holds `ACCESS_MEDIA_LOCATION`. A gallery that shows a map of photos needs it; a backup app that wants to preserve originals byte for byte needs it too, and must open the file through `MediaStore.setRequireOriginal`, or the uploaded copy loses its location.
 - The **Android photo picker** requires no permission, is available on recent versions and backported to older ones through Google Play services, and Google Play's policy expects apps that only need occasional access to use it. Broad media permissions are for apps whose core function needs the library, such as galleries and backup apps, and require a declaration in Play Console.
 
-**Flutter**: `photo_manager` wraps PhotoKit and MediaStore, reports a permission state that includes limited access, pages through assets, and fetches OS thumbnails; `image_picker` covers picker-only flows. Anything performance critical (bulk export, hashing, transfers) is better done in native code behind a typed interface.
+**Flutter**: `photo_manager` wraps PhotoKit and MediaStore, reports a permission state that includes limited access, pages through assets, and fetches thumbnails (through PhotoKit on iOS and Glide on Android); `image_picker` covers picker-only flows. Anything performance critical (bulk export, hashing, transfers) is better done in native code behind a typed interface.
 
 **UX**: show a short explanation screen before the system dialog, handle denial with a path to Settings, and treat limited access as a normal, supported mode.
 
 ### Indexing and change tracking
 
-- **Initial scan**: page through the library (for example 500 assets per page) sorted by creation date and insert into the index: local ID, creation and modification dates, media type, pixel size, duration, file size if cheap to get, favourite flag, and backup state. Show the grid as soon as the first page is in; continue in the background.
-- **Incremental changes, iOS**: register a library change observer while the app runs. Across launches, iOS 16+ provides **persistent change tokens**: store the token, and on next launch fetch the inserted, updated and deleted asset identifiers since that token instead of rescanning.
-- **Incremental changes, Android**: MediaStore keeps **generation numbers** (`GENERATION_ADDED`, `GENERATION_MODIFIED`, Android 11+). Store the last seen generation and query for rows with higher generations; the MediaStore version string changes when the database is rebuilt, which signals that a full rescan is needed. A `ContentObserver` covers changes while the app runs.
+- **Initial scan**: page through the library (for example 500 assets per page) sorted by creation date and insert into the index. Save the change token or generation **before** the scan starts, so changes made during it are replayed afterwards. Each row holds: local ID, creation and modification dates, media type, pixel size, duration, file size if cheap to get, favourite flag, and backup state. Show the grid as soon as the first page is in; continue in the background.
+- **Incremental changes, iOS**: register a library change observer while the app runs. Across launches, iOS 16+ provides **persistent change tokens**: store the token, and on next launch fetch the inserted, updated and deleted asset identifiers since that token instead of rescanning. An expired token means a full rescan.
+- **Incremental changes, Android**: MediaStore keeps **generation numbers** (`GENERATION_ADDED`, `GENERATION_MODIFIED`, Android 11+). Store the last seen generation and query for rows with higher generations. Deleted rows never show up in that query, so also compare the set of IDs with the index; the MediaStore version string changes when the database is rebuilt, which signals that a full rescan is needed. A `ContentObserver` covers changes while the app runs.
 - **Local IDs are not identities**: iOS local identifiers are per device; Android MediaStore IDs can change after a media rescan. The index keys local assets by local ID, but the **content hash** is what links an asset to its cloud copy.
 - **Cloud side**: the cloud library syncs by cursor (`GET /library/changes?cursor=`), returning items added, updated and trashed on other devices, with their content hashes. The index joins local and cloud rows by hash.
 
@@ -174,7 +174,7 @@ flowchart LR
 
 **Deduplicate**:
 
-- Batch ask the server which hashes it already has for this user (for example 100 per request). Items already present become "backed up" without uploading a byte. This handles reinstalling the app, a new phone with the same photos, and photos received from other users.
+- Batch ask the server which hashes it already has for this user (for example 100 per request). Items already present become "backed up" without uploading a byte. This handles reinstalling the app, a new phone with the same photos, and a second copy of the same file.
 - This is **exact** deduplication. Near-duplicates (bursts, re-encoded copies, screenshots of the same thing) need perceptual hashing, which is a separate server-side feature for suggestions, not for backup identity.
 
 **Upload**:
@@ -194,10 +194,11 @@ flowchart LR
 
 **iOS**:
 
-- **Background `URLSession`** upload tasks from files are the backbone: the system performs the transfer even if the app is suspended or terminated, and relaunches the app in the background to deliver completion events. Only file-based uploads are supported in background sessions, which is one more reason the pipeline exports to temp files and uploads in chunk files or whole files.
+- **Background `URLSession`** upload tasks from files are the backbone: the system performs the transfer even if the app is suspended or terminated by the system, and relaunches the app in the background to deliver completion events. If the user force-quits the app, its background transfers are cancelled, and the queue resumes at the next launch. Only file-based uploads are supported in background sessions, which is one more reason the pipeline exports to temp files and uploads in chunk files or whole files.
 - **`BGProcessingTask`** for bulk work (exporting, hashing, creating sessions), typically run when the device is idle, often at night, and can require external power and network.
 - **`BGAppRefreshTask`** for short checks: index new photos via persistent change tokens and enqueue them.
 - **`BGContinuedProcessingTask`** (iOS 26) suits a user-initiated "Back up now", continuing after the user leaves the app with system-visible progress.
+- **Background Resource Upload extension** (PhotoKit, iOS 26.1+, with a new async protocol in iOS 27): Apple's own answer for photo backup. The system calls a native extension, which creates upload jobs for library assets, and performs the uploads itself. It needs full library access.
 - Background time is granted at the system's discretion, based on usage, battery and conditions. A photo backup app that users open rarely gets little time, which is why many such apps also back up while in the foreground and ask users to open them occasionally.
 
 **Android**:
@@ -229,8 +230,9 @@ flowchart LR
 
 | Failure | Classification | Action |
 | --- | --- | --- |
-| Network loss, timeout, 5xx | Transient | Retry with exponential backoff and jitter; resume from committed offset |
-| 401 | Auth | Refresh token once; if that fails, pause backup and ask the user to sign in |
+| Network loss, timeout, 408, 429, 5xx | Transient | Retry with exponential backoff and jitter; resume from committed offset |
+| 401 | Auth | Refresh the token once; ask the user to sign in only if the refresh token is rejected, otherwise treat it as transient |
+| Upload session expired (404 or 410) | Session | Create a new session for the same hash and start again |
 | Quota exceeded | Account | Pause all uploads, notify, offer storage saver or plan options |
 | File too large or unsupported | Permanent | Skip with a visible reason |
 | Asset deleted locally before upload | Permanent | Remove from queue |
@@ -243,8 +245,8 @@ Plus a **circuit breaker**: after many consecutive transient failures across ite
 
 - **Server quota**: the client fetches remaining quota and the server rejects uploads that exceed it. Before starting a large batch, estimate the bytes needed and warn early ("You have 2 GB left; backing up everything needs 14 GB").
 - **Storage saver mode**: the server re-encodes to a smaller size after upload, or the client uploads a re-encoded version; the server option keeps clients simpler and allows changing the policy without a release, at the cost of uploading full size first.
-- **Free up device space**: delete local originals that are verified as backed up (cloud hash matches). Both platforms show a system confirmation dialog for deleting media owned by the library (PhotoKit change requests on iOS, a MediaStore delete request on Android 11+), which is correct and cannot be bypassed.
-- **App's own storage**: temp export files are deleted after upload or on the next launch; the thumbnail disk cache has a cap; the index is small.
+- **Free up device space**: delete local originals that are verified as backed up (cloud hash matches, the cloud item is not in the trash, the local file has not changed since). Both platforms show a system confirmation dialog by default (PhotoKit change requests on iOS, a MediaStore delete request on Android 11+); only Android 12+ lets the user waive it, with the special `MANAGE_MEDIA` access. On iOS, warn the user: with iCloud Photos on, deleting removes the photo from iCloud and all their devices, and space is freed only when Recently Deleted is emptied.
+- **App's own storage**: temp export files are deleted after upload; the launch clean-up removes only files that no queue row still needs; the thumbnail disk cache has a cap; the index is small.
 
 ### Privacy and security
 
@@ -289,7 +291,12 @@ enum LibraryAccess { full, limited, denied }
 
 class LibraryPermission {
   Future<LibraryAccess> request() async {
-    final state = await PhotoManager.requestPermissionExtend();
+    final state = await PhotoManager.requestPermissionExtend(
+      requestOption: const PermissionRequestOption(
+        // Also asks for ACCESS_MEDIA_LOCATION, so backups keep the EXIF location.
+        androidPermission: AndroidPermission(type: RequestType.common, mediaLocation: true),
+      ),
+    );
     if (state.isAuth) return LibraryAccess.full;
     if (state == PermissionState.limited) return LibraryAccess.limited;
     return LibraryAccess.denied;
@@ -332,16 +339,20 @@ abstract interface class MediaIndexWriter {
 }
 
 /// Streams the library into the index page by page, so the grid can render
-/// the first page while the rest is still being scanned.
+/// the first page while the rest is still being scanned. A delete during the
+/// scan shifts the pages, so compare IDs with the library once at the end.
 Future<void> initialScan(MediaIndexWriter index, {int pageSize = 500}) async {
   final paths = await PhotoManager.getAssetPathList(
     type: RequestType.common, // images and videos
     onlyAll: true, // the "Recents" or "All" album only
+    filterOption: FilterOptionGroup(
+      orders: const [OrderOption(type: OrderOptionType.createDate, asc: false)], // newest first
+    ),
   );
   if (paths.isEmpty) return;
   final all = paths.first;
-  final total = await all.assetCountAsync;
-  for (var page = 0; page * pageSize < total; page++) {
+  // Read the count every time: photos taken during the scan push others back.
+  for (var page = 0; page * pageSize < await all.assetCountAsync; page++) {
     final assets = await all.getAssetListPaged(page: page, size: pageSize);
     await index.upsertLocal([
       for (final a in assets)
@@ -361,9 +372,10 @@ Future<void> initialScan(MediaIndexWriter index, {int pageSize = 500}) async {
 ### Grid cell with an OS thumbnail and stale-result protection
 
 ```dart
+import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 /// Small LRU of encoded thumbnail bytes: cheap to keep, cheap to re-decode.
@@ -398,6 +410,7 @@ class GalleryCell extends StatefulWidget {
 
 class _GalleryCellState extends State<GalleryCell> {
   Uint8List? _bytes;
+  PMCancelToken? _request; // the load in progress, if any
 
   @override
   void initState() {
@@ -408,29 +421,51 @@ class _GalleryCellState extends State<GalleryCell> {
   @override
   void didUpdateWidget(GalleryCell oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.asset.id != widget.asset.id) {
-      _bytes = null;
-      _load();
-    }
+    final assetChanged = oldWidget.asset.id != widget.asset.id;
+    if (assetChanged) _bytes = null;
+    if (assetChanged || oldWidget.sizePx != widget.sizePx) _load();
+  }
+
+  @override
+  void dispose() {
+    _cancel();
+    super.dispose();
+  }
+
+  void _cancel() {
+    final request = _request;
+    _request = null;
+    // Best effort: photo_manager 3.12 cancels thumbnails on iOS and macOS only.
+    if (request != null) unawaited(request.cancelRequest().catchError((_) {}));
   }
 
   Future<void> _load() async {
-    final id = widget.asset.id;
-    final key = '$id@${widget.sizePx}';
-    final cached = widget.cache.get(key);
+    _cancel(); // an older load must not win
+    final cache = widget.cache;
+    final key = '${widget.asset.id}@${widget.sizePx}';
+    final cached = cache.get(key);
     if (cached != null) {
       setState(() => _bytes = cached);
       return;
     }
-    // The OS thumbnail pipeline (PhotoKit, MediaStore) is far faster than
-    // decoding the original.
-    final data = await widget.asset.thumbnailDataWithSize(
-      ThumbnailSize.square(widget.sizePx),
-      quality: 80,
-    );
-    // The cell may have been recycled for another asset, or disposed.
-    if (!mounted || widget.asset.id != id || data == null) return;
-    widget.cache.put(key, data);
+    final request = _request = PMCancelToken();
+    final Uint8List? data;
+    try {
+      // PhotoKit on iOS, Glide on Android: far cheaper than sending the
+      // original to Dart and decoding it there.
+      data = await widget.asset.thumbnailDataWithSize(
+        ThumbnailSize.square(widget.sizePx),
+        quality: 80,
+        cancelToken: request,
+      );
+    } catch (_) {
+      return; // cancelled, deleted or unreadable: keep the placeholder
+    }
+    if (data == null) return;
+    cache.put(key, data); // useful even if this cell has moved on
+    // The cell may be showing another asset or size by now, or be disposed.
+    if (!mounted || !identical(_request, request)) return;
+    _request = null;
     setState(() => _bytes = data);
   }
 
@@ -439,12 +474,8 @@ class _GalleryCellState extends State<GalleryCell> {
     final bytes = _bytes;
     final placeholder = Theme.of(context).colorScheme.surfaceContainerHighest;
     if (bytes == null) return ColoredBox(color: placeholder);
-    return Image.memory(
-      bytes,
-      fit: BoxFit.cover,
-      cacheWidth: widget.sizePx, // decode at cell size only
-      gaplessPlayback: true,
-    );
+    // The bytes are already thumbnail-sized, so no cacheWidth is needed.
+    return Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
   }
 }
 
@@ -497,10 +528,13 @@ Future<Uint8List?> makePreview(String path, {int maxEdge = 512}) {
     final bytes = File(path).readAsBytesSync();
     final decoded = img.decodeImage(bytes);
     if (decoded == null) return null;
+    if (decoded.width <= maxEdge && decoded.height <= maxEdge) {
+      return bytes; // already small enough: never scale up
+    }
     final resized = decoded.width >= decoded.height
         ? img.copyResize(decoded, width: maxEdge)
         : img.copyResize(decoded, height: maxEdge);
-    return Uint8List.fromList(img.encodeJpg(resized, quality: 80));
+    return img.encodeJpg(resized, quality: 80);
   });
 }
 ```
@@ -528,13 +562,15 @@ final class Exporting extends BackupState {
 final class Hashed extends BackupState {
   const Hashed(this.sha256, this.tempPath, this.size);
   final String sha256;
+  // Relative: the absolute path of the iOS app container can change on update.
   final String tempPath;
   final int size;
 }
 
 final class Uploading extends BackupState {
-  const Uploading(this.sha256, this.sessionUrl, this.committedBytes, this.size);
+  const Uploading(this.sha256, this.tempPath, this.sessionUrl, this.committedBytes, this.size);
   final String sha256;
+  final String tempPath; // needed to resume after the app was killed
   final Uri sessionUrl;
   final int committedBytes;
   final int size;
@@ -577,7 +613,9 @@ abstract interface class DedupApi {
 abstract interface class BackupStore {
   Future<List<({String localId, String sha256})>> hashedNotChecked({int limit});
   Future<void> markBackedUp(String localId, String sha256, String cloudId);
-  Future<void> markNeedsUpload(String localId);
+
+  /// Creates one upload per hash; a second local copy joins it.
+  Future<void> markNeedsUpload(String localId, String sha256);
 }
 
 Future<int> runDedupPass(DedupApi api, BackupStore store) async {
@@ -592,7 +630,7 @@ Future<int> runDedupPass(DedupApi api, BackupStore store) async {
         await store.markBackedUp(item.localId, item.sha256, cloudId); // zero bytes uploaded
         skipped++;
       } else {
-        await store.markNeedsUpload(item.localId);
+        await store.markNeedsUpload(item.localId, item.sha256);
       }
     }
   }
@@ -607,21 +645,40 @@ import 'dart:math';
 
 import 'package:http/http.dart' as http;
 
+class UploadException implements Exception {
+  UploadException(this.message, {this.statusCode});
+  final String message;
+  final int? statusCode;
+
+  /// The session expired: create a new one instead of retrying this URL.
+  bool get sessionGone => statusCode == 404 || statusCode == 410;
+
+  @override
+  String toString() => 'UploadException: $message (status $statusCode)';
+}
+
 /// Offset-based resumable upload in the style of the tus protocol. The
 /// background path uses the OS transfer service instead; this foreground
 /// path shows the protocol.
 class ResumableUploader {
-  ResumableUploader(this._client, {this.chunkSize = 8 * 1024 * 1024});
+  ResumableUploader(
+    this._client, {
+    this.chunkSize = 8 * 1024 * 1024,
+    this.chunkTimeout = const Duration(minutes: 3), // slow cellular needs over a minute
+  });
 
   final http.Client _client;
   final int chunkSize;
+  final Duration chunkTimeout;
 
   Future<int> _committedOffset(Uri session) async {
-    final response = await _client.head(session);
-    if (response.statusCode != 200) {
-      throw HttpException('Offset query failed: ${response.statusCode}');
+    final response = await _client.head(session).timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200 && response.statusCode != 204) {
+      throw UploadException('Offset query failed', statusCode: response.statusCode);
     }
-    return int.parse(response.headers['upload-offset'] ?? '0');
+    final offset = int.tryParse(response.headers['upload-offset'] ?? '');
+    if (offset == null) throw UploadException('Missing Upload-Offset');
+    return offset;
   }
 
   Future<void> upload(
@@ -631,6 +688,7 @@ class ResumableUploader {
   }) async {
     final total = await file.length();
     var offset = await _committedOffset(session); // resume where the server is
+    if (offset > total) throw UploadException('The server has more bytes than the file');
     final raf = await file.open();
     try {
       while (offset < total) {
@@ -644,13 +702,18 @@ class ResumableUploader {
             'Content-Type': 'application/offset+octet-stream',
           },
           body: chunk,
-        );
+        ).timeout(chunkTimeout);
         if (response.statusCode != 204) {
-          // On any error, the caller retries later; the next attempt asks the
-          // server for its offset again, so no bytes are sent twice needlessly.
-          throw HttpException('Chunk failed: ${response.statusCode}');
+          // On any error (a lost response too) the caller retries later. The
+          // next attempt asks the server for its offset again, so at most one
+          // chunk is sent twice.
+          throw UploadException('Chunk failed', statusCode: response.statusCode);
         }
-        offset = int.parse(response.headers['upload-offset'] ?? '${offset + length}');
+        final next = int.tryParse(response.headers['upload-offset'] ?? '');
+        if (next == null || next <= offset || next > total) {
+          throw UploadException('Bad Upload-Offset: $next'); // never loop without progress
+        }
+        offset = next;
         onProgress(offset, total);
       }
     } finally {
@@ -693,7 +756,7 @@ Ask only for what the feature needs. For one-off picking, use the system pickers
 
 ### Q2. How do you keep the local index in sync with the photo library without rescanning?
 
-On iOS, a change observer while running and, across launches, persistent change tokens (iOS 16+) that return inserted, updated and deleted identifiers since a stored token. On Android, MediaStore generation numbers (Android 11+): store the last generation and query for higher ones; a changed MediaStore version means the media database was rebuilt and a full rescan is needed; a `ContentObserver` covers changes while running, and WorkManager content URI triggers can start work when new media appears. The initial scan is paged so the grid shows the first page immediately.
+On iOS, a change observer while running and, across launches, persistent change tokens (iOS 16+) that return inserted, updated and deleted identifiers since a stored token. On Android, MediaStore generation numbers (Android 11+): store the last generation and query for higher ones, and compare IDs to find deletions, which that query cannot show; a changed MediaStore version means the media database was rebuilt and a full rescan is needed; a `ContentObserver` covers changes while running, and WorkManager content URI triggers can start work when new media appears. The initial scan is paged so the grid shows the first page immediately.
 
 ### Q3. How do you make a grid of 30,000 photos scroll smoothly?
 
@@ -705,15 +768,15 @@ For local items, from the OS: PhotoKit's caching image manager on iOS and `loadT
 
 ### Q5. How do you avoid uploading the same photo twice?
 
-Identity is the SHA-256 of the original bytes, not the local ID. Before uploading, the client sends hashes in batches to a dedup endpoint, and items the user already has in the cloud are marked backed up without transferring anything. Upload sessions are keyed by hash, so creating a session twice is idempotent, and the server verifies the hash on finalise. That covers retries, reinstalls, new phones and photos received from others. Near-duplicates like burst shots need perceptual hashing, which is a server-side suggestion feature, not backup identity.
+Identity is the SHA-256 of the original bytes, not the local ID. Before uploading, the client sends hashes in batches to a dedup endpoint, and items the user already has in the cloud are marked backed up without transferring anything. Upload sessions are keyed by hash, so creating a session twice is idempotent, and the server verifies the hash on finalise. That covers retries, reinstalls, new phones and second copies of the same file. Near-duplicates like burst shots need perceptual hashing, which is a server-side suggestion feature, not backup identity.
 
 ### Q6. How does a 4 GB video upload survive the app being killed?
 
-It is file-based and resumable. The original is exported to a temp file, hashed, and uploaded through a session that tracks the committed offset. The transfer is owned by the OS: a background URLSession on iOS, which continues while the app is suspended or terminated and relaunches the app to report completion, and WorkManager long-running work or a user-initiated data transfer job on Android. If anything interrupts it, the next attempt asks the server for its offset and continues. Videos wait for Wi-Fi unless the user opts in.
+It is file-based and resumable. The original is exported to a temp file, hashed, and uploaded through a session that tracks the committed offset. The transfer is owned by the OS: a background URLSession on iOS, which continues while the app is suspended or terminated by the system and relaunches the app to report completion, and WorkManager long-running work or a user-initiated data transfer job on Android. A user force-quit does cancel iOS background transfers. If that or anything else interrupts it, the next attempt asks the server for its offset and continues. Videos wait for Wi-Fi unless the user opts in.
 
 ### Q7. What can and cannot run in the background for backup?
 
-iOS: background URLSession transfers are reliable; `BGProcessingTask` gives longer time for exporting and hashing, typically when idle and possibly on power; `BGAppRefreshTask` gives short slots to index and enqueue; `BGContinuedProcessingTask` on iOS 26 lets a user-started backup continue with visible progress. All are scheduled at the system's discretion, so rarely used apps get little time. Android: WorkManager with constraints and content URI triggers, long-running work with a notification or user-initiated data transfer jobs for big transfers, with Doze and standby buckets delaying work, and limits on data sync foreground services on Android 15. In Flutter, the transfer itself is native; Dart orchestrates in the foreground or a headless engine.
+iOS: background URLSession transfers continue without the app, unless the user force-quits it; `BGProcessingTask` gives longer time for exporting and hashing, typically when idle and possibly on power; `BGAppRefreshTask` gives short slots to index and enqueue; `BGContinuedProcessingTask` on iOS 26 lets a user-started backup continue with visible progress; and from iOS 26.1 PhotoKit's Background Resource Upload extension lets the system upload library assets for a backup app with full access. All are scheduled at the system's discretion, so rarely used apps get little time. Android: WorkManager with constraints and content URI triggers, long-running work with a notification or user-initiated data transfer jobs for big transfers, with Doze and standby buckets delaying work, and limits on data sync foreground services on Android 15. In Flutter, the transfer itself is native; Dart orchestrates in the foreground or a headless engine.
 
 ### Q8. Why might exporting an iOS original fail, and how do you design for it?
 
@@ -729,11 +792,11 @@ Global counts and remaining bytes come from a single indexed SQL aggregate obser
 
 ### Q11. How do retries work, and what stops a retry storm?
 
-Failures are classified. Transient ones (network, timeouts, 5xx, iCloud download issues) retry with exponential backoff and jitter and resume from the committed offset. Auth failures refresh once, then pause and ask the user. Quota errors pause everything and notify. Permanent ones (unsupported file, deleted asset) are skipped with a reason. A circuit breaker stops all attempts for a while after many consecutive transient failures across items, so a dead network or backend does not drain the battery.
+Failures are classified. Transient ones (network, timeouts, 5xx, iCloud download issues) retry with exponential backoff and jitter and resume from the committed offset. A 401 refreshes the token once; only a rejected refresh token pauses backup and asks the user to sign in. Quota errors pause everything and notify. Permanent ones (unsupported file, deleted asset) are skipped with a reason. A circuit breaker stops all attempts for a while after many consecutive transient failures across items, so a dead network or backend does not drain the battery.
 
 ### Q12. How do you implement "free up space" safely?
 
-Only for items whose cloud copy is confirmed by matching hash after finalise, never for items that are merely queued. The app selects verified items and asks the OS to delete them through the platform's media deletion request, which shows a system confirmation dialog on both platforms; that dialog is a safeguard, not something to work around. Thumbnails and metadata stay, so the grid still shows the items as cloud items. I would also show the space to be freed before the user confirms.
+Only for items whose cloud copy is confirmed by matching hash after finalise, never for items that are merely queued. Just before deleting, the app checks again that the cloud copy still exists and the local file has not changed. It then asks the OS to delete them through the platform's media deletion request, which shows a system confirmation dialog on both platforms by default; that dialog is a safeguard, not something to work around. On iOS I also warn that with iCloud Photos on, the photo disappears from iCloud and the user's other devices too. Thumbnails and metadata stay, so the grid still shows the items as cloud items. I would also show the space to be freed before the user confirms.
 
 ### Q13. What changes if the product requires end-to-end encryption?
 

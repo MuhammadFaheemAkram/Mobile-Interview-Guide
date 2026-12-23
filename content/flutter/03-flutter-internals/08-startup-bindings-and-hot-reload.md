@@ -395,7 +395,7 @@ Measure first, with `--trace-startup` in profile mode and production metrics. Th
 
 ### Q12. How do you use platform channels from a background isolate?
 
-Capture `RootIsolateToken.instance` on the root isolate, pass it into the background isolate, and call `BackgroundIsolateBinaryMessenger.ensureInitialized(token)` there. After that, `MethodChannel` and plugins that use the default binary messenger work from that isolate. Without it, background isolates have no binding and channel calls fail.
+Capture `RootIsolateToken.instance` on the root isolate, pass it into the background isolate, and call `BackgroundIsolateBinaryMessenger.ensureInitialized(token)` there. After that, `MethodChannel` calls, including those plugins make through the default binary messenger, work from that isolate. Messages started by native code, such as event channels, still reach only the root isolate. Without it, background isolates have no binding and channel calls fail.
 
 > [!SENIOR]
 > A good closing point for startup questions: "time to first frame" and "time to first meaningful interaction" are different metrics. Optimizing the first hides the native splash quickly; optimizing the second means the first screen is actually usable. Track both, because a fast first frame that shows a spinner for three seconds is not a fast app.
