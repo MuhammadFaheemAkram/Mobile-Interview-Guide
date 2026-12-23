@@ -339,7 +339,7 @@ function RoundClock({ refInfo, active, round, failed }: { refInfo: TopicRef; act
         <p className={`min-w-0 flex-1 text-sm font-semibold leading-snug ${over || (active.step < due && left <= 0) ? 'text-amber-800 dark:text-amber-300' : muted}`} aria-live="polite">
           {running || over ? (left > 0 && !over && active.step <= due ? <span aria-hidden="true">{place}</span> : place) : 'Paused'}
         </p>
-        <button type="button" className={`${quietButton} -mr-4 shrink-0`} onClick={pause} disabled={over}>
+        <button type="button" className={`${quietButton} -mr-2 shrink-0 sm:mr-0`} onClick={pause} disabled={over}>
           <ClockIcon width={16} height={16} className="mr-1.5" /> {running ? 'Pause' : 'Go on'}
         </button>
       </div>
