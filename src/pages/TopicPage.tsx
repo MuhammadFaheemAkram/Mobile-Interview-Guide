@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from 'react';
+import { Suspense, useEffect, useRef, useState, type RefObject } from 'react';
 import { levelLabel, loadTopicBody, neighbours } from '../content';
 import type { TopicRef } from '../content/types';
 import { Link, useRoute } from '../lib/router';
@@ -10,8 +10,7 @@ import { itemPath, itemTitle } from '../components/PlanItems';
 import { MustKnowChip, primaryButton, secondaryButton } from '../components/ui';
 import { plural } from '../lib/day';
 import { CheckIcon, ChevronDown, ChevronLeft, ChevronRight, ClockIcon, EyeOffIcon, QuestionIcon } from '../components/Icons';
-
-const Markdown = lazy(() => import('../markdown/Markdown'));
+import { Markdown } from '../markdown/lazy';
 
 interface TocItem {
   id: string;

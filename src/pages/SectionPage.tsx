@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { levelLabel } from '../content';
 import type { Platform, Section } from '../content/types';
 import { Link } from '../lib/router';
@@ -7,8 +7,7 @@ import { setView, useDone, useView } from '../lib/storage';
 import { MustKnowChip, secondaryButton } from '../components/ui';
 import { duration } from '../lib/day';
 import { CheckIcon, ChevronRight, ClockIcon, QuestionIcon } from '../components/Icons';
-
-const Markdown = lazy(() => import('../markdown/Markdown'));
+import { Markdown } from '../markdown/lazy';
 
 export function SectionPage({ platform, section }: { platform: Platform; section: Section }) {
   const done = useDone();

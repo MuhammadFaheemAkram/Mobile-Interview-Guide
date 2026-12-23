@@ -1,7 +1,7 @@
 import { lazy, useState, type ComponentType } from 'react';
 
 /**
- * A page in a file of its own, loaded when first opened. `preload` fetches it ahead of time, and a page
+ * A page, or a heavy part of one, in a file of its own that loads when first shown. `preload` fetches it ahead of time, and one
  * that is already here renders at once, with no empty moment in between.
  */
 export function splitPage<Props extends object>(load: () => Promise<ComponentType<Props>>) {

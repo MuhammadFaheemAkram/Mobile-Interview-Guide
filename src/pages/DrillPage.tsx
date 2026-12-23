@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { findTopic } from '../content';
 import type { Platform } from '../content/types';
 import { ChevronLeft, ChevronRight, ClockIcon } from '../components/Icons';
@@ -10,9 +10,8 @@ import { usePageMeta } from '../lib/meta';
 import { Link, navigate, useRoute } from '../lib/router';
 import { pageText } from '../site';
 import { dueCards, getDrill, recordAnswer, useDrill, usePlan, type DrillResult } from '../lib/storage';
+import { Markdown } from '../markdown/lazy';
 
-const loadMarkdown = () => import('../markdown/Markdown');
-const Markdown = lazy(loadMarkdown);
 const SECONDS = 90;
 
 /** Reads the set from the address, e.g. `?set=section&of=concurrency`. */
@@ -164,7 +163,7 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
 
   // Fetch the renderer while the reader thinks, so the first answer opens at once.
   useEffect(() => {
-    loadMarkdown().catch(() => undefined);
+    Markdown.preload().catch(() => undefined);
   }, []);
 
   const question = queue?.[position];
