@@ -61,7 +61,7 @@ Six mechanisms carry most of these solutions. Interviewers probe them with follo
 | `SavedStateHandle` | Yes | Yes, via the saved-state Bundle | Ids, queries, timer deadlines: small keys to rebuild from |
 | Room, DataStore, files | Yes | Yes | The source of truth for data |
 
-The saved-state Bundle travels through Binder, so keep it small (ids and short strings, never lists of items); a large Bundle can fail with `TransactionTooLargeException`. Test process death with "Don't keep activities" for recreation, and with `adb shell am kill <package>` after sending the app to the background for real process death.
+The saved-state Bundle travels through Binder, so keep it small (ids and short strings, never lists of items); a large Bundle can fail with `TransactionTooLargeException`. "Don't keep activities" only destroys the activity (and its ViewModels) while the process lives on, so it is not a process-death test. For real process death, send the app to the background and run `adb shell am kill <package>`.
 
 **Cancellation is how you prevent stale results.** `flatMapLatest` and `collectLatest` cancel the previous inner work when a new value arrives and wait for it to finish before starting the next. A `Job` kept in a field and cancelled before a new `launch` does the same imperatively. Cancellation is cooperative: Retrofit's `suspend` functions cancel the OkHttp call, `delay` throws, and your own loops must check `isActive`. Never swallow `CancellationException` in a broad `catch`.
 
@@ -80,7 +80,7 @@ sequenceDiagram
   VM-->>UI: StateFlow emits, Compose recomposes readers
 ```
 
-**Virtual time in tests.** `kotlinx-coroutines-test` runs coroutines on a `TestCoroutineScheduler` with a virtual clock. `StandardTestDispatcher` queues work until the test advances it; `advanceTimeBy(300)` runs everything scheduled in the next 300 virtual milliseconds instantly, and `advanceUntilIdle()` runs until nothing is left. Replacing `Dispatchers.Main` with a test dispatcher (`Dispatchers.setMain`) makes `viewModelScope` use the same scheduler, so `debounce`, `delay` and timeouts in a ViewModel become deterministic and instant. Collect `stateIn` flows in `backgroundScope` so they are cancelled when the test ends.
+**Virtual time in tests.** `kotlinx-coroutines-test` runs coroutines on a `TestCoroutineScheduler` with a virtual clock. `StandardTestDispatcher` queues work until the test advances it; `advanceTimeBy(300)` instantly runs everything scheduled before the 300th virtual millisecond (a task due at exactly 300 needs a further `runCurrent()`), and `advanceUntilIdle()` runs until no work is left outside `backgroundScope`. Replacing `Dispatchers.Main` with a test dispatcher (`Dispatchers.setMain`) makes `viewModelScope` use the same scheduler, so `debounce`, `delay` and timeouts in a ViewModel become deterministic and instant. Collect `stateIn` flows in `backgroundScope` so they are cancelled when the test ends.
 
 ```kotlin
 // Shared by every test on this page.
@@ -125,7 +125,7 @@ Clarify scope and states before writing code. Ask whether they want Compose or V
 
 ### Q2. Compose or Views, when the interviewer lets you choose?
 
-Compose, unless the starter project is in Views or the role is mostly View maintenance. Compose is the default for new Android UI, it needs less code for lists and state-driven screens, and it makes the state model visible. Say what you would do differently in Views: a `ListAdapter` with `DiffUtil` and stable ids instead of a `LazyColumn`, `repeatOnLifecycle(STARTED)` in `viewLifecycleOwner.lifecycleScope` instead of `collectAsStateWithLifecycle`, and view binding cleared in `onDestroyView`. Many production apps still contain both, so showing you know where each one bites is worth a sentence.
+Compose, unless the starter project is in Views or the role is mostly View maintenance. Compose is the default for new Android UI, it needs less code for lists and state-driven screens, and it makes the state model visible. Say what you would do differently in Views: a `ListAdapter` with `DiffUtil` and stable ids instead of a `LazyColumn`, `viewLifecycleOwner.repeatOnLifecycle(STARTED)` in `viewLifecycleOwner.lifecycleScope` instead of `collectAsStateWithLifecycle`, and view binding cleared in `onDestroyView`. Many production apps still contain both, so showing you know where each one bites is worth a sentence.
 
 ### Q3. Where should async work live: in a composable, the ViewModel or a repository?
 
@@ -141,7 +141,7 @@ A private `MutableStateFlow` with a public `asStateFlow()` when the ViewModel co
 
 ### Q6. How do you handle one-off events such as navigation and snackbars?
 
-The current guidance is to model them as state where you can: `isRegistered = true` in the state, the UI navigates in a `LaunchedEffect` keyed on it, and calls back (`onNavigated()`) if the ViewModel must reset it. State survives rotation and cannot be lost. A `Channel` with `receiveAsFlow()` collected under `repeatOnLifecycle` or `LaunchedEffect` also works and is common in codebases, but an event sent between the lifecycle stopping and the collector restarting can be delivered while the UI is not visible. A no-replay `SharedFlow` is the weakest option: events emitted with no collector are dropped. Say which one you chose and why.
+The current guidance is to model them as state where you can: `isRegistered = true` in the state, the UI navigates in a `LaunchedEffect` keyed on it, and calls back (`onNavigated()`) if the ViewModel must reset it. State survives rotation and cannot be lost. A `Channel` with `receiveAsFlow()` collected under `repeatOnLifecycle` or `LaunchedEffect` also works and is common in codebases, but delivery is not guaranteed: a buffered event dies with the process, an event can be lost if the collector is cancelled just as it is received, and a plain `LaunchedEffect` collector keeps receiving while the UI is not visible. A no-replay `SharedFlow` is the weakest option: events emitted with no collector are dropped. Say which one you chose and why.
 
 ### Q7. How do you stop a slow, stale response from overwriting newer results?
 
@@ -165,7 +165,7 @@ Install a `StandardTestDispatcher` as `Main` with a JUnit rule, run the test bod
 
 ### Q12. What changes when the exercise is in Views?
 
-The ViewModel and tests stay the same; only the rendering changes. Use a `ListAdapter` with a `DiffUtil.ItemCallback` comparing ids in `areItemsTheSame` and content in `areContentsTheSame`, and submit new lists rather than mutating the old one. Collect state in `viewLifecycleOwner.lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.state.collect(::render) } }`. Null out view binding in `onDestroyView` because the Fragment outlives its view. For pagination, add a `RecyclerView.OnScrollListener` that checks `findLastVisibleItemPosition()`. Image requests in recycled rows must be cancelled when the row is rebound.
+The ViewModel and tests stay the same; only the rendering changes. Use a `ListAdapter` with a `DiffUtil.ItemCallback` comparing ids in `areItemsTheSame` and content in `areContentsTheSame`, and submit new lists rather than mutating the old one. Collect state in `viewLifecycleOwner.lifecycleScope.launch { viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.state.collect(::render) } }` (a bare `repeatOnLifecycle` in a Fragment would use the Fragment's own lifecycle). Null out view binding in `onDestroyView` because the Fragment outlives its view. For pagination, add a `RecyclerView.OnScrollListener` that checks `findLastVisibleItemPosition()`. Image requests in recycled rows must be cancelled when the row is rebound.
 
 ### Q13. What do you do when you are running out of time?
 
@@ -482,6 +482,7 @@ class FeedViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                ensureActive() // A cancelled load must not overwrite the refresh that replaced it.
                 _state.update { it.copy(loadState = LoadState.Error("Could not load articles")) }
             }
         }
@@ -527,7 +528,8 @@ fun FeedScreen(
                 derivedStateOf {
                     val info = listState.layoutInfo
                     val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
-                    lastVisible >= info.totalItemsCount - PREFETCH_DISTANCE
+                    // Nothing is measured before the first layout: without this check, page 2 loads at once.
+                    info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - PREFETCH_DISTANCE
                 }
             }
             // Keyed on the size too: a short first page keeps nearEnd true, and must still load page 2.
@@ -617,7 +619,7 @@ A coroutine started with the default start mode is active as soon as `launch` re
 #### Follow-up extensions
 
 - **Paging 3:** a `PagingSource` with `load(params)`, `Pager(PagingConfig(pageSize = 20)).flow.cachedIn(viewModelScope)`, and `collectAsLazyPagingItems()`; its `LoadState` for refresh, prepend and append replaces the hand-written one.
-- **Pull to refresh** with Material 3's `PullToRefreshBox`, calling `refresh()` and showing its indicator while the first page reloads.
+- **Pull to refresh** with Material 3's `PullToRefreshBox`, calling a `refresh()` that keeps the old items until the new first page arrives, so the indicator sits above the list instead of a full-screen spinner.
 - **Cursor pagination:** with offset pages, inserts on the server shift items between pages; a cursor (`after = lastId`) avoids duplicates and gaps, and the `distinctBy` becomes a safety net.
 - **Offline:** write pages into Room and let the UI observe the database (Paging's `RemoteMediator`), so the list survives process death and works without a network.
 
@@ -695,7 +697,8 @@ class ArticleRepository(
     /** Fetches from the network only when the cached copy is missing or older than maxAgeMillis. */
     suspend fun refreshIfStale(id: Long, force: Boolean = false) {
         val fetchedAt = dao.fetchedAt(id)
-        if (!force && fetchedAt != null && nowMillis() - fetchedAt < maxAgeMillis) return
+        // A negative age means the device clock was moved back: treat the copy as stale.
+        if (!force && fetchedAt != null && nowMillis() - fetchedAt in 0 until maxAgeMillis) return
         val dto = api.article(id)
         dao.upsert(ArticleEntity(dto.id, dto.title, dto.body, fetchedAtMillis = nowMillis()))
     }
@@ -789,7 +792,7 @@ fun ArticleDetailScreen(
                     Modifier.align(Alignment.Center).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("This article is not available offline.")
+                    Text("Could not load this article.") // Offline or a server error: do not guess.
                     Button(onClick = onRetry) { Text("Retry") }
                 }
                 else -> CircularProgressIndicator(Modifier.align(Alignment.Center))
@@ -867,7 +870,7 @@ class ArticleDetailViewModelTest {
 
 - **Retry when connectivity returns:** observe `ConnectivityManager.registerDefaultNetworkCallback` as a `callbackFlow` and refresh once when the network comes back, if the last refresh failed. Treat the request result, not connectivity, as the truth.
 - **Background freshness:** a periodic `WorkManager` job with a network constraint that refreshes recently viewed articles, so the cache is warm when the user opens the app offline.
-- **Conflicts:** if the article is editable offline, add a `pendingSync` column and an outbox table, and decide the merge rule (server wins, last write wins, or field-level merge).
+- **Conflicts:** if the article is editable offline, add a `pendingSync` column and an outbox table, detect conflicts with a base version rather than device clocks, and decide the merge rule (server wins, ask the user, or field-level merge).
 
 ### Problem 4: Countdown timer that survives rotation and process death
 
@@ -960,7 +963,6 @@ class TimerViewModel(
             while (true) {
                 val remaining = remainingUntilDeadline()
                 if (remaining <= 0) {
-                    savedState[KEY_ALERT] = true
                     save(TimerStatus.Finished, 0, alertPending = true)
                     return@launch
                 }
@@ -978,6 +980,7 @@ class TimerViewModel(
     private fun save(status: TimerStatus, remaining: Long, alertPending: Boolean = false) {
         savedState[KEY_STATUS] = status.name
         savedState[KEY_REMAINING] = remaining
+        savedState[KEY_ALERT] = alertPending // Also cleared by reset.
         _state.value = TimerUiState(remaining, status, alertPending)
     }
 
@@ -1026,7 +1029,10 @@ fun TimerScreen(
         Text(
             text = if (state.status == TimerStatus.Finished) "Done" else state.label,
             style = MaterialTheme.typography.displayLarge,
-            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            // Announce only the end: a live region on a ticking label makes TalkBack read every second.
+            modifier = Modifier.semantics {
+                if (state.status == TimerStatus.Finished) liveRegion = LiveRegionMode.Polite
+            },
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             when (state.status) {
@@ -1180,8 +1186,9 @@ fun decodeSampled(bytes: ByteArray, targetPx: Int): Bitmap {
 }
 
 fun sampleSize(width: Int, height: Int, targetPx: Int): Int {
+    val target = targetPx.coerceAtLeast(1) // A cell measured at zero would overflow the loop and crash.
     var sample = 1
-    while (width / (sample * 2) >= targetPx && height / (sample * 2) >= targetPx) sample *= 2
+    while (width / (sample * 2) >= target && height / (sample * 2) >= target) sample *= 2
     return sample
 }
 ```
@@ -1308,8 +1315,8 @@ The loader's scope runs on the test scheduler, so the delay inside `fetch` takes
 
 - **Disk cache:** store the downloaded bytes under a hashed file name in `cacheDir`, with a size limit and LRU eviction by last-modified time; check memory, then disk, then network. Respect HTTP caching headers if you use OkHttp's `Cache` instead.
 - **Cancel when nobody waits:** count waiters per in-flight entry and cancel the shared download when the count reaches zero, for very fast flings through large images.
-- **Memory pressure:** implement `ComponentCallbacks2.onTrimMemory` and call `memory.trimToSize(...)` or `evictAll()` at high levels.
-- **Why Coil in production:** Coil 3 already does memory and disk caching, request deduplication, downsampling to the layout size, lifecycle-aware cancellation, transformations and Compose integration through `AsyncImage`. The exercise tests whether you understand what it does for you.
+- **Memory pressure:** implement `ComponentCallbacks2.onTrimMemory` and call `memory.trimToSize(...)` or `evictAll()` on `TRIM_MEMORY_UI_HIDDEN` and `TRIM_MEMORY_BACKGROUND`, the only levels delivered since Android 14.
+- **Why Coil in production:** Coil 3 already does memory and disk caching, downsampling to the layout size, lifecycle-aware cancellation, transformations and Compose integration through `AsyncImage`. Sharing one download between simultaneous requests is not its default: that is opt-in, since Coil 3.4. The exercise tests whether you understand what the library does for you.
 
 ### Problem 6: Sign-up form with validation and unidirectional data flow
 
@@ -1459,6 +1466,7 @@ class SignUpViewModel(
             } catch (e: Exception) {
                 UsernameCheck.Failed
             }
+            ensureActive() // A stale check must not write, even if the call ignored cancellation.
             uiState = uiState.copy(usernameCheck = result)
         }
     }
@@ -1486,7 +1494,9 @@ class SignUpViewModel(
 fun SignUpRoute(viewModel: SignUpViewModel, onRegistered: () -> Unit) {
     val state = viewModel.uiState
     LaunchedEffect(state.isRegistered) {
-        if (state.isRegistered) onRegistered() // State, not an event: cannot be lost on rotation.
+        // State, not an event: cannot be lost on rotation. onRegistered must pop this screen from the
+        // back stack, or coming back to it would navigate again.
+        if (state.isRegistered) onRegistered()
     }
     SignUpScreen(state, viewModel::onAction)
 }
@@ -1543,6 +1553,7 @@ private fun FormField(
         isError = error != null,
         supportingText = if (message != null) { { Text(message) } } else null,
         singleLine = true,
+        // Deprecated in recent Compose: OutlinedSecureTextField(state = ...) is the replacement for passwords.
         visualTransformation = if (isPassword) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         modifier = Modifier.fillMaxWidth().onFocusChanged { focus ->

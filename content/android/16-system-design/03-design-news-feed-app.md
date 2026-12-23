@@ -129,7 +129,7 @@ What to say while drawing:
 | Hide or report | `POST /posts/{id}/hide` with an action ID | The client removes the post locally at once |
 | Impressions | `POST /events/batch` | Up to a few hundred events per call, gzipped |
 
-A page item carries its type, a stable `id`, a `version`, and media metadata with dimensions so the client can reserve space before the image loads:
+A page item carries its type, a stable `id`, a `version` that rises with every change (the viewer's own like included), and media metadata with dimensions so the client can reserve space before the image loads:
 
 ```json
 { "sessionId": "fs_8812", "nextCursor": "eyJvIjo0MH0", "generatedAt": "2026-12-19T08:00:00Z",
@@ -158,10 +158,10 @@ Separating "what is in the feed, in which order" from "what a post contains" is 
 | Table | Key columns | Notes |
 | --- | --- | --- |
 | `feed_meta` | `id` (single row), `sessionId`, `nextCursor`, `generatedAt`, `fetchedAt` | The current session and where to continue |
-| `feed_item` | `position` (primary), `postId` (unique), `type` | Order within the current session; the unique `postId` de-duplicates |
+| `feed_item` | `position` (primary), `postId` (unique; the item ID for ads and carousels), `type`, `payloadJson` (non-post items) | Order within the current session; the unique `postId` de-duplicates |
 | `post` | `id`, `authorId`, `text`, `mediaJson`, `likeCount`, `commentCount`, `likedByMe`, `savedByMe`, `version`, `updatedAt` | Shared by every list that shows the post (home feed, profile, saved) |
 | `author` | `id`, `name`, `avatarTemplate` | Shared across posts |
-| `pending_action` | `actionId`, `postId`, `kind`, `createdAt` | The outbox for likes, saves and hides |
+| `pending_action` | `actionId`, `postId`, `kind`, `inFlight`, `createdAt` | The outbox for likes, saves and hides |
 | `impression` | `postId`, `sessionId`, `firstSeenAt`, `uploaded` | Write-behind analytics queue, unique per post and session |
 
 Because a post row is shared, a like updates every list that contains the post, and a count change never touches `feed_item`, so the order cannot shift under the user's thumb.
@@ -198,8 +198,8 @@ The contract, step by step:
 - **`REFRESH`** requests a new session, then in **one transaction** clears `feed_item`, writes the new session meta, upserts posts and authors, and inserts the new items. The `PagingSource` invalidates once and the user sees the new feed. Clearing and inserting in one transaction is what prevents the empty-list flash.
 - **`APPEND`** reads `nextCursor` from `feed_meta`, fetches the next page of the same session, and inserts items with positions after the current maximum. `INSERT OR IGNORE` on the unique `postId` drops a duplicate silently.
 - **`PREPEND`** always returns `endOfPaginationReached = true`: new content at the top arrives through a refresh, never by prepending into a live session.
-- **`PagingConfig`**: `pageSize = 20`, `prefetchDistance` about one to two screens of items (for example 10 to 20), `initialLoadSize` two pages, `enablePlaceholders = false` because the total count is unknown.
-- **`getRefreshKey`** of Room's `PagingSource` uses the anchor position, so after invalidation or process death the list reloads around where the user was, not at the top.
+- **`PagingConfig`**: `pageSize = 20`, `prefetchDistance` about one to two screens of items (for example 10 to 20), `initialLoadSize` two pages, `enablePlaceholders = true`: Room can count its local rows, so a list index matches a row offset, which restoring the position needs.
+- **`getRefreshKey`** of Room's `PagingSource` uses the anchor position, so after an invalidation the list reloads around where the user was, not at the top. It does not help after process death: a new `Pager` starts at its `initialKey`, so save the first visible index and pass it.
 
 > [!NOTE]
 > Room's generated `PagingSource` is offset-based over the local query, which is fine: the local table is small and ordered by `position`. The cursor lives only in the mediator. Mixing the two (using the server cursor as the Room paging key) is a common source of "list jumps to the top" bugs.
@@ -217,11 +217,11 @@ Users hate a feed that moves while they read. The rules:
 
 A like must change the heart and count instantly, survive process death, and not be undone by the next page or refresh that still carries the old server value.
 
-1. **Tap**: in one transaction, flip `post.likedByMe`, adjust `likeCount` by one, and insert a `pending_action` row with a fresh action ID. If a pending action for the same post exists (like then unlike quickly), replace it: only the final intent matters, so the outbox sends one request with the final state, or nothing if it returns to the server state.
-2. **Outbox**: a unique `ActionOutboxWorker` (connected network, exponential backoff) sends `PUT` or `DELETE` with the action ID and deletes the pending row on success, in a transaction that also writes the server's returned count.
+1. **Tap**: in one transaction, flip `post.likedByMe`, adjust `likeCount` by one, and insert a `pending_action` row with a fresh action ID. If an unsent action for the same post exists (like then unlike quickly), the two cancel out and nothing is sent; if one is already on the wire, queue the opposite action behind it.
+2. **Outbox**: a unique `ActionOutboxWorker` (connected network, exponential backoff) sends `PUT` or `DELETE` in order with the action ID and deletes the pending row on success, in a transaction that also writes the server's returned count and version, then re-applies any action still queued. A permanent rejection (the post was deleted) drops the row and takes the server's state.
 3. **Merge on fetch**: when the mediator upserts posts from a page, it then **re-applies pending actions** in the same transaction: for each pending like whose post now reads `likedByMe = 0`, set it back to 1 and add one to the count. Without this, a refresh that lands between the tap and the outbox send visibly undoes the like and then redoes it.
 
-The same pattern covers save and hide; a hide also deletes the `feed_item` row so the post disappears at once.
+The same pattern covers save and hide; a hide also deletes the `feed_item` row so the post disappears at once, and the mediator skips posts with a pending hide.
 
 > [!SENIOR]
 > Say why counts are allowed to be approximate: the client adds one locally and accepts the server's number on the next fetch, even if it differs by a few likes from other users. What must be exact is the viewer's own state (`likedByMe`), and that is what the pending merge protects. Distinguishing "exact for me" from "approximate for everyone" keeps the design simple.
@@ -239,14 +239,14 @@ The same pattern covers save and hide; a hide also deletes the `feed_item` row s
 - **One `ImageLoader` for the app**, provided through `SingletonImageLoader.Factory` on the `Application` (or Hilt), with a memory cache bounded as a percentage of the app's memory (about 20 to 25% is typical for a media-heavy app) and a disk cache of about 250 MB in `cacheDir`.
 - **Request at slot size.** The API gives a URL template with a width parameter (`{w}`), and the client asks for the width of the slot in pixels rounded to a few buckets (for example 360, 540, 720, 1080), so the CDN serves the right bytes and Coil decodes once at the right size. The aspect ratio from `w` and `h` reserves the space with `Modifier.aspectRatio`, so nothing jumps when the image arrives.
 - **Placeholders**: a blurhash decoded off the main thread or a dominant colour, then a short crossfade only on the first load (a crossfade on every recycled item costs frames).
-- **Prefetch** the images of the next few items by enqueuing requests of the **same size** the item will use, so the request finds the decoded bitmap in memory or at least the bytes on disk. Prefetch distance: about 5 items on metered networks, 10 on unmetered, none when Data Saver restricts background data (`ConnectivityManager.getRestrictBackgroundStatus()`).
-- **Memory**: hardware bitmaps (the default where allowed on API 26+) keep pixel data out of the Java heap; `onTrimMemory` clears the memory cache when the app goes to the background on low-memory devices. On Android 17, a process over its strict memory limit is killed, which shows up in `ApplicationExitInfo` with the memory limiter reason, so bitmap budgets are a stability issue, not only a performance one.
+- **Prefetch** the images of the next few items by enqueuing requests of the **same size** the item will use, so the request finds the decoded bitmap in memory or at least the bytes on disk. Prefetch distance: about 5 items on metered networks, 10 on unmetered, none on a metered network when Data Saver is on (`ConnectivityManager.getRestrictBackgroundStatus()`).
+- **Memory**: hardware bitmaps (the default where allowed on API 26+) keep pixel data out of the Java heap; `onTrimMemory` clears the memory cache when the app goes to the background on low-memory devices. On Android 17, a process over its strict memory limit is killed, which shows up in `ApplicationExitInfo` as `REASON_OTHER` with a "MemoryLimiter" description (`REASON_MEMORY_LIMITER` from API 37.2), so bitmap budgets are a stability issue, not only a performance one.
 
 ### Video autoplay with Media3
 
 - **One player, not one per item.** An `ExoPlayer` per visible video wastes decoders (devices have a small number of hardware decoder instances) and memory. Keep one player, or a pool of two for smooth handover during fast scrolls, owned by a screen-scoped `AutoplayController`.
 - **Pick the most visible video** from `LazyListState.layoutInfo` on each scroll settle: the video item with the largest visible fraction above 60%, with a little hysteresis so it does not flip between two half-visible items. Attach the player's surface (`PlayerSurface` from `media3-ui-compose`, or a `PlayerView` through `AndroidView`) to that item only.
-- **Preload** with `DefaultPreloadManager`: add every video item with its index as the ranking key, update the current index as the user scrolls, and let a `TargetPreloadStatusControl` decide how much to load per distance (a few seconds for the next item, the source prepared for items a little further, nothing beyond). On metered networks the control returns less or nothing.
+- **Preload** with `DefaultPreloadManager`: add every video item with its index as the ranking key, update the current index and call `invalidate()` as the user scrolls, and let a `TargetPreloadStatusControl` decide how much to load per distance (a few seconds for the next item, the source prepared for items a little further, `PRELOAD_STATUS_NOT_PRELOADED` beyond). On metered networks it asks for less, or for nothing, with that same constant rather than null.
 - **Network and battery policy**: muted autoplay on unmetered networks; tap to play on metered networks unless the user opts in; no autoplay in battery saver (`PowerManager.isPowerSaveMode`).
 - **Lifecycle**: pause on `ON_STOP`, release the player and preload manager when the screen leaves composition (`DisposableEffect`), never keep a feed player alive in the background. Background playback is a different product (a `MediaSessionService`), not part of the feed.
 - **Segments cache**: `SimpleCache` with a size cap, so scrolling back to a video replays from disk.
@@ -273,7 +273,7 @@ Background refresh makes the next open feel instant; it must never be required f
 - **Periodic prefetch**: a `PeriodicWorkRequest` (for example every 6 hours, with `NetworkType.UNMETERED` and `requiresBatteryNotLow`) fetches a new session's first page and downloads its thumbnails into Coil's disk cache. It writes the new session **only if the app is not in the foreground**, so it never swaps the list under a reader. Doze and the standby bucket decide when it really runs; for rarely used apps it may run seldom, which is fine.
 - **Server hint**: for breaking news or a strong ranking change, the server can send a **normal priority** FCM data message that enqueues the same worker. It is not high priority, because it does not show a notification and FCM would deprioritise high priority messages that never do.
 - **Data Saver and metered networks**: no background media download; text-only prefetch at most.
-- **Excessive wake locks**: the worker does a bounded amount of work and returns; WorkManager holds the wake lock for the job's duration, so a slow worker counts toward the Play vitals metric (2 hours of partial wake locks in 24 hours). Time-box it with `withTimeout` and stop when `isStopped`.
+- **Excessive wake locks**: the worker does a bounded amount of work and returns; the system holds a wake lock for the app while its job runs, so a slow worker counts toward the Play vitals metric (more than 2 hours of partial wake locks in 24 hours). Time-box it with `withTimeoutOrNull`; WorkManager cancels the coroutine of a stopped `CoroutineWorker`.
 
 ### Concurrency model
 
@@ -288,19 +288,19 @@ Background refresh makes the next open feel instant; it must never be required f
 | `AutoplayController` | Main thread (ExoPlayer is accessed from its application looper, the main looper here) | ExoPlayer is single-threaded; calling it from other threads is an error |
 | "New posts" check | `repeatOnLifecycle(STARTED)` in the screen | Stops polling as soon as the screen is not visible |
 
-The race to name: **a refresh that lands while a like is pending**. Both write the `post` row. The mediator's transaction re-applies pending actions after its upsert, and the action transaction runs atomically, so whichever commits second sees the other's result, and the user's like is never lost.
+The race to name: **a refresh that lands while a like is pending**. Both write the `post` row. The mediator's transaction re-applies pending actions after its upsert, and the action transaction runs atomically, so whichever commits second sees the other's result. One case is left: a page requested before the like was sent can arrive after the outbox has finished and deleted the pending row. Its posts carry an older `version`, so the mediator skips them.
 
 ### Process death, configuration changes and large screens
 
 - **Rotation and other configuration changes**: the ViewModel and its `cachedIn` pages survive; `rememberLazyListState` is saveable, so the scroll position survives too. On Android 17, apps targeting API 37 are not recreated by default for keyboard, navigation and colour mode changes.
-- **Process death**: the `LazyListState` restores the first visible index and offset from saved state; the ViewModel is new, but Room still holds the session, and the Room `PagingSource` loads around the restored anchor through `getRefreshKey`. `initialize()` sees a fresh session and skips the refresh, so the user returns exactly where they were. Without Room, process death means a new session and a list that starts at the top.
+- **Process death**: the `LazyListState` restores the first visible index and offset from saved state; the ViewModel is new, but Room still holds the session, and the new `Pager` gets the saved first visible index as its `initialKey` (without it, only the first rows load and the restored index is cut to the end of them). `initialize()` sees a fresh session and skips the refresh, so the user returns where they were. If the session is stale, the refresh runs and the screen scrolls to the top when the new session arrives. Without Room, process death means a new session and a list that starts at the top.
 - **Large screens**: with a window width class of expanded, the feed becomes a `LazyVerticalStaggeredGrid` with two columns, and opening a post shows the detail beside the feed using a list-detail scene (Navigation 3 scenes or Material 3 adaptive). Apps targeting API 37 cannot lock orientation or resizability on screens of 600 dp or more, so the layout must handle every size and live resizing in desktop windowing.
 
 ### Performance
 
 - **Startup**: render the cached session from Room before any network call; initialise the image loader lazily; the analytics SDK and video stack are not touched until needed. A **Baseline Profile** generated with Macrobenchmark covers app start, the first feed frame and a scroll journey; `reportFullyDrawn()` is called when the first page of posts is on screen.
 - **Composition cost**: `FeedItemUi` classes are immutable (`@Immutable`, lists as `ImmutableList` or stable wrappers), formatted in the ViewModel (relative times, counts like "1.2K"), so items skip when nothing changed. A like changes one post row, so Paging diffs one item and only that card recomposes.
-- **Lazy layout**: stable `key`s and `contentType`s, a `cacheWindow` that prefetches further ahead for tall media items (for example `LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 0.3f)`), and pausable composition in prefetch (always on since Compose 1.13) so prefetching does not blow a frame.
+- **Lazy layout**: stable `key`s and `contentType`s, a `cacheWindow` that prefetches further ahead for tall media items (for example `LazyLayoutCacheWindow(aheadFraction = 1f, behindFraction = 0.3f)`), and pausable composition in prefetch (the default since Compose 1.10) so prefetching does not blow a frame.
 - **Layout**: fixed aspect-ratio containers for media so measurement does not depend on image load; no `SubcomposeLayout`-heavy components in items; text with known max lines and an expand action.
 - **Measurement**: Macrobenchmark `FrameTimingMetric` on a scroll test in CI with a regression threshold, JankStats in production for slow and frozen frames per screen, and Perfetto traces for investigations.
 
@@ -318,7 +318,7 @@ The race to name: **a refresh that lands while a like is pending**. Both write t
 | Unknown item type | Mapped to `Unsupported` and filtered out |
 | Video decoder unavailable | Player error: show the poster frame with a play button, never a crash |
 | Low memory or memory-limiter kill | Bounded caches; `onTrimMemory` trims; after restart the session restores from Room |
-| Clock changed by the user | Staleness uses server `generatedAt` and elapsed realtime, not the wall clock alone |
+| Clock changed by the user | A negative cache age counts as stale, so a changed clock costs at most an extra or a late refresh, never a wrong order |
 
 ### Security and privacy
 
@@ -370,7 +370,7 @@ The race to name: **a refresh that lands while a like is pending**. Both write t
 ### What a senior answer adds
 
 - Explains feed sessions and why offsets break under re-ranking, then designs refresh so the list never jumps.
-- Uses Room as the source of truth with Paging's `RemoteMediator`, and knows `initialize()`, the atomic refresh transaction and `getRefreshKey` by name and purpose.
+- Uses Room as the source of truth with Paging's `RemoteMediator`, and knows `initialize()`, the atomic refresh transaction, `getRefreshKey` and `initialKey` by name and purpose.
 - Protects the viewer's own actions with a pending merge while accepting approximate counts.
 - Treats images and video as budgets with numbers (5.8 MB per full-width bitmap, decoder limits, metered networks) and measures scroll quality in CI and in production.
 
@@ -393,8 +393,9 @@ data class FeedMetaEntity(
 @Entity(tableName = "feed_item", indices = [Index(value = ["postId"], unique = true)])
 data class FeedItemEntity(
     @PrimaryKey val position: Int,         // order within the session, never re-ranked locally
-    val postId: String,
+    val postId: String,                    // the item ID for ads and carousels
     val type: String,
+    val payloadJson: String? = null,       // content of items that are not posts
 )
 
 @Entity(tableName = "post")
@@ -415,42 +416,54 @@ data class PendingActionEntity(
     @PrimaryKey val actionId: String,      // idempotency key, created at tap time
     val postId: String,
     val kind: String,                      // "LIKE" or "UNLIKE"
-    val inFlight: Boolean = false,
+    val inFlight: Boolean = false,         // set before the first send, never reset
     val createdAt: Long,
 )
 
 data class FeedRow(
-    @Embedded val post: PostEntity,
+    @Embedded val post: PostEntity?,       // null for ads and carousels
     val position: Int,
+    val itemId: String,
     val itemType: String,
+    val payloadJson: String?,
 )
 
 @Dao
 interface FeedDao {
     @Query(
-        """SELECT post.*, feed_item.position AS position, feed_item.type AS itemType
-           FROM feed_item JOIN post ON post.id = feed_item.postId
+        """SELECT post.*, feed_item.position AS position, feed_item.postId AS itemId,
+                  feed_item.type AS itemType, feed_item.payloadJson AS payloadJson
+           FROM feed_item LEFT JOIN post ON post.id = feed_item.postId
            ORDER BY feed_item.position"""
     )
     fun pagingSource(): PagingSource<Int, FeedRow>   // invalidates on writes to either table
 
     @Query("SELECT * FROM feed_meta WHERE id = 0") suspend fun meta(): FeedMetaEntity?
+    @Query("SELECT generatedAt FROM feed_meta WHERE id = 0") fun generatedAt(): Flow<Long?>
     @Upsert suspend fun setMeta(meta: FeedMetaEntity)
     @Query("DELETE FROM feed_item") suspend fun clearItems()
     @Query("SELECT COALESCE(MAX(position), -1) FROM feed_item") suspend fun maxPosition(): Int
     @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertItems(items: List<FeedItemEntity>)
     @Upsert suspend fun upsertPosts(posts: List<PostEntity>)
 
-    // Re-apply the viewer's pending intent on top of server data, in the same transaction.
+    @Query("SELECT id, version FROM post WHERE id IN (:ids)")
+    suspend fun versions(ids: List<String>): Map<@MapColumn("id") String, @MapColumn("version") Int>
+
+    // Re-apply the viewer's newest pending intent on top of server data, in the same transaction.
+    // SQLite takes kind from the row that holds MAX(rowid), the last one inserted for the post.
     @Query(
         """UPDATE post SET likedByMe = 1, likeCount = likeCount + 1
-           WHERE likedByMe = 0 AND id IN (SELECT postId FROM pending_action WHERE kind = 'LIKE')"""
+           WHERE likedByMe = 0 AND id IN (SELECT postId FROM (
+               SELECT postId, kind, MAX(rowid) FROM pending_action
+               WHERE kind IN ('LIKE', 'UNLIKE') GROUP BY postId) WHERE kind = 'LIKE')"""
     )
     suspend fun reapplyPendingLikes()
 
     @Query(
         """UPDATE post SET likedByMe = 0, likeCount = MAX(likeCount - 1, 0)
-           WHERE likedByMe = 1 AND id IN (SELECT postId FROM pending_action WHERE kind = 'UNLIKE')"""
+           WHERE likedByMe = 1 AND id IN (SELECT postId FROM (
+               SELECT postId, kind, MAX(rowid) FROM pending_action
+               WHERE kind IN ('LIKE', 'UNLIKE') GROUP BY postId) WHERE kind = 'UNLIKE')"""
     )
     suspend fun reapplyPendingUnlikes()
 }
@@ -470,7 +483,9 @@ class FeedRemoteMediator @Inject constructor(
 
     override suspend fun initialize(): InitializeAction {
         val meta = dao.meta()
-        val fresh = meta != null && clock.nowMillis() - meta.fetchedAt < 30.minutes.inWholeMilliseconds
+        // A negative age means the clock was moved back: treat it as stale.
+        val fresh = meta != null &&
+            clock.nowMillis() - meta.fetchedAt in 0L until 30.minutes.inWholeMilliseconds
         // Fresh cache: show it with no network call and no reshuffle.
         return if (fresh) InitializeAction.SKIP_INITIAL_REFRESH else InitializeAction.LAUNCH_INITIAL_REFRESH
     }
@@ -488,17 +503,23 @@ class FeedRemoteMediator @Inject constructor(
         }
         return try {
             val page = api.feed(session = sessionId, cursor = cursor, limit = state.config.pageSize)
-            val now = clock.nowMillis()
-            db.withTransaction {
+            // An append continues the same session, so it must not make the session look fresher.
+            val fetchedAt = if (loadType == LoadType.APPEND && meta != null) meta.fetchedAt else clock.nowMillis()
+            val posts = page.items.mapNotNull(FeedItemDto::toPostEntity)
+            val stored = db.withTransaction {
+                // The background worker may have replaced the session while this page was loading.
+                if (loadType == LoadType.APPEND && dao.meta()?.sessionId != sessionId) return@withTransaction false
                 if (loadType == LoadType.REFRESH) dao.clearItems() // cleared and refilled in one commit
-                dao.setMeta(FeedMetaEntity(0, page.sessionId, page.nextCursor, page.generatedAt, fetchedAt = now))
-                dao.upsertPosts(page.items.mapNotNull(FeedItemDto::toPostEntity))
+                dao.setMeta(FeedMetaEntity(0, page.sessionId, page.nextCursor, page.generatedAt, fetchedAt))
+                val known = dao.versions(posts.map { it.id })
+                dao.upsertPosts(posts.filter { it.version >= (known[it.id] ?: 0) }) // skip late, older copies
                 dao.reapplyPendingLikes()
                 dao.reapplyPendingUnlikes()
                 val start = dao.maxPosition() + 1
-                dao.insertItems(page.items.mapIndexed { i, dto -> FeedItemEntity(start + i, dto.id, dto.type) })
+                dao.insertItems(page.items.mapIndexed { i, dto -> FeedItemEntity(start + i, dto.id, dto.type, dto.payloadJson) })
+                true
             }
-            MediatorResult.Success(endOfPaginationReached = page.nextCursor == null)
+            MediatorResult.Success(endOfPaginationReached = stored && page.nextCursor == null)
         } catch (e: SessionExpiredException) {
             // The next refresh starts a new session; the footer offers "Refresh feed".
             MediatorResult.Error(e)
@@ -517,25 +538,31 @@ class OfflineFirstFeedRepository @Inject constructor(
 ) : FeedRepository {
 
     @OptIn(ExperimentalPagingApi::class)
-    override fun feed(): Flow<PagingData<FeedRow>> = Pager(
-        config = PagingConfig(pageSize = 20, prefetchDistance = 15, initialLoadSize = 40, enablePlaceholders = false),
+    override fun feed(startAt: Int?): Flow<PagingData<FeedRow>> = Pager(
+        config = PagingConfig(pageSize = 20, prefetchDistance = 15, initialLoadSize = 40, enablePlaceholders = true),
+        initialKey = startAt, // a row offset for Room's PagingSource; null starts at the top
         remoteMediator = mediator,
         pagingSourceFactory = { db.feedDao().pagingSource() },
     ).flow
 
     // Polls only while collected; WhileSubscribed in the ViewModel stops it when the screen is not visible.
-    override fun newPostsCount(): Flow<Int> = flow {
-        while (true) {
-            val since = db.feedDao().meta()?.generatedAt
-            val count = if (since == null) 0 else try {
-                api.head(since).count
-            } catch (e: IOException) {
-                0
+    @OptIn(ExperimentalCoroutinesApi::class)
+    override fun newPostsCount(): Flow<Int> = db.feedDao().generatedAt()
+        .distinctUntilChanged()               // an append rewrites the row without a new session
+        .transformLatest { since ->
+            emit(0)                           // a new session hides the pill at once
+            while (since != null) {
+                val count = try {
+                    api.head(since).count
+                } catch (e: IOException) {
+                    null                      // keep the last count and try again later
+                } catch (e: HttpException) {
+                    null
+                }
+                if (count != null) emit(count)
+                delay(3.minutes)
             }
-            emit(count)
-            delay(3.minutes)
         }
-    }
 }
 ```
 
@@ -546,7 +573,7 @@ class RoomPostActions @Inject constructor(
     private val db: FeedDatabase,
     private val ids: IdGenerator,
     private val clock: Clock,
-    private val outbox: ActionOutbox,     // enqueues unique work with a network constraint
+    private val outbox: ActionOutbox,     // unique work (APPEND_OR_REPLACE) with a network constraint
 ) : PostActions {
 
     override suspend fun toggleLike(postId: String) {
@@ -557,7 +584,7 @@ class RoomPostActions @Inject constructor(
             val nowLiked = !post.likedByMe
             posts.setLiked(postId, liked = nowLiked, delta = if (nowLiked) 1 else -1)
 
-            val existing = pending.forPost(postId)
+            val existing = pending.newestForPost(postId)
             if (existing != null && !existing.inFlight) {
                 // Like then unlike before sync: the intents cancel out, send nothing.
                 pending.delete(existing.actionId)
@@ -579,7 +606,7 @@ class RoomPostActions @Inject constructor(
 ```
 
 > [!NOTE]
-> The worker marks a row `inFlight` before sending and deletes it in the same transaction that writes the server's response. Deleting a row that is already on the wire would leave the server liked and the client unliked; the `inFlight` check turns that case into a second, opposite action instead.
+> The worker marks a row `inFlight` before sending and deletes it in the same transaction that writes the server's response. After a timeout or process death the row stays `inFlight` and is sent again with the same action ID, because the server may already have applied it. Deleting a row that is already on the wire would leave the server liked and the client unliked; the `inFlight` check turns that case into a second, opposite action instead.
 
 ### ViewModel: transform once, cache once
 
@@ -589,9 +616,10 @@ class FeedViewModel @Inject constructor(
     repository: FeedRepository,
     private val actions: PostActions,
     private val impressions: ImpressionRecorder,
+    private val savedState: SavedStateHandle,
 ) : ViewModel() {
 
-    val feed: Flow<PagingData<FeedItemUi>> = repository.feed()
+    val feed: Flow<PagingData<FeedItemUi>> = repository.feed(startAt = savedState["firstVisible"]) // after process death
         .map { paging ->
             paging
                 .map(FeedRow::toUi)                       // formatting happens here, once per page
@@ -601,6 +629,8 @@ class FeedViewModel @Inject constructor(
 
     val newPostsCount: StateFlow<Int> = repository.newPostsCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    fun onFirstVisible(index: Int) { savedState["firstVisible"] = index }
 
     fun onLikeClicked(postId: String) {
         viewModelScope.launch { actions.toggleLike(postId) }
@@ -623,6 +653,10 @@ fun FeedScreen(viewModel: FeedViewModel = hiltViewModel()) {
     // derivedStateOf: recompose when the answer flips, not on every scrolled pixel.
     val scrolledDown by remember { derivedStateOf { listState.firstVisibleItemIndex > 0 } }
 
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.firstVisibleItemIndex }.collect(viewModel::onFirstVisible)
+    }
+
     PullToRefreshBox(
         isRefreshing = items.loadState.refresh is LoadState.Loading,
         onRefresh = { items.refresh() },
@@ -638,7 +672,7 @@ fun FeedScreen(viewModel: FeedViewModel = hiltViewModel()) {
                 contentType = items.itemContentType { it.contentType },
             ) { index ->
                 when (val item = items[index]) {
-                    null -> PostSkeleton()
+                    null -> PostSkeleton() // a placeholder: the row is in Room but not loaded yet
                     is FeedItemUi.Post -> PostCard(
                         post = item,
                         onLike = viewModel::onLikeClicked,
@@ -653,7 +687,7 @@ fun FeedScreen(viewModel: FeedViewModel = hiltViewModel()) {
                 }
             }
             item(key = "append-footer", contentType = "footer") {
-                AppendFooter(state = items.loadState.append, onRetry = items::retry)
+                AppendFooter(state = items.loadState.append, onRetry = items::retry, onRefresh = items::refresh)
             }
         }
 
@@ -695,9 +729,10 @@ class FeedImagePrefetcher @Inject constructor(@ApplicationContext private val co
     private fun prefetchBudget(): Int {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         return when {
+            !cm.isActiveNetworkMetered -> 10
+            // Data Saver matters only on metered networks; its status stays "enabled" on Wi-Fi.
             cm.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED -> 0
-            cm.isActiveNetworkMetered -> 5
-            else -> 10
+            else -> 5
         }
     }
 
@@ -712,7 +747,7 @@ class FeedImagePrefetcher @Inject constructor(@ApplicationContext private val co
                     .data(image.urlForWidth(width))
                     .size(width, (width / image.aspectRatio).roundToInt())
                     .build()
-                context.imageLoader.enqueue(request) // de-duplicated with the real request by key
+                context.imageLoader.enqueue(request) // the card then hits the cache; requests in flight are not merged by default
             }
     }
 }
@@ -753,7 +788,7 @@ The process may be gone, so the app starts, Room opens on a background thread an
 
 ### Q3. How does Paging 3 with a RemoteMediator work here, and why put Room in the middle?
 
-The UI only reads Room through a `PagingSource`; the mediator fetches from the network when Paging asks (`REFRESH`, or `APPEND` when local rows run out) and writes into Room, which invalidates the source. Room in the middle gives instant start from cache, offline reading, survival of process death with `getRefreshKey` reloading around the anchor, and a single place where likes and server data merge. The cost is a schema, migrations and a transaction per page, which is small next to what it buys.
+The UI only reads Room through a `PagingSource`; the mediator fetches from the network when Paging asks (`REFRESH`, or `APPEND` when local rows run out) and writes into Room, which invalidates the source. Room in the middle gives instant start from cache, offline reading, survival of process death with the pager's `initialKey` set to the saved position, and a single place where likes and server data merge. The cost is a schema, migrations and a transaction per page, which is small next to what it buys.
 
 > [!SENIOR]
 > Name the mediator contract precisely: `PREPEND` returns end-of-pagination because new content comes through refresh, the server cursor lives in a meta table and never becomes the Room paging key, and refresh is one transaction. Those three details are where production feeds usually break.
@@ -772,7 +807,7 @@ The DTO has a `type` discriminator; the mapper produces a sealed `FeedItemUi` wi
 
 ### Q7. How do you load images efficiently in a feed?
 
-One Coil `ImageLoader` with a memory cache bounded in bytes and a large disk cache. Requests ask the CDN for the slot width rounded to a few buckets, so bytes, decode time and memory match what is shown, and the API's width and height reserve the space with an aspect-ratio modifier. A blurhash or dominant colour is the placeholder. The next few items' images are prefetched at the same size the card will request, five ahead on metered networks, ten on unmetered and none under Data Saver. Hardware bitmaps keep pixels out of the Java heap, and caches are trimmed when the app goes to the background.
+One Coil `ImageLoader` with a memory cache bounded in bytes and a large disk cache. Requests ask the CDN for the slot width rounded to a few buckets, so bytes, decode time and memory match what is shown, and the API's width and height reserve the space with an aspect-ratio modifier. A blurhash or dominant colour is the placeholder. The next few items' images are prefetched at the same size the card will request, ten ahead on unmetered networks, five on metered and none on metered with Data Saver. Hardware bitmaps keep pixels out of the Java heap, and caches are trimmed when the app goes to the background.
 
 ### Q8. How would you implement video autoplay?
 
@@ -784,7 +819,7 @@ An impression is a post at least half visible for at least one second, once per 
 
 ### Q10. What happens on rotation and on process death?
 
-On rotation the ViewModel survives with its `cachedIn` pages, and `rememberLazyListState` keeps the position, so nothing reloads; on Android 17, targeting API 37, some configuration changes no longer recreate the activity at all. On process death the saved list state restores the index and offset, the new ViewModel builds a new pager over the same Room session, `getRefreshKey` loads around the anchor, and `initialize()` skips the refresh because the session is fresh. Pending likes are in Room and the outbox work is persisted. Without Room, the user would come back to a new session at the top.
+On rotation the ViewModel survives with its `cachedIn` pages, and `rememberLazyListState` keeps the position, so nothing reloads; on Android 17, targeting API 37, some configuration changes no longer recreate the activity at all. On process death the saved list state restores the index and offset, the new ViewModel builds a new pager over the same Room session with the saved first visible index as its `initialKey` (`getRefreshKey` is only for invalidation), and `initialize()` skips the refresh because the session is fresh. Pending likes are in Room and the outbox work is persisted. Without Room, the user would come back to a new session at the top.
 
 ### Q11. What background work would you do for the feed, and what limits apply?
 
@@ -824,16 +859,21 @@ fun AutoplayEffect(
     isVideo: (Int) -> Boolean,
     onPlay: (Int?) -> Unit,
 ) {
+    val currentIsVideo by rememberUpdatedState(isVideo)
+    val currentOnPlay by rememberUpdatedState(onPlay)
     LaunchedEffect(listState) {
         var current: Int? = null
-        snapshotFlow { listState.isScrollInProgress }
-            .filter { scrolling -> !scrolling }         // decide when the scroll settles
+        // null while scrolling; the visible keys when it settles or when the content changes.
+        snapshotFlow {
+            if (listState.isScrollInProgress) null else listState.layoutInfo.visibleItemsInfo.map { it.key }
+        }
+            .filterNotNull()
             .collect {
                 val info = listState.layoutInfo
                 val viewportStart = info.viewportStartOffset
                 val viewportEnd = info.viewportEndOffset
                 val fractions = info.visibleItemsInfo
-                    .filter { isVideo(it.index) && it.size > 0 }
+                    .filter { currentIsVideo(it.index) && it.size > 0 }
                     .associate { item ->
                         val top = maxOf(item.offset, viewportStart)
                         val bottom = minOf(item.offset + item.size, viewportEnd)
@@ -850,14 +890,14 @@ fun AutoplayEffect(
                 }
                 if (next != current) {
                     current = next
-                    onPlay(next) // controller attaches the shared player and updates the preload index
+                    currentOnPlay(next) // controller attaches the shared player and updates the preload index
                 }
             }
     }
 }
 ```
 
-Complexity is linear in the number of visible items (a handful) per settle, not per frame. Deciding on settle rather than every frame avoids starting and stopping playback during a fling; the hysteresis prevents flip-flopping between two half-visible videos. `snapshotFlow` emits the initial `false` too, so the first video autoplays when the screen opens.
+Complexity is linear in the number of visible items (a handful) per settle, not per frame. Deciding on settle rather than every frame avoids starting and stopping playback during a fling; the hysteresis prevents flip-flopping between two half-visible videos. The flow also emits when the visible items change without a scroll, so the first video autoplays once the feed has loaded; watching `isScrollInProgress` alone would decide once on the empty list and never again.
 
 ### Problem 2: "The feed jumps to the top after I like a post"
 
@@ -880,7 +920,7 @@ To confirm which one, log `items.loadState` transitions and the `PagingSource` l
 
 - The server ranks and creates feed sessions; pages come from an opaque cursor, so order is stable and duplicates are rare (and dropped by a unique `postId`).
 - Room is the source of truth: Paging reads it, the `RemoteMediator` fills it, refresh is one transaction, `PREPEND` ends, and the cursor lives in a meta table.
-- `initialize()` skips refresh for a fresh session, so opening the app shows cached posts instantly and process death returns the user to the same place.
+- `initialize()` skips refresh for a fresh session, so opening the app shows cached posts instantly; a saved index passed as `initialKey` returns the user to the same place after process death.
 - New content appears through a "new posts" pill and pull to refresh, never by moving the list under the reader.
 - Likes are optimistic in Room with a pending action and an outbox; server pages re-apply pending intents; the viewer's own state is exact, counts are approximate.
 - Images are requested at bucketed slot widths with a byte-bounded memory cache, a large disk cache and network-aware prefetch.

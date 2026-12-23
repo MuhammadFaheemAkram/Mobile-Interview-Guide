@@ -129,7 +129,7 @@ Feature modules depend on `:core` and `:lib` interfaces, never on each other, an
 | Model | Fields | Where it lives |
 | --- | --- | --- |
 | `PendingRideRequest` | `clientRequestId`, `quoteId`, `productId`, `paymentMethodId`, `quoteExpiresAt` | Room, written before the first network call |
-| `RideSnapshot` | `rideId`, `version`, `status`, `driver`, `etaSeconds`, `fare`, `paymentStatus`, `cancelReason` | Room `active_ride` (one row) |
+| `RideSnapshot` | `rideId`, `requestedAt`, `version`, `status`, `driver`, `etaSeconds`, `fare`, `paymentStatus`, `cancelReason` | Room `active_ride` (one row) |
 | `DriverPosition` | `rideId`, `seq`, `lat`, `lng`, `heading`, `speed`, `accuracy`, `recordedAt` | Memory only; latest wins |
 | `LocationSample` (driver) | local `seq`, coordinates, heading, speed, accuracy, `elapsedRealtimeNanos`, `rideId?` | Room ring buffer, deleted once acknowledged |
 | `Offer` (driver) | `offerId`, `rideId`, pickup summary, fare estimate, `expiresAtServer` | Memory and a notification |
@@ -142,7 +142,7 @@ Positions carry both a fix time and a sequence number, because clocks lie on che
 | --- | --- | --- |
 | Quote | `POST /quotes {pickup, dropoff}` | Options and `expiresAt`; place search goes through a debounced proxy |
 | Request | `POST /rides` with `Idempotency-Key` | Snapshot in `searching`; a conflict returns the existing active ride |
-| Active ride | `GET /rides/active` | Launch, foreground, reconnect, unknown booking outcome |
+| Active ride | `GET /rides/active`, `GET /rides/{id}` | Launch, foreground, reconnect, unknown booking outcome |
 | Cancel, tip, accept offer | `POST` with their own idempotency keys | Server validates transitions; first valid accept wins |
 | FCM token | `PUT /devices/{installationId}` | On every `onNewToken` and on login |
 | Driver samples | Socket frame or `POST /drivers/me/samples` (gzip batch) | Idempotent by `(deviceId, seq)` |
@@ -155,12 +155,12 @@ A rider FCM message is data only, so the app decides what to show:
   "message": {
     "token": "<fcm token>",
     "android": { "priority": "high", "ttl": "60s", "collapse_key": "ride_r_1" },
-    "data": { "type": "ride_snapshot", "rideId": "r_1", "version": "9", "status": "on_trip", "etaSeconds": "780", "driverName": "Sam", "plate": "LEA-1234" }
+    "data": { "type": "ride_snapshot", "rideId": "r_1", "requestedAt": "1797674400000", "version": "9", "status": "on_trip", "etaSeconds": "780", "driverName": "Sam", "plate": "LEA-1234" }
   }
 }
 ```
 
-`collapse_key` keeps only the newest pending message per ride for an offline device, and a short TTL stops a stale "2 minutes away" arriving ten minutes later. FCM data values are strings.
+`collapse_key` keeps only the newest pending message per ride for an offline device, and a short TTL stops a stale "2 minutes away" arriving ten minutes later. State changes such as "driver arrived" get a longer TTL than ETA updates, because they stay true. FCM data values are strings.
 
 ### The trip state machine
 
@@ -187,10 +187,10 @@ stateDiagram-v2
 Rules:
 
 - **`Requesting` is the only local state**, between the tap and the first answer; everything after comes from server snapshots.
-- **One reducer for every channel.** HTTP, socket and FCM snapshots go through `apply`, which accepts one only if its `version` is higher, so duplicates, reordering and the same change on two channels are harmless.
+- **One reducer for every channel.** HTTP, socket and FCM snapshots go through `apply`, which accepts one only if its `version` is higher, or if it belongs to a more recently requested ride, so duplicates, reordering and the same change on two channels are harmless.
 - **Intents, not writes.** "Cancel" is a request; the server may answer that the trip already started.
 - **A sealed interface** gives each state only valid data and exhaustive `when`s; an `Unknown` state covers statuses added after this version shipped.
-- **Recovery**: a cold start renders the cached `active_ride` row, then calls `GET /rides/active`.
+- **Recovery**: a cold start renders the cached `active_ride` row, then calls `GET /rides/active`. If that returns nothing while the cached ride is unfinished, it ended while the app was away, and `GET /rides/{id}` gives the final snapshot.
 
 ### Booking reliability: idempotency on poor networks
 
@@ -225,7 +225,7 @@ Rules:
 ### Location in the rider app: accuracy against battery
 
 - **Permissions**: fine and coarse requested together on the pickup screen. Since Android 12 the user can grant **approximate** only, which puts pickup up to kilometres off: detect it, explain, let the rider drag the pin, never block booking.
-- **One fix, not a stream**: `lastLocation` for an instant pin, then `getCurrentLocation(CurrentLocationRequest, CancellationToken)` with high accuracy, awaited through `kotlinx-coroutines-play-services`, stopping at good accuracy (say 20 m) or a timeout. No background location for riders.
+- **One fix, not a stream**: `lastLocation` for an instant pin, then `getCurrentLocation(CurrentLocationRequest, CancellationToken)` with high accuracy and a time limit (`setDurationMillis`), awaited through `kotlinx-coroutines-play-services`; if the fix is worse than about 20 m, ask the rider to check the pin. No background location for riders.
 - **No Play services** on some devices: a `LocationManager` implementation behind the same `LocationSource` interface.
 
 ### The rider app in the background: FCM, notifications and Live Updates
@@ -237,7 +237,7 @@ Rules:
 | Force-stopped by the user | Nothing; FCM is not delivered until the app is opened | Server SMS fallback for critical moments if required |
 | Back to foreground | `GET /rides/active`, reconnect with `lastVersion` | Live map again |
 
-- **Data-only, high-priority FCM** for state changes and ETA changes of a minute or more, with `collapse_key` per ride and a short TTL. `onMessageReceived` runs the payload through the same reducer and rebuilds the notification with the same ID; it does local work only, because the handler gets a short window.
+- **Data-only, high-priority FCM** for state changes and ETA changes of a minute or more, with `collapse_key` per ride and a short TTL. `onMessageReceived` runs the payload through the same reducer and rebuilds the notification from the stored ride with the same ID, even when the socket delivered that version first; it does local work only, because the handler gets a short window.
 - **High priority must lead to a visible change.** High-priority messages that show nothing are a misuse and get the app's messages deprioritised. Silent updates use normal priority.
 - **Live Updates on Android 16+**: a ride is the case they were built for. Declare `POST_PROMOTED_NOTIFICATIONS` (a manifest permission, no prompt), build an ongoing notification with `Notification.ProgressStyle` (segments to pickup and to destination, a point at pickup, a car tracker icon), request promotion with `EXTRA_REQUEST_PROMOTED_ONGOING`, and give the status bar chip short critical text such as "3 min". If `canPostPromotedNotifications()` is false it still posts as a normal ongoing notification; older versions use `NotificationCompat`.
 - **Local countdown**: `setWhen(pickupAt)` with a count-down chronometer, so the server pushes only when the estimate changes. A separate high-importance channel carries "Driver arrived".
@@ -269,7 +269,7 @@ Rules:
 | Reducer | A `Mutex` around read version, compare, write Room | The same snapshot from socket and FCM must not both pass |
 | `RideBooker` | Application scope, one in-flight `Deferred` | A second tap awaits the first |
 | `RealtimeClient` | OkHttp threads, bridged by `callbackFlow`, parsing on `Dispatchers.Default` | `shareIn` with `WhileSubscribed` |
-| Driver location and uploader | Service `lifecycleScope`; uploader woken by a conflated `Channel` | Deletes by `seq` after acknowledgement |
+| Driver location and uploader | Service `lifecycleScope`; uploader woken by a conflated `Channel` | Deletes the acknowledged `seq` range |
 | Dispatchers | Injected with qualifiers | `StandardTestDispatcher` in tests |
 
 ### Failure modes and edge cases
@@ -310,22 +310,22 @@ sequenceDiagram
     S->>DB: insert sample with seq
     S->>UP: signal new data
     UP->>API: batch of samples
-    API-->>UP: ack up to seq
+    API-->>UP: ack for that seq range
     UP->>DB: delete acked samples
   end
   D->>UI: Taps Go offline
   UI->>S: stop action
   S->>UP: flush remaining samples
   S->>API: POST offline
-  S->>S: stopForeground and stopSelf
+  S->>S: stopSelf with the start ID
 ```
 
 The rules that shape it:
 
 - **Start from a user action while the app is visible.** The Go Online tap gives the service **while-in-use** location capability, which keeps location flowing with the screen off **without `ACCESS_BACKGROUND_LOCATION`**, a permission Play allows only for a declared, reviewed core use case.
-- **Declare what Android 14+ checks**: the `location` service type, `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_LOCATION`, and fine location granted **before** `startForeground`, or it throws `SecurityException`. The type is also declared in Play Console.
+- **Declare what Android 14+ checks**: the `location` service type, `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_LOCATION`, and fine location granted **before** `startForeground` (the system needs at least coarse; this app insists on fine), or it throws `SecurityException`. The type is also declared in Play Console.
 - **Promote immediately and unconditionally** after `startForegroundService`, even if about to stop, or the app gets an ANR or crash.
-- **`START_NOT_STICKY`, with recovery through the server.** A sticky restart happens from the background with **no while-in-use capability**, so it would look online while receiving no location. Instead the server marks the driver offline after missed heartbeats (say 90 s) and sends a notification inviting them back; the tap is a visible start with full access.
+- **`START_NOT_STICKY`, with recovery through the server.** A sticky restart happens from the background with **no while-in-use capability**, so it would look online while receiving no location. Heartbeats are separate from fixes, because a parked driver may not move past the minimum distance for a long time. Instead of a restart, the server marks the driver offline after missed heartbeats (say 90 s) and sends a notification inviting them back; the tap is a visible start with full access.
 - **No resume on boot.** Android 15 blocks several FGS types from `BOOT_COMPLETED`, and a boot-started service has no while-in-use access anyway; resuming after reboot would need background location, so the requirement was ruled out with product.
 - **The notification is a feature**: "Online, waiting for trips" or the current trip, a Go offline action, `FOREGROUND_SERVICE_IMMEDIATE` so it shows at once.
 
@@ -334,12 +334,12 @@ The rules that shape it:
 | Mechanism | What it does | Effect on an online driver | Mitigation |
 | --- | --- | --- | --- |
 | Doze (deep and light) | Defers jobs, alarms and syncs; cuts network for background apps | A process running an FGS keeps network and location; deep Doze rarely triggers on a moving, charging phone | Keep the FGS for the whole online period; no reliance on alarms |
-| App Standby buckets | Limits jobs, alarms and high-priority FCM for rarely used apps | A daily-used driver app stays in an active bucket | Do not depend on job timing for live reporting |
+| App Standby buckets | Limits jobs and alarms (and, before Android 13, high-priority FCM) for rarely used apps | A daily-used driver app stays in an active bucket | Do not depend on job timing for live reporting |
 | Android 16 job quotas | Jobs started while visible, or running beside an FGS, count against runtime quota | A "sync worker" running alongside the location FGS can be stopped | Uploads happen inside the service's own coroutine, not as jobs |
 | Battery Saver | May limit location with the screen off depending on `PowerManager.getLocationPowerSaveMode()` | Location can stop arriving | Detect and show a clear warning in the app and the notification |
 | User "Restricted" battery setting | `ActivityManager.isBackgroundRestricted()` is true; background work and FGS starts from background are blocked | Recovery paths fail | Detect at Go Online, explain, link to the app's battery settings |
 | OEM battery managers | Some vendors kill apps, even with an FGS, after the screen is off for a while | Silent gaps; server marks the driver offline | Per-OEM onboarding screens, exit reason telemetry, server heartbeat alerts |
-| Android 17 memory limits | Strict per-device app memory limits; exceeding them kills the app (`ApplicationExitInfo` reason "MemoryLimiter:AnonSwap") | A slow leak over a 10-hour shift becomes a kill | Bounded buffers and caches; leak tests over simulated long shifts |
+| Android 17 memory limits | Strict per-device app memory limits; exceeding them kills the app (`ApplicationExitInfo` shows `REASON_OTHER` with a "MemoryLimiter" description, or `REASON_MEMORY_LIMITER` from API 37.2) | A slow leak over a 10-hour shift becomes a kill | Bounded buffers and caches; leak tests over simulated long shifts |
 
 Two policy traps. **`ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`** is restricted by Play policy to apps whose core function breaks without it; a location FGS is normally enough, so open the battery settings list with an explanation only on devices where telemetry shows kills. **Wake locks**: the fused provider needs none from the app. Play's excessive partial wake lock metric flags a session with over 2 hours of non-exempt wake locks in 24 hours, and an app is over the bad-behaviour threshold when 5 percent of sessions in 28 days are excessive; since 1 March 2026 such apps can lose Play visibility and show a battery warning. A shift-long `PARTIAL_WAKE_LOCK` lands a driver app there.
 
@@ -364,16 +364,16 @@ The `LocationRequest` changes with the driver's mode; every number is remote con
 
 ### Upload pipeline: never lose a sample, never send stale data first
 
-- Every fix goes into a Room ring buffer (say the newest 2,000 rows) with an autoincrement `seq` before anything else.
-- One uploader coroutine in the service, woken by a conflated `Channel<Unit>`, sends rows in `seq` order over the socket or `POST` and deletes `WHERE seq <= ackedSeq` on acknowledgement. Uploads are idempotent by `(deviceId, seq)`.
-- **Newest first after a gap**: with a large backlog, the newest sample goes alone first so dispatch sees the real position, then history backfills for distance and fare.
+- Every fix goes into a Room ring buffer (say the newest 2,000 rows, about two hours at trip cadence) with an autoincrement `seq` before anything else.
+- One uploader coroutine in the service, woken by a conflated `Channel<Unit>`, sends rows in `seq` order over the socket or `POST` and, on acknowledgement, deletes exactly the acknowledged range (`WHERE seq BETWEEN first AND last`). Uploads are idempotent by `(deviceId, seq)`, where the device ID is created with the database, so a reinstall that restarts `seq` does not look like duplicates.
+- **Newest first after a gap**: with a large backlog, the newest sample goes alone first so dispatch sees the real position, then history backfills for distance and fare. This is why the delete uses the acknowledged range: `WHERE seq <= ackedSeq` after the newest row would erase the whole backlog. Dispatch ignores backfilled points older than the position it has.
 - On Go Offline, a short flush, then a one-time `CoroutineWorker` with a network constraint takes the rest: deferrable, guaranteed, not user-facing, exactly WorkManager's job.
 
 ### Offers: deadlines, notifications and the trampoline rule
 
 - **Countdown** from a **server clock offset** applied to `SystemClock.elapsedRealtime()`, never the wall clock, which drivers change.
 - **Two channels**: the socket (the location FGS keeps the process alive) and a high-priority FCM data message that posts a heads-up notification on a high-importance "Ride offers" channel with Accept and Decline actions and `setTimeoutAfter` matching the deadline. The offer ID de-duplicates.
-- **Accept action** goes to a non-exported `BroadcastReceiver` that calls the idempotent accept API inside `goAsync()`. It never starts an activity from the receiver: Android 12+ blocks notification trampolines; an action that should open the app targets the activity directly.
+- **Accept action** goes to a non-exported `BroadcastReceiver` that calls the idempotent accept API inside `goAsync()` with a timeout of a few seconds, because a receiver has a deadline too. It never starts an activity from the receiver: Android 12+ blocks notification trampolines; an action that should open the app targets the activity directly.
 - **No full-screen intents**: since Android 14, Play grants `USE_FULL_SCREEN_INTENT` by default only to calling and alarm apps. Some driver apps use an overlay with the user-granted `SYSTEM_ALERT_WINDOW` permission, at the cost of another special permission.
 - **Navigation**: handing off to a navigation app by intent (declared in `<queries>`) is cheap and familiar but leaves the driver app in the background, so offers rely on the notification; an in-app navigation SDK keeps everything in front at a licence, size and memory cost.
 - **First valid accept wins** on the server.
@@ -394,7 +394,7 @@ The `LocationRequest` changes with the driver's mode; every number is remote con
 | Metric | Why |
 | --- | --- |
 | Booking funnel and outcomes (unknown resolved to success or none, duplicates prevented) | Business health, idempotency working |
-| Position freshness: rider display time minus driver `recordedAt` | Realtime health end to end |
+| Position freshness: rider display time minus driver `recordedAt`, both converted to server time | Realtime health end to end |
 | FCM delivery latency to `onMessageReceived` | Background experience, deprioritisation risk |
 | Driver online gaps over 60 s and `ApplicationExitInfo` reasons, by device model | OEM kills, memory limits |
 | FGS start failures, battery drain per online hour, Play vitals for wake locks, crashes, ANRs | Policy, battery, stability |
@@ -435,6 +435,7 @@ data class DriverInfo(val name: String, val plate: String, val vehicle: String)
 @Serializable
 data class RideSnapshot(
     val rideId: String,
+    val requestedAt: Long,        // server time; tells an earlier ride from a later one
     val version: Long,            // strictly increasing per ride, set by the server
     val status: String,           // wire value; may be unknown to this app version
     val driver: DriverInfo? = null,
@@ -478,10 +479,13 @@ class RideReducer(private val dao: ActiveRideDao) {
     /** Returns true if the snapshot was newer and has been stored. */
     suspend fun apply(snapshot: RideSnapshot): Boolean = mutex.withLock {
         val current = dao.get()          // one-row table: the active ride
-        if (current != null && current.rideId == snapshot.rideId && snapshot.version <= current.version) {
-            return@withLock false        // duplicate or out of order
+        val stale = current != null && if (current.rideId == snapshot.rideId) {
+            snapshot.version <= current.version           // duplicate or out of order
+        } else {
+            snapshot.requestedAt <= current.requestedAt   // late news about an earlier ride
         }
-        dao.upsert(ActiveRideEntity.from(snapshot))   // a new rideId starts again from its own version
+        if (stale) return@withLock false
+        dao.upsert(ActiveRideEntity.from(snapshot))
         true
     }
 }
@@ -506,36 +510,47 @@ class RideBooker @Inject constructor(
     @ApplicationScope private val appScope: CoroutineScope,
 ) {
     private val lock = Mutex()
-    private var inFlight: Deferred<RideSnapshot>? = null
+    private var inFlight: Deferred<RideSnapshot?>? = null
 
     /** Safe to call twice: the second call awaits the first attempt. */
     suspend fun request(quote: Quote, productId: String, paymentMethodId: String): RideSnapshot {
-        val attempt = lock.withLock {
-            inFlight?.takeIf { it.isActive } ?: appScope.async {
-                val request = PendingRideRequest(
+        while (true) {                               // loops only if it joined a check that found nothing
+            val ride = joinOrStart {
+                // Settle an earlier unknown outcome first: never a second key beside it.
+                resolveLeftover() ?: PendingRideRequest(
                     key = Uuid.random().toString(),
                     quoteId = quote.id, productId = productId,
                     paymentMethodId = paymentMethodId, quoteExpiresAt = quote.expiresAt,
-                )
-                pending.insert(request)              // durable BEFORE the first network call
-                send(request)
-            }.also { inFlight = it }
+                ).let { request ->
+                    pending.insert(request)          // durable BEFORE the first network call
+                    send(request)
+                }
+            }
+            if (ride != null) return ride
         }
-        return attempt.await()                       // screen may leave; the attempt continues
     }
 
-    /** On launch and on every foreground: resolve a request from an earlier process. */
-    suspend fun resolvePending(): RideSnapshot? {
+    /** On launch and on every foreground: resolve a request from an earlier process or timeout. */
+    suspend fun resolvePending(): RideSnapshot? = joinOrStart { resolveLeftover() }
+
+    /** One attempt at a time, in the app scope: the caller may leave, the attempt continues. */
+    private suspend fun joinOrStart(block: suspend () -> RideSnapshot?): RideSnapshot? = lock.withLock {
+        inFlight?.takeIf { it.isActive } ?: appScope.async { block() }.also { inFlight = it }
+    }.await()
+
+    private suspend fun resolveLeftover(): RideSnapshot? {
         val request = pending.get() ?: return null
         api.activeRide()?.let { active ->            // the earlier attempt reached the server
             reducer.apply(active); pending.clear(); return active
         }
+        // A wrong device clock does no harm: the server also rejects an expired quote.
         if (request.quoteExpiresAt <= Clock.System.now()) { pending.clear(); return null }
         return send(request)                         // same key: safe even if it already landed
     }
 
     private suspend fun send(request: PendingRideRequest): RideSnapshot {
-        val deadline = TimeSource.Monotonic.markNow() + 45.seconds
+        // elapsedRealtime counts deep sleep; TimeSource.Monotonic and nanoTime stop there on Android.
+        val deadline = SystemClock.elapsedRealtime() + 45_000
         var attempt = 0
         while (true) {
             val result = runCatching { api.createRide(request.toBody(), idempotencyKey = request.key) }
@@ -547,12 +562,13 @@ class RideBooker @Inject constructor(
                 is QuoteExpiredException -> { pending.clear(); throw BookingException(BookingError.QuoteExpired) }
                 is RejectedException -> { pending.clear(); throw BookingException(BookingError.Rejected(e.code)) }
                 else -> {                                             // IOException, timeout, 5xx
-                    // Past the deadline the outcome is UNKNOWN: keep the pending row so
-                    // resolvePending() can settle it by reading server state.
-                    if (deadline.hasPassedNow()) throw e!!
                     attempt++
                     val capMs = minOf(8_000L, 500L shl attempt.coerceAtMost(4))
                     delay(Random.nextLong(100L, capMs))              // full jitter
+                    // Past the deadline the outcome is UNKNOWN: keep the pending row so
+                    // resolvePending() can settle it. Checked after the delay, so a phone
+                    // that slept for minutes does not send a stale request on waking.
+                    if (SystemClock.elapsedRealtime() >= deadline) throw e!!
                 }
             }
         }
@@ -560,7 +576,7 @@ class RideBooker @Inject constructor(
 }
 ```
 
-`appScope` is an injected `CoroutineScope(SupervisorJob() + Dispatchers.Default)` that lives as long as the process. The ViewModel calls `request` from `viewModelScope`; if the user rotates or leaves, only the waiting is cancelled, not the attempt.
+`appScope` is an injected `CoroutineScope(SupervisorJob() + Dispatchers.Default)` that lives as long as the process. The ViewModel calls `request` from `viewModelScope`; an exception that is not a `BookingException` means unknown, so it shows "Checking your request". If the user rotates or leaves, only the waiting is cancelled, not the attempt.
 
 ### Realtime connection as a shared, conflated flow
 
@@ -585,8 +601,8 @@ class RealtimeClient @Inject constructor(
         var attempt = 0
         while (true) {
             try {
-                emitAll(connectOnce())       // completes when the socket closes or fails
-                attempt = 0
+                emitAll(connectOnce().onEach { if (it is Frame.Connected) attempt = 0 })
+                attempt++                    // the server closed the socket
             } catch (e: IOException) {
                 attempt++
             }
@@ -605,8 +621,10 @@ class RealtimeClient @Inject constructor(
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     runCatching { json.decodeFromString<Frame>(text) }.onSuccess { trySend(it) }
                 }
-                override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                    channel.close()
+                // onClosed comes only after both sides have closed, so answer the server here.
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                    close()
                 }
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                     close(IOException("socket failed", t))            // includes missed pongs
@@ -614,7 +632,7 @@ class RealtimeClient @Inject constructor(
             },
         )
         awaitClose { socket.close(1000, null) }      // last collector gone for 5 s: close
-    }.buffer(capacity = 256)                        // snapshots must not be dropped
+    }.buffer(Channel.UNLIMITED)                     // trySend fails on a full buffer: never drop a snapshot
 }
 ```
 
@@ -627,16 +645,18 @@ private val LatLngConverter = TwoWayConverter<LatLng, AnimationVector2D>(
     convertToVector = { AnimationVector2D(it.latitude.toFloat(), it.longitude.toFloat()) },
     convertFromVector = { LatLng(it.v1.toDouble(), it.v2.toDouble()) },
 )
-// Float keeps about 1 m of precision at these magnitudes, which is enough for a marker.
+// Float resolves steps of about 1 to 2 m at these magnitudes, which is enough for a marker.
 
 @Composable
 fun DriverMarker(positions: Flow<DriverPosition>, icon: BitmapDescriptor) {
-    val latest by positions.collectAsStateWithLifecycle(initialValue = null)
+    // Keep the newest by seq, so a late fix neither moves the car nor cancels its animation.
+    val newest = remember(positions) { positions.runningReduce { a, b -> if (b.seq > a.seq) b else a } }
+    val latest by newest.collectAsStateWithLifecycle(initialValue = null)
     val fix = latest ?: return
     val animated = remember { Animatable(LatLng(fix.lat, fix.lng), LatLngConverter) }
     var heading by remember { mutableFloatStateOf(fix.heading) }
     var previous by remember { mutableStateOf<DriverPosition?>(null) }
-    val markerState = remember { MarkerState(position = animated.value) }
+    val rotation by animateFloatAsState(heading, label = "heading")
 
     LaunchedEffect(fix.seq) {
         val last = previous
@@ -645,15 +665,15 @@ fun DriverMarker(positions: Flow<DriverPosition>, icon: BitmapDescriptor) {
         val gapMs = last?.let { fix.recordedAtMillis - it.recordedAtMillis } ?: Long.MAX_VALUE
         heading += shortestTurn(heading, fix.heading)
         previous = fix
-        if (gapMs > 15_000 || distanceMeters(animated.value, target) > 500) {
+        if (gapMs !in 1L..15_000L || distanceMeters(animated.value, target) > 500) {
             animated.snapTo(target)                                            // teleport
         } else {
-            animated.animateTo(target, tween(gapMs.coerceIn(500, 6_000).toInt(), easing = LinearEasing))
+            animated.animateTo(target, tween(gapMs.coerceIn(500L, 6_000L).toInt(), easing = LinearEasing))
         }
     }
     // Reading animated.value here recomposes only this small scope each frame.
-    markerState.position = animated.value
-    Marker(state = markerState, icon = icon, rotation = heading, flat = true, anchor = Offset(0.5f, 0.5f))
+    val markerState = rememberUpdatedMarkerState(position = animated.value)
+    Marker(state = markerState, icon = icon, rotation = rotation, flat = true, anchor = Offset(0.5f, 0.5f))
 }
 
 /** 350 -> 10 is +20, not -340. */
@@ -686,8 +706,8 @@ class OnlineService : LifecycleService() {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         when (intent?.action) {
             ACTION_GO_ONLINE -> goOnline()
-            ACTION_GO_OFFLINE -> goOffline()
-            else -> goOffline()          // null intent would mean a sticky restart; we never ask for one
+            ACTION_GO_OFFLINE -> goOffline(startId)
+            else -> goOffline(startId)   // null intent would mean a sticky restart; we never ask for one
         }
         return START_NOT_STICKY          // a background restart would have no while-in-use access
     }
@@ -699,7 +719,11 @@ class OnlineService : LifecycleService() {
             driverMode.mode
                 .map(::requestFor)                             // cadence table from remote config
                 .distinctUntilChanged()
-                .flatMapLatest { request -> tracker.updates(request) } // re-requests on mode change
+                .flatMapLatest { request ->                    // re-requests on mode change
+                    tracker.updates(request)
+                        // Permission revoked or a Play services error: warn the driver, do not crash.
+                        .catch { OnlineNotifications.showLocationError(this@OnlineService) }
+                }
                 .collect { location ->
                     samples.insertAndTrim(LocationSampleEntity.from(location), keepNewest = 2_000)
                     uploader.signal()                          // conflated wake-up
@@ -707,13 +731,14 @@ class OnlineService : LifecycleService() {
         }
     }
 
-    private fun goOffline() {
+    private fun goOffline(startId: Int) {
         lifecycleScope.launch {
             job?.cancelAndJoin()
             withTimeoutOrNull(5_000) { uploader.flush() }      // best effort, then hand to WorkManager
             FlushSamplesWorker.enqueue(applicationContext)
-            ServiceCompat.stopForeground(this@OnlineService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            // Does nothing if the driver went online again during the flush. Stopping the
+            // service also removes its foreground notification.
+            stopSelf(startId)
         }
     }
 
@@ -762,6 +787,7 @@ The manifest declares the service with `android:foregroundServiceType="location"
 @AndroidEntryPoint
 class RideMessagingService : FirebaseMessagingService() {
     @Inject lateinit var reducer: RideReducer
+    @Inject lateinit var rides: RideRepository
     @Inject lateinit var notifier: TripNotifier
     @Inject lateinit var tokens: PushTokenRepository
 
@@ -770,7 +796,11 @@ class RideMessagingService : FirebaseMessagingService() {
     // Called on a background thread with a short budget: local work only, no network.
     override fun onMessageReceived(message: RemoteMessage) {
         val snapshot = message.data.toRideSnapshot() ?: return             // FCM values are strings
-        runBlocking { if (reducer.apply(snapshot)) notifier.show(TripState.from(snapshot), snapshot) }
+        runBlocking {
+            reducer.apply(snapshot)
+            // Render the stored ride even if this version came over the socket first.
+            rides.activeSnapshot()?.let { notifier.show(TripState.from(it), it) }
+        }
     }
 }
 
@@ -780,6 +810,7 @@ fun tripNotification(context: Context, title: String, s: RideSnapshot): Notifica
             .setSmallIcon(R.drawable.ic_car)
             .setContentTitle(title)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)                            // updates do not buzz again
             .setStyle(journeyProgressStyle(s))                 // segments, pickup point, car icon
             .setShortCriticalText(s.etaSeconds?.let { "${(it + 59) / 60} min" })
             .setContentIntent(openTrip(context, s.rideId))
@@ -790,7 +821,7 @@ fun tripNotification(context: Context, title: String, s: RideSnapshot): Notifica
             .setSmallIcon(R.drawable.ic_car)
             .setContentTitle(title)
             .setOngoing(true)
-            .setOnlyAlertOnce(true)                            // updates do not buzz again
+            .setOnlyAlertOnce(true)
             .setContentIntent(openTrip(context, s.rideId))
             .build()
     }
@@ -827,7 +858,7 @@ WebSocket in the foreground: sub-second latency, one connection, tiny frames, an
 
 ### Q3. Walk me through the trip state machine on the client.
 
-The server owns it: searching, driver assigned, arrived, on trip, completed, paid, plus cancelled and no drivers. The only local state is requesting, between the tap and the first answer. Every snapshot from HTTP, the socket or FCM carries a per-ride version, and one reducer stores it in Room only if the version is higher, under a `Mutex` because the same snapshot can arrive on two channels at once. The UI observes Room, so a cold start shows the last state immediately. The Kotlin model is a sealed interface so each state carries only valid data, with an `Unknown` state for statuses added after this version shipped.
+The server owns it: searching, driver assigned, arrived, on trip, completed, paid, plus cancelled and no drivers. The only local state is requesting, between the tap and the first answer. Every snapshot from HTTP, the socket or FCM carries a per-ride version, and one reducer stores it in Room only if the version is higher (or the ride is a later one), under a `Mutex` because the same snapshot can arrive on two channels at once. The UI observes Room, so a cold start shows the last state immediately. The Kotlin model is a sealed interface so each state carries only valid data, with an `Unknown` state for statuses added after this version shipped.
 
 ### Q4. How do you guarantee one tap creates exactly one ride?
 
@@ -874,7 +905,7 @@ Fewer and smaller round trips (compact payloads, one bootstrap call, one shared 
 
 ### Q14. What would you monitor for these two apps?
 
-Riders: the booking funnel and outcomes (how often unknown resolved to an existing ride), position freshness (display time minus the driver's recorded time), socket reconnects and FCM delivery latency by market. Drivers: online gaps and `ApplicationExitInfo` reasons by device model, FGS start failures, battery drain per online hour and Play vitals for wake locks, crashes and ANRs. All by version and market, with kill switches for polling, position rate and animations.
+Riders: the booking funnel and outcomes (how often unknown resolved to an existing ride), position freshness (display time minus the driver's recorded time, both converted to server time), socket reconnects and FCM delivery latency by market. Drivers: online gaps and `ApplicationExitInfo` reasons by device model, FGS start failures, battery drain per online hour and Play vitals for wake locks, crashes and ANRs. All by version and market, with kill switches for polling, position rate and animations.
 
 ## Problem solving
 
@@ -898,7 +929,7 @@ fun decideMove(last: DriverPosition?, next: DriverPosition, displayed: LatLng): 
     val gapMs = next.recordedAtMillis - last.recordedAtMillis
     if (gapMs <= 0 || gapMs > 15_000) return MarkerMove.Teleport(target) // bad clock or real gap
     if (distanceMeters(displayed, target) > 500) return MarkerMove.Teleport(target)
-    return MarkerMove.Animate(target, gapMs.coerceIn(500, 6_000))
+    return MarkerMove.Animate(target, gapMs.coerceIn(500L, 6_000L))
 }
 ```
 

@@ -139,7 +139,7 @@ There are two different opt-in mechanisms and people mix them up:
 | Context parameters (replace context receivers) | 2.2 | **Stable in 2.4**, except explicit context arguments and callable references |
 | Explicit backing fields (`field = ...`) | 2.3 | **Stable in 2.4** |
 | `@all` annotation meta-target, new use-site defaulting rules | 2.2 | Stable in 2.4 |
-| `kotlin.uuid.Uuid` | 2.0.20 | Stable in 2.4; V4 and V7 generator functions still experimental |
+| `kotlin.uuid.Uuid` | 2.0.20 | Stable in 2.4; the V4 and V7 generator functions are stable since 2.5 |
 | `isSorted()` family | 2.4 | Stable |
 | `when` compiled with `invokedynamic` (JVM 21+ targets) | 2.2.20 | Stable and default in 2.4.20 |
 | Unused return value checker | 2.3 | Experimental in 2.3 and 2.4; **stable and on by default in `check` mode in 2.5** |
@@ -405,7 +405,7 @@ fun cacheWarmup(cache: MutableMap<String, String>) {
 > **"Context parameters are context receivers renamed."** Context receivers became implicit `this` receivers in the body, which caused ambiguity. Context parameters are named (or `_`) and accessed by name or `contextOf<T>()`; they are never implicit receivers. Context receivers were revoked and replaced; the two flags cannot be combined.
 
 > [!TRAP]
-> **Calling something "stable" because it compiles without a flag in one version.** Check each feature's status: context parameters are stable in 2.4 except explicit context arguments and callable references; `Uuid` is stable except its V4/V7 generators; name-based destructuring is stable in 2.5 only in `only-syntax` mode.
+> **Calling something "stable" because it compiles without a flag in one version.** Check each feature's status: context parameters are stable in 2.4 except explicit context arguments and callable references; `Uuid` is stable since 2.4 but its V4/V7 generators only since 2.5; name-based destructuring is stable in 2.5 only in `only-syntax` mode.
 
 > [!TRAP]
 > **"The Compose compiler has its own version I must match."** Not since Kotlin 2.0: it lives in the Kotlin repository, is applied with `org.jetbrains.kotlin.plugin.compose`, and always matches your Kotlin version. The old Compose-to-Kotlin compatibility table only applies to pre-2.0 projects.
@@ -772,7 +772,7 @@ Where I would not use them: for the repository's real collaborators (the API cli
 
 - K2 is a new **frontend** (FIR), default since 2.0 and the only compiler since 2.4; the IR backend was already shared. Benefits: speed, IDE and compiler consistency, better smart casts, a cleaner plugin API.
 - Compiler plugins had to be ported: Compose, serialization and Parcelize now ship with Kotlin (`org.jetbrains.kotlin.plugin.compose`), kapt is in maintenance, KSP2 is the path forward with its own version line.
-- Stable in 2.2: guard conditions, non-local `break`/`continue`, multi-dollar interpolation. Stable in 2.3: nested type aliases, data-flow exhaustiveness, `Instant`. Stable in 2.4: context parameters, explicit backing fields, `Uuid` (not its generators), `isSorted()`.
+- Stable in 2.2: guard conditions, non-local `break`/`continue`, multi-dollar interpolation. Stable in 2.3: nested type aliases, data-flow exhaustiveness, `Instant`. Stable in 2.4: context parameters, explicit backing fields, `Uuid` (its V4/V7 generators in 2.5), `isSorted()`.
 - Kotlin 2.5 (2 December 2026): unused return value checker stable and on by default, name-based destructuring stable in `only-syntax` mode, Swift export Beta.
 - Still experimental: collection literals, explicit context arguments, companion blocks, full value classes, context-sensitive resolution. Rich Errors is only a proposal.
 - Language features use `-X` flags (some produce pre-release binaries); APIs use `@RequiresOptIn` / `@OptIn`; `@SubclassOptInRequired` guards implementations.

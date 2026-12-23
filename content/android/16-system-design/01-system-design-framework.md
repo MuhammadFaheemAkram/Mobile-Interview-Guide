@@ -67,7 +67,7 @@ Ask the two or three questions whose answers change the architecture. Generic sc
 - **Which journeys matter most, and what is the business-critical action?** Sending a message, accepting a ride, paying. That action gets idempotency, an outbox, the strongest tests and its own dashboard.
 - **What is the minSdk and the target?** Play requires new apps and updates to target API 36 since 31 August 2026, so behaviour changes up to Android 16 apply to you whatever minSdk you pick. minSdk decides which platform APIs need compat paths (photo picker back-ports through Play services, notification permission only from API 33, user-initiated data transfer jobs only from API 34).
 - **Which form factors?** Phone only, or tablets, foldables and Chromebooks too. Apps targeting API 37 cannot lock orientation or resizability on large screens (smallest width 600 dp or more), so adaptive layout is no longer optional there. Wear OS, Android Auto and TV each add a module and a UI.
-- **Can we rely on Google Play services?** FCM, the Play Integrity API, fused location, Credential Manager providers and in-app updates all need it. Devices sold in some markets ship without it; if they matter, push, location and attestation need a second implementation behind the same interface.
+- **Can we rely on Google Play services?** FCM, the Play Integrity API, fused location, Sign in with Google and in-app updates all need it. Devices sold in some markets ship without it; if they matter, push, location and attestation need a second implementation behind the same interface.
 - **New app or existing codebase?** A large app with Views, Fragments, RxJava and kapt changes the plan. Say how you would migrate (Compose screen by screen through interop, Rx to Flow at repository boundaries), not only what you would build from scratch.
 - **Offline: required or nice to have?** "Show the last screen" and "work for three days on a construction site" are different architectures.
 - **How fresh must data be?** Seconds (chat, live location), minutes (feed), hours (catalogue).
@@ -101,7 +101,7 @@ Split into **functional**, **non-functional** and **out of scope**, then put num
 
 A good habit is one sentence that turns numbers into a decision: "Location every 4 seconds at 150 bytes is about 135 KB an hour, so bandwidth does not matter; GPS and keeping the radio awake are the cost, which is why cadence is adaptive and the driver app runs a `location` foreground service only while on a trip." Interviewers remember sentences like that.
 
-**Battery in one paragraph.** The cellular radio stays in a high-power state for several seconds after each transfer, so five requests spread over a minute cost far more than the same five sent together: batching beats compression. When the screen is off and the device is still, **Doze** cuts network access for apps, ignores wake locks and defers jobs and alarms to maintenance windows. **App Standby buckets** (active, working set, frequent, rare, restricted) ration how often your jobs run based on how recently the user opened the app. OEM battery managers add their own kills. Design so the app is correct if background work never runs, and use background time to make the next foreground faster.
+**Battery in one paragraph.** The cellular radio stays in a high-power state for several seconds after each transfer, so five requests spread over a minute cost far more than the same five sent together: batching beats compression. When the screen is off and the device is still and unplugged, **Doze** cuts network access for apps, ignores wake locks and defers jobs and alarms to maintenance windows. **App Standby buckets** (active, working set, frequent, rare, restricted) ration how often your jobs run based on how recently the user opened the app. OEM battery managers add their own kills. Design so the app is correct if background work never runs, and use background time to make the next foreground faster.
 
 ### Step 3: Interfaces and the API contract
 
@@ -120,7 +120,7 @@ Choose the transport **per interaction**, using the Android mechanisms you would
 
 Then define the **key models** and the rules around them:
 
-- **IDs**: server IDs plus **client-generated IDs** (a UUID v7 for time ordering, `kotlin.uuid.Uuid` is stable but its V7 generator is still experimental, so many teams use a small library or their own generator) for anything the user creates, so optimistic UI and retries work.
+- **IDs**: server IDs plus **client-generated IDs** (a UUID v7 for time ordering, `Uuid.generateV7()` in the standard library is stable since Kotlin 2.5) for anything the user creates, so optimistic UI and retries work.
 - **Idempotency**: every mutation that creates something or moves money carries an idempotency key, created once with the user action and stored in Room with it.
 - **Errors**: a stable error code the client switches on, a message it may show, and a retry hint (`Retry-After`).
 - **Time**: server timestamps for ordering; the device clock is display-only, and users do change it.
@@ -185,7 +185,7 @@ What to say while drawing:
 **Modules.** Gradle modules are the boundaries: `core:model`, `core:domain`, `core:data`, `core:database`, `core:network`, `core:designsystem`, `core:testing`, and per feature `feature:chat:api` (navigation keys and the small interfaces other features may call) plus `feature:chat:impl` (screens, ViewModels, wiring). Features depend on core modules and on other features' `api` modules only, never on another `impl`. Convention plugins in an included `build-logic` build keep every module's Gradle file to a few lines. The payoff is parallel and incremental builds, clear ownership, and enforced encapsulation through `internal` and `implementation` dependencies. The build and modularization section covers the mechanics; in a design round, draw the graph and state the dependency rule.
 
 > [!NOTE]
-> With AGP 9, Kotlin support is built in, the new DSL is the default and the legacy variant API is gone. If the prompt involves an existing large codebase, mention that a build-logic migration is part of the plan: old `applicationVariants` scripts and kapt processors are the usual blockers, and KSP versions of Room, Hilt and Moshi remove most kapt use.
+> With AGP 9, Kotlin support is built in, the new DSL is the default and it drops the legacy variant API (`android.newDsl=false` is an opt-out until AGP 10). If the prompt involves an existing large codebase, mention that a build-logic migration is part of the plan: old `applicationVariants` scripts and kapt processors are the usual blockers, and KSP versions of Room, Hilt and Moshi remove most kapt use.
 
 ### Step 5: Data flow, state and the concurrency model
 
@@ -219,7 +219,7 @@ Name where each kind of state lives:
 
 **Concurrency model: say it explicitly.** A senior answer contains a paragraph like this:
 
-- **UI on `Dispatchers.Main`** (`Main.immediate` inside `viewModelScope` and `lifecycleScope`). ViewModels launch in `viewModelScope`, which is cancelled in `onCleared()`.
+- **UI on `Dispatchers.Main`** (`Main.immediate` inside `viewModelScope` and `lifecycleScope`). ViewModels launch in `viewModelScope`, which is cancelled when the ViewModel is cleared.
 - **Repositories are main-safe**: they wrap blocking or heavy work in `withContext(ioDispatcher)` or `withContext(defaultDispatcher)`, injected through Hilt qualifiers so tests can swap in a `StandardTestDispatcher`. Room and Retrofit suspend functions are already main-safe.
 - **Streams are cold `Flow`s from Room**, turned into hot `StateFlow` at the ViewModel with `stateIn(WhileSubscribed(5_000))`: the 5 seconds keep the upstream alive across a rotation but stop it when the user leaves.
 - **Shared mutable state is confined**: a `Mutex` for single-flight operations (token refresh, catch-up sync), `limitedParallelism(1)` on a dispatcher for a serial writer, or `MutableStateFlow.update {}` for atomic state changes. `synchronized` only around code that never suspends.
@@ -244,7 +244,7 @@ Almost every prompt reuses the same eight blocks. Know each well enough to draw 
 
 | Option | Strengths | Costs | Pick it when |
 | --- | --- | --- | --- |
-| Room 2.8 or Room 3.0 (`androidx.room3`) | Compile-time checked SQL, `Flow` queries through the invalidation tracker, migrations with tests, Paging integration, FTS4 entities, KMP in 3.0 | Annotation processing with KSP; Room 3.0 is a package migration | The default for structured app data |
+| Room 2.8 or Room 3.0 (`androidx.room3`) | Compile-time checked SQL, `Flow` queries through the invalidation tracker, migrations with tests, Paging integration, FTS entities (FTS4, plus FTS5 in 3.0), KMP | Annotation processing with KSP; Room 3.0 is a package migration | The default for structured app data |
 | SQLDelight | SQL first, generates Kotlin from `.sq` files, strong KMP story | You write all SQL; less Android-specific integration | KMP-first teams, SQL-heavy apps |
 | DataStore | Async, transactional, `Flow` of preferences or a typed object | Whole-file rewrite; not for lists or queries | Settings, flags cache, small session data |
 | Files | Simple | No queries | Media, downloads, exported data |
@@ -253,7 +253,7 @@ Room uses WAL journaling by default (except on low-RAM devices), so readers do n
 
 #### Image pipeline
 
-Coil 3 or Glide does this, but be able to draw the insides: one in-flight download per URL and size; a disk cache of encoded bytes in `cacheDir` bounded in bytes; **downsampling at decode time** to the slot size (`ImageDecoder` target size or `inSampleSize`) off the main thread; a memory cache of decoded bitmaps bounded in bytes and trimmed in `onTrimMemory`; hardware bitmaps (API 26+) to keep pixels out of the Java heap; and cancellation when the composable leaves composition. Never decode a 12 MP photo for a 48 dp avatar.
+Coil 3 or Glide does this, but be able to draw the insides: one in-flight download per URL and size (Coil needs an opt-in for this, since 3.4); a disk cache of encoded bytes in `cacheDir` bounded in bytes; **downsampling at decode time** to the slot size (`ImageDecoder` target size or `inSampleSize`) off the main thread; a memory cache of decoded bitmaps bounded in bytes and trimmed in `onTrimMemory`; hardware bitmaps (API 26+), whose pixels live only in graphics memory instead of being copied there for drawing; and cancellation when the composable leaves composition. Never decode a 12 MP photo for a 48 dp avatar.
 
 #### Sync engine and outbox
 
@@ -299,14 +299,14 @@ For realtime, decide by freshness and app state:
 | Changes rarely | Pull on app start and on `ON_START`, plus a normal priority push hint |
 | Socket keeps failing behind a proxy | Fall back to polling at a modest interval while in the foreground |
 
-Every realtime client needs: authentication on connect, application-level heartbeats (OkHttp's `pingInterval` detects dead connections), reconnect with exponential backoff and **full jitter**, a **resume cursor or sequence number** to fill gaps, and an HTTP catch-up after every reconnect.
+Every realtime client needs: authentication on connect, heartbeats (OkHttp's `pingInterval` sends protocol pings and fails a dead connection), reconnect with exponential backoff and **full jitter**, a **resume cursor or sequence number** to fill gaps, and an HTTP catch-up after every reconnect.
 
 ### Step 8: Performance, memory and battery
 
 - **Startup**: keep `Application.onCreate` lean, initialise SDKs lazily or through App Startup, render cached content from Room before any network call, ship **Baseline Profiles** generated with Macrobenchmark, call `reportFullyDrawn()` when the first useful content is on screen.
 - **Scrolling**: `LazyColumn` with stable `key`s and `contentType`, immutable item models so composables skip, image requests sized to the slot, prefetch tuned with a `cacheWindow` for tall media items.
 - **Main thread**: no disk or network on Main (StrictMode in debug), no large JSON parsing on Main; ANRs come from input not handled within 5 seconds, often caused by a lock held by a background thread.
-- **Memory**: bounded caches, downsampled bitmaps, `onTrimMemory` handling, and on Android 17 strict per-device memory limits that kill a process exceeding them (visible as `ApplicationExitInfo` with the "MemoryLimiter" reason).
+- **Memory**: bounded caches, downsampled bitmaps, `onTrimMemory` handling, and on Android 17 strict per-device memory limits that kill a process exceeding them (visible in `ApplicationExitInfo` as `REASON_OTHER` with "MemoryLimiter" in the description).
 - **Battery and network**: batch and coalesce requests, respect metered networks and Data Saver, no wake locks held across network calls, adaptive location intervals, no polling in the background.
 
 ### Step 9: Security and privacy
@@ -428,7 +428,9 @@ interface TokenStore {
 
 /** Calls the refresh endpoint with a client that does NOT use this authenticator. */
 fun interface RefreshCall {
-    fun refresh(refreshToken: String): Pair<String, String>? // (access, refresh) or null if rejected
+    /** (access, refresh), or null only if the server rejected the refresh token.
+     *  Offline, timeout and 5xx throw IOException: the call fails, the user stays signed in. */
+    fun refresh(refreshToken: String): Pair<String, String>?
 }
 
 class TokenAuthenticator(
@@ -441,9 +443,12 @@ class TokenAuthenticator(
     private val lock = Any()
 
     override fun authenticate(route: Route?, response: Response): Request? {
-        if (response.priorResponse != null) return null // already retried once: give up
+        // OkHttp drops the header on a redirect to another host: never send our token there.
+        val failedToken = response.request.header("Authorization")?.removePrefix("Bearer ") ?: return null
 
-        val failedToken = response.request.header("Authorization")?.removePrefix("Bearer ")
+        // Count earlier 401s only: priorResponse also links redirects.
+        val alreadyRetried = generateSequence(response.priorResponse) { it.priorResponse }.any { it.code == 401 }
+        if (alreadyRetried) return null
 
         val fresh = synchronized(lock) {
             val current = tokens.accessToken()
@@ -481,6 +486,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 
@@ -516,10 +522,11 @@ class OfflineFirstArticleRepository @Inject constructor(
 
     override suspend fun refresh(force: Boolean): RefreshResult = withContext(io) {
         // Concurrent callers (pull-to-refresh, app start, a push) wait here;
-        // the second one usually finds the data fresh and returns immediately.
+        // an unforced second one usually finds the data fresh and returns immediately.
         refreshMutex.withLock {
             val age = (clock.nowMillis() - dao.lastSyncedAtMillis()).milliseconds
-            if (!force && age < 5.minutes) return@withLock RefreshResult.Fresh
+            // A negative age means the user moved the clock back: treat the data as stale.
+            if (!force && age >= Duration.ZERO && age < 5.minutes) return@withLock RefreshResult.Fresh
             try {
                 val page = api.latest()
                 dao.replaceLatest(page.map(ArticleDto::toEntity), syncedAtMillis = clock.nowMillis())
@@ -563,6 +570,7 @@ class OutboxWorker @AssistedInject constructor(
         // Drain until empty so rows added while we run are not stranded.
         while (true) {
             val next = outbox.oldestPending() ?: return Result.success()
+            // send() maps IOException and 5xx to Transient, 4xx to Rejected; it never throws them.
             val outcome = api.send(next.payload, idempotencyKey = next.actionId)
             when (outcome) {
                 is SendOutcome.Accepted -> outbox.markAcked(next.actionId, outcome.serverId)
@@ -625,7 +633,8 @@ object CoroutinesModule {
 @Module
 @InstallIn(SingletonComponent::class)
 abstract class DataModule {
-    @Binds abstract fun articles(impl: OfflineFirstArticleRepository): ArticleRepository
+    // Singleton, or every injection gets its own refreshMutex and single-flight is lost.
+    @Binds @Singleton abstract fun articles(impl: OfflineFirstArticleRepository): ArticleRepository
     @Binds abstract fun clock(impl: SystemWallClock): Clock
 }
 
@@ -639,6 +648,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -670,7 +680,8 @@ class RealtimeLifecycle @Inject constructor(
     // ON_STOP is dispatched with a short delay after the last activity stops,
     // so a rotation does not bounce the socket. Keep a little grace on top.
     override fun onStop(owner: LifecycleOwner) {
-        closeJob = scope.launch {
+        // On Main like onStart, so a late disconnect cannot run after a new connect.
+        closeJob = scope.launch(Dispatchers.Main) {
             delay(5.seconds)
             connection.disconnect() // FCM covers the background from here
         }
@@ -725,7 +736,7 @@ UI and ViewModels run on `Dispatchers.Main` in `viewModelScope`. Repositories ar
 
 ### Q6. Room, SQLDelight or DataStore: how do you choose?
 
-By data shape and platform plans. Room is the default for structured data on Android: compile-time checked SQL, `Flow` queries through the invalidation tracker, tested migrations, Paging integration and FTS4. Room 3.0 moves to `androidx.room3`, KSP only and coroutine-only APIs with KMP first, so for a new project I would start there, and for an existing one plan the package migration. SQLDelight suits teams that want SQL-first code generation and a mature KMP story. DataStore is for preferences and small typed objects: it is asynchronous and transactional but rewrites the whole file, so it is not a database. Large binary data goes into files with metadata in Room.
+By data shape and platform plans. Room is the default for structured data on Android: compile-time checked SQL, `Flow` queries through the invalidation tracker, tested migrations, Paging integration and full-text search. Room 3.0 moves to `androidx.room3`, KSP only and coroutine-only APIs with KMP first, so for a new project I would start there, and for an existing one plan the package migration. SQLDelight suits teams that want SQL-first code generation and a mature KMP story. DataStore is for preferences and small typed objects: it is asynchronous and transactional but rewrites the whole file, so it is not a database. Large binary data goes into files with metadata in Room.
 
 ### Q7. How do you get data to the user when the app is not running?
 
@@ -737,7 +748,7 @@ Guaranteed execution, eventually: WorkManager persists requests in its own datab
 
 ### Q9. How do you handle process death in a design?
 
-I assume it will happen whenever the app is in the background. Durable data and pending writes live in Room and the outbox, so nothing the user did is lost. Screen input that matters, such as a half-typed message or selected filters, goes into `SavedStateHandle` or a draft table, and navigation is restored by the navigation library from saved state. Work in flight that must finish is in WorkManager, not a coroutine. On restart the ViewModel rebuilds its state from Room and `SavedStateHandle`, then refreshes. I test it with "Don't keep activities" and by killing the process with `adb` while the app is in the background.
+I assume it will happen whenever the app is in the background. Durable data and pending writes live in Room and the outbox, so nothing the user did is lost. Screen input that matters, such as a half-typed message or selected filters, goes into `SavedStateHandle` or a draft table, and navigation is restored by the navigation library from saved state. Work in flight that must finish is in WorkManager, not a coroutine. On restart the ViewModel rebuilds its state from Room and `SavedStateHandle`, then refreshes. I test it by killing the process with `adb shell am kill` while the app is in the background, then reopening it from recents ("Don't keep activities" only tests activity recreation, because the process and its singletons survive).
 
 ### Q10. How do you keep the API compatible with versions from a year ago?
 
@@ -801,9 +812,9 @@ flowchart LR
   IMG --> DONE["saved_article state READY"]
 ```
 
-**Background (3 minutes).** The download is a `CoroutineWorker` enqueued as unique work per article (`KEEP`, since a second tap for the same article adds nothing), with `NetworkType.CONNECTED` for text and a second worker with `NetworkType.UNMETERED` for images when the user chose Wi-Fi only. It is not expedited: saving is not urgent and expedited quota is better spent elsewhere. A daily periodic worker reconciles saved state from `GET /saved?since=` and retries incomplete downloads. A normal priority FCM hint from the server ("saved list changed") enqueues the same reconcile work.
+**Background (3 minutes).** The download is a `CoroutineWorker` enqueued as unique work per article (`KEEP`, since a second tap adds nothing; unsaving cancels the unique work, so saving again starts a fresh run), with `NetworkType.CONNECTED` for text and a second worker with `NetworkType.UNMETERED` for images when the user chose Wi-Fi only. It is not expedited: saving is not urgent and expedited quota is better spent elsewhere. A daily periodic worker reconciles saved state from `GET /saved?since=` and retries incomplete downloads. A normal priority FCM hint from the server ("saved list changed") enqueues the same reconcile work.
 
-**Failure modes (2 minutes).** Storage full: mark the article `FAILED_STORAGE`, show it in the storage screen. Article taken down by the publisher: the server returns 410 and the client keeps the local copy with a banner or deletes it, depending on licensing (ask). Unsave while downloading: the worker checks state before each asset and stops. Log out: delete files and rows.
+**Failure modes (2 minutes).** Storage full: mark the article `FAILED_STORAGE`, show it in the storage screen. Article taken down by the publisher: the server returns 410 and the client keeps the local copy with a banner or deletes it, depending on licensing (ask). Unsave while downloading: cancel the unique work and delete partial files; the worker also checks the state before it writes `READY`. Log out: delete files and rows.
 
 **Wrap up (2 minutes).** Trade-offs: storing rendered HTML is simpler but ties offline content to one layout; structured blocks render natively in Compose and adapt to large screens, at the cost of a richer contract. Metrics: save-to-ready time, offline opens, failure reasons, storage used per user.
 
@@ -816,7 +827,7 @@ A photo feed shows full-width images (1080 px wide, 4:5 aspect) on mid-range pho
 - One decoded image at 1080 x 1350 in ARGB_8888 is 1080 x 1350 x 4, about **5.8 MB**. A memory cache of 25% of a 256 MB heap is 64 MB, about **11 full-width images**: enough for what is on screen plus a few ahead and behind, not for the whole session. That is the right size; a bigger cache pushes the app toward out-of-memory and low memory kills. Thumbnails at 270 px wide are 16 times smaller, so the grid view can cache many more.
 - On disk, encoded images are about 150 KB each. A session of 150 posts is about **22 MB**; a 250 MB disk cache holds more than ten sessions of scrolling and makes scrolling back free.
 - Prefetching the next 10 posts on mobile data costs about 1.5 MB per screenful scrolled ahead, much of which the user never sees. Prefetch 3 to 5 items ahead on metered networks, 10 on unmetered, and none when Data Saver restricts background data.
-- RGB_565 halves memory but loses quality on gradients; hardware bitmaps move pixels out of the Java heap on API 26+. Keep ARGB_8888 with hardware bitmaps for full-width photos and downsample everything to its slot size.
+- RGB_565 halves memory but loses quality on gradients; hardware bitmaps (API 26+) keep the pixels only in graphics memory, which saves the second copy made for drawing (since Android 8 no bitmap keeps its pixels in the Java heap, but they still count towards the process memory). Keep ARGB_8888 with hardware bitmaps for full-width photos and downsample everything to its slot size.
 
 The sentence for the interviewer: "Each full-width image costs about 6 MB decoded, so the memory cache holds about ten of them and everything is decoded at slot size; disk is cheap, so the disk cache is generous; mobile data is not, so prefetch distance depends on the network."
 

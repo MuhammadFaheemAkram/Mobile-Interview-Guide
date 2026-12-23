@@ -58,7 +58,7 @@ Consequences interviewers like:
 - **Initialise early.** A crash in `Application.onCreate` before the SDK starts is invisible to it (Play vitals still sees it). Crashlytics initialises through a `ContentProvider` before `Application.onCreate` for this reason.
 - **Chain, do not replace.** A handler that does not call the previous one breaks every SDK installed before it, and may leave the process alive in a broken state.
 - **Crash loops** at startup delay or prevent uploads. Some SDKs detect them and send synchronously on the next launch; build a "safe mode" for crash loops caused by bad cached data or config.
-- **Coroutines**: an uncaught exception in a `launch` without a `CoroutineExceptionHandler` goes to the thread's uncaught handler, so it is reported as a crash, with a stack trace that starts at the coroutine resumption point. Enable `kotlinx.coroutines` debug agents only in debug builds; in production, rely on meaningful coroutine names and breadcrumbs.
+- **Coroutines**: an uncaught exception in a `launch` without a `CoroutineExceptionHandler` goes to the thread's uncaught handler, so it is reported as a crash, with a stack trace that goes back only to the last resumption, not to the code that launched the coroutine. `DebugProbes` does not work on Android, and R8 builds switch coroutine debug mode and stack recovery off, so in production rely on a `CoroutineName` in the context and on breadcrumbs.
 
 ### Deobfuscation
 
@@ -80,7 +80,7 @@ Addresses become function names and lines only with **symbols**: the unstripped 
 | Backend | How to give it symbols |
 | --- | --- |
 | Play Console | `ndk { debugSymbolLevel = "SYMBOL_TABLE" }` (function names) or `"FULL"` (also lines) in the build type; AGP puts native debug metadata in the bundle |
-| Crashlytics | `firebase-crashlytics-ndk` dependency and `nativeSymbolUploadEnabled = true`; the plugin uploads with `uploadCrashlyticsSymbolFile<Variant>` |
+| Crashlytics | `firebase-crashlytics-ndk` dependency and `nativeSymbolUploadEnabled = true`; run the `uploadCrashlyticsSymbolFile<Variant>` task in the release job (it does not run as part of the build by itself) |
 | Prebuilt third-party `.so` | Ask the vendor for symbols per version, or accept unsymbolicated frames for their library |
 
 Since Android 12 (API 31), `ApplicationExitInfo` with `REASON_CRASH_NATIVE` exposes the **tombstone** to the app itself on the next launch through `getTraceInputStream()`, as a protobuf, so SDKs can report native crashes even when their own signal handler did not run.
@@ -92,7 +92,7 @@ An ANR (Application Not Responding) is raised by `system_server`, not by your ap
 | Trigger | Timeout |
 | --- | --- |
 | Input event not handled (key or touch dispatch) | 5 seconds |
-| `BroadcastReceiver.onReceive` | 10 seconds foreground, 60 seconds background |
+| `BroadcastReceiver.onReceive` | 10 seconds for foreground-priority intents (`FLAG_RECEIVER_FOREGROUND`), 60 seconds for others; Android 14+ extends each to at most double when the process is starved of CPU |
 | Service lifecycle callbacks | 20 seconds foreground, 200 seconds background |
 | Foreground service, content provider and job callbacks | Their own, shorter or longer, timeouts (see Jank, Rendering & ANRs) |
 
@@ -102,12 +102,12 @@ Why they are harder than crashes:
 
 - The app does not throw anything; the SDK must infer the ANR. Old SDKs ran a **watchdog thread** that posted to the main thread and checked whether it ran within a few seconds. That produces false positives (a slow frame that recovered) and misses ANRs from receivers and services.
 - Modern SDKs read `ApplicationExitInfo` with `REASON_ANR` on the next launch (API 30+), which includes the **system's** ANR trace via `getTraceInputStream()`: the real stack the system saw.
-- The trace shows where the main thread **was** at the deadline, not what caused the delay. A main thread waiting on a lock shows `Object.wait`; the culprit is the thread holding the lock, which is why the full thread dump matters. Many ANRs are "death by a thousand cuts": several medium tasks queued on the main thread.
+- The trace shows where the main thread **was** at the deadline, not what caused the delay. A main thread waiting for a monitor shows as `Blocked` with "waiting to lock ... held by thread N"; the culprit is the thread holding the lock, which is why the full thread dump matters. Many ANRs are "death by a thousand cuts": several medium tasks queued on the main thread.
 - ANRs cluster by device: slow storage, low RAM and aggressive OEM schedulers make the same code ANR on one model and not another. Hence the per-device-model threshold.
 
 ### `ApplicationExitInfo`
 
-Added in Android 11 (API 30), `ActivityManager.getHistoricalProcessExitReasons(packageName, pid, maxNum)` returns the recent reasons your processes died, newest first. It is the only way to learn about deaths that left no chance to run code.
+Added in Android 11 (API 30), `ActivityManager.getHistoricalProcessExitReasons(packageName, pid, maxNum)` returns the recent reasons your processes died, newest first. It is how the app itself learns about deaths that left no chance to run code.
 
 | Reason constant | Meaning | What to do with it |
 | --- | --- | --- |
@@ -116,14 +116,16 @@ Added in Android 11 (API 30), `ActivityManager.getHistoricalProcessExitReasons(p
 | `REASON_ANR` | ANR; trace available | Report with the system trace |
 | `REASON_LOW_MEMORY` | Killed by the low memory killer (when `isLowMemoryKillReportSupported()` is true) | Memory work, especially if `importance` was foreground |
 | `REASON_EXCESSIVE_RESOURCE_USAGE` | Killed for excessive CPU or similar | Investigate background work |
-| `REASON_SIGNALED` | Killed by a signal, for example during an update | Usually benign |
-| `REASON_USER_REQUESTED`, `REASON_USER_STOPPED` | User force-stopped or swiped away (depending on OEM) | Benign but useful context |
+| `REASON_SIGNALED` | Killed by an OS signal such as `SIGKILL`; on devices where low memory kills cannot be reported, they show up here | Read with `importance` and `status` (the signal) |
+| `REASON_PACKAGE_UPDATED` (API 34+) | The app was updated | Benign |
+| `REASON_USER_REQUESTED` | User force-stopped the app or removed it from recents | Benign but useful context |
+| `REASON_USER_STOPPED` | The device user (profile) the app ran under was stopped | Benign |
 | `REASON_PERMISSION_CHANGE` | User revoked a permission | Expected; restore state |
 | `REASON_EXIT_SELF`, `REASON_INITIALIZATION_FAILURE`, `REASON_DEPENDENCY_DIED`, `REASON_OTHER` | Self exit, startup failure, a dependency process died, other | Case by case |
 
 Each record also carries `importance` at death (foreground, visible, service, cached), `pss` and `rss`, a timestamp, a `description` string and your own **process state summary**: up to 128 bytes you set with `ActivityManager.setProcessStateSummary()` while running, for example a session ID and current screen, so a later report can be joined with your logs and analytics for that session.
 
-On Android 17, apps can be killed for exceeding per-device memory limits; the exit record's `description` contains `"MemoryLimiter"`, which lets you separate these kills from ordinary LMK kills. Android 17's `ProfilingManager` anomaly trigger can capture a heap dump just before such enforcement.
+On Android 17, apps can be killed for exceeding per-device memory limits; the exit record has `REASON_OTHER` and a `description` containing `"MemoryLimiter"` (API 37.2 adds `REASON_MEMORY_LIMITER`), which lets you separate these kills from ordinary LMK kills. Android 17's `ProfilingManager` anomaly trigger can capture a heap dump just before such enforcement.
 
 ### Play Console Android vitals
 
@@ -138,7 +140,7 @@ Android vitals are collected by the **system** from users who opted in to share 
 
 - **User-perceived crash rate**: the percentage of daily active users who had at least one crash while actively using the app (for example with a foreground activity), averaged over 28 days.
 - **User-perceived ANR rate**: the percentage of daily active users who had at least one user-perceived ANR (currently input dispatch ANRs).
-- **Excessive partial wake locks**: the percentage of user sessions in which cumulative non-exempt partial wake lock time exceeded 2 hours in a 24-hour session; the threshold is 5% of sessions over 28 days, and Play started applying it to store visibility on 1 March 2026. Wake locks held by the system for clear user benefit (audio playback, user-initiated data transfer) are exempt.
+- **Excessive partial wake locks**: the percentage of user sessions in which cumulative non-exempt partial wake lock time exceeded 2 hours in a 24-hour session; the threshold is 5% of sessions over 28 days, and Play started applying it to store visibility on 1 March 2026. Wake locks held by the system for clear user benefit (audio playback, location, user-initiated data transfer jobs) are exempt. Locks held for WorkManager and other JobScheduler jobs, expedited ones included, do count.
 
 Other vitals, useful even where they carry no threshold:
 
@@ -148,9 +150,9 @@ Other vitals, useful even where they carry no threshold:
 | Slow rendering | Frames slower than 16 ms |
 | Frozen frames | Frames slower than 700 ms |
 | User-perceived LMK rate | Percentage of daily active users killed by the low memory killer while in the foreground (Android 12+); informational, no threshold |
-| Memory and bitmap memory usage | Anonymous RSS plus swap, and bitmap memory, per RAM tier and process state; Google has announced visibility impact for apps over these thresholds from 15 February 2027 |
+| Memory and bitmap memory usage | Anonymous RSS plus swap, and bitmap memory, per RAM tier and process state; Google has announced possible visibility impact for apps over these thresholds from 15 February 2027 |
 
-Play Console also shows these in **Android Studio's App Quality Insights** window, and the **Play Developer Reporting API** exposes vitals metrics and error clusters, so you can pull them into your own dashboards and release gates.
+The crash and ANR reports also appear in **Android Studio's App Quality Insights** window, and the **Play Developer Reporting API** exposes vitals metrics and error clusters, so you can pull them into your own dashboards and release gates.
 
 > [!WARNING]
 > Vitals and your crash SDK will not agree, and should not be expected to. Vitals counts per daily active user over 28 days, includes deaths your SDK never saw (startup crashes, native crashes in other libraries) and only covers opted-in users; Crashlytics counts crash-free **users** or **sessions** over the window you pick, only from processes where its SDK started. Track both, and explain the difference before someone in a meeting does.
@@ -255,7 +257,7 @@ class CrashRecorder(private val dir: File, private val breadcrumbs: Breadcrumbs)
 
     override fun uncaughtException(thread: Thread, throwable: Throwable) {
         try {
-            // Disk only: no network, no locks that might be held by the crashing thread.
+            // Disk only: no network, and no lock that another stuck thread could hold for long.
             File(dir, "crash-${System.currentTimeMillis()}.txt").writeText(
                 buildString {
                     appendLine("thread=${thread.name}")
@@ -313,7 +315,8 @@ android {
             ndk { debugSymbolLevel = "FULL" } // native symbols in the bundle for Play Console
             configure<CrashlyticsExtension> {
                 mappingFileUploadEnabled = true   // R8 mapping for deobfuscation
-                nativeSymbolUploadEnabled = true  // unstripped .so symbols for NDK crashes
+                // Enables uploadCrashlyticsSymbolFileRelease: CI must run that task itself.
+                nativeSymbolUploadEnabled = true
             }
         }
     }
@@ -329,6 +332,7 @@ dependencies {
 ```kotlin
 import com.google.firebase.Firebase
 import com.google.firebase.crashlytics.crashlytics
+import com.google.firebase.crashlytics.recordException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 
@@ -336,6 +340,7 @@ object CrashReporting {
 
     fun configure(userIdHash: String?, appVariant: String, consentGiven: Boolean) {
         val crashlytics = Firebase.crashlytics
+        // For opt-in consent, also set firebase_crashlytics_collection_enabled=false in the manifest.
         crashlytics.isCrashlyticsCollectionEnabled = consentGiven
         // A stable pseudonymous ID, never an email or phone number.
         crashlytics.setUserId(userIdHash.orEmpty())
@@ -350,8 +355,10 @@ object CrashReporting {
     /** Non-fatal for failures we handle but want to count and see grouped. */
     fun nonFatal(error: Throwable, context: Map<String, String> = emptyMap()) {
         if (error is CancellationException) return // cancellation is control flow, not an error
-        context.forEach { (k, v) -> Firebase.crashlytics.setCustomKey(k, v) }
-        Firebase.crashlytics.recordException(error)
+        // Keys for this event only; setCustomKey would stick to every later report too.
+        Firebase.crashlytics.recordException(error) {
+            context.forEach { (k, v) -> key(k, v) }
+        }
     }
 
     /** For root scopes that must not crash the app but must still be visible. */
@@ -384,26 +391,30 @@ data class ExitReport(
 
 class ExitReasonCollector(
     private val context: Context,
-    private val lastSeen: LastSeenStore,   // persists the newest timestamp already reported
+    private val lastSeen: LastSeenStore,   // persists the newest timestamp already handed over
     private val io: CoroutineDispatcher,
 ) {
     private val am = context.getSystemService(ActivityManager::class.java)
 
-    /** Call once per process start, early. Stores a correlation ID for the next report. */
+    /** Call early in the process and when the screen changes: joins a later exit with this session. */
     @RequiresApi(Build.VERSION_CODES.R)
     fun tagCurrentSession(sessionId: String, screen: String) {
-        // Maximum 128 bytes; keep it compact.
-        am.setProcessStateSummary("$sessionId|$screen".take(120).encodeToByteArray())
+        // More than 128 bytes (not characters) throws IllegalArgumentException.
+        val bytes = "$sessionId|$screen".encodeToByteArray()
+        am.setProcessStateSummary(bytes.copyOf(minOf(bytes.size, 128)))
     }
 
     suspend fun collectNew(): List<ExitReport> = withContext(io) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return@withContext emptyList()
         val since = lastSeen.get()
-        val reports = am.getHistoricalProcessExitReasons(context.packageName, 0, 16)
+        am.getHistoricalProcessExitReasons(context.packageName, 0, 16)
             .filter { it.timestamp > since }
             .map { it.toReport() }
-        reports.maxOfOrNull { it.timestamp }?.let(lastSeen::set) // never report the same exit twice
-        reports
+    }
+
+    /** Call after the reports are safely queued: marking them earlier would lose them on a crash. */
+    suspend fun markReported(reports: List<ExitReport>) = withContext(io) {
+        reports.maxOfOrNull { it.timestamp }?.let(lastSeen::set)
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
@@ -414,10 +425,11 @@ class ExitReasonCollector(
             reason = reason,
             importance = importance,
             timestamp = timestamp,
-            description = description, // on Android 17 contains "MemoryLimiter" for memory-limit kills
+            description = description, // on Android 17, REASON_OTHER with "MemoryLimiter" here is a memory-limit kill
             sessionId = processStateSummary?.decodeToString()?.substringBefore('|'),
             pssKb = pss,
-            trace = if (wantsTrace) traceInputStream?.use { it.readBytes() } else null,
+            // An unreadable trace must not lose the whole report.
+            trace = if (wantsTrace) runCatching { traceInputStream?.use { it.readBytes() } }.getOrNull() else null,
         )
     }
 }
@@ -428,7 +440,7 @@ interface LastSeenStore {
 }
 ```
 
-Upload these from a `CoroutineWorker` with network constraints. A foreground `REASON_LOW_MEMORY` count per thousand sessions, by RAM tier, is one of the most useful and least watched charts in Android.
+Upload these from a `CoroutineWorker` with network constraints, passing file paths rather than the traces (WorkManager's `Data` is limited to 10 KB). A foreground `REASON_LOW_MEMORY` count per thousand sessions, by RAM tier, is one of the most useful and least watched charts in Android.
 
 ### A logging facade with redaction and an on-disk ring buffer
 
@@ -470,7 +482,7 @@ object Log {
 object Redactor {
     private val email = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
     private val bearer = Regex("(?i)bearer\\s+[A-Za-z0-9._~+/=-]+")
-    private val longDigits = Regex("\\b\\d{9,}\\b") // card numbers, phone numbers, account IDs
+    private val longDigits = Regex("\\b\\d{9,}\\b") // unspaced card, phone and account numbers
 
     fun redact(text: String): String = text
         .replace(email, "<email>")
@@ -604,7 +616,7 @@ The thresholds here are examples to tune per app. The structure matters: each al
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"Our crash-free rate is 99.9%, so we are fine."** Crash-free sessions hides users who crash every day, crash SDKs miss startup and native crashes and all ANRs before `ApplicationExitInfo`, and LMK kills look like crashes to users but appear in no crash report. Pair crash-free users with Play vitals, ANR rate, foreground exit reasons and funnels.
+> **"Our crash-free rate is 99.9%, so we are fine."** Crash-free sessions hides users who crash every day, crash SDKs miss crashes that happen before they start, native crashes when their NDK part is not installed and most ANRs below API 30, and LMK kills look like crashes to users but appear in no crash report. Pair crash-free users with Play vitals, ANR rate, foreground exit reasons and funnels.
 
 > [!TRAP]
 > **"ANRs are detected by a watchdog thread in the app."** That was the old approach and it produces false positives and misses. The system decides what is an ANR; on API 30+ read `ApplicationExitInfo` with `REASON_ANR` and its trace, which is what modern SDKs and Play vitals rely on.
@@ -633,7 +645,7 @@ The thresholds here are examples to tune per app. The structure matters: each al
 
 The exception escapes the thread and the JVM calls the default uncaught exception handler. A crash SDK installed its handler earlier, wrapping Android's: it writes the stack trace, thread information, custom keys and breadcrumbs to disk, then delegates to the previous handler. Android's handler logs the crash, informs `ActivityManager` (which records it for Play vitals and may show the "keeps stopping" dialog) and kills the process.
 
-On the next launch, the SDK uploads the stored report. The backend groups it into an issue by the top frames, and deobfuscates it with the R8 mapping file uploaded for that exact build. The dashboard then shows it by version, device and OS, with the breadcrumbs that explain what the user did.
+On the next launch, the SDK uploads the stored report. The backend deobfuscates it with the R8 mapping file uploaded for that exact build and groups it into an issue by the top frames. The dashboard then shows it by version, device and OS, with the breadcrumbs that explain what the user did.
 
 > [!SENIOR]
 > Add the failure modes: crashes before SDK initialisation, crash loops that prevent upload, handlers that do not chain, missing mappings. Those are what actually go wrong in production.
@@ -642,11 +654,11 @@ On the next launch, the SDK uploads the stored report. The backend groups it int
 
 Native code crashes with a signal; the stack is captured as raw program counter addresses inside each `.so`. Release libraries are stripped, so turning addresses into function names and lines needs the unstripped libraries (with debug info) from the exact same build. Without them you see `libfoo.so+0x1a2b3c`.
 
-Provide them by archiving unstripped libraries in CI and uploading per build: `ndk.debugSymbolLevel` (`SYMBOL_TABLE` or `FULL`) puts native debug metadata into the App Bundle for Play Console; Crashlytics needs the NDK artifact and `nativeSymbolUploadEnabled`, which uploads through `uploadCrashlyticsSymbolFile<Variant>`. For prebuilt third-party libraries, get symbols from the vendor per version. On API 31+, `ApplicationExitInfo` also exposes native tombstones to the app on the next launch.
+Provide them by archiving unstripped libraries in CI and uploading per build: `ndk.debugSymbolLevel` (`SYMBOL_TABLE` or `FULL`) puts native debug metadata into the App Bundle for Play Console; Crashlytics needs the NDK artifact and `nativeSymbolUploadEnabled`, plus an explicit run of `uploadCrashlyticsSymbolFile<Variant>` in the release job. For prebuilt third-party libraries, get symbols from the vendor per version. On API 31+, `ApplicationExitInfo` also exposes native tombstones to the app on the next launch.
 
 ### Q3. How are ANRs detected, and why are they harder to debug than crashes?
 
-The system, not the app, detects them: `system_server` tracks deadlines for input dispatch (5 seconds), broadcast receivers (10 seconds foreground, 60 background), service callbacks (20 and 200 seconds) and other components. When one passes, it dumps thread stacks to a trace file, records the ANR and, for foreground input ANRs, shows the dialog.
+The system, not the app, detects them: `system_server` tracks deadlines for input dispatch (5 seconds), broadcast receivers (10 seconds for foreground-priority intents, 60 for others, and Android 14+ allows up to double when the process is starved of CPU), service callbacks (20 and 200 seconds) and other components. When one passes, it dumps thread stacks to a trace file, records the ANR and, for foreground input ANRs, shows the dialog.
 
 They are harder because nothing is thrown in the app; the trace is a snapshot of where the main thread was at the deadline, not what consumed the time; the culprit may be another thread holding a lock, or many small tasks; and they depend heavily on device speed, storage and memory. On API 30+ the reliable source is `ApplicationExitInfo` with `REASON_ANR` and its trace, read on the next launch, which modern SDKs use instead of in-app watchdogs.
 
@@ -654,7 +666,7 @@ They are harder because nothing is thrown in the app; the trace is a snapshot of
 
 An API from Android 11 (`ActivityManager.getHistoricalProcessExitReasons`) that tells the app why its previous processes died: crash, native crash (with tombstone on API 31+), ANR (with the system trace), low memory kill, excessive resource use, user stop, permission change and others, with the process importance at death, memory figures, a description and a 128-byte state summary the app set while running.
 
-I build a collector that runs early on each start, reads new records since the last one reported, attaches the session ID from the state summary, and uploads them in the background. That gives me the deaths crash SDKs cannot see: foreground LMK kills by RAM tier (a memory problem users experience as crashes), Android 17 memory-limit kills (description contains "MemoryLimiter"), ANR traces for receivers and services, and native crashes in third-party libraries.
+I build a collector that runs early on each start, reads new records since the last one reported, attaches the session ID from the state summary, and uploads them in the background. That gives me the deaths crash SDKs cannot see: foreground LMK kills by RAM tier (a memory problem users experience as crashes), Android 17 memory-limit kills (`REASON_OTHER` with "MemoryLimiter" in the description), ANR traces for receivers and services, and native crashes in third-party libraries.
 
 ### Q5. What are the Android vitals bad behaviour thresholds, and what happens if you exceed them?
 
@@ -764,7 +776,7 @@ The top issue reads `java.lang.IllegalStateException at a.b.c.e(SourceFile)`, on
 #### Solution
 
 1. **Mitigate first**: halt the staged rollout so exposure stops growing. Check whether the code path is behind a flag; if so, turn it off and watch the issue's velocity.
-2. **Make it readable**: the mapping was not uploaded. Find the build in CI artifacts, upload `mapping.txt` for that version and build ID (the Crashlytics backend re-processes new events; for older events, retrace locally with R8's `retrace` tool). If the mapping was not archived, rebuild from the exact commit only if the build is reproducible; otherwise you rely on breadcrumbs and custom keys.
+2. **Make it readable**: the mapping was not uploaded. Find the build in CI artifacts, upload `mapping.txt` for that version and build ID (the Crashlytics backend re-processes new events; for older events, retrace locally with R8's `retrace` tool). If the mapping was not archived, download it from the App Bundle that was uploaded to Play (App bundle explorer), and rebuild from the exact commit only as a last resort and only if the build is reproducible; otherwise you rely on breadcrumbs and custom keys.
 3. **Diagnose**: with the readable trace, combine breadcrumbs (last screens and actions), custom keys (feature flags, experiment bucket) and device distribution. An `IllegalStateException` new in this version often means a lifecycle assumption broke (a fragment transaction after state saving, a navigation call from a stale scope).
 4. **Fix forward**: a hotfix with a regression test, through the release process with a fresh staged rollout.
 5. **Prevent**: make mapping upload a required CI step that fails the release job, add a smoke test that verifies a deobfuscated test crash on the internal track after toolchain upgrades, and add a release gate that halts at 1% when crash-free users for the new version is clearly below the previous version.
@@ -787,15 +799,17 @@ class ExitPipeline(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             collector.tagCurrentSession(sessionId(), currentScreen)
             val reports = collector.collectNew()
-                .filter { it.reason != ApplicationExitInfo.REASON_USER_REQUESTED }
-            if (reports.isNotEmpty()) uploader.enqueue(reports) // CoroutineWorker, unmetered preferred
+            val interesting = reports.filter { it.reason != ApplicationExitInfo.REASON_USER_REQUESTED }
+            // Writes the reports to files, then starts a CoroutineWorker (unmetered preferred).
+            if (interesting.isNotEmpty()) uploader.enqueue(interesting)
+            collector.markReported(reports)
         }
         // Below API 30: rely on Play vitals for ANRs; no in-app watchdog in production.
     }
 }
 
 interface ReportUploader {
-    fun enqueue(reports: List<ExitReport>)
+    suspend fun enqueue(reports: List<ExitReport>)
 }
 ```
 
@@ -805,7 +819,7 @@ Design notes:
 - **ANR traces**: upload the system trace text; group server-side by the top main-thread frames, but also extract lock-waiting patterns ("waiting to lock held by thread X") so blocking issues group by the holder.
 - **Native tombstones** (API 31+): upload the protobuf and symbolicate server-side with the archived symbols.
 - **LMK and memory-limit kills**: count, do not upload traces; chart foreground kills per thousand sessions by RAM tier and version; flag `description` containing "MemoryLimiter" separately on Android 17.
-- **Dedup and volume**: store the last reported timestamp, cap uploads per day, and drop records older than a retention window.
+- **Dedup and volume**: store the last reported timestamp only after the reports are queued (a crash in between can send one twice, so deduplicate by session ID and timestamp on the server), cap uploads per day, and drop records older than a retention window.
 - **Below API 30**: use Play vitals ANR clusters and the Developer Reporting API; an in-app watchdog causes false positives and is not worth shipping.
 
 Complexity: one read of at most 16 records per launch on a background dispatcher; trace sizes can reach hundreds of kilobytes, which is why uploads are deferred to WorkManager.
@@ -821,7 +835,7 @@ Play Console shows excessive wake locks in 7% of sessions; the threshold is 5%.
    - A `PARTIAL_WAKE_LOCK` acquired without a timeout and released only on a code path that sometimes does not run: always `acquire(timeout)` and release in `finally`.
    - Long-running or retried WorkManager workers that never finish because of a blocking call: add timeouts, make workers cancellation-aware, and check `stopReason`.
    - Location or sensor listeners left registered in the background: tie them to lifecycle or a foreground service with a clear user-visible purpose.
-   - Analytics or log uploaders that wake the device frequently: batch with WorkManager constraints (unmetered, charging for heavy uploads).
+   - Analytics or log uploaders that wake the device frequently: batch them into fewer runs with WorkManager constraints (unmetered, charging for heavy uploads). The worker's own wake lock counts towards the metric, so the saving comes from fewer and shorter runs.
    - A media or call feature legitimately holding wake locks: check it is exempt (system-held for user-visible audio) rather than an app wake lock.
 3. **Verify** on the internal track with a day-long Battery Historian capture, then watch the 28-day vitals trend after rollout (it falls gradually), plus your own metric: wake lock duration per session from instrumentation in your wrapper around `PowerManager.WakeLock`.
 
@@ -837,7 +851,7 @@ inline fun <T> PowerManager.withPartialWakeLock(tag: String, timeoutMs: Long, bl
 }
 ```
 
-Trade-off: removing a wake lock can let the CPU sleep in the middle of work, so the real fix is usually moving work to WorkManager or a correctly typed foreground service, which hold the right locks for exactly as long as needed.
+Trade-off: removing a wake lock can let the CPU sleep in the middle of work, so something must still keep it awake. Moving the work to WorkManager makes the lock last only as long as the worker runs, but it does not make the time free: regular and expedited jobs still count towards the metric, and a foreground service holds no wake lock for you. The metric falls when the total awake time falls (shorter, batched, cancellable work) or when the work fits an exempt mechanism, such as a user-initiated data transfer job.
 
 ## Recap
 

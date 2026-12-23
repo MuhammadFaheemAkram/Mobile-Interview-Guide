@@ -56,9 +56,9 @@ The idea that holds the design together: **Room is the single source of truth fo
 ### Back-of-envelope numbers
 
 - An active user sends 40 and receives 150 messages a day (assumption). A text envelope (IDs, sequence, timestamps, ciphertext of a short message) is about 400 bytes. A year is about 190 x 365 x 0.4 KB, roughly **28 MB**. Text is cheap; keep it all in Room.
-- A photo is 150 to 400 KB after compression, a 30 s video 3 to 8 MB. Twenty received photos a day is several GB a year, so **media has an auto-download policy by network type and an eviction policy**.
+- A photo is 150 to 400 KB after compression, a 30 s video 3 to 8 MB. Twenty received photos a day is about 2 GB a year before any video, so **media has an auto-download policy by network type and an eviction policy**.
 - **FCM carries 4 KB of data.** A short encrypted message fits inline; anything larger carries only the event ID and the client fetches it.
-- **More than 100 pending FCM messages for a device are dropped** and the app gets `onDeletedMessages()`. A user offline for a weekend in busy groups will hit this, so the client must treat that callback as "run a full catch-up".
+- **If more than 100 messages are pending for the app on one device, FCM drops them all** and the app gets `onDeletedMessages()`. A user offline for a weekend in busy groups will hit this, so the client must treat that callback as "run a full catch-up".
 - Per-message receipts in a 1,000-member group would be 1,000 events per message. **Receipts are watermarks**: "read up to sequence N" per member.
 - `onMessageReceived` has a short execution window. **Decrypt, store and notify for one message fits; a catch-up of hundreds does not**, so that goes to expedited work.
 
@@ -128,7 +128,7 @@ Every message has two identities:
 | --- | --- | --- |
 | `conversation` | `id`, `kind`, `title`, `lastSeq`, `readSeq`, `unreadCount`, `muted`, `updatedAt` | `readSeq` is my own read watermark |
 | `message` | `localId` (primary), `conversationId`, `seq` (nullable until acked), `senderId`, `kind`, `body`, `mediaId`, `state`, `createdAt`, `serverTime`, `editedAt`, `deletedAt` | Unique index on `(conversationId, seq)`; SQLite allows many NULLs in a unique index, so pending rows do not collide |
-| `outbox` | `localId`, `conversationId`, `kind`, `attempts`, `waitsForMediaId`, `createdAt` | Written in the same transaction as the message row |
+| `outbox` | `localId`, `conversationId`, `kind`, `attempts`, `waitsForMediaId`, `createdAt` | Written in the same transaction as the message row; an edit, reaction or delete gets its own row and ID |
 | `receipt` | `conversationId`, `memberId`, `deliveredSeq`, `readSeq` | Watermarks per member, not per message |
 | `media` | `id`, `remoteUrl`, `localPath`, `thumbnail`, `size`, `state`, `lastAccessAt` | Drives eviction |
 | `sync_state` | `cursor` | Last device event applied, updated in the same transaction as the events |
@@ -189,19 +189,19 @@ sequenceDiagram
 | `SENT` | Server accepted and assigned `seq` | Send response, or the echoed event | One tick |
 | `DELIVERED` | Every recipient device acknowledged (1:1), or a count for groups | `deliveredSeq` watermark is at least `seq` | Two ticks |
 | `READ` | Recipient read it | `readSeq` watermark is at least `seq` | Two coloured ticks |
-| `FAILED` | Rejected permanently (blocked, too large, not a member) or retry window exceeded | Error code from the server | Error badge, tap to retry or delete |
+| `FAILED` | Rejected permanently (blocked, too large, not a member) or retry window exceeded | Error code from the server, or outbox age | Error badge, tap to retry (same `localId`) or delete |
 
 Rules that make this robust:
 
-1. **The message row and the outbox row are written in one Room transaction.** If the process dies after the tap, the outbox still has the message, and WorkManager (which persists its own queue) runs the worker on the next opportunity, even after a reboot.
+1. **The message row and the outbox row are written in one Room transaction.** If the process dies after the tap, the outbox still has the message, and WorkManager (which persists its own queue) runs the worker on the next opportunity, even after a reboot. If it dies between the commit and the enqueue, the kick at app start or the periodic worker finds the row.
 2. **The outbox is FIFO per conversation and parallel across conversations.** A slow photo in one chat must not block text in another, but two texts in the same chat must not overtake each other.
 3. **Retries reuse `localId` as the idempotency key**, with exponential backoff. Transient errors (timeouts, 5xx, no connectivity) retry; permanent ones mark the message `FAILED` and move on.
 4. **`DELIVERED` and `READ` are derived, not stored per message.** A message is read if `receipt.readSeq >= message.seq`. One watermark update flips every older message at once.
-5. **The worker is kicked by events, not timers** (local insert, app start, socket connect, direct reply), as unique work with a `CONNECTED` constraint, so WorkManager itself waits for connectivity. It is **expedited** with `RUN_AS_NON_EXPEDITED_WORK_REQUEST` as the fallback, so a message sent just before the user leaves the app still goes promptly.
+5. **The worker is kicked by events, not timers** (local insert, app start, socket connect, direct reply), as unique work with a `CONNECTED` constraint, so WorkManager itself waits for connectivity. It is **expedited** with `RUN_AS_NON_EXPEDITED_WORK_REQUEST` as the fallback, so a message sent just before the user leaves the app still goes promptly. Appended work waits behind a request that is backing off, so app start and socket connect replace a request that is only waiting; interrupting a send is safe because the retry carries the same `localId`.
 
 ### Ordering with server sequence numbers
 
-The server assigns the next `seq` for a conversation atomically when it accepts a message, and clients sort confirmed messages by it. Pending messages sort after all confirmed ones by local `createdAt`, so the sender's bubble stays at the bottom until the acknowledgement gives it its true place, the same place everyone else sees. Device clocks never order anything; `serverTime` is for display. Edits, deletes and reactions reference the target by `localId` and carry their own cursor, so they apply idempotently and in log order.
+The server assigns the next `seq` for a conversation atomically when it accepts a message, and clients sort confirmed messages by it. Pending messages sort after all confirmed ones by local `createdAt`, so the sender's bubble stays at the bottom until the acknowledgement gives it its true place, the same place everyone else sees. A device clock orders only my own pending bubbles, never what others see; `serverTime` is for display. Edits, deletes and reactions reference the target by `localId` and carry their own cursor, so they apply idempotently and in log order.
 
 > [!SENIOR]
 > When asked "why not order by timestamp?", say: phone clocks are wrong by seconds to minutes, two devices can produce the same millisecond, and a message that waited in an outbox for an hour would land an hour in the past where nobody scrolls. A server sequence number gives a total order per conversation, makes gap detection trivial (`seq` 1881 after 1879 means 1880 is missing) and doubles as the pagination key.
@@ -212,13 +212,13 @@ The server assigns the next `seq` for a conversation atomically when it accepts 
 | --- | --- | --- | --- |
 | OkHttp WebSocket | Process in the foreground | Tens to hundreds of ms | Primary while the user is in the app |
 | FCM high priority data message | App in background, device in Doze, process not running | Usually seconds, best effort | Primary in the background; the app decrypts and notifies |
-| FCM normal priority data message | Same, but delivered at Doze maintenance windows | Minutes or more | Receipts and read-elsewhere updates, with a `collapse_key` |
+| FCM normal priority data message | Same, but delivered at Doze maintenance windows | Minutes or more | Receipts and read-elsewhere updates, with one shared `collapse_key` |
 | HTTP catch-up (`GET /sync`) | Any time the process runs | One round trip per page | On app start, on every reconnect, on gap detection, on `onDeletedMessages()` |
 | Polling | Any time the process runs | The interval | Fallback when the socket keeps failing behind a proxy |
 
 The socket follows the process lifecycle, not individual screens. `ProcessLifecycleOwner` emits `ON_START` when the first activity becomes visible: connect the socket, then run HTTP catch-up from the stored cursor. On `ON_STOP` (dispatched after a short delay so rotations do not bounce it), close the socket after a few seconds of grace. Holding it longer buys nothing: the process may be frozen or killed, and a dead socket on resume produces a burst of errors.
 
-There is no Android equivalent of "keep a socket in the background for chat". Background services are stopped shortly after the app leaves the foreground, and no foreground service type exists for "waiting for messages". FCM's single shared connection, maintained by Play services for every app on the device, is the mechanism.
+There is no Android equivalent of "keep a socket in the background for chat". Background services are stopped shortly after the app leaves the foreground, and no foreground service type exists for "waiting for messages" (`remoteMessaging` is for handing texts from one of the user's devices to another). FCM's single shared connection, maintained by Play services for every app on the device, is the mechanism.
 
 ### Gap detection and the sync engine
 
@@ -235,7 +235,7 @@ All writers (socket, FCM, catch-up) call the same singleton engine, which holds 
 - When the sync engine stores incoming messages, it records that the conversation needs a `deliveredSeq` update; a debounced sender (for example every 2 seconds, and on `ON_STOP`) posts it.
 - When a message is visible in the chat screen and the screen is at least `RESUMED`, the ViewModel raises `readSeq` to the highest visible `seq`. It only increases (max wins locally and on the server).
 - For groups the server aggregates: the sender sees "delivered to 812 of 1,000, read by 640", with per-member detail on demand in a message info screen.
-- Reading on the tablet sends a normal priority FCM message to my other devices with a `collapse_key` per conversation, so the phone cancels that conversation's notification and updates its badge. FCM stores at most four different collapse keys per device, so the key is per conversation only for recent ones; the app still reconciles on start.
+- Reading on the tablet sends a normal priority FCM message to my other devices, so the phone cancels that conversation's notification and updates its badge. FCM keeps at most four different collapse keys per device, so all these updates share one key, not one per conversation. A collapsed update is not lost: the next cursor reveals a gap and the phone catches up.
 - If the user turns off read receipts, the client still sends `readSeq` for its own devices; the server does not forward it to others.
 
 ### Local store, paging and the chat screen
@@ -244,7 +244,7 @@ All writers (socket, FCM, catch-up) call the same singleton engine, which holds 
 
 **The chat screen uses Paging 3 over Room with a reverse layout.** The DAO returns a `PagingSource<Int, MessageEntity>` ordered newest first (pending rows, then `seq` descending). `LazyColumn(reverseLayout = true)` draws index 0 at the bottom, so new messages appear at the bottom and older pages load as the user scrolls up, without the flipped-list tricks that break TalkBack order. Room's `PagingSource` invalidates on every write to `message`, Paging diffs the new page, and the list keeps the anchor item in place.
 
-**Older history from the server** is a `RemoteMediator` that handles `APPEND` (older, in reverse layout): when the local pages run out and `history_range` says the range below the oldest local `seq` is not held, it calls `GET /messages?beforeSeq=` and writes the page plus the new range in one transaction. `REFRESH` and `PREPEND` return immediately, because new messages arrive through the sync engine, not through Paging.
+**Older history from the server** is a `RemoteMediator` that handles `APPEND` (older, in reverse layout): when the local pages run out and `history_range` says the range below the oldest local `seq` is not held, it calls `GET /messages?beforeSeq=` and writes the page plus the new range in one transaction. (Once chats are end-to-end encrypted, the server holds no history this device can read again, so this path serves only unencrypted history.) `REFRESH` and `PREPEND` return immediately, because new messages arrive through the sync engine, not through Paging.
 
 **Jumping to a search result or a quoted reply** loads a non-paged window around that `seq`, possibly creating a second `history_range`; the hole between ranges is fetched when the user scrolls into it.
 
@@ -277,10 +277,10 @@ Two traps to call out. **`Mutex` is not reentrant**, so code holding the lock ca
 
 This is where an Android answer earns its marks. Walk through what runs when the app is not on screen:
 
-1. **Incoming message, app in background or killed.** The server sends an FCM **high priority data message**. FCM wakes the device from Doze, starts the process if needed (unless the user force-stopped the app), and calls `onMessageReceived` on a background thread. The handler parses the payload, hands the event to the sync engine (decrypt and store in one transaction), and posts a `MessagingStyle` notification. This fits in the short window for one message.
-2. **Payload too large or out of order.** If the ciphertext was not inline, or the cursor reveals a gap, the handler posts a fallback notification ("New message from Sam" from the conversation table) and enqueues an **expedited** `CatchUpWorker`. When the worker finishes it updates the notification with the real text.
+1. **Incoming message, app in background or killed.** The server sends an FCM **high priority data message**. FCM wakes the device from Doze, starts the process if needed (unless the user force-stopped the app), and calls `onMessageReceived` on a background thread. The handler parses the payload, hands the event to the sync engine (decrypt and store in one transaction), and posts a `MessagingStyle` notification before it returns. This fits in the short window for one message.
+2. **Payload too large or out of order.** If the ciphertext was not inline, or the cursor reveals a gap that a catch-up cannot fill within a few seconds, the handler posts a fallback notification ("New message from Sam" from the conversation table) and enqueues an **expedited** `CatchUpWorker`. When the worker finishes it updates the notification with the real text.
 3. **`onDeletedMessages()`**: more than 100 messages were pending, or they expired. Enqueue the same expedited catch-up.
-4. **Outgoing messages.** The outbox worker is unique work with a network constraint, expedited when the user just sent something. WorkManager runs it in Doze maintenance windows if the device dozes before it completes.
+4. **Outgoing messages.** The outbox worker is unique work with a network constraint, expedited when the user just sent something. Expedited jobs largely ignore Doze; a request that fell back to regular work, or is retrying, waits for a maintenance window if the device dozes.
 5. **Receipts and read-elsewhere updates** arrive as normal priority FCM messages. They do not need to wake the device; Doze delivers them at the next maintenance window.
 6. **Large media uploads.** On API 34 and above, a **user-initiated data transfer job** (`JobInfo.Builder.setUserInitiated(true)` with `RUN_USER_INITIATED_JOBS`) shows a progress notification and is not subject to the `dataSync` foreground service budget. Below 34, a long-running worker calls `setForeground` with a `dataSync` foreground service. Both use chunked, resumable uploads.
 7. **Periodic safety net.** A `PeriodicWorkRequest` (for example every 6 hours) runs catch-up and retries stuck outbox rows; it shortens the next cold start, nothing more.
@@ -323,7 +323,7 @@ flowchart LR
 2. **Prepare** off the main thread: resize photos to a maximum edge (for example 2048 px) and re-encode, which drops EXIF location; transcode videos with **Media3 Transformer**. A thumbnail of a few KB and a blurhash go inside the message.
 3. **Encrypt** the file with a fresh AES-GCM key and compute a digest; key and digest travel inside the encrypted message, so storage only sees ciphertext.
 4. **Upload** with a user-initiated data transfer job (API 34+) or a long-running worker, in resumable chunks to a presigned URL.
-5. **Send** only after the upload: the outbox row carries `waitsForMediaId`, the worker skips that conversation until the upload job kicks it, and the bubble shows progress from the `media` table.
+5. **Send** only after the upload: the outbox row carries `waitsForMediaId`, the worker skips that conversation until the upload job kicks it, and the bubble shows progress from the `media` table. A permanently failed upload marks the message `FAILED` and removes the row, so the chat is not blocked. Holding later text behind a long upload is a product choice; many apps let the text go first.
 6. **Download** on tap or by policy (photos on any network, videos on unmetered only, nothing large under Data Saver), verify the digest, decrypt to app-specific storage.
 
 ### End-to-end encryption on Android
@@ -346,7 +346,7 @@ flowchart LR
 | Scenario | What happens |
 | --- | --- |
 | Send times out but the server stored it | Retry with the same `localId`; the server returns the original `seq`; no duplicate |
-| Process killed after tap, before send | Outbox row and WorkManager request are persisted; the worker runs on the next opportunity, even after reboot |
+| Process killed after tap, before send | The outbox row is persisted and so is the WorkManager request; the worker runs on the next opportunity, even after reboot |
 | Socket drops silently (NAT timeout) | OkHttp `pingInterval` fails the socket when a pong is missing; reconnect with jittered backoff, then HTTP catch-up |
 | Same event on socket and FCM | Same cursor; the second copy is dropped by the sync engine |
 | Event with a cursor gap | Single-flight HTTP catch-up from the stored cursor |
@@ -440,7 +440,7 @@ data class MessageEntity(
     val serverTime: Long?,
 )
 
-@Entity(tableName = "outbox", indices = [Index("conversationId", "createdAt")])
+@Entity(tableName = "outbox", indices = [Index("conversationId")])
 data class OutboxEntity(
     @PrimaryKey val localId: String,
     val conversationId: String,
@@ -481,7 +481,8 @@ interface OutboxDao {
     @Query("SELECT DISTINCT conversationId FROM outbox")
     suspend fun conversationsWithPending(): List<String>
 
-    @Query("SELECT * FROM outbox WHERE conversationId = :id ORDER BY createdAt LIMIT 1")
+    // Insertion order: createdAt would reorder the queue if the clock moved back.
+    @Query("SELECT * FROM outbox WHERE conversationId = :id ORDER BY rowid LIMIT 1")
     suspend fun head(id: String): OutboxEntity?
 
     @Query("DELETE FROM outbox WHERE localId = :localId")
@@ -514,6 +515,7 @@ class SendMessage @Inject constructor(
         val request = OneTimeWorkRequestBuilder<OutboxWorker>()
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS) // later sends wait behind it
             .build()
         workManager.enqueueUniqueWork("outbox", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
@@ -546,8 +548,13 @@ class OutboxWorker @AssistedInject constructor(
             val head = db.outbox().head(conversationId) ?: return Drain.DONE
             if (head.waitsForMediaId != null) return Drain.WAITING // upload job kicks us later
             val message = db.messages().byLocalId(head.localId)
-            if (message == null) { db.outbox().delete(head.localId); continue } // deleted by the user
-            val envelope = crypto.encryptForConversation(message) // per recipient device
+            if (message == null) { // deleted before any attempt; a later delete queues its own row
+                db.outbox().delete(head.localId)
+                continue
+            }
+            // Per recipient device. Saves the advanced ratchet before it returns. A retry encrypts
+            // again, so the server must de-duplicate on localId, not on a hash of the body.
+            val envelope = crypto.encryptForConversation(message)
             when (val result = api.send(conversationId, envelope, idempotencyKey = head.localId)) {
                 is SendResult.Accepted -> db.withTransaction {
                     db.messages().markSent(head.localId, result.seq, result.serverTime)
@@ -557,6 +564,7 @@ class OutboxWorker @AssistedInject constructor(
                     db.messages().markFailed(head.localId) // permanent: user can retry or delete
                     db.outbox().delete(head.localId)
                 }
+                // IOException, 5xx, or a stale member list (the retry encrypts for the new one).
                 SendResult.Transient -> return Drain.RETRY
             }
         }
@@ -609,7 +617,8 @@ class SyncEngine @Inject constructor(
         db.withTransaction {
             for (event in events) {
                 // Decrypt inside the transaction: the ratchet advance and the stored
-                // plaintext commit together or not at all.
+                // plaintext commit together or not at all. A missing session returns a
+                // placeholder instead of throwing, or one bad event would block the cursor for ever.
                 val plain = crypto.decrypt(event)
                 applier.apply(event, plain)
             }
@@ -662,7 +671,7 @@ class OkHttpRealtimeConnection @Inject constructor(
         try {
             frames().collect { signal ->
                 when (signal) {
-                    Signal.Open -> { opened = true; sync.catchUp() } // fill what we missed
+                    Signal.Open -> { sync.catchUp(); opened = true } // fill what we missed
                     is Signal.Text -> decoder.decode(signal.text)?.let { sync.onEvent(it) }
                 }
             }
@@ -715,14 +724,17 @@ class ChatMessagingService : FirebaseMessagingService() {
         if (message.priority != message.originalPriority) work.logDeprioritised()
         val event = PushEvent.parse(message.data) ?: return
         val stored = runBlocking {
-            withTimeoutOrNull(5.seconds) {
-                event.inlineEvent?.let { sync.onEvent(it) } ?: false
+            try {
+                withTimeoutOrNull(5.seconds) { event.inlineEvent?.let { sync.onEvent(it) } } ?: false
+            } catch (e: Exception) {
+                false // filling a gap failed (offline, 5xx): the worker below retries it
             }
-        } ?: false
+        }
         if (stored) {
             runBlocking { notifier.showConversation(event.conversationId) }
         } else {
-            notifier.showFallback(event.conversationId) // "New message", replaced after catch-up
+            // "New message", replaced after catch-up. Not for receipts and read updates.
+            if (event.isMessage) notifier.showFallback(event.conversationId)
             work.enqueueExpeditedCatchUp()
         }
     }
@@ -740,6 +752,10 @@ class ChatNotifier @Inject constructor(
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
         val snap = snapshots.forConversation(conversationId, limit = 6) ?: return
+        if (snap.unread.isEmpty()) { // read here or on another device
+            manager.cancel(conversationId, ID_CONVERSATION)
+            return
+        }
         if (snap.muted) return
 
         val me = Person.Builder().setKey(snap.selfId).setName(context.getString(R.string.you)).build()
@@ -754,8 +770,10 @@ class ChatNotifier @Inject constructor(
         // Mutable so the system can attach the typed text; explicit because it is mutable.
         val replyIntent = PendingIntent.getBroadcast(
             context,
-            conversationId.hashCode(),
-            Intent(context, ReplyReceiver::class.java).putExtra(EXTRA_CONVERSATION_ID, conversationId),
+            0,
+            Intent(context, ReplyReceiver::class.java)
+                .setAction("reply/$conversationId") // extras alone would not make it a separate PendingIntent
+                .putExtra(EXTRA_CONVERSATION_ID, conversationId),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
         )
         val reply = NotificationCompat.Action.Builder(R.drawable.ic_reply, context.getString(R.string.reply), replyIntent)
@@ -777,7 +795,7 @@ class ChatNotifier @Inject constructor(
             .build()
         // areNotificationsEnabled() covers a denied POST_NOTIFICATIONS on API 33+;
         // lint still wants an explicit check or suppression here.
-        manager.notify(TAG_CONVERSATION, conversationId.hashCode(), notification)
+        manager.notify(conversationId, ID_CONVERSATION, notification)
     }
 
     // showFallback, cancel, openConversationIntent and markReadAction omitted for brevity.
@@ -809,11 +827,11 @@ Because the message must exist before the server knows about it. The bubble appe
 
 ### Q2. How do you guarantee that everyone sees messages in the same order?
 
-The server is the only authority. When it accepts a message it assigns the next sequence number for that conversation atomically, and every client sorts confirmed messages by it. My unconfirmed messages sort after all confirmed ones by local creation time, which is why they stay at the bottom while sending. When the acknowledgement arrives, the message takes its true place, the same place everyone else sees. Device clocks are never used for ordering.
+The server is the only authority. When it accepts a message it assigns the next sequence number for that conversation atomically, and every client sorts confirmed messages by it. My unconfirmed messages sort after all confirmed ones by local creation time, which is why they stay at the bottom while sending. When the acknowledgement arrives, the message takes its true place, the same place everyone else sees. Device clocks never decide the shared order.
 
 ### Q3. Walk me through sending a message on the underground with no signal.
 
-The tap writes the message row with state `SENDING` and an outbox row in one Room transaction; the Paging source invalidates and the bubble appears with a clock. The repository enqueues unique expedited work with a `CONNECTED` constraint, so WorkManager holds it until there is a network. If the user locks the phone and the device dozes, the request waits for a maintenance window or for the network to return. When it runs, the worker encrypts, sends with `localId` as the idempotency key, writes `seq` and `SENT`, and deletes the outbox row. If the process was killed in the tunnel, both the row and the work request were persisted, so it still goes.
+The tap writes the message row with state `SENDING` and an outbox row in one Room transaction; the Paging source invalidates and the bubble appears with a clock. The repository enqueues unique expedited work with a `CONNECTED` constraint, so WorkManager holds it until there is a network. If the user locks the phone, the request still waits for the network; an expedited job largely ignores Doze, while one that fell back to regular work waits for a maintenance window. When it runs, the worker encrypts, sends with `localId` as the idempotency key, writes `seq` and `SENT`, and deletes the outbox row. If the process was killed in the tunnel, both the row and the work request were persisted, so it still goes.
 
 ### Q4. When do you use the WebSocket, FCM and polling?
 
@@ -821,14 +839,14 @@ The WebSocket is for the foreground: lowest latency, bidirectional for typing an
 
 ### Q5. How does the client know it missed something, and how does it recover?
 
-Every durable event for a device has a cursor that increases by one. The sync engine applies an event only if its cursor is exactly one more than the stored one; lower or equal is a duplicate and is dropped; higher is a gap and triggers a single-flight HTTP catch-up from the stored cursor. The events and the new cursor commit in one Room transaction, so a crash can neither skip nor double-apply. FCM's `onDeletedMessages()` and a failed inline decrypt trigger the same catch-up as expedited work.
+Every durable event for a device has a cursor that increases by one. The sync engine applies an event only if its cursor is exactly one more than the stored one; lower or equal is a duplicate and is dropped; higher is a gap and triggers a single-flight HTTP catch-up from the stored cursor. The events and the new cursor commit in one Room transaction, so a crash can neither skip nor double-apply. FCM's `onDeletedMessages()` and a push without inline ciphertext trigger the same catch-up as expedited work.
 
 ### Q6. What happens in the FCM handler, and what must not happen there?
 
-It runs on a background thread with a short budget. It parses the data payload, passes an inline event to the sync engine (decrypt and store in one transaction), and posts a `MessagingStyle` notification from Room. It does not run a catch-up of hundreds of events, download media or hold wake locks; those go to an expedited worker, and the notification is updated when it finishes. It also checks whether the user is looking at that conversation, whether it is muted, and whether the message was deprioritised, which it logs.
+It runs on a background thread with a short budget. It parses the data payload, passes an inline event to the sync engine (decrypt and store in one transaction), and posts a `MessagingStyle` notification from Room. It gives a small gap a few seconds to fill, but it does not run a catch-up of hundreds of events, download media or hold wake locks; those go to an expedited worker, and the notification is updated when it finishes. It also checks whether the user is looking at that conversation, whether it is muted, and whether the message was deprioritised, which it logs.
 
 > [!SENIOR]
-> Add the server-side contract that keeps this healthy: high priority only for messages that will produce a visible notification, normal priority for everything else, no pushes for muted chats, `collapse_key` per conversation for read updates, a TTL that matches how long a notification is still useful, and dropping tokens FCM reports as unregistered.
+> Add the server-side contract that keeps this healthy: high priority only for messages that will produce a visible notification, normal priority for everything else, no pushes for muted chats, one shared `collapse_key` for read updates (FCM keeps only four keys per device), a TTL that matches how long a notification is still useful, and dropping tokens FCM reports as unregistered.
 
 ### Q7. How do you build notifications that feel native on Android?
 
@@ -882,8 +900,11 @@ fun ReadTracker(
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(listState, items, lifecycleOwner) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.index } }
-                .map { indices -> indices.mapNotNull { items.peek(it)?.seq }.maxOrNull() }
+            // Items are read inside snapshotFlow, so a newly loaded page also triggers it.
+            snapshotFlow {
+                val loaded = items.itemSnapshotList
+                listState.layoutInfo.visibleItemsInfo.mapNotNull { loaded.getOrNull(it.index)?.seq }.maxOrNull()
+            }
                 .filterNotNull()
                 .distinctUntilChanged()
                 .collect(onVisibleUpTo)
@@ -891,21 +912,22 @@ fun ReadTracker(
     }
 }
 
-// In ChatViewModel: debounce and keep it monotonic.
+// In ChatViewModel: limit the rate and keep it monotonic.
 private val visibleSeq = MutableStateFlow(0L)
 
 fun onVisibleUpTo(seq: Long) = visibleSeq.update { maxOf(it, seq) }
 
 init {
     viewModelScope.launch {
-        visibleSeq.filter { it > 0 }
-            .sample(1_000)                         // at most one write per second
-            .collect { seq -> repository.markReadUpTo(conversationId, seq) }
+        visibleSeq.filter { it > 0 }.collect { seq ->
+            repository.markReadUpTo(conversationId, seq)
+            delay(1_000)                           // at most one write per second; StateFlow keeps the latest
+        }
     }
 }
 ```
 
-`peek` reads an item without triggering a page load. `repeatOnLifecycle(RESUMED)` stops counting while another app or a dialog covers the screen. The repository runs `UPDATE conversation SET readSeq = MAX(readSeq, :seq)`, cancels the notification and enqueues the receipt, so the value is monotonic locally and on the server. Cost: a cheap flow per scroll frame and at most one write per second.
+`itemSnapshotList` reads loaded items without triggering a page load. The first value is written at once, so opening a chat and leaving straight away still marks it read (with `sample` that write would be lost). `repeatOnLifecycle(RESUMED)` stops counting while another activity, such as a permission dialog, is on top; a dialog of your own does not pause the activity. The repository runs `UPDATE conversation SET readSeq = MAX(readSeq, :seq)`, cancels the notification and enqueues the receipt, so the value is monotonic locally and on the server. Cost: a cheap flow per scroll frame and at most one write per second.
 
 ### Problem 2: A burst of 40 messages across 6 conversations in 10 seconds
 
@@ -914,8 +936,8 @@ A user comes out of a tunnel and FCM delivers 40 high priority messages at once.
 #### Solution
 
 - **One notification per conversation** with `MessagingStyle` history, plus a group summary when several conversations are active. Forty posts become six notifications and a summary.
-- **Coalesce posts.** The system rate-limits how often one app can post or update notifications and drops the excess, so 40 posts in a few seconds can lose the last and most important one. The notifier marks conversations dirty and posts on a short debounce (for example 300 ms) from one coroutine in the application scope, always rebuilding from Room, so the final state is correct even when intermediate posts are skipped.
-- **Alert once**: re-posts use `setOnlyAlertOnce(true)`, so the phone buzzes once per conversation, not 40 times.
+- **Coalesce posts.** The system rate-limits how often one app can post or update notifications and drops the excess, so 40 posts in a few seconds can lose the last and most important one. The notifier marks conversations dirty and posts on a short debounce (for example 300 ms) from one coroutine in the application scope, always rebuilding from Room (the FCM handler waits for that post before it returns, or the process could be frozen first), so the final state is correct even when intermediate posts are skipped.
+- **Alert once**: re-posts within the burst use `setOnlyAlertOnce(true)`, so the phone buzzes once per conversation, not 40 times.
 - **Room, not payloads, is the content**: inline and catch-up messages render the same way, and anything read on another device in the meantime is not shown.
 - **Handlers stay cheap**: each `onMessageReceived` goes through the sync engine's `Mutex`; after the first gap triggers one catch-up, the rest find their events already applied and return immediately.
 
@@ -928,7 +950,7 @@ Trade-off: the debounce delays the first notification by a fraction of a second,
 - Message row and outbox row in one transaction; unique expedited work with a network constraint; FIFO per conversation, parallel across conversations.
 - Cursor per device detects duplicates and gaps; catch-up is single-flight under a non-reentrant `Mutex` and commits with the cursor.
 - WebSocket while the process is in the foreground; FCM high priority data messages for visible notifications, normal priority for receipts; push is never the only path.
-- FCM limits to quote: 4 KB data, more than 100 pending dropped with `onDeletedMessages()`, deprioritisation without visible notifications, nothing for force-stopped apps.
+- FCM limits to quote: 4 KB data, everything dropped beyond 100 pending with `onDeletedMessages()`, deprioritisation without visible notifications, nothing for force-stopped apps.
 - Notifications: `MessagingStyle`, conversation shortcuts, bubbles, direct reply on a mutable explicit `PendingIntent`, cancel when read elsewhere.
 - Media through the photo picker, Transformer, encryption and user-initiated data transfer jobs; message sent after upload.
 - Keystore-wrapped keys usable while locked, backups excluding encrypted data, ratchet advanced inside the storing transaction.

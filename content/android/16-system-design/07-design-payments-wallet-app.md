@@ -115,7 +115,7 @@ What to say while drawing:
 | `:core:money` | `Money` with `Long` minor units and an ISO 4217 code, exponent from `java.util.Currency`, formatting, arithmetic that refuses mixed currencies |
 | `:core:security` | Device key lifecycle, `BiometricPrompt` signing, attestation, Play Integrity, root and overlay signals, `FLAG_SECURE` helpers |
 | `:core:network` | OkHttp client, pinning, request signing interceptor, error mapping that separates definitive from unknown outcomes |
-| `:core:database` | Room database with SQLCipher, DAOs for outbox, history and balance |
+| `:core:database` | Two Room databases with SQLCipher: history and balance (key needs an unlocked device), and the outbox (key does not, so the worker can reconcile while the phone is locked) |
 | `:feature:transfers` | Send flow, review screen, step-up handling, result screen |
 | `:feature:history` | Paged history (Paging 3 with a `RemoteMediator`), search, receipts |
 | `:feature:cards` | Card reveal, freeze, Google Wallet push provisioning |
@@ -170,7 +170,7 @@ X-Integrity-Token: ...          # Play Integrity standard token, requestHash = S
 -> 200 same body if the key was already used with the same payload
 -> 422 { code: "idempotency_key_reused" }   # same key, different payload: client bug
 -> 403 { code: "step_up_required", stepUp: { type, challenge } }
--> 409 { code: "insufficient_funds" | "limit_exceeded" | "quote_expired" | "recipient_blocked" }
+-> 409 { code: "insufficient_funds" | "limit_exceeded" | "quote_expired" | "challenge_expired" | "recipient_blocked" }
 
 # Reconciliation by key
 GET /v1/transfers/by-key/{idempotencyKey}
@@ -183,8 +183,9 @@ GET /v1/balance
 Rules worth stating:
 
 - **The idempotency key is created when the user confirms**, written to Room with the intent before the first request, and reused on every retry, including retries from a worker after the process was killed.
-- **The server stores (key, payload hash, result)** in the same transaction as the ledger entries, for a retention window such as 7 days. Same key and same payload returns the stored result; same key with a different payload is a client bug and returns 422.
-- **Responses distinguish definitive outcomes from transient ones.** A 4xx with a code means "definitely not done". A timeout, a 5xx or a dropped socket means "unknown"; the client reconciles, it never assumes failure.
+- **The server stores (key, payload hash, result)** in the same transaction as the ledger entries, and the key stays on the transfer for good. If keys expired after a week, a phone that was off for longer would get a 404 for a transfer that did execute. Same key and same payload returns the stored result; same key with a different payload is a client bug and returns 422.
+- **The key is checked before the challenge.** A resend of the same bytes carries the same single-use challenge, so the server looks up the key first and consumes the challenge in the same transaction as the transfer. The challenge lives about two minutes, and that is the resend window: a copy that arrives later is refused with `challenge_expired`, by the server's clock.
+- **Responses distinguish definitive outcomes from transient ones.** A 4xx with one of the codes above means "definitely not done". A 401 (refresh the token, resend the same bytes), 408, 429 or "this key is still being processed" is not a verdict and counts as unknown. A timeout, a 5xx or a dropped socket means "unknown"; the client reconciles, it never assumes failure.
 - **The body that is signed is the body that is sent.** The client serialises once, signs those bytes, stores them in the outbox and sends exactly them on every attempt. The server verifies the signature over the raw bytes it received.
 
 ### Exactly-once transfers on Android
@@ -203,11 +204,11 @@ sequenceDiagram
   VM->>VM: BiometricPrompt signs envelope with Keystore key
   VM->>R: submit intent with key K
   R->>DB: insert K, state SUBMITTING
+  R->>W: enqueue unique reconcile work
   R->>S: POST transfers with Idempotency-Key K
   S->>S: lock K, debit and credit in one transaction
   S-->>R: response lost, timeout
   R->>DB: state UNKNOWN
-  R->>W: enqueue unique reconcile work
   Note over U,W: process killed by the system
   W->>R: doWork after restart
   R->>S: GET transfers by-key K
@@ -218,9 +219,9 @@ sequenceDiagram
 Client rules:
 
 1. **One intent per Confirm tap.** The button is disabled while an intent for this screen is in flight, and the ViewModel holds the key in `SavedStateHandle` so a configuration change or process death during the review step does not mint a new one.
-2. **Persist before send.** The Room insert completes before OkHttp opens a connection.
+2. **Persist before send.** The Room insert completes, and the reconcile work is enqueued, before OkHttp opens a connection. Enqueuing only after a timeout would leave no worker if the process dies during the request.
 3. **Transport errors become `UNKNOWN`, never `FAILED`.** That includes `SocketTimeoutException`, `IOException` after the request body was written, HTTP 5xx and a cancelled coroutine whose request may have reached the server.
-4. **Reconcile by key.** Found means adopt the server state. A definitive 404 inside a short resend window means resend the same signed bytes; a 404 after the window means mark failed with "nothing was sent". A failing status call leaves the intent `UNKNOWN`.
+4. **Reconcile by key.** Found means adopt the server state. A definitive 404 means resend the same signed bytes. If the challenge has expired, the server refuses them with a definitive code, and only then is the intent marked failed with "nothing was sent". Do not decide this with the phone's clock: a delayed copy of the first request could still execute after the app said "failed". A failing status call leaves the intent `UNKNOWN`.
 5. **Reconcile triggers**: immediately after an unknown outcome, on app start, on `ProcessLifecycleOwner` reaching `ON_START`, on connectivity returning, on an FCM money event, and from a unique `WorkManager` job that survives process death and reboot.
 
 > [!SENIOR]
@@ -245,7 +246,7 @@ A submit launched only in `viewModelScope` is cancelled by a back press, which c
 | UI state, `BiometricPrompt` | Main thread | The prompt needs an activity and delivers callbacks on the main executor |
 | Key generation | `Dispatchers.IO` | Keystore calls are Binder IPC to `keystore2`; StrongBox is markedly slower than the TEE |
 | Outbox writes | Room suspend DAOs | Main-safe by design |
-| Reconciliation | Single-flight behind a `Mutex` | App start, a push and a worker can trigger it together |
+| Reconciliation | Single-flight behind a `Mutex`, and never while a send is in flight | App start, a push and a worker can trigger it together |
 | Integrity token | Provider prepared ahead, request per action | Preparation is slow, requests are fast |
 
 ### Background work under Android limits
@@ -270,12 +271,12 @@ What each tool protects, stated honestly:
 | Network security config pins, CT on Android 17 | Interception through a user-added or mis-issued CA | Attacks on the device itself; bad pins cause outages |
 | Root, hook and overlay signals | Raise risk score, step up or limit | Determined attackers patch client checks; never a hard boundary |
 
-**Device binding** after login: fetch a single-use challenge; generate an EC P-256 Keystore key (StrongBox first, TEE fallback) with that attestation challenge, per-use `BIOMETRIC_STRONG` authentication, invalidation on new enrolment and unlocked device required; send the public key, attestation chain and a Play Integrity token. The server validates the chain to a Google root, checks challenge, package, signing digest, security level, boot state, patch level and revocation, and stores the device. Later sensitive requests carry a signature over the body including a fresh challenge. That is **possession plus inherence in one gesture**, which is how a wallet meets strong customer authentication, and the server, not the client, decides the action was authenticated.
+**Device binding** after login: fetch a single-use challenge; generate an EC P-256 Keystore key (StrongBox first, TEE fallback) with that attestation challenge, per-use `BIOMETRIC_STRONG` authentication, invalidation on new enrolment and unlocked device required; send the public key, attestation chain and a Play Integrity token. The server validates the chain to a Google root, checks challenge, package, signing digest, security level, boot state, patch level and revocation, and stores the device. The app registers a second key at the same time, without user authentication, for calls that must work in the background, such as token refresh. Later sensitive requests carry a signature over the body including a fresh challenge. That is **possession plus inherence in one gesture**, which is how a wallet meets strong customer authentication, and the server, not the client, decides the action was authenticated.
 
 > [!NOTE]
 > Users without a Class 3 biometric still need to pay. Offer a second key whose use requires `AUTH_DEVICE_CREDENTIAL` (PIN, pattern or password) and register it at a lower trust tier, so the risk engine applies tighter limits or extra step-up. Android 17 also brings hardware-backed ML-DSA keys; post-quantum signing is a server roadmap item first, and the device binding protocol should carry an algorithm field so a second key type can be added without a new endpoint.
 
-**Tokens**: access token in memory only; refresh token encrypted with an AES-256-GCM Keystore key and stored in DataStore (security-crypto's `EncryptedSharedPreferences` is deprecated; Tink with a Keystore-wrapped keyset is the library option). Refresh calls are signed by the device key, so a stolen refresh token is useless elsewhere.
+**Tokens**: access token in memory only; refresh token encrypted with an AES-256-GCM Keystore key and stored in DataStore (security-crypto's `EncryptedSharedPreferences` is deprecated; Tink with a Keystore-wrapped keyset is the library option). Refresh calls are signed by the second device key, the one that needs no biometric (the per-use key would put a prompt on every refresh), so a stolen refresh token is useless elsewhere.
 
 **Backups**: Keystore keys are never backed up, so restored ciphertext cannot be decrypted. Exclude the token store, the database and the binding record from cloud backup and device-to-device transfer with `dataExtractionRules` (API 31+) and `fullBackupContent` for older levels, and treat "binding record present, key missing" as "re-bind this device".
 
@@ -288,7 +289,7 @@ The losses on Android wallets rarely come from broken cryptography. They come fr
 | Threat | Mitigation in the client | Signal to the server |
 | --- | --- | --- |
 | Overlay drawn over the confirm button (tapjacking) | `filterTouchesWhenObscured` on sensitive buttons, or check `MotionEvent.FLAG_WINDOW_IS_OBSCURED` and `FLAG_WINDOW_IS_PARTIALLY_OBSCURED`; `Window.setHideOverlayWindows(true)` with the `HIDE_OVERLAY_WINDOWS` permission (API 31) hides non-system overlays while our window is visible | Obscured-touch events during the flow |
-| Malicious accessibility service reading the screen or tapping for the user | Mark sensitive views as not important for accessibility only where TalkBack users do not need them (rarely correct); rely on server-side risk | Enabled non-system accessibility services, Play Integrity app access risk verdict |
+| Malicious accessibility service reading the screen or tapping for the user | Mark sensitive views `accessibilityDataSensitive` (API 34; `isSensitiveData` in Compose semantics), so only services declared as accessibility tools, like TalkBack, can read or tap them; rely on server-side risk for the rest | Enabled non-system accessibility services, Play Integrity app access risk verdict |
 | Screenshots and screen recording of card details | `FLAG_SECURE` on windows that show card numbers or OTPs, including dialogs and popups (`DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)`); `setRecentsScreenshotEnabled(false)` (API 33) for the recents thumbnail | Screen recording callback (API 35, `DETECT_SCREEN_RECORDING`), screenshot callback (API 34) |
 | Scam call: victim instructed to send money while on the phone | Warning interstitial for new payees during an active call (`AudioManager.mode` is `MODE_IN_CALL` or `MODE_IN_COMMUNICATION`, no permission needed) | Call active at confirm time |
 | SMS OTP stolen by malware | Prefer the device-bound key; for SMS, the SMS Retriever or SMS User Consent API (Android 17 delays generic SMS OTP access by three hours) | OTP entry method |
@@ -335,13 +336,13 @@ flowchart TD
 ```
 
 - **Signals the client contributes**: binding age, attestation security level, Play Integrity result, root, hook and overlay signals, enabled accessibility services, active call, screen recording, new payee, typed or pasted amount, time on the review screen, app version.
-- **Step-up is generic**: the server returns a type and a challenge, the client maps types to handlers, and an unknown type shows "update the app or contact support". The retry uses **the same idempotency key** with the proof attached, so a step-up never creates a second transfer.
+- **Step-up is generic**: the server returns a type and a challenge, the client maps types to handlers, and an unknown type shows "update the app or contact support". The retry uses **the same idempotency key** and the same signed body, with the proof in a separate header (a changed body would be a 422), so a step-up never creates a second transfer.
 - **Scam friction** for new payees and large amounts: ask what the payment is for, show tailored warnings, add cooling-off after sensitive changes. Authorised push payment scams cost more than any technical attack, so a senior answer spends time here.
 
 ### Offline transaction history
 
 - **What Android encrypts for you**: app-private storage is in credential-encrypted storage under file-based encryption. It becomes readable after the user's first unlock following boot and stays readable while the device is locked. That is weaker than "readable only while unlocked".
-- For a wallet, encrypt the database too: Room with SQLCipher (`net.zetetic:sqlcipher-android` through Room's `openHelperFactory`), with a random database key wrapped by a Keystore AES key that has `setUnlockedDeviceRequired(true)`. Nothing in the background needs history, so this costs nothing in features.
+- For a wallet, encrypt the database too: Room with SQLCipher (`net.zetetic:sqlcipher-android` through Room's `openHelperFactory`), with a random database key wrapped by a Keystore AES key that has `setUnlockedDeviceRequired(true)`. Nothing in the background needs history, so this costs nothing in features. The outbox is different: its worker runs while the phone is locked, so it lives in its own database, whose key does not require an unlocked device.
 - The cache holds the latest few hundred items and the balance with an "as of" time, visible whenever the app is offline. Search runs locally over cached items; older items need the network and say so.
 - **Logout, account switch and remote revocation wipe** the database, the token store, pending intents that never left the device, and the Keystore aliases for that account.
 - No money movement offline: the Send button explains that a connection is needed.
@@ -358,7 +359,7 @@ flowchart TD
 | --- | --- |
 | Timeout after the server executed the transfer | `UNKNOWN`, reconcile by key, show "Confirming" then "Sent" |
 | Double tap on Confirm | Button disabled; even if two requests leave, the same key yields one transfer |
-| Process killed during submit | Intent is in Room; the worker and the next `ON_START` reconcile it |
+| Process killed during submit | Intent and reconcile work were both stored before the send; the worker and the next `ON_START` reconcile it |
 | Same key reused with a different amount (bug) | Server 422; client logs a high-severity event, shows a generic error, and requires a fresh confirm with a new key |
 | Step-up required | Run the challenge, resubmit the same key with proof |
 | Biometric enrolment changed | `KeyPermanentlyInvalidatedException` on `initSign`; delete the alias, require full re-authentication, re-bind the device |
@@ -611,7 +612,7 @@ class IntegrityTokenSource(context: Context, private val cloudProjectNumber: Lon
         } catch (e: StandardIntegrityException) {
             if (e.errorCode == StandardIntegrityErrorCode.INTEGRITY_TOKEN_PROVIDER_INVALID) {
                 mutex.withLock { provider = null }       // prepare again once
-                runCatching { request(requestHash) }.getOrNull()
+                try { request(requestHash) } catch (e: StandardIntegrityException) { null }
             } else null
         }
     }
@@ -641,6 +642,7 @@ import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Entity(tableName = "transfer_intent")
 class TransferIntentEntity(
@@ -658,8 +660,12 @@ class TransferIntentEntity(
 interface TransferIntentDao {
     @Upsert suspend fun upsert(intent: TransferIntentEntity)
 
-    @Query("SELECT * FROM transfer_intent WHERE state IN ('SUBMITTING', 'UNKNOWN') ORDER BY createdAtMillis")
-    suspend fun unresolved(): List<TransferIntentEntity>
+    // PENDING too: a lost push must not leave an accepted transfer "processing" on screen for good.
+    @Query("SELECT idempotencyKey FROM transfer_intent WHERE state IN ('SUBMITTING', 'UNKNOWN', 'PENDING') ORDER BY createdAtMillis")
+    suspend fun unresolvedKeys(): List<String>
+
+    @Query("SELECT * FROM transfer_intent WHERE idempotencyKey = :key AND state IN ('SUBMITTING', 'UNKNOWN', 'PENDING')")
+    suspend fun unresolved(key: String): TransferIntentEntity?
 
     @Query("SELECT * FROM transfer_intent WHERE idempotencyKey = :key")
     fun observe(key: String): Flow<TransferIntentEntity?>
@@ -667,9 +673,9 @@ interface TransferIntentDao {
 
 sealed interface SubmitResponse {
     data class Accepted(val transferId: String, val state: TransferState) : SubmitResponse
-    data class Rejected(val code: String) : SubmitResponse            // definitive 4xx
+    data class Rejected(val code: String) : SubmitResponse            // definitive 4xx code
     data class StepUp(val type: String, val challenge: String) : SubmitResponse
-    data object Unknown : SubmitResponse                              // timeout, 5xx, IOException
+    data object Unknown : SubmitResponse                              // timeout, IOException, 5xx, 408, 429, "still processing"
 }
 
 sealed interface StatusLookup {
@@ -688,22 +694,28 @@ enum class ReconcileResult { ALL_RESOLVED, SOME_PENDING }
 class TransferRepository(
     private val api: TransfersApi,
     private val dao: TransferIntentDao,
+    private val scheduleReconcile: () -> Unit,               // ReconcileTransfersWorker.enqueue
     private val now: () -> Long = System::currentTimeMillis,
-    private val resendWindowMillis: Long = 120_000,
 ) {
-    private val reconcileLock = Mutex()
+    private val reconcileLock = Mutex()                      // one pass at a time
+    private val sendLock = Mutex()                           // never look up a request still in flight
 
-    suspend fun submit(intent: TransferIntentEntity, integrityToken: String?): TransferIntentEntity {
-        var current = intent.copyWith(state = TransferState.SUBMITTING)
-        dao.upsert(current)                                  // persisted before any byte is sent
-        current = when (val r = api.create(intent.idempotencyKey, intent.envelope, intent.signature, integrityToken)) {
-            is SubmitResponse.Accepted -> current.copyWith(state = r.state, transferId = r.transferId)
-            is SubmitResponse.Rejected -> current.copyWith(state = TransferState.FAILED, failureCode = r.code)
-            is SubmitResponse.StepUp -> current.copyWith(state = TransferState.NEEDS_STEP_UP)
-            SubmitResponse.Unknown -> current.copyWith(state = TransferState.UNKNOWN)  // never FAILED
+    suspend fun submit(intent: TransferIntentEntity, integrityToken: String?): TransferIntentEntity =
+        sendLock.withLock {
+            dao.upsert(intent.copyWith(state = TransferState.SUBMITTING))   // persisted before any byte is sent
+            scheduleReconcile()                              // and a worker queued, in case we die mid-request
+            send(intent, integrityToken)
         }
-        dao.upsert(current)
-        return current
+
+    private suspend fun send(intent: TransferIntentEntity, integrityToken: String?): TransferIntentEntity {
+        val result = when (val r = api.create(intent.idempotencyKey, intent.envelope, intent.signature, integrityToken)) {
+            is SubmitResponse.Accepted -> intent.copyWith(state = r.state, transferId = r.transferId)
+            is SubmitResponse.Rejected -> intent.copyWith(state = TransferState.FAILED, failureCode = r.code)
+            is SubmitResponse.StepUp -> intent.copyWith(state = TransferState.NEEDS_STEP_UP)  // UI gets the challenge by key
+            SubmitResponse.Unknown -> intent.copyWith(state = TransferState.UNKNOWN)  // never FAILED
+        }
+        dao.upsert(result)
+        return result
     }
 
     /** Single-flight: a second caller while a pass runs simply returns. */
@@ -711,17 +723,17 @@ class TransferRepository(
         if (!reconcileLock.tryLock()) return ReconcileResult.SOME_PENDING
         try {
             var pending = false
-            for (intent in dao.unresolved()) {
-                when (val lookup = api.statusByKey(intent.idempotencyKey)) {
+            for (key in dao.unresolvedKeys()) sendLock.withLock {
+                val intent = dao.unresolved(key) ?: return@withLock     // settled while we waited
+                when (val lookup = api.statusByKey(key)) {
                     is StatusLookup.Found ->
                         dao.upsert(intent.copyWith(state = lookup.state, transferId = lookup.transferId))
-                    StatusLookup.NeverReceived ->
-                        if (now() - intent.createdAtMillis < resendWindowMillis) {
-                            val after = submit(intent, integrityToken = null)   // same key, same bytes
-                            pending = pending || after.state == TransferState.UNKNOWN
-                        } else {
-                            dao.upsert(intent.copyWith(state = TransferState.FAILED, failureCode = "not_received"))
-                        }
+                    StatusLookup.NeverReceived -> {
+                        // Same key, same bytes. Too late? The server says challenge_expired, which is
+                        // definitive, and send() marks the intent FAILED.
+                        val after = send(intent, integrityToken = null)
+                        pending = pending || after.state == TransferState.UNKNOWN
+                    }
                     StatusLookup.Unavailable -> pending = true          // stay UNKNOWN, try later
                 }
             }
@@ -797,13 +809,13 @@ class ReconcileTransfersWorker @AssistedInject constructor(
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .build()
             WorkManager.getInstance(context)
-                .enqueueUniqueWork("reconcile-transfers", ExistingWorkPolicy.KEEP, request)
+                .enqueueUniqueWork("reconcile-transfers", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
     }
 }
 ```
 
-`KEEP` coalesces triggers into one worker. A new intent created while a pass runs is not lost: the pass returns `SOME_PENDING` or the next `ON_START` trigger picks it up.
+`APPEND_OR_REPLACE` rather than `KEEP`: with `KEEP`, an intent created just as a running pass finishes would get no worker of its own. Confirms are rare, so the chain stays short. A worker that starts at once simply waits for the send in flight and then finds nothing to do.
 
 ### Pinning and Certificate Transparency in the network security config
 
@@ -823,7 +835,7 @@ class ReconcileTransfersWorker @AssistedInject constructor(
 </network-security-config>
 ```
 
-The pins above are placeholders. Declarative pins apply to every HTTP stack in the app, including WebView and SDKs, which an OkHttp `CertificatePinner` does not; use `CertificatePinner` only when you need pins that change at run time.
+The pins above are placeholders. Declarative pins apply to every client that uses the platform's trust manager, including WebView and most SDKs, which an OkHttp `CertificatePinner` does not cover; use `CertificatePinner` only when you need pins that change at run time.
 
 ### A secure surface in Compose
 
@@ -880,7 +892,7 @@ I aim for exactly-once effect: at-least-once delivery plus idempotent processing
 
 ### Q2. What does the app do when it does not know whether a transfer succeeded?
 
-The intent goes to `UNKNOWN` and the UI says "Confirming your transfer". The repository queries the server by key straight away, then again on `ON_START`, on connectivity, on an FCM money event and from a unique WorkManager job. Found means adopt the server state. A definitive 404 inside a short window means resend the same signed bytes, which is safe; after the window it means "nothing was sent". If the lookup itself fails, the intent stays `UNKNOWN`. A false failure is worse than a short wait, because it causes a second payment.
+The intent goes to `UNKNOWN` and the UI says "Confirming your transfer". The repository queries the server by key straight away, then again on `ON_START`, on connectivity, on an FCM money event and from a unique WorkManager job. Found means adopt the server state. A definitive 404 means resend the same signed bytes, which is safe: either the transfer goes through once, or the signed challenge has expired and the server refuses it for good, and only then the app says "nothing was sent". If the lookup itself fails, the intent stays `UNKNOWN`. A false failure is worse than a short wait, because it causes a second payment.
 
 > [!SENIOR]
 > Name the distinction between "not found" and "lookup unavailable". Collapsing them, a common shortcut, is exactly how an executed transfer gets shown as failed during a backend incident.
@@ -903,15 +915,15 @@ Standard requests: prepare the token provider early, then request a token per se
 
 ### Q7. Where does each piece of work run when the user confirms a transfer?
 
-The prompt runs on the main thread from the activity. The signature is produced inside the authentication callback and handed to a coroutine. The submit runs in an application-scoped coroutine so back navigation does not cancel it; the ViewModel only awaits it and then observes the intent in Room. Room writes go through suspend DAOs, network through OkHttp on its own threads, Keystore generation on `Dispatchers.IO`. Recovery after process death is WorkManager unique work with a network constraint, expedited if quota allows. No foreground service: nothing here is long-running or user-initiated in the FGS sense.
+The prompt runs on the main thread from the activity. The signature is produced inside the authentication callback and handed to a coroutine. The submit runs in an application-scoped coroutine so back navigation does not cancel it; the ViewModel only awaits it and then observes the intent in Room. The reconcile work is enqueued before the request leaves. Room writes go through suspend DAOs, network through OkHttp on its own threads, Keystore generation on `Dispatchers.IO`. Recovery after process death is WorkManager unique work with a network constraint, expedited if quota allows. No foreground service: nothing here is long-running or user-initiated in the FGS sense.
 
 ### Q8. How do you defend against overlay attacks and malicious accessibility services?
 
-On the confirm button, ignore touches when the window is obscured (`filterTouchesWhenObscured`, or check the obscured flags on the `MotionEvent`), and on API 31 and above hide non-system overlays with `setHideOverlayWindows(true)` while sensitive screens are visible. Accessibility abuse cannot be blocked without hurting TalkBack users, so it becomes a signal: enabled non-system services and the Play Integrity app access risk verdict go to the risk engine, which steps up or holds. Screen recording and casting are blocked on sensitive windows with `FLAG_SECURE`, and recording callbacks on API 34 and 35 add signals. The theme is the same as everywhere in this design: the client mitigates what it can and reports the rest.
+On the confirm button, ignore touches when the window is obscured (`filterTouchesWhenObscured`, or check the obscured flags on the `MotionEvent`), and on API 31 and above hide non-system overlays with `setHideOverlayWindows(true)` while sensitive screens are visible. For accessibility abuse, `accessibilityDataSensitive` on API 34 and above hides sensitive views from services that are not declared accessibility tools, so TalkBack still works. Malware can lie in that declaration, so it is also a signal: enabled non-system services and the Play Integrity app access risk verdict go to the risk engine, which steps up or holds. Screen recording and casting are blocked on sensitive windows with `FLAG_SECURE`, and recording callbacks on API 34 and 35 add signals. The theme is the same as everywhere in this design: the client mitigates what it can and reports the rest.
 
 ### Q9. How do you store tokens now that `EncryptedSharedPreferences` is deprecated?
 
-Access token in memory only. Refresh token encrypted with AES-256-GCM under a Keystore key and written to DataStore; Tink with a Keystore-wrapped keyset is the library option. The key does not require user authentication, so a background refresh can run, but it is non-exportable and excluded from backups along with the file. Refresh requests are also signed by the device key, so a stolen refresh token is useless on another device. On restore to a new phone the key is gone, decryption fails, and the app treats that as a new device that must log in and bind again.
+Access token in memory only. Refresh token encrypted with AES-256-GCM under a Keystore key and written to DataStore; Tink with a Keystore-wrapped keyset is the library option. The key does not require user authentication, so a background refresh can run, but it is non-exportable and excluded from backups along with the file. Refresh requests are also signed by a second device key that needs no biometric, so a stolen refresh token is useless on another device. On restore to a new phone the key is gone, decryption fails, and the app treats that as a new device that must log in and bind again.
 
 ### Q10. How does Google Pay top-up work, and where does the money get credited?
 
@@ -919,7 +931,7 @@ The app checks `isReadyToPay`, shows the official button, builds a `PaymentDataR
 
 ### Q11. How do you keep transaction history readable offline and still secure?
 
-Room is the single source of truth for history, filled by a Paging `RemoteMediator`, so the list works offline. App-private storage alone is not enough because file-based encryption leaves it readable from first unlock even while locked, so the database uses SQLCipher with a random key wrapped by a Keystore key that requires an unlocked device. The UI shows an "as of" time when offline. Logout, account switch and remote revocation wipe the database, tokens, unsent intents and the account's key aliases. Money movement is disabled offline with an explanation.
+Room is the single source of truth for history, filled by a Paging `RemoteMediator`, so the list works offline. App-private storage alone is not enough because file-based encryption leaves it readable from first unlock even while locked, so the database uses SQLCipher with a random key wrapped by a Keystore key that requires an unlocked device. The transfer outbox is a separate database, because its worker must run while the phone is locked. The UI shows an "as of" time when offline. Logout, account switch and remote revocation wipe the database, tokens, unsent intents and the account's key aliases. Money movement is disabled offline with an explanation.
 
 ### Q12. Why not let users queue transfers offline?
 

@@ -149,7 +149,7 @@ The Play In-App Updates library (`com.google.android.play:app-update`, with `app
 
 Two signals let the app decide which to use:
 
-- **Update priority**, an integer from 0 to 5 set per release through the Play Developer API (`inAppUpdatePriority` on the track release) and read with `AppUpdateInfo.updatePriority()`. It cannot be set in the Play Console UI, and it cannot be changed after the release is created.
+- **Update priority**, an integer from 0 to 5 set per release through the Play Developer API (`inAppUpdatePriority` on the track release) and read with `AppUpdateInfo.updatePriority()`, which takes into account every version between the installed and the available one, on any track. It cannot be set in the Play Console UI, and it cannot be changed after the release is created.
 - **Client version staleness**, `AppUpdateInfo.clientVersionStalenessDays()`: days since the device learned about the update.
 
 A common policy: priority 4 or 5 means immediate; priority 2 or 3 means flexible, escalating to immediate after a number of stale days; 0 or 1 means flexible at most once in a while, or nothing.
@@ -234,7 +234,7 @@ Release day is a bad time to discover a policy problem, because review can rejec
 | Sensitive permissions | Declarations and justification for SMS and Call Log, all files access, background location, exact alarms and others; the photo and video permissions policy favours the system photo picker |
 | Foreground service types | Apps targeting Android 14 or higher declare each foreground service type they use, with a justification in Play Console |
 | Account deletion | Apps that let users create an account must offer account deletion in the app and through a web link |
-| Developer verification | Since 30 September 2026, certified devices in initial regions require apps from verified developers (Play handles registration for Play apps) |
+| Developer verification | Since 30 September 2026, certified devices in Brazil, Indonesia, Singapore and Thailand require apps installed from participating stores to come from verified developers; the global rollout continues in 2027 (Play handles registration for Play apps) |
 | Families, health, financial features | Extra declarations and requirements when they apply |
 | Policy status and inbox | Warnings with deadlines; missing one can block updates or remove the app |
 
@@ -279,20 +279,22 @@ class PlayRollout(
         val edits = publisher.edits()
         val editId = edits.insert(packageName, null).execute().id
         try {
-            // Keep the existing release name and notes by reading the current track first.
+            // Read the current track first: the new object would otherwise drop the release's
+            // name, notes, update priority and country targeting.
             val current = edits.tracks().get(packageName, editId, "production").execute()
             val existing = current.releases.orEmpty()
                 .firstOrNull { it.versionCodes.orEmpty().containsAll(release.versionCodes) }
-            // Model setters return the object, so call them directly rather than as properties.
             release.setName(existing?.name)
             release.setReleaseNotes(existing?.releaseNotes)
+            release.setInAppUpdatePriority(existing?.inAppUpdatePriority)
+            if (release.status == "inProgress") release.setCountryTargeting(existing?.countryTargeting)
 
             edits.tracks()
                 .update(packageName, editId, "production", Track().setReleases(listOf(release)))
                 .execute()
             edits.commit(packageName, editId).execute()
         } catch (e: Exception) {
-            // An uncommitted edit is discarded; delete it explicitly so it does not block others.
+            // Nothing goes live without a commit; delete the abandoned edit instead of letting it expire.
             runCatching { edits.delete(packageName, editId).execute() }
             throw e
         }
@@ -328,13 +330,14 @@ class RolloutGate(
 ) {
     fun decide(current: Double, candidate: VersionHealth, previous: VersionHealth): RolloutDecision {
         if (candidate.newTopCrash) return RolloutDecision.Halt("New top crash only in this version")
+        // Rates from a small sample are noise: neither halt nor advance on them.
+        if (candidate.sessions < minSessions) return RolloutDecision.Hold
         if (candidate.crashFreeUsers < previous.crashFreeUsers - crashTolerance) {
             return RolloutDecision.Halt("Crash-free users ${candidate.crashFreeUsers} vs ${previous.crashFreeUsers}")
         }
         if (candidate.anrRate > previous.anrRate * 1.2) {
             return RolloutDecision.Halt("ANR rate ${candidate.anrRate} vs ${previous.anrRate}")
         }
-        if (candidate.sessions < minSessions) return RolloutDecision.Hold // not enough data yet
         val next = steps.firstOrNull { it > current } ?: return RolloutDecision.Hold
         return RolloutDecision.Advance(next)
     }
@@ -367,6 +370,7 @@ import com.google.firebase.remoteconfig.ConfigUpdateListener
 import com.google.firebase.remoteconfig.FirebaseRemoteConfigException
 import com.google.firebase.remoteconfig.remoteConfig
 import com.google.firebase.remoteconfig.remoteConfigSettings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -388,7 +392,13 @@ class RemoteConfigFlags(isDebugBuild: Boolean) : FeatureFlags {
 
     /** Call at app start: fetch, then activate. Values apply to code that reads them afterwards. */
     suspend fun refresh() {
-        runCatching { config.fetchAndActivate().await() } // offline: keep cached or default values
+        try {
+            config.fetchAndActivate().await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Offline or throttled: keep cached or default values.
+        }
     }
 
     override fun isEnabled(flag: Flag): Boolean = config.getBoolean(flag.key)
@@ -396,7 +406,8 @@ class RemoteConfigFlags(isDebugBuild: Boolean) : FeatureFlags {
     override fun changes(): Flow<Unit> = callbackFlow {
         val registration = config.addOnConfigUpdateListener(object : ConfigUpdateListener {
             override fun onUpdate(update: ConfigUpdate) {
-                // Activate only kill-switch style keys immediately; others wait for the next start.
+                // Activate right away only when a kill switch changed. activate() applies every
+                // fetched value, so other flags must tolerate changing here too.
                 if (update.updatedKeys.any { it == Flag.LiveTrackingKillSwitch.key }) {
                     config.activate().addOnCompleteListener { trySend(Unit) }
                 }
@@ -445,6 +456,7 @@ import com.google.android.play.core.install.InstallStateUpdatedListener
 import com.google.android.play.core.install.model.AppUpdateType
 import com.google.android.play.core.install.model.InstallStatus
 import com.google.android.play.core.install.model.UpdateAvailability
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
 /** Decides which flow to use. Pure function, easy to unit test. */
@@ -470,22 +482,38 @@ class InAppUpdater(
     private val listener = InstallStateUpdatedListener { state ->
         if (state.installStatus() == InstallStatus.DOWNLOADED) onReadyToRestart()
     }
+    private var startedType: Int? = null
+
+    init {
+        // Register now, not when a flow starts: a download may outlive the previous activity.
+        manager.registerListener(listener)
+    }
+
+    /** Null when Play cannot answer, for example on a sideloaded or debug install. */
+    private suspend fun updateInfo(): AppUpdateInfo? = try {
+        manager.appUpdateInfo.await()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
 
     suspend fun checkForUpdate() {
-        val info = manager.appUpdateInfo.await()
+        val info = updateInfo() ?: return
         val type = chooseUpdateType(info) ?: return
-        if (type == AppUpdateType.FLEXIBLE) manager.registerListener(listener)
+        startedType = type
         manager.startUpdateFlowForResult(info, launcher, AppUpdateOptions.newBuilder(type).build())
     }
 
     /** Call from onResume: finish what an earlier session started. */
     suspend fun resumeIfNeeded() {
-        val info = manager.appUpdateInfo.await()
+        val info = updateInfo() ?: return
         when {
             // A flexible update finished downloading while the app was in the background.
             info.installStatus() == InstallStatus.DOWNLOADED -> onReadyToRestart()
             // An immediate update was interrupted: Play requires the app to resume it.
-            info.updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS ->
+            startedType != AppUpdateType.FLEXIBLE && // do not turn a flexible download into a blocking one
+                info.updateAvailability() == UpdateAvailability.DEVELOPER_TRIGGERED_UPDATE_IN_PROGRESS ->
                 manager.startUpdateFlowForResult(
                     info, launcher, AppUpdateOptions.newBuilder(AppUpdateType.IMMEDIATE).build(),
                 )
@@ -520,7 +548,8 @@ class MainActivity : ComponentActivity() {
             updateLauncher,
             onReadyToRestart = { /* show "Update ready, restart" UI */ },
         )
-        lifecycleScope.launch { updater.checkForUpdate() }
+        // Not after a rotation, or the prompt would show again.
+        if (savedInstanceState == null) lifecycleScope.launch { updater.checkForUpdate() }
     }
 
     override fun onResume() {
@@ -584,6 +613,7 @@ import android.app.Activity
 import com.google.android.play.core.review.ReviewInfo
 import com.google.android.play.core.review.ReviewManager
 import com.google.android.play.core.review.ReviewManagerFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 
 class ReviewPrompter(
@@ -595,14 +625,26 @@ class ReviewPrompter(
     /** Pre-fetch so the card can appear without delay at the right moment. */
     suspend fun prepare() {
         if (!policy.isEligible()) return
-        cached = runCatching { manager.requestReviewFlow().await() }.getOrNull()
+        cached = try {
+            manager.requestReviewFlow().await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null // no card this time; never an error for the user
+        }
     }
 
     /** Call after a positive, completed action, never from a "Rate us" button. */
     suspend fun maybeAsk(activity: Activity) {
         val info = cached ?: return
         cached = null
-        runCatching { manager.launchReviewFlow(activity, info).await() }
+        try {
+            manager.launchReviewFlow(activity, info).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Ignore: the normal flow continues either way.
+        }
         // The result says nothing about whether the user reviewed or saw the card.
         // Record only that we asked, so our own policy can space out attempts.
         policy.recordAsked()
@@ -640,7 +682,13 @@ class VersionGateChecker(
     data class VersionPolicy(val minSupported: Long, val latest: Long, val storeUrl: String)
 
     suspend fun check(): VersionGate {
-        val policy = runCatching { remote() }.getOrNull() ?: return VersionGate.Ok // fail open
+        val policy = try {
+            remote()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return VersionGate.Ok // fail open
+        }
         return when {
             currentVersionCode < policy.minSupported -> VersionGate.UpdateRequired(policy.storeUrl)
             currentVersionCode < policy.latest -> VersionGate.SoftNudge(policy.latest)
@@ -845,7 +893,13 @@ class UpdateViewModel(
 
     /** Returns the info to launch the flow with, or null if we should not prompt now. */
     suspend fun shouldPrompt(): AppUpdateInfo? {
-        val info = manager.appUpdateInfo.await()
+        val info = try {
+            manager.appUpdateInfo.await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null // Play cannot answer: sideloaded or debug install, no Play Store
+        }
         if (info.installStatus() == InstallStatus.DOWNLOADED) {
             _state.value = UpdateUiState.ReadyToInstall // finished while we were away
             return null
@@ -893,9 +947,11 @@ fun UpdateBanner(viewModel: UpdateViewModel, snackbarHostState: SnackbarHostStat
         }
     }
 
-    if (state is UpdateUiState.Downloading) {
+    // Capture the value: a cast inside the lambda could run after the state has moved on.
+    val downloading = state as? UpdateUiState.Downloading
+    if (downloading != null) {
         LinearProgressIndicator(
-            progress = { (state as UpdateUiState.Downloading).percent / 100f },
+            progress = { downloading.percent / 100f },
             modifier = Modifier.fillMaxWidth(),
         )
     }

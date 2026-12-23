@@ -32,7 +32,7 @@ flowchart LR
 - In **Views**, each `View` fills in its own node: text, `contentDescription`, class name (which TalkBack turns into a role such as "Button"), checked state, actions. You customise it with `AccessibilityDelegateCompat` or the `ViewCompat` helpers.
 - In **Compose**, there is one `AndroidComposeView` in the View hierarchy. Composables contribute **semantics** through modifiers (`clickable`, `toggleable`, `semantics`, text and image composables), which form a **semantics tree** alongside the layout tree. A delegate inside `AndroidComposeView` translates semantics nodes into virtual `AccessibilityNodeInfo`s and routes actions back to the right `onClick` or custom action.
 
-When TalkBack focuses a node it reads, in order: the label (text or content description), the role, the state ("checked", "expanded", or your `stateDescription`), and hints such as "Double-tap to activate" or the click label you supplied.
+When TalkBack focuses a node it reads the state ("checked", "expanded", or your `stateDescription`), the label (text or content description) and the role, by default in that order (the user can change the order in TalkBack's verbosity settings), then hints such as "Double-tap to activate" or the click label you supplied.
 
 ### Semantics properties in Views and Compose
 
@@ -82,11 +82,11 @@ When content changes without a focus change (a validation error, a cart total, a
 - A **pane title** on dialogs, bottom sheets and screens so their appearance is announced.
 - Moving accessibility focus to a newly shown error field.
 
-`View.announceForAccessibility` was deprecated in Android 16 (API 36): it interrupts whatever the user is doing and does nothing for braille or Switch Access users. Treat it as a last resort in legacy code.
+`View.announceForAccessibility` was deprecated in Android 16 (API 36): the spoken announcement can interrupt or be missed, and it gives nothing lasting to assistive technologies other than speech. Treat it as a last resort in legacy code.
 
 ### Touch targets
 
-Material and the Android accessibility guidelines ask for touch targets of at least **48 x 48 dp**, even when the visible icon is 24 dp. Compose Material 3 components enforce this through `Modifier.minimumInteractiveComponentSize()`, which reserves the space and extends the touch area (controlled by `LocalMinimumInteractiveComponentSize`). Custom clickable composables do not get it automatically: add it, or use `IconButton`. In Views, set `minWidth`/`minHeight` or padding, or extend the hit area with a `TouchDelegate`. Accessibility Scanner flags anything smaller.
+Material and the Android accessibility guidelines ask for touch targets of at least **48 x 48 dp**, even when the visible icon is 24 dp. Compose already extends the touch area of a smaller `clickable` to 48 dp, but it reserves no layout space, so neighbouring targets can overlap. Material 3 components add `Modifier.minimumInteractiveComponentSize()`, which reserves the space (controlled by `LocalMinimumInteractiveComponentSize`). Custom clickable composables do not reserve it automatically: add the modifier, or use `IconButton`. In Views, set `minWidth`/`minHeight` or padding, or extend the hit area with a `TouchDelegate`. Accessibility Scanner flags anything smaller.
 
 ### Font scaling to 200% and non-linear scaling
 
@@ -137,8 +137,8 @@ Resources live in qualified directories: `values-fr`, `values-es-rMX`, `values-b
 flowchart TD
   A["User locale list: es-MX, then en-GB"] --> B["values-es-rMX exists?"]
   B -->|"yes"| C["Use es-MX"]
-  B -->|"no"| D["Another Spanish such as values-es-rUS or values-es?"]
-  D -->|"yes"| E["Use the closest Spanish, preferring es-419 for Latin American locales"]
+  B -->|"no"| D["Parents es-419 then es, or another region such as es-rUS?"]
+  D -->|"yes"| E["Use the closest Spanish"]
   D -->|"no"| F["Next locale en-GB: values-en-rGB or values-en?"]
   F -->|"yes"| G["Use English"]
   F -->|"no"| H["Default values directory"]
@@ -167,19 +167,19 @@ Numbers, currencies, dates, times, units and lists must be formatted for the use
 | Number | `"%.2f".format(x)` with default locale assumptions, or string concatenation | `NumberFormat.getInstance(locale)`, `android.icu.text.NumberFormat` |
 | Money | `"$" + amount` | `NumberFormat.getCurrencyInstance(locale)` with the currency from the server, `BigDecimal` amounts |
 | Date | `SimpleDateFormat("MM/dd/yyyy")` | `DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)`, `DateFormat.getBestDateTimePattern(locale, "MMMd")` |
-| Time | Always 12-hour | `DateFormat.is24HourFormat(context)` or the skeleton `"jm"` |
+| Time | Always 12-hour | `DateFormat.is24HourFormat(context)` to choose the skeleton `"Hm"` or `"hm"` (`"jm"` follows the locale, not the user's 24-hour setting) |
 | Relative time | "3 days ago" hard-coded | `DateUtils.getRelativeTimeSpanString`, `android.icu.text.RelativeDateTimeFormatter` |
 | Lists | `joinToString(", ")` | `android.icu.text.ListFormatter.getInstance(locale)` |
 
 Use `Locale.US` (or `Locale.ROOT`) deliberately for machine formats: protocol strings, file names, `toLowerCase` of identifiers. The classic bug is `"TITLE".lowercase()` with the default locale in Turkish, where `I` lowercases to the dotless `ı`.
 
-Android 14 added **regional preferences** (temperature unit, first day of week, hour cycle, calendar, numbering system) that users set separately from language; AndroidX `LocalePreferences` reads them, and the formatter APIs above respect the extensions they add to the locale.
+Android 14 added **regional preferences** (temperature unit, first day of week, numbering system) that users set separately from language. They are added to the locale as extensions; AndroidX `LocalePreferences` reads them (and the hour cycle and calendar type). ICU formatters follow the numbering system, but you apply the temperature unit and first day of week yourself.
 
 ### Right-to-left layouts
 
 Arabic, Hebrew, Persian and Urdu run right to left, and the whole layout mirrors: navigation icons, back arrows, progress, padding.
 
-- Declare `android:supportsRtl="true"` and use `start`/`end` instead of `left`/`right` (Lint flags `RtlHardcoded`). Compose layouts mirror automatically through `LocalLayoutDirection`; `Modifier.padding(start = ...)` follows it, while `absolutePadding` and `Modifier.offset(x = ...)` with fixed signs do not.
+- Declare `android:supportsRtl="true"` and use `start`/`end` instead of `left`/`right` (Lint flags `RtlHardcoded`). Compose layouts mirror automatically through `LocalLayoutDirection`; `Modifier.padding(start = ...)` and `Modifier.offset(x = ...)` follow it, while `absolutePadding`, `absoluteOffset`, `graphicsLayer { translationX }` and `Canvas` coordinates do not.
 - Mirror directional icons (`android:autoMirrored="true"` on vector drawables; Material's `Icons.AutoMirrored` set in Compose). Do not mirror icons that represent real objects or time (a clock, a play button in most guidelines, a checkmark).
 - **Bidirectional text**: a user name in Latin script inside an Arabic sentence, or a phone number, can render in the wrong order. Wrap inserted values with `BidiFormatter.unicodeWrap` or use isolates (`\u2068 ... \u2069`).
 - Test with the **pseudolocales**: `en-XA` (accented, expanded English, finds hard-coded and truncated strings) and `ar-XB` (mirrored, finds RTL problems), enabled with `isPseudoLocalesEnabled = true` on a debug build type.
@@ -285,7 +285,7 @@ fun ConversationRow(
 }
 ```
 
-TalkBack reads the row as "Ana Silva, See you at six, 3 unread messages, double-tap to open conversation, actions available", then the star as "Star, toggle button, not checked". `IconToggleButton` already enforces a 48 dp touch target.
+With default settings TalkBack reads the row roughly as "3 unread messages, Ana Silva, See you at six, double-tap to open conversation, actions available", then the star as "Not checked, Star, checkbox" (the toggle's role is `Role.Checkbox`). `IconToggleButton` already enforces a 48 dp touch target.
 
 ### Headings, traversal groups, live regions and decorative content
 
@@ -330,7 +330,7 @@ fun CheckoutSummary(totalText: String, errorText: String?, onPay: () -> Unit) {
         Text(totalText, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
 
         if (errorText != null) {
-            // Read the error before the pay button when it is present.
+            // Already before the button in the layout; -1f moves it to the very front, before the heading.
             Text(errorText, modifier = Modifier.semantics {
                 liveRegion = LiveRegionMode.Polite
                 traversalIndex = -1f
@@ -425,13 +425,13 @@ class SwitchLikeDelegate(private val isOn: () -> Boolean) : AccessibilityDelegat
 }
 ```
 
-In a `RecyclerView`, `addAccessibilityAction` adds a new action on every bind; remove the previous one with `ViewCompat.removeAccessibilityAction(row, id)` or use `replaceAccessibilityAction`, otherwise recycled rows accumulate "Delete" actions for old items.
+In a `RecyclerView`, adding an action with the same label replaces the old one, so rebinding "Delete" is safe. An action whose label changes ("Mute Ana") or that the new item does not support stays on the recycled row: keep its id and call `ViewCompat.removeAccessibilityAction(row, id)`. A view can hold at most 32 actions added this way.
 
 ### Automated accessibility checks in tests
 
 ```kotlin
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.espresso.accessibility.AccessibilityChecks
@@ -470,7 +470,7 @@ dependencies {
 }
 ```
 
-Pair these with screenshot tests rendered at `fontScale = 2f` and in `ar-XB`, so clipping and mirroring regressions fail CI. `@PreviewFontScale` and `@PreviewLightDark` give the same coverage in previews while developing.
+Pair these with screenshot tests rendered at `fontScale = 2f` and in `ar-XB`, so clipping and mirroring regressions fail CI. `@PreviewFontScale` and a `@Preview(locale = "ar")` show the same cases while developing.
 
 ### Plurals, formatting and bidi-safe insertion
 
@@ -522,6 +522,10 @@ class Formatters(private val context: Context) {
     fun price(amount: BigDecimal, currencyCode: String): String =
         NumberFormat.getCurrencyInstance(locale).apply {
             currency = Currency.getInstance(currencyCode) // currency comes from data, not locale
+            // Setting the currency keeps the locale's decimals: JPY needs 0, KWD needs 3.
+            val digits = currency.defaultFractionDigits.coerceAtLeast(0)
+            minimumFractionDigits = digits
+            maximumFractionDigits = digits
         }.format(amount)
 
     fun date(date: LocalDate): String =
@@ -578,12 +582,20 @@ import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.os.LocaleListCompat
 import com.google.android.play.core.splitinstall.SplitInstallManagerFactory
 import com.google.android.play.core.splitinstall.SplitInstallRequest
+import com.google.android.play.core.splitinstall.SplitInstallStateUpdatedListener
+import com.google.android.play.core.splitinstall.model.SplitInstallSessionStatus
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.tasks.await
 import java.util.Locale
 
 class LanguageSwitcher(private val context: Context) {
 
     private val splitInstall = SplitInstallManagerFactory.create(context)
+    private val endStates = setOf(
+        SplitInstallSessionStatus.INSTALLED,
+        SplitInstallSessionStatus.FAILED,
+        SplitInstallSessionStatus.CANCELED,
+    )
 
     /** Null tag means "follow the system language". */
     suspend fun switchTo(languageTag: String?) {
@@ -594,19 +606,33 @@ class LanguageSwitcher(private val context: Context) {
         val locale = Locale.forLanguageTag(languageTag)
         if (locale.language !in splitInstall.installedLanguages) {
             // The resources for this language were never installed from the bundle.
-            val request = SplitInstallRequest.newBuilder().addLanguage(locale).build()
-            splitInstall.startInstall(request).await()
-            // Production code observes SplitInstallStateUpdatedListener until INSTALLED.
+            installLanguage(locale) // throws if it fails: the caller keeps the old language
         }
         // Recreates activities with the new locale; persisted by the system or AppCompat.
         AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(languageTag))
+    }
+
+    private suspend fun installLanguage(locale: Locale) {
+        val finished = CompletableDeferred<Int>()
+        val listener = SplitInstallStateUpdatedListener { state ->
+            val ours = state.languages().any { Locale.forLanguageTag(it).language == locale.language }
+            if (ours && state.status() in endStates) finished.complete(state.status())
+        }
+        splitInstall.registerListener(listener) // before the request, so no update is missed
+        try {
+            val request = SplitInstallRequest.newBuilder().addLanguage(locale).build()
+            splitInstall.startInstall(request).await() // only means "request accepted"
+            check(finished.await() == SplitInstallSessionStatus.INSTALLED) { "Language install failed" }
+        } finally {
+            splitInstall.unregisterListener(listener)
+        }
     }
 
     fun current(): String? = AppCompatDelegate.getApplicationLocales().toLanguageTags().ifEmpty { null }
 }
 ```
 
-Call `setApplicationLocales` from the main thread, after the language split is installed. On API 33+ this delegates to `LocaleManager` and the choice also appears in system settings.
+Call `setApplicationLocales` from the main thread, after the language split is installed. Activities also need `SplitCompat.installActivity(this)` in `attachBaseContext` to see a split that arrived while the app was running. On API 33+ `setApplicationLocales` delegates to `LocaleManager` and the choice also appears in system settings.
 
 ## Pitfalls and interview traps
 
@@ -626,7 +652,7 @@ Call `setApplicationLocales` from the main thread, after the language split is i
 > **"Font scaling is just `textSize * fontScale`."** Since Android 14 scaling is non-linear up to 200%, so manual multiplication is wrong for large text. Use sp and the platform conversions (`TypedValue.applyDimension`, `Density.toDp` in Compose).
 
 > [!TRAP]
-> **"Locale and language are the same thing."** A user can read English with German number formats and Monday as the first day of week. Language picks resources; the locale with its regional preferences picks formats, and both can differ per app since Android 13.
+> **"Locale and language are the same thing."** A user can read English with German number formats and Monday as the first day of week. Language picks resources; the locale with its regional preferences picks formats, and the app's locale can differ from the system's since Android 13.
 
 > [!WARNING]
 > **Fixed heights clip text at large font sizes.** A 48 dp `height` on a button or list row looks fine at 100% and cuts off half the label at 200%. Use `heightIn(min = ...)` or `minHeight`, and include a 200% screenshot test for core screens.
@@ -675,11 +701,11 @@ A classic case is a floating action button that should be read after the list co
 
 Use a **live region** on the content that changes: `liveRegion = LiveRegionMode.Polite` in Compose or `android:accessibilityLiveRegion="polite"` in Views. TalkBack reads the new content after current speech, without moving focus. Use `Assertive` only for urgent interruptions. For new dialogs and sheets, set a **pane title** so their appearance is announced, and move accessibility focus to error fields after a failed submit.
 
-`announceForAccessibility` is deprecated since Android 16 because it interrupts and does not reach braille or switch users; it is a last resort in legacy code.
+`announceForAccessibility` is deprecated since Android 16 because a one-off spoken announcement is easily missed or interrupts, and does not serve non-speech assistive technologies; it is a last resort in legacy code.
 
 ### Q7. What are the touch target rules and how do Compose and Views handle them?
 
-Touch targets should be at least 48 x 48 dp, regardless of the icon's visual size, with enough spacing that adjacent targets do not overlap. Compose Material 3 components apply `minimumInteractiveComponentSize()`, which reserves at least 48 dp of layout space and extends the pointer input area; custom clickable composables need the modifier added explicitly. In Views, use `minWidth`/`minHeight`, padding, or a `TouchDelegate` on the parent to extend the hit area of a small view. Accessibility Scanner and the ATF checks in Espresso and Compose tests flag small targets.
+Touch targets should be at least 48 x 48 dp, regardless of the icon's visual size, with enough spacing that adjacent targets do not overlap. Compose Material 3 components apply `minimumInteractiveComponentSize()`, which reserves at least 48 dp of layout space; Compose itself extends the pointer input area of small targets, but without reserved space neighbours can overlap, so custom clickable composables need the modifier added explicitly. In Views, use `minWidth`/`minHeight`, padding, or a `TouchDelegate` on the parent to extend the hit area of a small view. Accessibility Scanner and the ATF checks in Espresso and Compose tests flag small targets.
 
 ### Q8. What changed with font scaling in Android 14, and how do you build layouts that survive 200%?
 
@@ -707,7 +733,7 @@ Automation cannot judge meaning: whether a label makes sense out of context ("Cl
 
 ### Q11. How does Android choose which localized resources to use?
 
-The user has an ordered locale list (Android 7+). For each locale in order, the resource system looks for the best matching qualified folder: exact language and region, then the same language with another region using ICU's knowledge of related locales (for example `es-419` for Latin American Spanish variants), then the bare language. If nothing matches the first locale, it tries the next one, and finally the default unqualified folder. Scripts use the BCP 47 folder form (`values-b+sr+Latn`). The default folder must therefore contain every string, or a lookup that falls through crashes.
+The user has an ordered locale list (Android 7+). For each locale in order, the resource system looks for the best matching qualified folder: exact language and region, then its parent locales in ICU's data (`es-MX` goes to `es-419`, then `es`), then another region of the same language. If nothing matches the first locale, it tries the next one, and finally the default unqualified folder. Scripts use the BCP 47 folder form (`values-b+sr+Latn`). The default folder must therefore contain every string, or a lookup that falls through crashes.
 
 ### Q12. How do plurals work, and what goes wrong?
 
@@ -717,7 +743,7 @@ Mistakes: using `zero` for English empty states (never selected), forgetting the
 
 ### Q13. How do you support right-to-left languages?
 
-`android:supportsRtl="true"`; `start`/`end` everywhere instead of `left`/`right` (Lint enforces it); Compose mirrors automatically through `LocalLayoutDirection`, so avoid absolute padding and hard-coded offsets. Auto-mirror directional icons (back arrows, chevrons, "send"), but not icons of real objects. Wrap user-provided or mixed-direction text with `BidiFormatter` so names, numbers and URLs render in the right order. Animations and gestures that imply direction (a swipe-to-go-back hint, a carousel) must flip too.
+`android:supportsRtl="true"`; `start`/`end` everywhere instead of `left`/`right` (Lint enforces it); Compose mirrors automatically through `LocalLayoutDirection`, so avoid `absolutePadding`, `absoluteOffset` and raw `translationX`. Auto-mirror directional icons (back arrows, chevrons, "send"), but not icons of real objects. Wrap user-provided or mixed-direction text with `BidiFormatter` so names, numbers and URLs render in the right order. Animations and gestures that imply direction (a swipe-to-go-back hint, a carousel) must flip too.
 
 Test with the `ar-XB` pseudolocale in debug builds, which mirrors the layout and reveals hard-coded directions without needing translations.
 
@@ -731,7 +757,7 @@ To implement: declare supported languages in a `LocaleConfig` (generated by AGP 
 
 Never hard-code a pattern. Use locale-aware formatters: `NumberFormat.getInstance` and `getCurrencyInstance` (with the currency code from the data, since a user in Germany can pay in pounds), `DateTimeFormatter.ofLocalizedDate` or skeletons through `DateFormat.getBestDateTimePattern`, `DateFormat.is24HourFormat` for times, ICU `RelativeDateTimeFormatter`, `ListFormatter` and `MeasureFormat` for relative times, lists and units. Keep money in `BigDecimal` or minor units, never `Double`.
 
-Use the app's locale from the current configuration (which respects per-app language), and use `Locale.ROOT` for machine-readable output. Respect Android 14 regional preferences such as first day of week and temperature unit, which the formatters pick up from locale extensions.
+Use the app's locale from the current configuration (which respects per-app language), and use `Locale.ROOT` for machine-readable output. Respect Android 14 regional preferences such as first day of week and temperature unit: read them with `LocalePreferences`, because converting a temperature or laying out a calendar is your code's job.
 
 ### Q16. How would you build a localization pipeline for a team shipping every two weeks?
 
@@ -751,7 +777,7 @@ Make it default rather than heroic. Put it in the design system: components with
 
 ### Q18. What happens to a running app when the user changes language or font size, and how do you handle it?
 
-Both are configuration changes (`locale`/`layoutDirection` and `fontScale`). By default the activity is recreated, which reloads resources and is the right behaviour for these changes: do not opt out with `configChanges` unless you are prepared to reload every string and dimension yourself. Android 17 stops restarting activities by default for some changes (keyboard, navigation, touchscreen, colour mode) for apps targeting 37, but locale and font scale still recreate.
+Both are configuration changes (`locale`/`layoutDirection` and `fontScale`). By default the activity is recreated, which reloads resources and is the right behaviour for these changes: do not opt out with `configChanges` unless you are prepared to reload every string and dimension yourself. Android 17 stops restarting activities by default for some changes (keyboard, navigation, touchscreen, and colour mode in the HDR or wide-gamut sense) for apps targeting 37, but locale and font scale still recreate.
 
 What you must handle: state survives through `ViewModel` and saved state; anything holding resolved strings outside the UI (ViewModels holding formatted text, notification channel names, widgets, cached server responses in the old language) must refresh. A good rule is that ViewModels expose data and resource IDs, and the UI layer resolves strings, so recreation picks up the new language automatically.
 
@@ -771,7 +797,7 @@ fun QuantityStepper(name: String, quantity: Int, onChange: (Int) -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.semantics(mergeDescendants = true) {
-            // One node: "Coffee beans quantity, 2", adjustable with custom actions.
+            // The group's own stop: "2, Coffee beans quantity", adjustable with custom actions.
             contentDescription = "$name quantity"
             stateDescription = quantity.toString()
             customActions = listOf(
@@ -792,13 +818,13 @@ fun QuantityStepper(name: String, quantity: Int, onChange: (Int) -> Unit) {
 ```
 
 1. **Unlabelled icons**: every `IconButton` gets a `contentDescription` that names the action and its object.
-2. **Stepper context**: one merged node with a label, a state description and increase or decrease actions (the buttons stay usable for touch and Switch Access).
+2. **Stepper context**: a merged node with a label, a state description and increase or decrease actions. The two buttons are clickable, so they keep their own stops, now with full labels.
 3. **Silent total**: a `Polite` live region on the total text.
-4. **Small coupon link**: make it a `TextButton` or add `minimumInteractiveComponentSize()`, which gives a 48 dp target.
+4. **Small coupon link**: make it a `TextButton` or add `minimumInteractiveComponentSize()`, which reserves a 48 dp target.
 5. **Clipped Pay button**: remove the fixed `height(48.dp)`, use the default Material button (minimum height), put the screen content in a `verticalScroll` with the button in a bottom bar that can grow.
 6. **Prevent regressions**: `enableAccessibilityChecks()` in the checkout UI test, a screenshot test at `fontScale = 2f`, and a TalkBack walkthrough in the PR description.
 
-Trade-off: merging the stepper improves the screen reader experience but hides the individual buttons from TalkBack; the custom actions restore the function, and Switch Access still reaches the buttons. Real code uses string resources and plurals for every label.
+Trade-off: the stepper costs three stops (the group and two buttons). Hiding the buttons with `clearAndSetSemantics { }` leaves one stop with custom actions, but other services such as Switch Access and Voice Access then lose the visible buttons too. Real code uses string resources and plurals for every label.
 
 ### Problem 2: Add an in-app language picker to an app shipped as an App Bundle
 
@@ -830,7 +856,12 @@ class CartLineFormatter(private val context: Context) {
         val locale = context.resources.configuration.locales[0]
         val items = context.resources.getQuantityString(R.plurals.cart_items, itemCount, itemCount)
         val price = NumberFormat.getCurrencyInstance(locale)
-            .apply { currency = Currency.getInstance(currencyCode) }
+            .apply {
+                currency = Currency.getInstance(currencyCode)
+                val digits = currency.defaultFractionDigits.coerceAtLeast(0) // JPY 0, EUR 2, KWD 3
+                minimumFractionDigits = digits
+                maximumFractionDigits = digits
+            }
             .format(total)
         val pattern = android.text.format.DateFormat.getBestDateTimePattern(locale, "EEEMMMd")
         val date = DateTimeFormatter.ofPattern(pattern, locale).format(deliveryDate)

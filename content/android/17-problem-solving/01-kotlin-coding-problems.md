@@ -74,7 +74,7 @@ Lookup, insert and remove are O(1) on average. Java 8+ `HashMap` turns a long co
 | `array[i]`, `list[i]` on `ArrayList`, `s[i]` | O(1) | `s[i]` is a UTF-16 code unit |
 | `list.add(x)`, `removeAt(lastIndex)` | O(1), add amortised | Contiguous array of references |
 | `list.add(0, x)`, `removeAt(0)` | O(n) | Shifts every element |
-| `ArrayDeque` add or remove at either end | O(1) | Ring buffer |
+| `ArrayDeque` add or remove at either end | O(1), add amortised | Ring buffer that grows |
 | `list.contains`, `indexOf`, `s.indexOf` | O(n) | Linear scan |
 | `sorted()`, `sortBy`, `IntArray.sort()` | O(n log n) | Object sorts are stable, primitive sorts need not be |
 | `map[key]`, `set.contains`, `map[key] = v` | O(1) average | Treeified buckets cap the worst case at O(log n) |
@@ -546,10 +546,10 @@ Return how many contiguous subarrays sum to `k`. Values can be negative.
 #### Solution
 
 ```kotlin
-fun countSubarraysWithSum(nums: IntArray, k: Int): Int {
+fun countSubarraysWithSum(nums: IntArray, k: Int): Long {
     val prefixCounts = HashMap<Long, Int>().apply { put(0L, 1) } // The empty prefix.
     var sum = 0L
-    var count = 0
+    var count = 0L
     for (n in nums) {
         sum += n
         count += prefixCounts.getOrDefault(sum - k, 0)
@@ -565,7 +565,7 @@ fun main() {
 }
 ```
 
-**Kotlin notes.** The prefix sum is a `Long` because a long run of large values overflows `Int` silently. `sum - k` mixes `Long` and `Int` and promotes to `Long`, so the lookup key type matches; if `sum` were an `Int` and the map keyed by `Long`, `getOrDefault(sum - k, 0)` would not compile, which is a useful thing for the type checker to catch. Seeding the map with the empty prefix counts subarrays that start at index 0.
+**Kotlin notes.** The prefix sum is a `Long` because a long run of large values overflows `Int` silently. `sum - k` mixes `Long` and `Int` and promotes to `Long`, so the lookup key type matches; if `sum` were an `Int` and the map keyed by `Long`, `getOrDefault(sum - k, 0)` would not compile, which is a useful thing for the type checker to catch. The count is a `Long` too: 65,536 zeros with k = 0 already have more than `Int.MAX_VALUE` matching subarrays. Seeding the map with the empty prefix counts subarrays that start at index 0.
 
 ### Two pointers and sliding window
 
@@ -828,7 +828,7 @@ fun main() {
 }
 ```
 
-**Kotlin notes.** Identity comparison (`===`, `!==`) is the whole point: two different nodes with equal values are not the same position. `fast?.next != null` lets the compiler treat `fast` as non-null inside the loop, so `fast.next` needs no `!!`. A `HashSet<ListNode>` would work only because `ListNode` is a plain class with identity `hashCode`; with a data class it would hash the whole remaining list on every insert and loop forever on the cycle.
+**Kotlin notes.** Identity comparison (`===`, `!==`) is the whole point: two different nodes with equal values are not the same position. `fast?.next != null` lets the compiler treat `fast` as non-null inside the loop, so `fast.next` needs no `!!`. A `HashSet<ListNode>` would work only because `ListNode` is a plain class with identity `hashCode`; with a data class it would hash the whole remaining list on every insert and, on a cycle, recurse until a `StackOverflowError`.
 
 ### Trees and graphs
 
@@ -1464,7 +1464,7 @@ fun main() {
 **Kotlin notes.** `System.nanoTime()` is monotonic, so changing the device clock cannot open or close the window; `System.currentTimeMillis()` can jump. On Android, `SystemClock.elapsedRealtimeNanos()` is the monotonic clock that keeps counting in deep sleep, which matters for limits measured in minutes. A trailing lambda fills the `nowNanos` parameter, which keeps the test code short. `@Synchronized` is enough because the critical sections are tiny and never suspend; for a suspending API you would use a coroutine `Mutex` and `withLock`. `computeIfAbsent` runs the factory at most once per key, so two threads cannot create two limiters for the same user.
 
 > [!SENIOR]
-> In an app, a client-side limiter protects your own backend from a bug (a retry loop, a scroll listener firing requests) and smooths analytics bursts. It never replaces the server's limit. Say what happens when a call is refused (queue it, drop it, or surface an error) and honour `Retry-After` on HTTP 429 responses, for example in an OkHttp interceptor that turns a 429 into a delayed retry with backoff.
+> In an app, a client-side limiter protects your own backend from a bug (a retry loop, a scroll listener firing requests) and smooths analytics bursts. It never replaces the server's limit. Say what happens when a call is refused (queue it, drop it, or surface an error) and honour `Retry-After` on HTTP 429 responses, for example by retrying an idempotent call after a suspending `delay` with backoff; sleeping inside an OkHttp interceptor would block one of its threads.
 
 ## Recap
 

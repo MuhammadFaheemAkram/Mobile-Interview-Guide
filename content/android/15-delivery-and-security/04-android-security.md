@@ -77,8 +77,8 @@ The **authorisations** you set at creation are enforced inside secure hardware, 
 | `KeyGenParameterSpec` option | Effect | API level |
 | --- | --- | --- |
 | `setUserAuthenticationRequired(true)` with `setUserAuthenticationParameters(timeout, AUTH_BIOMETRIC_STRONG or AUTH_DEVICE_CREDENTIAL)` | Key usable only after the user authenticates; timeout 0 means every use needs its own authentication through a `CryptoObject` | Parameters method 30+ |
-| `setInvalidatedByBiometricEnrollment(true)` (default when auth is required) | Adding a fingerprint or face permanently invalidates the key (`KeyPermanentlyInvalidatedException`) | 24+ |
-| `setUnlockedDeviceRequired(true)` | Key unusable while the device is locked | 28+ |
+| `setInvalidatedByBiometricEnrollment(true)` (default) | Adding a fingerprint or face permanently invalidates the key (`KeyPermanentlyInvalidatedException`). Applies only to per-use keys that accept biometrics alone, not to keys that also accept the device credential | 24+ |
+| `setUnlockedDeviceRequired(true)` | Key unusable while the device is locked | 28+, but buggy on Android 12 to 14; the docs advise using it only on 15+ |
 | `setIsStrongBoxBacked(true)` | Key lives in StrongBox; throws `StrongBoxUnavailableException` if absent | 28+ |
 | `setAttestationChallenge(bytes)` | Produces an attestation certificate chain for the key | 24+ |
 | `setRandomizedEncryptionRequired(true)` (default) | The Keystore picks the IV; you cannot supply your own for encryption | 23+ |
@@ -101,7 +101,7 @@ Key attestation lets a server verify that a key was generated in secure hardware
 - the **root of trust**: verified boot state (Verified, SelfSigned, Unverified, Failed) and whether the bootloader is locked,
 - the OS version and patch levels, and the attesting application's package name and signing certificate digest.
 
-The server verifies the chain up to a **Google attestation root**, checks revocation against Google's published status list, and checks the challenge and fields. In February 2026 Google introduced a new attestation root (an ECDSA P-384 key) alongside the old one, and from 10 April 2026 devices using Remote Key Provisioning chain only to the new root. A verifier that hard-coded the old root rejects most modern devices. Keep **both** roots, because factory-provisioned devices still chain to the old one.
+The server verifies the chain up to a **Google attestation root**, checks revocation against Google's published status list, and checks the challenge and fields. In February 2026 Google introduced a new attestation root (an ECDSA P-384 key) alongside the old one, and from 10 April 2026 devices using Remote Key Provisioning chain only to the new root. A verifier that hard-coded the old root rejects most modern devices. Keep **both** roots, because factory-provisioned devices still chain to the old one. Chains for post-quantum keys end at a third root, an ML-DSA-87 key.
 
 Key attestation is what Play Integrity builds on for its device verdicts on Android 13+, and you can use it directly when you need device binding without Google Play (for example on devices without Play services, or for enterprise apps).
 
@@ -161,13 +161,13 @@ The real risk of pinning is **bricking**: if the server's key changes and no pin
 
 **Certificate Transparency (CT)** requires that a server certificate was logged in public, append-only CT logs, proven by Signed Certificate Timestamps (SCTs) embedded in the certificate or delivered in the TLS handshake. A CA that issues a certificate for your domain, by mistake or under compromise, cannot do so silently, because the certificate must appear in logs that domain owners monitor.
 
-On Android 16 apps could opt in with `<certificateTransparency enabled="true"/>`. For apps targeting **Android 17 (API 37)**, CT is **enabled by default** for TLS connections that use the platform trust; apps can opt out per domain with `enabled="false"`. Android 17 also enables Encrypted Client Hello (ECH) for apps targeting 37, which hides the server name from passive observers when the server supports it.
+On Android 16 apps could opt in with `<certificateTransparency enabled="true"/>`. For apps targeting **Android 17 (API 37)**, CT is **enabled by default** for TLS connections that use the platform trust; apps can opt out per domain with `enabled="false"`. Android 17 also enables Encrypted Client Hello (ECH) for apps targeting 37, which hides the server name from passive observers when both the app's networking library and the server support it.
 
-What this means in an interview: CT removes much of the "rogue CA" risk that justified pinning for ordinary apps. Pinning still has a place in high-risk apps (banking, payments, enterprise) but its operational risk should be weighed against what CT already gives you. Private PKI endpoints (internal CAs, some IoT backends) may not have SCTs; test them when you raise `targetSdk` to 37.
+What this means in an interview: CT removes much of the "rogue CA" risk that justified pinning for ordinary apps. Pinning still has a place in high-risk apps (banking, payments, enterprise) but its operational risk should be weighed against what CT already gives you. Private PKI endpoints (internal CAs, some IoT backends) usually have no SCTs. CT is off by default for a config whose trust anchors include `user` or a bundled `@raw` CA, unless you enable it explicitly; still test those endpoints when you raise `targetSdk` to 37.
 
 ### Play Integrity API
 
-Play Integrity answers one question for your **server**: is this request coming from my unmodified app, installed from Google Play, on a genuine certified Android device? The app asks Google Play for an encrypted, signed token bound to the request; the server sends the token to Google (or decrypts it with downloaded keys) and decides.
+Play Integrity answers one question for your **server**: is this request coming from my unmodified app, installed from Google Play, on a genuine certified Android device? The app asks Google Play for an encrypted, signed token bound to the request; the server sends the token to Google to decode (for classic requests it can also decrypt locally with keys from Play Console) and decides.
 
 ```mermaid
 sequenceDiagram
@@ -189,7 +189,7 @@ sequenceDiagram
 | Verdict field | Key values | Meaning |
 | --- | --- | --- |
 | `appIntegrity.appRecognitionVerdict` | `PLAY_RECOGNIZED`, `UNRECOGNIZED_VERSION`, `UNEVALUATED` | The binary matches what you uploaded to Play |
-| `deviceIntegrity.deviceRecognitionVerdict` | `MEETS_BASIC_INTEGRITY`, `MEETS_DEVICE_INTEGRITY`, `MEETS_STRONG_INTEGRITY`, `MEETS_VIRTUAL_INTEGRITY` | Genuine device, certified device, plus hardware-backed boot integrity and a recent patch, or a genuine Play emulator |
+| `deviceIntegrity.deviceRecognitionVerdict` | `MEETS_BASIC_INTEGRITY`, `MEETS_DEVICE_INTEGRITY`, `MEETS_STRONG_INTEGRITY`, `MEETS_VIRTUAL_INTEGRITY` | Basic checks only (possibly uncertified or unlocked), a genuine certified device, the same plus a recent patch, or Google Play Games on PC. The basic and strong labels are opt-in |
 | `accountDetails.appLicensingVerdict` | `LICENSED`, `UNLICENSED`, `UNEVALUATED` | The user installed or paid for the app on Play |
 | `environmentDetails.appAccessRiskVerdict` (opt-in) | Apps that can capture the screen, draw overlays or control the device | Malware-style remote control risk |
 | `environmentDetails.playProtectVerdict` (opt-in) | Play Protect on, and whether it found risky apps | Device hygiene |
@@ -205,7 +205,7 @@ Two request types:
 
 Both share a default daily quota per app (Google documents 10,000 requests per day, raisable on request), so call it on valuable actions (sign-up, login, payment, promo redemption), not on every screen.
 
-The **remediation dialogs** (Play Integrity library 1.5.0+, `showDialog` with types such as `GET_INTEGRITY`, `GET_STRONG_INTEGRITY` and `GET_LICENSED`) let you ask Play to help the user fix a fixable problem (outdated Play services, app sideloaded) instead of just blocking.
+The **remediation dialogs** (`showDialog` with `GET_LICENSED` since Play Integrity library 1.3.0, and `GET_INTEGRITY` or `GET_STRONG_INTEGRITY` since 1.5.0) let you ask Play to help the user fix a fixable problem (outdated Play services, app sideloaded) instead of just blocking.
 
 ### Root and tamper detection, and their limits
 
@@ -221,7 +221,7 @@ The mature position:
 
 ### Exported components and IPC
 
-Any component with `android:exported="true"` is an API for every app on the device (since target 31, components with intent filters must declare it explicitly). The classic bugs are intent redirection, privileged services with no permission, providers open to SQL injection or path traversal, and mutable implicit `PendingIntent`s; Android 17 also restricts implicit URI permission grants. The Intents and Broadcast Receivers topics show the code. The senior habit is to **audit the merged manifest** (libraries add components), treat each exported component as a public endpoint with an owner and input validation, and protect app-to-app channels with a `signature`-level permission.
+Any component with `android:exported="true"` is an API for every app on the device (since target 31, components with intent filters must declare it explicitly). The classic bugs are intent redirection, privileged services with no permission, providers open to SQL injection or path traversal, and mutable implicit `PendingIntent`s; Android 18 will also stop granting URI permissions implicitly for `ACTION_SEND` and `ACTION_IMAGE_CAPTURE`, so grant them explicitly now. The Intents and Broadcast Receivers topics show the code. The senior habit is to **audit the merged manifest** (libraries add components), treat each exported component as a public endpoint with an owner and input validation, and protect app-to-app channels with a `signature`-level permission.
 
 ### WebView security
 
@@ -312,6 +312,7 @@ class KeystoreCipher(private val context: Context, private val alias: String) {
 
     private val keyStore: KeyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
 
+    @Synchronized // two callers must not both generate: the second key would replace the first
     private fun key(): SecretKey {
         (keyStore.getEntry(alias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
         val strongBox = Build.VERSION.SDK_INT >= 28 &&
@@ -319,7 +320,7 @@ class KeystoreCipher(private val context: Context, private val alias: String) {
         return try {
             generate(strongBox)
         } catch (e: StrongBoxUnavailableException) {
-            generate(strongBox = false) // the feature flag can lie on some devices
+            generate(strongBox = false) // StrongBox cannot create this key on this device
         }
     }
 
@@ -332,11 +333,10 @@ class KeystoreCipher(private val context: Context, private val alias: String) {
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .apply {
-                if (Build.VERSION.SDK_INT >= 28) {
-                    setIsStrongBoxBacked(strongBox)
-                    // Unusable while locked: do not use for data a background worker needs.
-                    setUnlockedDeviceRequired(true)
-                }
+                if (Build.VERSION.SDK_INT >= 28) setIsStrongBoxBacked(strongBox)
+                // Unusable while locked: do not use for data a background worker needs.
+                // API 28+, but Android 12 to 14 had bugs that made such keys unusable or deleted them.
+                if (Build.VERSION.SDK_INT >= 35) setUnlockedDeviceRequired(true)
             }
             .build()
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
@@ -381,6 +381,7 @@ import com.google.crypto.tink.RegistryConfiguration
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
 import java.io.File
+import java.security.GeneralSecurityException
 
 class FileVault(context: Context) {
 
@@ -406,12 +407,16 @@ class FileVault(context: Context) {
 
     fun read(name: String): ByteArray? {
         val file = File(dir, name).takeIf { it.exists() } ?: return null
-        return runCatching { aead.decrypt(file.readBytes(), name.encodeToByteArray()) }
-            .getOrElse {
-                // Keystore key lost (restore to new device, lock screen removed): data is gone.
-                file.delete()
-                null
-            }
+        // Outside the try: if the keyset cannot be opened (Keystore key lost, or a temporary Keystore
+        // error), this throws. The caller retries, then resets the vault and signs the user in again.
+        val opened = aead
+        val encrypted = file.readBytes() // an I/O error must not delete the file either
+        return try {
+            opened.decrypt(encrypted, name.encodeToByteArray())
+        } catch (e: GeneralSecurityException) {
+            file.delete() // corrupt, swapped, or written with an older keyset: unrecoverable
+            null
+        }
     }
 }
 ```
@@ -432,6 +437,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import kotlin.coroutines.resume
 
+/** API 30+ for setUserAuthenticationParameters; throws if no strong biometric is enrolled. */
 fun createBiometricKey(alias: String) {
     val spec = KeyGenParameterSpec.Builder(
         alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
@@ -485,7 +491,7 @@ suspend fun FragmentActivity.authenticate(cipher: Cipher): BiometricOutcome =
     }
 ```
 
-The caller initialises the cipher with the key first (`cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))`). If that throws `KeyPermanentlyInvalidatedException`, a fingerprint was added since the key was created: delete the key and ask the user to sign in with their password again.
+The caller initialises the cipher with the key first (`cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))`). If that throws `KeyPermanentlyInvalidatedException`, a fingerprint was added since the key was created: delete the key and ask the user to sign in with their password again. AndroidX Biometric 1.4 (stable since December 2026) adds `registerForAuthenticationResult`, and `rememberAuthenticationLauncher` for Compose, as the newer entry points; the `CryptoObject` idea is the same.
 
 ### Network security config: no cleartext, CT, pins with a backup and debug-only proxy trust
 
@@ -526,10 +532,13 @@ The caller initialises the cipher with the key first (`cipher.init(Cipher.DECRYP
 ```kotlin
 import android.content.Context
 import com.google.android.play.core.integrity.IntegrityManagerFactory
+import com.google.android.play.core.integrity.StandardIntegrityException
 import com.google.android.play.core.integrity.StandardIntegrityManager.PrepareIntegrityTokenRequest
 import com.google.android.play.core.integrity.StandardIntegrityManager.StandardIntegrityTokenProvider
 import com.google.android.play.core.integrity.StandardIntegrityManager.StandardIntegrityTokenRequest
-import kotlinx.coroutines.CompletableDeferred
+import com.google.android.play.core.integrity.model.StandardIntegrityErrorCode.INTEGRITY_TOKEN_PROVIDER_INVALID
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await // kotlinx-coroutines-play-services
 import java.security.MessageDigest
 import kotlin.io.encoding.Base64
@@ -540,19 +549,31 @@ class IntegrityTokens(context: Context, cloudProjectNumber: Long) {
     private val request = PrepareIntegrityTokenRequest.builder()
         .setCloudProjectNumber(cloudProjectNumber)
         .build()
-    private var provider = CompletableDeferred<StandardIntegrityTokenProvider>()
+    private val mutex = Mutex()
+    private var cached: StandardIntegrityTokenProvider? = null
 
-    /** Call early (app start or before the flow) so the first token is fast. */
+    /** Reuses the prepared provider; prepares one if there is none yet or [stale] has expired. */
+    private suspend fun provider(stale: StandardIntegrityTokenProvider? = null) = mutex.withLock {
+        cached?.takeIf { it !== stale }
+            ?: manager.prepareIntegrityToken(request).await().also { cached = it }
+    }
+
+    /** Call early (app start or before the flow) so the first token is fast. A failure is retried later. */
     suspend fun warmUp() {
-        provider.complete(manager.prepareIntegrityToken(request).await())
+        provider()
     }
 
     /** The token proves this exact request body came from the genuine app. */
     suspend fun tokenFor(requestBody: ByteArray): String {
         val hash = Base64.UrlSafe.encode(MessageDigest.getInstance("SHA-256").digest(requestBody))
         val tokenRequest = StandardIntegrityTokenRequest.builder().setRequestHash(hash).build()
-        // On INTEGRITY_TOKEN_PROVIDER_INVALID, replace the deferred and prepare again once.
-        return provider.await().request(tokenRequest).await().token()
+        val current = provider()
+        return try {
+            current.request(tokenRequest).await().token()
+        } catch (e: StandardIntegrityException) {
+            if (e.errorCode != INTEGRITY_TOKEN_PROVIDER_INVALID) throw e
+            provider(stale = current).request(tokenRequest).await().token() // expired: prepare again once
+        }
     }
 }
 ```
@@ -608,7 +629,7 @@ class DeviceKey(private val alias: String = "device_binding") {
         KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore")
             .apply { initialize(spec) }
             .generateKeyPair()
-        // Leaf to root; the server verifies it against both Google attestation roots.
+        // Leaf to root; the server verifies it against the published Google attestation roots.
         return keyStore.getCertificateChain(alias).toList()
     }
 
@@ -624,7 +645,7 @@ class DeviceKey(private val alias: String = "device_binding") {
 }
 ```
 
-On supported Android 17 devices the same pattern can use a post-quantum key: `KeyPairGenerator.getInstance("ML-DSA-65", "AndroidKeyStore")` with a `KeyGenParameterSpec` for `PURPOSE_SIGN`. Keep EC as the fallback, because most of the installed base does not support ML-DSA, and your server must verify both.
+On supported Android 17 devices the same pattern can use a post-quantum key: `KeyPairGenerator.getInstance("ML-DSA-65", "AndroidKeyStore")` with a `KeyGenParameterSpec` for `PURPOSE_SIGN`. Keep EC as the fallback, because most of the installed base does not support ML-DSA, and your server must verify both (and trust the ML-DSA-87 attestation root for the new keys).
 
 ### Passkey sign-in with Credential Manager
 
@@ -760,7 +781,7 @@ It makes the key usable only after the user authenticates. With `setUserAuthenti
 
 Per-use keys give the strongest binding (each payment signed after a fresh fingerprint). Time-bound keys are convenient (unlock once, decrypt several values) but any code running in that window can use the key.
 
-What goes wrong: keys are invalidated when a new biometric is enrolled (by default), so `cipher.init` throws `KeyPermanentlyInvalidatedException` and the app must re-enrol after a password login; removing the lock screen deletes auth-bound keys; and using an auth-bound key from a background worker fails, because nobody can authenticate there.
+What goes wrong: biometric-only per-use keys are invalidated when a new biometric is enrolled (by default), so `cipher.init` throws `KeyPermanentlyInvalidatedException` and the app must re-enrol after a password login (keys that also accept the device credential survive); removing the lock screen permanently invalidates auth-bound keys; and using an auth-bound key from a background worker fails, because nobody can authenticate there.
 
 ### Q6. Why should `BiometricPrompt` be used with a `CryptoObject`? What are biometric classes?
 
@@ -783,7 +804,7 @@ Whether to pin: pinning protects against a mis-issued or rogue-CA certificate an
 
 CT requires that every publicly trusted TLS certificate is recorded in public, append-only logs. Logs return Signed Certificate Timestamps (SCTs), which the client checks during the handshake. Because issuance becomes public, a CA cannot issue a certificate for your domain without the record being visible to monitors, which deters and exposes mis-issuance.
 
-Android 16 offered CT as an opt-in in the network security config. For apps targeting Android 17 (API 37), CT is enabled by default; an app can disable it per domain with `<certificateTransparency enabled="false"/>`, which you might need for a private CA that does not log certificates. When raising `targetSdk` to 37, test every backend, including third-party SDK endpoints, for SCT support.
+Android 16 offered CT as an opt-in in the network security config. For apps targeting Android 17 (API 37), CT is enabled by default; an app can disable it per domain with `<certificateTransparency enabled="false"/>`, which you might need for a server whose certificates are not logged (configs with a bundled `@raw` or `user` CA have CT off already). When raising `targetSdk` to 37, test every backend, including third-party SDK endpoints, for SCT support.
 
 ### Q9. How does the Play Integrity API work, and how do you use its verdicts?
 
@@ -813,7 +834,7 @@ Tools like the Secrets Gradle Plugin keep keys out of version control, which is 
 
 An exported activity, service, receiver or provider is a public API for every app on the device. Typical bugs: **intent redirection** (an exported activity forwards an attacker-supplied `Intent`, reaching private components with your identity), privileged services with no permission check, providers vulnerable to SQL injection or path traversal, broadcast receivers that trust extras, and mutable implicit `PendingIntent`s that another app can fill in.
 
-Audit: open the **merged** manifest (libraries add components), list everything exported, and for each ask who should call it. Most should be `exported="false"`. Protect app-to-app channels with a `signature` permission. Validate every extra. Use `FileProvider` with temporary grants instead of exported providers, immutable explicit `PendingIntent`s, and explicit URI grants (Android 17 restricts implicit ones). Add Android Lint security checks and a CI diff on exported components so new ones get reviewed.
+Audit: open the **merged** manifest (libraries add components), list everything exported, and for each ask who should call it. Most should be `exported="false"`. Protect app-to-app channels with a `signature` permission. Validate every extra. Use `FileProvider` with temporary grants instead of exported providers, immutable explicit `PendingIntent`s, and explicit URI grants (Android 18 stops the implicit ones for share and camera intents). Add Android Lint security checks and a CI diff on exported components so new ones get reviewed.
 
 ### Q13. What is your WebView security checklist?
 
@@ -854,7 +875,7 @@ Finally: automated checks in CI (Lint security rules, dependency vulnerability s
 
 ### Q18. What is changing with post-quantum cryptography on Android, and what should an app team do now?
 
-Android 17 adds hardware-backed ML-DSA (ML-DSA-65 and ML-DSA-87) signing keys in the Keystore on supported devices, through the standard `KeyPairGenerator`, `KeyFactory` and `Signature` APIs, and APK signature scheme v3.2 adds support for signing APKs with ML-DSA alongside classical keys. Android 17 also enables Encrypted Client Hello for TLS in apps targeting 37.
+Android 17 adds hardware-backed ML-DSA (ML-DSA-65 and ML-DSA-87) signing keys in the Keystore on supported devices, through the standard `KeyPairGenerator`, `KeyFactory` and `Signature` APIs, and APK signature scheme v3.2 adds support for signing APKs with ML-DSA alongside classical keys. Android 17 also enables Encrypted Client Hello for apps targeting 37 when the networking library and server support it.
 
 What a team should do now: nothing drastic on the client, because TLS key exchange upgrades come from the platform and server, and ML-DSA devices are a small share of the installed base. What is worth doing: make the server's device-binding and signature verification **algorithm-agile** (store the algorithm with each public key, accept EC and ML-DSA), avoid hard-coding curves in protocols, inventory long-lived signing keys and data that must stay confidential for many years ("harvest now, decrypt later"), and follow the signing key guidance in the Signing, App Bundles & Play Delivery topic when Play offers post-quantum app signing.
 
@@ -892,10 +913,11 @@ class TransferSigner(private val keyStore: KeyStore, private val alias: String =
             .generateKeyPair()
     }
 
-    /** Returns a Signature to wrap in BiometricPrompt.CryptoObject, or null if the key was invalidated. */
+    /** Returns a Signature to wrap in BiometricPrompt.CryptoObject, or null if the key is missing or invalidated. */
     fun signatureForPrompt(): Signature? = try {
         Signature.getInstance("SHA256withECDSA").apply {
-            initSign(keyStore.getKey(alias, null) as PrivateKey)
+            // A missing key (never created, or removed with the lock screen) also means re-enrolment.
+            initSign(keyStore.getKey(alias, null) as? PrivateKey ?: return null)
         }
     } catch (e: KeyPermanentlyInvalidatedException) {
         keyStore.deleteEntry(alias)
@@ -912,8 +934,8 @@ Trade-offs: device binding means a new phone always needs a fresh enrolment (usu
 
 1. **Decide and document**: pin because the compliance standard requires it; record which domains, which keys, who owns rotation.
 2. **Choose pins**: the SPKI hash of the current intermediate CA plus a second CA's key (or a backup key pair your team generated and stored offline). Never only the leaf.
-3. **Ship in report-only mode first**: for one or two releases, evaluate pins in an OkHttp network interceptor or event listener without failing the request, and send mismatches to observability tagged with app version, carrier and Wi-Fi or mobile. Corporate proxies and antivirus products that intercept TLS will show up here.
-4. **Enforce with safety valves**: enforce through `<pin-set expiration="...">` about a year ahead, plus a remote kill switch read from a config channel that is not pinned (or is pinned with an independent CA). Track pin failure rate per version on the release dashboard with an alert.
+3. **Ship in report-only mode first**: for one or two releases, evaluate pins in an OkHttp network interceptor or event listener without failing the request, and send mismatches to observability tagged with app version, carrier and Wi-Fi or mobile. Wrong or incomplete pins show up here. (Proxies that intercept TLS with a user-installed CA already fail before pinning, unless your config trusts user CAs.)
+4. **Enforce with safety valves**: either `<pin-set expiration="...">` about a year ahead, which cannot be switched off remotely, or OkHttp's `CertificatePinner` behind a remote kill switch read from a config channel that is not pinned (or is pinned with an independent CA). Do not combine them: the XML pins would ignore the switch. Track pin failure rate per version on the release dashboard with an alert.
 5. **Rotation runbook**: before any certificate or CA change, the infra team checks the new chain against the shipped pins in CI (a script that fetches the chain from staging and compares hashes). New pins ship at least one release cycle before the server switches.
 6. **Raise `targetSdk` to 37** in the same quarter, so Certificate Transparency is enforced by default, and test that every endpoint delivers SCTs.
 
@@ -927,7 +949,7 @@ A referral promo is being abused: thousands of accounts created from emulators a
 
 The fix is mainly server-side, with the app supplying evidence:
 
-- **App**: warm up a Play Integrity standard token provider at app start; on sign-up and redemption, send a token whose `requestHash` is the SHA-256 of the request body. Optionally include passkey creation at sign-up, which ties accounts to real devices with screen locks.
+- **App**: warm up a Play Integrity standard token provider at app start; on sign-up and redemption, send a token whose `requestHash` is the SHA-256 of the request body. Optionally include passkey creation at sign-up, which makes scripted sign-ups harder.
 - **Server policy**: redemption requires `PLAY_RECOGNIZED`, `LICENSED` and `MEETS_DEVICE_INTEGRITY`; reject `MEETS_VIRTUAL_INTEGRITY` only for this promo; use `recentDeviceActivity` to detect one device minting many tokens; use **device recall** bits to mark devices that already claimed the bonus, which survive reinstalls and resets.
 - **Graceful degradation**: requests without a token (Play services missing, quota exceeded) go to a manual-review queue or receive the bonus after a delay, instead of failing outright.
 - **Other signals**: velocity limits per IP range and payment instrument, phone number verification for payouts, delayed bonus release so fraud can be detected before money leaves.
@@ -940,7 +962,7 @@ The key insight for the interviewer is that the app never decides, and that the 
 - Threat model first: the platform protects apps from each other and protects a locked phone; the device owner and scripted clients are stopped only by server-side enforcement.
 - The Keystore keeps keys in KeyMint (TEE) or StrongBox; authorisations such as user authentication are enforced in hardware; keys are never backed up and can disappear, so always have a recovery path.
 - `security-crypto` is deprecated: use Tink with a Keystore-wrapped keyset (envelope encryption) or DataStore with `datastore-tink`, with associated data and backup exclusions.
-- Key attestation proves a key lives in secure hardware on a verified device; verifiers must trust both the old and the 2026 P-384 Google roots.
+- Key attestation proves a key lives in secure hardware on a verified device; verifiers must trust both the old and the 2026 P-384 Google roots (plus the ML-DSA root for post-quantum keys).
 - Network security config: no cleartext (target 28+), no user CAs (target 24+), CT on by default for target 37, debug trust only in `<debug-overrides>`.
 - Pin SPKI hashes with a backup pin, an expiration or kill switch, and an owner; weigh pinning against what CT already gives.
 - Play Integrity tokens are verified on the server with per-action policy; standard requests by default; roll out in monitor mode; root detection is a signal, never a gate.

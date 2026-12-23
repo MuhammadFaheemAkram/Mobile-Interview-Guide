@@ -13,7 +13,7 @@ This is the most common Android-specific design round, because it touches everyt
 
 The interviewer is checking four things:
 
-1. **Memory discipline.** Do you know that a decoded bitmap costs `width x height x bytes per pixel` regardless of file size, that the memory cache key must include the target size, and how the cache is bounded and trimmed?
+1. **Memory discipline.** Do you know that a decoded bitmap costs `width x height x bytes per pixel` regardless of file size, that a memory-cache hit must depend on the target size, and how the cache is bounded and trimmed?
 2. **Correct concurrency.** Decoding off the main thread with bounded parallelism, coalescing identical in-flight requests, and a memory-cache hit delivered synchronously so a recycled row never flashes a placeholder.
 3. **Lifecycle and cancellation.** A recycled `ViewHolder` or a composable leaving composition cancels its request and never receives an old image.
 4. **API design.** Immutable requests, a small surface that is hard to misuse, extension points instead of flags, and a plan for binary compatibility across releases.
@@ -58,7 +58,7 @@ Usage of Coil and Glide from an app's side (configuration, list prefetch, format
 | Scroll performance | No dropped frames from the library at 120 Hz (8.3 ms budget) in a three-column grid |
 | Disk | Bounded cache in `cacheDir`, survives process death, tolerates corruption |
 | Footprint | Small method count and APK size; no annotation processor required |
-| Thread safety | Every public method callable from any thread |
+| Thread safety | Building requests and `execute` work from any thread; loading into a view is main-thread only, like any other view call |
 | Compatibility | Semantic versioning; no binary-incompatible change in a minor release |
 
 ### Scale estimates
@@ -200,7 +200,7 @@ Getting keys right is most of getting caching right.
 
 Points worth saying:
 
-- **Size in the key** means a 200 px and a 1080 px request for one URL are different entries. With inexact precision, the cache may serve a larger cached bitmap for a smaller request instead of decoding again; it must never serve a smaller one for a larger request.
+- **Size in the key** means a 200 px and a 1080 px request for one URL are different entries. This is what Glide does. Coil puts the size in the key only when there are transformations; otherwise it keeps one entry per image and checks that the cached bitmap is large enough, so a larger bitmap can serve a smaller request (inexact precision). With size in the key, that reuse needs an extra index from data key to cached sizes. A smaller bitmap must never serve a larger request.
 - **URL normalisation**: strip volatile query parameters such as signed CDN tokens or tracking parameters from the key (through a custom keyer), or every new token is a cache miss.
 - **Local files** need the last-modified time or a content hash in the key, or an edited photo keeps showing the old version.
 - **Resources** need the configuration (density, night mode) in the key, because the same ID resolves to different drawables.
@@ -275,7 +275,7 @@ Each request is a coroutine in the loader's `SupervisorJob` scope, so one failin
 
 **Backpressure in a fling**: most requests started during a fast scroll are cancelled within milliseconds. The design makes cancellation cheap at every stage: a request waiting for the decode pool never decodes, a download stops at the socket, and the decode itself checks for cancellation between bounds reading and pixel decoding. Optionally, process queued work last in, first out, because the most recently bound rows are the ones on screen.
 
-**Coalescing**: when two targets request the same memory key at once (a feed shows the same avatar in ten rows), the engine starts one job and both wait for it. The shared job is reference-counted by waiters, so cancelling one waiter does not cancel the work; only when the last waiter leaves is the shared job cancelled. Glide's `Engine` does this with `EngineJob`s keyed by `EngineKey`.
+**Coalescing**: when two targets request the same memory key at once (a feed shows the same avatar in ten rows), the engine starts one job and both wait for it. The shared job is reference-counted by waiters, so cancelling one waiter does not cancel the work; only when the last waiter leaves is the shared job cancelled. Glide's `Engine` does this with `EngineJob`s keyed by `EngineKey`; Coil does not do it by default (it is opt-in since 3.4).
 
 ### Targets, lifecycles and cancellation
 
@@ -302,13 +302,13 @@ stateDiagram-v2
 **Compose**:
 
 - The painter is a `RememberObserver`: `onRemembered` starts the request, `onForgotten` and `onAbandoned` cancel it. A new request (different model or size) restarts the load, keyed on the request's equality.
-- The size comes from layout constraints, so the painter resolves size inside measurement and starts loading once it knows the constraints. An unbounded composable (`Modifier.wrapContentSize` with no size) can only load the original size: document that and warn in debug builds.
+- The size comes from layout constraints, so the painter resolves size inside measurement and starts loading once it knows the constraints. With no size modifier the image is loaded for the largest space the parent allows; when both dimensions are unbounded there is nothing to fit, so only the original size can be loaded: document that and warn in debug builds.
 - State is exposed as `State<ImageState>` (`Empty`, `Loading`, `Success`, `Error`) so callers can render placeholders and errors without subcomposition. A subcomposing variant that swaps whole composables per state is offered separately, because subcomposition is slower in lazy lists.
 
 ### Transformations, placeholders and transitions
 
 - A transformation is a function `(Bitmap, Size) -> Bitmap` with a **stable cache key**; the key is part of the memory key. Lambdas cannot be keys, so transformations are classes with an explicit `cacheKey`.
-- Transformations need pixel access, so their input must be a software bitmap; the decoder picks the config with that in mind. Ideally the decoder hands a mutable bitmap and the transformation writes into a new bitmap of the output size.
+- Transformations need pixel access, so their input must be a software bitmap; the decoder picks the config with that in mind. A transformation draws into a new bitmap of the output size and does not modify its input.
 - Placeholders and error images are drawables or painters resolved on the main thread; they are not cached as part of the result.
 - Crossfade only when the source was not memory; a memory hit during fast scroll should appear instantly.
 - A placeholder can be a lower-resolution cached version of the same image (a memory key for the thumbnail), which makes list-to-detail transitions smooth.
@@ -352,7 +352,7 @@ Components are registered on the loader's builder and matched in order, so an ap
 ### Performance and measurement
 
 - Measure scrolling with Macrobenchmark's `FrameTimingMetric` on a grid of real images, with and without memory cache hits, on a low-end device.
-- Add `trace("img.decode")`, `trace("img.disk")` and similar sections so Perfetto shows where time goes per request; cost nothing when tracing is off.
+- Add `trace("img.decode")`, `trace("img.disk")` and similar sections so Perfetto shows where time goes per request; they cost almost nothing when tracing is off.
 - Track allocations on the memory-hit path: it runs on the main thread during scroll and must not allocate beyond the key.
 - Watch for "decoded much larger than displayed": the event listener compares bitmap size with target size and logs in debug builds.
 - Baseline Profile rules shipped with the library (`baseline-prof.txt` in the AAR) so its hot path is precompiled in every app that uses it.
@@ -361,7 +361,7 @@ Components are registered on the loader's builder and matched in order, so an ap
 
 - **Pure JVM tests** for keys, size calculations, sample size maths, LRU eviction, the in-flight registry and the journal parser, with injected dispatchers and a fake clock.
 - **Fetcher tests** against MockWebServer: success, 404, slow body, cancellation mid-body (the socket must close).
-- **Decoder tests** on device or with Robolectric's native graphics mode, using a set of golden images (progressive JPEG, EXIF-rotated, animated WebP, 16-bit PNG, AVIF) and asserting output dimensions and config.
+- **Decoder tests** on a device (Robolectric's native graphics mode can cover the common formats), using a set of golden images (progressive JPEG, EXIF-rotated, animated WebP, 16-bit PNG, AVIF) and asserting output dimensions and config.
 - **A fake engine for library users**: a test artifact that returns predefined images for requests, so apps can write screenshot and UI tests without network or decoding (Coil ships `FakeImageLoaderEngine` for this).
 - **Benchmarks** in CI: Microbenchmark for key building and cache lookups, Macrobenchmark for a scrolling grid, with regression thresholds.
 - **Binary compatibility check** in CI with the `.api` dump.
@@ -480,7 +480,7 @@ class ImageRequest private constructor(builder: Builder) {
 }
 
 interface ImageLoader {
-    /** Main-thread friendly: delivers into the target, returns a handle to cancel. */
+    /** Call on the main thread: a memory hit is delivered before this returns. The handle cancels. */
     fun enqueue(request: ImageRequest, target: ImageTarget): Disposable
     /** For non-UI callers: notifications, widgets, sharing. Size must be Exact or Original. */
     suspend fun execute(request: ImageRequest): ImageResult
@@ -661,7 +661,9 @@ internal class BitmapDecoder(private val maxBitmapSize: Int = 4096) {
         val (dstW, dstH) = outputSize(srcW, srcH, target)
 
         val options = BitmapFactory.Options().apply {
-            inSampleSize = calculateInSampleSize(srcW, srcH, dstW, dstH)
+            var sample = calculateInSampleSize(srcW, srcH, dstW, dstH)
+            while (max(srcW, srcH) / sample > maxBitmapSize) sample *= 2   // the cap is a hard limit
+            inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
         currentCoroutineContext().ensureActive()
@@ -744,6 +746,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -768,7 +772,7 @@ class RealImageLoader internal constructor(
         // Dispatchers.Main.immediate: if we are on the main thread, this runs synchronously
         // up to the first real suspension, so a memory hit is set before the frame is drawn.
         val job: Job = scope.launch {
-            val size = target.resolveSize()
+            val size = request.fixedSize() ?: target.resolveSize()
             val key = memoryKeyFor(keyFor(request.data), size, request)
             memoryCache.takeIf { request.memoryCachePolicy.canRead() }?.get(key)?.let {
                 target.onSuccess(ImageResult.Success(it, DataSource.MEMORY), crossfadeMillis = 0)
@@ -785,9 +789,10 @@ class RealImageLoader internal constructor(
     }
 
     override suspend fun execute(request: ImageRequest): ImageResult {
-        val size = (request.sizeSpec as? SizeSpec.Exact)?.size ?: PixelSize(4096, 4096)
+        val size = request.fixedSize() ?: PixelSize(4096, 4096)
         val key = memoryKeyFor(keyFor(request.data), size, request)
-        memoryCache[key]?.let { return ImageResult.Success(it, DataSource.MEMORY) }
+        memoryCache.takeIf { request.memoryCachePolicy.canRead() }?.get(key)
+            ?.let { return ImageResult.Success(it, DataSource.MEMORY) }
         return load(request, size, key)
     }
 
@@ -804,7 +809,8 @@ class RealImageLoader internal constructor(
             }
             ImageResult.Success(bitmap, source)
         } catch (e: kotlinx.coroutines.CancellationException) {
-            throw e                                            // never turn cancellation into an error
+            currentCoroutineContext().ensureActive()           // we were cancelled: rethrow, never an error
+            ImageResult.Error(e)                               // a fetcher's own withTimeout: a real failure
         } catch (e: Throwable) {
             ImageResult.Error(e)
         }
@@ -825,6 +831,13 @@ private class ViewRequestHolder : View.OnAttachStateChangeListener {
     var job: Job? = null
     override fun onViewAttachedToWindow(v: View) = Unit       // production: restart if cancelled
     override fun onViewDetachedFromWindow(v: View) { job?.cancel() }
+}
+
+/** Explicit or original size; null means ask the target. */
+private fun ImageRequest.fixedSize(): PixelSize? = when (val spec = sizeSpec) {
+    is SizeSpec.Exact -> spec.size
+    SizeSpec.Original -> PixelSize(4096, 4096)                // still capped
+    SizeSpec.FromTarget -> null
 }
 
 private fun CachePolicy.canRead() = this == CachePolicy.ENABLED || this == CachePolicy.READ_ONLY
@@ -880,7 +893,7 @@ fun PixelImage(
     // Keyed on data and size: a new model or a new size cancels the old load.
     // Leaving composition cancels it too, because LaunchedEffect's scope is cancelled.
     LaunchedEffect(data, size) {
-        if (size == IntSize.Zero) return@LaunchedEffect
+        if (size.width == 0 || size.height == 0) return@LaunchedEffect
         val request = ImageRequest.Builder(data).size(size.width, size.height).build()
         state = when (val result = loader.execute(request)) {
             is ImageResult.Success -> ImageState.Success(BitmapPainter(result.bitmap.asImageBitmap()))
@@ -904,7 +917,7 @@ This version costs one frame of placeholder even on a memory hit, because effect
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"The memory cache is keyed by URL."** Then a 120 px avatar and a 1080 px hero of the same URL collide: either the hero is blurry or the avatar costs 8 MiB. The key is data plus resolved size plus transformations plus anything else that changes pixels.
+> **"The memory cache is keyed by URL."** Then a 120 px avatar and a 1080 px hero of the same URL collide: either the hero is blurry or the avatar costs 8 MiB. The key is data plus resolved size plus transformations plus anything else that changes pixels (or, as in Coil, no size in the key but a check that the cached bitmap is large enough).
 
 > [!TRAP]
 > **Sizing caches by entry count.** One entry can be 0.5 MiB or 46 MiB. Bound the memory cache by `allocationByteCount` and the disk cache by bytes.
@@ -916,7 +929,7 @@ This version costs one frame of placeholder even on a memory hit, because effect
 > **Cancelling the shared job when one view is recycled.** With coalescing, ten rows may wait for one download. Cancel the shared work only when its last waiter leaves.
 
 > [!TRAP]
-> **Turning cancellation into an error result.** Catching `Throwable` around the pipeline converts `CancellationException` into "error", which shows error drawables on recycled rows and breaks structured concurrency. Rethrow it.
+> **Turning cancellation into an error result.** Catching `Throwable` around the pipeline converts `CancellationException` into "error", which shows error drawables on recycled rows and breaks structured concurrency. Rethrow it when the request itself was cancelled (`ensureActive()` does that); a timeout inside a fetcher is still a failure.
 
 > [!WARNING]
 > **Posting memory hits to the next frame.** A recycled row then shows its placeholder for a frame before the cached image, which reads as flicker during every scroll. Check the memory cache synchronously when the request is made on the main thread.
@@ -932,7 +945,7 @@ The call builds an immutable request and enqueues it on the main thread. The eng
 
 ### Q2. How do you size the memory cache, and what goes in the key?
 
-By bytes, as a fraction of the app's `memoryClass`: Coil uses 20%, and 15% on low-RAM devices. The LRU counts `allocationByteCount` per bitmap and is trimmed in `onTrimMemory` (halve on UI hidden, clear in background). The key is the data key plus the resolved size, the transformation keys and any option that changes pixels, such as the bitmap config. Without the size in the key, a thumbnail and a full-screen image of one URL collide. With inexact precision, a larger cached bitmap may serve a smaller request; never the reverse.
+By bytes, as a fraction of the app's `memoryClass`: Coil uses 20%, and 15% on low-RAM devices. The LRU counts `allocationByteCount` per bitmap and is trimmed in `onTrimMemory` (halve on UI hidden, clear in background). The key is the data key plus the resolved size, the transformation keys and any option that changes pixels, such as the bitmap config. Without the size, a thumbnail and a full-screen image of one URL collide. Coil is the variation to know: it leaves the size out of the key unless there are transformations and checks that the cached bitmap is large enough, so a larger bitmap may serve a smaller request; never the reverse.
 
 ### Q3. Why does the memory cache hold decoded bitmaps and the disk cache encoded bytes?
 
@@ -967,7 +980,7 @@ Not by default. Pools with `inBitmap` were essential before Android 8.0 because 
 
 ### Q10. How do the Views and Compose integrations differ?
 
-Views: the size comes from layout, waited for with a pre-draw listener; the request is stored on the view; detach cancels and re-attach restarts; optionally a `Lifecycle` pauses requests when stopped. Compose: the painter is a `RememberObserver`, so leaving composition cancels; the size comes from constraints during measurement, so an unbounded composable can only load the original size; state is exposed as snapshot state so the composable recomposes on success. A good Compose painter peeks the memory cache in composition to avoid a one-frame placeholder, and avoids subcomposition in lazy lists because it is slower.
+Views: the size comes from layout, waited for with a pre-draw listener; the request is stored on the view; detach cancels and re-attach restarts; optionally a `Lifecycle` pauses requests when stopped. Compose: the painter is a `RememberObserver`, so leaving composition cancels; the size comes from constraints during measurement, so an image unbounded in both dimensions can only load the original size; state is exposed as snapshot state so the composable recomposes on success. A good Compose painter peeks the memory cache in composition to avoid a one-frame placeholder, and avoids subcomposition in lazy lists because it is slower.
 
 ### Q11. How do you design the disk cache to survive crashes?
 
@@ -979,14 +992,14 @@ Immutable requests built with a builder, a small `ImageLoader` interface with `e
 
 ### Q13. A team needs images that require an auth header, and another needs SVG. How does the library support both?
 
-Through extension points, not new flags. Auth: the library uses the app's injected `OkHttpClient`, so an interceptor adds the header; if credentials differ per request, a custom fetcher reads them from request extras. The keyer must exclude the token from the cache key and the disk policy may be disabled for sensitive images. SVG: a decoder registered for the `image/svg+xml` MIME type or `.svg` extension that renders the vector at the target size into a bitmap. Both are registered on the loader's builder and matched before the defaults.
+Through extension points, not new flags. Auth: the library uses the app's injected `OkHttpClient`, so an interceptor adds the header, only for hosts we own so that no CDN or third party receives the token; if credentials differ per request, a custom fetcher reads them from request extras. The keyer must exclude the token from the cache key and the disk policy may be disabled for sensitive images. SVG: a decoder registered for the `image/svg+xml` MIME type or `.svg` extension that renders the vector at the target size into a bitmap. Both are registered on the loader's builder and matched before the defaults.
 
 ### Q14. Scrolling an image grid janks. How do you find out whether the library is the cause?
 
 Reproduce with Macrobenchmark's `FrameTimingMetric` on a low-end device and capture a Perfetto trace. The library's trace sections show whether the main thread spends time in its code (it should only do key building and memory lookups), and the RenderThread shows texture uploads, which hardware bitmaps remove. Then the event listener's data: memory hit rate while scrolling back, decode time, and images decoded far larger than their view, the most common cause. Fixes are usually a missing size, an unbounded composable, crossfades on memory hits, or decoding parallelism too high for the device.
 
 > [!SENIOR]
-> Tie the diagnosis to numbers: at 120 Hz the frame budget is 8.3 ms, a full-size photo decode alone can exceed it, and a 46 MiB bitmap uploaded as a texture is visible jank. Senior answers measure first and name the metric that proves the fix.
+> Tie the diagnosis to numbers: at 120 Hz the frame budget is 8.3 ms, a full-size photo decoded on the main thread takes many times that, and a 46 MiB bitmap uploaded as a texture is visible jank. Senior answers measure first and name the metric that proves the fix.
 
 ## Problem solving
 
@@ -1011,7 +1024,10 @@ class ByteLruCache<K : Any, V : Any>(
     @Synchronized
     fun put(key: K, value: V): Boolean {
         val size = sizeOf(value)
-        if (size > maxBytes) return false                       // would evict everything and still not fit
+        if (size > maxBytes) {                                  // would evict everything and still not fit
+            map.remove(key)?.let { currentBytes -= sizeOf(it) } // the old value is stale now
+            return false
+        }
         map.put(key, value)?.let { currentBytes -= sizeOf(it) }
         currentBytes += size
         val iterator = map.entries.iterator()

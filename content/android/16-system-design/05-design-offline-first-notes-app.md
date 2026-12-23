@@ -122,14 +122,14 @@ The merge policy and clock live in a pure Kotlin module with no Android dependen
 | `checklist_items` | `id`, `noteId`, `text`, `checked`, `position` (fractional index string), clocks, `deletedAt` | Items are rows, so two devices editing different items never conflict |
 | `notes_fts` | FTS4 over `title`, `body` with `contentEntity = notes` | Offline search without duplicating text |
 | `attachments` | `id`, `noteId`, `sha256`, `mime`, `size`, `localPath`, `thumbPath`, `remoteKey`, `uploadState` | Attachments travel separately from text |
-| `outbox` | `entityType`, `entityId` (unique together), `changedFields`, `enqueuedAt`, `attempts` | One coalesced row per changed entity |
+| `outbox` | `entityType`, `entityId` (unique together), `changedFields`, `localRevision`, `frozen`, `enqueuedAt`, `attempts` | One coalesced row per changed entity; `frozen` is the exact mutation being sent, until its outcome is known |
 | `sync_meta` | `cursor`, `deviceId`, `lastFullSyncAt` | Pull position and identity of this install |
 
 Design choices worth saying out loud:
 
 - **Client-generated IDs** (UUIDs) let a note exist, be linked and be edited offline before the server has seen it. No ID remapping, no "temporary ID" bugs.
 - **Checklist items are separate rows with a fractional `position`** ("a0", "a0V", "a1"), so reordering one item changes one row, and two devices inserting at the same spot both survive. Integer positions would rewrite every row below and conflict on all of them.
-- **Per-field clocks**: `titleClock`, `bodyClock`, `metaClock` (pin, colour, archive, labels) as hybrid logical clock strings. Merging compares fields, not whole notes.
+- **Per-field clocks**: `titleClock`, `bodyClock`, `metaClock` (pin, colour, archive, labels) as hybrid logical clock strings. Merging compares these groups, not whole notes. Fields that share a clock compete: a pin on one device and a colour change on another keep only the later one, so split the group if that matters.
 - **`baseBody`** keeps the last body both sides agreed on (the "shadow"), so a body conflict can be merged three ways instead of one side winning.
 - **`extras`** stores fields this app version does not understand, so an older client never drops them when it uploads.
 - **Soft deletes**: `deletedAt` is a synced field; the trash is just a query. A hard purge happens later, after the tombstone has propagated.
@@ -139,8 +139,8 @@ Design choices worth saying out loud:
 
 | Call | Body or response | Notes |
 | --- | --- | --- |
-| `POST /sync/push` | A batch of mutations: `{mutationId, entityType, entityId, baseVersion, fields: {name: {value, clock}}}` | Idempotent by `mutationId`; partial field updates, never whole objects |
-| Push response | Per mutation: `applied` with new `serverVersion`, or `conflict` with the server's current fields and clocks | The client merges conflicts locally and pushes again |
+| `POST /sync/push` | A batch of mutations: `{mutationId, entityType, entityId, baseVersion, fields: {name: {value, clock}}}` | Idempotent by `mutationId` (device ID, entity and local revision); a retry repeats the identical mutation; partial field updates, never whole objects |
+| Push response | Per mutation: `applied` with new `serverVersion`, `conflict` with the server's current fields and clocks, or `rejected` (for example the note was purged long ago) | The client merges conflicts locally and pushes again; rejected text is kept as a new note, never dropped |
 | `GET /sync/changes?cursor=&limit=500` | Changed entities with versions and clocks, a new `cursor`, `hasMore` | Pages until `hasMore` is false |
 | Stale cursor | `410 Gone` | Cursor older than tombstone retention: full resync |
 | `POST /attachments/uploads` | Starts a resumable upload, returns an upload URL and offset | Content-addressed by SHA-256: an existing blob returns "already present" |
@@ -158,7 +158,7 @@ sequenceDiagram
   E->>R: body changed, debounced
   R->>DB: update note and upsert outbox row in one transaction
   R->>W: enqueue unique sync work
-  W->>DB: read outbox batch
+  W->>DB: read outbox batch, freeze its mutations
   W->>S: push mutations with base versions and clocks
   S-->>W: applied versions or conflicts
   W->>DB: clear applied outbox rows, merge conflicts, mark dirty again
@@ -179,7 +179,7 @@ Per-field "last writer wins" needs a notion of "later". The candidates:
 | Version vectors | Detect concurrency precisely but do not choose a winner; still need a tiebreak |
 | **Hybrid logical clock (HLC)** | Physical time when clocks are sane, a logical counter when they are not; totally ordered with a node ID tiebreak |
 
-An HLC timestamp is `(wallMillis, counter, nodeId)`. On every local event it takes `max(previous, now)` and bumps the counter if time did not move; on every received timestamp it takes the max of its own, the remote and now. So causality is preserved (an edit made after seeing another always orders after it), it stays close to real time for "last edit wins" to feel right to users, and a device with a clock far in the future cannot run ahead unboundedly if the server rejects timestamps more than, say, a few minutes ahead of its own time.
+An HLC timestamp is `(wallMillis, counter, nodeId)`. On every local event it takes `max(previous, now)` and bumps the counter if time did not move; on every received timestamp it takes the max of its own, the remote and now. So causality is preserved (an edit made after seeing another always orders after it), it stays close to real time for "last edit wins" to feel right to users, and a device with a clock far in the future cannot run ahead unboundedly if the server rejects timestamps more than, say, a few minutes ahead of its own time and the client then resets its clock to the server's.
 
 ### Conflict resolution policy
 
@@ -189,7 +189,7 @@ An HLC timestamp is `(wallMillis, counter, nodeId)`. On every local event it tak
 | Body | Three-way text merge against `baseBody` (diff-match-patch style) | Two people adding paragraphs to different parts should both survive |
 | Body merge fails (overlapping edits) | Keep the remote body, save the local body as a **conflict copy** note linked to the original | Never discard user text; make it visible |
 | Checklist items | Row level: each item merges independently; `checked` by HLC, `text` by HLC | Most "conflicts" disappear when items are rows |
-| Delete versus edit | Edit wins if its clock is later than `deletedAt`, which restores the note from trash | Losing a later edit is worse than an unexpected undelete |
+| Delete versus edit | Edit wins if its clock is later than the delete's clock, which restores the note from trash | Losing a later edit is worse than an unexpected undelete |
 | Locked (encrypted) notes | No server merge possible; any conflict produces a conflict copy | The server cannot read the text |
 
 ```mermaid
@@ -204,7 +204,9 @@ stateDiagram-v2
   Synced --> Synced: remote change applied
 ```
 
-The "edited during push" edge is the classic race: the worker reads version A, the user types B, the server acknowledges A. The worker must clear the outbox row **only if it still describes what was pushed** (compare an `enqueuedAt` or a local revision counter), otherwise B is never uploaded.
+The "edited during push" edge is the classic race: the worker reads version A, the user types B, the server acknowledges A. The worker must clear the outbox row **only if it still describes what was pushed** (compare a local revision counter that every edit bumps), otherwise B is never uploaded.
+
+The second race is a lost answer. The server applied A, the response never arrived, and the user typed B. If the retry sends B against the old base version, the server reports a conflict with A, the user's own text, and the client may create a conflict copy of the user's own note. So the worker **freezes the mutation in the outbox row before the first send** and repeats exactly that mutation until it gets an answer; B, or a delete, goes out afterwards on top of the new version.
 
 ### Deletes, tombstones and very old devices
 
@@ -216,20 +218,20 @@ The "edited during push" edge is the classic race: the worker reads version A, t
 
 | Trigger | What it enqueues | Notes |
 | --- | --- | --- |
-| Local edit | Unique one-time work `sync`, `ExistingWorkPolicy.KEEP`, network constraint, 2 to 5 s initial delay | Coalesces bursts of typing into one run |
+| Local edit | Unique one-time work `sync`, network constraint, 2 to 5 s initial delay; skipped when a run is already waiting | Coalesces bursts of typing into one run |
 | App goes to background with pending changes | Same, as **expedited** with `OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST` | The user just made these edits; getting them up before the process is cached is worth quota |
 | App start and foreground | Same unique work | Pulls what changed while away |
 | FCM tickle (normal priority, data only, collapse key `sync`) | Same unique work | No visible notification, so it must not be high priority |
 | Safety net | Unique periodic work, every 6 to 12 hours, network and battery-not-low constraints | Catches lost tickles and long Doze |
 | "Sync now" pull-to-refresh | Same, expedited | User-initiated |
 
-**`KEEP` plus a draining loop.** With `KEEP`, a new enqueue while a run is pending does nothing, and while a run is in progress it does nothing either, which would drop the newest edit's trigger. So the worker **loops until the outbox is empty** after its pull, and the edit's outbox row guarantees the loop sees it. `APPEND_OR_REPLACE` is the alternative, but it builds chains of runs during fast typing.
+**Choosing the `ExistingWorkPolicy`.** Always using `KEEP` drops too much: an edit or a tickle that arrives when the running worker has already done its last check waits for the next trigger, and an expedited request is ignored while a delayed one waits. Always using `APPEND_OR_REPLACE` builds a long chain during a week offline. So the scheduler looks first: a run that has not started will see the change, so nothing is enqueued (or it is replaced when the new request is urgent); if a run is in progress, one more is appended. The worker also **loops until the outbox is empty**, so most edits made during a run need no extra run.
 
 Platform details that matter:
 
 - **Doze and buckets** defer work to maintenance windows; App Standby buckets limit how often a rarely used app's jobs run. That is acceptable for sync; it is why the foreground triggers exist.
 - **Android 16 job quotas**: jobs started while the app is visible and continuing after it goes to the background now count against the runtime quota, so a huge initial sync should page and checkpoint (store the cursor after each page) to resume cleanly when stopped. `WorkInfo.stopReason` tells you why a run was stopped.
-- **Expedited work before Android 12** runs as a foreground service, so the worker must implement `getForegroundInfo()` or it crashes on older devices.
+- **Expedited work before Android 12** runs as a foreground service, so the worker must implement `getForegroundInfo()` or the work fails on older devices.
 - **Workers must be idempotent and resumable**: they can be stopped at any time (constraints lost, quota, process death) and rerun from scratch.
 
 > [!SENIOR]
@@ -240,13 +242,13 @@ Platform details that matter:
 - The editor uses a `TextFieldState` (the state-based text field API in Material 3 1.4+). The ViewModel observes `snapshotFlow { state.text }`, debounces 300 ms and writes to Room; on `ON_STOP` it flushes immediately. Process death can lose at most the last few hundred milliseconds, which is why the debounce is short.
 - `TextFieldState` has an `undoState`, so undo and redo are local and need no sync awareness; each persisted save is a sync point, not each undo step.
 - The ViewModel holds only the note ID in `SavedStateHandle`; content always reloads from Room, so process death and configuration changes restore the real latest text.
-- **Remote changes while editing**: if a pull changes the note being edited, the editor does not replace the text under the cursor. It merges into the editor's text using the same three-way merge, or, if that fails, shows "This note was changed on another device" with a choice. Most of the time the remote change touched other fields.
+- **Remote changes while editing**: if a pull changes the note being edited, the editor does not replace the text under the cursor. It merges into the editor's text using the same three-way merge, or, if that fails, shows "This note was changed on another device" with a choice. Each save also passes the text the editor started from, so the repository merges when the row has moved on; writing the whole body blindly would silently undo the other device's edit.
 - **Row size**: Android's `CursorWindow` (2 MB per window by default) cannot read a row bigger than the window, so a pathological body hits `SQLiteBlobTooBigException`. Cap body size in the editor, or store very large bodies in files referenced from the row.
 - **Two windows on one note** (tablets and ChromeOS with multiple instances): both editors write through the repository, and each observes the other's saves through Room's invalidation; the three-way merge handles it like a remote change.
 
 ### Attachments
 
-- **Picking**: the photo picker (`PickVisualMedia`) needs no storage permission. The returned URI grant is temporary, so the file is **copied into `filesDir/attachments/<uuid>` at once**, hashed (SHA-256) and thumbnailed with `ImageDecoder` at the target size; the note references the attachment ID immediately, offline.
+- **Picking**: the photo picker (`PickVisualMedia`) needs no storage permission. The returned URI grant is temporary, so the file is **copied into `filesDir/attachments/<uuid>` at once**, hashed (SHA-256) and thumbnailed at the target size (`ImageDecoder` on API 28+, `BitmapFactory` below); the note references the attachment ID immediately, offline.
 - **Upload** is a separate `CoroutineWorker` per attachment (unique by attachment ID) with unmetered-or-any network per user setting. It uses a resumable upload session and stores the offset, so a 50 MB video survives a flaky train connection. Content addressing makes re-uploads and duplicates free.
 - **Ordering**: a note can sync before its attachment finishes uploading; other devices show a placeholder with "Uploading from another device" until the blob is available.
 - **Storage tiers**: originals not yet uploaded live in `filesDir` (never evicted); downloaded originals live in `cacheDir` (the system can clear it under storage pressure) with an LRU budget; thumbnails stay in `filesDir`.
@@ -257,13 +259,13 @@ Platform details that matter:
 - **FTS4 through Room** (`@Fts4(contentEntity = NoteEntity::class)`) indexes title and body without storing the text twice; Room creates the triggers that keep the index in step with the `notes` table. Checklist items get their own FTS table or are folded into a searchable column.
 - **Tokenizer**: `unicode61` handles case folding and diacritics; the ICU tokenizer helps languages without spaces. Room does not support FTS5, so ranking uses FTS4's `matchinfo` or a simple heuristic (title match first, then recency).
 - **User input must be sanitised** before `MATCH`: quotes, `*`, `-` and `NEAR` are operators. Tokenise the query, quote each term and add `*` for prefix matching (see Problem 1).
-- Locked notes are excluded from the index; their text only exists decrypted in memory.
+- Locked notes are not searchable: the triggers index what is in the row, which is ciphertext, and the text only exists decrypted in memory.
 
 ### Reminders under exact-alarm rules
 
 - A reminder is a synced field on the note (`remindAt`, `reminderDone` with clocks), so it fires on every device and "Done" on one dismisses it everywhere at the next sync.
-- **Exact alarms**: since Android 14, `SCHEDULE_EXACT_ALARM` is denied by default for most newly installed apps targeting 33+, and `USE_EXACT_ALARM` is reserved by Play policy for alarm clock and calendar apps. A notes app requests `SCHEDULE_EXACT_ALARM` with a rationale, checks `canScheduleExactAlarms()`, and falls back to `setWindow` (inexact, a few minutes late) when it is not granted. Listen for `ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED` to upgrade.
-- **Rescheduling**: alarms do not survive reboot or force stop, so a `BOOT_COMPLETED` receiver, `TIME_SET` and `TIMEZONE_CHANGED`, and every sync that touches reminders re-run `ReminderScheduler.reconcile()`, which reads Room and makes `AlarmManager` match it (one `PendingIntent` per note, `FLAG_IMMUTABLE`, request code from the note ID).
+- **Exact alarms**: since Android 14, `SCHEDULE_EXACT_ALARM` is denied by default for most newly installed apps targeting 33+, and `USE_EXACT_ALARM` is reserved by Play policy for alarm clock and calendar apps. A notes app requests `SCHEDULE_EXACT_ALARM` with a rationale, checks `canScheduleExactAlarms()`, and falls back to `setWindow` when it is not granted: up to about ten minutes late while the phone is in use, but held back to a maintenance window in Doze (`setAndAllowWhileIdle` is the inexact call that runs in Doze, with a looser time). Listen for `ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED` to upgrade.
+- **Rescheduling**: alarms do not survive reboot or force stop, so app start, a `BOOT_COMPLETED` receiver, `TIME_SET` and `TIMEZONE_CHANGED`, and every sync that touches reminders re-run `ReminderScheduler.reconcile()`, which reads Room and makes `AlarmManager` match it (one `PendingIntent` per note, `FLAG_IMMUTABLE`, made unique by a data URI with the note ID).
 - The alarm receiver posts a notification with "Done" and "Snooze" actions that write through the repository, which marks the note dirty and enqueues sync.
 
 ### Widgets, shortcuts and the share sheet
@@ -280,12 +282,12 @@ Platform details that matter:
 
 ### Auto Backup and device migration
 
-Android Auto Backup backs up the app's databases and files by default (up to 25 MB per app) and restores them on a new device or after reinstall. For a sync app that is a trap: the restored database carries the old device's `deviceId`, sync cursor and outbox, so the new install pushes old mutations, may resurrect deleted notes, and pulls from a cursor that is not its own.
+Android Auto Backup backs up the app's databases and files by default (up to 25 MB per app) and restores them on a new device or after reinstall. For a sync app that is a trap: the restored database carries the old device's `deviceId`, sync cursor and outbox, so two installs share one device ID and mutation numbering, old mutations are pushed again, deleted notes may come back, and the pull starts from a cursor that may be long out of date.
 
 Two fixes, usually both:
 
 - Exclude the database, or at least sync metadata, with `dataExtractionRules` (Android 12+) and `fullBackupContent` for older versions; after sign-in, a fresh device does a full sync from the server.
-- Detect a restore: keep an installation ID in `noBackupFilesDir` (never backed up). If the database's `deviceId` does not match it on startup, reset `sync_meta`, mark every row as needing a full reconciliation, and get a new `deviceId` and HLC node ID.
+- Detect a restore: keep an installation ID in `noBackupFilesDir` (never backed up). If the database's `deviceId` does not match it on startup, reset `sync_meta`, mark every row as needing a full reconciliation, and get a new `deviceId` and HLC node ID. Keep the outbox: it may hold edits that never left the old phone, and they go through the normal conflict check.
 
 ### Schema evolution across app versions
 
@@ -305,15 +307,15 @@ Two fixes, usually both:
 | Scenario | Behaviour |
 | --- | --- |
 | Edit during a push | Outbox row cleared only if unchanged since read; the new edit pushes next loop |
-| Push succeeds, response lost | Retry with the same `mutationId`; the server returns the original result |
+| Push succeeds, response lost | Retry the frozen mutation with the same `mutationId`; the server returns the original result; later edits follow |
 | Worker stopped by quota or constraints | Cursor stored per page; next run resumes; mutations are idempotent |
 | Device offline longer than tombstone retention | `410 Gone`, full resync, dirty rows preserved |
-| Restored from backup on a new phone | Installation ID mismatch, sync state reset, full reconciliation |
-| Device clock years in the future | HLC bounded by server checks; the server rejects far-future clocks and the client re-stamps |
+| Restored from backup on a new phone | Installation ID mismatch: new device ID, cursor reset, unsent edits kept, full reconciliation |
+| Device clock years in the future | HLC bounded by server checks; the server rejects far-future clocks, the client resets its clock to the server's and re-stamps its unsent edits |
 | Body conflict that cannot merge | Conflict copy note, visible and linked |
 | Attachment not yet uploaded by the other device | Placeholder; fetched when available |
 | Sign out with unsynced changes | Warn, offer to sync first; then wipe Room, files, alarms, WorkManager work and the FCM token mapping |
-| Exact alarm permission revoked | Fall back to inexact windows; reminders arrive a few minutes late, not never |
+| Exact alarm permission revoked | Fall back to inexact alarms; reminders arrive late (later still in Doze), not never |
 
 ### Performance
 
@@ -396,11 +398,12 @@ data class OutboxEntity(
     val changedFields: Set<String>,          // TypeConverter to a comma list
     val localRevision: Long,                 // what the row described when last written
     val enqueuedAt: Long,
+    val frozen: String? = null,              // the exact mutation being sent, until its outcome is known
     val attempts: Int = 0,
 )
 ```
 
-The search query joins on the implicit `rowid`: `SELECT notes.* FROM notes JOIN notes_fts ON notes.rowid = notes_fts.rowid WHERE notes_fts MATCH :query AND notes.deletedAt IS NULL`.
+The search query joins on the implicit `rowid`: `SELECT notes.* FROM notes JOIN notes_fts ON notes.rowid = notes_fts.rowid WHERE notes_fts MATCH :query AND notes.deletedAt IS NULL`. The table has a text primary key, so SQLite may renumber `rowid` in a `VACUUM`; rebuild the index after one (`INSERT INTO notes_fts(notes_fts) VALUES('rebuild')`).
 
 ### A hybrid logical clock
 
@@ -409,8 +412,8 @@ data class Hlc(val wallMs: Long, val counter: Int, val node: String) : Comparabl
     override fun compareTo(other: Hlc): Int =
         compareValuesBy(this, other, Hlc::wallMs, Hlc::counter, Hlc::node)
 
-    /** Zero-padded so that string order equals clock order, in Kotlin and in SQLite. */
-    fun encode(): String = "%015d:%05d:%s".format(wallMs, counter, node)
+    /** Zero-padded so that string order equals clock order. ROOT: some locales have their own digits. */
+    fun encode(): String = "%015d:%05d:%s".format(Locale.ROOT, wallMs, counter, node)
 
     companion object {
         fun decode(s: String): Hlc = s.split(':', limit = 3).let { Hlc(it[0].toLong(), it[1].toInt(), it[2]) }
@@ -424,17 +427,18 @@ class HlcClock(
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private var last = initial ?: Hlc(0, 0, node)
+    private var offsetMs = 0L                                // server time minus phone time, after a reset
 
     /** For a local edit. */
     @Synchronized fun tick(): Hlc {
-        val wall = now()
+        val wall = now() + offsetMs
         last = if (wall > last.wallMs) Hlc(wall, 0, node) else last.copy(counter = last.counter + 1, node = node)
         return last
     }
 
     /** For every clock received from the server, so later local edits order after what we saw. */
     @Synchronized fun receive(remote: Hlc): Hlc {
-        val wall = now()
+        val wall = now() + offsetMs
         val maxWall = maxOf(wall, last.wallMs, remote.wallMs)
         val counter = when {
             maxWall == last.wallMs && maxWall == remote.wallMs -> maxOf(last.counter, remote.counter) + 1
@@ -445,10 +449,16 @@ class HlcClock(
         last = Hlc(maxWall, counter, node)
         return last
     }
+
+    /** The server refused our clock as too far ahead: follow its time from now on, even backwards. */
+    @Synchronized fun resetTo(serverMs: Long) {
+        offsetMs = serverMs - now()
+        last = Hlc(serverMs, 0, node)
+    }
 }
 ```
 
-The server rejects clocks more than a few minutes ahead of its own time; the client then re-stamps the mutation with `receive(serverClock)`. That one rule stops a phone set to 2030 from winning every conflict forever.
+The server rejects clocks more than a few minutes ahead of its own time; the client then calls `resetTo` with the server's time and gives its unsent edits new clocks from `tick()`. `receive` would not help here, because it keeps the larger value, 2030. That one rule stops a phone set to 2030 from winning every conflict forever.
 
 ### A local-first edit that records its own sync work
 
@@ -468,15 +478,10 @@ abstract class NoteDao {
         if (note.body == body) return                       // debounced duplicate
         val revision = note.localRevision + 1
         upsert(note.copy(body = body, bodyClock = clock.encode(), localRevision = revision, updatedAt = nowMs))
-        val existing = outboxRow("note", id)                // coalesce: one row per note
-        upsertOutbox(
-            OutboxEntity(
-                entityType = "note", entityId = id,
-                changedFields = existing?.changedFields.orEmpty() + "body",
-                localRevision = revision,
-                enqueuedAt = existing?.enqueuedAt ?: nowMs, // age of the OLDEST unsynced change
-            )
-        )
+        // Coalesce: one row per note. An existing row keeps its enqueuedAt (the OLDEST unsynced
+        // change) and its frozen mutation, which may already be on the server.
+        val row = outboxRow("note", id) ?: OutboxEntity("note", id, emptySet(), revision, enqueuedAt = nowMs)
+        upsertOutbox(row.copy(changedFields = row.changedFields + "body", localRevision = revision))
     }
 
     /** Clears the row only if nobody edited the note after the worker read it. */
@@ -492,7 +497,7 @@ class NotesRepository @Inject constructor(
 ) {
     suspend fun editBody(id: String, body: String) {
         dao.editBody(id, body, clock.tick(), System.currentTimeMillis())
-        scheduler.requestSync()                              // unique work: coalesces bursts
+        scheduler.requestSync()                              // after the commit; coalesces bursts
         widgets.requestUpdate()                              // throttled Glance updateAll
     }
 }
@@ -521,6 +526,8 @@ class EditorViewModel @Inject constructor(
                 .drop(1)                                              // the text we just loaded
                 .debounce(300)
                 .collect { repo.editBody(noteId, it) }
+            // Simplified: the real call also passes the text this edit started from, so a body that
+            // a sync or a second window changed meanwhile is merged instead of overwritten.
         }
     }
 
@@ -530,6 +537,8 @@ class EditorViewModel @Inject constructor(
         val text = body.text.toString()
         appScope.launch { repo.editBody(noteId, text) }               // outlives viewModelScope
     }
+
+    override fun onCleared() = flush()                                // closed within the 300 ms
 }
 ```
 
@@ -538,7 +547,18 @@ class EditorViewModel @Inject constructor(
 ```kotlin
 class SyncScheduler @Inject constructor(private val workManager: WorkManager) {
 
-    fun requestSync(expedited: Boolean = false) {
+    /** Call after the Room transaction has committed. */
+    suspend fun requestSync(expedited: Boolean = false) {
+        val states = workManager.getWorkInfosForUniqueWorkFlow(SYNC).first().map { it.state }
+        val policy = when {
+            // This run may be past its last look at the outbox: make sure one more follows.
+            WorkInfo.State.RUNNING in states ->
+                if (WorkInfo.State.BLOCKED in states) return else ExistingWorkPolicy.APPEND_OR_REPLACE
+            // Not started yet, so it will see this change. An urgent request skips its delay or backoff.
+            WorkInfo.State.ENQUEUED in states ->
+                if (expedited) ExistingWorkPolicy.REPLACE else return
+            else -> ExistingWorkPolicy.APPEND_OR_REPLACE
+        }
         val request = OneTimeWorkRequestBuilder<SyncWorker>()
             .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
@@ -548,9 +568,7 @@ class SyncScheduler @Inject constructor(private val workManager: WorkManager) {
                 else setInitialDelay(3, TimeUnit.SECONDS)            // let a typing burst settle
             }
             .build()
-        // KEEP: a pending or running sync already covers this change, because the
-        // worker drains the outbox until it is empty before finishing.
-        workManager.enqueueUniqueWork(SYNC, ExistingWorkPolicy.KEEP, request)
+        workManager.enqueueUniqueWork(SYNC, policy, request)
     }
 
     fun schedulePeriodic() {
@@ -567,7 +585,7 @@ class SyncScheduler @Inject constructor(private val workManager: WorkManager) {
 }
 ```
 
-The periodic and one-time jobs have different unique names, so they can run at the same moment; the engine's `Mutex` below makes them take turns. A `ProcessLifecycleOwner` observer calls `requestSync(expedited = true)` on `ON_STOP` when the outbox is not empty, and the FCM service calls `requestSync()` on a tickle.
+The periodic and one-time jobs have different unique names, so they can run at the same moment; the engine's `Mutex` below makes them take turns. A `ProcessLifecycleOwner` observer calls `requestSync(expedited = true)` on `ON_STOP` when the outbox is not empty (in the application scope), and the FCM service calls `requestSync()` on a tickle. Two callers at once can append two runs, which only costs an empty pass.
 
 ### The worker and the engine: push, pull, drain
 
@@ -607,6 +625,7 @@ class SyncEngine @Inject constructor(
             } catch (e: IOException) {
                 return SyncOutcome.Retry
             } catch (e: HttpException) {
+                // 401 only gets here after the authenticator's refresh was really rejected.
                 return if (e.code() == 401) SyncOutcome.SignedOut else SyncOutcome.Retry
             }
             if (db.outboxDao().count() == 0) return SyncOutcome.Clean   // edits made meanwhile loop again
@@ -616,17 +635,24 @@ class SyncEngine @Inject constructor(
 
     private suspend fun push() {
         repeat(MAX_PUSH_BATCHES) {
-            val rows = db.outboxDao().oldest(limit = 200)
-            if (rows.isEmpty()) return
-            // Mutation ID = entity + revision: a retry after a lost response is a no-op on the server.
-            val results = api.push(PushRequest(rows.map { merger.mutationFor(it) }))
+            // Freeze each mutation (ID, values, base version) in its row BEFORE sending. A retry after a
+            // timeout or process death repeats it exactly, even if the note was edited or deleted since.
+            // ID = device + entity + revision, so the server ignores one it has already applied.
+            val batch = db.withTransaction {
+                db.outboxDao().oldest(limit = 200).map { merger.frozenOrFreeze(it) }
+            }
+            if (batch.isEmpty()) return
+            val results = api.push(PushRequest(batch))
             db.withTransaction {
                 for (r in results) when (r) {
                     is PushResult.Applied -> {
-                        merger.markApplied(r)            // serverVersion, baseBody = what was sent
+                        merger.markApplied(r)            // serverVersion, baseBody = frozen body; unfreezes
                         db.noteDao().clearIfUnchanged(r.entityType, r.entityId, r.localRevision)
                     }
-                    is PushResult.Conflict -> merger.mergeRemote(r.current) // stays dirty, re-pushed
+                    // Merges into the note as it is NOW, including edits made during the request, under a
+                    // new revision (so a new mutation ID), and unfreezes; the next batch pushes it.
+                    is PushResult.Conflict -> merger.mergeRemote(r.current)
+                    is PushResult.Rejected -> merger.keepAsNewNote(r)   // never drop the user's text
                 }
             }
         }
@@ -687,7 +713,8 @@ class InstallGuard @Inject constructor(@ApplicationContext context: Context, pri
         if (meta.installationId != installationId) {
             db.withTransaction {
                 db.metaDao().resetForNewInstall(installationId, newDeviceId = UUID.randomUUID().toString())
-                db.outboxDao().clear()                   // the old device's pending work is not ours
+                // The outbox stays: it may hold edits that never left the old phone. Frozen mutations keep
+                // their IDs, so the server ignores those it already has; the rest is conflict-checked.
                 db.noteDao().markAllForReconcile()       // full resync decides what is current
             }
         }
@@ -707,7 +734,7 @@ class ReminderScheduler @Inject constructor(
         if (Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()) {
             alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
         } else {
-            // Permission not granted (the default for new installs on Android 14): a few minutes late.
+            // Not granted (the default for new installs on Android 14): up to ten minutes late, more in Doze.
             alarms.setWindow(AlarmManager.RTC_WAKEUP, atMillis, 10 * 60_000L, pending)
         }
     }
@@ -724,7 +751,7 @@ class ReminderScheduler @Inject constructor(
 }
 ```
 
-`reconcile()` (not shown) reads every future, not-done reminder from Room and calls `schedule` or `cancel` so `AlarmManager` matches the database; it runs after boot, time and time-zone changes, permission changes and any sync that touched reminders.
+`reconcile()` (not shown) reads every not-done reminder from Room, shows the ones that came due while the phone was off, and calls `schedule` or `cancel` so `AlarmManager` matches the database; it runs at app start and after boot, time and time-zone changes, permission changes and any sync that touched reminders.
 
 ## Pitfalls and interview traps
 
@@ -732,7 +759,7 @@ class ReminderScheduler @Inject constructor(
 > **"Last write wins by `updatedAt`."** Whose clock? Device clocks are wrong, and server receive time orders uploads, not edits, so a week-old offline edit beats this morning's. Use per-field hybrid logical clocks, bounded by the server, and merge bodies three ways.
 
 > [!TRAP]
-> **Clearing the outbox after a successful push without checking it is unchanged.** The user typed while the request was in flight; deleting the row loses that edit's upload until the next unrelated change. Clear only if the row's revision still matches what was pushed.
+> **Clearing the outbox after a successful push without checking it is unchanged.** The user typed while the request was in flight; deleting the row loses that edit's upload until the next unrelated change. Clear only if the row's revision still matches what was pushed, and after a timeout resend the frozen mutation, not the newer text under the old base version.
 
 > [!TRAP]
 > **Hard deletes.** Without tombstones, a device that was offline uploads its stale copy and the note comes back. Deletes are synced fields; tombstones live for a retention window; older cursors get `410` and a full resync.
@@ -754,7 +781,7 @@ The UI only ever reads Room, and every write goes to Room first, in the same tra
 
 ### Q2. How do you know what to upload?
 
-An outbox table with one row per changed entity, written in the same Room transaction as the change, with the set of changed fields and the note's local revision. Repeated edits update the same row, so a typing session produces one upload of the latest state, not hundreds. The worker reads a batch, pushes partial field updates with a mutation ID derived from entity and revision, and deletes a row only if its revision still matches, so edits made during the push are never lost. A dirty flag on the note works for simple apps but loses which fields changed and makes coalescing across entity types harder.
+An outbox table with one row per changed entity, written in the same Room transaction as the change, with the set of changed fields and the note's local revision. Repeated edits update the same row, so a typing session produces one upload of the latest state, not hundreds. The worker reads a batch, freezes the partial field updates in the row with a mutation ID derived from device, entity and revision, sends exactly that until it gets an answer, and deletes a row only if its revision still matches, so edits made during the push are never lost. A dirty flag on the note works for simple apps but loses which fields changed and makes coalescing across entity types harder.
 
 ### Q3. Two devices edit the same note offline. Walk me through the merge.
 
@@ -773,7 +800,7 @@ A delete sets `deletedAt` with a clock and syncs like any field; trash is a quer
 
 ### Q6. How do you schedule sync on Android?
 
-Every trigger enqueues one unique `OneTimeWorkRequest` named "sync" with `KEEP` and a network constraint: local edits with a few seconds of delay to coalesce typing, app start and foreground, FCM tickles, and pull-to-refresh. When the app goes to the background with pending changes, the request is expedited with fallback to normal work, because the user just made those edits. A unique periodic job every several hours is the safety net. The worker drains the outbox until it is empty, so `KEEP` never drops an edit, and a `Mutex` serialises it with the periodic job. Doze and buckets defer background runs; Android 16 counts jobs that continue after the app leaves the foreground against quota; and before Android 12 expedited work runs as a foreground service, so the worker provides `getForegroundInfo`.
+Every trigger requests one unique `OneTimeWorkRequest` named "sync" with a network constraint: local edits with a few seconds of delay to coalesce typing, app start and foreground, FCM tickles, and pull-to-refresh. When the app goes to the background with pending changes, the request is expedited with fallback to normal work, because the user just made those edits, and it replaces a run that is still waiting. A unique periodic job every several hours is the safety net. The worker drains the outbox until it is empty. A trigger during a run appends one more, because plain `KEEP` would drop an edit that lands after the last check, and a `Mutex` serialises it with the periodic job. Doze and buckets defer background runs; Android 16 counts jobs that continue after the app leaves the foreground against quota; and before Android 12 expedited work runs as a foreground service, so the worker provides `getForegroundInfo`.
 
 ### Q7. Why is the FCM tickle normal priority?
 
@@ -789,11 +816,11 @@ They travel separately. When picked, the file is copied from the photo picker's 
 
 ### Q10. How do you implement offline search?
 
-Room FTS4 with the notes table as the content entity, so text is not stored twice and Room's triggers keep the index current inside the same transactions as edits. The `unicode61` tokenizer handles case and diacritics; ICU helps languages without spaces. Room does not support FTS5, so ranking is FTS4 `matchinfo` or a simple title-first, then recency heuristic. User input is tokenised, stripped of FTS operators and turned into prefix terms before `MATCH`, otherwise a stray quote or hyphen throws or changes meaning. Locked notes are never indexed.
+Room FTS4 with the notes table as the content entity, so text is not stored twice and Room's triggers keep the index current inside the same transactions as edits. The `unicode61` tokenizer handles case and diacritics; ICU helps languages without spaces. Room does not support FTS5, so ranking is FTS4 `matchinfo` or a simple title-first, then recency heuristic. User input is tokenised, stripped of FTS operators and turned into prefix terms before `MATCH`, otherwise a stray quote or hyphen throws or changes meaning. Locked notes are not searchable, because the index only sees their ciphertext.
 
 ### Q11. How do reminders work across devices, and what permissions are involved?
 
-The reminder is a synced field with a clock, so every device schedules it and marking it done on one dismisses it on the others after sync. Scheduling uses `AlarmManager`. Since Android 14 the exact alarm permission is denied by default for most new installs, and `USE_EXACT_ALARM` is reserved by Play policy for alarm and calendar apps, so the app asks for `SCHEDULE_EXACT_ALARM` with a rationale, uses `setExactAndAllowWhileIdle` when `canScheduleExactAlarms()` is true and `setWindow` otherwise. Alarms do not survive reboot or force stop, so a reconcile step rebuilds them from Room after boot, time changes, permission changes and syncs.
+The reminder is a synced field with a clock, so every device schedules it and marking it done on one dismisses it on the others after sync. Scheduling uses `AlarmManager`. Since Android 14 the exact alarm permission is denied by default for most new installs, and `USE_EXACT_ALARM` is reserved by Play policy for alarm and calendar apps, so the app asks for `SCHEDULE_EXACT_ALARM` with a rationale, uses `setExactAndAllowWhileIdle` when `canScheduleExactAlarms()` is true and `setWindow` otherwise, which can be late, especially in Doze. Alarms do not survive reboot or force stop, so a reconcile step rebuilds them from Room at app start and after boot, time changes, permission changes and syncs.
 
 ### Q12. The widget, a share-sheet capture and the editor can all write. How do you keep that safe?
 
@@ -801,7 +828,7 @@ All of them call the same repository, which writes in Room transactions and reco
 
 ### Q13. Why can Auto Backup break sync, and how do you fix it?
 
-Auto Backup restores the app's database on a new device or reinstall by default. For a sync app the restored database carries another install's device ID, sync cursor and outbox, so the new install pushes old mutations, resurrects deleted notes and pulls from someone else's position. Exclude the database or sync metadata with `dataExtractionRules` and `fullBackupContent`, and detect restores with an installation ID kept in `noBackupFilesDir`: on mismatch, reset sync state, clear the outbox and run a full reconciliation with a new device ID.
+Auto Backup restores the app's database on a new device or reinstall by default. For a sync app the restored database carries another install's device ID, sync cursor and outbox, so two installs share one identity, old mutations are pushed again, deleted notes can come back, and the pull starts from an old position. Exclude the database or sync metadata with `dataExtractionRules` and `fullBackupContent`, and detect restores with an installation ID kept in `noBackupFilesDir`: on mismatch, reset the cursor, take a new device ID and run a full reconciliation, but keep the outbox, because it may hold edits that were never uploaded.
 
 ### Q14. How do you evolve the schema when devices run different app versions?
 
@@ -809,7 +836,7 @@ Locally, Room migrations, preferably auto-migrations, each covered by migration 
 
 ### Q15. How would you add locked, end-to-end encrypted notes?
 
-A passphrase derives a key with Argon2 or PBKDF2 that unwraps a per-account content key; bodies are encrypted before they reach Room or the network, so the server only stores ciphertext. Keystore keys cannot leave a device, so they are only used locally: each device caches the content key wrapped by a Keystore key that requires authentication and unlocks it with `BiometricPrompt` and a `CryptoObject`. The cost: no server search or merge for those notes, so conflicts become copies, they are excluded from FTS, and a lost passphrase loses the data unless a recovery key exists.
+A passphrase derives a key with Argon2 or PBKDF2 that unwraps a per-account content key; bodies are encrypted before they reach Room or the network, so the server only stores ciphertext. Keystore keys cannot leave a device, so they are only used locally: each device caches the content key wrapped by a Keystore key that requires authentication and unlocks it with `BiometricPrompt` and a `CryptoObject`. The cost: no server search or merge for those notes, so conflicts become copies, they cannot be searched, and a lost passphrase loses the data unless a recovery key exists.
 
 ### Q16. Would you use CRDTs?
 
@@ -873,13 +900,13 @@ fun keyBetween(a: String?, b: String?): String {
 // keyBetween(null, null) == "V"; keyBetween("V", null) == "k"; keyBetween(null, "1") == "0V"
 ```
 
-The keys behave like base-62 fractions compared as strings, which is exactly how SQLite's default binary collation and Kotlin's `String.compareTo` order them. Each call walks the common prefix once, so it is O(length of the keys), and keys only grow by a character when two neighbours are adjacent. A move changes one row's `position`, a single field with its own clock. Two devices inserting at the same spot offline can produce the same key, so the sort uses `position` then item `id` as a tiebreak, and a periodic rebalance (done by one device and synced) can shorten long keys.
+The keys behave like base-62 fractions compared as strings, which is exactly how SQLite's default binary collation and Kotlin's `String.compareTo` order them. Each call walks the common prefix once, so it is O(length of the keys), and keys only grow by a character when two neighbours are adjacent. A move changes one row's `position`, a single field with its own clock. Two devices inserting at the same spot offline can produce the same key, so the sort uses `position` then item `id` as a tiebreak (`keyBetween` cannot split two equal keys, so an insert between them first gives the second one a new key), and a periodic rebalance (done by one device and synced) can shorten long keys.
 
 ## Recap
 
 - Room is the only source of truth; each write and its outbox row commit in one transaction.
 - Client UUIDs, soft deletes with tombstones, per-field hybrid logical clocks, `baseBody` for three-way merges, `extras` for forward compatibility.
-- Push before pull in one worker run; clear outbox rows only if unchanged; drain until empty.
+- Push before pull in one worker run; freeze a mutation before its first send; clear outbox rows only if unchanged; drain until empty.
 - Every trigger enqueues one unique WorkManager job; expedited on background with pending edits; periodic safety net; FCM tickles at normal priority.
 - Conflicts: last writer wins per field by HLC, three-way body merge, conflict copies when automatic merge fails, edit beats an older delete.
 - `410` and full resync for devices older than tombstone retention.

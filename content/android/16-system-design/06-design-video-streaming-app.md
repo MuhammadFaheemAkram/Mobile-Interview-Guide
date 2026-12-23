@@ -141,8 +141,8 @@ The playback and download modules have no UI dependencies, which is what lets th
 | Start playback | `POST /playback/sessions {titleId, profileId, capabilities}` | Capabilities: Widevine level, HDCP, codecs, max resolution, HDR; returns URLs, token, resume position |
 | Heartbeat | `POST /playback/sessions/{id}/heartbeat` | Keeps concurrent stream accounting honest; also carries QoE summary |
 | Licence | `POST {licenseUrl}` with `Authorization` header, Widevine request body | Called by ExoPlayer's DRM callback |
-| Register download | `POST /downloads {titleId, deviceId}` | Enforces account limits before any bytes move |
-| Resume | `PUT /profiles/{id}/positions/{titleId}` | Idempotent upsert |
+| Register download | `POST /downloads {titleId, deviceId}` | Enforces account limits before any bytes move; idempotent per title and device, so a retry after a timeout or crash does not use a second slot |
+| Resume | `PUT /profiles/{id}/positions/{titleId}` | Idempotent upsert; an older `updatedAt` never overwrites a newer one |
 
 ### Adaptive streaming, one level down
 
@@ -174,7 +174,7 @@ Startup is a chain of round trips: playback session, manifest, licence, initiali
 2. **Overlap licence and media**: ExoPlayer requests the licence when it sees the encrypted format and loads media in parallel; key rotation per period with multi-session avoids extra waits later.
 3. **Start low, then climb**: a conservative initial bitrate estimate and a short `bufferForPlaybackMs` give a fast first frame; ABR upgrades within seconds.
 4. **Resume position at prepare time**: `setMediaItem(item, startPositionMs)` so the player loads the right segment first instead of loading from zero and seeking.
-5. **Warm connections**: one shared `OkHttpClient` (HTTP/2, connection reuse) for API and CDN where hosts allow; a manifest request on the details screen also warms DNS and TLS.
+5. **Warm connections**: one shared `OkHttpClient` connection pool (HTTP/2, connection reuse) for API and CDN where hosts allow, without the API's auth interceptor on CDN requests; a manifest request on the details screen also warms DNS and TLS.
 6. **Preload what is likely next**: Media3's `DefaultPreloadManager` prepares sources for nearby items (previews in a row, the next episode) to a chosen stage, such as "source prepared" or "first N seconds loaded", and hands the prepared `MediaSource` to the player. Media3 1.11 adds a `PlayerPool` and `rememberPooledPlayer` for feeds of short videos.
 
 ### Who owns the player: MediaSessionService and MediaController
@@ -184,16 +184,16 @@ Startup is a chain of round trips: playback session, manifest, licence, initiali
 | ExoPlayer in the player screen's ViewModel | Simple, synchronous | No background audio, no notification, PiP and controllers wired by hand, dies with the screen |
 | **ExoPlayer in a `MediaSessionService`**, UI uses `MediaController` | Background playback, media notification, lock screen, Bluetooth, Auto and TV remotes, system output switcher; survives the activity | Controller connection is asynchronous; some ExoPlayer-only APIs need a custom session command |
 
-Media3 handles the foreground service for you: when playback starts, `MediaSessionService` posts the media notification and runs as a `mediaPlayback` foreground service; when playback pauses, it leaves the foreground so the system can stop it. Since Media3 1.10, `MediaSessionService` extends `LifecycleService`, so service-scoped coroutines use its `lifecycleScope`. Since 1.11, controllers that are not trusted are no longer given session data by default unless the app authorises them in `onConnect` or the new `onConnectAsync`.
+Media3 handles the foreground service for you: when playback starts, `MediaSessionService` posts the media notification and runs as a `mediaPlayback` foreground service; after a pause it stays in the foreground for ten more minutes by default, so a quick resume works, and then leaves it so the system can stop it. Since Media3 1.10, `MediaSessionService` extends `LifecycleService`, so service-scoped coroutines use its `lifecycleScope`. Since 1.11, controllers that are not trusted get read-only access by default; the app decides otherwise in `onConnect` or the new `onConnectAsync`.
 
 ### Background playback and Android 17 audio rules
 
 - **Leaving the app while playing**: the service keeps playing audio; the app disables the video track (`setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true)` on the track selection parameters) so the device stops decoding and downloading video, and re-enables it when a surface returns.
 - **Android 17**: for all apps, audio playback, focus requests and volume changes from the background need a visible activity (PiP counts) or a running foreground service that is not `shortService`; apps targeting API 37 additionally need that service to have **while-in-use** capability, which it gets when playback started from the visible app or a user interaction such as a media button on a headset. Failures are silent (no sound, failed focus), so never start playback from a push message or boot, and test with the audio hardening `adb` switch.
-- **Resumption**: when a user presses play on Bluetooth after the app was killed, the system can restart the session; Media3's `onPlaybackResumption` callback restores the last item and position from Room. That press is a user interaction, so it satisfies the while-in-use rule.
+- **Resumption**: when a user presses play on Bluetooth after the app was killed, the system can restart the session; Media3's `onPlaybackResumption` callback restores the last item and position from Room (it needs Media3's `MediaButtonReceiver` in the manifest). That press is a user interaction, so it satisfies the while-in-use rule.
 - **Audio focus and noise**: `setAudioAttributes(attrs, handleAudioFocus = true)` lets ExoPlayer request and respond to focus; `setHandleAudioBecomingNoisy(true)` pauses when headphones disconnect.
 - **Wake lock**: `setWakeMode(C.WAKE_MODE_NETWORK)` keeps the CPU and Wi-Fi awake while streaming with the screen off; Play's excessive wake lock metric exempts audio playback, but the lock must be released when paused, which ExoPlayer does.
-- **Swipe from recents**: `onTaskRemoved` stops the service if nothing is playing, so a paused session does not linger.
+- **Swipe from recents**: `onTaskRemoved` calls `pauseAllPlayersAndStopSelf()` if nothing is playing, so a paused session does not linger.
 
 ### Picture in picture, rotation and large screens
 
@@ -204,7 +204,7 @@ Media3 handles the foreground service for you: when playback starts, `MediaSessi
 
 ### Surfaces and rendering
 
-- **`SurfaceView`, not `TextureView`.** `SurfaceView` composes on a separate hardware layer, uses less power, and is **required for secure (L1) decoder output**; protected content is shown black in screenshots and screen recordings automatically.
+- **`SurfaceView`, not `TextureView`.** `SurfaceView` composes on a separate hardware layer, uses less power, and is **required for secure (L1) decoder output**; that output is shown black in screenshots and screen recordings automatically (on L3, set `FLAG_SECURE` yourself).
 - In Compose, `PlayerSurface(player, surfaceType = SURFACE_TYPE_SURFACE_VIEW)` from `media3-ui-compose` hosts it; Media3 1.10 and 1.11 add Material 3 `Player` composables with control slots, `ProgressSlider`, `MiniController` and state holders, so custom controls no longer require the View-based `PlayerView`.
 - **TV**: tunnelled playback (audio and video synchronised by the hardware) where the device supports it, and D-pad focus, which the 1.11 `Player` composable supports.
 
@@ -233,16 +233,16 @@ sequenceDiagram
 - **Security levels**: **L1** processes keys and decrypts and decodes inside a trusted execution environment; **L3** does it in software. Studios typically allow HD and above only on L1, so the client reports its level (`MediaDrm.getPropertyString("securityLevel")`) and connected HDCP level (`getConnectedHdcpLevel()`, API 28) in the session request, and the server returns a capped manifest or licence policy for L3 devices.
 - **Provisioning**: a device must obtain a Widevine certificate before the first licence; ExoPlayer handles it, but it adds a round trip on first play and can fail on some devices, which is a distinct error to measure.
 - **Key rotation and multi-session**: long content can use different keys per period; `setMultiSession(true)` lets ExoPlayer hold several sessions so a key change does not stall.
-- **Tokens**: licence tokens are short-lived and bound to the playback session; ExoPlayer sends them through `setLicenseRequestHeaders`. A token that expires mid-film is refreshed by the playback API on heartbeat.
+- **Tokens**: licence tokens are short-lived and bound to the playback session; ExoPlayer sends them through `setLicenseRequestHeaders`. Those headers are fixed when the item is built, so if a token can expire mid-film while more licence requests are due, use a custom `MediaDrmCallback` that reads the latest token from the heartbeat.
 - **Limits**: devices support a limited number of concurrent DRM sessions and secure decoders, which is one reason previews must not each create a secure player.
 
 ### Offline downloads
 
 - **Engine**: Media3's `DownloadManager` inside a `DownloadService` subclass, which runs as a **`dataSync` foreground service** while downloading, with a progress notification. `DownloadHelper` prepares an adaptive item and lets the app pick tracks: one video representation (for example 720p, or the user's "Standard" or "High" setting), the profile's audio languages and subtitles.
-- **Android limits**: on Android 15+ `dataSync` foreground services get 6 hours per 24 hours, after which the system calls `onTimeout` and the service must stop; large libraries on slow networks can hit that. Restarts when requirements return go through a `Scheduler` (`WorkManagerScheduler` or `PlatformScheduler`), which is subject to job quotas, including Android 16's changes for jobs running alongside a foreground service. User-initiated data transfer jobs (Android 14+) are the platform's purpose-built alternative for large user-started downloads.
+- **Android limits**: on Android 15+ `dataSync` foreground services get 6 hours per 24 hours, after which the system calls `onTimeout` and the service must stop; large libraries on slow networks can hit that. Below API 31 a `Scheduler` (`WorkManagerScheduler` or `PlatformScheduler`) stops the service while requirements are not met and restarts it later. On API 31+ Media3 does not use it, because a foreground service may not be started from the background: the service stays in the foreground while it waits for Wi-Fi, which uses up the 6 hours, and after a timeout the downloads continue when the app is next opened. User-initiated data transfer jobs (Android 14+) are the platform's purpose-built alternative for large user-started downloads.
 - **Requirements**: `DownloadManager.setRequirements` with unmetered network by default (user can allow cellular) and "storage not low"; `setMaxParallelDownloads(2)` to avoid fighting a streaming session.
 - **Storage**: a dedicated `SimpleCache` in app-specific storage with `NoOpCacheEvictor` so downloads are never evicted; a separate cache directory for streaming (a `SimpleCache` directory can only be used by one instance). Before downloading, check free space with `StorageManager.getAllocatableBytes` and show the estimated size.
-- **Licences**: protected downloads need a **persistent licence**. Download it with `OfflineLicenseHelper` when the download is queued, store the returned key set ID in the `DownloadRequest` (`setKeySetId`) and in the app's record, and play with the same key set ID in the `DrmConfiguration`. Licence durations implement the business rules (for example 30 days to start, 48 hours after first play); `getLicenseDurationRemainingSec` drives the UI, a worker renews licences when online, and deleting a download releases the licence.
+- **Licences**: protected downloads need a **persistent licence**. Download it with `OfflineLicenseHelper` when the download is queued, store the returned key set ID in the `DownloadRequest` (`setKeySetId`) and in the app's record, and play with the same key set ID in the `DrmConfiguration`. Licence durations implement the business rules (for example 30 days to start, 48 hours after first play); `getLicenseDurationRemainingSec` drives the UI, a worker renews licences when online, and deleting a download releases the licence (a network call, so queue it when offline).
 - **Account limits**: the app registers each download with the server before starting; the server rejects over-limit requests and can revoke on another device's sign-out.
 - **Playback** of a download uses a read-only `CacheDataSource` over the download cache and `DownloadRequest.toMediaItem()`, so the stream keys match what was downloaded; if the player requests the network, it is adapting to a track that was not downloaded.
 
@@ -250,7 +250,7 @@ sequenceDiagram
 
 - While playing, the service writes the position to Room every 10 s and on pause, stop and end; Room is the local truth for "continue watching" and for resumption after process death.
 - Upload is throttled: at most every 30 to 60 s while playing (piggybacked on the heartbeat) and on stop through a unique WorkManager job per title (`REPLACE`), so the latest value wins and survives the app being killed.
-- Merge rule across devices: the most recently **updated** position wins, not the furthest, so rewinding to rewatch a scene is respected; near the end (say the last 5 percent or the credits marker) the title counts as finished and "continue watching" moves to the next episode.
+- Merge rule across devices: the most recently **updated** position wins, not the furthest, so rewinding to rewatch a scene is respected. `updatedAt` is the time of watching, corrected by the server's clock offset, and the server caps it at its own time, so a phone set to next year cannot win forever; near the end (say the last 5 percent or the credits marker) the title counts as finished and "continue watching" moves to the next episode.
 
 ### Home screen and previews
 
@@ -286,13 +286,13 @@ The policy is a pure function from these inputs to `TrackSelectionParameters`, s
 
 | Scenario | Behaviour |
 | --- | --- |
-| Network drops for 20 s mid-film | Buffer covers part of it; then buffering UI; ExoPlayer retries loads with backoff; resume on reconnect without a new session |
+| Network drops for 20 s mid-film | Buffer covers part of it while ExoPlayer retries loads with backoff; if the buffer runs out after more than three failures the player stops with an I/O error, so show "reconnecting" and call `prepare()` when the network is back; no new session needed |
 | Manifest URL or token expired after a long pause | Fetch a new playback session, rebuild the media item at the current position |
 | Licence request fails | Distinguish network, entitlement, device level and provisioning errors; retry only transient ones |
 | L3 device asks for HD | Server caps quality; UI shows "HD not supported on this device" rather than failing |
 | CDN node slow or failing | ExoPlayer can fall back to redundant locations listed in the manifest; the playback API can return another CDN on retry |
 | Decoder or secure decoder unavailable | Fall back to a lower resolution or another codec; report device model |
-| Download interrupted by `dataSync` timeout or quota | Stop cleanly, resume when allowed; progress is per segment |
+| Download interrupted by `dataSync` timeout or quota | Stop cleanly, resume when allowed; progress is per segment. If the signed URL has expired by then, a `ResolvingDataSource` adds a fresh signature, and the cache key leaves the signature out |
 | Offline licence expired on a plane | Clear message with the expiry rule; renewal needs a connection |
 | Storage full during download | Pause with "storage not low" requirement; tell the user |
 | Process killed while backgrounded and paused | Session restored by `onPlaybackResumption` on the next media button press |
@@ -300,7 +300,7 @@ The policy is a pure function from these inputs to `TrackSelectionParameters`, s
 ### Performance, memory and thermal limits
 
 - **One secure player at a time.** Secure decoders and DRM sessions are scarce, and each player holds codec buffers. Release players that are not needed; previews use a pooled non-secure player.
-- **Memory**: video buffers live mostly in native and codec memory, outside the Java heap, so they do not show in a heap dump but do count toward Android 17's per-device app memory limits. Keep `LoadControl`'s maximum buffer reasonable on low-RAM devices.
+- **Memory**: ExoPlayer keeps buffered media as `byte[]` chunks on the Java heap, often tens of MB per player, while decoder and graphics buffers live outside it and do not show in a heap dump. Both count toward Android 17's per-device app memory limits, so keep `LoadControl`'s maximum buffer reasonable on low-RAM devices.
 - **Thermal**: decoding 4K HDR plus a bright screen heats phones; the policy caps quality on thermal signals before the system throttles and frames drop.
 - **Frames**: watch dropped frames from `DecoderCounters` and the QoE listener; drops at a given resolution on a device model mean the cap is wrong for that model.
 - **Startup of the app**: lazy initialisation of the player stack and DRM; a Baseline Profile that covers the details-to-play path.
@@ -311,7 +311,7 @@ The policy is a pure function from these inputs to `TrackSelectionParameters`, s
 - Short-lived signed manifest URLs and licence tokens bound to the playback session; the client stores no long-lived media credentials.
 - Play Integrity verdicts on licence or session requests to make scripted abuse and emulator farms harder.
 - Concurrent stream limits enforced by the server through session heartbeats.
-- Session controllers: authorise trusted controllers in `onConnect` or `onConnectAsync` (Media3 1.11 stops sharing data with untrusted ones by default).
+- Session controllers: authorise trusted controllers in `onConnect` or `onConnectAsync` (Media3 1.11 gives untrusted ones read-only access by default).
 - Downloads stay in app-specific storage; protected segments are useless without the device-bound licence.
 
 ### Quality-of-experience analytics
@@ -369,7 +369,7 @@ Remote config for initial bitrate estimates, buffer durations, quality caps per 
 @OptIn(UnstableApi::class)
 class PlayerFactory @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val okHttp: OkHttpClient,              // the app's shared client: HTTP/2, connection reuse
+    private val okHttp: OkHttpClient,              // shares the app's connection pool, no API auth interceptor
     private val streamingCache: SimpleCache,        // small LRU cache, separate from downloads
     private val config: PlaybackConfig,             // remote config values
 ) {
@@ -389,7 +389,7 @@ class PlayerFactory @Inject constructor(
             .build()
 
         val bandwidthMeter = DefaultBandwidthMeter.Builder(context)
-            .setInitialBitrateEstimate(config.initialBitrateFor(currentNetworkType(context)))
+            .apply { config.initialBitrates.forEach { (type, bps) -> setInitialBitrateEstimate(type, bps) } } // per C.NetworkType
             .build()
 
         return ExoPlayer.Builder(context)
@@ -468,6 +468,7 @@ ABR still chooses within the cap. The function is trivially testable, and the se
 ### The playback service
 
 ```kotlin
+@OptIn(UnstableApi::class)
 @AndroidEntryPoint
 class PlaybackService : MediaSessionService() {
     @Inject lateinit var playerFactory: PlayerFactory
@@ -501,13 +502,14 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = session?.player ?: return stopSelf()
-        if (!player.playWhenReady || player.mediaItemCount == 0) stopSelf()   // keep playing if playing
+        // Plain stopSelf() is not enough: a paused session stays in the foreground for ten minutes.
+        if (session?.player?.isPlaying != true) pauseAllPlayersAndStopSelf()
     }
 
     override fun onDestroy() {
         session?.run {
-            resumeStore.saveBlocking(player.currentMediaItem, player.currentPosition)
+            // Read here, written in the application scope: lifecycleScope ends now, and never block main.
+            resumeStore.saveInAppScope(player.currentMediaItem, player.currentPosition)
             player.release()
             release()
         }
@@ -516,11 +518,13 @@ class PlaybackService : MediaSessionService() {
     }
 }
 
+@OptIn(UnstableApi::class)
 private class SessionCallback(private val resume: ResumeStore) : MediaSession.Callback {
     // Bluetooth play after the process died: restore the last item where it stopped.
     override fun onPlaybackResumption(
         mediaSession: MediaSession,
         controller: MediaSession.ControllerInfo,
+        isForPlayback: Boolean,                                    // false: the system only wants metadata
     ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> =
         resume.lastAsFuture()   // MediaItemsWithStartPosition(listOf(item), 0, positionMs)
 }
@@ -538,6 +542,13 @@ private class SessionCallback(private val resume: ResumeStore) : MediaSession.Ca
         <action android:name="androidx.media3.session.MediaSessionService" />
     </intent-filter>
 </service>
+
+<!-- Lets a headset or the system restart playback after the process is gone. -->
+<receiver android:name="androidx.media3.session.MediaButtonReceiver" android:exported="true">
+    <intent-filter>
+        <action android:name="android.intent.action.MEDIA_BUTTON" />
+    </intent-filter>
+</receiver>
 ```
 
 The service is exported because system UI, Bluetooth, Android Auto and TV controllers connect to the session; the session callback decides which controllers are trusted.
@@ -552,7 +563,11 @@ fun rememberMediaController(): Player? {
     DisposableEffect(Unit) {
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
-        future.addListener({ controller = future.get() }, ContextCompat.getMainExecutor(context))
+        // get() throws if the connection failed, or if releaseFuture cancelled it before it finished.
+        future.addListener(
+            { controller = runCatching { future.get() }.getOrNull() },
+            ContextCompat.getMainExecutor(context),
+        )
         onDispose { MediaController.releaseFuture(future) }      // disconnects, does not stop playback
     }
     return controller
@@ -624,11 +639,14 @@ fun streamingItem(s: PlaybackSession, title: Title): MediaItem =
 /** Reported to the playback API so the server can cap the manifest and licence policy. */
 @OptIn(UnstableApi::class)
 fun drmCapabilities(): Map<String, String> = try {
-    MediaDrm(C.WIDEVINE_UUID).use { drm ->
+    val drm = MediaDrm(C.WIDEVINE_UUID)
+    try {
         buildMap {
             put("widevineLevel", drm.getPropertyString("securityLevel"))   // "L1" or "L3"
             if (Build.VERSION.SDK_INT >= 28) put("hdcp", drm.connectedHdcpLevel.toString())
         }
+    } finally {
+        @Suppress("DEPRECATION") drm.release()                             // close() and use {} need API 28
     }
 } catch (e: UnsupportedSchemeException) {
     mapOf("widevineLevel" to "none")
@@ -652,7 +670,7 @@ class VideoDownloadService : DownloadService(
 
     override fun getDownloadManager(): DownloadManager = manager
 
-    // Restarts the service when requirements (unmetered, storage not low) are met again.
+    // Below API 31 only: restarts the service when requirements (unmetered, storage) are met again.
     override fun getScheduler(): Scheduler = WorkManagerScheduler(this, "download-scheduler")
 
     override fun getForegroundNotification(downloads: MutableList<Download>, notMetRequirements: Int) =
@@ -682,17 +700,20 @@ class DownloadStarter @Inject constructor(
             .create(item)
         try {
             helper.prepareAwait()                               // suspendCancellableCoroutine over prepare()
-            val params = TrackSelectionParameters.Builder()
-                .setMaxVideoSize(Int.MAX_VALUE, maxHeight)      // one representation, for example 720p
+            // Media3's download defaults pick ONE representation; a plain TrackSelectionParameters.Builder()
+            // would select, and download, every rung of the ladder below the cap.
+            val params = DownloadHelper.DEFAULT_TRACK_SELECTOR_PARAMETERS.buildUpon()
+                .setMaxVideoSize(Int.MAX_VALUE, maxHeight)      // for example 720p
                 .setPreferredAudioLanguages(*audioLanguages.toTypedArray())
                 .build()
             for (period in 0 until helper.periodCount) {
                 helper.clearTrackSelections(period)
                 helper.addTrackSelection(period, params)
             }
+            helper.addAudioLanguagesToSelection(*audioLanguages.toTypedArray())   // params alone picks one
             // Persistent licence for the protected format, bound to this device.
             // protectedFormat(): app helper returning the selected video Format with its drmInitData.
-            val keySetId = licenses.downloadPersistent(grant.session.licenseUrl, helper.protectedFormat())
+            val keySetId = licenses.downloadPersistent(grant.session, helper.protectedFormat())
             val request = helper.getDownloadRequest(title.id, /* data = */ null).copyWithKeySetId(keySetId)
             DownloadService.sendAddDownload(context, VideoDownloadService::class.java, request, false)
         } finally {
@@ -702,7 +723,7 @@ class DownloadStarter @Inject constructor(
 }
 ```
 
-`OfflineLicenseStore.downloadPersistent` wraps `OfflineLicenseHelper.newWidevineInstance(...)` and `downloadLicense(format)`; the same store exposes `getLicenseDurationRemainingSec` for the UI, renews licences from a worker when online, and calls `releaseLicense` when a download is deleted. Playing a download uses `DownloadRequest.toMediaItem()`, a read-only `CacheDataSource` over the download cache, and a `DrmConfiguration` with `setKeySetId(keySetId)`.
+`OfflineLicenseStore.downloadPersistent` wraps `OfflineLicenseHelper.newWidevineInstance(...)`, with the session's licence token as a header, and `downloadLicense(format)`, which blocks and so runs on `Dispatchers.IO`; the same store exposes `getLicenseDurationRemainingSec` for the UI, renews licences from a worker when online, and calls `releaseLicense` when a download is deleted (queued until there is a connection). Playing a download uses `DownloadRequest.toMediaItem()`, a read-only `CacheDataSource` over the download cache, and a `DrmConfiguration` with `setKeySetId(keySetId)`.
 
 ### Quality-of-experience reporting
 
@@ -716,8 +737,8 @@ class QoeReporter @Inject constructor(
         PlaybackStatsListener(/* keepHistory = */ false) { eventTime, stats ->
             uploader.enqueue(
                 QoeSummary(
-                    mediaId = eventTime.currentMediaPeriodId?.toString(),
-                    joinTimeMs = stats.meanJoinTimeMs,                   // start time
+                    mediaId = eventTime.mediaId(),
+                    joinTimeMs = stats.meanJoinTimeMs,                   // player part of start time; add the session call
                     playTimeMs = stats.totalPlayTimeMs,
                     rebufferCount = stats.totalRebufferCount,
                     rebufferTimeMs = stats.totalRebufferTimeMs,
@@ -728,6 +749,10 @@ class QoeReporter @Inject constructor(
                 )
             )
         }
+
+    private fun AnalyticsListener.EventTime.mediaId(): String? =
+        if (timeline.isEmpty) null
+        else timeline.getWindow(windowIndex, Timeline.Window()).mediaItem.mediaId
 }
 ```
 
@@ -745,7 +770,7 @@ fun PowerManager.thermalFlow(): Flow<Thermal> = callbackFlow {
     }
     val listener = PowerManager.OnThermalStatusChangedListener { trySend(map(it)) }
     trySend(map(currentThermalStatus))
-    addThermalStatusListener(Executors.newSingleThreadExecutor(), listener)
+    addThermalStatusListener({ it.run() }, listener)   // direct executor: trySend is thread-safe and quick
     awaitClose { removeThermalStatusListener(listener) }
 }.distinctUntilChanged()
 ```
@@ -767,7 +792,7 @@ This flow is one input of the policy. Acting at "moderate" lets the app lower qu
 > **`TextureView` for DRM content.** Secure L1 output requires a `SurfaceView`; with a `TextureView` HD content fails or falls back to lower quality. `SurfaceView` also uses less power.
 
 > [!WARNING]
-> **Ignoring the `dataSync` time cap for downloads.** On Android 15+ a `dataSync` foreground service gets 6 hours per 24 hours; a large queue on a slow network reaches it, the system calls `onTimeout` and the service must stop within seconds or the app crashes. Design downloads to stop and resume cleanly, and consider user-initiated data transfer jobs.
+> **Ignoring the `dataSync` time cap for downloads.** On Android 15+ a `dataSync` foreground service gets 6 hours per 24 hours; a large queue on a slow network reaches it, the system calls `onTimeout` and the service must stop within seconds or the app crashes (Media3's `DownloadService` stops itself). Design downloads to stop and resume cleanly, and consider user-initiated data transfer jobs.
 
 > [!WARNING]
 > **Autoplaying previews with the main, secure player or one player per card.** Secure decoders and DRM sessions are limited per device, codec memory is outside the heap but counts toward memory limits, and heat follows. One pooled, muted, non-DRM preview at a time.
@@ -787,7 +812,7 @@ Treat startup as a chain of round trips and remove them. Create the playback ses
 
 ### Q3. Why put the player in a MediaSessionService?
 
-Because playback is not a screen. The service owns one ExoPlayer and a `MediaSession`, so leaving the app keeps audio playing, the media notification and lock screen controls appear, Bluetooth headsets, Android Auto, TV remotes and the system output switcher can control it, and PiP and rotation never interrupt playback. Media3 promotes the service to a `mediaPlayback` foreground service while playing and demotes it on pause. The cost is an asynchronous `MediaController` connection in the UI and custom session commands for ExoPlayer-specific features.
+Because playback is not a screen. The service owns one ExoPlayer and a `MediaSession`, so leaving the app keeps audio playing, the media notification and lock screen controls appear, Bluetooth headsets, Android Auto, TV remotes and the system output switcher can control it, and PiP and rotation never interrupt playback. Media3 promotes the service to a `mediaPlayback` foreground service while playing and demotes it about ten minutes after a pause. The cost is an asynchronous `MediaController` connection in the UI and custom session commands for ExoPlayer-specific features.
 
 ### Q4. What changes with Android 17 for background playback?
 
@@ -799,11 +824,11 @@ The media item carries a Widevine `DrmConfiguration` with the licence URL and a 
 
 ### Q6. How do offline downloads work?
 
-Media3's `DownloadManager` runs inside a `DownloadService` subclass, which is a `dataSync` foreground service with a progress notification. `DownloadHelper` prepares the adaptive item so the app selects one video representation, the right audio languages and subtitles; segments go into a dedicated `SimpleCache` with no eviction. Before any bytes move, the server registers the download against account limits, and the app fetches a persistent licence with `OfflineLicenseHelper`, storing the key set ID with the request. Playback uses a read-only `CacheDataSource` and the same key set ID. Requirements such as unmetered network and storage not low are enforced by the manager, and a scheduler restarts it when they are met.
+Media3's `DownloadManager` runs inside a `DownloadService` subclass, which is a `dataSync` foreground service with a progress notification. `DownloadHelper` prepares the adaptive item so the app selects one video representation, the right audio languages and subtitles; segments go into a dedicated `SimpleCache` with no eviction. Before any bytes move, the server registers the download against account limits, and the app fetches a persistent licence with `OfflineLicenseHelper`, storing the key set ID with the request. Playback uses a read-only `CacheDataSource` and the same key set ID. Requirements such as unmetered network and storage not low are enforced by the manager; a scheduler restarts it when they are met only below API 31, while on newer versions the service waits in the foreground.
 
 ### Q7. What can go wrong with downloads on modern Android?
 
-The `dataSync` foreground service has 6 hours per 24 hours on Android 15+, then `onTimeout` and a required stop. Restarts depend on scheduled jobs, which face Doze, standby buckets and Android 16's quota changes. Licences expire, sometimes 48 hours after first play, and need a connection to renew. Storage fills, users clear data, and another device can revoke a download when the account limit is hit. The design stops and resumes cleanly at segment granularity, shows licence expiry in the UI, renews in a worker, checks allocatable space first, and treats user-initiated data transfer jobs as the platform alternative for big user-started transfers.
+The `dataSync` foreground service has 6 hours per 24 hours on Android 15+, then `onTimeout` and a required stop. Since Android 12 the service cannot be restarted from the background, so waiting for Wi-Fi uses up those hours and stopped downloads continue when the app is next opened. Licences expire, sometimes 48 hours after first play, and need a connection to renew. Storage fills, users clear data, and another device can revoke a download when the account limit is hit. The design stops and resumes cleanly at segment granularity, shows licence expiry in the UI, renews in a worker, checks allocatable space first, and treats user-initiated data transfer jobs as the platform alternative for big user-started transfers.
 
 ### Q8. How do you choose the quality cap?
 
@@ -811,7 +836,7 @@ A pure policy function takes network metering and Data Saver, the user's quality
 
 ### Q9. How do you sync resume positions across devices?
 
-The service writes the position to Room every 10 seconds and on pause, stop and end, so a killed process still resumes correctly. Uploads are throttled, piggybacked on the heartbeat while playing and sent on stop by a unique WorkManager job per title that replaces older ones. The server keeps the most recently updated position, not the furthest, so rewatching a scene is respected, and near the credits the title counts as finished and "continue watching" points to the next episode. The playback session response includes the server's resume hint, and the client uses the newer of local and server values.
+The service writes the position to Room every 10 seconds and on pause, stop and end, so a killed process still resumes within a few seconds of the right place. Uploads are throttled, piggybacked on the heartbeat while playing and sent on stop by a unique WorkManager job per title that replaces older ones. The server keeps the most recently updated position, not the furthest, so rewatching a scene is respected, and near the credits the title counts as finished and "continue watching" points to the next episode. The playback session response includes the server's resume hint, and the client uses the newer of local and server values. Times are corrected to the server's clock and capped by the server, so a wrong phone clock cannot win.
 
 ### Q10. How do you implement picture in picture properly?
 
@@ -823,7 +848,7 @@ Each player needs a decoder, and devices have a small number of hardware decoder
 
 ### Q12. What happens when the network drops for 20 seconds during playback?
 
-The buffer covers the first part; how much depends on the maximum buffer and how long the player has been running. ExoPlayer retries failed loads with backoff and, if the buffer runs out, enters the buffering state, which the UI shows after a short delay. When connectivity returns, loading resumes from the next needed segment without a new session, usually at a lower representation until the bandwidth estimate recovers. If the gap outlives the manifest URL's or licence token's validity, the app fetches a new playback session and rebuilds the item at the current position. QoE records the rebuffer and its duration.
+The buffer covers the first part; how much depends on the maximum buffer and how long the player has been running. ExoPlayer retries failed loads with backoff while the buffer plays out. If the buffer empties and a load has already failed more than three times (the default), the player does not wait: it stops with an I/O `PlaybackException`. The app then shows "reconnecting" and calls `prepare()` when connectivity returns, or raises the retry count with a `LoadErrorHandlingPolicy`. Playback continues from the same position without a new session, usually at a lower representation until the bandwidth estimate recovers. If the gap outlives the manifest URL's or licence token's validity, the app fetches a new playback session and rebuilds the item at the current position. QoE records the rebuffer and its duration.
 
 ### Q13. What would you measure, and how?
 
@@ -867,7 +892,7 @@ fun initialBitrateEstimate(
 }
 ```
 
-A low guess starts on a small representation, so the first frame needs fewer bytes; ABR climbs within a few segments. A high guess starts on a large segment that may stall before the first frame, the worst outcome for abandonment. Using the 25th percentile of the last day's samples on the same network type adapts to the user's real connection while staying conservative, and the cap protects against a stale fast sample (yesterday's office Wi-Fi). O(n log n) in the history size, which is small. The result goes into `DefaultBandwidthMeter.Builder.setInitialBitrateEstimate` when the player is built, or a per-network override map.
+A low guess starts on a small representation, so the first frame needs fewer bytes; ABR climbs within a few segments. A high guess starts on a large segment that may stall before the first frame, the worst outcome for abandonment. Using the 25th percentile of the last day's samples on the same network type adapts to the user's real connection while staying conservative, and the cap protects against a stale fast sample (yesterday's office Wi-Fi). O(n log n) in the history size, which is small. Computed for each network type, the results go into `DefaultBandwidthMeter.Builder.setInitialBitrateEstimate(networkType, bitrate)` when the player is built.
 
 ### Problem 2: Free storage for a new download
 
@@ -886,7 +911,7 @@ data class StoredDownload(
 
 fun suggestDeletions(downloads: List<StoredDownload>, needed: Long, free: Long, now: Long): List<StoredDownload>? {
     if (free >= needed) return emptyList()
-    val expired = downloads.filter { it.licenceExpiresAt != null && it.licenceExpiresAt <= now }
+    val expired = downloads.filter { it.licenceExpiresAt != null && it.licenceExpiresAt <= now }.toSet()
     val finished = downloads.filter { it.finished && it !in expired }.sortedBy { it.lastPlayedAt ?: 0 }
     val unwatched = downloads.filter { !it.finished && it !in expired }
         .sortedWith(compareBy<StoredDownload> { it.lastPlayedAt == null }.thenBy { it.lastPlayedAt ?: 0 })

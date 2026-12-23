@@ -125,11 +125,11 @@ Dependency rules, which make the picture work:
 | Design system | `:core:designsystem`, `:core:designsystem-tokens` | Design system team | Compose components, tokens, screenshot tests |
 | Build logic | `build-logic/convention` (included build) | Developer-experience team | Convention plugins, checks |
 
-Kotlin's `internal` visibility is the enforcement tool inside a module: an `impl` module exposes nothing except the Hilt module that binds its `api` interfaces. Teams split their own feature further (`booking`, `tracking`, `history`) when build data says so; the platform's rule is only about boundaries between teams.
+Kotlin's `internal` visibility is the enforcement tool inside a module: an `impl` module exposes nothing. Even the Hilt module that binds its `api` interfaces can be `internal`, because the generated Java code still sees it. Teams split their own feature further (`booking`, `tracking`, `history`) when build data says so; the platform's rule is only about boundaries between teams.
 
 ### Gradle as the module system
 
-- **Convention plugins in an included `build-logic` build**, applied by id (`superapp.android.feature`, `superapp.android.library`, `superapp.jvm.library`). A feature module's build file is a few lines; SDK levels, Compose, Hilt, lint, test setup and checks change in one place. With AGP 9 the Kotlin plugin is built in, so convention plugins no longer apply `org.jetbrains.kotlin.android`.
+- **Convention plugins in an included `build-logic` build**, applied by id (`superapp.android.feature.impl`, `superapp.android.library`, `superapp.jvm.library`). A feature module's build file is a few lines; SDK levels, Compose, Hilt, lint, test setup and checks change in one place. With AGP 9 the Kotlin plugin is built in, so convention plugins no longer apply `org.jetbrains.kotlin.android`.
 - **One version catalog** (`gradle/libs.versions.toml`) and BOMs (Compose, OkHttp, Firebase). Third-party libraries are added through the platform team's review so two teams never ship two HTTP stacks.
 - **`implementation` by default, `api` only when a type appears in the module's public signatures.** Leaking with `api` makes every consumer recompile on change. The Dependency Analysis Gradle plugin reports misused configurations and unused dependencies.
 - **Compile avoidance**: Kotlin compiles a consumer again only when a dependency's ABI changes. Small `api` modules with stable ABIs turn most changes into "recompile one module".
@@ -163,14 +163,14 @@ Design:
 - **Each `api` module defines its navigation keys** as `@Serializable` types implementing `NavKey` (Navigation 3). Any feature can construct `RestaurantKey("123")` without importing the screen.
 - **Each `impl` contributes an entry installer** to a Hilt multibound set: a function that registers `entry<RestaurantKey> { RestaurantScreen(it.id) }` into the shell's entry provider. Nothing is constructed until the key is on the back stack.
 - **The shell owns the back stacks**: Navigation 3 lets the app own the back stack as a list of keys, so the shell keeps one back stack per tab, decides presentation (push, dialog, sheet, tab switch) and handles predictive back. Scenes give list-detail layouts on tablets and foldables.
-- **Cross-feature flows that return a result** (rides needs the checkout outcome) use an interface in the `api` module, `suspend fun checkout(request): CheckoutOutcome`, implemented by payments, rather than fire-and-forget navigation plus a global event bus.
+- **Cross-feature flows that return a result** (rides needs the checkout outcome) use an interface in the `api` module, `suspend fun checkout(request): CheckoutOutcome`, implemented by payments, rather than fire-and-forget navigation plus a global event bus. A suspended call does not survive process death, so on restart rides reads the payment status from the server instead of assuming failure.
 - **Deep links**: one router in `core-navigation`; each feature contributes a handler for the path prefixes it owns. Unknown paths go to a fallback screen; links that perform actions (pay, cancel) open a confirmation screen; links that need a session are stored across login.
 - **App Links verification** uses one `assetlinks.json` file on the domain that the platform team owns. Intent filters can live in each feature's manifest (the manifest merger combines them), but path ownership is allocated centrally so two teams cannot claim `/food`.
 
 ### Dependency injection at scale
 
 - **Hilt everywhere**, with constructor injection inside features. Each `impl` has `@InstallIn` modules that `@Binds` its `api` interfaces to internal implementations; consumers inject the interface.
-- **Multibindings are the plugin mechanism**: `@IntoSet` for navigation entry installers, deep link handlers, startup initializers, WorkManager worker factories and analytics sinks; `@IntoMap` with a string key when the shell must look a contribution up by name. Adding a mini-app is adding modules to `:app`'s dependencies; the shell's code does not change.
+- **Multibindings are the plugin mechanism**: `@IntoSet` for navigation entry installers, deep link handlers, startup initializers and analytics sinks; `@IntoMap` with a string key when the shell must look a contribution up by name. Adding a mini-app is adding modules to `:app`'s dependencies; the shell's code does not change.
 - **Scopes**: `SingletonComponent` for app-wide services (OkHttp, flags), a **custom session component** (`@DefineComponent` with `SingletonComponent` as parent) rebuilt on login and dropped on logout so no user data survives in singletons, and `ViewModelComponent` for screen state.
 - **Graph validation**: Hilt validates the graph at compile time in `:app`, which is the strongest argument for it at this scale. Missing bindings fail the build, not a user's session.
 - **Build cost**: Hilt aggregates every module's contributions in the app module, so `:app` recompiles whenever any Hilt module changes. Keep `@Module` classes small and stable, use KSP, and consider Dagger's or Hilt's aggregation options when build scans show the app module dominating.
@@ -335,7 +335,7 @@ Do not stop the world. A practical sequence over 12 to 18 months:
 | A library silently adds a dangerous permission through manifest merge | CI compares merged manifest permissions with an allowlist |
 | Startup regresses by 120 ms | Macrobenchmark gate fails; trace sections name the initializer and owner |
 | On-demand module download fails | Feature screen shows retry and storage states; core flows never depend on it |
-| Logout leaves user data in a singleton | Session component dropped; a test asserts that session-scoped types are not reachable from singletons |
+| Logout leaves user data in a singleton | Session component dropped; Dagger rejects a singleton that injects a session-scoped type, and an account-switch test catches singletons that cache user data by hand |
 | Two teams ship different versions of one SDK | Version catalog and dependency locking reject it |
 | A crash spike in the staged rollout | Halt rollout, attribute by module, flag off or hotfix through the release branch |
 
@@ -595,8 +595,10 @@ The shell installs every contribution without knowing which features exist:
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.navigation3.runtime.NavKey
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 
 @Composable
@@ -605,12 +607,17 @@ fun SuperAppNavHost(installers: Set<EntryInstaller>, startKey: NavKey) {
     val navigator = remember(backStack) {
         object : Navigator {
             override fun navigate(key: NavKey) { backStack.add(key) }
-            override fun back() { backStack.removeLastOrNull() }
+            // Never empty the stack: NavDisplay needs at least one entry.
+            override fun back() { if (backStack.size > 1) backStack.removeLastOrNull() }
         }
     }
     NavDisplay(
         backStack = backStack,
         onBack = { backStack.removeLastOrNull() },
+        entryDecorators = listOf(
+            rememberSaveableStateHolderNavEntryDecorator(),
+            rememberViewModelStoreNavEntryDecorator(),      // ViewModels per entry, not per activity
+        ),
         entryProvider = entryProvider {
             installers.forEach { installer -> with(installer) { install(navigator) } }
         },
@@ -686,7 +693,8 @@ import javax.inject.Singleton
 
 @Scope @Retention(AnnotationRetention.BINARY) annotation class SessionScoped
 
-data class UserSession(val userId: String, val accessToken: String)
+// No access token here: tokens rotate, so the auth module's token store owns them.
+data class UserSession(val userId: String)
 
 @SessionScoped
 @DefineComponent(parent = SingletonComponent::class)
@@ -717,7 +725,7 @@ class SessionManager @Inject constructor(
     }
 
     fun onLogout() {
-        component = null          // every @SessionScoped object becomes unreachable
+        component = null          // nothing here keeps @SessionScoped objects alive any more
     }
 
     fun currentSession(): UserSession? =
@@ -725,7 +733,7 @@ class SessionManager @Inject constructor(
 }
 ```
 
-Teams install `@Module`s in `SessionComponent` for carts, order history caches and anything else tied to a user. A test asserts that no `@Singleton` type depends on a `@SessionScoped` type, which is how account-switch leaks are prevented by construction.
+Teams install `@Module`s in `SessionComponent` for carts, order history caches and anything else tied to a user. Dagger refuses to compile a `@Singleton` that injects a `@SessionScoped` type, because a parent component cannot see its child's bindings. What the compiler cannot catch is a singleton or a running coroutine that holds on to a value it read from `SessionManager`, so cancel the session's coroutine scope on logout and keep an account-switch test.
 
 ### Startup initializers with phases and owners
 
@@ -788,11 +796,13 @@ import com.google.android.play.core.splitinstall.model.SplitInstallSessionStatus
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 
 sealed interface InstallState {
     data class Downloading(val bytes: Long, val total: Long) : InstallState
     data class NeedsConfirmation(val state: SplitInstallSessionState) : InstallState  // large download
     data object Installed : InstallState
+    data object Canceled : InstallState
     data class Failed(val errorCode: Int) : InstallState
 }
 
@@ -801,7 +811,7 @@ class OnDemandModules(context: Context) {
 
     fun isInstalled(module: String) = module in manager.installedModules
 
-    fun install(module: String): Flow<InstallState> = callbackFlow {
+    fun install(module: String): Flow<InstallState> = callbackFlow<InstallState> {
         val listener = SplitInstallStateUpdatedListener { state ->
             if (module !in state.moduleNames()) return@SplitInstallStateUpdatedListener
             when (state.status()) {
@@ -811,18 +821,22 @@ class OnDemandModules(context: Context) {
                     trySend(InstallState.NeedsConfirmation(state))
                 SplitInstallSessionStatus.INSTALLED -> { trySend(InstallState.Installed); close() }
                 SplitInstallSessionStatus.FAILED -> { trySend(InstallState.Failed(state.errorCode())); close() }
-                SplitInstallSessionStatus.CANCELED -> close()
+                SplitInstallSessionStatus.CANCELED -> { trySend(InstallState.Canceled); close() }
                 else -> Unit
             }
         }
         manager.registerListener(listener)
         manager.startInstall(SplitInstallRequest.newBuilder().addModule(module).build())
+            .addOnSuccessListener { sessionId ->
+                // 0 means already installed: no session, so the listener never fires.
+                if (sessionId == 0) { trySend(InstallState.Installed); close() }
+            }
             .addOnFailureListener { e ->
                 trySend(InstallState.Failed((e as? SplitInstallException)?.errorCode ?: -1))
                 close()
             }
         awaitClose { manager.unregisterListener(listener) }
-    }
+    }.conflate()                  // slow collector: skip old progress, never lose the final state
 }
 ```
 
@@ -867,7 +881,7 @@ Because the app owns the back stack as a plain list of keys. That fits module bo
 
 ### Q4. How do you do dependency injection across 15 teams?
 
-Hilt with constructor injection inside features, `@Binds` from internal implementations to `api` interfaces in each `impl` module, and multibindings as the plugin mechanism for navigation entries, deep link handlers, initializers and worker factories. Scopes: singleton for app services, a custom session component rebuilt on login and dropped on logout, and ViewModel scope for screens. The compile-time graph check in `:app` is the main reason to choose Hilt at this scale: a missing binding fails the build. The costs are aggregation in the app module and no support for dynamic features, which I handle with Dagger component dependencies and `@EntryPoint`.
+Hilt with constructor injection inside features, `@Binds` from internal implementations to `api` interfaces in each `impl` module, and multibindings as the plugin mechanism for navigation entries, deep link handlers and initializers. Scopes: singleton for app services, a custom session component rebuilt on login and dropped on logout, and ViewModel scope for screens. The compile-time graph check in `:app` is the main reason to choose Hilt at this scale: a missing binding fails the build. The costs are aggregation in the app module and no support for dynamic features, which I handle with Dagger component dependencies and `@EntryPoint`.
 
 ### Q5. Builds take 25 minutes clean and several minutes incremental. What do you do?
 
@@ -910,10 +924,10 @@ It owns the shell, core modules, build logic, CI checks, the design system and r
 
 ### Q14. How do you make logout and account switching safe in a modular app?
 
-User-specific state lives only in a session-scoped Hilt component created on login and discarded on logout, so cached carts, history and tokens become unreachable at once. Persistent stores are partitioned by user or wiped on logout through a platform `SessionCleaner` that each feature contributes to by multibinding. Unique WorkManager jobs tied to the session are cancelled by tag. A graph test fails if a singleton depends on a session-scoped type, and an instrumented test logs in as one user, switches to another, and checks no screen shows the first user's data.
+User-specific state lives only in a session-scoped Hilt component created on login and discarded on logout, together with its coroutine scope, so nothing in the graph keeps cached carts or history alive. Tokens are deleted from the token store. Persistent stores are partitioned by user or wiped on logout through a platform `SessionCleaner` that each feature contributes to by multibinding. Unique WorkManager jobs tied to the session are cancelled by tag. Dagger refuses to compile a singleton that injects a session-scoped type; for singletons that cache user data by hand, an instrumented test logs in as one user, switches to another, and checks no screen shows the first user's data.
 
 > [!SENIOR]
-> Point out that this is a design-for-correctness problem across 15 teams: no amount of code review catches every singleton cache. The scope structure and the graph test make the leak impossible or loud.
+> Point out that this is a design-for-correctness problem across 15 teams: no amount of code review catches every singleton cache. The scope structure and the account-switch test make the leak impossible or loud.
 
 ## Problem solving
 
@@ -969,6 +983,7 @@ fun buildOrder(modules: Set<String>, edges: List<Pair<String, String>>): BuildOr
     val dependents = HashMap<String, MutableList<String>>()
     for ((from, to) in edges) {
         remainingDeps[from] = (remainingDeps[from] ?: 0) + 1
+        remainingDeps.putIfAbsent(to, 0)          // a dependency missing from `modules` is not a cycle
         dependents.getOrPut(to) { mutableListOf() }.add(from)
     }
     val ready = ArrayDeque(remainingDeps.filterValues { it == 0 }.keys.sorted())

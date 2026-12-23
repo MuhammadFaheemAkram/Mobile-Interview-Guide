@@ -54,7 +54,7 @@ flowchart TD
 
 **9. Generics are erased on the JVM.** `List<String>` and `List<Int>` are the same class at runtime. You cannot check `is List<String>`, a cast to `List<String>` is unchecked and fails only when an element is used, and two functions that differ only in type arguments clash.
 
-**10. Coroutines on `runBlocking` follow a FIFO event loop.** `launch` and `async` schedule and return. The current coroutine keeps running until it suspends or finishes; then queued coroutines run in order. Cancellation is cooperative and travels through the job tree; a `CancellationException` caught by `runCatching` or a broad `catch` does not stop the coroutine, it only hides the signal. Flows are cold and sequential: each element travels the whole operator chain before the next one is produced.
+**10. Coroutines on `runBlocking` follow a FIFO event loop.** `launch` and `async` schedule and return. The current coroutine keeps running until it suspends or finishes; then queued coroutines run in order. Cancellation is cooperative and travels through the job tree; catching a `CancellationException` with `runCatching` or a broad `catch` does not undo the cancellation, it only hides the signal. Flows are cold and sequential: each element travels the whole operator chain before the next one is produced.
 
 ```mermaid
 sequenceDiagram
@@ -87,7 +87,7 @@ sequenceDiagram
 > **"`runCatching` is a neat way to handle errors in a coroutine."** It catches `CancellationException` too, so a cancelled coroutine carries on running as if nothing happened. Rethrow cancellation, or catch the specific exceptions you expect.
 
 > [!TRAP]
-> **"`==` on boxed numbers in Java compares values."** For `Integer`, `Long`, `Short` and `Byte`, `==` compares references; it happens to work between -128 and 127 because of the box cache and fails above it. Kotlin's `==` always calls `equals`, which is one less trap when you read Java code during a migration.
+> **"`==` on boxed numbers in Java compares values."** For `Integer`, `Long` and `Short`, `==` compares references; it happens to work between -128 and 127 because of the box cache and fails outside that range. Kotlin's `==` always compares values, which is one less trap when you read Java code during a migration.
 
 > [!WARNING]
 > Several puzzles compile cleanly and crash in production: an unchecked generic cast that fails far from the cast, a platform type from Java that is `null`, a lateinit read before assignment, a nullable `Integer` unboxed inside a Java ternary, and modifying a list while iterating it. Always give the fix along with the output.
@@ -103,7 +103,7 @@ The constructor arguments are evaluated first. Then the superclass is constructe
 
 ### Q2. What is the difference between `==`, `===` and `equals` in Kotlin?
 
-`a == b` compiles to `a?.equals(b) ?: (b === null)`: null-safe structural equality. `===` is reference identity. For primitive types the compiler uses primitive comparison where both sides are statically primitive. Once a number is boxed (stored as `Any` or `Int?`), `===` compares `Integer` objects, which are cached only from -128 to 127; the K2 compiler reports identity equality on `Int?` operands as prohibited for exactly this reason. Floating-point `==` follows IEEE 754 when both operands are statically `Double` or `Float` and follows `equals` otherwise. Arrays have identity `equals`, so `==` on arrays is almost always a bug; use `contentEquals`.
+`a == b` compiles to `a?.equals(b) ?: (b === null)`: null-safe structural equality. `===` is reference identity. For primitive types the compiler uses primitive comparison where both sides are statically primitive. Once a number is boxed (stored as `Any` or `Int?`), `===` compares `Integer` objects, which are cached only from -128 to 127; the K2 compiler warns that identity equality on `Int?` operands is prohibited for exactly this reason. Floating-point `==` follows IEEE 754 when both operands are statically `Double` or `Float` and follows `equals` otherwise. Arrays have identity `equals`, so `==` on arrays is almost always a bug; use `contentEquals`.
 
 ### Q3. What exactly do data classes generate, and what are the traps?
 
@@ -123,11 +123,11 @@ A bare `return` always returns from the nearest enclosing `fun`. That is only po
 
 ### Q7. How does `lazy` behave, including when the initialiser fails?
 
-The default `lazy` uses `LazyThreadSafetyMode.SYNCHRONIZED`: the first access runs the initialiser under a lock and stores the value, and later accesses return it without locking. If the initialiser throws, nothing is stored, the exception propagates to the caller, and the next access runs the initialiser again. `PUBLICATION` lets several threads run the initialiser and keeps the first value published; `NONE` has no synchronisation and suits single-threaded use, such as main-thread-only UI code. A `lazy` that captures a `Context` or a `View` keeps it alive as long as the delegate, which is a common leak in Fragments.
+The default `lazy` uses `LazyThreadSafetyMode.SYNCHRONIZED`: the first access runs the initialiser under a lock and stores the value, and later accesses return it without locking. If the initialiser throws, nothing is stored, the exception propagates to the caller, and the next access runs the initialiser again. `PUBLICATION` lets several threads run the initialiser and keeps the first value published; `NONE` has no synchronisation and suits single-threaded use, such as main-thread-only UI code. The delegate keeps whatever the initialiser captured until the initialiser succeeds, and the value itself for as long as the delegate lives. A `by lazy` property in a Fragment that caches a `View` therefore holds the old view after `onDestroyView`, which is a common leak.
 
 ### Q8. What is the difference between a list pipeline and a sequence pipeline?
 
-A list pipeline is eager and horizontal: `map` builds a whole new list, then `filter` builds another, and so on. A sequence is lazy and vertical: the terminal operation pulls one element at a time through every stage, and short-circuiting terminals such as `first` stop early. Sequences avoid intermediate lists and can process infinite sources; lists are faster for small collections and single operations because they have less per-element overhead. A sequence is re-evaluated on every terminal operation, and stateful operators such as `sorted` or `distinct` must consume everything they need before emitting.
+A list pipeline is eager and horizontal: `map` builds a whole new list, then `filter` builds another, and so on. A sequence is lazy and vertical: the terminal operation pulls one element at a time through every stage, and short-circuiting terminals such as `first` stop early. Sequences avoid intermediate lists and can process infinite sources; lists are faster for small collections and single operations because they have less per-element overhead. A sequence is re-evaluated on every terminal operation, and stateful operators cost memory: `sorted` must consume the whole upstream before it emits anything, while `distinct` streams but remembers every element it has seen.
 
 ### Q9. What does type erasure mean for Kotlin code on Android?
 
@@ -143,7 +143,7 @@ At runtime, type arguments are gone: `List<String>` is just `java.util.List`. So
 
 ### Q12. Why should you never swallow `CancellationException`?
 
-Because cancellation is cooperative and travels as that exception. When a coroutine is cancelled, the next suspending call throws `CancellationException`; if a `catch (e: Exception)` or `runCatching` swallows it, the coroutine continues with `isActive == false`, and every later suspending call throws again immediately. The visible symptoms are work that keeps running after a screen closes, `finally` blocks that run twice, and loops that spin. Catch specific exceptions, or rethrow `CancellationException` (or call `ensureActive()`) in broad handlers. For suspending cleanup after cancellation, wrap it in `withContext(NonCancellable)`.
+Because cancellation is cooperative and travels as that exception. When a coroutine is cancelled, the next suspending call throws `CancellationException`; if a `catch (e: Exception)` or `runCatching` swallows it, the coroutine continues with `isActive == false`, and every later cancellable suspending call throws again immediately. The visible symptoms are work that keeps running after a screen closes, false error states, and retry loops that spin without ever waiting. Catch specific exceptions, or rethrow `CancellationException` (or call `ensureActive()`) in broad handlers. For suspending cleanup after cancellation, wrap it in `withContext(NonCancellable)`.
 
 ### Q13. How do `take`, `catch` and `onCompletion` interact in a flow?
 
@@ -451,7 +451,7 @@ false
 true
 ```
 
-Assigning an `Int` to `Any` boxes it with `Integer.valueOf`, which returns cached instances from -128 to 127. The two 127 boxes are the same object; the two 128 boxes are different objects with equal values. `==` calls `equals` and compares values. With `Int?` on both sides, K2 reports identity equality as prohibited, precisely because the result depends on this cache.
+Assigning an `Int` to `Any` boxes it with `Integer.valueOf`, which returns cached instances from -128 to 127. The two 127 boxes are the same object; the two 128 boxes are different objects with equal values. `==` calls `equals` and compares values. With `Int?` on both sides, K2 warns that identity equality is prohibited, precisely because the result depends on this cache.
 
 ### Problem 11: Arrays and collections
 
@@ -1266,7 +1266,7 @@ child finally
 end
 ```
 
-At 10 ms the parent's body finishes, but the parent job is not complete: it waits for its child, which is in `delay(1_000)`. At 50 ms, cancelling the parent cancels the child, whose `delay` throws `CancellationException`, so `finally` runs and `child done` never prints. `cancelAndJoin` returns once the whole tree has completed. This is what `viewModelScope` does in `onCleared`: one cancel, and every child's `finally` runs.
+At 10 ms the parent's body finishes, but the parent job is not complete: it waits for its child, which is in `delay(1_000)`. At 50 ms, cancelling the parent cancels the child, whose `delay` throws `CancellationException`, so `finally` runs and `child done` never prints. `cancelAndJoin` returns once the whole tree has completed. This is what happens to `viewModelScope` when the ViewModel is cleared: one cancel, and every child's `finally` runs.
 
 ### Problem 40: Passing a Job to launch
 
@@ -1301,7 +1301,7 @@ main done
 
 `orphan` never prints.
 
-A `Job` in the context argument replaces the parent: the first coroutine's parent is the new `Job()`, not `runBlocking`. `runBlocking` therefore waits only for the second coroutine, returns after 50 ms, and `main` finishes. On the JVM the program exits before the orphan's timer fires; in an Android process, which stays alive, it would print later, after the screen that started it may be gone. This breaks structured concurrency: cancelling the scope does not cancel the orphan, and its failure does not reach the scope. kotlinx.coroutines 1.11 adds a lint check for passing a `Job` to coroutine builders for this reason. Use `scope.launch`, a `supervisorScope`, or `withContext(NonCancellable)` for the rare work that must outlive cancellation.
+A `Job` in the context argument replaces the parent: the first coroutine's parent is the new `Job()`, not `runBlocking`. `runBlocking` therefore waits only for the second coroutine, returns after 50 ms, and `main` finishes. On the JVM the program exits before the orphan's timer fires; in an Android process, which stays alive, it would print later, after the screen that started it may be gone. This breaks structured concurrency: cancelling the scope does not cancel the orphan, and its failure does not reach the scope. kotlinx.coroutines 1.11 marks passing a `Job` directly to a coroutine builder as deprecated, so the compiler warns about this line. Use `scope.launch`, a `supervisorScope`, or `withContext(NonCancellable)` for the rare work that must outlive cancellation.
 
 ### Problem 41: yield and fairness
 
@@ -1477,7 +1477,7 @@ upstream finally
 done
 ```
 
-After the first value, `take` throws an internal `AbortFlowException` out of the second `emit`. The producer's `finally` runs, `take` recognises its own exception and completes normally, and `collect` returns. This is why resources opened in a `flow { }` builder must be closed in `finally` (or with `onCompletion`), and why a broad `catch (e: Exception)` around `emit` breaks `take`, `first` and `collectLatest`: it swallows the abort signal, and the next `emit` then fails with an exception transparency violation.
+Once the collector has handled the first value, `take(1)` throws an internal `AbortFlowException` out of that same `emit(1)` call, so `emit(2)` is never reached. The producer's `finally` runs, `take` recognises its own exception and completes normally, and `collect` returns. This is why resources opened in a `flow { }` builder must be closed in `finally` (or with `onCompletion`), and why a broad `catch (e: Exception)` around `emit` breaks `take`, `first` and `collectLatest`: it swallows the abort signal, and the next `emit` then fails with an exception transparency violation.
 
 ### Problem 47: StateFlow and equal values
 
