@@ -389,7 +389,7 @@ I take the largest part of the bill first and change one thing at a time. And I 
 
 It is all money spent on a task type, including failed attempts and retries, divided by the number of tasks that really worked.
 
-I use it because the price per call can mislead. A small model at half the price that solves 60% instead of 95% has nearly the same cost per solved task. And the failures cost elsewhere: a person handles the case, or the customer leaves.
+I use it because the price per call can mislead. A small model at half the price that solves 60% instead of 95% looks 50% cheaper per call, but only about 20% cheaper per solved task. And its failures cost money elsewhere: a person handles the case, or the customer leaves. One failure in three can cost more than the model saves.
 
 The difficult part is the definition of "worked". For a sorter, it's the label that nobody corrected. For a chat, it's a conversation that didn't end with a person. I agree on it with the business, and then it's also the right number for the client's report.
 

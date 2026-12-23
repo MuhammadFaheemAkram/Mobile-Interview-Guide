@@ -591,7 +591,7 @@ So anything in the bundle is public: URLs, keys, flag names, GraphQL documents, 
 
 ### Q3. Where would you store an OAuth refresh token in React Native, and why?
 
-In the platform's secure storage through a library: `expo-secure-store` or `react-native-keychain`. On iOS that is the Keychain, on Android a value encrypted with a Keystore key that can be hardware-backed. I choose an accessibility class such as when-unlocked-this-device-only so the token is not readable while the device is locked and does not move to another device in a backup.
+In the platform's secure storage through a library: `expo-secure-store` or `react-native-keychain`. On iOS that is the Keychain, on Android a value encrypted with a Keystore key that can be hardware-backed. I choose a this-device-only accessibility class, so the token does not move to another device in a backup. If only the open app refreshes the session, that is when-unlocked. If a background task does, it has to be after-first-unlock, or the refresh fails on a locked phone.
 
 The access token I keep in memory, because it is short-lived and can be re-obtained with the refresh token at launch. I also rotate refresh tokens on every use so the server can detect reuse, clear Keychain items on the first launch after a reinstall on iOS, and clear everything on logout. Not AsyncStorage, not MMKV without a Keystore-held key, never logs.
 

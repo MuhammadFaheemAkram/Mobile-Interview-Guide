@@ -253,7 +253,8 @@ import * as SecureStore from 'expo-secure-store';
 
 const OPTIONS: SecureStore.SecureStoreOptions = {
   keychainService: 'com.example.app.auth',          // namespace; must be passed again on read
-  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK, // background refresh after a reboot-and-unlock works
+  // Background refresh works after the first unlock, and the token never moves to another device.
+  keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY,
 };
 
 export const tokenStore = {

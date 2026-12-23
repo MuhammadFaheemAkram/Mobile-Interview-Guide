@@ -60,7 +60,7 @@ The transformer runs **Babel** on each file with **`@react-native/babel-preset`*
 - **Babel strips types; it does not type-check.** A TypeScript error does not stop Metro from bundling. Type-checking is `tsc --noEmit` in your editor and CI.
 - **The transform profile targets Hermes.** In 0.89 the default profile became `hermes-stable` and `@babel/plugin-transform-destructuring` is no longer applied, because Hermes runs destructuring natively. Fewer transforms means smaller, faster code.
 - **Plugins you add** (for example `react-native-reanimated/plugin` or the worklets plugin, `babel-plugin-react-compiler`, module resolver aliases) run here, per file. A heavy plugin slows every cold build.
-- **Inline requires** (`transformer.getTransformOptions` returning `inlineRequires: true`, the default in React Native's Metro config) rewrite top-level `import`s so that a module is required at its first use instead of at file evaluation. This defers evaluating modules, and creating native modules, until they are needed, which helps startup.
+- **Inline requires** (`transformer.getTransformOptions` returning `inlineRequires: true`, the default in the Community CLI's Metro config but not in Expo's) rewrite top-level `import`s so that a module is required at its first use instead of at file evaluation. This defers evaluating modules, and creating native modules, until they are needed, which helps startup.
 - **The cache** is keyed by file content, transformer configuration and Babel config. Since Metro 0.88 it no longer depends on the checkout path, so worktrees and CI workspaces can share it. When you change `babel.config.js` or environment-dependent transforms, start once with `--reset-cache` (or `npx expo start --clear`).
 
 ### Serialisation and the bundle format
@@ -393,7 +393,7 @@ I would check how the package declares `exports` and which condition matched, co
 
 With inline requires, Metro's transformer rewrites top-level imports so that `require` happens at the first use of the imported binding instead of when the importing file is evaluated. A screen file that imports a charting library only loads and evaluates that library when the chart actually renders.
 
-On startup this avoids evaluating code for screens the user has not opened, and avoids touching native modules (which would create TurboModules) on the startup path. React Native's default Metro config enables it. The trade-off is that module side effects run later and in a less obvious order, so code that relies on an import's side effect (registering something globally) should import it explicitly where the effect is needed, or at the entry point.
+On startup this avoids evaluating code for screens the user has not opened, and avoids touching native modules (which would create TurboModules) on the startup path. The Community CLI's default Metro config enables it. Expo's doesn't, so there you turn it on in `metro.config.js`. The trade-off is that module side effects run later and in a less obvious order, so code that relies on an import's side effect (registering something globally) should import it explicitly where the effect is needed, or at the entry point.
 
 ### Q10. Why does Metro not type-check, and what is the right CI setup?
 

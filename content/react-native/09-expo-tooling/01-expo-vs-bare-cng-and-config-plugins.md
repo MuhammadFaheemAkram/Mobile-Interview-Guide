@@ -28,6 +28,9 @@ Versions to anchor on: **Expo SDK 58** (October 2026) ships React Native 0.88; *
 > [!NOTE]
 > **Coming from Flutter or iOS:** CNG treats `ios/` and `android/` the way Flutter treats generated plugin registrants, or the way XcodeGen and Tuist treat an `.xcodeproj`: as **build output** from a declarative description, not as source you edit. Config plugins are the hooks that customise generation, similar to XcodeGen templates or a Gradle plugin that edits the manifest at build time.
 
+> [!NOTE]
+> **New names:** by November 2026 Expo had renamed its services. EAS is now Expo Services, and EAS Build, Submit, Update and Workflows are Expo Build, Expo Submit, Expo Update and Expo Workflows. The `eas` commands, `eas-cli`, `eas.json` and the `EAS_` variables keep their names. This guide mostly uses the older names, because most teams and interviewers still say them.
+
 ## How it works under the hood
 
 ### Expo Go

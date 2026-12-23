@@ -611,7 +611,7 @@ The limits are the OS's limits. The interval is a minimum; iOS schedules based o
 
 ### Q15. iOS users say "offline changes only sync when I open the app". Is that a bug?
 
-Mostly it is how iOS works, and the right response is to design for it rather than fight it. An iOS app is suspended seconds after leaving the foreground. `BGTaskScheduler` refresh tasks run when iOS decides, based largely on how often the user opens the app, and not at all after a force quit. So for an app opened twice a day, a background sync may rarely run.
+Mostly it is how iOS works, and the right response is to design for it rather than fight it. An iOS app is suspended seconds after leaving the foreground. `expo-background-task` uses a `BGTaskScheduler` processing task, which iOS runs only when the device is idle and conditions such as network are met, often at night, and not after a force quit. A native refresh task follows how often the user opens the app instead. Either way, for an app opened twice a day a background sync may rarely run.
 
 What I can do: sync immediately when changes are made while online; on backgrounding, request a short grace period (`beginBackgroundTask`) to flush the outbox; use background `URLSession` uploads for large payloads, which continue while the app is suspended; register a background task as a bonus; and if the product truly needs prompt server-to-device updates, use push notifications. Then set expectations in the UI with a clear "pending sync" indicator. Promising "always synced" on iOS without push is promising something the platform does not provide.
 

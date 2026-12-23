@@ -75,7 +75,7 @@ Because the UI observes the local database, the user's change appears immediatel
 - **Android**: `WorkManager` runs deferrable work with constraints (network connected, battery not low) and survives process death and reboot; periodic work has a 15 minute minimum interval.
 - **iOS**: `BGTaskScheduler` offers app refresh tasks (short, around 30 seconds) and processing tasks (longer, usually when charging and idle). The system decides when they run based on usage patterns; there is no guaranteed schedule. Silent push notifications can wake the app, also at the system's discretion.
 
-In Flutter, the `workmanager` plugin wraps both: it starts a headless Dart isolate that runs your callback. That isolate has no widgets and does not share memory with the UI isolate, so the sync engine must be constructible from scratch (open the database, read tokens from secure storage, create the client) in a top-level function annotated with `@pragma('vm:entry-point')`. The most reliable syncs still happen in the foreground: on app start, on resume, when connectivity returns, and right after a local write.
+In Flutter, the `workmanager` plugin wraps both: for scheduled work it starts a headless Dart isolate that runs your callback. (The exception is `registerOneOffTask` on iOS. It isn't scheduled at all: it starts at once, normally in the engine that is already running, inside a short background grace period, and ignores the network constraint. For work that can wait, register a processing or periodic task there.) The headless isolate has no widgets and does not share memory with the UI isolate, so the sync engine must be constructible from scratch (open the database, read tokens from secure storage, create the client) in a top-level function annotated with `@pragma('vm:entry-point')`. The most reliable syncs still happen in the foreground: on app start, on resume, when connectivity returns, and right after a local write.
 
 ### Retries and backoff
 
@@ -708,7 +708,7 @@ The write goes to the local database with status pending, and the UI, which obse
 
 ### Q8. How do you run sync in the background on iOS and Android from Flutter?
 
-Through a plugin such as `workmanager`, which uses WorkManager on Android (constraints like network connected, survives reboot, 15 minute minimum for periodic work) and BGTaskScheduler on iOS (the system decides when, often rarely, with short time budgets, and needs task identifiers registered in Info.plist). The callback runs in a headless isolate, so it must rebuild its dependencies from scratch. Because iOS gives no guarantees, background sync is best effort; correctness relies on foreground triggers: app start, resume, connectivity regained and after each local write.
+Through a plugin such as `workmanager`, which uses WorkManager on Android (constraints like network connected, survives reboot, 15 minute minimum for periodic work) and BGTaskScheduler on iOS (the system decides when, often rarely, with short time budgets, and needs task identifiers registered in Info.plist). The callback of a scheduled task runs in a headless isolate, so it must rebuild its dependencies from scratch. On iOS a one-off task is different: it runs at once in a short grace period and is not scheduled, so later work needs a processing or periodic task. Because iOS gives no guarantees, background sync is best effort; correctness relies on foreground triggers: app start, resume, connectivity regained and after each local write.
 
 ### Q9. What happens if the user edits a record offline that was deleted on the server?
 

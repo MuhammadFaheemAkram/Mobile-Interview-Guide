@@ -102,7 +102,12 @@ The **OWASP Mobile Application Security Verification Standard (MASVS)** v2 group
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class TokenStore {
-  TokenStore([FlutterSecureStorage? storage]) : _storage = storage ?? const FlutterSecureStorage();
+  TokenStore([FlutterSecureStorage? storage])
+      : _storage = storage ??
+            const FlutterSecureStorage(
+              // Readable in the background after the first unlock, and never moved to another device.
+              iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
+            );
 
   final FlutterSecureStorage _storage;
   static const _refreshKey = 'refresh_token';

@@ -96,8 +96,8 @@ class SecureTokenStore implements TokenStore {
   SecureTokenStore([FlutterSecureStorage? storage])
       : _storage = storage ??
             const FlutterSecureStorage(
-              // Readable after the first unlock, so background refresh can use it.
-              iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock),
+              // Readable after the first unlock, so background refresh can use it. Stays on this device.
+              iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
             );
 
   final FlutterSecureStorage _storage;

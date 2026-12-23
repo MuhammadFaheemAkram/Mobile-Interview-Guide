@@ -14,6 +14,9 @@ Used well, OTA turns a three-day hotfix (build, review, phased release, users sl
 > [!NOTE]
 > **Coming from Flutter or iOS:** native iOS has no equivalent; the closest tools are feature flags and server-driven UI. Flutter has Shorebird: `shorebird release` builds a store binary and `shorebird patch` ships changed Dart code to it, with patches tied to a release version, which is the same idea as an EAS update tied to a runtime version. The difference is that React Native's OTA replaces an interpreted bundle the app was always designed to load, while Shorebird needs a modified Flutter engine to swap in Dart code (on iOS, patched code runs in an interpreter to respect Apple's rules).
 
+> [!NOTE]
+> **New names:** by November 2026 Expo had renamed its services. EAS is now Expo Services, and EAS Build, Submit, Update and Workflows are Expo Build, Expo Submit, Expo Update and Expo Workflows. The `eas` commands, `eas-cli`, `eas.json` and the `EAS_` variables keep their names. This guide mostly uses the older names, because most teams and interviewers still say them.
+
 ## How it works under the hood
 
 ### What can and cannot change over the air

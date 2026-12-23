@@ -14,6 +14,9 @@ Interviewers ask about CI/CD to see whether you can design the whole path from p
 > [!NOTE]
 > **Coming from Flutter or iOS:** EAS Build and Submit play the role Xcode Cloud plays for iOS and Codemagic plays for Flutter: hosted machines that know how to build and sign mobile apps. fastlane is the same fastlane, with the same `match`, `gym`, `pilot` and `supply`. What is new is the build-or-update decision: Flutter only has it if you add Shorebird, and native iOS never has it.
 
+> [!NOTE]
+> **New names:** by November 2026 Expo had renamed its services. EAS is now Expo Services, and EAS Build, Submit, Update and Workflows are Expo Build, Expo Submit, Expo Update and Expo Workflows. The `eas` commands, `eas-cli`, `eas.json` and the `EAS_` variables keep their names. This guide mostly uses the older names, because most teams and interviewers still say them.
+
 ## How it works under the hood
 
 ### Pipeline stages
