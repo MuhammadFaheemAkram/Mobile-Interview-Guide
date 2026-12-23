@@ -250,16 +250,23 @@ export function buildPlan(input: PlanInput, skip: (id: string) => boolean = () =
     extras[best].push({ id: `${item.kind}:${item.topic!.id}`, kind: item.kind as PlanKind, topic: item.topic!.id, minutes: item.minutes, view: item.kind === 'case' && !item.practise ? 'short' : 'full' });
   }
 
+  // Practise the likelier design case first, if both days have room for the change.
+  const caseDays = platform.pages.cases.map((id) => extras.findIndex((items) => items.some((item) => item.topic === id)));
+  if (caseDays.length === 2 && caseDays[1] >= 0 && caseDays[0] > caseDays[1]) {
+    const [a, b] = caseDays.map((index) => extras[index].findIndex((item) => item.kind === 'case'));
+    const [first, second] = [extras[caseDays[0]][a], extras[caseDays[1]][b]];
+    const more = first.minutes - second.minutes;
+    if (free[caseDays[1]] - more >= -5 && free[caseDays[0]] + more >= -5) {
+      [extras[caseDays[0]][a], extras[caseDays[1]][b]] = [second, first];
+      free[caseDays[0]] += more;
+      free[caseDays[1]] -= more;
+    }
+  }
+
   const reading = [...taken].filter((item) => item.kind === 'read').map((item) => item.topic!);
   for (const { topic, minutes, view } of readingOrder(platform, shape, reading, full)) {
     const item: PlanItem = { id: `read:${topic.id}`, kind: 'read', topic: topic.id, minutes, view };
     placeReading(item, days, free);
-  }
-  // Practise the likelier design case first.
-  const caseDays = platform.pages.cases.map((id) => extras.findIndex((items) => items.some((item) => item.topic === id)));
-  if (caseDays.length === 2 && caseDays[1] >= 0 && caseDays[0] > caseDays[1]) {
-    const [a, b] = [caseDays[0], caseDays[1]].map((index) => extras[index].findIndex((item) => item.kind === 'case'));
-    [extras[caseDays[0]][a], extras[caseDays[1]][b]] = [extras[caseDays[1]][b], extras[caseDays[0]][a]];
   }
   days.forEach((day, index) => {
     day.minutes = perDay - free[index];
