@@ -4,7 +4,7 @@ import { PlanForm } from '../components/PlanForm';
 import { itemPath, itemTitle, PlanItemList } from '../components/PlanItems';
 import { ChevronDown, ChevronRight } from '../components/Icons';
 import { primaryButton, ProgressBar, quietButton, secondaryButton } from '../components/ui';
-import { duration, plural, relativeDay } from '../lib/day';
+import { duration, plural, relativeDay, relativeDayInline } from '../lib/day';
 import { itemDone, planStatus, type Plan, type PlanDay } from '../lib/plan';
 import { usePageMeta } from '../lib/meta';
 import { pageText } from '../site';
@@ -62,7 +62,7 @@ function PlanView({ plan, trackName }: { plan: Plan; trackName: string }) {
         ? `Your ${trackName} interview is tomorrow`
         : daysLeft === 0
           ? `Your ${trackName} interview is today`
-          : `Your ${trackName} interview was ${relativeDay(plan.interview).toLowerCase()}`;
+          : `Your ${trackName} interview was ${relativeDayInline(plan.interview)}`;
 
   return (
     <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">

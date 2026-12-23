@@ -89,17 +89,17 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
             <MenuIcon />
           </button>
         )}
-        <Link to="/" className="flex min-w-0 items-center gap-2.5 rounded-lg pr-2 font-extrabold tracking-tight text-slate-900 dark:text-white">
+        <Link to="/" aria-label={SITE_NAME} className="flex shrink-0 items-center gap-2.5 rounded-lg pr-2 font-extrabold tracking-tight text-slate-900 dark:text-white">
           <LogoMark />
-          <span className="hidden truncate sm:inline md:hidden lg:inline">{SITE_NAME}</span>
+          <span className="hidden sm:inline md:hidden xl:inline">{SITE_NAME}</span>
         </Link>
 
-        <nav className="hidden items-center gap-0.5 md:flex lg:ml-4 lg:gap-1" aria-label="Tracks">
+        <nav className="hidden min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] md:flex xl:ml-4 xl:gap-1" aria-label="Tracks">
           {platforms.map((platform) => (
             <Link
               key={platform.id}
               to={`/${platform.id}`}
-              className={`whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-semibold transition-colors ${
+              className={`shrink-0 whitespace-nowrap rounded-lg px-2 py-1.5 xl:px-2.5 text-sm font-semibold transition-colors ${
                 platform.id === platformId
                   ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
@@ -110,23 +110,23 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
           ))}
         </nav>
 
-        <div className="ml-auto flex items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <Link
             to="/plan"
             className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-sm font-bold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-900/40"
           >
             <ChecklistIcon width={18} height={18} />
-            <span className="max-[359px]:sr-only">{plan ? 'My plan' : 'Plan'}</span>
+            <span className="max-[359px]:sr-only md:max-lg:sr-only">{plan ? 'My plan' : 'Plan'}</span>
           </Link>
           <button
             type="button"
             onClick={onSearch}
-            className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200 sm:w-44 lg:w-56"
+            className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200 sm:w-44 md:w-auto lg:w-40 xl:w-56"
             aria-label="Search"
           >
             <SearchIcon width={18} height={18} />
-            <span className="hidden sm:inline">Search</span>
-            <kbd className="ml-auto hidden rounded-md border border-slate-200 px-1.5 font-sans text-[11px] font-semibold text-slate-400 dark:border-slate-700 sm:inline">
+            <span className="hidden sm:inline md:hidden lg:inline">Search</span>
+            <kbd className="ml-auto hidden rounded-md border border-slate-200 px-1.5 font-sans text-[11px] font-semibold text-slate-400 dark:border-slate-700 sm:inline md:hidden lg:inline">
               {isMac ? '⌘K' : 'Ctrl K'}
             </kbd>
           </button>

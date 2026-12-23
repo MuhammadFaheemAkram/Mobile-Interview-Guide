@@ -3,7 +3,7 @@ import { findTopic } from '../content';
 import type { Platform } from '../content/types';
 import { ChevronLeft, ChevronRight, ClockIcon } from '../components/Icons';
 import { InlineCode, primaryButton, ProgressBar, quietButton, secondaryButton } from '../components/ui';
-import { plural, relativeDay, today } from '../lib/day';
+import { plural, relativeDayInline, today } from '../lib/day';
 import { loadCritical, pickRound, ROUND, type DrillQuestion, type DrillSet } from '../lib/drill';
 import { drillDay, drillProgress, type Plan } from '../lib/plan';
 import { usePageMeta } from '../lib/meta';
@@ -11,7 +11,8 @@ import { Link, navigate, useRoute } from '../lib/router';
 import { pageText } from '../site';
 import { dueCards, getDrill, recordAnswer, useDrill, usePlan, type DrillResult } from '../lib/storage';
 
-const Markdown = lazy(() => import('../markdown/Markdown'));
+const loadMarkdown = () => import('../markdown/Markdown');
+const Markdown = lazy(loadMarkdown);
 const SECONDS = 90;
 
 /** Reads the set from the address, e.g. `?set=section&of=concurrency`. */
@@ -160,6 +161,11 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
       cancelled = true;
     };
   }, [platform.id, set, round]);
+
+  // Fetch the renderer while the reader thinks, so the first answer opens at once.
+  useEffect(() => {
+    loadMarkdown().catch(() => undefined);
+  }, []);
 
   const question = queue?.[position];
   const returning = position >= size;
@@ -407,7 +413,7 @@ function Summary({ platform, set, answers, onAgain }: { platform: Platform; set:
                     </span>
                     <span className="mt-1 block text-sm text-slate-600 dark:text-slate-400">
                       {ref?.topic.title}
-                      {due > 0 && ` · back ${relativeDay(due).toLowerCase()}`}
+                      {due > 0 && ` · back ${relativeDayInline(due)}`}
                     </span>
                   </span>
                   <span className={`chip shrink-0 ${TONES[result]}`}>{result === 'missed' ? 'Missed' : 'Almost'}</span>

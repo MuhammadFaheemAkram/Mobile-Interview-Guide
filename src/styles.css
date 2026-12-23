@@ -42,6 +42,12 @@ body {
   font-feature-settings: 'cv11', 'ss01';
 }
 
+/* Code shows the characters a reader has to type: `===` must not turn into one wide sign. */
+code,
+pre {
+  font-variant-ligatures: none;
+}
+
 ::selection {
   @apply bg-brand-200 text-brand-900 dark:bg-brand-700 dark:text-white;
 }

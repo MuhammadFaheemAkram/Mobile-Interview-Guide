@@ -24,6 +24,11 @@ export function relativeDay(day: number): string {
   return dayLabel(day);
 }
 
+/** For the middle of a sentence: `tomorrow`, but `Fri, Dec 25`. */
+export function relativeDayInline(day: number): string {
+  return Math.abs(day - today()) <= 1 ? relativeDay(day).toLowerCase() : `on ${dayLabel(day)}`;
+}
+
 /** `2026-12-24`, for date inputs and file names. */
 export function isoDay(day: number): string {
   return new Date(day * 86_400_000).toISOString().slice(0, 10);
