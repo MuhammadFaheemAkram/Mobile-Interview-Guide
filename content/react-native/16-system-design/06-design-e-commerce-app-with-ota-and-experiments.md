@@ -66,7 +66,7 @@ The organising idea:
 - **Catalogue**: 500,000 products; the app never holds it. A category page loads 40 products per page at about 1 KB each of JSON: 40 KB per page.
 - **Images**: product images dominate bandwidth. A grid tile at 2x density needs about 400 px wide; served as WebP or AVIF at that width it is 20 to 40 KB. Serving the 2,000 px original would be 10 to 20 times larger. A CDN with on-the-fly resizing by width is mandatory.
 - **Home page**: 15 to 30 sections, 5 to 20 items each; the layout JSON is 20 to 60 KB, cached and revalidated.
-- **OTA update size**: a Hermes bytecode bundle for a large app is commonly several MB per platform; updates also ship changed assets. With a few million active devices, **each update is terabytes of CDN egress**, which is a real reason to batch fixes rather than publish many tiny updates.
+- **OTA update size**: a Hermes bytecode bundle for a large app is commonly several MB per platform; updates also ship changed assets. Bundle diffing (small patches instead of the whole bundle) helps where the setup supports it, but without a usable patch, a few million active devices make **each update terabytes of CDN egress**, which is a real reason to batch fixes rather than publish many tiny updates.
 - **Experiments**: 30 concurrent experiments, assignments for one user are a few KB; fetched at startup and cached.
 - **Peak**: 20 times traffic on catalogue and home endpoints is mostly CDN-cacheable; cart and checkout are not, so they are protected by queueing and degradation.
 
@@ -158,7 +158,7 @@ With `expo-updates` (EAS Update or any server that speaks the same protocol):
 - **The runtime version** is the compatibility key: a device only receives updates built for its runtime version. With the `fingerprint` policy, the runtime version is a hash of the project's native inputs (native dependencies, config plugins, native files), so any native change produces a new runtime version and old binaries never receive JavaScript that expects native code they lack.
 - **On launch**, depending on `checkAutomatically` (`ON_LOAD` by default, or `ON_ERROR_RECOVERY`, `WIFI_ONLY`, `NEVER`), the library checks for a newer update. `fallbackToCacheTimeout` (default `0`) controls how long launch waits for a download before running the cached bundle. With `0`, the app starts immediately on what it has, downloads in the background, and the new update runs on the **next** launch.
 - **The JavaScript API** lets you control this: `checkForUpdateAsync()`, `fetchUpdateAsync()`, `reloadAsync()`, and a `useUpdates()` hook exposing `isUpdateAvailable`, `isUpdatePending`, download progress and errors. Constants like `updateId`, `channel`, `runtimeVersion` and `isEmbeddedLaunch` identify what is running.
-- **Safety nets**: an update that launched before but never launched successfully is not offered again, and `isEmergencyLaunch` with `emergencyLaunchReason` tells you when the library fell back to the embedded bundle. Report both to monitoring.
+- **Safety nets**: an update that crashes during startup is marked as failed, the app falls back to an earlier working update or the embedded bundle, and that device does not launch the failed update again. `isEmergencyLaunch` with `emergencyLaunchReason` reports something else: `expo-updates` itself could not start normally and ran the embedded bundle. Report it, and spot skipped updates by comparing the running `updateId` with the published one.
 
 ```mermaid
 sequenceDiagram
@@ -176,10 +176,10 @@ sequenceDiagram
 
 **Rollouts and rollback** with EAS Update:
 
-- Per-update rollouts: `eas update --branch production --rollout-percentage=10`, widened with `eas update:edit`, reverted with `eas update:revert-update-rollout`. Only one rollout can be active per branch, platform and runtime version.
+- Per-update rollouts: `eas update --branch production --environment production --rollout-percentage=10`, widened with `eas update:edit`, reverted with `eas update:revert-update-rollout`. Only one rollout can be active per branch, platform and runtime version.
 - Branch-based rollouts: `eas channel:rollout` points a percentage of a channel's devices at a new branch, useful for a larger batch of changes.
 - Rollback: `eas update:rollback` either republishes a previous update or tells clients to roll back to the embedded bundle.
-- **Promotion instead of rebuilding**: publish to a staging branch, test that exact update on staging builds, then republish the same update to production (`eas update:republish`), so what reaches customers is byte-for-byte what QA tested.
+- **Promotion instead of rebuilding**: publish to a staging branch, test that exact update on staging builds, then republish the same update to production (`eas update:republish`), so what reaches customers is byte-for-byte what QA tested. Because the bytes are the same, `EXPO_PUBLIC_` values baked into the staging update go to production too, so build the candidate with the production environment.
 
 **Self-hosting and alternatives.** `expo-updates` speaks an open protocol, so a company can run its own update server. Microsoft retired App Center and its hosted CodePush on 31 March 2025; former CodePush users moved to EAS Update, self-hosted Microsoft's open-source `code-push-server`, or adopted options such as Hot Updater or Revopush. The vendor matters less than the properties: code signing of updates, runtime compatibility, staged rollout, rollback and per-update observability.
 
@@ -196,7 +196,7 @@ sequenceDiagram
 
 The default (`ON_LOAD`, timeout `0`) means an update downloads during one session and runs on the next cold start. For a shopping app that is mostly right, with three refinements:
 
-1. **Critical updates.** For a bug that breaks checkout, waiting for the next cold start can mean days for users who keep the app in memory. The bootstrap config returns `minRequiredUpdate` per runtime version (a server-controlled marker). If the running update is older, the app downloads the new update and reloads at a **safe point**: on return to foreground, or on a screen with no in-progress checkout, with a brief "Updating" overlay.
+1. **Critical updates.** For a bug that breaks checkout, waiting for the next cold start can mean days for users who keep the app in memory. The bootstrap config returns `minRequiredUpdate` per runtime version (a server-controlled marker holding a publish time). If the running update is older, the app downloads the new update and reloads at a **safe point**: on return to foreground, or on a screen with no in-progress checkout, with a brief "Updating" overlay.
 2. **Never reload mid-checkout.** The payment sheet, a 3-D Secure challenge or an order submission must never be interrupted. The update module checks a "checkout in progress" flag before any reload.
 3. **Measure adoption.** Report `updateId` on every event; the dashboard shows the share of sessions on each update, so you know when a fix has actually reached people.
 
@@ -282,8 +282,8 @@ Navigation: **Expo Router** or React Navigation 7 with native stacks. File-based
 ### Cart: server-owned with optimistic updates
 
 - **The server owns the cart**: prices, promotions, stock and tax are computed there. The client never computes a price it will charge.
-- **Optimistic updates** make it feel instant: on "add to cart", update the cached cart immediately (quantity plus one, a provisional line), send the mutation, then replace the cache with the server's cart in the response, or roll back on error. TanStack Query's `onMutate` and `onError` pattern does this; React 19's `useOptimistic` is a good fit for a single component's pending state.
-- **Ordering and idempotency**: rapid taps on plus and minus are serialised per line (a mutation queue keyed by line) or sent as absolute quantities ("set quantity to 3"), which are naturally idempotent, rather than relative increments.
+- **Optimistic updates** make it feel instant: on "add to cart", update the cached cart immediately (quantity plus one, a provisional line), send the mutation, then replace the cache with the server's cart in the response, or undo that change on error. TanStack Query's `onMutate` and `onError` pattern does this; React 19's `useOptimistic` is a good fit for a single component's pending state.
+- **Ordering and idempotency**: rapid taps on plus and minus are sent as absolute quantities ("set quantity to 3"), which are naturally idempotent, rather than relative increments. They are also serialised, because two parallel requests can arrive in the wrong order and leave the older quantity on the server.
 - **Guest cart merge**: a guest cart ID lives on the device; on sign-in, the server merges it into the account cart with clear rules (sum quantities, cap by stock) and returns the result.
 - **Price and stock changes** are surfaced explicitly at cart and checkout ("The price of this item changed from 39 to 42"), never silently.
 
@@ -298,7 +298,7 @@ stateDiagram-v2
   paying --> placed: server confirms
   paying --> unknown: timeout after send
   unknown --> placed: order found
-  unknown --> reviewing: no order, safe to retry
+  unknown --> reviewing: no order, retry with same key
   paying --> failed: declined
   failed --> reviewing: change payment
   placed --> [*]
@@ -329,7 +329,7 @@ stateDiagram-v2
 
 | Scenario | Behaviour |
 | --- | --- |
-| Bad OTA update increases crashes | Halt the rollout; `eas update:rollback`; devices that never launched it successfully do not retry it; dashboards by update ID confirm recovery |
+| Bad OTA update increases crashes | Halt the rollout; `eas update:rollback`; devices where it crashed at startup fall back and do not retry it; dashboards by update ID confirm recovery |
 | OTA update incompatible with native code | Prevented by fingerprint runtime versions; such an update never reaches older binaries |
 | Update downloaded but user never cold-starts | Critical update marker triggers a reload at a safe point |
 | Bootstrap call fails on first launch | Bundle defaults for config, control variants for experiments, cached layout or a bundled fallback home |
@@ -443,7 +443,8 @@ const ConfigSchema = z.object({
   homeLayoutTtlSeconds: z.number().int().min(30).max(3600).catch(300),
   showRecommendations: z.boolean().catch(true), // kill switch, evaluated live
   checkoutWalletsEnabled: z.array(z.string()).catch(['apple_pay', 'google_pay']),
-  minRequiredUpdate: z.string().nullable().catch(null), // critical update marker for this runtime
+  // Critical update marker for this runtime: publish time of the oldest update still allowed.
+  minRequiredUpdate: z.iso.datetime().nullable().catch(null),
 });
 
 const AssignmentSchema = z.record(
@@ -475,8 +476,11 @@ const FALLBACK: Bootstrap = {
 export function readCachedBootstrap(store: SyncStore): Bootstrap {
   const raw = store.getString(CACHE_KEY);
   if (!raw) return FALLBACK;
-  const parsed = BootstrapSchema.safeParse(JSON.parse(raw));
-  return parsed.success ? parsed.data : FALLBACK;
+  try {
+    return BootstrapSchema.parse(JSON.parse(raw));
+  } catch {
+    return FALLBACK; // corrupt or outdated cache: never crash the first render over it
+  }
 }
 
 /** Fetches fresh values; the result is cached for the NEXT session's snapshot. */
@@ -486,7 +490,8 @@ export async function refreshBootstrap(store: SyncStore, unitId: string): Promis
       'X-Unit-Id': unitId,
       // Capabilities let the server target only clients that can render a variant.
       'X-Runtime-Version': Updates.runtimeVersion ?? 'dev',
-      'X-Update-Id': Updates.updateId ?? 'embedded',
+      // The embedded bundle has an updateId too, so ask isEmbeddedLaunch.
+      'X-Update-Id': Updates.isEmbeddedLaunch ? 'embedded' : (Updates.updateId ?? 'dev'),
       'X-Sections': 'hero_carousel@2,product_rail@1,countdown_banner@1',
     },
   });
@@ -499,7 +504,7 @@ export async function refreshBootstrap(store: SyncStore, unitId: string): Promis
 
 ```tsx
 // @shop/config/experiments.tsx
-import { createContext, use, useEffect, useRef, type ReactNode } from 'react';
+import { createContext, use, useEffect, type ReactNode } from 'react';
 import type { Bootstrap } from './bootstrap';
 import { analytics } from '@shop/analytics';
 
@@ -515,22 +520,21 @@ const exposedThisSession = new Set<string>();
 /**
  * Returns the assigned variant and logs exposure ONCE per session, when the
  * component that renders the variant actually mounts (not at assignment time).
+ * A user the server did not assign sees control but is not part of the experiment.
  */
 export function useExperiment<V extends string>(experimentId: string, control: V): V {
   const snapshot = use(SessionConfig);
   if (!snapshot) throw new Error('useExperiment must be used inside SessionConfigProvider');
 
-  const variant = (snapshot.assignments[experimentId]?.variant as V | undefined) ?? control;
-  const logged = useRef(false);
+  const assigned = snapshot.assignments[experimentId]?.variant as V | undefined;
 
   useEffect(() => {
-    if (logged.current || exposedThisSession.has(experimentId)) return;
-    logged.current = true;
+    if (!assigned || exposedThisSession.has(experimentId)) return;
     exposedThisSession.add(experimentId);
-    analytics.track('experiment_exposure', { experimentId, variant });
-  }, [experimentId, variant]);
+    analytics.track('experiment_exposure', { experimentId, variant: assigned });
+  }, [experimentId, assigned]);
 
-  return variant;
+  return assigned ?? control;
 }
 ```
 
@@ -558,7 +562,7 @@ The kill switch `showRecommendations` would be read from a separate live store r
 
 ```tsx
 // @shop/sdui/registry.tsx
-import { Component, type ComponentType, type ReactNode } from 'react';
+import { Component, useEffect, useMemo, type ComponentType, type ReactNode } from 'react';
 import { z } from 'zod';
 import { HeroCarousel } from './sections/HeroCarousel';
 import { ProductRail } from './sections/ProductRail';
@@ -594,17 +598,19 @@ export function SectionView({ section, layoutId }: { section: SectionModel; layo
   const key = `${section.type}@${section.v}` as keyof typeof registry;
   const entry = registry[key] as SectionEntry<unknown> | undefined;
 
-  if (!entry) {
-    reportSduiIssue('unknown_section', { layoutId, key });
-    return null;
-  }
-  const parsed = entry.schema.safeParse(section.data);
-  if (!parsed.success) {
-    reportSduiIssue('invalid_section_data', { layoutId, key, issues: parsed.error.issues.length });
-    return null;
-  }
+  const parsed = useMemo(() => entry?.schema.safeParse(section.data), [entry, section.data]);
+  const issue = !entry ? 'unknown_section' : parsed?.success ? null : 'invalid_section_data';
+
+  // Reported from an effect: render must stay free of side effects.
+  useEffect(() => {
+    if (issue) reportSduiIssue(issue, { layoutId, key });
+  }, [issue, layoutId, key]);
+
+  if (!entry || !parsed?.success) return null;
   return (
-    <SectionBoundary layoutId={layoutId} sectionKey={key}>
+    // The list recycles this view for other sections: the key gives each one a fresh boundary,
+    // otherwise one failed section would hide the next one shown in the same cell.
+    <SectionBoundary key={`${layoutId}:${section.id}`} layoutId={layoutId} sectionKey={key}>
       <entry.Component data={parsed.data} />
     </SectionBoundary>
   );
@@ -670,6 +676,7 @@ export function useSetLineQuantity() {
 
   return useMutation({
     mutationKey: ['cart', 'setQuantity'],
+    scope: { id: 'cart' }, // one request at a time, in tap order; onMutate still runs at once
     mutationFn: (input: { sku: string; quantity: number }) => api.cart.setQuantity(input),
 
     onMutate: async (input) => {
@@ -682,15 +689,23 @@ export function useSetLineQuantity() {
           lines: upsertLine(previous.lines, input.sku, input.quantity),
         });
       }
-      return { previous };
+      return { previousQuantity: previous?.lines.find((l) => l.sku === input.sku)?.quantity ?? 0 };
     },
 
-    onError: (_error, _input, context) => {
-      if (context?.previous) queryClient.setQueryData(cartKey, context.previous); // roll back
+    onError: (_error, input, context) => {
+      // Undo only this change: later taps and other lines keep their optimistic values.
+      queryClient.setQueryData<Cart>(cartKey, (cart) => {
+        const line = cart?.lines.find((l) => l.sku === input.sku);
+        if (!cart || !context || (line?.quantity ?? 0) !== input.quantity) return cart;
+        return { ...cart, lines: upsertLine(cart.lines, input.sku, context.previousQuantity) };
+      });
     },
 
-    onSuccess: (serverCart) => {
-      queryClient.setQueryData(cartKey, serverCart); // server prices, promotions and stock win
+    onSettled: (serverCart) => {
+      // While newer changes wait, an older answer must not overwrite them on screen.
+      if (queryClient.isMutating({ mutationKey: ['cart'] }) > 1) return;
+      if (serverCart) queryClient.setQueryData(cartKey, serverCart); // server prices and stock win
+      else return queryClient.invalidateQueries({ queryKey: cartKey }); // failed: ask for the truth
     },
   });
 }
@@ -725,8 +740,9 @@ export function useUpdatePolicy() {
       if (state !== 'active' || !Updates.isEnabled) return;
 
       const required = liveConfig.get().minRequiredUpdate; // server marker for this runtime
-      const running = Updates.updateId;
-      if (!required || running === required) return;
+      const running = Updates.createdAt;
+      // Compare publish times, not IDs: a device already on a NEWER update must not reload.
+      if (!required || (running && running >= new Date(required))) return;
 
       try {
         if (!isUpdatePending) {
@@ -747,13 +763,14 @@ export function useUpdatePolicy() {
 }
 ```
 
-A real implementation compares the required update by publication order rather than by ID equality (for example the server sends "required if created before X" and the app compares with `Updates.createdAt`); the shape of the policy is the point.
+The marker is a publish time because update IDs have no order: with ID equality, a device already running a newer update would count as outdated. For the embedded bundle, `Updates.createdAt` is the time the binary's bundle was built, so the same comparison works.
 
 ### Publishing and promoting an update from CI
 
 ```bash
 # Publish the candidate to the staging branch, used by internal staging builds.
-eas update --branch staging --message "Fix cart badge count after merge"
+# Production environment variables, because these exact bytes are promoted later.
+eas update --branch staging --environment production --message "Fix cart badge count after merge"
 
 # After QA signs off on that exact update, republish it to production
 # (interactive or with flags in CI) and start a small rollout.
@@ -764,12 +781,12 @@ eas update:edit   # widen the rollout percentage step by step
 eas update:rollback   # republish the previous update or roll back to embedded
 ```
 
-For a single fix published straight to production, `eas update --branch production --rollout-percentage=10` starts at 10 percent; `eas update:revert-update-rollout` reverts it.
+For a single fix published straight to production, `eas update --branch production --environment production --rollout-percentage=10` starts at 10 percent; `eas update:revert-update-rollout` reverts it.
 
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"We'll just push an OTA update."** OTA cannot change native code, permissions or SDKs, it is still code with real risk, and every update is downloaded by every compatible device. Choose the lowest lever, and when OTA is right, use runtime versions, staged rollouts and rollback.
+> **"We'll just push an OTA update."** OTA cannot change native code, permissions or SDKs, it is still code with real risk, and every update has to be downloaded by every compatible device. Choose the lowest lever, and when OTA is right, use runtime versions, staged rollouts and rollback.
 
 > [!TRAP]
 > **Manual runtime versions.** Setting the runtime version to the app version string by hand eventually ships JavaScript that calls a native module an older binary does not have, and those users crash on launch. Use the fingerprint policy or an equally automatic check.
@@ -811,7 +828,7 @@ Anything native: native modules and their versions, third-party SDKs with native
 
 ### Q4. How do you roll out and roll back an OTA update safely?
 
-Publish to a staging branch first and test that exact update on staging builds. Then republish the same update to production, rather than rebuilding, so customers get byte-for-byte what QA tested, and start with a small rollout percentage. Dashboards break down crash-free sessions, JS errors and checkout errors by update ID, with automatic halt criteria. Widen step by step with `eas update:edit`. If something regresses, `eas update:rollback` republishes the previous update or tells clients to return to the embedded bundle, and devices that never launched the bad update successfully will not try it again. Updates are signed, only CI can publish to production, and there is an audit trail of who approved what.
+Publish to a staging branch first and test that exact update on staging builds. Then republish the same update to production, rather than rebuilding, so customers get byte-for-byte what QA tested, and start with a small rollout percentage. Dashboards break down crash-free sessions, JS errors and checkout errors by update ID, with automatic halt criteria. Widen step by step with `eas update:edit`. If something regresses, `eas update:rollback` republishes the previous update or tells clients to return to the embedded bundle, and a device where the bad update crashed during startup has already fallen back and will not launch it again. Updates are signed, only CI can publish to production, and there is an audit trail of who approved what.
 
 ### Q5. A checkout bug is fixed in an OTA update, but users keep the app in memory for days. How do you get the fix to them?
 
@@ -843,7 +860,7 @@ Images are the main cost, so I request them from a CDN at the rendered width tim
 
 ### Q12. How does the cart stay correct while feeling instant?
 
-The server owns the cart: prices, promotions, stock and tax are computed there. The client applies optimistic updates through TanStack Query: cancel in-flight cart fetches, write the expected cart to the cache marked as pending, send the mutation, then replace the cache with the server's cart, or roll back to the snapshot on error. Quantity changes are sent as absolute values, so retries and fast taps are idempotent. Guest carts merge into the account cart on sign-in by server rules. Price and stock changes are shown explicitly, never silently applied.
+The server owns the cart: prices, promotions, stock and tax are computed there. The client applies optimistic updates through TanStack Query: cancel in-flight cart fetches, write the expected cart to the cache marked as pending, send the mutation, then replace the cache with the server's cart, or undo that one change and refetch on error. Quantity changes are sent as absolute values, one request at a time, so retries are idempotent and fast taps cannot arrive out of order. Guest carts merge into the account cart on sign-in by server rules. Price and stock changes are shown explicitly, never silently applied.
 
 ### Q13. How do you make sure a customer is never charged twice?
 

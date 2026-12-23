@@ -388,7 +388,7 @@ public class HasherModule: Module {
 
 ```typescript
 // src/hasher.ts
-import { requireNativeModule } from 'expo-modules-core';
+import { requireNativeModule } from 'expo';
 
 const Hasher = requireNativeModule<{ sha256File(path: string): Promise<string> }>('Hasher');
 

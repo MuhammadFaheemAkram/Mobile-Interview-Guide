@@ -123,7 +123,7 @@ Read it in two directions. **Downwards**, JavaScript sends a small set of comman
 | Licence request authentication headers | JS provides a short-lived token; native attaches it | Token comes from the playback API call JS already made |
 | Policy: caps, start position, prefetch, which player is active | JS | Product logic that changes often and benefits from OTA updates |
 | Controls overlay, scrubbing, skip intro, next episode | JS UI, with gestures and animation on the UI thread (Reanimated, Gesture Handler) | Rich UI that must feel native; the scrub thumb follows the finger without crossing to JS |
-| Downloads: transfer, persistence, licence storage | Native download manager, wrapped in a module | Must run while the app is suspended or killed; OS APIs are native only |
+| Downloads: transfer, persistence, licence storage | Native download manager, wrapped in a module | Must run while the app is suspended or killed by the system; OS APIs are native only |
 | Downloads index, UI, quotas, expiry display | JS, backed by SQLite | Product logic, joins with catalogue data |
 | PiP, lock screen, audio session, casting | Native, configured by config plugins and controlled from JS | Platform integrations with entitlements and manifest entries |
 
@@ -223,7 +223,8 @@ GET /v1/titles/{titleId}?profileId=...
 POST /v1/playback/grants
 { contentId, profileId, deviceCapabilities: { drm: "widevine", securityLevel: "L1", hdr: true, maxHeight: 2160, codecs: ["hevc","avc"] }, network: "wifi" | "cellular" }
 -> 200 PlaybackGrant
--> 403 { code: "concurrent_limit" | "geo_blocked" | "maturity_blocked" }
+-> 403 { code: "geo_blocked" | "maturity_blocked" }
+-> 409 { code: "concurrent_limit", activeDevices: [...] }
 
 # Licence: called by the native player through the URL in the grant
 POST /v1/licences/{fairplay|widevine}
@@ -376,7 +377,7 @@ Rules that matter:
 
 - Record the position **locally every 10 seconds** while playing and on pause, seek end, background and exit. Local writes are cheap (SQLite or MMKV) and protect against crashes.
 - **Upload in batches**: on pause, exit, background, and every few minutes during playback, as one `PUT` with all unsynced points. The heartbeat also carries the position, so the server rarely lags more than a minute.
-- **Conflict rule: latest `updatedAt` wins**, with the device ID as a tie-breaker. Clocks drift, so the server may also apply its receipt time; for resume points this simple rule is good enough because the cost of being wrong is a few seconds.
+- **Conflict rule: latest `updatedAt` wins**, with the device ID as a tie-breaker. Clocks drift, so the server treats a timestamp from the future as its own receipt time, otherwise a phone with a wrong clock would win forever; for resume points this simple rule is good enough because the cost of being wrong is a few seconds.
 - **Completion threshold**: past 95 percent or into the credits marker, mark the episode watched and move "continue watching" to the next episode.
 - **Offline plays** write locally and sync when back online; the server merges with the same rule.
 
@@ -409,10 +410,10 @@ The playback API counts active sessions by heartbeat. A new grant over the plan'
 | Licence request fails | Player error with DRM code | Retry once with a fresh grant; then show a specific error with a support code |
 | Grant API down | 5xx or timeout | Retry with jitter; for downloaded titles, play offline |
 | Device reports L3 only | Capabilities in grant request | Server caps at SD; UI shows "HD not available on this device" |
-| App killed during download | Reconciliation on next launch | Native resumes the transfer; JS index updates from `listTasks()` |
+| App killed during download | Reconciliation on next launch | Native resumes the transfer; JS index updates from `listTasks()`. If the user force-quit the app on iOS, its tasks are gone and the item goes back to the queue |
 | Storage full | Native error code | Pause queue, show storage message, offer to delete watched downloads |
 | Clock changed by the user | Licence policy uses secure time | Offline playback refused if the licence cannot validate time; ask the user to go online |
-| Two devices write different resume points | Server merge | Latest timestamp wins |
+| Two devices write different resume points | Server merge | Latest timestamp wins, future timestamps clamped to server time |
 | Phone overheating or low power mode | Battery and thermal signals from a small native module | Lower caps, stop previews, prefer the stored download if one exists |
 | Hermes or JS exception in the controls | Error boundary around the player screen | Native playback continues; error boundary shows minimal controls and reports the error |
 | CDN edge serving errors | Repeated segment failures in QoE | Grant API can return an alternative CDN host; the client reports the failing host |
@@ -558,7 +559,6 @@ export interface PlayerEvents {
 }
 
 // player-core/src/usePlaybackSession.tsx
-import { useEffect, useRef } from 'react';
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView, type VideoSource } from 'expo-video';
 import type { PlaybackGrant } from './types';
@@ -580,10 +580,8 @@ function toVideoSource(grant: PlaybackGrant, title: string): VideoSource {
 }
 
 export function usePlaybackSession(grant: PlaybackGrant, title: string, events: PlayerEvents) {
-  // Keep the latest callbacks without re-creating the player when the parent re-renders.
-  const eventsRef = useRef(events);
-  eventsRef.current = events;
-
+  // The setup function runs once per player. When the source changes later (a fresh grant), the hook
+  // loads it into the SAME player without running setup again, so the caller must seek and play itself.
   const player = useVideoPlayer(toVideoSource(grant, title), (p) => {
     p.currentTime = grant.resumeAtSeconds; // start at the resume point, not at zero
     p.timeUpdateEventInterval = 1; // seconds: coarse events only
@@ -592,21 +590,22 @@ export function usePlaybackSession(grant: PlaybackGrant, title: string, events: 
     p.play();
   });
 
+  // useEventListener always calls the latest callback, so new `events` do not resubscribe.
   useEventListener(player, 'statusChange', ({ status, error }) => {
     const mapped: PlaybackStatus =
       status === 'readyToPlay' ? 'ready' : status === 'error' ? 'error' : status === 'loading' ? 'loading' : 'idle';
-    eventsRef.current.onStatus(mapped, error?.message);
+    events.onStatus(mapped, error?.message);
   });
 
   useEventListener(player, 'playingChange', ({ isPlaying }) => {
-    eventsRef.current.onPlaying(isPlaying);
+    events.onPlaying(isPlaying);
   });
 
   useEventListener(player, 'timeUpdate', ({ currentTime, bufferedPosition }) => {
-    eventsRef.current.onTime(currentTime, bufferedPosition);
+    events.onTime(currentTime, bufferedPosition);
   });
 
-  useEventListener(player, 'playToEnd', () => eventsRef.current.onEnded());
+  useEventListener(player, 'playToEnd', () => events.onEnded());
 
   return player;
 }
@@ -656,9 +655,11 @@ export const positionStore = {
 };
 
 function format(seconds: number) {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
-  return `${m}:${s.toString().padStart(2, '0')}`;
+  const total = Math.floor(seconds); // the player's duration has a fraction
+  const h = Math.floor(total / 3600);
+  const m = Math.floor(total / 60) % 60;
+  const ss = (total % 60).toString().padStart(2, '0');
+  return h > 0 ? `${h}:${m.toString().padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
 
 export const TimeLabel = memo(function TimeLabel({ duration }: { duration: number }) {
@@ -685,7 +686,8 @@ export interface ResumeRepository {
 export class ResumeRecorder {
   private lastLocalSave = 0;
   private lastUpload = 0;
-  private latest = { positionSeconds: 0, durationSeconds: 0 };
+  // null until the first time event: a flush during loading must not save position 0 over the real one.
+  private latest: { positionSeconds: number; durationSeconds: number } | null = null;
   private appStateSub: NativeEventSubscription;
 
   constructor(
@@ -724,8 +726,13 @@ export class ResumeRecorder {
     this.appStateSub.remove();
   }
 
-  private saveLocal() {
-    return this.repo.saveLocal({ contentId: this.contentId, ...this.latest, updatedAt: this.now() });
+  private async saveLocal() {
+    if (!this.latest) return;
+    try {
+      await this.repo.saveLocal({ contentId: this.contentId, ...this.latest, updatedAt: this.now() });
+    } catch (error) {
+      console.warn('Resume point not saved', error); // the next save, at most 10 s later, tries again
+    }
   }
 }
 ```
@@ -734,29 +741,30 @@ export class ResumeRecorder {
 
 ```tsx
 // features/browse/usePreviewTarget.ts
-import { useCallback, useRef, useState } from 'react';
-import type { ViewToken } from 'react-native';
+import { useCallback, useState } from 'react';
+import type { ViewToken } from '@shopify/flash-list'; // for FlatList: ListViewToken from 'react-native'
+
+// Constant on purpose: lists do not support changing the viewability config on the fly.
+const viewabilityConfig = {
+  itemVisiblePercentThreshold: 80,
+  minimumViewTime: 600, // ignore items that only flash past during a fling
+};
 
 // Returns the one item that should own the preview player, or null.
 export function usePreviewTarget(enabled: boolean) {
-  const [activeId, setActiveId] = useState<string | null>(null);
-
-  // Must be stable: FlatList and FlashList do not support changing these on the fly.
-  const viewabilityConfig = useRef({
-    itemVisiblePercentThreshold: 80,
-    minimumViewTime: 600, // ignore items that only flash past during a fling
-  }).current;
+  const [visibleId, setVisibleId] = useState<string | null>(null);
 
   const onViewableItemsChanged = useCallback(
     ({ viewableItems }: { viewableItems: ViewToken<{ id: string; hasPreview: boolean }>[] }) => {
-      if (!enabled) return setActiveId(null);
       const first = viewableItems.find((v) => v.isViewable && v.item.hasPreview);
-      setActiveId(first ? first.item.id : null);
+      setVisibleId(first ? first.item.id : null);
     },
-    [enabled],
+    [],
   );
 
-  return { activeId, viewabilityConfig, onViewableItemsChanged, stop: () => setActiveId(null) };
+  // Derived, so losing Wi-Fi stops the preview at once: no viewability event fires for that.
+  const activeId = enabled ? visibleId : null;
+  return { activeId, viewabilityConfig, onViewableItemsChanged, stop: () => setVisibleId(null) };
 }
 ```
 
@@ -819,32 +827,44 @@ import type { DownloadRecord } from './types';
 
 // Native owns what is on disk; JS owns what the user asked for. Reconcile both ways.
 export async function reconcile(
-  index: DownloadRecord[],
-  save: (records: DownloadRecord[]) => Promise<void>,
+  loadIndex: () => Promise<DownloadRecord[]>,
+  save: (records: DownloadRecord[]) => Promise<void>, // updates rows that still exist, inserts none
 ) {
   const tasks = await NativeDownloads.listTasks();
+  // Read the index AFTER the tasks: a row is saved before its transfer starts, so every task in
+  // the list already has its row, and a download started a moment ago is not taken for an orphan.
+  const index = await loadIndex();
   const byTask = new Map<string, NativeDownloadTask>(tasks.map((t) => [t.taskId, t]));
 
   const next = index.map((record): DownloadRecord => {
-    if (!record.nativeTaskId) return record; // still queued in JS, not started natively
-    const task = byTask.get(record.nativeTaskId);
+    // No task ID yet: either still queued, or the app died between start() and saving the ID.
+    const task = record.nativeTaskId
+      ? byTask.get(record.nativeTaskId)
+      : [...byTask.values()].find((t) => t.contentId === record.contentId);
     if (!task) {
       // Bytes vanished: the user cleared storage or the OS purged them.
-      return record.state === 'completed' ? { ...record, state: 'failed', errorCode: 'missing_on_disk' } : record;
+      if (record.state === 'completed') return { ...record, state: 'failed', errorCode: 'missing_on_disk' };
+      // The transfer vanished, for example after a force quit on iOS: queue it again.
+      if (record.state === 'downloading' || record.state === 'paused') {
+        return { ...record, state: 'queued', nativeTaskId: undefined };
+      }
+      return record;
     }
-    byTask.delete(record.nativeTaskId);
+    byTask.delete(task.taskId);
     return {
       ...record,
-      state: task.state as DownloadRecord['state'],
+      nativeTaskId: task.taskId,
+      // Native does not know about expiry, so its 'completed' must not hide an expired licence.
+      state: record.state === 'expired' && task.state === 'completed' ? 'expired' : (task.state as DownloadRecord['state']),
       bytesDownloaded: task.bytesDownloaded,
       bytesExpected: task.bytesExpected,
       errorCode: task.errorCode,
     };
   });
 
-  // Native tasks with no index row are orphans (for example after a crash between start and save).
-  await Promise.all([...byTask.keys()].map((taskId) => NativeDownloads.remove(taskId)));
   await save(next);
+  // Native tasks with no index row are orphans, for example a removal that was cut short.
+  await Promise.allSettled([...byTask.keys()].map((taskId) => NativeDownloads.remove(taskId)));
 }
 ```
 
@@ -921,7 +941,7 @@ The cache is a best-effort least-recently-used store that the OS can clear, and 
 
 ### Q6. How do you reconcile the downloads index with native state?
 
-I treat native as the source of truth for what is on disk and JS as the source of truth for what the user asked for. On launch and on foreground, JS calls `listTasks()`. For each index row with a native task ID, it copies the native state and byte counts. A completed row whose task no longer exists means the bytes were purged or deleted by the user through system settings, so it becomes "failed, missing on disk" with a re-download action. A native task with no index row is an orphan, for example after a crash between starting the transfer and saving the row, and it is removed. Live updates come from typed events on the module between reconciliations. I unit-test the reconcile function with tables of index rows and native tasks, because it is pure logic.
+I treat native as the source of truth for what is on disk and JS as the source of truth for what the user asked for. On launch and on foreground, JS calls `listTasks()`. For each index row with a native task ID, it copies the native state and byte counts. A completed row whose task no longer exists means the bytes were purged or deleted by the user through system settings, so it becomes "failed, missing on disk" with a re-download action. A download that was running but has no task any more goes back to the queue. A task whose ID was never saved, because the app died right after starting it, is matched by content ID. A native task with no index row at all is an orphan and is removed. Live updates come from typed events on the module between reconciliations. I unit-test the reconcile function with tables of index rows and native tasks, because it is pure logic.
 
 ### Q7. How do you sync the resume position across devices?
 
@@ -1003,7 +1023,7 @@ export function rebufferRatio(events: PlayerEvent[]): number {
         state = 'playing';
         break;
       case 'buffering':
-        state = 'buffering'; // only counted once started is true
+        if (state !== 'paused') state = 'buffering'; // only counted once started is true, never while paused
         break;
       case 'pause':
       case 'end':
@@ -1063,7 +1083,7 @@ The rule is a priority list: **main player first, then the hero preview, then ro
 1. Opening the player screen releases all previews; the preloaded player from the detail page becomes the main player.
 2. While the main player is active, no previews exist, even if the browse screen stays mounted underneath.
 3. Returning to browse releases the main player unless PiP is active, then allows one preview after the screen settles.
-4. On a memory warning (`AppState` `memoryWarning` event), release every non-visible player and the preloaded player immediately, clear the image memory cache, and keep only the visible one.
+4. On a memory warning (the `AppState` `memoryWarning` event on iOS; Android never sends it, so forward `onTrimMemory` from a small native module), release every non-visible player and the preloaded player immediately, clear the image memory cache, and keep only the visible one.
 
 Put the rule in one `PlayerRegistry` module that owns all player instances, rather than letting each screen create players freely, so the budget is enforceable and testable.
 

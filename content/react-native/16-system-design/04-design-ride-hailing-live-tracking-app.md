@@ -484,7 +484,7 @@ OTA is a big advantage for this product (fix a booking bug in hours, not days) a
 - Turn off automatic apply on launch for the riskiest moments. Check and download in the background, then **reload only at a safe point**: when the app is idle on the home screen with no active ride, and for drivers only while offline. A downloaded update also starts on the next cold start.
 - Never call `reloadAsync()` while a ride is active or a driver is online. A reload restarts JavaScript; the native location pipeline keeps running, which is exactly why it is native, but the rider would see the screen flash and the booking flow would lose in-memory state.
 - **Staged rollout** per market and platform using update rollouts (for example `eas update --rollout-percentage=10`, then `eas update:edit` to widen), watching booking funnel, crash-free sessions and JS error rate per update ID.
-- **Rollback** by republishing the previous update or rolling back to the embedded bundle (`eas update:rollback` offers both). `expo-updates` also refuses to relaunch an update that never launched successfully and reports emergency launches through `isEmergencyLaunch`.
+- **Rollback** by republishing the previous update or rolling back to the embedded bundle (`eas update:rollback` offers both). `expo-updates` also refuses to relaunch an update that never launched successfully and falls back to an earlier one. (`isEmergencyLaunch` does not report that; it means `expo-updates` itself failed to start.)
 - **Protocol compatibility**: the server must tolerate old bundles for weeks, because OTA adoption is never 100 percent. The capability header lets the server tailor what it sends.
 
 > [!NOTE]

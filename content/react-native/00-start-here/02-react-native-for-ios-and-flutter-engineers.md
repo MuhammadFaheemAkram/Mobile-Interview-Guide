@@ -54,7 +54,7 @@ Three sentences to hold on to before the tables:
 | Lists in code | `ForEach(items) { }` | `children: items.map(...).toList()` | `items.map(item => <Row key={item.id} />)` |
 | Identity hint | `.id(value)`, `Identifiable` | `Key`, `ValueKey`, `ObjectKey`, `GlobalKey` | `key` prop on an element in a list or any element |
 | Reset state by identity | Change `.id()` | Change the key | Change the `key` |
-| Primitive text | `Text("Hi")` | `Text('Hi')` | `<Text>Hi</Text>`: all strings must be inside `<Text>` |
+| Primitive text | `Text("Hi")` | `Text('Hi')` | `<Text>Hi</Text>`: all text must be inside `<Text>` |
 | Container | `VStack`, `HStack`, `ZStack` | `Column`, `Row`, `Stack` | `<View>` with Flexbox (`flexDirection: 'column'` by default) |
 | Styling | Modifiers | Widget properties and wrapper widgets | `style` prop with a `StyleSheet` object |
 | Environment values | `@Environment` | `InheritedWidget`, `Theme.of(context)` | Context: `createContext`, `use(Context)` or `useContext` |
@@ -72,7 +72,7 @@ Three sentences to hold on to before the tables:
 | Scheduling | Coalesced into the next run loop transaction | Element marked dirty, `scheduleFrame` | Update queued on a lane (priority), batched per event |
 | Describe | Re-evaluate `body` of affected views | `build` dirty elements | Call component functions (render phase), JS thread |
 | Diff | Compare view values by identity | `Widget.canUpdate`: same runtime type and key | Reconciliation: same element type and key keeps the fiber |
-| Layout | SwiftUI layout pass | `performLayout` with constraints | Yoga in C++ during commit, typically on a background thread |
+| Layout | SwiftUI layout pass | `performLayout` with constraints | Yoga in C++ during commit, by default on the JS thread |
 | Apply | Update UIKit views and layers | Paint into layers | Mount: create, update, insert and remove native views on the UI thread |
 | Draw | Core Animation render server | Raster thread with Impeller | The platform draws native views (Core Animation, Android RenderThread) |
 
@@ -100,13 +100,13 @@ This is the most important row-by-row comparison on the page, because the defaul
 | Question | SwiftUI | Flutter | React |
 | --- | --- | --- | --- |
 | Does own state change re-run it? | Yes, if `body` read that state | Yes, `setState` rebuilds the element | Yes, if the new value is not `Object.is` equal to the old one |
-| Does a parent re-run re-run the child? | Child `init` runs; `body` runs only if the child's inputs changed | Yes, a new widget instance rebuilds the child, unless the same instance (for example `const`) is passed | Yes, always, unless the child is wrapped in `memo` (or the React Compiler memoized it) and props are shallow-equal |
+| Does a parent re-run re-run the child? | Child `init` runs; `body` runs only if the child's inputs changed | Yes, a new widget instance rebuilds the child, unless the same instance (for example `const`) is passed | Yes, unless the child is wrapped in `memo` and its props are shallow-equal, or it receives the very same element object (for example `children` passed from above, or an element the React Compiler cached) |
 | Does a prop with the same contents count as unchanged? | Inputs compared by value where possible | Widgets compared by identity, then `canUpdate` | Props compared shallowly by reference: a new object or function is "changed" |
 | Does reading a shared value subscribe? | Yes, Observation tracks reads automatically | Only via `InheritedWidget` dependency or a listener | Only via `useContext` or `use(Context)`, or a store hook such as `useSyncExternalStore` |
 | How to skip work | Usually automatic | `const` constructors, splitting widgets, selectors | Move state down, `memo`, `useMemo`, `useCallback`, or the React Compiler, selectors |
 
 > [!TRAP]
-> **"React only re-renders a component when its props change."** False, and the single most common misconception. A component re-renders when its parent re-renders, whatever its props are, unless it is memoized. Props equality only matters for memoized components. Flutter engineers usually get this right instinctively; SwiftUI engineers usually get it wrong.
+> **"React only re-renders a component when its props change."** False, and the single most common misconception. A component re-renders when its parent re-renders, whatever its props are, unless it is memoized or the parent passes the very same element object (as with `children`). Props equality only matters for memoized components. Flutter engineers usually get this right instinctively; SwiftUI engineers usually get it wrong.
 
 ### Concept map: hooks and lifecycle
 
@@ -146,7 +146,7 @@ sequenceDiagram
 ```
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** do not translate `initState` to `useEffect(..., [])` and `dispose` to its cleanup and stop there. An effect is "keep this external thing in sync with these values". When the values change, React runs the cleanup and then the effect again. In development, Strict Mode deliberately mounts, unmounts and remounts components once, so every effect must be safe to run, clean up and run again. SwiftUI's `.task(id:)` is the closest equivalent: cancel the old work, start new work when the id changes.
+> **Coming from Flutter or iOS:** do not translate `initState` to `useEffect(..., [])` and `dispose` to its cleanup and stop there. An effect is "keep this external thing in sync with these values". When the values change, React runs the cleanup and then the effect again. In development, `<StrictMode>` (you wrap the app in it yourself) deliberately mounts, unmounts and remounts components once, so every effect must be safe to run, clean up and run again. SwiftUI's `.task(id:)` is the closest equivalent: cancel the old work, start new work when the id changes.
 
 ### Concept map: state management
 
@@ -205,7 +205,7 @@ The state management section covers each in depth. The key mindset shift: React'
 | Data races | Prevented at compile time in Swift 6 | Impossible within an isolate | Impossible within one runtime; logical races between async operations remain |
 | Cancellation | Cooperative, built in, propagates | No built-in cancellation for futures | `AbortController` and `AbortSignal`, passed explicitly |
 | Structured concurrency | Yes | No | No: an un-awaited promise lives on; cancel in effect cleanup |
-| Unhandled errors | Propagate through `try await` | Zone errors | Unhandled promise rejections: warn in dev, report in production |
+| Unhandled errors | Propagate through `try await` | Zone errors | Unhandled promise rejections: a warning in development, silent in release unless your crash reporter tracks them |
 
 Dart engineers have an advantage here: Dart's event loop with its microtask and event queues is almost the same model as JavaScript's. Swift engineers must unlearn two things. There is no parallelism on the JS thread, so a long synchronous loop freezes every JavaScript-driven interaction. And there is no automatic cancellation, so every effect that starts async work must cancel or ignore it in its cleanup.
 
@@ -215,7 +215,7 @@ Dart engineers have an advantage here: Dart's event loop with its microtask and 
 | --- | --- | --- | --- |
 | Platform main thread | UIKit, SwiftUI, touches, layout | Platform main thread, also runs the Dart UI isolate | UI thread: native views, touches, mount phase, native-driven animations, Reanimated worklets |
 | Your application code | Main actor plus pool | Dart UI isolate on the main thread | JS thread: React render, effects, event handlers, business logic |
-| Layout | Main thread | UI isolate | Yoga during commit, typically on a background thread for React updates |
+| Layout | Main thread | UI isolate | Yoga during commit, by default on the JS thread for React updates |
 | Drawing | Render server process | Raster thread | Native drawing (Core Animation, Android RenderThread) |
 | Heavy work | Pool, `@concurrent`, `Task.detached` | `Isolate.run` | Native module threads, worklet runtimes, splitting work across frames |
 
@@ -229,7 +229,7 @@ flowchart TD
   M --> D["Native views draw the frame"]
 ```
 
-The practical difference from Flutter: in React Native the JavaScript thread is **not** the main thread. If JavaScript is busy for 500 ms, native scroll views still scroll and native-driven animations keep running, but `onPress` handlers, JavaScript-driven animations and state updates wait. In Flutter since 3.29, a long Dart task blocks the platform main thread as well. In UIKit, the same freeze blocks everything. This is why React Native performance work separates "JS frame rate" from "UI frame rate" in its tools.
+The practical difference from Flutter: in React Native the JavaScript thread is **not** the main thread. If JavaScript is busy for 500 ms, native scroll views still scroll and native-driven animations keep running, but `onPress` handlers, JavaScript-driven animations and state updates wait. In Flutter since 3.29, a long Dart task blocks the platform main thread as well. In UIKit, the same freeze blocks touches, scrolling and layout. This is why React Native performance work separates "JS frame rate" from "UI frame rate" in its tools.
 
 ### Concept map: lists, layout and styling
 
@@ -298,7 +298,7 @@ Embedding a native view is also cheaper than in Flutter. A Flutter `PlatformView
 
 ### The same screen three ways: search with debounce and cancellation
 
-A search field and a list. Typing waits 300 ms, cancels the previous request and shows results. This one example exercises state, lifecycle, async work, cancellation and lists in all three frameworks.
+A search field and a list. Typing waits 300 ms, cancels (or ignores) the previous request and shows results. This one example exercises state, lifecycle, async work, cancellation and lists in all three frameworks.
 
 SwiftUI: `.task(id:)` restarts and cancels automatically when the query changes.
 
@@ -362,11 +362,15 @@ class _ProductSearchPageState extends State<ProductSearchPage> {
 
   void _onChanged(String query) {
     _debounce?.cancel();
+    final generation = ++_generation; // Any older request is now stale.
     _debounce = Timer(const Duration(milliseconds: 300), () async {
-      final generation = ++_generation;
-      final result = await widget.api.search(query);
-      if (!mounted || generation != _generation) return;
-      setState(() => _products = result);
+      try {
+        final result = await widget.api.search(query);
+        if (!mounted || generation != _generation) return;
+        setState(() => _products = result);
+      } catch (e) {
+        debugPrint('Search failed: $e'); // Show an error state in real code.
+      }
     });
   }
 
@@ -419,10 +423,14 @@ export function ProductSearchScreen() {
     const controller = new AbortController();
     const timer = setTimeout(() => {
       searchProducts(query, controller.signal)
-        .then(setProducts)
+        .then((result) => {
+          // An abort may come too late to stop the body, so check again.
+          if (!controller.signal.aborted) setProducts(result);
+        })
         .catch((error: unknown) => {
           // Aborting rejects the promise; that is expected, not an error.
-          if (error instanceof Error && error.name === 'AbortError') return;
+          // Check the signal: Expo's fetch doesn't use the name AbortError.
+          if (controller.signal.aborted) return;
           console.warn('Search failed', error);
         });
     }, 300);
@@ -458,7 +466,7 @@ const styles = StyleSheet.create({
 });
 ```
 
-Notice the shapes. SwiftUI gives you cancellation for free. Flutter needs a counter because futures cannot be cancelled. React Native has a real cancellation primitive (`AbortController`) but you must wire it into the effect cleanup yourself. In production you would usually let TanStack Query handle caching, deduplication and cancellation, as the state management section shows.
+Notice the shapes. SwiftUI gives you cancellation for free. Flutter needs a counter because futures cannot be cancelled. React Native has a real cancellation primitive (`AbortController`) but you must wire it into the effect cleanup yourself. In production you would usually let TanStack Query handle caching, deduplication and cancellation (you pass its `signal` to `fetch`), as the state management section shows.
 
 ### State is a snapshot, and updates must be new objects
 
@@ -555,13 +563,13 @@ export function useProducts(category: string) {
 }
 ```
 
-In Swift, a struct with the same contents is equal; in Dart, `const` objects are canonicalised. In JavaScript, `{ a: 1 } === { a: 1 }` is `false`. React compares dependencies, props of memoized components, and state with `Object.is`, so a freshly created object or function always counts as changed. The React Compiler removes most of these cases by memoizing automatically, but you still need to understand the rule to debug the cases it skips.
+In Swift, two `Equatable` structs with the same contents are equal; in Dart, `const` objects are canonicalised. In JavaScript, `{ a: 1 } === { a: 1 }` is `false`. React compares dependencies, props of memoized components, and state with `Object.is`, so a freshly created object or function always counts as changed. The React Compiler removes most of these cases by memoizing automatically, but you still need to understand the rule to debug the cases it skips.
 
 ### Calling native code: one capability, three contracts
 
 Flutter with Pigeon declares an interface in Dart and generates channel code. React Native has two common equivalents: a TurboModule spec in TypeScript read by Codegen, or an Expo module defined in Swift and Kotlin.
 
-A TurboModule spec. Codegen reads this file at build time and generates the C++ and native interfaces you implement in Objective-C++ or Swift and in Kotlin:
+A TurboModule spec. Codegen reads this file at build time and generates the C++ and native interfaces you implement in Objective-C++ (usually a thin adapter around a Swift class) and in Kotlin:
 
 ```typescript
 // specs/NativePower.ts
@@ -618,7 +626,7 @@ class PowerModule : Module() {
 
 ```typescript
 // The JavaScript side of the Expo module.
-import { requireNativeModule } from 'expo-modules-core';
+import { requireNativeModule } from 'expo';
 
 type PowerModule = { isLowPowerMode(): boolean };
 
@@ -647,7 +655,7 @@ These are the mental-model shifts that experienced native and Flutter engineers 
 > **Assuming the JS thread is the main thread.** Swift engineers say "update UI on the main thread"; in React Native you never touch native views from JavaScript directly. Your code runs on the JS thread and React's commit and mount move changes to the UI thread. Blocking the JS thread delays every handler and JavaScript-driven animation, but native scrolling and UI-thread animations keep going.
 
 > [!TRAP]
-> **Expecting cancellation to happen by itself.** There is no `Task` that is cancelled when a view disappears. An un-awaited promise finishes even after the component unmounts. Use `AbortController` in effect cleanup, ignore stale results, or use TanStack Query, which handles both.
+> **Expecting cancellation to happen by itself.** There is no `Task` that is cancelled when a view disappears. An un-awaited promise finishes even after the component unmounts. Use `AbortController` in effect cleanup, ignore stale results, or use TanStack Query, which ignores stale results for you and cancels if you pass its `signal` to `fetch`.
 
 > [!TRAP]
 > **Expecting a child to skip rendering when its props are unchanged.** That is SwiftUI's behaviour, not React's. Without `memo` (or the React Compiler), a child re-renders with its parent.
@@ -656,10 +664,10 @@ These are the mental-model shifts that experienced native and Flutter engineers 
 > **Index keys in dynamic lists.** Like a Flutter list without keys, React matches children by position when keys are indexes. Inserting at the top moves state (text input contents, expanded rows) to the wrong item. Use stable IDs from the data.
 
 > [!TRAP]
-> **Conditional hooks.** Hooks are stored in a list on the fiber and matched by call order. `if (loggedIn) { useEffect(...) }` shifts every later hook when the condition changes and corrupts state. There is no equivalent constraint in SwiftUI or Flutter, which use named fields.
+> **Conditional hooks.** Hooks are stored in a list on the fiber and matched by call order. `if (loggedIn) { useEffect(...) }` shifts every later hook when the condition changes: React throws ("Rendered more hooks than during the previous render") or gives a hook the wrong state. There is no equivalent constraint in SwiftUI or Flutter, which use named fields.
 
 > [!TRAP]
-> **Text outside `<Text>`.** A string directly inside a `<View>` throws an error in React Native. Unlike the web or Flutter's `DefaultTextStyle`, text styles also do not cascade from a `View`; they only inherit through nested `<Text>` elements.
+> **Text outside `<Text>`.** A string directly inside a `<View>` is an error in React Native: since 0.89 it logs an error in development and draws nothing in release (older versions threw). Unlike the web or Flutter's `DefaultTextStyle`, text styles also do not cascade from a `View`; they only inherit through nested `<Text>` elements.
 
 > [!TRAP]
 > **Flexbox defaults from the web or from SwiftUI stacks.** `flexDirection` is `column`, `flexShrink` is 0, and an element does not grow to fill space unless it has `flex: 1` or `flexGrow`. A `ScrollView` inside a parent with no bounded height, or a missing `flex: 1` on a screen container, are the classic "my list does not scroll" bugs.
@@ -668,7 +676,7 @@ These are the mental-model shifts that experienced native and Flutter engineers 
 > **Trusting TypeScript types at runtime.** `const user = (await res.json()) as User` performs no validation. Validate at the boundary with zod or similar, and treat `unknown` as the honest type of anything from the network or storage.
 
 > [!WARNING]
-> **Strict Mode double rendering is not a bug.** In development, React renders components twice and mounts, unmounts and remounts them once to surface impure renders and missing cleanups. Engineers from other stacks sometimes "fix" the double effect by adding flags. The right fix is an effect that cleans up correctly. Production builds do not double-invoke.
+> **Strict Mode double rendering is not a bug.** In development, a tree wrapped in `<StrictMode>` renders components twice and mounts, unmounts and remounts them once to surface impure renders and missing cleanups. Engineers from other stacks sometimes "fix" the double effect by adding flags. The right fix is an effect that cleans up correctly. Production builds do not double-invoke.
 
 > [!SENIOR]
 > When you lead native or Flutter engineers onto React Native, encode these traps in tooling rather than in a wiki: `eslint-plugin-react-hooks` with `rules-of-hooks` and `exhaustive-deps` as errors, the React Compiler's lint rules, TypeScript `strict` mode with `noUncheckedIndexedAccess`, a zod schema per API response, and a short review checklist (state mutation, effect cleanup, keys, work on the JS thread). Most mistakes then fail CI instead of reaching review.
@@ -687,7 +695,7 @@ For an iOS engineer, the useful framing is: SwiftUI's declarative model on top, 
 
 All three re-run a description function and diff the result, but they decide what to re-run differently.
 
-React re-runs a component when its own state changes, when a context it reads changes, or when its parent re-renders. The last rule is the important one: children re-render by default whatever their props, unless the child is memoized and its props are shallowly equal by reference. Flutter is similar: `setState` rebuilds the element and its `build` creates new child widgets, which rebuild unless you reuse the same instance, for example with a `const` constructor. SwiftUI is different: it tracks which properties each `body` read and compares view inputs, so a child's `body` usually does not run if its inputs did not change.
+React re-runs a component when its own state changes, when a context it reads changes, or when its parent re-renders. The last rule is the important one: children re-render by default whatever their props, unless the child is memoized and its props are shallowly equal by reference, or the parent passes the same element object, as with `children`. Flutter is similar: `setState` rebuilds the element and its `build` creates new child widgets, which rebuild unless you reuse the same instance, for example with a `const` constructor. SwiftUI is different: it tracks which properties each `body` read and compares view inputs, so a child's `body` usually does not run if its inputs did not change.
 
 So React and Flutter are "re-run the subtree unless you opt out", while SwiftUI is "re-run only the dependents". In practice that is why React developers care about where state lives and about memoization, and why the React Compiler matters: it automatically memoizes components and values so that React behaves more like SwiftUI without manual `memo`, `useMemo` and `useCallback`. The cost of a re-render in React Native is JavaScript time; it only becomes native work if props of native views actually change.
 
@@ -779,7 +787,7 @@ export function ChatLog({ roomId }: { roomId: string }) {
 
 There are four problems. First, the state is mutated and set with the same reference, so the component never re-renders. Second, the listener captured the first render's `messages`, a stale closure; with the mutation it happens to see the same array, which hides the bug until someone fixes the mutation. Third, there is no cleanup: the listener is never removed, so it leaks and keeps calling `setMessages` after unmount, and in Strict Mode development two listeners are registered. Fourth, `roomId` is used to describe the subscription but is not a dependency; when the room changes, the old subscription stays.
 
-The fixed version keeps a named handler, uses the updater form, removes the listener in the cleanup, and depends on `roomId` (subscribing to the room's channel):
+The fixed version keeps a named handler, uses the updater form, removes the listener in the cleanup, and depends on `roomId`. This socket has no per-room channel, so real code would also join the room, or filter by it, inside the effect, and the parent would pass `key={roomId}` so the old room's messages do not stay:
 
 ```tsx
 useEffect(() => {
@@ -793,11 +801,11 @@ A Swift engineer would recognise problem three as a missing `cancel()` on an `An
 
 ### Q8. Is the JavaScript thread the main thread? What happens when it is blocked, compared with Flutter and iOS?
 
-No. In React Native your JavaScript, including React's render phase, event handlers and effects, runs on a dedicated JS thread. Native views live on the platform UI thread, and Fabric's layout typically runs on a background thread before the mount phase applies changes on the UI thread.
+No. In React Native your JavaScript, including React's render phase, event handlers and effects, runs on a dedicated JS thread. Native views live on the platform UI thread, and Fabric lays the new tree out with Yoga during the commit, by default also on the JS thread, before the mount phase applies the changes on the UI thread.
 
 If the JS thread is blocked for 500 ms, native components keep working: a `ScrollView` still scrolls, native-driven `Animated` animations and Reanimated worklets still run on the UI thread, and the system does not see the app as hung. But every `onPress`, every JavaScript-driven animation, every state update and every response handler waits, so the app feels frozen from the user's point of view in most interactions. DevTools shows this as JS frame drops while UI frames stay at 60 or 120.
 
-In Flutter since 3.29 on iOS and Android, the Dart UI isolate runs on the platform main thread, so a long Dart task blocks both Flutter frames and the platform thread, and can trigger an ANR on Android. In UIKit and SwiftUI, blocking the main thread freezes everything and the watchdog may kill the app. The fix is similar in spirit everywhere: keep the UI-handling thread free, and move heavy work elsewhere; in React Native that means native modules with their own threads, worklet runtimes, or splitting work into chunks.
+In Flutter since 3.29 on iOS and Android, the Dart UI isolate runs on the platform main thread, so a long Dart task blocks both Flutter frames and the platform thread, and can trigger an ANR on Android. In UIKit and SwiftUI, blocking the main thread freezes touches, scrolling and layout, and the watchdog may kill the app. The fix is similar in spirit everywhere: keep the UI-handling thread free, and move heavy work elsewhere; in React Native that means native modules with their own threads, worklet runtimes, or splitting work into chunks.
 
 ### Q9. How does JavaScript concurrency compare with Swift concurrency and Dart isolates?
 
@@ -811,7 +819,7 @@ Compared with Dart isolates: there is no isolate equivalent in core React Native
 
 JSI is a C++ API that the JavaScript engine exposes. Native code can install host objects and host functions into the JavaScript runtime, so JavaScript holds direct references to C++ objects and calls them synchronously, passing values without JSON serialisation. That makes it closest to Dart FFI or Flutter's direct native interop, not to platform channels.
 
-TurboModules are the structured layer on top. You write a TypeScript spec, Codegen generates C++ and platform interfaces, and you implement them in Objective-C++ or Swift and in Kotlin or Java. Modules load lazily on first use. Methods can be synchronous (return directly over JSI) or asynchronous (return a promise resolved from native code, possibly on another thread). That is similar to Pigeon generating typed code from a schema, except Pigeon's transport is still asynchronous messages.
+TurboModules are the structured layer on top. You write a TypeScript spec, Codegen generates C++ and platform interfaces, and you implement them in Objective-C++ (often a thin adapter that forwards to Swift) and in Kotlin or Java. Modules load lazily on first use. Methods can be synchronous (return directly over JSI) or asynchronous (return a promise resolved from native code, possibly on another thread). That is similar to Pigeon generating typed code from a schema, except Pigeon's transport is still asynchronous messages.
 
 The legacy bridge was the platform channel model: asynchronous, batched, serialised messages, with all modules initialised at startup. Swift and Objective-C interop is different again: both compile to native code and call each other directly, with no runtime boundary to design for. The senior trade-off with JSI is that synchronous calls are a sharp tool: a slow synchronous native method blocks the JS thread, so expensive work should still be asynchronous.
 
@@ -819,7 +827,7 @@ The legacy bridge was the platform channel model: asynchronous, batched, seriali
 
 In SwiftUI, `UIViewRepresentable` wraps a UIKit view and its coordinator; it is cheap because SwiftUI already renders through UIKit.
 
-In Flutter, a `PlatformView` must combine a native view with Flutter's own rendering. Depending on the platform and mode, that means hybrid composition or texture-based approaches, with costs in performance, memory and gesture handling, because the native view is not part of Flutter's layer tree naturally.
+In Flutter, a `PlatformView` must combine a native view with Flutter's own rendering. Depending on the platform and mode, that means hybrid composition or texture-based approaches, with costs in performance, memory and gesture handling, because the native view is not drawn by Flutter's own engine.
 
 In React Native, every view is already native, so a Fabric native component is just another node in the shadow tree that mounts a `UIView` or Android `View`. You define props, events and commands in a TypeScript spec, Codegen generates the glue, and Yoga lays it out like any other view. That is why wrapping a native map, video player or SwiftUI view is a common and relatively cheap pattern in React Native; for a SwiftUI or Compose view you host it inside the native component's view. The Native Modules & Integration section shows the full code.
 
@@ -855,7 +863,7 @@ React Navigation is the standard library. Its native stack navigator uses `react
 
 Expo Router is built on React Navigation and adds file-based routing: files in `app/` become routes, layouts define navigators, and every screen has a URL, so deep links work automatically and routes can be typed. That makes it the closest thing to go_router's declarative routes, with the URL model of web routing.
 
-Differences from `NavigationStack`: screens are components that stay mounted when you push on top of them (like UIKit), so "screen appeared" is a focus event (`useFocusEffect`) rather than a mount, and parameters must be serialisable for deep linking and state persistence.
+Compared with `NavigationStack`: a screen also stays mounted when you push on top of it, but React has no `onAppear` that fires again when you come back. "Screen appeared" is a focus event (`useFocusEffect`), not a mount effect. Parameters must be serialisable for deep linking and state persistence.
 
 ### Q16. Fast Refresh, Hermes bytecode and release builds: how do they compare with Flutter and native?
 
@@ -869,9 +877,9 @@ The upside of shipping bytecode is OTA updates: the JavaScript bundle can be rep
 
 You can ship anything that lives in the JavaScript bundle and its assets: component code, business logic, styles, images and other bundled assets. You cannot ship native code: new or upgraded native modules, changes to `Info.plist` or `AndroidManifest.xml`, new permissions, new entitlements, a new React Native version, or anything that requires recompiling Swift, Objective-C, Kotlin or C++.
 
-The mechanism: the app binary embeds a bundle; an update service (EAS Update, or a CodePush-compatible server since App Center's retirement in March 2025) publishes new bundles, and the app downloads one and loads it on a later launch or on demand. The key safety tool is compatibility: Expo's runtime version, often computed from a fingerprint of the native project, ensures a bundle only goes to binaries with matching native code. Shipping a bundle that calls a native method the binary does not have crashes at launch.
+The mechanism: the app binary embeds a bundle; an update service (EAS Update, or another OTA service since App Center and its CodePush were retired in March 2025) publishes new bundles, and the app downloads one and loads it on a later launch or on demand. The key safety tool is compatibility: Expo's runtime version, often computed from a fingerprint of the native project, ensures a bundle only goes to binaries with matching native code. A bundle that needs a native module the binary does not have can crash at launch.
 
-Policy matters too: store rules allow interpreted code updates as long as they do not change the app's primary purpose or bypass review for new features in a misleading way. A senior release process uses OTA for fixes and small changes, with staged rollouts, monitoring and instant rollback to the embedded bundle, and still ships native changes through phased store releases.
+Policy matters too: store rules allow interpreted code updates as long as they do not change the app's primary purpose or bypass review for new features in a misleading way. A senior release process uses OTA for fixes and small changes, with staged rollouts, monitoring and a fast rollback to the previous or embedded bundle, and still ships native changes through phased store releases.
 
 ### Q18. You lead a team of experienced iOS and Flutter engineers moving to React Native. What are the biggest risks, and how do you mitigate them?
 
@@ -901,7 +909,7 @@ Three common ones. First, unvalidated external data: TypeScript types are erased
 
 Second, accidental compatibility: two types with the same shape are interchangeable, so a `UserId` string and an `OrderId` string mix silently. Swift would use distinct types. TypeScript's fix is branded types, an intersection with a phantom property, which the advanced TypeScript topic covers.
 
-Third, excess and missing properties in object spreads and optional fields: `{ ...user, emial: 'x' }` compiles in many positions because extra properties are allowed when the object is not a fresh literal assigned directly, and optional properties hide `undefined`. Strict compiler options such as `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`, plus discriminated unions for state, close most of these gaps.
+Third, excess and missing properties in object spreads and optional fields: a typo such as `setUser((prev) => ({ ...prev, emial: 'x' }))` compiles, because TypeScript only reports extra properties when the literal is assigned directly to a declared type, not when a callback returns it, and optional properties hide `undefined`. Strict compiler options such as `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`, plus discriminated unions for state, close most of these gaps.
 
 ### Q21. What does an iOS or Flutter background give you that many React Native engineers lack?
 
@@ -1046,7 +1054,7 @@ export function Orders({ userId }: { userId: string }) {
 1. `options` is a new object every render and is the effect's dependency, so the effect runs after every render, and each `setOrders` causes another render: an infinite request loop. Depend on `userId`.
 2. No cancellation: if `userId` changes quickly, an older response can arrive last and overwrite the newer one, and responses can arrive after unmount. Use `AbortController` in the cleanup.
 3. `orders.sort` sorts the state array in place, mutating state during render. Use `toSorted` (or a copy) and, if expensive, memoize.
-4. The bare string `Orders` inside a `View` throws: text must be inside `<Text>`.
+4. The bare string `Orders` sits directly inside a `View`: it logs an error in development and is not drawn (before 0.89 it threw). Text must be inside `<Text>`.
 5. Index keys: when the order list changes, rows are matched by position. Use `item.id`.
 6. The outer `View` has no `flex: 1`, so the `FlatList` may not get a bounded height and will not scroll.
 7. The response is cast, not validated, and HTTP errors are ignored. Check `response.ok` and validate.
@@ -1067,6 +1075,7 @@ export function Orders({ userId }: { userId: string }) {
   useEffect(() => {
     const controller = new AbortController();
     setError(null);
+    setOrders([]); // Never show the previous user's orders.
 
     (async () => {
       try {
@@ -1075,9 +1084,10 @@ export function Orders({ userId }: { userId: string }) {
           { signal: controller.signal },
         );
         if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        setOrders(OrdersSchema.parse(await response.json()));
+        const parsed = OrdersSchema.parse(await response.json());
+        if (!controller.signal.aborted) setOrders(parsed);
       } catch (e: unknown) {
-        if (e instanceof Error && e.name === 'AbortError') return;
+        if (controller.signal.aborted) return; // Works with Expo's fetch too.
         setError(e instanceof Error ? e.message : 'Unknown error');
       }
     })();
@@ -1094,7 +1104,7 @@ export function Orders({ userId }: { userId: string }) {
       <FlatList
         data={sorted}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <Text>{item.total.toFixed(2)}</Text>}
+        renderItem={({ item }) => <Text>{item.total}</Text>}
       />
     </View>
   );
@@ -1103,7 +1113,7 @@ export function Orders({ userId }: { userId: string }) {
 const styles = StyleSheet.create({ container: { flex: 1 } });
 ```
 
-In a real app, this whole effect would be a `useQuery` call from TanStack Query, which handles caching, cancellation and deduplication. Mention that after showing you can write the effect correctly.
+In a real app, this whole effect would be a `useQuery` call from TanStack Query, which handles caching, deduplication and, through its `signal`, cancellation. Mention that after showing you can write the effect correctly.
 
 ### Problem 3: Place each piece of work on the right thread
 

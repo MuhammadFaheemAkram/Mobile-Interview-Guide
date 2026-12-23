@@ -13,9 +13,9 @@ Every puzzle below is a question card. The code is visible; the answer is collap
 
 Ground rules for every puzzle unless it says otherwise:
 
-- The JavaScript puzzles run as an ES module, so **strict mode** is on, as it is in every React Native source file after Babel. They use only standard APIs (`setTimeout`, `queueMicrotask`, promises), so Hermes in React Native and Node agree on the output. Node-only APIs such as `process.nextTick` and `setImmediate` behave differently in React Native and are deliberately left out.
+- The JavaScript puzzles run as an ES module, so **strict mode** is on, as it is in every React Native source file after Babel. They use only standard APIs (`setTimeout`, `queueMicrotask`, promises), so Hermes in React Native and Node agree on the output, except in Q20, Q25 and Q26, where the answer says what an app prints instead. Node-only APIs such as `process.nextTick` and `setImmediate` behave differently in React Native and are deliberately left out.
 - The React puzzles assume React 19 in a development build, **without** `<StrictMode>` unless the puzzle shows it. "Effects" means `useEffect` unless it says `useLayoutEffect`.
-- Each output was checked by running the code. Where the order depends on timing, the answer says what is guaranteed and what is not.
+- Each output was checked by running the code in Node, and the React puzzles in Jest. Where the order depends on timing, the answer says what is guaranteed and what is not.
 
 > [!NOTE]
 > **Coming from Flutter or iOS:** the JavaScript event loop is almost exactly Dart's. Dart has a microtask queue and an event queue; JavaScript has a microtask queue (promise callbacks, `await` continuations, `queueMicrotask`) and task queues (timers, native events). In both, all microtasks run before the next event. An `async` function in JavaScript, like one in Dart, runs synchronously until its first `await`. Swift's structured concurrency is the odd one out: a Swift `Task { }` does not start synchronously.
@@ -195,7 +195,7 @@ The loop drains the microtask queue completely, including microtasks added while
 ### Q5. Timers scheduled from promises and timers from timers: what does this print?
 
 ```javascript
-setTimeout(() => console.log('t1'), 10);
+setTimeout(() => console.log('t1'), 100);
 setTimeout(() => {
   console.log('t2');
   setTimeout(() => console.log('t3'), 0);
@@ -218,7 +218,7 @@ t3
 t1
 ```
 
-After the script, the microtask `p2` runs and schedules `t4`. The first due timer is `t2`; its microtask `p1` runs straight after it. `t4` was scheduled before `t3` with the same delay, so it runs first. `t1` has a 10 ms delay, so it is last. Timers with equal delays run in the order they were created; timers with different delays run by due time.
+After the script, the microtask `p2` runs and schedules `t4`. The first due timer is `t2`; its microtask `p1` runs straight after it. `t4` was scheduled before `t3` with the same delay, so it runs first. `t1` has a 100 ms delay, so it is last. (With a delay as short as 10 ms this would not be safe: if start-up is slow, `t1` can be due before `t4` and `t3`.) Timers with equal delays run in the order they were created; timers with different delays run by due time.
 
 ### Q6. A busy loop and a 10 ms timer: what does this print?
 
@@ -608,7 +608,7 @@ wrapped
 direct 3
 ```
 
-`Promise.resolve(p)` returns `p` itself when `p` is already a native promise. `resolve(p)` inside a constructor is different: the specification queues a job that calls `p.then(...)`, and that call queues another job to settle the outer promise, so the outer `then` runs two microtask turns later than you might expect. Engines and promise polyfills have differed on these extra turns in the past, so treat this as "the specification says", and never write app code whose correctness depends on how many microtask turns separate two independent chains.
+`Promise.resolve(p)` returns `p` itself when `p` is already a native promise. `resolve(p)` inside a constructor is different: the specification queues a job that calls `p.then(...)`, and that call queues another job to settle the outer promise, so the outer `then` runs two microtask turns later than you might expect. Hermes in React Native 0.89 adopts its own promises without the extra turns, so on a device `wrapped` prints right after `true`, before `direct 1`. Treat the output above as "the specification says", and never write app code whose correctness depends on how many microtask turns separate two independent chains.
 
 ### Closures, scope and hoisting
 
@@ -722,7 +722,7 @@ try {
 ReferenceError
 ```
 
-The inner `let label` is hoisted to the top of `show`'s scope, so it shadows the outer `label` for the whole function, but it is uninitialised until its declaration line. Reading it earlier is a `ReferenceError`, not a fallback to the outer variable. With `var`, it would print `undefined`.
+The inner `let label` is hoisted to the top of `show`'s scope, so it shadows the outer `label` for the whole function, but it is uninitialised until its declaration line. Reading it earlier is a `ReferenceError`, not a fallback to the outer variable. With `var`, it would print `undefined`. That is also what a React Native 0.89 app prints, because the default Babel preset still compiles `let` and `const` to `var`. Give the specification's answer first, then add this.
 
 ### Q26. typeof on an undeclared name and on a name in the dead zone: what does this print?
 
@@ -743,7 +743,7 @@ undefined
 ReferenceError
 ```
 
-`typeof` on a name that does not exist anywhere is the one safe way to read an undeclared variable: it returns `"undefined"`. A name declared later with `let`, `const` or `class` exists but is in its temporal dead zone, and even `typeof` throws.
+`typeof` on a name that does not exist anywhere is the one safe way to read an undeclared variable: it returns `"undefined"`. A name declared later with `let`, `const` or `class` exists but is in its temporal dead zone, and even `typeof` throws. As in Q25, a React Native 0.89 app prints `undefined` twice, because the default Babel preset turns the `const` into a `var`.
 
 ### Q27. Closure versus argument snapshot: what does this print?
 
@@ -994,7 +994,7 @@ console.log([
 ]
 ```
 
-`typeof null === 'object'` is a bug from the first version of JavaScript that can never be fixed. `NaN` is a number. Arrays are objects, so use `Array.isArray`. Functions are objects too, but `typeof` reports them separately. In TypeScript these are the checks that narrow a `unknown` value.
+`typeof null === 'object'` is a bug from the first version of JavaScript that can never be fixed. `NaN` is a number. Arrays are objects, so use `Array.isArray`. Functions are objects too, but `typeof` reports them separately. In TypeScript these are the checks that narrow an `unknown` value.
 
 ### Q37. map with parseInt: what does this print?
 
@@ -1264,7 +1264,7 @@ render "" false
 render "Ana" true
 ```
 
-Since React 18, updates are batched automatically everywhere: event handlers, timers, promise callbacks and native callbacks. Two `setState` calls in the same task produce one re-render, so you never see the half-updated state `"Ana" false`. That is why `unstable_batchedUpdates` became unnecessary and has been a no-op since React Native 0.86. When you really need to apply an update immediately (rarely, for example before measuring), `flushSync` exists.
+Since React 18, updates are batched automatically everywhere: event handlers, timers, promise callbacks and native callbacks. Two `setState` calls in the same task produce one re-render, so you never see the half-updated state `"Ana" false`. That is why `unstable_batchedUpdates` became unnecessary and has been a no-op since React Native 0.86. React DOM has `flushSync` for applying an update immediately; React Native does not export it, and to measure before the frame is shown you use `useLayoutEffect`.
 
 ### Q48. Setting state to the value it already has: what does this print?
 
@@ -1595,7 +1595,7 @@ function Stopwatch({ step = 1 }: { step?: number }) {
 }
 ```
 
-The updater form removes the need to read `seconds` at all. `useEffectEvent` gives the interval a function that always sees the latest props without adding `step` to the dependencies, which would restart the interval each time `step` changes. Before React 19.2, the same effect was written with a ref updated on every render (`stepRef.current = step`). For a stopwatch that must stay accurate when the JS thread is busy or the app is backgrounded, store the start time and compute `Date.now() - startedAt` on each tick instead of counting ticks.
+The updater form removes the need to read `seconds` at all. `useEffectEvent` gives the interval a function that always sees the latest props without adding `step` to the dependencies, which would restart the interval each time `step` changes. Before React 19.2, the same effect was written with a ref kept up to date in its own effect (`stepRef.current = step`). For a stopwatch that must stay accurate when the JS thread is busy or the app is backgrounded, store the start time and compute `Date.now() - startedAt` on each tick instead of counting ticks.
 
 ## Recap
 

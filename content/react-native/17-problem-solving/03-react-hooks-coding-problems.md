@@ -87,7 +87,7 @@ export function useOnInterval(callback: () => void, delayMs: number) {
 export function useLatest<T>(value: T) {
   const ref = useRef(value);
   useLayoutEffect(() => {
-    ref.current = value; // runs before any effect or user event can read it
+    ref.current = value; // runs before passive effects and user events can read it
   });
   return ref;
 }
@@ -136,7 +136,7 @@ A returned function is stable if it has the same identity across renders, which 
 
 ### Q5. What is the difference between `useEffect`, `useLayoutEffect` and `useEffectEvent` when writing hooks?
 
-`useEffect` runs after the frame is shown and is the default for subscriptions, timers and fetching. `useLayoutEffect` runs synchronously after React mutates the native tree but before the frame is shown, so it is for measuring layout or writing a ref that must be current before any effect or event reads it. In React Native's New Architecture, layout effects run synchronously and can read layout without a visible flicker, which is one reason the old async bridge workarounds disappeared. `useEffectEvent` is not an effect at all: it creates a function that always sees the latest render's values and that you call from inside an effect, so you can read a prop like `onTick` without making the effect re-subscribe when it changes.
+`useEffect` normally runs after the frame is shown and is the default for subscriptions, timers and fetching. `useLayoutEffect` runs synchronously after React mutates the native tree but before the frame is shown, so it is for measuring layout or writing a ref that must be current before a passive effect or an event reads it. In React Native's New Architecture, layout effects run synchronously and can read layout without a visible flicker, which is one reason the old async bridge workarounds disappeared. `useEffectEvent` is not an effect at all: it creates a function that always sees the latest render's values and that you call from inside an effect, so you can read a prop like `onTick` without making the effect re-subscribe when it changes.
 
 ### Q6. How do you handle races and cancellation in a data-fetching hook?
 
@@ -174,7 +174,7 @@ function Parent() {
 }
 ```
 
-It prints `parent render`, `child render`, `child layout`, `child effect`, `parent effect`. Rendering goes top-down, so the parent's function runs first. Commit-phase work goes bottom-up within each phase: all layout effects run before any passive effect, and children's effects run before their parent's. `child cleanup` does not print on the first mount; it prints before the child effect runs again or when the child unmounts. In Strict Mode during development you would also see each render line twice and `child cleanup` followed by a second `child effect` and `parent effect` during the simulated remount.
+It prints `parent render`, `child render`, `child layout`, `child effect`, `parent effect`. Rendering goes top-down, so the parent's function runs first. Commit-phase work goes bottom-up within each phase: all layout effects run before any passive effect, and children's effects run before their parent's. `child cleanup` does not print on the first mount; it prints before the child effect runs again or when the child unmounts. In Strict Mode during development you would also see each render line twice, and then `child cleanup`, `child layout`, `child effect` and `parent effect` during the simulated remount.
 
 ### Q10. What is wrong with this hook?
 
@@ -183,7 +183,7 @@ function useUser(id: string) {
   const [user, setUser] = useState<User | null>(null);
   const options = { headers: { Accept: 'application/json' } };
   useEffect(() => {
-    fetch(`/users/${id}`, options)
+    fetch(`${API_URL}/users/${id}`, options)
       .then((r) => r.json())
       .then(setUser);
   }, [id, options]);
@@ -195,7 +195,7 @@ Three things. First, `options` is a new object every render, so the effect runs 
 
 ### Q11. Why use `useSyncExternalStore` instead of `useState` plus a subscription effect?
 
-Because of tearing and timing. With a subscription in `useEffect`, the component renders with a value read during render, then subscribes after commit, so a change in between is missed unless you re-read; and under concurrent rendering, two components can render with different snapshots of the same store in one commit. `useSyncExternalStore(subscribe, getSnapshot)` lets React read the snapshot during render, check it again before commit, and re-render synchronously if it changed, so every component sees a consistent value. The contract is strict: `getSnapshot` must return the same value (by `Object.is`) when nothing changed, otherwise React re-renders forever. Zustand, Redux's `useSelector` and Jotai are all built on it.
+Because of tearing and timing. With a subscription in `useEffect`, the component renders with a value read during render, then subscribes after commit, so a change in between is missed unless you re-read; and under concurrent rendering, two components can render with different snapshots of the same store in one commit. `useSyncExternalStore(subscribe, getSnapshot)` lets React read the snapshot during render, check it again before commit, and re-render synchronously if it changed, so every component sees a consistent value. The contract is strict: `getSnapshot` must return the same value (by `Object.is`) when nothing changed, otherwise React re-renders until it throws "Maximum update depth exceeded". Zustand and Redux's `useSelector` are built on it; Jotai's default `useAtomValue` is not, it uses its own reducer and subscription.
 
 ### Q12. How do you test a custom hook?
 
@@ -375,7 +375,8 @@ export function useThrottledCallback<A extends unknown[]>(
       fnRef.current(...args);
     };
     const call = (...args: A) => {
-      const elapsed = Date.now() - lastRunAt.current;
+      const sinceLast = Date.now() - lastRunAt.current;
+      const elapsed = sinceLast < 0 ? intervalMs : sinceLast; // negative: the device clock moved back
       if (elapsed >= intervalMs && trailingTimer.current === null) {
         run(args); // leading edge
         return;
@@ -423,6 +424,7 @@ export function usePreviousRender<T>(value: T): T | undefined {
 }
 
 // Recommended version: the previous *different* value, held in state.
+// Pass a primitive or a memoised value: an inline object differs on every render and loops.
 export function usePreviousValue<T>(value: T): T | undefined {
   const [current, setCurrent] = useState(value);
   const [previous, setPrevious] = useState<T | undefined>(undefined);
@@ -507,7 +509,7 @@ export function useFetch<T>(
 ): FetchState<T> & { refetch: () => void } {
   // The result remembers which request it belongs to.
   const [result, setResult] = useState<{ key: string; outcome: Outcome<T> } | null>(null);
-  const [lastData, setLastData] = useState<T | undefined>(undefined);
+  const [last, setLast] = useState<{ url: string; data: T } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const parseLatest = useEffectEvent(parse);
 
@@ -524,7 +526,7 @@ export function useFetch<T>(
         const data = parseLatest(await response.json());
         if (controller.signal.aborted) return; // superseded while parsing
         setResult({ key, outcome: { ok: true, data } });
-        setLastData(data);
+        setLast({ url, data });
       } catch (e) {
         if (controller.signal.aborted) return; // AbortError or late failure: ignore
         setResult({ key, outcome: { ok: false, error: toError(e) } });
@@ -538,10 +540,11 @@ export function useFetch<T>(
 
   // Derived, not stored: loading means "no result for the current request yet".
   let state: FetchState<T>;
+  const previousData = last !== null && last.url === url ? last.data : undefined; // never another URL's data
   if (key === null) state = { status: 'idle' };
-  else if (result === null || result.key !== key) state = { status: 'loading', previousData: lastData };
+  else if (result === null || result.key !== key) state = { status: 'loading', previousData };
   else if (result.outcome.ok) state = { status: 'success', data: result.outcome.data };
-  else state = { status: 'error', error: result.outcome.error, previousData: lastData };
+  else state = { status: 'error', error: result.outcome.error, previousData };
 
   return { ...state, refetch };
 }
@@ -554,9 +557,9 @@ import { act, renderHook } from '@testing-library/react-native';
 
 function deferredFetch() {
   const pending = new Map<string, (body: unknown) => void>();
-  const fetcher = ((url: string, init?: RequestInit) =>
-    new Promise<Response>((resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+  // Ignores the abort signal on purpose: a response may already be on its way.
+  const fetcher = ((url: string) =>
+    new Promise<Response>((resolve) => {
       pending.set(url, (body) =>
         resolve({ ok: true, status: 200, json: async () => body } as Response),
       );
@@ -612,7 +615,7 @@ export function useForm<V extends Record<string, string | boolean>>({
 
   // Derived on every render: never out of sync with the values.
   const errors = useMemo(() => validate(values), [validate, values]);
-  const isValid = Object.keys(errors).length === 0;
+  const isValid = Object.values(errors).every((message) => !message);
 
   const setField = useCallback(<K extends keyof V>(name: K, value: V[K]) => {
     setValues((prev) => ({ ...prev, [name]: value }));
@@ -634,6 +637,7 @@ export function useForm<V extends Record<string, string | boolean>>({
     if (!isValid || inFlight.current) return; // a ref catches two taps in one frame
     inFlight.current = true;
     setIsSubmitting(true);
+    setSubmitError(null); // a retry must not keep showing the old error
     try {
       await onSubmit(values);
     } catch (e) {
@@ -742,8 +746,9 @@ export function undoable<S, A extends { type: string }>(
     }
     const next = reducer(history.present, action);
     if (Object.is(next, history.present)) return history; // no-op: do not record it
+    const past = [...history.past, history.present];
     return {
-      past: [...history.past, history.present].slice(-limit),
+      past: past.slice(Math.max(0, past.length - limit)), // slice(-limit) would keep everything for limit 0
       present: next,
       future: [], // a new branch of history discards redo
     };
@@ -859,11 +864,10 @@ export function useInfiniteList<T>(
   const inFlight = useRef(false);
   const cursorRef = useRef<string | null>(null);
   const hasMoreRef = useRef(true);
+  const lastKind = useRef<'loadingFirst' | 'loadingMore' | 'refreshing'>('loadingFirst'); // what retry repeats
   const fetchLatest = useRef(fetchPage);
   useLayoutEffect(() => {
     fetchLatest.current = fetchPage;
-    cursorRef.current = state.nextCursor;
-    hasMoreRef.current = state.hasMore;
   });
 
   const run = useCallback(
@@ -879,10 +883,13 @@ export function useInfiniteList<T>(
       const myController = new AbortController();
       controller.current = myController;
       inFlight.current = true;
+      lastKind.current = kind;
       dispatch({ type: 'start', status: kind });
       try {
         const page = await fetchLatest.current(replace ? null : cursorRef.current, myController.signal);
         if (myGeneration !== generation.current || myController.signal.aborted) return;
+        cursorRef.current = page.nextCursor; // set now, not after the render: loadMore may be called before it
+        hasMoreRef.current = page.nextCursor !== null;
         dispatch({ type: 'page', page, replace, getId });
       } catch (e) {
         if (myGeneration !== generation.current || myController.signal.aborted) return;
@@ -903,10 +910,7 @@ export function useInfiniteList<T>(
     ...state,
     loadMore: useCallback(() => void run('loadingMore'), [run]),
     refresh: useCallback(() => void run('refreshing'), [run]),
-    retry: useCallback(
-      () => void run(cursorRef.current === null ? 'loadingFirst' : 'loadingMore'),
-      [run],
-    ),
+    retry: useCallback(() => void run(lastKind.current), [run]), // a failed refresh is refreshed again
   };
 }
 ```
@@ -920,17 +924,20 @@ return (
     data={list.items}
     keyExtractor={postId}
     renderItem={renderPost}
-    onEndReached={list.loadMore}
+    onEndReached={() => {
+      // The error footer changes the content height, which fires this again: leave retrying to the button.
+      if (list.status !== 'error') list.loadMore();
+    }}
     onEndReachedThreshold={0.5}
     refreshing={list.status === 'refreshing'}
     onRefresh={list.refresh}
-    ListFooterComponent={list.status === 'error' ? <RetryRow onPress={list.retry} /> : null}
+    ListFooterComponent={list.status === 'error' ? <RetryRow onPress={list.retry} /> : undefined}
   />
 );
 ```
 
 > [!TRAP]
-> `onEndReached` can fire several times as the user scrolls, and again right after a page lands if the content is still short. Guarding with `status === 'loadingMore'` from state is not enough because two calls can happen before the re-render. The `inFlight` ref is the real guard.
+> `onEndReached` fires again whenever the content height changes near the end (a new page, even a footer spinner) and when the user scrolls away and back. Guarding with `status === 'loadingMore'` from state is not enough because two calls can happen before the re-render. The `inFlight` ref is the real guard.
 
 > [!NOTE]
 > `getId` must be stable (defined at module level or memoised) because `run` depends on it. If it changed every render, the mount effect would re-run and restart the first load each time.
@@ -960,7 +967,9 @@ export function usePersistentState<T>(
   options: { version?: number; store?: KeyValueStore; onError?: (e: unknown) => void } = {},
 ) {
   const { version = 1, store = AsyncStorage, onError } = options;
-  const [state, setState] = useState({ value: initialValue, hydrated: false });
+  const [state, setState] = useState({ key, value: initialValue, hydrated: false });
+  // A new key starts again from its own initial value, never from the old key's value.
+  if (state.key !== key) setState({ key, value: initialValue, hydrated: false });
   const dirty = useRef(false); // true once the user has changed the value
   const writeChain = useRef<Promise<void>>(Promise.resolve());
   // An inline onError must not re-run hydration, so read it as an Effect Event.
@@ -969,6 +978,7 @@ export function usePersistentState<T>(
   // Hydrate once per key.
   useEffect(() => {
     let cancelled = false;
+    dirty.current = false; // changes made under a previous key do not count
     store
       .getItem(key)
       .then((raw) => {
@@ -980,6 +990,7 @@ export function usePersistentState<T>(
         const envelope = JSON.parse(raw) as Envelope<T>;
         // A different version means the shape changed: fall back to the initial value.
         setState((prev) => ({
+          ...prev,
           value: envelope.v === version ? envelope.data : prev.value,
           hydrated: true,
         }));
@@ -996,7 +1007,7 @@ export function usePersistentState<T>(
 
   // Persist user changes only, in order.
   useEffect(() => {
-    if (!state.hydrated || !dirty.current) return;
+    if (!dirty.current) return;
     const payload = JSON.stringify({ v: version, data: state.value } satisfies Envelope<T>);
     writeChain.current = writeChain.current
       .then(() => store.setItem(key, payload))
@@ -1016,7 +1027,7 @@ export function usePersistentState<T>(
 ```
 
 > [!TRAP]
-> The classic bug is a write effect that runs on mount: it saves `initialValue` before `getItem` resolves, and the user's saved settings are gone. The `dirty` flag and the `hydrated` check together prevent it.
+> The classic bug is a write effect that runs on mount: it saves `initialValue` before `getItem` resolves, and the user's saved settings are gone. The `dirty` flag prevents it: only values the user changed are ever written.
 
 > [!TIP]
 > If the value is read on startup and must be synchronous (theme, feature flags), use MMKV instead, whose reads are synchronous through JSI, and initialise state directly from it with no hydration flag. Storage choices are covered in the Storage, AsyncStorage, MMKV and Secure Storage topic.
@@ -1054,11 +1065,12 @@ export function createStore<S>(initialState: S) {
 }
 type Store<S> = ReturnType<typeof createStore<S>>;
 
+// For plain objects and arrays; a Map or a Set has no keys to compare here.
 export function shallowEqual<T>(a: T, b: T): boolean {
   if (Object.is(a, b)) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
   const keysA = Object.keys(a) as (keyof T)[];
-  return keysA.length === Object.keys(b).length && keysA.every((k) => Object.is(a[k], b[k]));
+  return keysA.length === Object.keys(b).length && keysA.every((k) => k in b && Object.is(a[k], b[k]));
 }
 
 export function useStore<S, R>(
@@ -1103,7 +1115,7 @@ export function CartBadge() {
 ```
 
 > [!TRAP]
-> A selector that builds a new object, such as `s => ({ count: s.items.length, currency: s.currency })`, returns a new reference every time. Without an equality function, `getSnapshot` never matches and React throws "The result of getSnapshot should be cached" or re-renders in a loop. Pass `shallowEqual`, which is what Zustand's `useShallow` does for you.
+> A selector that builds a new object, such as `s => ({ count: s.items.length, currency: s.currency })`, returns a new reference every time. In a naive hook whose `getSnapshot` is just `() => selector(store.getState())`, the snapshot never matches: React warns "The result of getSnapshot should be cached" and re-renders until it throws. The memo above stops that loop, but the component still re-renders on every store change. Pass `shallowEqual` to avoid it, which is what Zustand's `useShallow` does for you.
 
 ### Problem 11: A like button with useOptimistic
 
@@ -1114,7 +1126,7 @@ export function CartBadge() {
 #### Solution
 
 ```tsx
-import { useOptimistic, useState, useTransition } from 'react';
+import { useOptimistic, useRef, useState, useTransition } from 'react';
 import { Pressable, Text } from 'react-native';
 
 type LikeState = { liked: boolean; count: number };
@@ -1129,6 +1141,8 @@ export function LikeButton({
   const [confirmed, setConfirmed] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const lastTap = useRef(0);
+  const lastApplied = useRef(0); // the newest tap whose response is in `confirmed`
 
   // While a transition is pending, show the optimistic value; afterwards, React
   // drops it and shows `confirmed` again, which is the rollback on failure.
@@ -1139,11 +1153,14 @@ export function LikeButton({
 
   const onPress = () => {
     const next = !shown.liked; // base the intent on what the user sees
+    const tap = ++lastTap.current;
     setError(null);
     startTransition(async () => {
       applyOptimistic(next);
       try {
         const server = await setLiked(next);
+        if (tap < lastApplied.current) return; // a late answer to an older tap
+        lastApplied.current = tap;
         startTransition(() => setConfirmed(server)); // updates after an await need a transition
       } catch {
         setError('Could not update. Try again.');
@@ -1162,7 +1179,7 @@ export function LikeButton({
 }
 ```
 
-How rapid taps behave: each tap starts a transition and applies its optimistic update on top of the current optimistic value, so the number the user sees follows every tap. Server responses update `confirmed`. When all pending transitions finish, React shows `confirmed`, which reflects the last response to arrive. If ordering matters strictly (the last tap must win on the server), serialise the calls or send the intended final state with a client timestamp, as Problem 13 shows.
+How rapid taps behave: each tap starts a transition and applies its optimistic update on top of the current optimistic value, so the number the user sees follows every tap. Server responses update `confirmed`. When all pending transitions finish, React shows `confirmed`, which reflects the answer to the newest tap that succeeded, because late answers to older taps are ignored. The requests can still reach the server out of order. If the last tap must win there too, send one at a time and only the latest intended state, as Problem 13 shows. A timeout is not a clear failure: the like may have been saved, so refetch before telling the user it failed.
 
 > [!NOTE]
 > **Coming from Flutter or iOS:** this replaces the hand-written "save previous value, update, call API, restore on catch" pattern you would write in a Bloc or a SwiftUI view model. The difference is that React owns the temporary value, so there is no restore code to forget.
@@ -1282,6 +1299,7 @@ export function useCoalescingSaver<T>(save: (value: T) => Promise<void>) {
   }, []);
 
   const drain = useCallback(async () => {
+    await null; // let enqueue store this run's promise first
     while (pending.current !== null) {
       const { value } = pending.current;
       pending.current = null; // later edits refill this slot while we await
@@ -1292,26 +1310,24 @@ export function useCoalescingSaver<T>(save: (value: T) => Promise<void>) {
       } catch {
         if (pending.current === null) pending.current = { value }; // keep it for a retry
         if (mounted.current) setStatus('failed');
-        return;
+        break;
       }
     }
+    // Same tick as the last check of `pending`, so an edit cannot slip in between and get stuck.
+    running.current = null;
   }, []);
 
   // Enqueue: replace whatever is waiting; start the loop if it is not running.
   const enqueue = useCallback(
     (value: T) => {
       pending.current = { value };
-      if (running.current === null) {
-        running.current = drain().finally(() => {
-          running.current = null;
-        });
-      }
+      running.current ??= drain();
       return running.current;
     },
     [drain],
   );
 
-  // Resolves when everything enqueued so far has been attempted.
+  // Resolves when everything enqueued so far is saved, or when a save fails.
   const flush = useCallback(() => running.current ?? Promise.resolve(), []);
   const retry = useCallback(() => {
     if (pending.current !== null) void enqueue(pending.current.value);
@@ -1330,22 +1346,25 @@ Wire it to typing with the debounced callback from Problem 1 (`useDebouncedCallb
 
 "Write `useOnForeground(callback)` that runs when the app comes back to the foreground, and use it to refresh a balance screen. Do not run it on first mount."
 
-**What the interviewer looks for:** `AppState` subscription with cleanup; only the `background`/`inactive` to `active` transition; the latest callback without re-subscribing.
+**What the interviewer looks for:** `AppState` subscription with cleanup; only a real return from `background`, not a short `inactive` such as Control Centre; the latest callback without re-subscribing.
 
 #### Solution
 
 ```tsx
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState } from 'react-native';
 
 export function useOnForeground(callback: () => void) {
   const onForeground = useEffectEvent(callback);
 
   useEffect(() => {
-    let previous: AppStateStatus = AppState.currentState;
+    let wasInBackground = AppState.currentState === 'background';
     const subscription = AppState.addEventListener('change', (next) => {
-      // Fire only on a real return to the app, not on every 'active' event.
-      if (previous.match(/inactive|background/) && next === 'active') onForeground();
-      previous = next;
+      // iOS passes through 'inactive' on the way, so remember that 'background' was seen.
+      if (next === 'background') wasInBackground = true;
+      if (next === 'active' && wasInBackground) {
+        wasInBackground = false;
+        onForeground();
+      }
     });
     return () => subscription.remove();
   }, []);
@@ -1354,10 +1373,20 @@ export function useOnForeground(callback: () => void) {
 // Usage
 export function useBalance(fetchBalance: () => Promise<number>) {
   const [balance, setBalance] = useState<number | null>(null);
+  const started = useRef(0);
+  const shown = useRef(0);
   const load = useCallback(() => {
-    fetchBalance().then(setBalance, () => {
-      /* keep the old balance and show a banner in real code */
-    });
+    const request = ++started.current;
+    fetchBalance().then(
+      (value) => {
+        if (request < shown.current) return; // a slow older response must not replace a newer one
+        shown.current = request;
+        setBalance(value);
+      },
+      () => {
+        /* keep the old balance and show a banner in real code */
+      },
+    );
   }, [fetchBalance]);
   useEffect(load, [load]); // first load
   useOnForeground(load); // later refreshes
@@ -1368,7 +1397,7 @@ export function useBalance(fetchBalance: () => Promise<number>) {
 React Native 0.89 adds a `useAppState()` hook that returns the current state and re-renders on change. It is convenient for rendering ("blur sensitive content when inactive"), but for a one-shot action on a transition, an event subscription like this avoids extra renders and makes the "from background" condition explicit.
 
 > [!TIP]
-> If you use TanStack Query, wire `focusManager.setFocused` to `AppState` once at the root and every query refetches on focus, so screens do not each need this hook.
+> If you use TanStack Query, wire `focusManager.setFocused` to `AppState` once at the root and every stale query on screen refetches on focus, so screens do not each need this hook.
 
 ### Problem 15: Fix the hooks (code review)
 
@@ -1432,7 +1461,7 @@ useEffect(() => {
 
 **C. Derived state in an effect.** Each change renders once with the old filtered list, then again with the new one, and the first render is inconsistent with the query. Compute during render: `return useMemo(() => items.filter((i) => i.name.includes(query)), [items, query]);`
 
-**D. Conditional hook.** When `enabled` changes, the number of hooks changes and React throws "Rendered more hooks than during the previous render". Call hooks unconditionally and move the condition into the effect:
+**D. Conditional hook.** When `enabled` changes, the number of hooks changes. In a component with other hooks, React throws "Rendered more hooks than during the previous render" when it turns on and "Rendered fewer hooks than expected" when it turns off. Call hooks unconditionally and move the condition into the effect:
 
 ```tsx
 function usePosition(enabled: boolean) {
@@ -1537,7 +1566,7 @@ export function ProductList({ products }: { products: Product[] }) {
 
 Now when one favourite toggles, `renderItem` is recreated, FlatList re-runs it for the mounted rows, and `memo` skips every row whose `product`, `isFavourite` and `onToggle` are unchanged: only the toggled row re-renders.
 
-With the React Compiler enabled, the inline arrows in the original would be memoised automatically, but `onToggle={() => ...item.id...}` still captures `item`, so it would be a different function per row and per `favourites` change; the compiler cannot turn a per-row closure into a shared one. The change that matters, passing the id instead of closing over it, is a design decision the compiler does not make for you.
+With the React Compiler enabled, the inline `renderItem` in the original would be memoised automatically, but `onToggle={() => ...item.id...}` still captures `item`, so it would be a different function per row and per `favourites` change; the compiler cannot turn a per-row closure into a shared one. The change that matters, passing the id instead of closing over it, is a design decision the compiler does not make for you.
 
 ### Problem 17: useLayout for measuring a view
 

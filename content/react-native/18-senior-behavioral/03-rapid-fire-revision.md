@@ -94,20 +94,23 @@ export function useUser(userId: string) {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(`https://api.example.com/users/${userId}`, { signal: controller.signal })
+    fetch(`https://api.example.com/users/${encodeURIComponent(userId)}`, { signal: controller.signal })
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json() as Promise<User>;
       })
-      .then(setUser)
+      .then((data) => {
+        if (!controller.signal.aborted) setUser(data); // Stale responses never land.
+      })
       .catch((e: unknown) => {
-        if (e instanceof Error && e.name === 'AbortError') return; // Expected on cleanup.
+        if (controller.signal.aborted) return; // Expected on cleanup.
         console.warn(e);
       });
-    return () => controller.abort(); // Stale responses never land.
+    return () => controller.abort();
   }, [userId]);
 
-  return user;
+  // While a new user loads, don't show the previous one.
+  return user?.id === userId ? user : null;
 }
 ```
 
@@ -185,9 +188,9 @@ export function PressableScale({ children }: { children: ReactNode }) {
 | "Put the token in AsyncStorage" | Tokens go in Keychain or Keystore via secure storage |
 | "Hermes bytecode protects our API keys" | Bytecode can be decompiled; secrets stay on the server |
 | "We ship features over the air to skip review" | OTA is for JavaScript fixes within the reviewed app's purpose, with runtime versions and rollback |
-| "We use CodePush from App Center" | App Center was retired on 31 March 2025; use EAS Update or a self-hosted or third-party server |
+| "We use CodePush from App Center" | App Center was retired on 31 March 2025; use EAS Update or another OTA service whose client supports the New Architecture (Microsoft's original one doesn't) |
 | "Use Flipper to debug" | Flipper is no longer the default; use React Native DevTools plus native profilers |
-| "`InteractionManager.runAfterInteractions` for everything" | Prefer `requestIdleCallback`, chunking, worklets or native threads; measure |
+| "`InteractionManager.runAfterInteractions` for everything" | It was removed in 0.87; use `requestIdleCallback`, chunking, worklets or native threads; measure |
 
 > [!TRAP]
 > Rapid-fire rounds reward precision. "Something like a bridge" or "it uses threads somehow" scores lower than a shorter answer that names the exact mechanism. If you are unsure of a version number, say the order of events instead ("after the New Architecture became mandatory").
@@ -216,7 +219,7 @@ Primitives (string, number, boolean, null, undefined, symbol, bigint) are immuta
 
 ### Q5. JavaScript: Spread or `structuredClone`?
 
-Spread (`{ ...obj }`, `[...arr]`) is a shallow copy: nested objects are shared. `structuredClone` makes a deep copy of plain data (not functions or class behaviour) and is a global in React Native since 0.89.
+Spread (`{ ...obj }`, `[...arr]`) is a shallow copy: nested objects are shared. `structuredClone` makes a deep copy of plain data (it throws on functions and drops class prototypes) and is a global in React Native since 0.89.
 
 ### Q6. JavaScript: `var`, `let` and `const`?
 
@@ -281,7 +284,7 @@ In development you see a warning in LogBox. In production nothing visible happen
 
 ### Q18. JavaScript: How do you cancel a fetch?
 
-Create an `AbortController`, pass `controller.signal` to `fetch`, call `abort()`. The promise rejects with an `AbortError`, which you ignore as expected.
+Create an `AbortController`, pass `controller.signal` to `fetch`, call `abort()`. The promise rejects, and you ignore that rejection when `signal.aborted` is true. Don't rely on `error.name === 'AbortError'`: Expo's `fetch` rejects with a different error.
 
 ### Q19. JavaScript: How do you run 100 requests with at most 4 at a time?
 
@@ -391,7 +394,7 @@ Every reactive value the effect reads: props, state and values derived from them
 
 ### Q43. Hooks: Why does my effect run twice in development?
 
-Strict Mode mounts, unmounts and remounts components once in development to expose missing cleanups. Production runs it once. Fix the cleanup, do not add flags.
+If the app is wrapped in `<StrictMode>`, React mounts, unmounts and remounts components once in development to expose missing cleanups. Production runs it once. Fix the cleanup, do not add flags.
 
 ### Q44. Hooks: When do you not need an effect?
 
@@ -431,7 +434,7 @@ Set `experiments.reactCompiler` to `true` in the app config; since SDK 54 the Ba
 
 ### Q53. Hooks: Why must hooks be called in the same order?
 
-React stores hook state in a list on the fiber and matches calls by position. A hook inside a condition or loop shifts every later hook and corrupts state.
+React stores hook state in a list on the fiber and matches calls by position. A hook inside a condition or loop shifts every later hook, so React throws or gives a hook the wrong state.
 
 ### Q54. Hooks: Do two components using the same custom hook share state?
 
@@ -447,7 +450,7 @@ It reads a promise (suspending until it resolves) or a context. Unlike other hoo
 
 ### Q57. Hooks: What are `useActionState` and `useOptimistic`?
 
-`useActionState` manages the state, pending flag and result of an async action such as a form submission. `useOptimistic` shows a temporary optimistic value while an action runs and reverts automatically if it fails.
+`useActionState` manages the state, pending flag and result of an async action such as a form submission. `useOptimistic` shows a temporary optimistic value while an action runs; when the action ends it falls back to the real state, so a failed action undoes itself.
 
 ### Q58. Hooks: What is `<Activity>`?
 
@@ -455,7 +458,7 @@ A React 19.2 component that hides a subtree while keeping its state, deferring i
 
 ### Q59. React: What do error boundaries catch, and what do they miss?
 
-They catch errors thrown during rendering, in lifecycle methods and constructors of their children, and show a fallback. They do not catch errors in event handlers, async code or the boundary itself. They are still class components, usually via `react-error-boundary`.
+They catch errors thrown during rendering, in lifecycle methods and constructors of their children, and show a fallback. They do not catch errors in event handlers, ordinary async code or the boundary itself; errors from `useTransition` and `useActionState` actions do reach them. They are still class components, usually via `react-error-boundary`.
 
 ### Q60. React: Controlled or uncontrolled inputs?
 
@@ -467,7 +470,7 @@ Compound components (a `Tabs` with `Tabs.Tab` children sharing context) for flex
 
 ### Q62. Architecture: Which threads does a React Native app use?
 
-The JS thread runs React and your code; the UI (main) thread owns native views, touch handling and the mount phase; layout during commit typically runs on a background thread; native modules can use their own threads.
+The JS thread runs React and your code; the UI (main) thread owns native views, touch handling and the mount phase; the commit with Yoga layout runs by default on the JS thread too; networking, image decoding and native modules use background threads.
 
 ### Q63. Architecture: What was wrong with the legacy bridge?
 
@@ -487,7 +490,7 @@ It compiles JavaScript to bytecode at build time, so the app skips parsing and c
 
 ### Q67. Architecture: Describe render, commit and mount in Fabric.
 
-Render: React runs components on the JS thread and Fabric creates shadow nodes in C++. Commit: the new immutable shadow tree is laid out with Yoga and promoted as the next tree. Mount: the diff is applied to native views on the UI thread.
+Render: React runs components on the JS thread and Fabric creates shadow nodes in C++. Commit: the new immutable shadow tree is laid out with Yoga and promoted as the next tree, by default still on the JS thread. Mount: the diff is applied to native views on the UI thread.
 
 ### Q68. Architecture: Why is Fabric's shadow tree immutable?
 
@@ -511,7 +514,7 @@ At build time it reads TypeScript (or Flow) specs for TurboModules and Fabric co
 
 ### Q73. Architecture: What is the interop layer?
 
-A compatibility layer that lets many legacy native modules and view managers run on the New Architecture without rewriting. It remains while legacy code is removed, but libraries should support the New Architecture natively.
+A compatibility layer that lets many legacy native modules and view managers run on the New Architecture without rewriting. It is still on by default (0.88 added an opt-out), but libraries should support the New Architecture natively.
 
 ### Q74. Architecture: What is bridgeless mode?
 
@@ -543,7 +546,7 @@ It resolves modules, transforms each file with Babel, and serialises them into a
 
 ### Q81. UI: What is the text rule?
 
-All text must be inside `<Text>`; a raw string inside a `View` throws. Text styles inherit only through nested `<Text>`, not from `View`.
+All text must be inside `<Text>`; a raw string inside a `View` logs an error in development and draws nothing in release (it threw before 0.89). Text styles inherit only through nested `<Text>`, not from `View`.
 
 ### Q82. UI: Which Flexbox defaults differ from the web?
 
@@ -551,7 +554,7 @@ All text must be inside `<Text>`; a raw string inside a `View` throws. Text styl
 
 ### Q83. UI: Why use `StyleSheet.create`?
 
-It validates styles in development, gives a stable object reference that avoids re-creating style objects every render, and documents styles in one place.
+It type-checks styles, gives a stable object reference that avoids re-creating style objects every render, and keeps styles in one place. At runtime it just returns the object (frozen in development); the old numeric IDs are gone.
 
 ### Q84. UI: How do shadows differ between platforms?
 
@@ -599,7 +602,7 @@ Request images at the displayed size from the server or CDN, use a caching image
 
 ### Q95. Navigation: Native stack or JS stack?
 
-The native stack uses `react-native-screens` to render screens in `UINavigationController` and Android fragments, giving native transitions and better memory use. The JS stack allows fully custom transitions at the cost of running them in JavaScript.
+The native stack uses `react-native-screens` to render screens in `UINavigationController` and Android fragments, giving native transitions and better memory use. The JS stack allows fully custom transitions at the cost of more JavaScript work and a look that only approximates the platform.
 
 ### Q96. Navigation: What happens to a screen when you push another on top?
 
@@ -659,11 +662,11 @@ Wire `focusManager` to `AppState` changes and `onlineManager` to a network liste
 
 ### Q110. State: How do you do an optimistic update with rollback?
 
-Cancel in-flight queries for the key, snapshot the current cache, write the optimistic value, and in `onError` restore the snapshot; invalidate on settle. Or use `useOptimistic` for local UI.
+Cancel in-flight queries for the key, snapshot the current cache, write the optimistic value, and in `onError` roll back; invalidate on settle. If other changes can overlap, undo only the failed change, because restoring the whole snapshot wipes them. Or use `useOptimistic` for local UI.
 
 ### Q111. Data: How do you refresh an expired token when five requests fail at once?
 
-Single-flight refresh: the first 401 starts one refresh promise, the others await the same promise, then all retry once with the new token. If refresh fails, sign out.
+Single-flight refresh: the first 401 starts one refresh promise, the others await the same promise, then all retry once with the new token. Sign out only when the server rejects the refresh token (400 or 401), never on a timeout, 5xx or offline.
 
 ### Q112. Data: How do you reconnect a WebSocket?
 
@@ -679,7 +682,7 @@ SQLite through `expo-sqlite` or `op-sqlite`, often with Drizzle for typed querie
 
 ### Q115. Data: What is the outbox pattern?
 
-Writes are stored locally in an outbox table and applied to the UI immediately; a sync worker sends them in order with idempotency keys and retries, removing each on success. It makes offline writes safe.
+Writes are stored locally in an outbox table and applied to the UI immediately; a sync worker sends them in order, retries with the same idempotency key, and removes each one on success. It makes offline writes safe.
 
 ### Q116. Data: How do you resolve sync conflicts?
 
@@ -687,7 +690,7 @@ Pick per entity: last write wins with server timestamps for low-value fields, fi
 
 ### Q117. Native: What are the steps to write a Turbo Native Module?
 
-Write a TypeScript spec, configure Codegen in `package.json`, run Codegen, implement the generated interface in Objective-C++ or Swift and in Kotlin, register the module, and call it from JavaScript through the spec's default export.
+Write a TypeScript spec, configure Codegen in `package.json`, run Codegen, implement the generated interface in Objective-C++ (a thin adapter around a Swift class) and in Kotlin, register the module, and call it from JavaScript through the spec's default export.
 
 ### Q118. Native: Synchronous or asynchronous native methods?
 
@@ -695,7 +698,7 @@ Synchronous methods return directly over JSI and are great for cheap reads; anyt
 
 ### Q119. Native: Which thread does native module code run on?
 
-Synchronous methods run on the JS thread, the caller. Asynchronous work should dispatch to a background queue or thread you choose, and UI work to the main thread explicitly.
+Synchronous methods run on the JS thread, the caller. Asynchronous ones run by default on one background queue (iOS) or thread (Android) shared by all modules, so dispatch long work to your own and UI work to the main thread.
 
 ### Q120. Native: What is a Fabric native component?
 
@@ -767,7 +770,7 @@ Move it to native code with its own threads, run it in a worklet runtime, or spl
 
 ### Q137. Concurrency: What about `InteractionManager`?
 
-It deferred work until animations finished, but it is legacy and discouraged in current React Native; prefer `requestIdleCallback`, chunking, worklets or native threads, and measure.
+It deferred work until animations finished. It was deprecated, became a stub and was removed in 0.87; use `requestIdleCallback`, chunking, worklets or native threads, and measure.
 
 ### Q138. Concurrency: Debounce or throttle?
 
@@ -863,7 +866,7 @@ A label stored in both the binary and each update, so an update only reaches bin
 
 ### Q161. Release: What replaced App Center CodePush?
 
-App Center was retired on 31 March 2025. Teams moved to EAS Update, a self-hosted CodePush-compatible server, or other commercial OTA services.
+App Center was retired on 31 March 2025. Teams moved to EAS Update, a self-hosted server, or other commercial OTA services. Microsoft's original CodePush client never supported the New Architecture, so a CodePush-style server needs a maintained client.
 
 ### Q162. Release: What do store rules say about OTA?
 
@@ -915,7 +918,7 @@ Optimistic insert with a client ID, persist to a local outbox, send over the soc
 
 ### Q174. System design: How do you design a feed?
 
-Cursor-based pagination, FlashList with recycled rows, normalised cache through TanStack Query, image sizing and prefetching, and a persisted first page for instant start.
+Cursor-based pagination, FlashList with recycled rows, a query cache such as TanStack Query (not normalised, so update a post wherever it appears), image sizing and prefetching, and a persisted first page for instant start.
 
 ### Q175. System design: How do you show a smoothly moving driver on a map?
 
@@ -923,7 +926,7 @@ Receive positions over a socket, then interpolate between them on the UI thread 
 
 ### Q176. System design: What changes for a payments app?
 
-Native payment SDKs and Apple Pay or Google Pay through native modules, idempotency keys on every payment request, no secrets in the bundle, strict OTA policy for payment flows, and server-side verification of every result.
+Native payment SDKs and Apple Pay or Google Pay through native modules, an idempotency key per payment that every retry reuses, an unknown outcome shown as pending and checked with the server, no secrets in the bundle, strict OTA policy for payment flows, and server-side verification of every result.
 
 ## Recap
 

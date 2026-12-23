@@ -129,7 +129,7 @@ The rules that make the picture work:
 - **Communication** goes through Turbo Native Modules the host implements (commands and promises from JS to native) and typed events from native to JS. Covered in the Turbo Native Modules in practice topic.
 - **Packaging.** Two ways, both valid:
   - **Integrated**: the native projects consume React Native from the JS monorepo's `node_modules` (CocoaPods or, increasingly, Swift Package Manager on iOS; Gradle on Android). Native developers need Node and the React Native toolchain.
-  - **Isolated**: the React Native part is built into an **XCFramework** for iOS and an **AAR** for Android, published to an internal registry, and consumed like any other native dependency. Native teams do not need Node. Expo's `expo-brownfield` supports this for Expo projects (it builds a Swift package and an AAR), and Callstack's `@callstack/react-native-brownfield` provides a CLI and helpers for UIKit, SwiftUI, Fragments and Compose hosts.
+  - **Isolated**: the React Native part is built into an **XCFramework** for iOS and an **AAR** for Android, published to an internal registry, and consumed like any other native dependency. Native teams do not need Node. Expo's `expo-brownfield` supports this for Expo projects (it builds XCFrameworks, optionally wrapped in a Swift package, and an AAR), and Callstack's `@callstack/react-native-brownfield` provides a CLI and helpers for UIKit, SwiftUI, Fragments and Compose hosts.
 
 For a large organisation with separate native and React Native teams, **isolated packaging** is usually the better default: the native release train consumes a versioned artifact, and React Native toolchain churn does not leak into every native developer's machine.
 
@@ -271,9 +271,9 @@ The registry serves **the newest mini app version compatible with the requesting
 - **Lazy by default**: nothing React Native runs before the native home's first frame. App launch time is a native team metric, and React Native must not appear on that path.
 - **Prewarm after first frame** on devices with enough memory: create the runtime and load the main bundle at low priority, so the first React Native screen opens warm. On low-RAM devices, skip prewarming and accept a slower first open. Make it a remote flag and measure both arms.
 - **Keep the runtime for the session**; destroying and recreating it on every screen close throws away the warm-start benefit.
-- **Memory warnings**: release mini app caches (images, query caches of inactive mini apps), not the runtime.
+- **Memory warnings**: release mini app caches (images, query caches of inactive mini apps), not the runtime. React Native 0.89 sends `AppState`'s `memoryWarning` on iOS only, so the host forwards Android's `onTrimMemory` through the host SDK.
 - **Logout**: the safest teardown is to **reload or recreate the runtime** after the native session is cleared, which guarantees no user data survives in any mini app's module-level state. It costs a cold start of the runtime on the next login, which is acceptable.
-- **Background**: React Native's JS thread is suspended with the app; background work (uploads, sync) belongs to native services or the platform's background task APIs, not to a mini app's timers.
+- **Background**: iOS suspends the app, JS thread included, a few seconds after it leaves the screen, and Android may freeze or kill the process at any time; background work (uploads, sync) belongs to native services or the platform's background task APIs, not to a mini app's timers.
 
 ### Performance budgets
 
@@ -288,7 +288,7 @@ The design system is a shared singleton package with tokens, primitives, compone
 
 ### Store policy and governance
 
-- **Apple App Review Guideline 2.5.2** says apps may not download or execute code that introduces or changes features or functionality. Updating first-party JavaScript for bug fixes and content is the long-standing accepted practice for React Native OTA, but **new features should go through review**, typically by shipping them in a reviewed binary behind a flag.
+- **Apple App Review Guideline 2.5.2** says apps may not download or execute code that introduces or changes features or functionality. The Developer Program License Agreement, section 3.3.1(B), allows downloaded interpreted code that does not change the app's primary purpose, and updating first-party JavaScript for bug fixes and content is the long-standing accepted practice for React Native OTA, but **new features should go through review**, typically by shipping them in a reviewed binary behind a flag.
 - **Guideline 4.7** covers HTML5 and JavaScript mini apps and mini games offered in an app but not embedded in the binary, which is exactly the partner mini app case. The host is responsible for all such software, and the sub-rules include: no extending or exposing native platform APIs to it without Apple's permission (4.7.2), no sharing data or privacy permissions with an individual mini app without explicit user consent each time (4.7.3), an index of the mini apps with universal links to each (4.7.4), and age restriction handling (4.7.5). Digital goods inside mini apps follow the in-app purchase rules.
 - **Google Play's policies** also restrict downloading executable code from outside Google Play; JavaScript running in an interpreter or web view is the commonly accepted case, while downloading native code is not. Check the current Device and Network Abuse wording before launch.
 - **Governance**: every federated mini app release is reviewed by the platform team for policy (no new features bypassing review, no new data collection without disclosure), and the privacy manifests and data safety declarations of the host binary cover everything the mini apps do.
@@ -317,7 +317,7 @@ The design system is a shared singleton package with tokens, primitives, compone
 ### Release trains and OTA
 
 - **Native train** every two weeks: host binary with the embedded React Native bundle (all compiled-in mini apps at their train versions), phased release.
-- **Whole-bundle OTA** for urgent JS fixes between trains, signed and gated by runtime version, through EAS Update or a self-hosted update server compatible with the Expo Updates protocol in Expo-based setups, or a self-hosted CodePush server. App Center's CodePush service was retired on 31 March 2025.
+- **Whole-bundle OTA** for urgent JS fixes between trains, signed and gated by runtime version, through EAS Update or a self-hosted update server compatible with the Expo Updates protocol in Expo-based setups, or a CodePush-compatible service whose client supports the New Architecture (Microsoft's original client does not). App Center's hosted CodePush was retired on 31 March 2025.
 - **Federated remotes** release on their own cadence with staged rollouts by percentage, market and host version, and automatic rollback on error-rate thresholds.
 - **Kill switches** per mini app and per tile, honoured by the native shell, so an incident in one mini app is contained in minutes without touching the others.
 
@@ -408,8 +408,6 @@ import React_RCTAppDelegate
 import ReactAppDependencyProvider
 
 final class BrownfieldReactDelegate: RCTDefaultReactNativeFactoryDelegate {
-  override func sourceURL(for bridge: RCTBridge) -> URL? { bundleURL() }
-
   override func bundleURL() -> URL? {
     #if DEBUG
     RCTBundleURLProvider.sharedSettings().jsBundleURL(forBundleRoot: "index")
@@ -423,7 +421,8 @@ final class BrownfieldReactDelegate: RCTDefaultReactNativeFactoryDelegate {
 final class ReactRuntimeHost {
   static let shared = ReactRuntimeHost()
 
-  // Held strongly: if the factory is deallocated, every surface loses its runtime.
+  // Both held strongly: without the factory every surface loses its runtime,
+  // and the factory keeps only a weak reference to its delegate.
   private var factory: RCTReactNativeFactory?
   private var delegate: BrownfieldReactDelegate?
 
@@ -458,7 +457,7 @@ final class ReactRuntimeHost {
 ```
 
 > [!NOTE]
-> Prewarming is measured, not assumed. The runtime starts when the first surface is created, so some teams prewarm by creating a tiny invisible surface after the home screen's first frame on capable devices. Gate it with a remote flag and compare first-open time and memory between the two arms before enabling it everywhere.
+> Prewarming is measured, not assumed. The runtime starts when the first surface is created, unless you start it earlier: the iOS root view factory has a helper that initialises the React host without creating a view, and Android has `reactHost.start()`. Call them after the home screen's first frame on capable devices. Gate it with a remote flag and compare first-open time and memory between the two arms before enabling it everywhere.
 
 ### Android: a surface activity with initial properties
 
@@ -469,16 +468,16 @@ import android.content.Intent
 import android.os.Bundle
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
-import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
-import com.facebook.react.defaults.DefaultReactActivityDelegate
 
 class MiniAppActivity : ReactActivity() {
 
-    override fun getMainComponentName(): String =
-        intent.getStringExtra(EXTRA_SURFACE) ?: error("Missing surface name")
-
+    // ReactActivity calls this from its constructor, when `intent` is still null,
+    // so the delegate reads the surface name later, in its own getter.
     override fun createReactActivityDelegate(): ReactActivityDelegate =
-        object : DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled) {
+        object : ReactActivityDelegate(this, null) {
+            override fun getMainComponentName(): String =
+                intent.getStringExtra(EXTRA_SURFACE) ?: error("Missing surface name")
+
             // Initial properties: the route the mini app should show first.
             override fun getLaunchOptions(): Bundle = Bundle().apply {
                 putBundle("route", intent.getBundleExtra(EXTRA_ROUTE) ?: Bundle())
@@ -514,10 +513,12 @@ type SurfaceProps = { route: Record<string, unknown>; hostSdkVersion: string };
 const surfaces: Record<string, { miniAppId: string; load: () => Promise<{ default: ComponentType<SurfaceProps> }> }> = {
   GroceriesHome: { miniAppId: 'groceries', load: () => import('@super/groceries') },
   TravelSearch: { miniAppId: 'travel', load: () => import('@super/travel') },
-  LoyaltyHub: { miniAppId: 'loyalty', load: () => import('./remotes/loadLoyalty') }, // federated
+  // Federated: the module's default export is a loader function, so call it to get the component.
+  LoyaltyHub: { miniAppId: 'loyalty', load: () => import('./remotes/loadLoyalty').then((m) => m.default()) },
 };
 
 for (const [name, { miniAppId, load }] of Object.entries(surfaces)) {
+  // lazy() remembers a rejection: retrying a failed remote needs a new lazy() or a runtime reload.
   const Screen = lazy(load);
   AppRegistry.registerComponent(name, () => (props: SurfaceProps) => (
     <MiniAppRoot miniAppId={miniAppId}>
@@ -589,7 +590,7 @@ export type CheckoutRequest = {
 };
 
 export type CheckoutResult = {
-  status: string; // 'paid' | 'cancelled' | 'failed'
+  status: string; // 'paid' | 'pending' (outcome unknown, ask the server) | 'cancelled' | 'failed'
   paymentId?: string;
 };
 
@@ -644,7 +645,7 @@ import * as Repack from '@callstack/repack';
 
 const shared = {
   // Provided once by the host. Remotes must use these copies, never their own.
-  react: { singleton: true, eager: true, requiredVersion: '19.3.0' },
+  react: { singleton: true, eager: true, requiredVersion: '19.3.1' },
   'react-native': { singleton: true, eager: true, requiredVersion: '0.89.1' },
   '@react-navigation/native': { singleton: true, eager: true, requiredVersion: '^7.0.0' },
   '@super/host-sdk': { singleton: true, eager: true, requiredVersion: '^7.2.0' },
@@ -679,7 +680,7 @@ export default (env) => ({
       exposes: { './LoyaltyHub': './src/LoyaltyHub' },
       // Same shared declarations, but not eager: the host provides them.
       shared: {
-        react: { singleton: true, eager: false, requiredVersion: '19.3.0' },
+        react: { singleton: true, eager: false, requiredVersion: '19.3.1' },
         'react-native': { singleton: true, eager: false, requiredVersion: '0.89.1' },
         '@react-navigation/native': { singleton: true, eager: false, requiredVersion: '^7.0.0' },
         '@super/host-sdk': { singleton: true, eager: false, requiredVersion: '^7.2.0' },
@@ -705,10 +706,13 @@ import { fetchCompatibleManifest } from './registry';
 
 // Production: refuse any chunk whose signature does not verify against RepackPublicKey.
 ScriptManager.shared.addResolver(async (scriptId, caller) => {
-  const base = remoteBaseUrls.get(caller ?? scriptId);
-  if (!base) return undefined; // let other resolvers handle it
+  // The container is requested by the remote's own name, its chunks with the remote as caller.
+  const isContainer = remoteBaseUrls.has(scriptId);
+  const base = remoteBaseUrls.get(isContainer ? scriptId : (caller ?? ''));
+  if (!base) return undefined; // another resolver may take it, but then that one must verify too
   return {
-    url: Script.getRemoteURL(`${base}/${scriptId}`),
+    // getRemoteURL appends the chunk extension; the container has its own file name.
+    url: isContainer ? `${base}/${scriptId}.container.js.bundle` : Script.getRemoteURL(`${base}/${scriptId}`),
     verifyScriptSignature: __DEV__ ? 'off' : 'strict',
   };
 });
@@ -830,7 +834,7 @@ Not the native part. A remote can deliver JavaScript and assets, never Swift, Ko
 
 ### Q8. What do the App Store and Google Play allow for downloaded JavaScript mini apps?
 
-Apple's guideline 2.5.2 says apps may not download code that introduces or changes features or functionality, which is why OTA in React Native is used for fixes and content, and new features normally ship in a reviewed binary behind a flag. Guideline 4.7 explicitly covers HTML5 and JavaScript mini apps and games offered in an app but not embedded in it: the host is responsible for them, may not extend or expose native platform APIs to them without Apple's permission, must get explicit user consent each time it shares data or privacy permissions with an individual mini app, must provide an index of them with universal links, and must handle age restrictions. Google Play also restricts downloading executable code from outside Play; JavaScript in an interpreter or web view is the commonly accepted case, native code is not, and I would check the current policy wording before launch. Governance follows: platform review of every federated release for policy, and partners only in web views with consent flows.
+Apple's guideline 2.5.2 says apps may not download code that introduces or changes features or functionality, while the Developer Program License Agreement, section 3.3.1(B), allows interpreted code that keeps the app's primary purpose. That is why OTA in React Native is used for fixes and content, and new features normally ship in a reviewed binary behind a flag. Guideline 4.7 explicitly covers HTML5 and JavaScript mini apps and games offered in an app but not embedded in it: the host is responsible for them, may not extend or expose native platform APIs to them without Apple's permission, must get explicit user consent each time it shares data or privacy permissions with an individual mini app, must provide an index of them with universal links, and must handle age restrictions. Google Play also restricts downloading executable code from outside Play; JavaScript in an interpreter or web view is the commonly accepted case, native code is not, and I would check the current policy wording before launch. Governance follows: platform review of every federated release for policy, and partners only in web views with consent flows.
 
 ### Q9. How do you isolate mini apps from each other?
 
@@ -855,7 +859,7 @@ final class ProductViewController: UIViewController {
 }
 ```
 
-Two problems. First, each screen creates its own factory, and therefore its own React Native runtime, so every open is a cold start with its own memory and no shared state with other surfaces. Second, the factory is held only by a local variable, so it can be deallocated when `viewDidLoad` returns, tearing down the runtime under the view. The fix is a runtime host object owned by the app for the session, holding the factory in a property and creating surfaces from it. I would also check `product`: initial properties must be serialisable dictionaries, strings and numbers, so passing a model object would fail; pass an ID and let the mini app fetch the data.
+Two problems. First, each screen creates its own factory, and therefore its own React Native runtime, so every open is a cold start with its own memory and no shared state with other surfaces. Second, the factory and its delegate are held only by local variables, so they can be deallocated when `viewDidLoad` returns, and the surface loses its runtime or its bundle URL (the factory references its delegate weakly). The fix is a runtime host object owned by the app for the session, holding the factory and the delegate in properties and creating surfaces from it. I would also check `product`: initial properties must be serialisable dictionaries, strings and numbers, so passing a model object would fail; pass an ID and let the mini app fetch the data.
 
 ### Q12. How do you version and roll out mini apps when hosts on users' phones are many versions apart?
 
@@ -887,7 +891,7 @@ In one owner, and usually that is native, because native screens already show it
 
 ### Q19. How do partner mini apps work in your design?
 
-Partners build web apps that the host loads in a web view container with a narrow JavaScript bridge. The bridge exposes an allow-list of capabilities per partner, such as getting a scoped token after consent or opening native checkout, and nothing else. Data and permissions are shared only after explicit user consent each time, as guideline 4.7.3 requires, and partners cannot reach native APIs beyond what we expose. We maintain an index of partner mini apps with universal links, handle age ratings, and apply content reporting and blocking rules. Partner digital goods follow in-app purchase rules. Partners are monitored like internal mini apps, with load failures and errors attributed and a kill switch per partner. Running them in the shared React Native runtime would give untrusted code access to our realm, which is the one thing this design never allows.
+Partners build web apps that the host loads in a web view container with a narrow JavaScript bridge. The bridge exposes an allow-list of capabilities per partner, such as getting a scoped token after consent or opening native checkout, and nothing else. Data and permissions are shared only after explicit user consent each time, as guideline 4.7.3 requires, and exposing a native platform API to partner code needs Apple's permission first (4.7.2). We maintain an index of partner mini apps with universal links, handle age ratings, and apply content reporting and blocking rules. Partner digital goods follow in-app purchase rules. Partners are monitored like internal mini apps, with load failures and errors attributed and a kill switch per partner. Running them in the shared React Native runtime would give untrusted code access to our realm, which is the one thing this design never allows.
 
 ## Problem solving
 
@@ -934,7 +938,7 @@ interface Pkg {
   dependencies: string[];
 }
 
-const FORBIDDEN_FOR_MINI_APPS = [/^react-native-(?!svg$)/, /^@react-native-community\//]; // native-backed packages, with a reviewed allow-list
+const FORBIDDEN_FOR_MINI_APPS = [/^react-native-(?!svg$)/, /^@react-native-/, /^expo-/]; // mostly native-backed; svg is on the reviewed allow-list
 
 export function checkBoundaries(pkgs: Pkg[]): string[] {
   const byName = new Map(pkgs.map((p) => [p.name, p]));

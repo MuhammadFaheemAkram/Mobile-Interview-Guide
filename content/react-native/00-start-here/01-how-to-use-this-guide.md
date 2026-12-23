@@ -43,7 +43,7 @@ flowchart LR
 
 At mid level the bar is "can build screens correctly with React Native". At senior and above the bar moves to **judgement**: choosing between options, explaining what breaks at scale, and making a team faster. Interviewers listen for four signals.
 
-1. **Depth on demand.** You can go one level below the API. If you say "use `useCallback` to avoid re-renders", you can explain that it only helps when the child is memoized, that the React Compiler now inserts most of this memoization automatically, and that the real cost of a re-render in React Native is the JavaScript work plus any props that change on native views during commit.
+1. **Depth on demand.** You can go one level below the API. If you say "use `useCallback` to avoid re-renders", you can explain that it only helps when the child is memoized or the function is an effect dependency, that the React Compiler now inserts most of this memoization automatically, and that the real cost of a re-render in React Native is the JavaScript work plus any props that change on native views during commit.
 2. **Trade-offs, not favourites.** You never say "Zustand is the best" or "Expo is only for prototypes". You say when each pays off, what it costs, and what you would pick for a given team and product.
 3. **Scope.** Your examples involve modules, teams, releases, crash rates, OTA rollouts, incidents and migrations, not only screens.
 4. **Both sides of the boundary.** A React Native lead is expected to be comfortable in Xcode and Android Studio: reading a native crash, writing a Turbo Native Module, fixing a Gradle or signing problem, judging when a feature should be native. This is where native and Flutter engineers have a real advantage; use it.
@@ -113,7 +113,7 @@ Every topic page uses the same parts in the same order. Knowing the order lets y
 | How it works under the hood | The engine, React or framework mechanism behind the API | Read carefully, then explain it out loud without looking |
 | Code examples | Typed, realistic TypeScript for React 19 and React Native 0.89, with Swift and Kotlin where the topic crosses the boundary | Type the important ones yourself in a sample app |
 | Pitfalls and interview traps | The answers that sound right but are wrong | Re-read the day before |
-| Interview questions | 14 to 22 questions, fundamentals first, senior last | Practise in Practice mode |
+| Interview questions | Usually 16 to 22 questions, fundamentals first, senior last | Practise in Practice mode |
 | Problem solving | Exercises with collapsed solutions | Attempt before opening |
 | Recap | 5 to 10 bullets | Final revision |
 
@@ -144,7 +144,7 @@ Solutions in problem sections start collapsed whether or not Practice mode is on
 Mark a topic as finished only when you can answer its questions in Practice mode without hesitating, not when you have read it once.
 
 > [!TIP]
-> Keep two things open while you study: a Node REPL (or the browser console) for JavaScript puzzles, and a small Expo app on a real device for React Native behaviour. Every "what does this print" question takes ten seconds to verify in the REPL, and seeing a stale closure or a double-fired effect in Strict Mode yourself sticks far better than reading about it. Run `npx create-expo-app@latest` once on day one so the sandbox is ready.
+> Keep two things open while you study: a Node REPL (or the browser console) for JavaScript puzzles, and a small Expo app on a real device for React Native behaviour. Every "what does this print" question takes ten seconds to verify in the REPL, and seeing a stale closure or a double-fired effect yourself (wrap the app in `<StrictMode>`) sticks far better than reading about it. Run `npx create-expo-app@latest` once on day one so the sandbox is ready.
 
 ## Study roadmap
 
@@ -272,7 +272,7 @@ Here is the structure applied to a question that comes up in almost every loop.
 **Question:** What happens between calling a state setter in React Native and the pixels changing on screen?
 
 - **Direct answer:** The setter schedules a re-render; React runs the affected components to compute a new element tree, diffs it against the previous one, and Fabric turns the differences into a new immutable shadow tree, lays it out with Yoga and mounts the changes on the native views on the UI thread.
-- **Mechanism:** The update is queued with a priority (a lane). Updates in the same event are batched, so three setters cause one render. In the render phase React calls your component functions on the JavaScript thread; this is pure computation with no native work. In the commit phase React hands the result to Fabric through JSI, which clones the changed nodes of the C++ shadow tree and runs Yoga layout. In the mount phase the renderer applies the minimal set of view mutations (create, update props, insert, remove) on the UI thread, and the platform draws the next frame. Effects run after commit; layout effects run before the frame is painted, which is why `useLayoutEffect` can measure and adjust without a flicker in the New Architecture.
+- **Mechanism:** The update is queued with a priority (a lane). Updates in the same event are batched, so three setters cause one render. In the render phase React calls your component functions on the JavaScript thread and, through JSI, creates or clones the matching nodes of the C++ shadow tree; no native view is touched. In the commit phase Fabric runs Yoga layout on the new shadow tree and makes it the current one, by default still on the JavaScript thread. In the mount phase the renderer applies the minimal set of view mutations (create, update props, insert, remove) on the UI thread, and the platform draws the next frame. Effects run after commit; layout effects run before the frame is painted, which is why `useLayoutEffect` can measure and adjust without a flicker in the New Architecture.
 - **Trade-off:** Re-rendering is cheap only while component functions are cheap. A state update high in the tree re-runs every descendant that is not memoized, so placement of state and memoization (now mostly automated by the React Compiler) decide performance. Work that must run every frame, such as gesture-driven animation, should not go through React state at all; it belongs on the UI thread with Reanimated or the native driver.
 - **Example:** "On a ride-tracking screen we updated the driver's position in a top-level `useState` every second, which re-rendered the whole map screen and its bottom sheet. We moved the position into a store with a selector so only the marker component subscribed, and moved the marker animation to Reanimated shared values. JavaScript frame drops on mid-range Android went from frequent to rare in the DevTools Performance panel."
 

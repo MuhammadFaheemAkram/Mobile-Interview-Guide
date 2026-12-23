@@ -106,7 +106,7 @@ A weighted matrix turns a debate about taste into a debate about weights, which 
 | Deep OS features needed (widgets, extensions) | 2 | 3 | 3 | 5 | Two widgets, written natively in any option |
 | Hiring pool in our market | 2 | 5 | 4 | 3 | Many React engineers locally |
 | Fix without store review | 1 | 5 | 2 | 1 | OTA for JavaScript |
-| **Weighted total** | | **59** | **42** | **35** | The matrix confirms the ADR; it does not replace it |
+| **Weighted total** | | **59** | **40** | **36** | The matrix confirms the ADR; it does not replace it |
 
 ### An upgrade runbook
 
@@ -158,7 +158,7 @@ Every dependency with native code sits on the critical path of every future upgr
 Architecture that is not enforced erodes. A lint rule stops feature packages from importing each other's internals, so features talk only through public entry points.
 
 ```javascript
-// eslint.config.js (flat config) in the repository root
+// eslint.config.mjs (flat config) in the repository root; the TypeScript parser comes from the base config
 export default [
   {
     files: ['packages/feature-*/src/**/*.{ts,tsx}'],
@@ -349,7 +349,7 @@ I write it as an ADR, add lint rules (no fetching in components outside query ho
 
 First I separate JS thread problems from UI thread problems, because the fixes are different.
 
-1. **Reproduce and measure.** On a mid-range Android device with a release build (never debug), record a profile in React Native DevTools' Performance panel. If JavaScript frames drop while UI frames are fine, the JS thread is overloaded: too much rendering or work in handlers. If UI frames drop, the problem is native: overdraw, large images, heavy views, layout thrash. Android Studio's profiler or Perfetto shows the UI thread.
+1. **Reproduce and measure.** Confirm it on a mid-range Android device with a release build, because development builds are much slower. React Native DevTools cannot attach to a release build, so I take a system trace of a profileable build with Android Studio or Perfetto, which shows both threads, and a JavaScript sampling profile with a library such as `react-native-release-profiler`. DevTools' Performance panel on a development build then helps find the component. If the JS thread is busy while UI frames are fine, it is too much rendering or work in handlers. If UI frames drop, the problem is native: overdraw, large images, heavy views, layout thrash.
 2. **Diff the release.** What changed in the feed? New rows, a new library, a context provider moved higher, an inline object passed into every row, a switch from FlashList to FlatList, larger images.
 3. **Common causes in order of likelihood:** rows re-rendering on every parent update (a context value or store selector that changes too often); non-recycling lists with heavy rows; images decoded at full resolution; JavaScript-driven animations in rows; work in `onViewableItemsChanged` or scroll handlers.
 4. **Fix and verify** with the same profile, then add a guard: a Reassure performance test for the row, a render-count assertion, or a scroll benchmark in end-to-end tests on a device farm.
@@ -360,7 +360,7 @@ Example: a feed regression came from a new "now playing" context placed above th
 
 Mitigate first, diagnose second, prevent third.
 
-**Minutes 0 to 30: mitigate.** Confirm the spike is tied to the update by filtering crashes by update ID or bundle version in the crash reporter. If it is, roll back: republish the previous bundle or point the channel back to it, so new launches get the known-good code. Pause any staged rollout. Post in the incident channel with a cadence for updates.
+**Minutes 0 to 30: mitigate.** Confirm the spike is tied to the update by filtering crashes by update ID or bundle version in the crash reporter. If it is, roll back: republish the previous bundle or point the channel back to it, so devices pick up the known-good code at their next update check, which with default settings usually means it runs from the launch after that. Pause any staged rollout. Post in the incident channel with a cadence for updates.
 
 **Hours 1 to 4: diagnose.** Read the top crash groups with symbolicated JavaScript stacks (source maps uploaded per update) and native stacks. The classic OTA crash is a compatibility mismatch: the new bundle calls a native method or module that exists only in a newer binary, so older binaries crash at launch. Others are a JavaScript exception in startup code, or a data migration that fails on old persisted state.
 
@@ -375,7 +375,7 @@ OTA is a release channel with its own governance, not a shortcut.
 
 **What goes over the air:** JavaScript and asset fixes, copy and small UI changes, feature flag-gated code that was reviewed and shipped dark in the store build. **What does not:** anything that changes native code or requires native changes to work, new permissions, significant new features that change what the reviewed app does, and anything that would surprise store review. This keeps us within store rules, which allow interpreted code updates that do not change the app's primary purpose.
 
-**Mechanics:** EAS Update or a self-hosted CodePush-compatible server since App Center was retired in March 2025. Channels per environment, runtime versions based on a native fingerprint, staged rollouts with crash and error thresholds, source maps uploaded per update, and a one-command rollback. Updates are code-signed where the service supports it, so a compromised CDN cannot push code.
+**Mechanics:** EAS Update, a self-hosted server that speaks the Expo Updates protocol, or a CodePush-compatible service whose client supports the New Architecture (App Center was retired in March 2025 and Microsoft's original client never did). Channels per environment, runtime versions based on a native fingerprint, staged rollouts with crash and error thresholds, source maps uploaded per update, and a one-command rollback. Updates are code-signed where the service supports it, so a compromised CDN cannot push code.
 
 **Process:** an OTA needs the same review and CI as a store release plus a smoke test on the oldest binary in the channel; a named owner approves production pushes; and we track OTA versions per session in analytics so every bug report includes the bundle.
 
@@ -387,7 +387,7 @@ I go native when the work is CPU-heavy, needs a platform API with no good librar
 
 The decision uses the threading model: if work would block the JS thread for more than a frame or two on a mid-range device, it belongs on a native thread, in a worklet, or must be chunked. And it uses ownership: native code needs reviewers who know Swift and Kotlin, tests on both platforms and a clear upgrade owner.
 
-On ownership, I set up a small platform group (often native-background engineers) that owns native modules, the build, signing and the upgrade runbook, and reviews any PR touching `ios/`, `android/`, config plugins or module specs. Feature teams can write native code, but with that review. Modules use typed TurboModule specs or the Expo Modules API, so the contract is explicit and Codegen catches mismatches at build time.
+On ownership, I set up a small platform group (often native-background engineers) that owns native modules, the build, signing and the upgrade runbook, and reviews any PR touching `ios/`, `android/`, config plugins or module specs. Feature teams can write native code, but with that review. Modules use typed TurboModule specs or the Expo Modules API, so the contract is explicit; with TurboModule specs, Codegen also catches mismatches at build time.
 
 Example: image filters were applied in JavaScript on decoded pixel arrays, taking about 900 ms on mid-range Android. A native module using the platform's image APIs took about 60 ms, and the JS thread stayed free for the UI.
 

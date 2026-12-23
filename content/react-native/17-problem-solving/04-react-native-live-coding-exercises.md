@@ -11,7 +11,7 @@ A React Native live-coding round gives you 45 to 60 minutes to build a small, re
 
 Each exercise below has the prompt as an interviewer would say it, the clarifying questions worth asking (with the answers you will usually get), a timed plan, a complete solution, what the interviewer scores, and the mistakes candidates make. The solutions are written to be typeable in the time: one or two files, small types, and only the libraries a typical Expo project already has.
 
-All code targets TypeScript 5, React 19 and React Native 0.89 with the New Architecture (the only architecture since 0.82). Where a library is used, it is the common choice in December 2026: `@shopify/flash-list` v2, `expo-image`, `react-native-safe-area-context`, `react-native-keyboard-controller`, `@react-native-async-storage/async-storage` and `@react-native-community/netinfo`. Tests use Jest with `@react-native/jest-preset` and React Native Testing Library 14, where `render`, `fireEvent` and `act` return promises and are awaited.
+All code targets strict TypeScript, React 19 and React Native 0.89 with the New Architecture (the only architecture since 0.82). Where a library is used, it is the common choice in December 2026: `@shopify/flash-list` v2, `expo-image`, `react-native-safe-area-context`, `react-native-keyboard-controller`, `@react-native-async-storage/async-storage` and `@react-native-community/netinfo`. Tests use Jest with `@react-native/jest-preset` and React Native Testing Library 14, where `render`, `fireEvent` and `act` return promises and are awaited.
 
 > [!NOTE]
 > **Coming from Flutter or iOS:** the shape of a good answer is the same as in a SwiftUI or Flutter round: state enum first, a service behind an interface, a fake for the happy path, then cancellation and edge cases. What changes is the vocabulary. The view model is usually a custom hook, `FlatList` plays the role of `ListView.builder` or `List`, effects with cleanups replace `.task` and `dispose`, and there is no main-actor checker to catch you: you guard stale async results yourself.
@@ -53,7 +53,7 @@ Six mechanisms carry most of these solutions, and interviewers probe them with f
 
 **Rendering is a function of state.** A state update schedules a re-render of that component and its children; React diffs the new element tree against the old one and Fabric applies only the differences to native views. Keeping state minimal, deriving everything else during render, and passing stable props to memoised rows is what keeps a screen fast.
 
-**Lists are virtualised windows.** `FlatList` renders only the items near the viewport (controlled by `windowSize`, measured in screens) and unmounts the rest, so each row must be cheap and keyed by a stable id. `FlashList` v2 goes further and recycles row components: a row scrolled off screen is reused for a new item with new props, so per-row local state must be reset or keyed. `onEndReached` fires when the end comes within `onEndReachedThreshold` screens, and it can fire more than once for the same end.
+**Lists are virtualised windows.** `FlatList` renders only the items near the viewport (controlled by `windowSize`, measured in screens) and unmounts the rest, so each row must be cheap and keyed by a stable id. `FlashList` v2 goes further and recycles row components: a row scrolled off screen is reused for a new item with new props, so per-row local state must be reset or keyed. `onEndReached` fires when the end comes within `onEndReachedThreshold` screens, and it fires again whenever the content height changes there, even when only a footer spinner appears.
 
 **Effects own lifetimes.** An effect starts work after a commit; its cleanup stops it before the effect runs again or when the component unmounts. A debounce is an effect whose cleanup clears the previous timer. A request is an effect whose cleanup aborts it. In development, Strict Mode runs every effect, its cleanup and the effect again, so asymmetric code shows up immediately.
 
@@ -61,7 +61,7 @@ Six mechanisms carry most of these solutions, and interviewers probe them with f
 
 **The app can be backgrounded at any moment.** JavaScript timers do not run reliably while the app is in the background on either platform. Anything time-based is computed from a stored timestamp, and `AppState` tells you when the app returns. Since React Native 0.89 there is also a `useAppState()` hook for rendering based on the current state.
 
-**The keyboard is your problem.** Neither platform moves your content out of the way for you. `react-native-keyboard-controller` (which the core team now points to, having deprecated `InputAccessoryView` in 0.88) gives consistent `KeyboardAvoidingView`, `KeyboardAwareScrollView` and sticky views on both platforms, including Android's edge-to-edge layouts. It needs a `KeyboardProvider` at the root of the app.
+**The keyboard is your problem.** Neither platform moves your content out of the way for you. `react-native-keyboard-controller` (the usual choice, now that the core `InputAccessoryView` is deprecated since 0.88) gives consistent `KeyboardAvoidingView`, `KeyboardAwareScrollView` and sticky views on both platforms, including Android's edge-to-edge layouts. It needs a `KeyboardProvider` at the root of the app.
 
 ```mermaid
 sequenceDiagram
@@ -87,13 +87,13 @@ sequenceDiagram
 > **Rendering a long list with `ScrollView` and `map`.** It renders every row up front, so memory and startup grow with the data. Use `FlatList` or `FlashList`, and say why.
 
 > [!TRAP]
-> **Index keys.** `key={index}` or no `keyExtractor` breaks identity when items are inserted at the top (a chat, a feed refresh): rows keep the wrong state and images flash. Key by a stable id from the data.
+> **Index keys.** `key={index}` breaks identity when items are inserted at the top (a chat, a feed refresh): rows keep the wrong state and images flash. Without a `keyExtractor`, `FlatList` uses `item.key`, then `item.id`, then silently falls back to the index. Key by a stable id from the data.
 
 > [!TRAP]
-> **`{count && <Text>...</Text>}` with a number or an empty string.** When `count` is `0` or the string is `''`, React renders the raw value outside a `<Text>`, which crashes React Native with "Text strings must be rendered within a `<Text>` component". Use a boolean condition: `{count > 0 ? <Text /> : null}`.
+> **`{count && <Text>...</Text>}` with a number.** When `count` is `0` or `NaN`, React renders the raw number outside a `<Text>`: "Text strings must be rendered within a `<Text>` component". React Native 0.89 logs that error in development and draws nothing, while older versions crashed and component tests still throw. An empty string renders nothing and is harmless. Use a boolean condition: `{count > 0 ? <Text /> : null}`.
 
 > [!TRAP]
-> **`onEndReached` loading the same page twice.** It fires repeatedly while the user hovers near the end and again when a short page lands. A status check from state is not enough because two events can arrive before the re-render. Guard with a ref that flips synchronously.
+> **`onEndReached` loading the same page twice.** It fires again when the content height changes near the end (a short page, a footer spinner) and when the user scrolls away and back. A status check from state is not enough because two events can arrive before the re-render. Guard with a ref that flips synchronously.
 
 > [!TRAP]
 > **Counting timer ticks.** `setInterval(() => setSeconds(s => s - 1), 1000)` drifts and stops in the background. Store the deadline and compute the remaining time from the clock on every tick.
@@ -125,7 +125,7 @@ Three layers. I debounce the query, so typing "london" sends one request instead
 
 ### Q6. How do you stop `onEndReached` from loading the same page twice?
 
-`onEndReached` can fire several times for the same end of the list: while the user's finger lingers near it, after a layout change, or right after a short page lands. So I guard `loadMore` with a ref, `inFlight.current`, set synchronously before the request starts and cleared when it settles, plus checks that there is a next cursor and that the list is not in an error state. State alone is not enough because two calls in the same frame both read the old status before the re-render. I also de-duplicate items by id when appending, because offset-based APIs can return the same row twice when data shifts.
+`onEndReached` fires once per content height, so it fires again near the same end of the list whenever that height changes (a footer spinner appears, a short page lands) and when the user scrolls away and back. So I guard `loadMore` with a ref, `inFlight.current`, set synchronously before the request starts and cleared when it settles, plus checks that there is a next cursor and that the list is not in an error state (otherwise the error footer itself fires the event again and a failure becomes a request loop). State alone is not enough because two calls in the same frame both read the old status before the re-render. I also de-duplicate items by id when appending, because offset-based APIs can return the same row twice when data shifts.
 
 ### Q7. How do you keep a list fast in a timed round?
 
@@ -141,7 +141,7 @@ Because ticks are not time. `setInterval(fn, 1000)` fires late whenever the JS t
 
 ### Q10. How do you build an offline-first feature in 45 minutes?
 
-I keep it to the essentials and name the rest. Local state is the source of truth for the UI, persisted to storage after each change; every change is also appended to an outbox of operations; a sync loop sends the outbox in order when the device is online, removes each operation after the server confirms it, and stops at the first failure to retry later. I coalesce operations per record so only the latest change is sent, I create ids on the client so records exist before the server sees them, and I show "3 changes waiting to sync" so the user trusts it. Then I name what I skipped: conflict resolution beyond last-write-wins, pulling remote changes, background sync and storage migrations.
+I keep it to the essentials and name the rest. Local state is the source of truth for the UI, persisted to storage after each change; every change is also appended to an outbox of operations; a sync loop sends the outbox in order when the device is online, removes each operation after the server confirms it, and stops at the first failure to retry later. I coalesce waiting operations per record so only the latest change is sent, I create ids on the client so records exist before the server sees them, and I show "3 changes waiting to sync" so the user trusts it. Then I name what I skipped: conflict resolution beyond last-write-wins, pulling remote changes, background sync and storage migrations.
 
 ### Q11. What do you test in a live round, and how?
 
@@ -153,7 +153,7 @@ Expo, and I say why: `create-expo-app` gives a working TypeScript project in a m
 
 ### Q13. How much accessibility do you add in a timed round?
 
-The basics, as I go, because they are cheap and interviewers notice. Pressables get `role="button"` and an `accessibilityLabel` when they only contain an icon; toggles and chips get `role="checkbox"` or `role="switch"` with `aria-checked`; error text gets `role="alert"` so screen readers announce it; touch targets are at least 44 points with `hitSlop` if needed; text uses the system font scaling (I do not disable `allowFontScaling`). For a timer I use `role="timer"` and announce the end with `AccessibilityInfo.announceForAccessibility`, rather than announcing every second.
+The basics, as I go, because they are cheap and interviewers notice. Pressables get `role="button"` and an `accessibilityLabel` when they only contain an icon; toggles and chips get `role="checkbox"` or `role="switch"` with `aria-checked`; error text gets `role="alert"`, and because the role alone does not announce anything in React Native, `aria-live="polite"` on Android and an announcement on iOS; touch targets are at least 44 points (48 on Android), with `hitSlop` if needed; text uses the system font scaling (I do not disable `allowFontScaling`). For a timer I use `role="timer"` and announce the end with `AccessibilityInfo.announceForAccessibility`, rather than announcing every second.
 
 ### Q14. What do you do when Metro or the build breaks mid-round?
 
@@ -363,7 +363,7 @@ export function UserSearchScreen({ api }: { api: UsersApi }) {
   else if (search.status === 'error') empty = <RetryRow message={search.error ?? 'Something went wrong'} onRetry={search.retry} />;
   else empty = <Text style={styles.center}>No people match "{search.forQuery}"</Text>;
 
-  let footer: React.ReactElement | null = null;
+  let footer: React.ReactElement | undefined;
   if (search.status === 'loadingMore') footer = <ActivityIndicator style={styles.footer} />;
   else if (search.status === 'error' && search.items.length > 0) {
     footer = <RetryRow message="Could not load more people" onRetry={search.retry} />;
@@ -419,10 +419,9 @@ test('a slow response for an old query never replaces the latest results', async
   jest.useFakeTimers();
   const pending: Record<string, (page: UsersPage) => void> = {};
   const api: UsersApi = {
-    search: (q, _cursor, signal) =>
-      new Promise((resolve, reject) => {
-        pending[q] = resolve;
-        signal.addEventListener('abort', () => reject(new Error('aborted')));
+    search: (q) =>
+      new Promise((resolve) => {
+        pending[q] = resolve; // ignores the abort: a response may already be on its way
       }),
   };
 
@@ -592,7 +591,10 @@ export function PhotoGridScreen({ api }: { api: PhotosApi }) {
         numColumns={columns}
         keyExtractor={(p) => p.id}
         renderItem={renderItem}
-        onEndReached={loadMore}
+        onEndReached={() => {
+          // The error footer changes the content height, which can fire this again: retry only on a tap.
+          if (status !== 'error') void loadMore();
+        }}
         onEndReachedThreshold={0.8}
         ListFooterComponent={
           status === 'loading' ? (
@@ -601,7 +603,7 @@ export function PhotoGridScreen({ api }: { api: PhotosApi }) {
             <Pressable role="button" onPress={loadMore} style={styles.footer}>
               <Text>Could not load photos. Tap to retry.</Text>
             </Pressable>
-          ) : null
+          ) : undefined
         }
       />
       <PhotoViewer photo={selected} onClose={() => setSelected(null)} />
@@ -682,7 +684,7 @@ const styles = StyleSheet.create({
 
 - An inverted list, so the newest message sits at the bottom and new messages need no scrolling logic.
 - Optimistic messages keyed by a client id, reconciled with the server echo whichever arrives first.
-- Failed messages that keep their client id, so a retry cannot create a duplicate.
+- Failed messages that keep their client id, so a retry cannot create a duplicate; messages sent one at a time, so a later one never overtakes a failed one.
 - A subscription removed in the effect cleanup; older pages loaded once at a time.
 - Keyboard handling that keeps the composer visible on both platforms.
 
@@ -717,8 +719,8 @@ type ChatState = { messages: ChatMessage[]; hasMore: boolean }; // newest first
 type ChatAction =
   | { type: 'received'; messages: ServerMessage[]; myId: string; older?: boolean; hasMore?: boolean }
   | { type: 'queued'; message: ChatMessage }
-  | { type: 'failed'; key: string }
-  | { type: 'retrying'; key: string };
+  | { type: 'failed' }
+  | { type: 'retrying' };
 
 function fromServer(m: ServerMessage, myId: string): ChatMessage {
   return { key: m.clientId ?? m.id, id: m.id, text: m.text, mine: m.authorId === myId, sentAt: m.sentAt, status: 'sent' };
@@ -740,18 +742,20 @@ function chatReducer(state: ChatState, action: ChatAction): ChatState {
           messages = [incoming, ...messages];
         }
       }
-      if (!action.older) {
-        // Clocks and networks reorder things: keep newest first by server time.
-        messages = [...messages].sort((a, b) => b.sentAt - a.sentAt);
-      }
+      // Networks reorder things: confirmed messages go newest first by server time. Unconfirmed ones
+      // only have the phone's clock, so they stay at the bottom of the screen in the order they were typed.
+      messages = [...messages].sort((a, b) =>
+        a.id === null || b.id === null ? Number(b.id === null) - Number(a.id === null) : b.sentAt - a.sentAt,
+      );
       return { messages, hasMore: action.hasMore ?? state.hasMore };
     }
     case 'queued':
       return { ...state, messages: [action.message, ...state.messages] };
     case 'failed':
     case 'retrying': {
-      const status = action.type === 'failed' ? 'failed' : 'sending';
-      return { ...state, messages: state.messages.map((m) => (m.key === action.key ? { ...m, status } : m)) };
+      // Everything still unsent waits behind the first failure. A message the echo confirmed stays 'sent'.
+      const [from, to] = action.type === 'failed' ? (['sending', 'failed'] as const) : (['failed', 'sending'] as const);
+      return { ...state, messages: state.messages.map((m) => (m.status === from ? { ...m, status: to } : m)) };
     }
   }
 }
@@ -759,7 +763,7 @@ function chatReducer(state: ChatState, action: ChatAction): ChatState {
 // ---------- Hook ----------
 function useChat(api: ChatApi, myId: string) {
   const [state, dispatch] = useReducer(chatReducer, { messages: [], hasMore: true });
-  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [history, setHistory] = useState<'idle' | 'loading' | 'error'>('idle');
   const loadingRef = useRef(false);
   const oldestId = useRef<string | null>(null);
   const hasMoreRef = useRef(true);
@@ -767,18 +771,18 @@ function useChat(api: ChatApi, myId: string) {
   const loadOlder = useCallback(async () => {
     if (loadingRef.current || !hasMoreRef.current) return;
     loadingRef.current = true;
-    setLoadingOlder(true);
+    setHistory('loading');
     try {
       const page = await api.history(oldestId.current);
       const last = page.messages[page.messages.length - 1];
       if (last) oldestId.current = last.id;
       hasMoreRef.current = page.hasMore;
       dispatch({ type: 'received', messages: page.messages, myId, older: true, hasMore: page.hasMore });
+      setHistory('idle');
     } catch {
-      // Keep what we have; the next end-reached event retries.
+      setHistory('error'); // keep what we have and offer a retry
     } finally {
       loadingRef.current = false;
-      setLoadingOlder(false);
     }
   }, [api, myId]);
 
@@ -791,40 +795,44 @@ function useChat(api: ChatApi, myId: string) {
     return unsubscribe;
   }, [api, myId]);
 
-  const deliver = useCallback(
-    async (key: string, text: string) => {
-      try {
+  // Unsent messages, oldest first. One request at a time keeps the conversation in order.
+  const outbox = useRef<{ key: string; text: string }[]>([]);
+  const sending = useRef(false);
+  const deliver = useCallback(async () => {
+    if (sending.current) return; // the running loop will pick up what was added
+    sending.current = true;
+    dispatch({ type: 'retrying' });
+    try {
+      while (outbox.current.length > 0) {
+        const { key, text } = outbox.current[0];
         const confirmed = await api.send(key, text); // the client id makes retries idempotent
+        outbox.current.shift();
         dispatch({ type: 'received', messages: [confirmed], myId });
-      } catch {
-        dispatch({ type: 'failed', key });
       }
-    },
-    [api, myId],
-  );
+    } catch {
+      dispatch({ type: 'failed' }); // stop here: later messages must not overtake this one
+    } finally {
+      sending.current = false;
+    }
+  }, [api, myId]);
 
   const send = useCallback(
     (text: string) => {
       const key = makeId();
       dispatch({ type: 'queued', message: { key, id: null, text, mine: true, sentAt: Date.now(), status: 'sending' } });
-      void deliver(key, text);
+      outbox.current.push({ key, text });
+      void deliver();
     },
     [deliver],
   );
 
-  const retry = useCallback(
-    (message: ChatMessage) => {
-      dispatch({ type: 'retrying', key: message.key });
-      void deliver(message.key, message.text);
-    },
-    [deliver],
-  );
+  const retry = useCallback(() => void deliver(), [deliver]); // starts again from the oldest unsent message
 
-  return { messages: state.messages, loadingOlder, loadOlder, send, retry };
+  return { messages: state.messages, history, loadOlder, send, retry };
 }
 
 // ---------- UI ----------
-const Bubble = memo(function Bubble({ message, onRetry }: { message: ChatMessage; onRetry: (m: ChatMessage) => void }) {
+const Bubble = memo(function Bubble({ message, onRetry }: { message: ChatMessage; onRetry: () => void }) {
   const body = (
     <View style={[styles.bubble, message.mine ? styles.mine : styles.theirs, message.status === 'sending' && styles.pending]}>
       <Text style={message.mine ? styles.mineText : undefined}>{message.text}</Text>
@@ -832,7 +840,7 @@ const Bubble = memo(function Bubble({ message, onRetry }: { message: ChatMessage
   );
   if (message.status !== 'failed') return body;
   return (
-    <Pressable role="button" accessibilityHint="Sends the message again" onPress={() => onRetry(message)}>
+    <Pressable role="button" accessibilityHint="Sends the message again" onPress={onRetry}>
       {body}
       <Text style={styles.failed}>Not sent. Tap to retry.</Text>
     </Pressable>
@@ -879,9 +887,19 @@ export function ChatScreen({ api, myId, headerHeight }: { api: ChatApi; myId: st
         data={chat.messages}
         keyExtractor={(m) => m.key}
         renderItem={renderItem}
-        onEndReached={chat.loadOlder}
+        onEndReached={() => {
+          if (chat.history !== 'error') void chat.loadOlder(); // after a failure, wait for a tap
+        }}
         onEndReachedThreshold={0.3}
-        ListFooterComponent={chat.loadingOlder ? <ActivityIndicator style={styles.older} /> : null}
+        ListFooterComponent={
+          chat.history === 'loading' ? (
+            <ActivityIndicator style={styles.older} />
+          ) : chat.history === 'error' ? (
+            <Pressable role="button" onPress={() => void chat.loadOlder()} style={styles.older}>
+              <Text>Could not load messages. Tap to retry.</Text>
+            </Pressable>
+          ) : undefined
+        }
         // Reading history: do not jump when new messages arrive; near the newest, follow them.
         maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 80 }}
         keyboardDismissMode="interactive"
@@ -915,7 +933,7 @@ const styles = StyleSheet.create({
 - **Generating a new id on retry.** The first attempt may have reached the server; a new id creates a duplicate. Reuse the client id and let the server de-duplicate.
 - **Assuming the send response arrives before the socket echo.** It often does not. Reconciling by client id in one reducer handles either order.
 - **Forgetting to unsubscribe.** In Strict Mode the screen receives every message twice; in production it keeps receiving after the user leaves.
-- **Follow-ups to expect:** persist the outbox so unsent messages survive an app restart; a "new messages" pill when the user has scrolled up; date separators; read receipts; image attachments with upload progress; very long histories with FlashList v2 (whose `maintainVisibleContentPosition` with `startRenderingFromBottom` replaces inversion); the full architecture is covered in the Design a Chat Messaging App topic.
+- **Follow-ups to expect:** persist the outbox so unsent messages survive an app restart; order by a server sequence number instead of a timestamp, and fetch what was missed after a reconnect; a "new messages" pill when the user has scrolled up; date separators; read receipts; image attachments with upload progress; very long histories with FlashList v2 (whose `maintainVisibleContentPosition` with `startRenderingFromBottom` replaces inversion); the full architecture is covered in the Design a Chat Messaging App topic.
 
 ### Problem 4: Sign-up form with validation and server errors
 
@@ -1100,6 +1118,7 @@ export function SignUpScreen({ api, onDone }: { api: SignUpApi; onDone: () => vo
       ) : null}
       <Pressable
         role="button"
+        accessibilityLabel="Create account" // the text disappears while the spinner shows
         aria-busy={submitting}
         aria-disabled={submitting}
         disabled={submitting}
@@ -1490,8 +1509,11 @@ export function useOfflineTodos(api: TodoApi) {
     latest.current = state;
   });
   const syncing = useRef(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const writes = useRef<Promise<void>>(Promise.resolve());
 
-  // 1. Hydrate once. Writes are blocked until this finishes.
+  // 1. Hydrate once. Writes are blocked until this succeeds.
   useEffect(() => {
     let cancelled = false;
     AsyncStorage.getItem(STORAGE_KEY)
@@ -1501,17 +1523,23 @@ export function useOfflineTodos(api: TodoApi) {
         dispatch({ type: 'hydrated', todos: saved?.todos ?? [], outbox: saved?.outbox ?? [] });
       })
       .catch(() => {
-        if (!cancelled) dispatch({ type: 'hydrated', todos: [], outbox: [] });
+        // Do not carry on with an empty list: the next write would erase the saved todos.
+        if (!cancelled) setLoadFailed(true);
       });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   // 2. Persist todos and outbox together after every change, never before hydration.
   useEffect(() => {
     if (!state.hydrated) return;
-    void AsyncStorage.setItem(STORAGE_KEY, JSON.stringify({ todos: state.todos, outbox: state.outbox }));
+    const payload = JSON.stringify({ todos: state.todos, outbox: state.outbox });
+    writes.current = writes.current // one after the other, so an older write cannot land last
+      .then(() => AsyncStorage.setItem(STORAGE_KEY, payload))
+      .catch(() => {
+        /* report it; the next change writes the full state again */
+      });
   }, [state.hydrated, state.todos, state.outbox]);
 
   // 3. One sync loop at a time, in order, stopping at the first failure.
@@ -1542,16 +1570,21 @@ export function useOfflineTodos(api: TodoApi) {
     });
   }, []);
 
-  // 5. Sync whenever we are online, hydrated and have something to send.
-  const pending = state.outbox.length;
+  // 5. Sync whenever we are online, hydrated and have something to send. Depend on the outbox,
+  // not its length: one operation confirmed and one added in the same render keep the length equal.
   useEffect(() => {
-    if (online && state.hydrated && pending > 0) void sync();
-  }, [online, state.hydrated, pending, sync]);
+    if (online && state.hydrated && state.outbox.length > 0) void sync();
+  }, [online, state.hydrated, state.outbox, sync]);
 
   return {
     hydrated: state.hydrated,
+    loadFailed,
+    reload: () => {
+      setLoadFailed(false);
+      setAttempt((n) => n + 1);
+    },
     todos: state.todos,
-    pending,
+    pending: state.outbox.length,
     online,
     add: (title: string) => dispatch({ type: 'add', todo: { id: makeId(), title, done: false, updatedAt: Date.now() } }),
     toggle: (id: string) => dispatch({ type: 'toggle', id, at: Date.now() }),
@@ -1613,6 +1646,11 @@ export function TodoScreen({ api }: { api: TodoApi }) {
           {todos.online ? 'Syncing' : 'Offline'}: {todos.pending} {todos.pending === 1 ? 'change' : 'changes'} waiting
         </Text>
       ) : null}
+      {todos.loadFailed ? (
+        <Pressable role="button" onPress={todos.reload}>
+          <Text style={styles.banner}>Could not load your todos. Tap to retry.</Text>
+        </Pressable>
+      ) : null}
       <TextInput
         value={draft}
         onChangeText={setDraft}
@@ -1629,7 +1667,7 @@ export function TodoScreen({ api }: { api: TodoApi }) {
         keyExtractor={(t) => t.id}
         renderItem={renderItem}
         keyboardShouldPersistTaps="handled"
-        ListEmptyComponent={todos.hydrated ? <Text style={styles.empty}>Nothing to do</Text> : null}
+        ListEmptyComponent={todos.hydrated ? <Text style={styles.empty}>Nothing to do</Text> : undefined}
       />
     </View>
   );
@@ -1650,11 +1688,11 @@ const styles = StyleSheet.create({
 
 #### Common mistakes and follow-ups
 
-- **Persisting before hydration.** The first render's empty list is written over the saved todos. Gate writes on `hydrated` and disable input until then.
+- **Persisting before hydration.** The first render's empty list is written over the saved todos. Gate writes on `hydrated` and disable input until then. A failed read counts too: treating it as "no todos" erases them on the next write.
 - **Sending the outbox in parallel.** A "create" and a later "complete" can reach the server out of order. Send one at a time.
 - **Reading state right after `dispatch` in a loop.** The ref only updates after the next commit, so the loop would resend the same operation. Track what this run sent.
 - **Assuming `isConnected` means the API is reachable.** Captive portals and flaky links exist. The sync loop must tolerate failure regardless of NetInfo, and NetInfo is a trigger, not a guarantee.
-- **Follow-ups to expect:** retry with exponential backoff while online; pulling remote changes with a `since` cursor and merging by `updatedAt`; permanent errors (a 4xx) that should not block the queue forever; moving to SQLite (`expo-sqlite` or `op-sqlite`) when the list grows; background sync with `expo-background-task`. The full design is in the Databases and Offline-First Sync topic.
+- **Follow-ups to expect:** retry with exponential backoff while online; pulling remote changes with a `since` cursor and detecting conflicts with a server version, because `updatedAt` comes from phone clocks that can be wrong; permanent errors (a 4xx) that should not block the queue forever; moving to SQLite (`expo-sqlite` or `op-sqlite`) when the list grows; background sync with `expo-background-task`. The full design is in the Databases and Offline-First Sync topic.
 
 ### Problem 7: Feed with pull to refresh
 
@@ -1893,7 +1931,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type Category = 'shoes' | 'bags' | 'accessories';
 type SortKey = 'relevance' | 'priceLow' | 'priceHigh' | 'rating';
-export type Product = { id: string; name: string; category: Category; price: number; inStock: boolean; rating: number };
+export type Product = { id: string; name: string; category: Category; price: number; inStock: boolean; rating: number }; // price: whole pounds here, minor units in production
 export type Filters = { categories: Category[]; maxPrice: number | null; inStockOnly: boolean; sort: SortKey };
 
 const CATEGORIES: Category[] = ['shoes', 'bags', 'accessories'];
@@ -2083,7 +2121,7 @@ const styles = StyleSheet.create({
   name: { fontSize: 16, fontWeight: '600' },
   empty: { alignItems: 'center', marginTop: 48, gap: 8 },
   link: { fontWeight: '600', color: '#2f6fed' },
-  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.35)' },
+  backdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.35)' },
   sheet: { position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '85%', backgroundColor: 'white', borderTopLeftRadius: 16, borderTopRightRadius: 16 },
   handle: { alignSelf: 'center', width: 36, height: 4, borderRadius: 2, backgroundColor: '#c7c7cc', marginTop: 8 },
   sheetHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 16 },
@@ -2152,13 +2190,13 @@ export function OrdersScreen({ api, navigate }: { api: OrdersApi; navigate: (o: 
 
 The problems, worst first:
 
-1. **Crash on an empty note.** `order.note && <Text>` renders `''` as a bare string when the note is empty, which throws "Text strings must be rendered within a `<Text>` component". Use `order.note ? <Text>...</Text> : null`.
-2. **Orders appear twice.** In development, Strict Mode runs the effect twice for page 1 and both responses are appended. In production, pressing "Load more" twice quickly, or a slow page 2 arriving after page 3, appends pages twice or out of order. There is no in-flight guard, no cancellation and no de-duplication.
-3. **Stale closure.** `[...orders, ...next]` reads `orders` from the render that started the request, and `orders` is missing from the dependencies. Two overlapping requests overwrite each other. Use `setOrders((prev) => ...)`.
+1. **Crash on long histories.** `ScrollView` plus `map` mounts every order at once and keeps it mounted, so a customer with thousands of orders runs a low-memory Android phone out of memory; the simulator has plenty of memory and little test data. Use `FlatList` with `onEndReached`.
+2. **Orders appear twice.** The API pages by number, so an order placed between loading page 1 and page 2 pushes the last row of page 1 onto page 2, and nothing removes duplicates by id. Index keys hide it, because React never warns about a repeated key. De-duplicate by id, and ask for a cursor-based API.
+3. **Stale closure loses pages.** `[...orders, ...next]` reads `orders` from the render that started the request. If page 3 is requested before page 2 has landed, whichever arrives last overwrites the other. Use `setOrders((prev) => ...)`, plus an in-flight guard so only one page loads at a time.
 4. **Stuck spinner and unhandled rejection.** If `api.orders` rejects, `loading` stays true forever and the rejection is unhandled. Add a `catch` and an error state with retry.
-5. **No virtualisation.** `ScrollView` plus `map` renders every order; after a few hundred, memory and frame times suffer. Use `FlatList` with `onEndReached`.
+5. **`&&` with a string in JSX.** An empty note happens to be harmless, because React renders nothing for `''`. The same pattern with a number (`order.discount && ...`) puts a bare `0` outside `<Text>`: an error in development on 0.89 and a crash on older versions. Use `order.note ? <Text>...</Text> : null`.
 6. **Index keys.** Rows keep the wrong identity when the list changes. Key by `order.id`.
-7. **Money formatting.** `toFixed(2)` ignores the currency's decimal places and the user's locale. Use `Intl.NumberFormat(locale, { style: 'currency', currency })`, which Hermes supports.
+7. **Money formatting.** `toFixed(2)` ignores the currency's decimal places and the user's locale. Use `Intl.NumberFormat(locale, { style: 'currency', currency })`, which Hermes supports. Also ask whether `total` can arrive as a string or `null`: then `toFixed` throws and crashes the screen.
 8. **Accessibility and touch.** `TouchableOpacity` with no role; prefer `Pressable` with `role="button"` and a label that reads the order meaningfully.
 
 The fixed core:
@@ -2216,7 +2254,7 @@ export function OrdersScreen({ api, navigate }: { api: OrdersApi; navigate: (o: 
   useEffect(() => {
     void loadMore();
     return () => {
-      controller.current?.abort(); // Strict Mode's first run is aborted, so page 1 lands once
+      controller.current?.abort(); // Strict Mode's first run is aborted and its response ignored
       inFlight.current = false; // and the remount is allowed to start again
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- first page only; later pages come from scrolling
@@ -2227,7 +2265,9 @@ export function OrdersScreen({ api, navigate }: { api: OrdersApi; navigate: (o: 
       data={orders}
       keyExtractor={(o) => o.id}
       renderItem={({ item }) => <OrderRow order={item} onOpen={navigate} />}
-      onEndReached={loadMore}
+      onEndReached={() => {
+        if (status !== 'error') void loadMore(); // after a failure, wait for a tap instead of looping
+      }}
       onEndReachedThreshold={0.5}
       ListFooterComponent={
         status === 'loading' ? (
@@ -2236,7 +2276,7 @@ export function OrdersScreen({ api, navigate }: { api: OrdersApi; navigate: (o: 
           <Pressable role="button" onPress={loadMore}>
             <Text>Could not load orders. Tap to retry.</Text>
           </Pressable>
-        ) : null
+        ) : undefined
       }
     />
   );
@@ -2249,7 +2289,7 @@ export function OrdersScreen({ api, navigate }: { api: OrdersApi; navigate: (o: 
 #### Common mistakes and follow-ups
 
 - **Fixing style first.** Renaming variables while a crash is on the table reads as poor prioritisation.
-- **Missing the empty-string crash.** It is the classic React Native-specific bug in review rounds; scan every `&&` in JSX for numbers and strings.
+- **Skipping the `&&` check, or calling the empty string a crash.** It is the classic React Native-specific trap in review rounds; scan every `&&` in JSX for numbers, and know that `''` renders nothing.
 - **Over-correcting.** Rewriting the whole screen in a new architecture when the interviewer asked for a review. Fix, explain, and suggest the larger refactor in words.
 - **Follow-ups to expect:** how you would have caught these earlier (Strict Mode in development, a lint rule against `&&` with non-booleans in JSX, a test that pages twice quickly); moving the pagination into TanStack Query's `useInfiniteQuery`; how you would verify the fix against the crash reports (release health in Sentry or Crashlytics, filtered by the new build).
 

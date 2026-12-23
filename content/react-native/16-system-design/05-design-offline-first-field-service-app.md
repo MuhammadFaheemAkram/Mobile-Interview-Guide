@@ -111,7 +111,7 @@ What to say while drawing:
 - **Screens never call the network for their own data.** They query SQLite. The network exists only inside the sync engine and the media service.
 - **Commands** are the only way to change data: `completeChecklistItem`, `addPartUsage`, `startJob`, `captureSignature`. Each is one SQLite transaction that updates rows and appends to the outbox.
 - **The sync engine** is JavaScript, because its rules change with the product and it benefits from OTA fixes. It runs while the app is in the foreground and opportunistically in background tasks.
-- **Background transfer for media is native.** iOS background `URLSession` and Android WorkManager keep uploading while the app is suspended or killed, with no JavaScript involved.
+- **Background transfer for media is native.** iOS background `URLSession` and Android WorkManager keep uploading while the app is suspended or killed by the system, with no JavaScript involved.
 - **The backend keeps a change log** (an append-only sequence per scope) that powers cursor-based pulls and tombstones.
 
 ### Module breakdown
@@ -150,8 +150,8 @@ What to say while drawing:
 | --- | --- | --- |
 | `jobs` | `id`, `status`, `scheduled_start`, `site_id`, `customer_id`, `template_id`, `template_version`, `assigned_to`, `server_version`, `local_dirty` | Server-assigned IDs for jobs created by dispatch |
 | `job_status_events` | `id` (client UUID), `job_id`, `from`, `to`, `occurred_at`, `device_time`, `lat`, `lng` | Append-only audit trail; never conflicts |
-| `form_responses` | `job_id`, `field_key`, `value_json`, `updated_at`, `base_server_version`, `local_dirty` | One row per field: makes field-level merge and autosave cheap |
-| `attachments` | `id` (client UUID), `job_id`, `field_key`, `local_path`, `sha256`, `bytes`, `mime`, `upload_state`, `remote_key`, `uploaded_at` | Metadata only; the file lives on disk |
+| `form_responses` | `job_id`, `field_key`, `value_json`, `base_value_json`, `base_server_version`, `updated_at`, `local_dirty` | One row per field: makes field-level merge and autosave cheap; the base value is what the three-way merge compares against |
+| `attachments` | `id` (client UUID), `job_id`, `field_key`, `local_path`, `sha256`, `bytes`, `mime`, `upload_state`, `remote_key`, `uploaded_at` | Metadata only; the file lives on disk. `local_path` is relative to the documents directory, because the absolute path of an iOS app's container can change with an app update |
 | `part_usages` | `id` (client UUID), `job_id`, `part_id`, `qty`, `serials` | Append or soft-delete |
 | `time_entries` | `id` (client UUID), `job_id`, `kind`, `started_at`, `ended_at` | Append-only with corrections as new rows |
 | `signatures` | `id`, `job_id`, `attachment_id`, `signer_name`, `signed_at`, `report_hash` | Immutable once created |
@@ -192,7 +192,7 @@ sequenceDiagram
 
 Rules:
 
-- **The transaction is the durability boundary.** Once it commits, the intent survives a crash, a force quit, an OTA reload and a dead battery. SQLite in WAL mode with `synchronous` set appropriately makes this cheap.
+- **The transaction is the durability boundary.** Once it commits, the intent survives a crash, a force quit, an OTA reload and a dead battery. WAL mode makes this cheap. Keep `synchronous` at `FULL`, SQLite's usual default: with `NORMAL` in WAL mode, the last commits can be lost when the power fails (not when the app crashes).
 - **The outbox stores intents, not table diffs**: `set_field {jobId, fieldKey, value, baseVersion}`, `add_photo {attachmentId, jobId, fieldKey, sha256}`, `transition_job {jobId, to, occurredAt}`. Intents are what the server needs to apply business rules.
 - **Coalescing**: ten edits to the same field before a push become one mutation (update the pending outbox row for that field instead of appending), which keeps the outbox small after a long offline day. Status transitions and appends are never coalesced.
 - **Ordering**: the server applies a device's mutations in `seq` order. A dependency (photo metadata before the checklist answer that references it) is satisfied by ordering, not by special cases.
@@ -228,15 +228,15 @@ There is no single strategy; there is a **policy per entity type and field**, wr
 | Data | Rule | Why |
 | --- | --- | --- |
 | Status events, time entries, photos, part usages | Append-only, no conflict; corrections are new rows | Evidence and audit |
-| Form answers | Field-level merge: technician's value wins for fields only the technician edits; for shared fields, last writer by server receipt, with the losing value kept in history | Office rarely edits answers; when it does, both values are visible |
+| Form answers | Field-level merge: technician's value wins for fields only the technician edits; for office and shared fields, the value the server already holds wins and the technician's value goes into the conflict record | Office rarely edits answers; when it does, both values are visible |
 | Job scheduling (time, assignment) | Dispatcher wins | Dispatch owns the schedule |
 | Job cancellation versus technician completion | Server accepts the completion, marks the job "completed after cancellation", flags it for review | Work done must not vanish; billing decides |
 | Notes (free text) | Keep both versions, concatenated with attribution, or a conflict record the technician resolves | Free text cannot be merged safely |
 | Signed reports | Immutable; any change after signing creates a new revision and needs a new signature | Legal |
 
-**Three-way merge per field**: each dirty field remembers the `base_server_version` it was edited from. When a pull brings a newer server version for the same entity, compare base, local and server for each field: if only local changed, keep local and leave it dirty; if only server changed, take server; if both changed to the same value, take it and clear dirty; if both changed differently, apply the rule for that field and record a conflict when a human should know.
+**Three-way merge per field**: each dirty field remembers the `base_server_version` and the value it was edited from. When a pull brings a newer server version for the same entity, compare base, local and server for each field: if only local changed, keep local and leave it dirty; if only server changed, take server; if both changed to the same value, take it and clear dirty; if both changed differently, apply the rule for that field and record a conflict when a human should know.
 
-**Server-side checks** are the real authority. A push carries `baseVersion`; the server applies the same rules and answers `applied`, `applied_with_merge` (with the resulting entity), or `rejected` with a reason (for example, the job was reassigned and the technician can no longer change it). Rejected mutations move to a **dead-letter state**, visible in the sync screen with the data preserved and exportable, never silently dropped.
+**Server-side checks** are the real authority. A push carries `baseVersion` (a newer version that came from this same device's earlier mutations is not a conflict); the server applies the same rules and answers `applied`, `applied_with_merge` (with the resulting entity), or `rejected` with a reason (for example, the job was reassigned and the technician can no longer change it). Rejected mutations move to a **dead-letter state**, visible in the sync screen with the data preserved and exportable, never silently dropped.
 
 > [!NOTE]
 > **CRDTs?** For collaborative free text or concurrent list editing, CRDTs (for example Yjs or Automerge) give automatic convergence. This domain is mostly structured fields with clear ownership and append-only evidence, so per-field rules are simpler, explainable to auditors, and cheaper to store. Mention CRDTs, then explain why the rules fit better here.
@@ -281,8 +281,8 @@ flowchart LR
 2. **Compress and resize** (for example to 2048 px on the long edge, JPEG quality around 0.7) with an image manipulation module that runs natively. Never decode full-resolution images into JavaScript.
 3. **Move the file into the app's documents directory**, not the caches directory: iOS can purge caches under storage pressure, and Android users or the system can clear cache. Compute a SHA-256 natively.
 4. **One transaction** inserts the attachment row (`upload_state = 'pending'`) and the outbox mutation that links it to the job and field. The UI shows the thumbnail from the local file immediately.
-5. **Upload** through a native background transfer module: on iOS a background `URLSession` upload task, which the system continues while the app is suspended or even terminated; on Android a WorkManager job with network and battery constraints, which survives process death and reboots. JavaScript enqueues `{attachmentId, localPath, uploadUrl, headers}` and receives completion events when it is running; the native side also persists completions so JavaScript can reconcile on the next start.
-6. **Resumable protocol**: for large files, S3 multipart upload with presigned part URLs, or a tus-style resumable endpoint, so a dropped connection resumes from the last part, not from zero. For 500 KB photos, a single presigned PUT with retry is often enough; for videos it is not.
+5. **Upload** through a native background transfer module: on iOS a background `URLSession` upload task, which the system continues while the app is suspended or even terminated by the system (if the user force-quits the app, iOS cancels its background transfers, so re-enqueue unfinished ones at the next launch); on Android a WorkManager job with network and battery constraints, which survives process death and reboots. JavaScript enqueues `{attachmentId, localPath, uploadUrl, headers}` and receives completion events when it is running; the native side also persists completions so JavaScript can reconcile on the next start.
+6. **Resumable protocol**: for large files, S3 multipart upload with presigned part URLs, or a tus-style resumable endpoint, so a dropped connection resumes from the last part, not from zero. For 500 KB photos, a single presigned PUT with retry is often enough; for videos it is not. A presigned URL can expire while a transfer waits for Wi-Fi, so an "expired" answer means asking for a new URL, not marking the photo failed.
 7. **Confirm**: the server verifies the hash and size and marks the attachment received; the next pull carries the confirmation.
 8. **Evict** local files only when uploaded **and** confirmed **and** older than a retention window (for example 7 days), and only under storage pressure. Thumbnails stay.
 
@@ -307,7 +307,7 @@ Policies: Wi-Fi-only for media by default with a technician override; a daily ce
 | Foreground sync | Immediate push and pull while the app is open | Only while visible |
 | `expo-background-task` | Periodic JavaScript task through WorkManager on Android and `BGTaskScheduler` on iOS | Minimum interval 15 minutes, inexact; iOS runs it when the system decides, often overnight or when charging; not in the simulator |
 | Silent push or FCM data message | A hint that can trigger a background task | Best effort, throttled; not a delivery guarantee |
-| Native background transfer | Uploads continue while suspended or killed | Upload and download only, no arbitrary code |
+| Native background transfer | Uploads continue while suspended or killed by the system | Upload and download only, no arbitrary code; a force quit by the user cancels them on iOS |
 | `beginBackgroundTask` style grace period | A few seconds to finish a push when the app goes to the background | Short; finish the current batch, do not start a full sync |
 
 So the honest design statement is: **the data outbox syncs whenever the app runs and opportunistically in background tasks; media uploads continue natively regardless.** Background tasks run a **bounded** sync: push the outbox, pull one or two pages, stop well before the OS deadline. On iOS, `expo-background-task` exposes an expiration listener so the task can stop cleanly.
@@ -470,6 +470,16 @@ import * as SQLite from 'expo-sqlite';
 
 export type Db = SQLite.SQLiteDatabase;
 
+let lastWrite: Promise<unknown> = Promise.resolve();
+
+/** Every write goes through here, one after another: two at once fail with "database is locked". */
+export function writeTransaction(db: Db, task: (tx: Db) => Promise<void>): Promise<void> {
+  const run = lastWrite.then(() => db.withExclusiveTransactionAsync(task));
+  lastWrite = run.catch(() => undefined); // a failed write must not block the next one
+  return run;
+}
+
+// The tables this page's code uses most; attachments, conflicts and reference data are left out.
 // Ordered migrations. Only additive ones may ship over the air (see the OTA rules).
 const MIGRATIONS: ReadonlyArray<{ version: number; sql: string }> = [
   {
@@ -487,6 +497,7 @@ const MIGRATIONS: ReadonlyArray<{ version: number; sql: string }> = [
         job_id TEXT NOT NULL,
         field_key TEXT NOT NULL,
         value_json TEXT NOT NULL,
+        base_value_json TEXT,            -- server value the first unsynced edit started from
         base_server_version INTEGER NOT NULL,
         updated_at INTEGER NOT NULL,
         local_dirty INTEGER NOT NULL DEFAULT 1,
@@ -518,7 +529,7 @@ const MIGRATIONS: ReadonlyArray<{ version: number; sql: string }> = [
 
 export async function openDatabase(): Promise<Db> {
   const db = await SQLite.openDatabaseAsync('field.db');
-  await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  await db.execAsync('PRAGMA journal_mode = WAL;');
   await migrate(db);
   return db;
 }
@@ -534,7 +545,7 @@ async function migrate(db: Db) {
   for (const m of MIGRATIONS) {
     if (m.version <= current) continue;
     // Each migration and its bookkeeping commit together or not at all.
-    await db.withExclusiveTransactionAsync(async (tx) => {
+    await writeTransaction(db, async (tx) => {
       await tx.execAsync(m.sql);
       await tx.runAsync('INSERT INTO schema_migrations (version) VALUES (?)', m.version);
     });
@@ -545,7 +556,7 @@ async function migrate(db: Db) {
 ```typescript
 // @field/commands/setFieldValue.ts
 import { randomUUID } from 'expo-crypto';
-import type { Db } from '@field/db';
+import { writeTransaction, type Db } from '@field/db';
 import { notifyTables } from '@field/db/changes';
 import { syncScheduler } from '@field/sync';
 
@@ -563,20 +574,22 @@ export async function setFieldValue(
   const valueJson = JSON.stringify(input.value);
   const coalesceKey = `set_field:${input.jobId}:${input.fieldKey}`;
 
-  await db.withExclusiveTransactionAsync(async (tx) => {
+  await writeTransaction(db, async (tx) => {
     const job = await tx.getFirstAsync<{ server_version: number }>(
       'SELECT server_version FROM jobs WHERE id = ?',
       input.jobId,
     );
     if (!job) throw new Error(`Unknown job ${input.jobId}`);
 
-    // Keep the base version of the FIRST unsynced edit, so merges compare against it.
+    // Keep the base value and version of the FIRST unsynced edit, so merges compare against them.
     await tx.runAsync(
       `INSERT INTO form_responses (job_id, field_key, value_json, base_server_version, updated_at, local_dirty)
        VALUES (?, ?, ?, ?, ?, 1)
        ON CONFLICT (job_id, field_key) DO UPDATE SET
          value_json = excluded.value_json,
          updated_at = excluded.updated_at,
+         base_value_json = CASE WHEN form_responses.local_dirty = 1
+           THEN form_responses.base_value_json ELSE form_responses.value_json END,
          base_server_version = CASE WHEN form_responses.local_dirty = 1
            THEN form_responses.base_server_version ELSE excluded.base_server_version END,
          local_dirty = 1`,
@@ -586,12 +599,17 @@ export async function setFieldValue(
       job.server_version,
       now,
     );
+    const saved = await tx.getFirstAsync<{ base: number }>(
+      'SELECT base_server_version AS base FROM form_responses WHERE job_id = ? AND field_key = ?',
+      input.jobId,
+      input.fieldKey,
+    );
 
     const payload = JSON.stringify({
       jobId: input.jobId,
       fieldKey: input.fieldKey,
       value: input.value,
-      baseVersion: job.server_version,
+      baseVersion: saved?.base ?? job.server_version,
       editedAt: now,
     });
 
@@ -628,12 +646,13 @@ The `attempts = 0` condition matters: a mutation that is already in flight must 
 
 ```typescript
 // @field/sync/scheduler.ts
-type RunReason = 'start' | 'foreground' | 'nudge' | 'online' | 'push_hint' | 'background' | 'manual';
+type RunReason = 'start' | 'foreground' | 'nudge' | 'online' | 'push_hint' | 'background' | 'manual' | 'retry';
 
 export class SyncScheduler {
   private running: Promise<void> | null = null;
   private rerun = false;
-  private nudgeTimer: ReturnType<typeof setTimeout> | null = null;
+  private failures = 0;
+  private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly runOnce: (reason: RunReason, signal: AbortSignal) => Promise<void>,
@@ -642,11 +661,19 @@ export class SyncScheduler {
 
   /** Debounced trigger used after local writes. */
   nudge() {
-    if (this.nudgeTimer) clearTimeout(this.nudgeTimer);
-    this.nudgeTimer = setTimeout(() => void this.trigger('nudge'), 1_500);
+    this.schedule('nudge', 1_500);
   }
 
-  /** At most one run at a time; a trigger during a run schedules exactly one more. */
+  private schedule(reason: RunReason, delayMs: number) {
+    if (this.timer) clearTimeout(this.timer);
+    // A failed run has already scheduled its own retry, so nothing is left to do here.
+    this.timer = setTimeout(() => void this.trigger(reason).catch(() => undefined), delayMs);
+  }
+
+  /**
+   * At most one run at a time; a trigger during a run schedules exactly one more.
+   * Rejects when the run failed; a retry is then already scheduled.
+   */
   trigger(reason: RunReason, signal: AbortSignal = new AbortController().signal): Promise<void> {
     if (!this.isOnline()) return Promise.resolve();
     if (this.running) {
@@ -658,7 +685,15 @@ export class SyncScheduler {
         do {
           this.rerun = false;
           await this.runOnce(reason, signal);
+          this.failures = 0;
         } while (this.rerun && !signal.aborted);
+        // This run was cut short, but the trigger that arrived during it still counts.
+        if (this.rerun) this.schedule('retry', 0);
+      } catch (error) {
+        this.failures += 1;
+        const cap = Math.min(300_000, 2_000 * 2 ** Math.min(this.failures, 8));
+        this.schedule('retry', Math.random() * cap); // exponential backoff with jitter
+        throw error;
       } finally {
         this.running = null;
       }
@@ -672,7 +707,7 @@ export class SyncScheduler {
 
 ```typescript
 // @field/sync/runOnce.ts
-import type { Db } from '@field/db';
+import { writeTransaction, type Db } from '@field/db';
 import { notifyTables } from '@field/db/changes';
 import { applyServerRecord } from './merge';
 import { api, AuthError } from './api';
@@ -693,31 +728,36 @@ export async function runOnce(db: Db, signal: AbortSignal): Promise<void> {
       authEvents.emit('reauth_required');
       return;
     }
-    throw error; // the caller backs off with jitter
+    throw error; // the scheduler backs off with jitter
   }
 }
 
+type OutboxRow = {
+  seq: number;
+  mutation_id: string;
+  op: string;
+  payload_json: string;
+  schema_version: number;
+};
+
 async function pushOutbox(db: Db, signal: AbortSignal) {
   while (!signal.aborted) {
-    const batch = await db.getAllAsync<{
-      seq: number;
-      mutation_id: string;
-      op: string;
-      payload_json: string;
-      schema_version: number;
-    }>(
-      `SELECT seq, mutation_id, op, payload_json, schema_version
-       FROM outbox WHERE state = 'pending' ORDER BY seq LIMIT ?`,
-      PUSH_BATCH,
-    );
+    let batch: OutboxRow[] = [];
+    // Read and mark as attempted in ONE transaction. Between two separate steps, setFieldValue
+    // could still coalesce into a row whose old payload we are about to send, and lose that edit.
+    await writeTransaction(db, async (tx) => {
+      batch = await tx.getAllAsync<OutboxRow>(
+        `SELECT seq, mutation_id, op, payload_json, schema_version
+         FROM outbox WHERE state = 'pending' ORDER BY seq LIMIT ?`,
+        PUSH_BATCH,
+      );
+      if (batch.length === 0) return;
+      await tx.runAsync(
+        `UPDATE outbox SET attempts = attempts + 1 WHERE state = 'pending' AND seq <= ?`,
+        batch[batch.length - 1].seq,
+      );
+    });
     if (batch.length === 0) return;
-
-    // Mark as attempted before sending, so coalescing never rewrites an in-flight payload.
-    await db.runAsync(
-      `UPDATE outbox SET attempts = attempts + 1 WHERE seq BETWEEN ? AND ?`,
-      batch[0].seq,
-      batch[batch.length - 1].seq,
-    );
 
     const results = await api.push(
       batch.map((m) => ({
@@ -728,11 +768,13 @@ async function pushOutbox(db: Db, signal: AbortSignal) {
       })),
       signal,
     ); // the server applies in order and de-duplicates by mutationId
+    if (results.length === 0) throw new Error('Push answered without results'); // back off, do not spin
 
-    await db.withExclusiveTransactionAsync(async (tx) => {
+    await writeTransaction(db, async (tx) => {
       for (const r of results) {
         if (r.status === 'applied' || r.status === 'applied_with_merge') {
           await tx.runAsync('DELETE FROM outbox WHERE mutation_id = ?', r.mutationId);
+          // Clears local_dirty only for fields with no other outbox row: a newer edit may be waiting.
           if (r.entity) await applyServerRecord(tx, r.entity, { fromPush: true });
         } else {
           // Rejected: keep the data, move it aside, surface it in the sync screen.
@@ -763,18 +805,20 @@ async function pullScope(db: Db, scope: string, signal: AbortSignal) {
     // Apply in small transactions and yield, so the UI stays responsive.
     for (let i = 0; i < page.changes.length; i += APPLY_CHUNK) {
       const chunk = page.changes.slice(i, i + APPLY_CHUNK);
-      await db.withExclusiveTransactionAsync(async (tx) => {
+      await writeTransaction(db, async (tx) => {
         for (const change of chunk) await applyServerRecord(tx, change, { fromPush: false });
       });
       await yieldToEventLoop();
     }
 
     // Advance the cursor only after the whole page is applied.
-    await db.runAsync(
-      'INSERT INTO sync_cursors (scope, cursor) VALUES (?, ?) ON CONFLICT (scope) DO UPDATE SET cursor = excluded.cursor',
-      scope,
-      page.nextCursor,
-    );
+    await writeTransaction(db, async (tx) => {
+      await tx.runAsync(
+        'INSERT INTO sync_cursors (scope, cursor) VALUES (?, ?) ON CONFLICT (scope) DO UPDATE SET cursor = excluded.cursor',
+        scope,
+        page.nextCursor,
+      );
+    });
     notifyTables(['jobs', 'form_responses', 'attachments', 'parts']);
     cursor = page.nextCursor;
     if (!page.hasMore) return;
@@ -820,16 +864,18 @@ export function mergeField<T>({ base, local, server, owner }: FieldMergeInput<T>
 }
 ```
 
-`JSON.stringify` equality is fine for small field values with stable key order; for objects whose key order may differ, use a structural equality helper.
+`JSON.stringify` equality is fine for small field values with stable key order; for objects whose key order may differ, use a structural equality helper. When the result says `keepDirty: false`, the caller also deletes that field's unsent outbox row in the same transaction, otherwise the next push would send the losing value anyway.
 
 ### Storing photos durably and handing them to native upload
 
 ```typescript
 // @field/media/storePhoto.ts
 import { Directory, File, Paths } from 'expo-file-system';
-import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { randomUUID } from 'expo-crypto';
-import type { Db } from '@field/db';
+import { writeTransaction, type Db } from '@field/db';
+import { notifyTables } from '@field/db/changes';
+import { syncScheduler } from '@field/sync';
 import NativeTransfer from '@field/native-transfer';
 import { mediaQueue } from './mediaQueue';
 
@@ -842,24 +888,22 @@ export async function storePhoto(
   if (!attachmentsDir.exists) attachmentsDir.create();
 
   // Resize and compress natively; JavaScript only sees a file URI.
-  const compressed = await manipulateAsync(input.capturedUri, [{ resize: { width: 2048 } }], {
-    compress: 0.7,
-    format: SaveFormat.JPEG,
-  });
+  const image = await ImageManipulator.manipulate(input.capturedUri).resize({ width: 2048 }).renderAsync();
+  const compressed = await image.saveAsync({ compress: 0.7, format: SaveFormat.JPEG });
 
   const attachmentId = randomUUID();
   const stored = new File(attachmentsDir, `${attachmentId}.jpg`);
-  new File(compressed.uri).move(stored); // durable location
+  await new File(compressed.uri).move(stored); // durable location, finished before we hash it
   const sha256 = await NativeTransfer.sha256(stored.uri); // hashed natively, no bytes in JS
 
-  await db.withExclusiveTransactionAsync(async (tx) => {
+  await writeTransaction(db, async (tx) => {
     await tx.runAsync(
       `INSERT INTO attachments (id, job_id, field_key, local_path, sha256, bytes, mime, upload_state)
        VALUES (?, ?, ?, ?, ?, ?, 'image/jpeg', 'pending')`,
       attachmentId,
       input.jobId,
       input.fieldKey,
-      stored.uri,
+      `attachments/${stored.name}`, // relative: the absolute iOS path can change with an app update
       sha256,
       stored.size ?? 0,
     );
@@ -873,13 +917,15 @@ export async function storePhoto(
     );
   });
 
+  notifyTables(['attachments', 'outbox']);
+  syncScheduler.nudge();
   // The media queue asks the server for an upload URL, then enqueues a native background upload.
   mediaQueue.kick();
   return attachmentId;
 }
 ```
 
-The resize call here uses the classic `manipulateAsync` function; newer `expo-image-manipulator` versions also offer a contextual API, and either is fine. The key properties are native compression, a durable directory, a native hash and one transaction for metadata plus outbox.
+Older code uses `manipulateAsync`, which is deprecated in favour of the contextual API shown here. If the app dies between the move and the transaction, the file is an orphan without a row; a sweep at startup removes it. The key properties are native compression, a durable directory, a native hash and one transaction for metadata plus outbox.
 
 ### Background task registration
 
@@ -898,6 +944,7 @@ TaskManager.defineTask(FIELD_SYNC_TASK, async () => {
   try {
     const db = await getDatabase(); // opens and migrates if this is a cold background launch
     // Push the outbox and pull at most two pages; stop long before the OS deadline.
+    // It goes through syncScheduler, so it joins a running sync instead of starting a second one.
     await runBoundedSync(db, { maxPullPages: 2, budgetMs: 20_000 });
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch {
@@ -963,7 +1010,7 @@ The technician's completion is local first, so they finish normally and get thei
 
 ### Q6. How do you resolve conflicts on form answers?
 
-Per field, with a three-way merge. Each dirty field remembers the server version it was edited from. When a newer server version arrives, I compare base, local and server: only local changed means keep local and stay dirty; only server changed means take server; both changed to the same value means take it; both changed differently means apply the field's ownership rule. Technician-owned fields keep the local value, office-owned fields take the server value, and in both cases the losing value goes into a conflict record so nothing is silently lost. Evidence like photos, time entries and status events are append-only and never conflict. The server runs the same rules authoritatively and can answer with a merged entity.
+Per field, with a three-way merge. Each dirty field remembers the server version it was edited from. When a newer server version arrives, I compare base, local and server: only local changed means keep local and stay dirty; only server changed means take server; both changed to the same value means take it; both changed differently means apply the field's ownership rule. Technician-owned fields keep the local value, office-owned and shared fields take the server value, and in both cases the losing value goes into a conflict record so nothing is silently lost. Evidence like photos, time entries and status events are append-only and never conflict. The server runs the same rules authoritatively and can answer with a merged entity.
 
 ### Q7. Why not CRDTs?
 
@@ -971,7 +1018,7 @@ CRDTs guarantee convergence without coordination and are great for collaborative
 
 ### Q8. How do you handle photos?
 
-They get their own pipeline. I compress and resize natively, move the file into the documents directory rather than caches, hash it natively, and in one transaction insert an attachment row and an outbox mutation linking it to the job and field. The UI shows the local file immediately. Uploads go through a native background transfer module: background `URLSession` on iOS and WorkManager on Android, so they continue when the app is suspended or killed. JavaScript only handles paths and metadata, never bytes. Large files use resumable or multipart uploads. The server verifies the hash, and files are evicted locally only after confirmation and a retention period, under storage pressure. Job completion does not wait for uploads; the server tracks the job as completed with media pending.
+They get their own pipeline. I compress and resize natively, move the file into the documents directory rather than caches, hash it natively, and in one transaction insert an attachment row and an outbox mutation linking it to the job and field. The UI shows the local file immediately. Uploads go through a native background transfer module: background `URLSession` on iOS and WorkManager on Android, so they continue when the app is suspended or killed by the system; unfinished ones are re-enqueued at launch, because a force quit cancels them on iOS. JavaScript only handles paths and metadata, never bytes. Large files use resumable or multipart uploads. The server verifies the hash, and files are evicted locally only after confirmation and a retention period, under storage pressure. Job completion does not wait for uploads; the server tracks the job as completed with media pending.
 
 ### Q9. Can you rely on background sync in React Native?
 

@@ -14,7 +14,7 @@ A React Native coding round comes in one of two flavours, and many companies mix
 
 What makes it a *JavaScript* round is the cost model and the traps. An interviewer who writes TypeScript daily will notice at once if you sort numbers with a bare `sort()`, use `shift()` as a queue in a BFS, or build a 2D grid with `Array(n).fill([])`. They will also notice whether your async utilities clean up their timers, handle rejection, and can be cancelled.
 
-Every problem below has a statement, the approach and complexity in the open, a collapsed solution, and the follow-ups interviewers ask next. Cover the solution, set a timer (15 minutes for the easier problems, 25 for the rest), and talk while you type. The solutions are TypeScript 5.x in strict mode and use only standard language features and globals that a React Native 0.89 app has (newer syntax such as private `#fields` is compiled by the React Native Babel preset where the engine needs it), so you can paste them into a project, a Jest test or a plain `node` script.
+Every problem below has a statement, the approach and complexity in the open, a collapsed solution, and the follow-ups interviewers ask next. Cover the solution, set a timer (15 minutes for the easier problems, 25 for the rest), and talk while you type. The solutions are TypeScript in strict mode and use only standard language features and globals that a React Native 0.89 app has (newer syntax such as private `#fields` is compiled by the React Native Babel preset where the engine needs it), so you can paste them into a project, a Jest test or a `node` script. (React Native's own type definitions do not declare `queueMicrotask` and `performance`, so a project may need a one-line `declare`.)
 
 > [!NOTE]
 > **Coming from Flutter or iOS:** JavaScript has one thread for your code, just like a Dart isolate, and an event loop with a microtask queue, just like Dart's. A `Promise` is a Dart `Future` or a Swift `Task` value that has already started. What is missing compared with Swift and Dart is a standard library of data structures: there is no heap, deque or sorted map. You will write a small heap and a head-index queue yourself, and saying that out loud is part of the answer.
@@ -50,7 +50,7 @@ You need the cost model of the built-in types. These facts decide whether your s
 
 ### Arrays
 
-A JavaScript array is an object with integer-like keys and a `length`. Engines, Hermes included, store dense arrays of similar values in contiguous memory, so indexing is O(1). `push` and `pop` are amortised O(1). `shift`, `unshift` and `splice` in the middle move every later element, so they are O(n). **There is no deque**: a BFS that calls `queue.shift()` in a loop is O(n²). Use an array plus a `head` index instead.
+A JavaScript array is an object with integer-like keys and a `length`. Engines, Hermes included, store dense arrays of similar values in contiguous memory, so indexing is O(1). `push` and `pop` are amortised O(1). `shift`, `unshift` and `splice` in the middle move every later element, so they are O(n). **There is no deque**: a BFS that calls `queue.shift()` in a loop can become O(n²). Use an array plus a `head` index instead.
 
 Arrays can have **holes**. `new Array(3)` has length 3 and no elements, and `map` skips holes, so `new Array(3).map(() => 0)` is still three holes. Use `Array.from({ length: 3 }, () => 0)` or `new Array(3).fill(0)`.
 
@@ -279,7 +279,7 @@ test('debounce fires once with the last arguments', () => {
 > **Sorting numbers without a comparator.** `sort()` compares strings, so `[10, 9, 1].sort()` is `[1, 10, 9]`. It also mutates the array you were given, which can break the caller or a React state value. Copy first (`[...arr].sort(...)`) and always pass a comparator.
 
 > [!TRAP]
-> **`shift()` as a queue.** Each call is O(n), so a BFS over a 1,000 by 1,000 grid turns into a 10^12 operation. Use a head index or the `Queue` class above.
+> **`shift()` as a queue.** Each call moves every node still waiting, so a BFS that has thousands of nodes queued at once pays that cost on every step, up to O(n²) in total. Use a head index or the `Queue` class above.
 
 > [!TRAP]
 > **`Array(n).fill([])` and `Array(n).fill({})`.** Every slot holds the same object. Use `Array.from({ length: n }, () => [])`.
@@ -303,7 +303,7 @@ test('debounce fires once with the last arguments', () => {
 
 ### Q1. Why does `[10, 9, 1].sort()` return `[1, 10, 9]`, and what do you write instead?
 
-Without a comparator, `sort` converts every element to a string and compares UTF-16 code units, so `"10"` sorts before `"9"` because `"1"` is less than `"9"`. It also sorts in place and returns the same array. For numbers I write `[...values].sort((a, b) => a - b)`: the copy protects the caller, and the comparator returns a negative, zero or positive number. For several keys I chain them with `||`, for example `(a, b) => b.count - a.count || a.name.localeCompare(b.name)`. `toSorted` is the non-mutating ES2023 method; in a React Native codebase I check that the Hermes version in use supports it before relying on it, otherwise the copy and sort is the portable choice. The specification requires a stable sort since ES2019, so equal elements keep their relative order.
+Without a comparator, `sort` converts every element to a string and compares UTF-16 code units, so `"10"` sorts before `"9"` because `"1"` is less than `"9"`. It also sorts in place and returns the same array. For numbers I write `[...values].sort((a, b) => a - b)`: the copy protects the caller, and the comparator returns a negative, zero or positive number. For several keys I chain them with `||`, for example `(a, b) => b.count - a.count || a.name.localeCompare(b.name)`. `toSorted` is the non-mutating ES2023 method; React Native adds it at runtime where the engine lacks it, but its default TypeScript `lib` does not include it, so copy and sort is the choice that works everywhere. The specification requires a stable sort since ES2019, so equal elements keep their relative order.
 
 ### Q2. What does `length` count in a JavaScript string, and how do you iterate characters safely?
 
@@ -315,7 +315,7 @@ Without a comparator, `sort` converts every element to a string and compares UTF
 
 ### Q4. What does `shift` cost, and how do you implement a queue?
 
-`shift` removes the first element and moves every other element down one slot, so it is O(n). In a BFS that does it once per node, the algorithm becomes O(n²). JavaScript has no deque, so I keep an array and a `head` index: enqueue is `push`, dequeue reads `items[head++]`. If the queue lives a long time, I compact it occasionally by slicing off the consumed part. For a short-lived queue inside one function, the array plus index is enough and I say that the consumed slots are released when the function returns.
+`shift` removes the first element and moves every other element down one slot, so it is O(n). In a BFS that does it once per node, the algorithm becomes O(n²) when many nodes wait at once. JavaScript has no deque, so I keep an array and a `head` index: enqueue is `push`, dequeue reads `items[head++]`. If the queue lives a long time, I compact it occasionally by slicing off the consumed part. For a short-lived queue inside one function, the array plus index is enough and I say that the consumed slots are released when the function returns.
 
 ### Q5. What number pitfalls matter in coding rounds?
 
@@ -335,15 +335,15 @@ The JSON round trip drops `undefined`, functions and symbols, turns `Date` into 
 
 ### Q9. Why limit concurrency instead of calling `Promise.all` on everything?
 
-`Promise.all(items.map(load))` starts every request at once. On a phone that means hundreds of sockets competing for a slow radio, a burst of memory for responses, server rate limits, and the first screen's requests queued behind prefetching. A pool with a limit of four to eight keeps the pipe full without flooding it, and lets you put user-visible work first. The implementation is a few workers that pull the next index from a shared counter, which is safe because JavaScript runs one piece of code at a time and there is no `await` between reading and incrementing the counter. I also decide the failure policy up front: fail fast and stop pulling, or collect every result with `allSettled` semantics.
+`Promise.all(items.map(load))` starts every request at once. The native HTTP layer does not open hundreds of connections (OkHttp on Android runs at most five requests per host by default); it queues the rest in an order you do not control, so the first screen's requests can wait behind prefetching. You also risk a burst of memory for responses and hitting server rate limits. A pool with a limit of four to eight keeps the pipe full without flooding it, and lets you put user-visible work first. The implementation is a few workers that pull the next index from a shared counter, which is safe because JavaScript runs one piece of code at a time and there is no `await` between reading and incrementing the counter. I also decide the failure policy up front: fail fast and stop pulling, or collect every result with `allSettled` semantics.
 
 ### Q10. What is exponential backoff with jitter, and why does the jitter matter?
 
-Exponential backoff waits longer after each failure, for example 200 ms, 400 ms, 800 ms, capped at some maximum. Without jitter, every client that failed at the same moment retries at the same moment, so a server that was recovering gets the same spike again and again: the thundering herd. Full jitter picks a random delay between zero and the backoff cap, which spreads retries out. On mobile I add three rules: only retry errors that can succeed later (timeouts, 5xx, 429 with `Retry-After`), never retry non-idempotent requests unless they carry an idempotency key, and stop when the screen goes away by passing an `AbortSignal`.
+Exponential backoff waits longer after each failure, for example 200 ms, 400 ms, 800 ms, capped at some maximum. Without jitter, every client that failed at the same moment retries at the same moment, so a server that was recovering gets the same spike again and again: the thundering herd. Full jitter picks a random delay between zero and the backoff cap, which spreads retries out. On mobile I add three rules: only retry errors that can succeed later (timeouts, connection failures, 408, 429 and 5xx, waiting at least `Retry-After` when it is sent), never retry non-idempotent requests unless they carry an idempotency key, and stop when the screen goes away by passing an `AbortSignal`.
 
 ### Q11. How do you cancel async work in JavaScript?
 
-Promises themselves cannot be cancelled; you cancel the work behind them. The standard tool is `AbortController`: the caller creates a controller, passes `controller.signal` down, and calls `abort()`. `fetch` rejects with an `AbortError` when its signal aborts, and my own utilities such as `sleep` and `retry` listen for the `abort` event, clear their timers and reject. In React the controller usually lives in an effect, and the effect's cleanup calls `abort()`, which also prevents a stale response from overwriting newer state. For work that cannot be interrupted, the fallback is a flag or a request id that makes the result be ignored when it arrives.
+Promises themselves cannot be cancelled; you cancel the work behind them. The standard tool is `AbortController`: the caller creates a controller, passes `controller.signal` down, and calls `abort()`. `fetch` rejects when its signal aborts, with an `AbortError` in React Native's own `fetch` and a `FetchError` in Expo's, so I check `signal.aborted` rather than the error name. My own utilities such as `sleep` and `retry` listen for the `abort` event, clear their timers and reject. In React the controller usually lives in an effect, and the effect's cleanup calls `abort()`. I also check `signal.aborted` after the last `await`, before setting state, because a response that has already arrived could otherwise overwrite newer state. For work that cannot be interrupted, the fallback is a flag or a request id that makes the result be ignored when it arrives.
 
 ### Q12. When do you switch from recursion to iteration?
 
@@ -359,7 +359,7 @@ A debounce written with arrow functions calls `fn(...args)` with no receiver, so
 
 ### Q15. When do you write these utilities yourself, and when do you import a library?
 
-In an interview I write them, because that is the exercise. In production I prefer a well-tested library for anything with edge cases, such as `debounce` with leading, trailing and `maxWait`, or deep equality, but bundle size matters on mobile. Metro has historically not tree-shaken unused exports the way web bundlers do, so importing the whole of a large utility library pulls all of it into the bundle, and with Hermes bytecode that is more to load at startup. I import per-function paths or pick a smaller modern library, and I keep a short list of approved utilities in the shared package so teams do not ship three different `debounce` implementations.
+In an interview I write them, because that is the exercise. In production I prefer a well-tested library for anything with edge cases, such as `debounce` with leading, trailing and `maxWait`, or deep equality, but bundle size matters on mobile. Metro has historically not tree-shaken unused exports the way web bundlers do, so importing the whole of a large utility library pulls all of it into the bundle, which means a larger download and more module code to run at startup. I import per-function paths or pick a smaller modern library, and I keep a short list of approved utilities in the shared package so teams do not ship three different `debounce` implementations.
 
 ### Q16. How do you keep algorithmic work from causing jank in a React Native app?
 
@@ -452,7 +452,7 @@ Write `throttle(fn, interval)`. The first call runs at once. Further calls withi
 export function throttle<A extends unknown[]>(
   fn: (...args: A) => void,
   interval: number,
-  now: () => number = Date.now, // Injected so tests can control time.
+  now: () => number = () => performance.now(), // Monotonic; injected so tests can control time.
 ): ((...args: A) => void) & { cancel(): void } {
   let lastRun = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -499,6 +499,7 @@ export function throttle<A extends unknown[]>(
 
 **Follow-ups.**
 
+- *Why not `Date.now()`?* If the user moves the device clock back an hour, `remaining` becomes more than an hour and the throttle goes silent. A monotonic clock cannot do that.
 - *Why not just `setInterval`?* It keeps firing when nothing happens and keeps the JS thread busy.
 - *Throttle with `requestAnimationFrame`:* for work that should run at most once per frame, schedule with `requestAnimationFrame` instead of a fixed interval.
 - *Timer drift:* timers run no earlier than requested but can run late when the JS thread is busy, so compute `remaining` from the clock, as here, rather than assuming the previous timer was on time.
@@ -507,7 +508,7 @@ export function throttle<A extends unknown[]>(
 
 Write `sleep(ms, signal?)` that resolves after `ms` and rejects early if the signal aborts. Then write `withTimeout(run, ms)` that calls `run(signal)` and rejects with a `TimeoutError` if it takes longer than `ms`, aborting the underlying work.
 
-**Approach.** A promise around `setTimeout`, plus an `abort` listener that clears the timer. For the timeout, own an `AbortController`, abort it when the timer fires, and race the work against the timer.
+**Approach.** A promise around `setTimeout`, plus an `abort` listener that clears the timer. For the timeout, own an `AbortController`, race the work against the timer, and when the timer fires reject first, then abort.
 
 **Complexity.** O(1).
 
@@ -553,8 +554,8 @@ export async function withTimeout<T>(
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
+      reject(new TimeoutError(ms)); // First, or the work's own AbortError can win the race.
       controller.abort(); // Stop the real work, not just stop waiting for it.
-      reject(new TimeoutError(ms));
     }, ms);
   });
   try {
@@ -608,7 +609,9 @@ export async function retry<T>(
   }
 }
 
-// Example policy for HTTP: retry network failures, 429 and 5xx, never other 4xx.
+// Example policy for HTTP: retry 408, 429 and 5xx, never other 4xx.
+// Anything that is not an HttpError counts as a network failure here, so parse the body
+// outside `task`, or a JSON error would be retried too.
 class HttpError extends Error {
   status: number;
   constructor(status: number) {
@@ -617,7 +620,7 @@ class HttpError extends Error {
   }
 }
 const isRetryable = (error: unknown) =>
-  !(error instanceof HttpError) || error.status === 429 || error.status >= 500;
+  !(error instanceof HttpError) || error.status === 408 || error.status === 429 || error.status >= 500;
 ```
 
 **Notes.** `return await` inside `try` is required: `return task(attempt)` would return the promise before it settles and the `catch` would never see a rejection. Say this; it is a classic follow-up.
@@ -728,13 +731,13 @@ slowSquare(2); slowSquare(3); slowSquare(2); slowSquare(4); slowSquare(3);
 console.log(calls); // 4: the second slowSquare(3) recomputes because 3 was evicted
 ```
 
-**Notes.** A single object argument is keyed by identity, which is correct for immutable data and wrong for objects that are mutated in place. `JSON.stringify` as a default key is convenient but slow for large arguments and depends on property order.
+**Notes.** A single object argument is keyed by identity, which is correct for immutable data and wrong for objects that are mutated in place. `JSON.stringify` as a default key is convenient but slow for large arguments, depends on property order, and cannot tell `undefined`, `null` and `NaN` apart inside the argument list.
 
 **Follow-ups.** Use a `WeakMap` when the argument is an object and the cache should not keep it alive. Contrast with `useMemo`, which caches only the last result for one component instance, and with the React Compiler, which inserts that kind of memoisation automatically (covered in the Memoization and the React Compiler topic).
 
 ### Problem 7: Cache async results and share in-flight requests
 
-Write `cachedFetcher(load, ttlMs)`. Concurrent calls for the same key share one request. Successful results are reused until they expire. A failed request is not cached.
+Write `cachedFetcher(load, ttlMs)`. Concurrent calls for the same key share one request, however long it takes. Successful results are reused for `ttlMs` after they arrive. A failed request is not cached.
 
 **Approach.** Cache the *promise*, not the value, at the moment the request starts. That single decision gives you in-flight deduplication for free. Remove the entry if the promise rejects.
 
@@ -748,19 +751,31 @@ export function cachedFetcher<K, V>(
   ttlMs: number,
   now: () => number = Date.now,
 ) {
-  const cache = new Map<K, { promise: Promise<V>; expiresAt: number }>();
+  type Entry = { promise: Promise<V>; loadedAt?: number }; // No loadedAt: still in flight.
+  const cache = new Map<K, Entry>();
+
+  const isUsable = (entry: Entry) => {
+    if (entry.loadedAt === undefined) return true; // Always share a running request.
+    const age = now() - entry.loadedAt;
+    return age >= 0 && age < ttlMs; // Negative age: the device clock moved back.
+  };
 
   return (key: K): Promise<V> => {
     const hit = cache.get(key);
-    if (hit && hit.expiresAt > now()) return hit.promise;
+    if (hit && isUsable(hit)) return hit.promise;
 
-    const promise = load(key);
-    cache.set(key, { promise, expiresAt: now() + ttlMs });
-    promise.catch(() => {
-      // Only evict if a newer request has not replaced this entry meanwhile.
-      if (cache.get(key)?.promise === promise) cache.delete(key);
-    });
-    return promise;
+    const entry: Entry = { promise: load(key) };
+    cache.set(key, entry);
+    entry.promise.then(
+      () => {
+        entry.loadedAt = now();
+      },
+      () => {
+        // Only evict if a newer request has not replaced this entry meanwhile.
+        if (cache.get(key) === entry) cache.delete(key);
+      },
+    );
+    return entry.promise;
   };
 }
 
@@ -773,7 +788,7 @@ await Promise.all([getUser('7'), getUser('7'), getUser('7')]);
 console.log(requests); // 1
 ```
 
-**Notes.** The `catch` attached for eviction also marks the promise as handled, but callers still receive the rejection because they hold the same promise. The identity check prevents an old failure from deleting a newer, successful entry.
+**Notes.** The rejection handler attached for eviction does not hide the error: callers still receive the rejection because they hold the same promise. Starting the TTL when the request starts is a common bug: a request slower than the TTL is then sent twice. The identity check prevents an old failure from deleting a newer, successful entry.
 
 **Follow-ups.** Stale-while-revalidate (return the stale value and refresh in the background), a maximum size, invalidation by key prefix after a mutation. At that point you are rebuilding TanStack Query, and the senior answer says so: in an app, use the query library; this function is what it does at its core (covered in the TanStack Query and Server State topic).
 
@@ -874,7 +889,7 @@ lru.set('a', 1); lru.set('b', 2); lru.get('a'); lru.set('c', 3);
 console.log(lru.get('b'), lru.get('a')); // undefined 1
 ```
 
-**Follow-ups.** Size by bytes instead of count (an image cache), add TTL per entry, and make it observable for a React component with `useSyncExternalStore`. On a phone, also clear or shrink caches on memory warnings, which in React Native arrive through `AppState`'s `memoryWarning` event.
+**Follow-ups.** Size by bytes instead of count (an image cache), add TTL per entry, and make it observable for a React component with `useSyncExternalStore`. On a phone, also clear or shrink caches on memory warnings. On iOS they arrive through `AppState`'s `memoryWarning` event; Android in 0.89 never sends it, so there you need a native `onTrimMemory` hook or a strict size limit.
 
 ### Functional utilities
 
@@ -884,14 +899,14 @@ Write `curry(fn)` so that `curry((a: number, b: number, c: number) => a + b + c)
 
 **Approach.** At runtime, collect arguments until there are at least `fn.length`, then call `fn`. At the type level, a recursive conditional type peels one parameter at a time.
 
-**Complexity.** O(n) for n parameters.
+**Complexity.** O(n²) copying for n parameters, because each step copies the arguments so far; n is tiny in practice.
 
 #### Solution
 
 ```typescript
 type Curried<A extends unknown[], R> = A extends [infer Head, ...infer Rest]
   ? (arg: Head) => Rest extends [] ? R : Curried<Rest, R>
-  : R;
+  : () => R; // No parameters: the runtime still returns a function.
 
 export function curry<A extends unknown[], R>(fn: (...args: A) => R): Curried<A, R> {
   const collect =
@@ -919,7 +934,7 @@ Write `flatten(input, depth = Infinity)` without using `Array.prototype.flat`, p
 
 **Approach.** Recursively, push non-arrays and descend into arrays while `depth > 0`. Iteratively, use a stack and push children in reverse order so they pop in the original order.
 
-**Complexity.** O(n) over all elements and nested arrays.
+**Complexity.** O(n) over all elements and nested arrays for the iterative version. The recursive one copies each element once per nesting level, so it is O(n × depth).
 
 #### Solution
 
@@ -976,7 +991,8 @@ export function groupBy<T, K extends PropertyKey>(
   items: readonly T[],
   keyOf: (item: T) => K,
 ): Partial<Record<K, T[]>> {
-  const groups: Partial<Record<K, T[]>> = {};
+  // No prototype: with `{}`, a key such as "constructor" would find an inherited function.
+  const groups: Partial<Record<K, T[]>> = Object.create(null);
   for (const item of items) {
     const key = keyOf(item);
     (groups[key] ??= []).push(item);
@@ -1106,7 +1122,7 @@ console.log(cloned !== root, cloned.parent === cloned, cloned.created !== root.c
 
 Write `deepEqual(a, b)` for primitives, plain objects, arrays, `Date`, `RegExp`, `Map` and `Set`, treating `NaN` as equal to itself and handling cycles.
 
-**Approach.** Short-circuit on identity, then compare type and prototype, then dispatch by kind. Track pairs being compared to stop infinite recursion on cycles.
+**Approach.** Short-circuit on identity, then compare type and prototype, then dispatch by kind. Track every pair being compared to stop infinite recursion on cycles.
 
 **Complexity.** O(n) over the smaller structure for objects and arrays; Set membership is checked by identity, so it is O(n) too.
 
@@ -1115,14 +1131,15 @@ Write `deepEqual(a, b)` for primitives, plain objects, arrays, `Date`, `RegExp`,
 ```typescript
 const hasOwn = Object.prototype.hasOwnProperty;
 
-export function deepEqual(a: unknown, b: unknown, seen = new Map<object, object>()): boolean {
+export function deepEqual(a: unknown, b: unknown, seen = new Map<object, Set<object>>()): boolean {
   if (a === b || (Number.isNaN(a) && Number.isNaN(b))) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
   if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
-  if (seen.get(a) === b) return true; // Already comparing this pair: assume equal.
-  seen.set(a, b);
+  const partners = seen.get(a) ?? new Set<object>();
+  if (partners.has(b)) return true; // Already comparing this pair: assume equal.
+  seen.set(a, partners.add(b)); // A set: with cycles, one object can meet several partners.
 
-  if (a instanceof Date) return a.getTime() === (b as Date).getTime();
+  if (a instanceof Date) return Object.is(a.getTime(), (b as Date).getTime()); // Object.is: two invalid dates.
   if (a instanceof RegExp) return a.source === (b as RegExp).source && a.flags === (b as RegExp).flags;
 
   if (a instanceof Map) {
@@ -1141,7 +1158,10 @@ export function deepEqual(a: unknown, b: unknown, seen = new Map<object, object>
   }
   if (Array.isArray(a)) {
     const other = b as unknown[];
-    return a.length === other.length && a.every((value, i) => deepEqual(value, other[i], seen));
+    if (a.length !== other.length) return false;
+    // A plain loop: `every` skips holes, so [ , ] would equal [5].
+    for (let i = 0; i < a.length; i += 1) if (!deepEqual(a[i], other[i], seen)) return false;
+    return true;
   }
 
   const left = a as Record<string, unknown>;
@@ -1212,7 +1232,7 @@ console.log(await promiseAllSettled([Promise.reject(new Error('x')), 1]));
 
 **Notes.** A rejected `promiseAll` does not cancel the other promises; they keep running and their results are dropped. That is why cancellation needs an `AbortSignal` shared by the tasks.
 
-**Follow-ups.** `race` (settle with the first to settle) and `any` (fulfil with the first fulfilment, reject with an `AggregateError` only if all reject), and typing tuples so `promiseAll([1, 'a'] as const)` returns `[number, string]` using a mapped type over the tuple.
+**Follow-ups.** `race` (settle with the first to settle) and `any` (fulfil with the first fulfilment, reject with an `AggregateError` only if all reject), and typing tuples so `promiseAll([1, 'a'])` returns `[number, string]`, using a mapped type over `T extends readonly unknown[] | []`.
 
 ### Problem 16: Run async tasks with a concurrency limit
 
@@ -1259,7 +1279,7 @@ let peak = 0;
 const out = await mapWithConcurrency([5, 1, 3, 2, 4], 2, async (ms) => {
   running += 1;
   peak = Math.max(peak, running);
-  await new Promise((r) => setTimeout(r, ms * 10));
+  await new Promise<void>((r) => setTimeout(r, ms * 10));
   running -= 1;
   return ms * 2;
 });
@@ -1278,7 +1298,7 @@ console.log(out, peak); // [ 10, 2, 6, 4, 8 ] 2
 
 Write `Emitter<Events>` where `Events` maps event names to payload types. `on` returns an unsubscribe function, `once` fires a single time, `emit` is type-checked, and a listener that throws must not stop the others.
 
-**Approach.** A per-event `Set` of listeners. Iterate over a copy during `emit` so listeners can unsubscribe themselves safely. Report listener errors asynchronously so they still reach the global error handler.
+**Approach.** A per-event `Set` of listeners. Iterate over a copy during `emit` so listeners can unsubscribe themselves safely. Rethrow listener errors asynchronously so they still reach the global error handler.
 
 **Complexity.** O(1) to subscribe and unsubscribe, O(listeners) to emit.
 
@@ -1317,7 +1337,8 @@ export class Emitter<Events extends Record<string, unknown>> {
       try {
         listener(payload);
       } catch (error) {
-        // Keep notifying others; rethrow later so crash reporting still sees it.
+        // Keep notifying others, then rethrow: an uncaught error, so it is reported and is fatal
+        // in a release build. Call your crash reporter here instead if it should not be.
         queueMicrotask(() => {
           throw error;
         });
@@ -1341,7 +1362,7 @@ stop();
 // trips.emit('tripEnded', { tripId: 't1' }); // Compile error: fare is missing.
 ```
 
-**Notes.** `Events` must be a `type` alias, not an `interface`, because interfaces do not satisfy the `Record<string, unknown>` index signature constraint. That is a real TypeScript quirk worth mentioning if the interviewer tries it.
+**Notes.** `Events` must be a `type` alias, not an `interface`, because interfaces do not satisfy the `Record<string, unknown>` index signature constraint. That is a real TypeScript quirk worth mentioning if the interviewer tries it. Because listeners live in a `Set`, subscribing the same function twice registers it once, and `off` cannot remove a `once` listener by its original function; use the unsubscribe function it returned.
 
 **Follow-ups.** Connect it to React with `useSyncExternalStore` or an effect that returns the unsubscribe function, add a wildcard listener, and discuss when a global emitter becomes hidden coupling that a state store or explicit callbacks would make visible.
 
@@ -1759,7 +1780,7 @@ console.log(flattenThread(thread, new Set(['1.1'])).map((r) => `${'  '.repeat(r.
 // [ '1', '  1.1', '  1.2', '2' ]
 ```
 
-**Notes.** Why flatten at all? A `FlatList` or `FlashList` virtualises a flat array; rendering nested lists inside rows defeats virtualisation and recycling. In a component, compute the rows with `useMemo` keyed on the tree and the collapsed set, and use `id` as the key so collapsing does not remount the rows above.
+**Notes.** Why flatten at all? A `FlatList` or `FlashList` virtualises a flat array; rendering nested lists inside rows defeats virtualisation and recycling. In a component, compute the rows with `useMemo` keyed on the tree and the collapsed set, and use `id` as the key so the rows below a collapsed comment keep their identity when their index changes.
 
 **Follow-ups.** Cap visual depth (indent at most 5 levels), "load more replies" placeholder rows, and keeping the scroll position stable when a collapse removes rows above the viewport (list virtualisation is covered in the Lists: FlatList, SectionList and FlashList topic).
 

@@ -185,6 +185,7 @@ export interface TransferIntent {
   serverTransferId?: string;
   failureCode?: string;
   signedEnvelope?: string; // canonical body plus device signature, reused on retries
+  stepUp?: { type: string; challenge: string; proof?: string }; // asked by the server; proof added after the check
   createdAt: number;
   lastAttemptAt?: number;
   attempts: number;
@@ -231,7 +232,8 @@ X-App-Assertion: ...                     # App Attest assertion or Play Integrit
 
 # Reconciliation by key
 GET /v1/transfers/by-key/{idempotencyKey}
--> 200 transfer | 404 never received
+-> 200 transfer
+-> 404 { expired: boolean }  # never received; expired: its challenge has lapsed, so a late copy is refused
 
 GET /v1/balance
 GET /v1/history?cursor=...&limit=50
@@ -244,7 +246,7 @@ POST /v1/topups { amount, method: "card" | "apple_pay" | "google_pay" }
 Contract rules:
 
 - **Amounts are strings of integer minor units** in JSON, because JSON numbers become JavaScript doubles and lose precision above 2^53 and on decimal fractions.
-- **4xx with a code means definitely not done; timeouts, 5xx and dropped connections mean unknown.** The client must never map "unknown" to "failed".
+- **4xx with a business code means definitely not done; timeouts, 5xx, 408, 429 and dropped connections mean unknown.** `idempotency_key_reused` is not a business code: the first request with that key may have moved money, so look it up. The client must never map "unknown" to "failed".
 - **The server stores the idempotency key with a hash of the request** for a retention window (for example 7 days), returning the stored result for the same key and payload.
 - **FX quotes have an ID and expiry**; the confirmed quote is the charged rate.
 
@@ -278,10 +280,10 @@ sequenceDiagram
 
 Client rules:
 
-1. **One intent per Confirm tap.** The Confirm button is disabled while an intent for this screen is in flight; a second tap is ignored, not queued.
+1. **One intent per Confirm tap.** The Confirm button is disabled while an intent for this screen is in flight. Because the disabled state only appears with the next render, the service also joins a second tap to the confirmation already running.
 2. **Persist the intent and key before the first byte is sent.** If the app is killed after sending, the next launch finds a `submitting` row and reconciles.
 3. **Timeouts and transport errors move the intent to `unknown`, never to `failed`.**
-4. **Reconcile unknown intents by key**: found means adopt the server's state; "never received" within a short window means resend the **same signed envelope** with the same key; still nothing after the window means mark failed and tell the user nothing was sent.
+4. **Reconcile unknown intents by key**: found means adopt the server's state; "never received" while the envelope's challenge is still valid means resend the **same signed envelope** with the same key; once the server says that challenge has expired, it will refuse even a late copy, so mark the intent failed and tell the user nothing was sent. The server decides expiry, not the phone's clock.
 5. **On launch and on foreground, reconcile every `submitting` and `unknown` intent** before the send screen shows any result.
 6. **Single-flight reconciliation**: launch and a push notification can both trigger it; coalesce them into one run so the same intent is not resent twice in parallel (harmless thanks to the key, but wasteful and confusing in logs).
 
@@ -368,7 +370,7 @@ Anything in the JS bundle is public. Hermes bytecode is not encryption: decompil
 - Pin **public key hashes (SPKI)**, not certificates, so certificate renewals with the same key do not break the app.
 - Pin **at least two keys**: the current one and a backup key that is created and kept offline.
 - Pin only **your own API domains**, not third-party SDK domains you do not control.
-- Have a **remote kill switch** (delivered through a channel that is itself trusted, for example a flag fetched over the pinned connection with a long cache, or the next OTA update) and a **pin expiry** policy so an old app version does not become a brick when keys rotate.
+- Have a **remote kill switch** (delivered through a channel that does not depend on the failing pin, for example a signed config file on another domain, or the next signed OTA update) and a **pin expiry** policy so an old app version does not become a brick when keys rotate.
 - Report pin failures to monitoring: a spike means either an attack or a mis-rotation.
 
 ### Apple Pay, Google Pay and cards
@@ -434,7 +436,7 @@ OTA is where React Native differs most from a native wallet, and a senior answer
 | --- | --- |
 | Timeout after sending a transfer | Intent goes to `unknown`; reconcile by key; show "Checking your payment" with a progress state, never "Failed" |
 | App killed after sending | Next launch reconciles `submitting` intents before any send UI |
-| Double tap on Confirm | Button disabled while an intent is in flight; same key would make a retry harmless anyway |
+| Double tap on Confirm | The second tap joins the confirmation in progress; it must never create a second key, because a second key is a second payment |
 | Step-up required | Keep the intent; run the step; retry with the same key |
 | Biometrics changed (new fingerprint added) | Key is invalidated by its policy; signing fails with a specific code; re-bind the device after password and OTP |
 | Device clock wrong | Server uses its own time for challenges; client timestamps are informational |
@@ -533,12 +535,16 @@ export class Money {
   }
 
   // Parses user input such as "12.5" or "1,234.56" without ever creating a float.
-  static parse(input: string, currency: CurrencyCode): Money | null {
+  // Pass the locale's decimal separator. Commas are never just stripped: "12,50" would become 1250.
+  static parse(input: string, currency: CurrencyCode, decimal: '.' | ',' = '.'): Money | null {
     const exp = EXPONENT[currency];
-    const cleaned = input.replace(/[\s,]/g, '');
-    const pattern = exp === 0 ? /^\d+$/ : new RegExp(`^\\d+(\\.\\d{1,${exp}})?$`);
+    const [d, g] = decimal === '.' ? ['\\.', ','] : [',', '\\.'];
+    const cents = exp === 0 ? '' : `(?:${d}\\d{1,${exp}})?`;
+    const pattern = new RegExp(`^(?:\\d+|\\d{1,3}(?:${g}\\d{3})+)${cents}$`);
+    const cleaned = input.replace(/\s/g, '');
     if (!pattern.test(cleaned)) return null;
-    const [whole, fraction = ''] = cleaned.split('.');
+    const [grouped, fraction = ''] = cleaned.split(decimal);
+    const whole = grouped.replace(/[.,]/g, '');
     const minor = BigInt(whole) * 10n ** BigInt(exp) + BigInt(fraction.padEnd(exp, '0') || '0');
     return new Money(minor, currency);
   }
@@ -671,25 +677,40 @@ export interface OutboxRepository {
   pending(): Promise<TransferIntent[]>; // submitting or unknown
 }
 
+type ConfirmDraft = Pick<TransferIntent, 'recipientId' | 'amount' | 'note'>;
+
 type Outcome =
   | { kind: 'accepted'; transferId: string; state: 'pending' | 'completed' }
   | { kind: 'rejected'; code: string } // definitive: money did not move
   | { kind: 'stepUp'; type: string; challenge: string }
-  | { kind: 'unknown' }; // timeout, 5xx, dropped connection
+  | { kind: 'unknown' }; // timeout, 5xx, 408, 429, dropped connection
 
 export class TransferService {
   private reconciling: Promise<void> | null = null;
+  private confirming: Promise<TransferIntent> | null = null;
+  private readonly sending = new Set<string>(); // keys with a request in flight
 
   constructor(
     private readonly outbox: OutboxRepository,
     private readonly http: {
       postTransfer(intent: TransferIntent, timeoutMs: number): Promise<Outcome>;
-      getByKey(key: string): Promise<{ found: true; transferId: string; state: string } | { found: false }>;
+      getByKey(intent: TransferIntent): Promise<
+        | { found: true; transferId: string; state: 'pending' | 'completed' | 'failed'; code?: string }
+        | { found: false; expired: boolean } // expired: the server now refuses this envelope
+      >;
     },
   ) {}
 
-  // Called exactly once per Confirm tap, after the review screen.
-  async confirm(draft: Pick<TransferIntent, 'recipientId' | 'amount' | 'note'>, canonicalBody: string, challenge: string) {
+  // Called on Confirm. `confirming` is set synchronously, so a second tap that lands before the
+  // button is redrawn as disabled joins the first confirmation instead of creating a second key.
+  confirm(draft: ConfirmDraft, canonicalBody: string, challenge: string): Promise<TransferIntent> {
+    this.confirming ??= this.signAndSend(draft, canonicalBody, challenge).finally(() => {
+      this.confirming = null;
+    });
+    return this.confirming;
+  }
+
+  private async signAndSend(draft: ConfirmDraft, canonicalBody: string, challenge: string) {
     const intent: TransferIntent = {
       ...draft,
       idempotencyKey: Crypto.randomUUID(), // created now, never replaced for this confirmation
@@ -699,6 +720,7 @@ export class TransferService {
     };
 
     // Native biometric prompt plus signing. JS only receives the signature.
+    // Rejects when the user cancels: nothing was saved or sent yet.
     const signature = await NativeDeviceKey.sign('transfer-key', toBase64(canonicalBody + challenge), 'Confirm payment');
     intent.signedEnvelope = JSON.stringify({ body: canonicalBody, challenge, signature });
 
@@ -706,28 +728,45 @@ export class TransferService {
     return this.send(intent);
   }
 
-  private async send(intent: TransferIntent): Promise<TransferIntent> {
-    intent.attempts += 1;
-    intent.lastAttemptAt = Date.now();
-    const outcome = await this.http.postTransfer(intent, 15_000).catch((): Outcome => ({ kind: 'unknown' }));
+  // The flow ran the step-up check: same intent, same key, now with the proof attached.
+  resumeAfterStepUp(intent: TransferIntent, proof: string): Promise<TransferIntent> {
+    if (!intent.stepUp) throw new Error('No step-up was requested');
+    intent.stepUp = { ...intent.stepUp, proof };
+    return this.send(intent);
+  }
 
-    switch (outcome.kind) {
-      case 'accepted':
-        Object.assign(intent, { state: outcome.state, serverTransferId: outcome.transferId });
-        break;
-      case 'rejected':
-        Object.assign(intent, { state: 'failed', failureCode: outcome.code });
-        break;
-      case 'stepUp':
-        // The flow runs the step-up and calls send again with the same intent and key.
-        Object.assign(intent, { state: 'submitting', failureCode: `step_up:${outcome.type}` });
-        break;
-      case 'unknown':
-        intent.state = 'unknown'; // never 'failed'
-        break;
+  private async send(intent: TransferIntent): Promise<TransferIntent> {
+    this.sending.add(intent.idempotencyKey);
+    try {
+      intent.attempts += 1;
+      intent.lastAttemptAt = Date.now();
+      intent.failureCode = undefined;
+      const outcome = await this.http.postTransfer(intent, 15_000).catch((): Outcome => ({ kind: 'unknown' }));
+
+      switch (outcome.kind) {
+        case 'accepted':
+          Object.assign(intent, { state: outcome.state, serverTransferId: outcome.transferId });
+          break;
+        case 'rejected':
+          Object.assign(intent, { state: 'failed', failureCode: outcome.code });
+          break;
+        case 'stepUp':
+          // No money moved yet: the flow runs the check, then calls resumeAfterStepUp.
+          Object.assign(intent, {
+            state: 'submitting',
+            failureCode: `step_up:${outcome.type}`,
+            stepUp: { type: outcome.type, challenge: outcome.challenge },
+          });
+          break;
+        case 'unknown':
+          intent.state = 'unknown'; // never 'failed'
+          break;
+      }
+      await this.outbox.save(intent);
+      return intent;
+    } finally {
+      this.sending.delete(intent.idempotencyKey);
     }
-    await this.outbox.save(intent);
-    return intent;
   }
 
   // Launch, foreground and push all call this; concurrent calls share one run.
@@ -740,18 +779,20 @@ export class TransferService {
 
   private async runReconcile() {
     for (const intent of await this.outbox.pending()) {
-      const result = await this.http.getByKey(intent.idempotencyKey).catch(() => null);
+      // The biometric prompt itself causes a "foreground" event: leave a live request alone.
+      if (this.sending.has(intent.idempotencyKey)) continue;
+      const result = await this.http.getByKey(intent).catch(() => null);
       if (result === null) continue; // still offline: try again later
       if (result.found) {
-        Object.assign(intent, { state: result.state, serverTransferId: result.transferId });
+        Object.assign(intent, { state: result.state, serverTransferId: result.transferId, failureCode: result.code });
         await this.outbox.save(intent);
-      } else if (Date.now() - intent.createdAt < 10 * 60_000) {
-        await this.send(intent); // same key, same signed envelope
-      } else {
-        // Server never saw it and the window has passed: safe to tell the user nothing was sent.
+      } else if (result.expired) {
+        // Never seen, and the server refuses late copies: safe to tell the user nothing was sent.
         Object.assign(intent, { state: 'failed', failureCode: 'not_received' });
         await this.outbox.save(intent);
-      }
+      } else if (!intent.stepUp || intent.stepUp.proof) {
+        await this.send(intent); // same key, same signed envelope
+      } // else: waiting for the user to finish the step-up check
     }
   }
 }
@@ -812,7 +853,8 @@ function reducer(state: State, action: Action): State {
 
 export function useSendFlow() {
   const [state, dispatch] = useReducer(reducer, { tag: 'editing' });
-  // The Confirm button is enabled only in 'reviewing': a second tap has nothing to act on.
+  // Disables the Confirm button outside 'reviewing'. A tap before the next render still gets
+  // through, which is why TransferService.confirm joins a second call to the first.
   const canConfirm = state.tag === 'reviewing';
   return { state, dispatch, canConfirm };
 }
@@ -837,17 +879,22 @@ export async function initialiseNetworkSecurity() {
 
   if (Platform.OS === 'android') {
     // Warm the Play Integrity standard provider early; requests later are faster.
-    await AppIntegrity.prepareIntegrityTokenProviderAsync('123456789012');
+    // Without Play services this rejects; the app must still start, the server judges the missing proof.
+    await AppIntegrity.prepareIntegrityTokenProviderAsync('123456789012').catch(() => undefined);
   }
 }
 
 // High-risk request: attach a platform integrity proof bound to this request's hash.
 export async function integrityHeaderFor(requestHash: string, appAttestKeyId: string | null) {
-  if (Platform.OS === 'ios' && appAttestKeyId) {
-    return { 'X-App-Assertion': await AppIntegrity.generateAssertionAsync(appAttestKeyId, requestHash) };
-  }
-  if (Platform.OS === 'android') {
-    return { 'X-Integrity-Token': await AppIntegrity.requestIntegrityCheckAsync(requestHash) };
+  try {
+    if (Platform.OS === 'ios' && appAttestKeyId) {
+      return { 'X-App-Assertion': await AppIntegrity.generateAssertionAsync(appAttestKeyId, requestHash) };
+    }
+    if (Platform.OS === 'android') {
+      return { 'X-Integrity-Token': await AppIntegrity.requestIntegrityCheckAsync(requestHash) };
+    }
+  } catch (error) {
+    console.warn('Integrity proof unavailable', error); // sent without it: the server may step up or refuse
   }
   return {};
 }
@@ -857,31 +904,40 @@ export async function integrityHeaderFor(requestHash: string, appAttestKeyId: st
 
 ```tsx
 // topup/src/WalletTopUp.tsx
-import { PlatformPay, PlatformPayButton, usePlatformPay } from '@stripe/stripe-react-native';
-import { useEffect, useState } from 'react';
+import { PlatformPay, PlatformPayButton, PlatformPayError, usePlatformPay } from '@stripe/stripe-react-native';
+import { useEffect, useRef, useState } from 'react';
 import type { Money } from 'money';
 
-export function WalletTopUp({ amount, createTopUp, onProcessing }: {
+export function WalletTopUp({ amount, createTopUp, onProcessing, onUnconfirmed }: {
   amount: Money;
   createTopUp: (amount: Money) => Promise<{ clientSecret: string }>;
   onProcessing: () => void; // balance refetch with backoff; credit arrives via webhook on the server
+  onUnconfirmed: () => void; // ask the server for the top-up's status before saying that it failed
 }) {
   const { isPlatformPaySupported, confirmPlatformPayPayment } = usePlatformPay();
   const [supported, setSupported] = useState(false);
   const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false); // state changes only with the next render, a ref at once
+  const attempt = useRef<{ key: string; clientSecret: string } | null>(null);
 
   useEffect(() => {
-    isPlatformPaySupported({ googlePay: { testEnv: __DEV__ } }).then(setSupported);
+    isPlatformPaySupported({ googlePay: { testEnv: __DEV__ } }).then(setSupported, () => setSupported(false));
   }, [isPlatformPaySupported]);
 
   if (!supported) return null;
 
   const pay = async () => {
-    if (busy) return; // one payment sheet at a time
+    if (inFlight.current) return; // one payment sheet at a time
+    inFlight.current = true;
     setBusy(true);
     try {
-      const { clientSecret } = await createTopUp(amount); // server creates the PaymentIntent
-      const { error } = await confirmPlatformPayPayment(clientSecret, {
+      // A retry confirms the SAME PaymentIntent, which can be charged only once.
+      const key = `${amount.currency}:${amount.minor}`;
+      if (attempt.current?.key !== key) {
+        const { clientSecret } = await createTopUp(amount); // server creates the PaymentIntent
+        attempt.current = { key, clientSecret };
+      }
+      const { error } = await confirmPlatformPayPayment(attempt.current.clientSecret, {
         applePay: {
           cartItems: [{ label: 'Wallet top-up', amount: amount.toDecimalString(), paymentType: PlatformPay.PaymentType.Immediate }],
           merchantCountryCode: 'GB',
@@ -889,8 +945,16 @@ export function WalletTopUp({ amount, createTopUp, onProcessing }: {
         },
         googlePay: { merchantCountryCode: 'GB', currencyCode: amount.currency, testEnv: __DEV__ },
       });
-      if (!error) onProcessing(); // do not change the balance here: wait for the server
+      if (!error) {
+        attempt.current = null; // the next top-up is a new payment
+        onProcessing(); // do not change the balance here: wait for the server
+      } else if (error.code !== PlatformPayError.Canceled) {
+        onUnconfirmed();
+      }
+    } catch {
+      onUnconfirmed();
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
@@ -947,11 +1011,11 @@ Other common misses:
 
 ### Q1. How do you guarantee a transfer happens exactly once?
 
-Exactly-once delivery is impossible over a network, so I aim for exactly-once effect: at-least-once delivery plus idempotent processing. When the user taps Confirm, the client creates one idempotency key, persists the intent with that key in an encrypted outbox before sending anything, and reuses the key on every retry, including after a relaunch. The server stores the key with a hash of the request and the result in the same transaction as the ledger entries, so a retry with the same key returns the stored result instead of moving money again, and the same key with a different payload is rejected as a client bug. The button is disabled while an intent is in flight, and reconciliation runs single-flight so launch and push do not race. Those few rules make duplicates impossible from the client side.
+Exactly-once delivery is impossible over a network, so I aim for exactly-once effect: at-least-once delivery plus idempotent processing. When the user taps Confirm, the client creates one idempotency key, persists the intent with that key in an encrypted outbox before sending anything, and reuses the key on every retry, including after a relaunch. The server stores the key with a hash of the request and the result in the same transaction as the ledger entries, so a retry with the same key returns the stored result instead of moving money again, and the same key with a different payload is rejected as a client bug. The button is disabled while an intent is in flight, a second tap that slips through joins the same confirmation, and reconciliation runs single-flight so launch and push do not race. Those few rules make duplicates impossible from the client side.
 
 ### Q2. What does the client do when it does not know whether a transfer succeeded?
 
-It says so, and it finds out. A timeout, a 5xx or a dropped connection moves the intent to `unknown`, never to `failed`, and the UI shows "Checking your payment" rather than an error. The transfer service then asks the server by idempotency key. If the server has it, the client adopts the server's state. If the server has never seen it and we are within a short window, the client resends the same signed envelope with the same key. If the window has passed and the server still has nothing, it is safe to say nothing was sent. Reconciliation also runs on every launch and foreground for intents left in `submitting` or `unknown`, so even if the app was killed the user ends up with the truth.
+It says so, and it finds out. A timeout, a 5xx or a dropped connection moves the intent to `unknown`, never to `failed`, and the UI shows "Checking your payment" rather than an error. The transfer service then asks the server by idempotency key. If the server has it, the client adopts the server's state. If the server has never seen it and the envelope's challenge is still valid, the client resends the same signed envelope with the same key. Once the server says the challenge has expired, it would refuse even a late copy, so it is safe to say nothing was sent. Reconciliation also runs on every launch and foreground for intents left in `submitting` or `unknown`, so even if the app was killed the user ends up with the truth.
 
 ### Q3. What does this print, and what does it mean for a wallet?
 
@@ -982,7 +1046,7 @@ That it is not safe. Hermes bytecode is a compact format for fast startup, not e
 
 ### Q8. How would you implement certificate pinning without risking an outage?
 
-Pin in the native networking layer, because React Native's `fetch` uses OkHttp and the iOS URL loading system; `react-native-ssl-public-key-pinning` configures that from JS at startup. Pin public key hashes rather than certificates, so renewals with the same key keep working. Always pin at least two keys: the live one and an offline backup, so a compromise or rotation can move to the backup without an app release. Pin only our own API domains, not third-party SDKs. Report pin failures to monitoring. And have an escape hatch: a pin expiry policy and a remote rotation mechanism delivered over a trusted channel, so an old app version that cannot update does not become unusable. I test rotation in staging before every certificate change.
+Pin in the native networking layer, because React Native's `fetch` uses OkHttp and the iOS URL loading system; `react-native-ssl-public-key-pinning` configures that from JS at startup. Pin public key hashes rather than certificates, so renewals with the same key keep working. Always pin at least two keys: the live one and an offline backup, so a compromise or rotation can move to the backup without an app release. Pin only our own API domains, not third-party SDKs. Report pin failures to monitoring. And have an escape hatch: a pin expiry policy and a remote rotation mechanism delivered over a signed channel that does not depend on the failing pin, so an old app version that cannot update does not become unusable. I test rotation in staging before every certificate change.
 
 ### Q9. Should the app refuse to run on a rooted or jailbroken device?
 
@@ -1062,18 +1126,24 @@ type AmountResult =
   | { ok: true; amount: Money }
   | { ok: false; error: 'empty' | 'invalid' | 'zero' | 'insufficient' };
 
-export function parseAmount(input: string, currency: CurrencyCode, available: Money): AmountResult {
+export function parseAmount(
+  input: string,
+  currency: CurrencyCode,
+  available: Money,
+  decimal: '.' | ',' = '.', // from the user's locale
+): AmountResult {
   const trimmed = input.trim();
   if (trimmed === '') return { ok: false, error: 'empty' };
-  const amount = Money.parse(trimmed, currency); // rejects too many decimals and letters
+  const amount = Money.parse(trimmed, currency, decimal); // rejects too many decimals and letters
   if (!amount) return { ok: false, error: 'invalid' };
   if (!amount.isPositive()) return { ok: false, error: 'zero' };
-  if (amount.minor > available.minor) return { ok: false, error: 'insufficient' };
+  // minus() throws if the balance is in another currency.
+  if (available.minus(amount).minor < 0n) return { ok: false, error: 'insufficient' };
   return { ok: true, amount };
 }
 ```
 
-The available balance check is a convenience for the user; the server enforces it. Locale matters: in many European locales the decimal separator is a comma, so a production parser reads separators from `Intl.NumberFormat(locale).formatToParts(1.1)` before normalising.
+The available balance check is a convenience for the user; the server enforces it. Locale matters: in many European locales the decimal separator is a comma, so read it from `Intl.NumberFormat(locale).formatToParts(1.1)` and pass it in. Stripping commas blindly would turn "12,50" into 1250.
 
 ### Problem 2: Coalesce reconciliation triggers
 
@@ -1091,7 +1161,8 @@ export function singleFlightWithTrailing(run: () => Promise<void>) {
       current = null;
       if (again) {
         again = false;
-        void start(); // exactly one trailing run, however many calls arrived
+        // Exactly one trailing run, however many calls arrived. Nobody awaits it, so handle its error.
+        start().catch(() => undefined);
       }
     });
     return current;
@@ -1125,9 +1196,10 @@ export function mapOutcome(r: Raw): Mapped {
     return r.body?.state === 'completed' ? 'completed' : r.body?.state === 'pending' ? 'pending' : 'unknown';
   }
   if (r.status === 403 && r.body?.code === 'step_up_required') return 'step_up';
-  if (r.status === 409 || r.status === 422) return 'failed'; // definitive business rejections
+  if ([401, 408, 429].includes(r.status)) return 'unknown'; // sign-in or load, not a decision about this transfer
+  if (r.body?.code === 'idempotency_key_reused') return 'unknown'; // the first request with this key may have moved money
   if (r.status >= 400 && r.status < 500 && r.body?.code) return 'failed'; // definitive, with a reason code
-  return 'unknown'; // 5xx, 4xx without a code, anything unexpected
+  return 'unknown'; // 5xx, 4xx without a code (such as "key in progress"), anything unexpected
 }
 ```
 
