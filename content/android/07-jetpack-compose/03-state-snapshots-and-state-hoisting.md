@@ -95,7 +95,7 @@ Three properties follow from this, and they are worth saying in an interview:
 - **Read-modify-write is not atomic.** `count++` from two threads in the global snapshot is a read followed by a write; both can read 5 and write 6. Use `Snapshot.withMutableSnapshot { }` (with a merging policy if conflicts are expected), or keep shared mutable state in a `MutableStateFlow` and use `update { }`.
 
 > [!NOTE]
-> Composition can be paused and resumed (pausable composition is used by lazy list prefetch since Compose 1.10). Snapshots are what make that possible: a paused composition holds a snapshot and nothing it wrote is visible until it is applied.
+> Composition can be paused and resumed (pausable composition is used by lazy list prefetch since Compose 1.10). Each resumed slice runs in its own snapshot, state changes made while it is paused are tracked and recomposed before it finishes, and none of its UI changes or effects take effect until the finished composition is applied.
 
 ### Why `StateFlow.value` in a composable does not update
 
@@ -116,7 +116,7 @@ The stored value is forgotten when the call site leaves the composition: the `if
 - `rememberSerializable` does the same for `@Serializable` types through kotlinx.serialization.
 - Inside lazy lists, the list's `SaveableStateHolder` keeps the saveable state of items that scroll off screen, keyed by the item key.
 
-Restored values are equal, not the same instance: they were serialised and rebuilt. Keep saved state small; the instance state `Bundle` travels through a Binder transaction with a process-wide buffer of about 1 MB, and Android's guidance is to keep saved state well below 50 KB. A `TransactionTooLargeException` in `onSaveInstanceState` usually means somebody saved a list.
+Restored values are equal, not the same instance: they were serialised and rebuilt. Keep saved state small; the instance state `Bundle` travels through a Binder transaction with a process-wide buffer of about 1 MB, and Android's guidance is to keep saved state well below 50 KB. A `TransactionTooLargeException` when the app is stopped usually means somebody saved a list.
 
 ### `retain`: same instance across configuration changes
 
@@ -133,7 +133,7 @@ Compose 1.10 added `retain { }`. While the composition is alive it behaves like 
 Rules from the documentation: use the application context, never an activity context, inside a retained object; never retain something created by `remember` or `rememberSaveable`; keys passed to `retain` are kept as long as the value, so they must not hold short-lived objects; mark types that must never be retained with `@DoNotRetain`. Objects that need lifecycle callbacks implement `RetainObserver`, whose `onRetained` and `onRetired` mirror `onRemembered` and `onForgotten`, with `onUnused` playing the role of `onAbandoned`.
 
 > [!TIP]
-> `retain` is not a ViewModel replacement. It has no `viewModelScope`, no `SavedStateHandle`, no factory or DI integration and no scoping to navigation entries. It shines for UI-layer objects that are expensive to rebuild and pointless to serialise, such as an ExoPlayer instance in a reusable video component.
+> `retain` is not a ViewModel replacement. It has no `viewModelScope`, no `SavedStateHandle`, no factory or DI integration, and no scoping to navigation entries unless you add it (Navigation 3 needs an entry decorator). It shines for UI-layer objects that are expensive to rebuild and pointless to serialise, such as an ExoPlayer instance in a reusable video component.
 
 ### `derivedStateOf`: fewer invalidations, not fewer computations
 
@@ -213,7 +213,7 @@ fun observeApplies() {
     }
     val count = mutableStateOf(0)
     count.value = 1
-    Snapshot.sendApplyNotifications()     // Compose's Android host does this once per frame
+    Snapshot.sendApplyNotifications()     // Compose's Android host schedules this for you
     handle.dispose()
 }
 ```
@@ -361,7 +361,8 @@ A retained object that holds resources needing release (a player, a socket) shou
 
 ```kotlin
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
-class SearchViewModel(private val repo: SearchRepository) : ViewModel() {
+@HiltViewModel
+class SearchViewModel @Inject constructor(private val repo: SearchRepository) : ViewModel() {
 
     // Snapshot state for the text field: the field edits it directly, no event round trip.
     val query = TextFieldState()
@@ -373,7 +374,7 @@ class SearchViewModel(private val repo: SearchRepository) : ViewModel() {
             .distinctUntilChanged()
             .mapLatest { q ->
                 if (q.length < 2) SearchUiState.Idle
-                else SearchUiState.Results(repo.search(q))
+                else SearchUiState.Results(repo.search(q)) // must not throw: an exception here would crash the app
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SearchUiState.Idle)
 }
@@ -446,10 +447,10 @@ When code writes the state, the write lands in a snapshot (usually the global on
 
 It is multi-version concurrency control for in-memory UI state. Each state object stores multiple versions tagged by snapshot id. A snapshot is a transaction with an id and a set of ids it must ignore. Reads return the newest version visible to that snapshot. Writes in a mutable snapshot are copy-on-write and private until the snapshot is applied. Applying is a commit: if another snapshot committed a conflicting change to the same object, the object's mutation policy may merge the two values, otherwise the commit fails.
 
-There is always a global snapshot that ordinary code writes to. Composition runs in its own mutable snapshot, so it sees a consistent view even while background threads keep writing, and it publishes its own writes atomically at the end of the frame.
+There is always a global snapshot that ordinary code writes to. Composition runs in its own mutable snapshot, so it sees a consistent view even while background threads keep writing, and it publishes its own writes atomically when it finishes.
 
 > [!SENIOR]
-> Connect it to features: snapshot isolation is what allows composition to be paused and resumed (lazy prefetch uses pausable composition), and it is why Compose UI code needs no locks. Also be clear about the limit: the global snapshot gives isolation, not atomic read-modify-write.
+> Connect it to features: snapshot isolation is what lets composition run while other threads keep writing state, and it is why Compose UI code needs no locks. Also be clear about the limit: the global snapshot gives isolation, not atomic read-modify-write.
 
 ### Q3. Is it safe to update Compose state from a background thread?
 
@@ -528,7 +529,7 @@ Hoist to the lowest common ancestor of every composable that reads the state, an
 
 ### Q11. What is a plain state holder class, and when do you write one?
 
-It is a regular class that groups related UI element state and the UI logic that operates on it, created and remembered by a `rememberXxxState()` function. `LazyListState`, `ScaffoldState`, `DrawerState` and `TextFieldState` are examples. It is usually `@Stable`, holds `mutableStateOf` properties, exposes methods such as `toggle()` or `animateScrollToItem()`, and provides a `Saver` so `rememberSaveable` can persist it.
+It is a regular class that groups related UI element state and the UI logic that operates on it, created and remembered by a `rememberXxxState()` function. `LazyListState`, `SheetState`, `DrawerState` and `TextFieldState` are examples. It is usually `@Stable`, holds `mutableStateOf` properties, exposes methods such as `toggle()` or `animateScrollToItem()`, and provides a `Saver` so `rememberSaveable` can persist it.
 
 I write one when a composable's state grows beyond one or two values, when the caller needs to read or command it (a top bar button that collapses all expanded rows), or when the UI logic deserves unit tests. It differs from a ViewModel in scope and lifetime: it lives in the composition, has no business logic and can depend on Compose types.
 
@@ -554,7 +555,7 @@ I would write a custom policy with `merge` for counters or sets updated concurre
 
 Rotation recreates the activity, and a long time in the background often means process death, so `remember` is not enough. For each field I decide where the truth lives. If the input is local to the UI (a comment box that is only sent on submit), `rememberSaveable` or `rememberTextFieldState()` (which is saveable) restores it after both events. If the input drives business logic (validation, a draft saved to the server), it lives in the ViewModel and is backed by `SavedStateHandle`, so it survives process death too.
 
-I would test both paths: rotation in an instrumented test, and process death with "Don't keep activities" or by killing the process with `adb shell am kill` while the app is in the background, then returning to it.
+I would test both paths: rotation in an instrumented test, and process death by killing the process with `adb shell am kill` while the app is in the background, then returning to it. "Don't keep activities" is a quick check of saved state, but it only destroys the activity, not the process.
 
 > [!SENIOR]
 > Point out what not to save: loaded data (reload it from the repository, which is the single source of truth) and anything large. Saved state is for user intent and identifiers, not for caches.
@@ -581,7 +582,7 @@ A short list I would mention:
 - `retain` in Compose 1.10, with `RetainObserver`, `RetainedEffect` and `@DoNotRetain`, filling the gap between `remember` and a ViewModel for configuration changes.
 - State-based text fields: `TextFieldState` and `rememberTextFieldState()` with the Material 3 1.4 `TextField` overloads, which removed the value-plus-callback round trip that caused cursor jumps with asynchronous updates.
 - `rememberSerializable` for kotlinx.serialization types alongside `rememberSaveable`.
-- `SnapshotFlowManager` (Compose 1.11), an optional parameter to `snapshotFlow` that lets many flows share apply observers.
+- `SnapshotFlowManager` (Compose 1.11, experimental), an optional parameter to `snapshotFlow` that lets many flows share apply observers.
 - Several snapshot and `derivedStateOf` correctness fixes in 1.11 and 1.12 (nested derived state invalidation, a derived state leak), which matter if you see odd behaviour on older versions.
 
 ## Problem solving
@@ -599,7 +600,8 @@ fun CheckoutScreen(viewModel: CheckoutViewModel) {
     var showSummary by remember { mutableStateOf(true) }
     val scrollState = rememberScrollState()
     val total = remember { cart.items.sumOf { it.price * it.quantity } }
-    var paymentSheet by remember { mutableStateOf(PaymentSheetController(LocalContext.current)) }
+    val context = LocalContext.current
+    val paymentSheet = remember { PaymentSheetController(context) }
     // ...
 }
 ```
@@ -624,7 +626,8 @@ data class CheckoutUiState(
     val isPlacingOrder: Boolean = false,
 )
 
-class CheckoutViewModel(
+@HiltViewModel
+class CheckoutViewModel @Inject constructor(
     private val savedState: SavedStateHandle,
     private val cartRepo: CartRepository,
     private val promoRepo: PromoRepository,
@@ -650,9 +653,15 @@ class CheckoutViewModel(
         }
     }
 
-    fun applyPromo() = viewModelScope.launch {
-        promo.value = PromoUi.Checking
-        promo.value = promoRepo.validate(promoCode.text.toString()).toUi()
+    private var promoJob: Job? = null
+
+    fun applyPromo() {
+        promoJob?.cancel()                      // an older check must not overwrite a newer one
+        promoJob = viewModelScope.launch {
+            promo.value = PromoUi.Checking
+            // validate() returns network failures as a result, it does not throw
+            promo.value = promoRepo.validate(promoCode.text.toString()).toUi()
+        }
     }
 }
 
@@ -737,14 +746,14 @@ class UploadTracker {
 Three fixes, from most local to most architectural:
 
 ```kotlin
-// 1. Atomic counter as the source of truth, mirrored into state.
+// 1. A lock around the read-modify-write.
 class UploadTracker {
-    private val counter = AtomicInteger(0)
+    private val lock = Any()
     var completed by mutableIntStateOf(0)
         private set
 
     fun onUploaded() {
-        completed = counter.incrementAndGet()   // each write carries the atomic result
+        synchronized(lock) { completed++ }      // read and write are now one step
     }
 }
 
@@ -766,7 +775,7 @@ class UploadViewModel : ViewModel() {
 }
 ```
 
-In fix 1, two writes can still arrive out of order (thread A computes 9, thread B computes 10, B writes first), so the badge could briefly show 10 then 9. If ordering matters, write `max(current, new)` or use fix 2 or 3. I would choose fix 3 in production: upload progress is business state, belongs in the ViewModel or a repository, and `MutableStateFlow.update` is atomic and easy to test with Turbine. The badge collects it with `collectAsStateWithLifecycle()`.
+A tempting variant of fix 1 is still wrong: `completed = atomicInteger.incrementAndGet()` makes the count atomic but not the write that follows it. Thread A gets 9, thread B gets 10 and writes first, then A writes 9, and the badge stays at 9. I would choose fix 3 in production: upload progress is business state, belongs in the ViewModel or a repository, and `MutableStateFlow.update` is atomic and easy to test with Turbine. The badge collects it with `collectAsStateWithLifecycle()`.
 
 ## Recap
 

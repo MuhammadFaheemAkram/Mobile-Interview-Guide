@@ -29,7 +29,7 @@ sequenceDiagram
   participant Sender as SenderApp
   participant AMS as BroadcastQueue
   participant A as RunningApp
-  participant B as StoppedApp
+  participant B as NotRunningApp
   Sender->>AMS: sendBroadcast with Intent
   AMS->>AMS: match dynamic and manifest receivers, check permissions
   AMS->>A: onReceive on main thread
@@ -87,7 +87,7 @@ Since Android 16, priority is only guaranteed **within one process**; across pro
 
 ### `onReceive`, `goAsync` and timeouts
 
-`onReceive` runs on the main thread (or on the `Handler` you passed to `registerReceiver`). The system expects it to finish quickly: the ANR documentation states 10 seconds while the app has a foreground activity, and AOSP uses 60 seconds for background broadcasts by default. A process that only exists because of a broadcast is killable as soon as `onReceive` returns.
+`onReceive` runs on the main thread (or on the `Handler` you passed to `registerReceiver`). The system expects it to finish quickly: 10 seconds for an intent sent with `FLAG_RECEIVER_FOREGROUND` and 60 seconds for any other, whether or not your app is on screen. Android 14+ can extend each to at most double when the process was starved of CPU. A process that only exists because of a broadcast is killable as soon as `onReceive` returns.
 
 `goAsync()` returns a `PendingResult` and tells the system the broadcast is not finished when `onReceive` returns. You do work on another thread and call `pendingResult.finish()` when done. The same timeout still applies, so `goAsync` buys time to do a few seconds of I/O off the main thread, not minutes. Forgetting `finish()` causes an ANR. Anything longer, or anything that must survive process death, goes to WorkManager (an expedited request if it should start soon).
 
@@ -151,7 +151,7 @@ URI grants are the reason an unexported provider can still share a single file s
 
 ### FileProvider and sharing files
 
-Since Android 7.0, passing a `file://` URI outside your app throws `FileUriExposedException`: the receiver would need filesystem access to your private directories. `androidx.core.content.FileProvider` turns a file into a `content://` URI that maps to a configured directory, serves it through `openFile`, and works with URI grants. You declare it unexported with `grantUriPermissions="true"`, list the shareable directories in an XML paths file (`files-path`, `cache-path`, `external-files-path` and so on), then call `FileProvider.getUriForFile(context, authority, file)` and attach the URI with a read grant.
+Since Android 7.0 (for apps targeting 24+), passing a `file://` URI outside your app throws `FileUriExposedException`: the receiver would need filesystem access to your private directories. `androidx.core.content.FileProvider` turns a file into a `content://` URI that maps to a configured directory, serves it through `openFile`, and works with URI grants. You declare it unexported with `grantUriPermissions="true"`, list the shareable directories in an XML paths file (`files-path`, `cache-path`, `external-files-path` and so on), then call `FileProvider.getUriForFile(context, authority, file)` and attach the URI with a read grant.
 
 Android 17 warns that the system currently grants URI permissions automatically for `ACTION_SEND`, `ACTION_SEND_MULTIPLE` and `ACTION_IMAGE_CAPTURE`, and states this will stop in Android 18. Add the grant flags explicitly now; `StrictMode.VmPolicy.Builder().detectImplicitUriPermissionGrant()` reports where you rely on the implicit grant.
 
@@ -159,7 +159,7 @@ Android 17 warns that the system currently grants URI permissions automatically 
 
 Because providers are created before `Application.onCreate` without any code from the app developer, libraries (Firebase, WorkManager, LeakCanary and others) used a trick: ship an empty `ContentProvider` in the library manifest whose `onCreate` initialises the library. Manifest merging adds it to your app, so the library "just works".
 
-The cost: every provider is instantiated by reflection on the main thread at every process start, in every process, before your first frame, and you could not control order or laziness. Jetpack **App Startup** replaces N providers with one, `androidx.startup.InitializationProvider`, which runs `Initializer<T>` implementations declared as `<meta-data>` entries. Initializers declare `dependencies()`, so ordering is explicit, and you can disable automatic initialisation of any of them with `tools:node="remove"` and call `AppInitializer.getInstance(context).initializeComponent(...)` lazily. App Startup & Initialization covers measuring the impact.
+The cost: every provider is instantiated by reflection on the main thread at every start of its process (the main one unless `android:process` says otherwise), before your first frame, and you could not control order or laziness. Jetpack **App Startup** replaces N providers with one, `androidx.startup.InitializationProvider`, which runs `Initializer<T>` implementations declared as `<meta-data>` entries. Initializers declare `dependencies()`, so ordering is explicit, and you can disable automatic initialisation of any of them with `tools:node="remove"` and call `AppInitializer.getInstance(context).initializeComponent(...)` lazily. App Startup & Initialization covers measuring the impact.
 
 ```mermaid
 flowchart TD
@@ -280,7 +280,7 @@ fun BroadcastReceiver.launchAsync(
     @OptIn(DelicateCoroutinesApi::class)
     GlobalScope.launch(context) {
         try {
-            withTimeout(8_000) { block() }      // stay well under the foreground 10 s limit
+            withTimeout(8_000) { block() }      // stay under the 10 s foreground-priority limit
         } catch (e: TimeoutCancellationException) {
             Log.w("Receiver", "Broadcast work timed out", e)
         } finally {
@@ -444,14 +444,14 @@ class NotesProvider : ContentProvider() {
     }
 
     override fun update(uri: Uri, values: ContentValues?, selection: String?, selectionArgs: Array<String>?): Int =
-        throw UnsupportedOperationException("Read-only for other apps")
+        throw UnsupportedOperationException("Only query and insert are supported")
 
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?): Int =
-        throw UnsupportedOperationException("Read-only for other apps")
+        throw UnsupportedOperationException("Only query and insert are supported")
 }
 ```
 
-`NotesDbHelper` is an ordinary `SQLiteOpenHelper`; a provider over Room would build the query with `SupportSQLiteQueryBuilder` instead, since Room exposes `SupportSQLiteDatabase`. The strict flags on `SQLiteQueryBuilder` need API 29 (`isStrict` is older). The points that matter: a strict query builder with a projection map, `ContentUris.parseId` for IDs (numbers only), notification URIs, and refusing operations you do not support. The manifest entry would be exported with a signature `readPermission`, or unexported with grants.
+`NotesDbHelper` is an ordinary `SQLiteOpenHelper`; a provider over Room 2.x would build the query with `SupportSQLiteQueryBuilder` instead, which has no strict mode, so you check columns, selection and sort order yourself. The strict flags on `SQLiteQueryBuilder` need API 29 (`isStrict` is older). The points that matter: a strict query builder with a projection map, `ContentUris.parseId` for IDs (numbers only), notification URIs, and refusing operations you do not support. The manifest entry would be exported with signature-level read **and** write permissions (a `readPermission` alone would leave `insert` open to every app), or unexported with grants.
 
 ### Reading a provider as a Flow
 
@@ -575,7 +575,7 @@ override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
 > **"Declare a manifest receiver for `CONNECTIVITY_ACTION` to sync when the network returns."** Manifest receivers stopped getting it in Android 7.0, and most implicit broadcasts in 8.0. Use a WorkManager network constraint for deferred work, or `registerDefaultNetworkCallback` while the app is running.
 
 > [!TRAP]
-> **"`goAsync` lets the receiver run long work."** It only moves work off the main thread within the same broadcast timeout (10 seconds for a foreground app per the ANR documentation). Forgetting `finish()` is an ANR, and the process can die right after. Long or must-complete work belongs in WorkManager.
+> **"`goAsync` lets the receiver run long work."** It only moves work off the main thread within the same broadcast timeout (10 seconds for a foreground-priority broadcast, 60 for a background one). Forgetting `finish()` is an ANR, and the process can die right after. Long or must-complete work belongs in WorkManager.
 
 > [!TRAP]
 > **"`RECEIVER_EXPORTED` is needed to receive system broadcasts."** System broadcasts reach non-exported receivers. Use `RECEIVER_NOT_EXPORTED` (or no flag for protected system broadcasts only), and `RECEIVER_EXPORTED` only when another app is meant to send to you, with a permission.
@@ -599,7 +599,7 @@ override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
 > `<root-path>` or `path="."` in FileProvider paths turns every grant into potential access to all your private files, including databases and preferences, if a URI is ever built from attacker input. Share from a dedicated subdirectory.
 
 > [!TRAP]
-> **"An empty ContentProvider is a free place to initialise my SDK."** Every provider is created reflectively on the main thread before `Application.onCreate`, in every process, on every cold start. Use App Startup so ordering and laziness are controllable, or expose an explicit init call.
+> **"An empty ContentProvider is a free place to initialise my SDK."** Every provider is created reflectively on the main thread before `Application.onCreate`, on every start of the main process, even one caused by a push. In a secondary process it does not run at all, so the SDK is not initialised there. Use App Startup so ordering and laziness are controllable, or expose an explicit init call.
 
 ## Interview questions
 
@@ -631,7 +631,7 @@ Before this, runtime receivers were implicitly exported, so an app listening for
 
 `goAsync()` returns a `PendingResult` and marks the broadcast as still in progress after `onReceive` returns, so you can do the work on another thread and call `finish()` when done. It keeps the process at receiver priority until `finish()`.
 
-The limits: the broadcast timeout still applies (10 seconds for a foreground app per the ANR documentation, longer for background broadcasts in AOSP, but not minutes), forgetting `finish()` causes an ANR, and nothing survives process death. I use it for one quick database write, such as "mark as read" from a notification action. Anything that involves the network or might take longer goes to WorkManager.
+The limits: the broadcast timeout still applies (10 seconds for a broadcast sent with `FLAG_RECEIVER_FOREGROUND`, 60 seconds for a background one, at most doubled on Android 14+ when the process is starved of CPU), forgetting `finish()` causes an ANR, and nothing survives process death. I use it for one quick database write, such as "mark as read" from a notification action. Anything that involves the network or might take longer goes to WorkManager.
 
 ### Q6. How do ordered broadcasts work, and what changed in Android 16?
 
@@ -681,7 +681,7 @@ Why not `file://`: since Android 7 it throws `FileUriExposedException`, and the 
 
 Providers declared in the manifest are instantiated automatically during process start, before `Application.onCreate`, and library manifests merge into the app. An empty provider whose `onCreate` calls `MyLibrary.init(context)` gave zero-configuration setup.
 
-The costs add up: each provider is created by reflection on the main thread, in every process, on every cold start; ordering between libraries is undefined; and the app cannot make initialisation lazy. App Startup consolidates this into one `InitializationProvider` that runs `Initializer` classes listed as metadata, with explicit `dependencies()` for ordering. Apps can remove any initializer with `tools:node="remove"` and run it later through `AppInitializer`. Several Jetpack libraries (WorkManager, ProcessLifecycleOwner, Emoji2, Profile Installer) use it.
+The costs add up: each provider is created by reflection on the main thread at every start of the main process, including background starts; secondary processes get no initialisation; ordering between libraries is undefined; and the app cannot make initialisation lazy. App Startup consolidates this into one `InitializationProvider` that runs `Initializer` classes listed as metadata, with explicit `dependencies()` for ordering. Apps can remove any initializer with `tools:node="remove"` and run it later through `AppInitializer`. Several Jetpack libraries (WorkManager, ProcessLifecycleOwner, Emoji2, Profile Installer) use it.
 
 > [!SENIOR]
 > In a startup review, I list every merged provider and initializer from the merged manifest, measure each in a startup trace, and move non-critical SDKs (analytics, ads, crash reporters' extras) behind lazy init or an idle-time initialiser. Saving a few hundred milliseconds of cold start this way is common in apps with many SDKs, and it is cheap to keep honest with a macrobenchmark in CI.
@@ -737,7 +737,7 @@ interface BatteryMonitor {
     val state: Flow<BatteryState>
 }
 
-class AndroidBatteryMonitor(private val context: Context) : BatteryMonitor {
+class AndroidBatteryMonitor(private val context: Context) : BatteryMonitor {   // pass the application context
     override val state: Flow<BatteryState> = callbackFlow {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -797,7 +797,7 @@ class ExportProvider : ContentProvider() {
 
 #### Solution
 
-1. **Exported with no permission**: any app can call it. Make it `exported="false"` and share through URI grants, or require a signature-level `readPermission`.
+1. **Exported with no permission**: any app can call it. Make it `exported="false"` and share through URI grants, or require a signature-level `android:permission` (a `readPermission` alone does not cover writes).
 2. **Table name from the URI**: `content://.../users` or `.../sqlite_master` reads any table. Map allowed paths with `UriMatcher` to fixed table names.
 3. **SQL injection** through `selection` and `sort`: a caller passes `1=1 UNION SELECT token FROM sessions`. Use `SQLiteQueryBuilder` with `isStrict`, `isStrictColumns`, `isStrictGrammar` and a projection map, and validate `sort` against an allow-list.
 4. **Path traversal** in `openFile`: `uri.path` with `../` (or encoded `%2F`) escapes `filesDir` and returns `shared_prefs` or databases. Canonicalise and check the parent directory, or replace the whole thing with `FileProvider` and a narrow paths file.
@@ -840,13 +840,17 @@ class AdsGateway @Inject constructor(@ApplicationContext private val context: Co
     fun loadBanner(slot: String) = sdk.loadBanner(slot)
 }
 
-// Analytics: initialised after the first frame, off the critical path.
-class App : Application() {
-    override fun onCreate() {
-        super.onCreate()
-        Looper.myQueue().addIdleHandler {
-            Analytics.init(this)
-            false   // run once
+// Analytics: initialised after the first frame, off the critical path. Registered from the
+// activity: an idle handler added in Application.onCreate can fire before the first frame.
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { AppRoot() }
+        window.decorView.post {
+            Looper.myQueue().addIdleHandler {
+                Analytics.init(applicationContext)   // idempotent: runs again after a recreation
+                false   // remove the handler after one run
+            }
         }
     }
 }

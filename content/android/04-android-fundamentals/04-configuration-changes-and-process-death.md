@@ -135,7 +135,7 @@ What survives and what does not:
 | `remember` in Compose | Lost (activity recreated) | Lost | Lost |
 | `retain` in Compose (1.10) | Kept | Lost | Lost |
 | `ViewModel` fields, `viewModelScope` jobs | Kept | Lost | Lost (`onCleared` on finish) |
-| Singletons, DI graph, in-memory caches | Kept | Lost | Lost |
+| Singletons, DI graph, in-memory caches | Kept | Lost | Kept until the process is killed (at once on force stop) |
 | Saved state: `onSaveInstanceState`, `SavedStateHandle`, `rememberSaveable`, fragment arguments, navigation back stack | Kept | Kept | Lost |
 | Intent extras of the launching intent | Kept | Kept | Lost |
 | Room, DataStore, files | Kept | Kept | Kept |
@@ -185,6 +185,7 @@ class SearchViewModel(
     private val filters = MutableStateFlow(savedFilters) // reactive mirror of the saved value
 
     // Large, re-fetchable state: kept in memory only, rebuilt from the saved inputs.
+    // search() returns a result type for failures: an exception here would crash the app.
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     val results: StateFlow<SearchResultsUi> = combine(query.debounce(300), filters, ::Pair)
         .mapLatest { (q, f) -> if (q.isBlank()) SearchResultsUi.Idle else repository.search(q, f).toUi() }
@@ -221,6 +222,7 @@ fun ProductDetailRoute(viewModel: ProductDetailViewModel = hiltViewModel()) {
     // Survives rotation without serialisation, but not process death.
     val context = LocalContext.current.applicationContext // never capture the Activity
     val player = retain { ExoPlayer.Builder(context).build() }
+    RetainedEffect(player) { onRetire { player.release() } } // released when the screen is gone for good
 
     // Recreated with the activity: cheap and derived.
     val priceFormatter = remember(state.currency) { NumberFormat.getCurrencyInstance().apply {
@@ -339,7 +341,7 @@ class ExitReasonReporter(
 }
 ```
 
-`ApplicationExitInfo` (API 30) tells you why the previous process ended. On Android 17, a kill by the new per-device memory limits shows up with a description such as "MemoryLimiter:AnonSwap". Deduplicate by timestamp, because the API returns history, not only the latest exit.
+`ApplicationExitInfo` (API 30) tells you why the previous process ended. On Android 17, a kill by the new app memory limits (based on device RAM) shows up as `REASON_OTHER` with "MemoryLimiter:AnonSwap" in the description, and from API 37.2 as `REASON_MEMORY_LIMITER`. Deduplicate by timestamp, because the API returns history, not only the latest exit.
 
 ### Testing recreation and process death
 
@@ -354,7 +356,7 @@ fun query_survives_recreation() {
 }
 
 @Test
-fun viewModel_restores_from_saved_state() = runTest {
+fun viewModel_restores_from_saved_state() = runTest { // needs a rule that calls Dispatchers.setMain
     // Process death is "new ViewModel, old SavedStateHandle".
     val handle = SavedStateHandle(mapOf("query" to "boots"))
     val viewModel = SearchViewModel(FakeProductRepository(), handle)
@@ -414,7 +416,7 @@ The system decides the change is not handled, so it destroys and recreates the a
 
 ### Q4. When would you use `android:configChanges`, and what are the risks?
 
-I use it when recreation itself harms the user and the UI is able to adapt live: video players, camera previews, games, maps with heavy native state, and Compose apps that handle size and orientation through window size classes. With it declared, the activity keeps running, resources are updated, and `onConfigurationChanged` is called, but nothing is re-inflated, so alternative layouts and already-bound strings do not change unless I update them. The risks: missing a dependent value (wrong layout, stale strings, wrong insets), using it to hide state bugs that process death will expose, and declaring a partial set: rotation alone changes `orientation`, `screenSize`, often `smallestScreenSize` and `screenLayout`, and if one is missing the activity is recreated anyway. I treat it as a deliberate, documented decision per activity, and I still test process death for that screen.
+I use it when recreation itself harms the user and the UI is able to adapt live: video players, camera previews, games, maps with heavy native state, and Compose apps that handle size and orientation through window size classes. With it declared, the activity keeps running, resources are updated, and `onConfigurationChanged` is called, but nothing is re-inflated, so alternative layouts and already-bound strings do not change unless I update them. The risks: missing a dependent value (wrong layout, stale strings, wrong insets), using it to hide state bugs that process death will expose, and declaring a partial set: rotation changes `orientation` and `screenSize`, resizing and folding also change `smallestScreenSize` and `screenLayout`, and if one is missing the activity is recreated anyway. I treat it as a deliberate, documented decision per activity, and I still test process death for that screen.
 
 ### Q5. What changed in Android 17 for configuration changes?
 
@@ -427,7 +429,7 @@ Two related points. Dark theme is a `uiMode` night change and still recreates by
 For apps targeting API 36, on displays with a smallest width of at least 600 dp, the system ignores `screenOrientation`, `resizeableActivity="false"`, aspect ratio limits and `setRequestedOrientation()`. The app fills the window in either orientation, in full screen and in multi-window. Android 16 had a temporary opt-out property; targeting API 37 removes it. Only games, users who explicitly choose the app default in the aspect ratio settings, and smaller screens are exempt. So the app now meets rotation, resizing and folding on every large device. The fix is not to fight it: layouts adapt with window size classes, state survives recreation, and I test on a tablet and foldable emulator plus resizable desktop windows. Phones under sw600dp still respect the lock.
 
 > [!SENIOR]
-> Frame it as a product change with a deadline: Play requires new apps and updates to target API 36 since 31 August 2026, so "portrait-only on tablets" stopped being an option this year. A lead would audit screens for orientation assumptions, prioritise by tablet traffic, and add large-screen checks to CI.
+> Frame it as a product change with a deadline: Play requires new apps and updates to target API 36 since 31 August 2026, so "portrait-only on tablets" now survives only through the temporary opt-out, which ends when you target API 37. A lead would audit screens for orientation assumptions, prioritise by tablet traffic, and add large-screen checks to CI.
 
 ### Q7. What is process death, when does it happen, and what does the user see?
 
@@ -448,7 +450,7 @@ I use all three together: the `ViewModel` holds the screen's state and loads it 
 
 ### Q9. What are the limits of the saved state Bundle, and what happens if you exceed them?
 
-The Bundle is sent to `system_server` through Binder and stored with the activity record for as long as the user can navigate back. Binder's transaction buffer is 1 MB per process, shared by every transaction in flight, and since API 24 exceeding it throws `TransactionTooLargeException` as a crash. Android recommends keeping saved state under 50 KB. Because the buffer is shared, the crash often appears in an unrelated place, typically in `onStop` of whichever activity was saving when the total got too big, with a stack trace inside `ActivityClientRecord`. I diagnose with a library such as TooLargeTool or by logging Bundle sizes per key in debug builds, and fix it by saving identifiers instead of objects: an article ID, not the article; a list of selected IDs, not a list of models.
+The Bundle is sent to `system_server` through Binder and stored with the activity record for as long as the user can navigate back. Binder's transaction buffer is 1 MB per process, shared by every transaction in flight, and since API 24 exceeding it throws `TransactionTooLargeException` as a crash. Android recommends keeping saved state under 50 KB. Because the buffer is shared, the crash often appears in an unrelated place, typically in `onStop` of whichever activity was saving when the total got too big, with a stack trace that names only framework classes (`PendingTransactionActions$StopInfo.run`). I diagnose with a library such as TooLargeTool or by logging Bundle sizes per key in debug builds, and fix it by saving identifiers instead of objects: an article ID, not the article; a list of selected IDs, not a list of models.
 
 ### Q10. How does `SavedStateHandle` work, and what can you store in it?
 
@@ -483,7 +485,7 @@ Not in the activity, which is destroyed on rotation, and not only in the `ViewMo
 
 ### Q17. How do you measure process death and state loss in production?
 
-`ActivityManager.getHistoricalProcessExitReasons` (`ApplicationExitInfo`, API 30) reports why previous processes ended: low memory, crash, ANR, user request, permission change, and others, with the process importance at the time and memory figures. I log it at startup, deduplicated by timestamp, segmented by device RAM and OS version. On Android 17, kills from the new per-device memory limits show a "MemoryLimiter:AnonSwap" description, which tells me the app's own memory use, not system pressure, caused the kill. On the state side, I add a debug-build check that logs saved state size per key, and an analytics event when a screen is restored with a non-null saved state, so I know how often restoration paths actually run and can prioritise testing them.
+`ActivityManager.getHistoricalProcessExitReasons` (`ApplicationExitInfo`, API 30) reports why previous processes ended: low memory, crash, ANR, user request, permission change, and others, with the process importance at the time and memory figures. I log it at startup, deduplicated by timestamp, segmented by device RAM and OS version. On Android 17, kills from the new app memory limits show a "MemoryLimiter:AnonSwap" description (`REASON_MEMORY_LIMITER` from API 37.2), which tells me the app's own memory use, not system pressure, caused the kill. On the state side, I add a debug-build check that logs saved state size per key, and an analytics event when a screen is restored with a non-null saved state, so I know how often restoration paths actually run and can prioritise testing them.
 
 ### Q18. Design a state restoration policy for a large app with many teams.
 
@@ -518,8 +520,13 @@ class SearchViewModel(
         .distinctUntilChanged()
         .mapLatest { (q, c) ->
             if (q.isBlank()) ResultsUi.Idle
-            else runCatching { repository.search(q, c) }
-                .fold({ ResultsUi.Loaded(it) }, { ResultsUi.Error })
+            else try {
+                ResultsUi.Loaded(repository.search(q, c))
+            } catch (e: CancellationException) {
+                throw e // a newer query replaced this one: not an error
+            } catch (e: Exception) {
+                ResultsUi.Error
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ResultsUi.Idle)
 
@@ -572,9 +579,10 @@ class PlayerViewModel(app: Application, private val handle: SavedStateHandle) : 
         prepare()
     }
 
-    fun onStop() {
+    // Call from an ON_STOP observer, passing activity.isChangingConfigurations.
+    fun onStop(changingConfigurations: Boolean) {
         handle["positionMs"] = player.currentPosition // small, saved with the activity's state
-        player.pause()
+        if (!changingConfigurations) player.pause()   // keep playing through rotation
     }
 
     override fun onCleared() = player.release()
@@ -631,7 +639,7 @@ class PaymentViewModel @Inject constructor(
 }
 ```
 
-The screen now starts cold from its route, handles "loading" and "cart no longer exists" states, and needs no global. Add a regression test that constructs `PaymentViewModel` from a `SavedStateHandle` containing only the route, and a CI step that kills the process on the payment screen.
+The screen now starts cold from its route, handles "loading" and "cart no longer exists" states, and needs no global. Add a regression test (with Robolectric, because `toRoute` reads a `Bundle`) that constructs `PaymentViewModel` from a `SavedStateHandle` containing only the route, and a CI step that kills the process on the payment screen.
 
 ## Recap
 

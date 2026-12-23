@@ -273,7 +273,7 @@ class OrdersActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         lifecycleScope.launch {
-            // Starts collecting at STARTED, cancels at STOPPED, restarts on the next onStart.
+            // Starts collecting at STARTED, cancels on onStop, restarts on the next onStart.
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.uiState.collect { state -> binding.render(state) }
             }
@@ -422,7 +422,7 @@ fun FilterSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable ()
             onDismiss()      // gesture committed
             progress = 0f
         } catch (e: CancellationException) {
-            progress = 0f    // gesture cancelled: animate back to rest
+            progress = 0f    // gesture cancelled: back to rest (animate this in real code)
             throw e
         }
     }
@@ -447,6 +447,7 @@ For a plain "intercept back" without animation, `BackHandler(enabled) { ... }` i
 ```kotlin
 class ScannerActivity : ComponentActivity() {
 
+    // API 29+ only: on older versions open the camera in onResume and pause it in onPause.
     override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
         super.onTopResumedActivityChanged(isTopResumedActivity)
         // Another visible app may now own the camera. Reopen when focus comes back.
@@ -500,7 +501,7 @@ adb shell am start -n com.example.app/.ChatActivity -f 0x10000000 --es conversat
 > An `OnBackPressedCallback` that is always enabled and decides at runtime whether to "really" handle back disables the system preview and, on Android 16 with target 36, is the only path back takes. Keep `isEnabled` in sync with state, and never rely on `onBackPressed` or `KEYCODE_BACK` any more.
 
 > [!WARNING]
-> Starting an activity from a `Service`, `BroadcastReceiver` or the `Application` context without `FLAG_ACTIVITY_NEW_TASK` throws `AndroidRuntimeException`. Separately, background activity launch restrictions (Android 10+) block most such starts unless you are visible or hold an exemption; use a notification with a full-screen or regular `PendingIntent` instead.
+> Starting an activity from a `Service`, `BroadcastReceiver` or the `Application` context without `FLAG_ACTIVITY_NEW_TASK` throws `AndroidRuntimeException`. Separately, background activity launch restrictions (Android 10+) block most such starts unless you are visible or hold an exemption; use a notification with a `PendingIntent` instead (a full-screen one only for calls and alarms, since Android 14 restricts it).
 
 ## Interview questions
 
@@ -518,7 +519,7 @@ Two consequences matter. First, A's `onPause` gates B's appearance, so slow work
 
 ### Q3. What is the difference between `onPause` and `onStop`, and which would you use to pause video?
 
-`onPause` means the activity is no longer the focused, interactive one; it may still be visible. `onStop` means it is no longer visible at all. Since Android 10's multi-resume, several activities can be resumed at once in multi-window, and a paused activity is often fully visible (split screen focus on another app, PiP, a dialog-themed activity on top). So I pause video in `onStop`, and in PiP I explicitly must keep playing during `onPause`. I use `onPause` only for things that require focus or exclusivity, and even then multi-resume means I should watch `onTopResumedActivityChanged` for exclusive hardware.
+`onPause` means the activity is no longer the focused, interactive one; it may still be visible. `onStop` means it is no longer visible at all. Since Android 10's multi-resume, several activities can be resumed at once in multi-window, and a paused activity is often fully visible (PiP, a dialog-themed activity on top, or the unfocused half of a split screen before Android 10). So I pause video in `onStop`, and in PiP I explicitly must keep playing during `onPause`. I use `onPause` only for things that require focus or exclusivity, and even then multi-resume means I should watch `onTopResumedActivityChanged` for exclusive hardware.
 
 ### Q4. When exactly is `onSaveInstanceState` called, and when is it not?
 
@@ -543,7 +544,7 @@ A task is a group of activities the user experiences as one unit; it appears as 
 
 ### Q8. Compare the launch modes.
 
-`standard` creates a new instance in the caller's task every time. `singleTop` reuses the instance only if it is already at the top of the current task, delivering `onNewIntent`; otherwise it creates one. `singleTask` allows one instance: if it exists, the system brings its task forward, destroys activities above it and delivers `onNewIntent`; if not, it creates it at the root of a task chosen by affinity. `singleInstance` is like `singleTask` but the activity is alone in its task, so anything it starts goes to another task. `singleInstancePerTask`, added in API 31, makes the activity the root of its task with one instance per task, but allows several such tasks when started with `FLAG_ACTIVITY_MULTIPLE_TASK` or `FLAG_ACTIVITY_NEW_DOCUMENT`, which suits multi-window document apps.
+`standard` creates a new instance in the caller's task every time. `singleTop` reuses the instance only if it is already at the top of the current task, delivering `onNewIntent`; otherwise it creates one. `singleTask` allows one instance: if it exists, the system brings its task forward, destroys activities above it and delivers `onNewIntent`; if not, it creates it in the existing task with the same affinity, or as the root of a new task when there is none. `singleInstance` is like `singleTask` but the activity is alone in its task, so anything it starts goes to another task. `singleInstancePerTask`, added in API 31, makes the activity the root of its task with one instance per task, but allows several such tasks when started with `FLAG_ACTIVITY_MULTIPLE_TASK` or `FLAG_ACTIVITY_NEW_DOCUMENT`, which suits multi-window document apps.
 
 In a modern single-activity app I usually set `singleTop` on the main activity so a deep link or notification delivers `onNewIntent` to the existing instance instead of stacking a second copy, and I let the navigation library handle the in-app back stack.
 
@@ -582,7 +583,7 @@ For apps targeting API 36 on Android 16 devices, the system animations are enabl
 
 ### Q15. How does `OnBackPressedDispatcher` decide which callback handles back?
 
-It keeps callbacks in the order they were added and dispatches to the most recently added **enabled** one. A callback added with a `LifecycleOwner` is active only while the owner is at least `STARTED` and is removed when the owner is destroyed, so a fragment's callback naturally stops when the fragment goes off screen. If no callback is enabled, the dispatcher reports that to the platform and the system performs the default action with its animation: finish the activity, or move a root launcher task to the background. `FragmentManager`, Navigation Compose and `BackHandler` all register on the same dispatcher, so the innermost visible thing that registered last wins. The bug pattern to look for is a callback added in `onCreate` of an activity after a fragment's callback, accidentally shadowing it.
+It keeps callbacks in the order they were added and dispatches to the most recently added **enabled** one (before Activity 1.12, a lifecycle-bound callback was re-added at each `onStart`, which could change the order). A callback added with a `LifecycleOwner` is active only while the owner is at least `STARTED` and is removed when the owner is destroyed, so a fragment's callback naturally stops when the fragment goes off screen. If no callback is enabled, the dispatcher reports that to the platform and the system performs the default action with its animation: finish the activity, or move a root launcher task to the background. `FragmentManager`, Navigation Compose and `BackHandler` all register on the same dispatcher, so the innermost visible thing that registered last wins. The bug pattern to look for is a callback added in `onCreate` of an activity after a fragment's callback, accidentally shadowing it.
 
 ### Q16. Edge-to-edge is now mandatory. What breaks, and how do you handle it?
 
@@ -617,7 +618,7 @@ A barcode scanner screen opens the camera in `onCreate` and closes it in `onDest
 
 #### Solution
 
-Opening in `onCreate` and closing in `onDestroy` holds the camera for the whole life of the activity, including while stopped, so other apps cannot get it. After the process or activity is recreated, nothing reopens a camera that was taken away. Tie the camera to visibility and focus instead, and keep acquire and release in one lifecycle-aware component:
+Opening in `onCreate` and closing in `onDestroy` tries to hold the camera for the whole life of the activity, so it competes with the other app in split screen. While the app is in the background, the system takes the camera away; when the user returns, `onCreate` does not run again, so nothing reopens it and the preview is black. Tie the camera to visibility and focus instead, and keep acquire and release in one lifecycle-aware component:
 
 ```kotlin
 class CameraLifecycle(
@@ -681,7 +682,7 @@ fun articlePendingIntent(context: Context, articleId: String): PendingIntent {
     android:launchMode="singleTop" />
 ```
 
-`TaskStackBuilder` creates a fresh task with `MainActivity` then `ArticleActivity`, so back goes to the feed. Distinct `data` URIs and request codes keep two articles' intents separate; without them, `PendingIntent` equality (which ignores extras) would reuse the first one. Starting with a new task also replaces the existing app task, which some products dislike because the user loses where they were. The alternative is a single-activity design: the notification targets `MainActivity` with `singleTop`, and `onNewIntent` forwards the URI to navigation, which navigates to the article with `launchSingleTop` on top of whatever the user had. That keeps the user's place but means "back" goes to their previous screen, not necessarily the feed. Pick one deliberately and test both taps and recreation.
+`TaskStackBuilder` creates a fresh task with `MainActivity` then `ArticleActivity`, so back goes to the feed. Distinct `data` URIs and request codes keep two articles' intents separate; without them, `PendingIntent` equality (which ignores extras) would make both notifications share one `PendingIntent`, and `FLAG_UPDATE_CURRENT` would make the first one open the second article. Starting with a new task also replaces the existing app task, which some products dislike because the user loses where they were. The alternative is a single-activity design: the notification targets `MainActivity` with `singleTop`, and `onNewIntent` forwards the URI to navigation, which navigates to the article with `launchSingleTop` on top of whatever the user had. That keeps the user's place but means "back" goes to their previous screen, not necessarily the feed. Pick one deliberately and test both taps and recreation.
 
 ### Problem 3: Migrating a custom back handler
 
@@ -725,10 +726,12 @@ override fun onCreate(savedInstanceState: Bundle?) {
         override fun onDrawerOpened(drawerView: View) { drawerCallback.isEnabled = true }
         override fun onDrawerClosed(drawerView: View) { drawerCallback.isEnabled = false }
     })
+    // After recreation an open drawer is restored later, without a listener call.
+    drawerLayout.doOnLayout { drawerCallback.isEnabled = drawerLayout.isOpen }
 }
 ```
 
-When neither is enabled, the system handles back with the predictive animation. Note that the priority order is now the registration order, so the callback for the UI element visually on top must be added last. In Compose, the same is two `BackHandler(enabled = drawerState.isOpen)` and `BackHandler(enabled = searchFocused)` calls, where the innermost composed handler wins.
+When neither is enabled, the system handles back with the predictive animation. Note that the priority order is now the registration order, so the callback for the UI element visually on top must be added last. In Compose, the same is two `BackHandler(enabled = drawerState.isOpen)` and `BackHandler(enabled = searchFocused)` calls, where the last composed enabled handler wins, so the drawer's handler comes last.
 
 ## Recap
 

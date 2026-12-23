@@ -86,7 +86,7 @@ Everything in steps 3 to 7 is on the **main thread**, serially. Work you move to
 
 That changes what belongs there. Initialising your UI image loader, remote config fetch or analytics session in `Application.onCreate` means paying for them on every push message delivered while the app is in the background, which wastes battery and makes background work slower to finish within its window.
 
-Android 15 (API 35) added `ApplicationStartInfo`: `ActivityManager.getHistoricalProcessStartReasons` returns recent starts with the reason (launcher, push, job, alarm, broadcast, service, content provider and others), the start type (cold, warm, hot) and timestamps for milestones such as `Application.onCreate` and first frame. `addApplicationStartInfoCompletionListener` delivers the record for the current start once it is complete, and `addStartInfoTimestamp` lets you add your own milestones. This is the production replacement for guessing why a process was started.
+Android 15 (API 35) added `ApplicationStartInfo`: `ActivityManager.getHistoricalProcessStartReasons` returns recent starts with the reason (launcher, push, job, alarm, broadcast, service, content provider and others), the start type (cold, warm, hot) and timestamps for milestones such as `Application.onCreate` and first frame. `addApplicationStartInfoCompletionListener` delivers the record for the current start once its first frame is drawn, and `addStartInfoTimestamp` lets you add your own milestones. This is the production replacement for guessing why a process was started.
 
 ### Content providers as init hooks, and why App Startup exists
 
@@ -110,7 +110,7 @@ flowchart TD
   R --> W["WorkManagerInitializer"]
   R --> A["AnalyticsInitializer"]
   A -->|"depends on"| L["LoggerInitializer"]
-  W -->|"depends on"| L
+  W --> D
   L --> D["Run in dependency order on the main thread"]
   D --> AP["Application.onCreate"]
 ```
@@ -160,7 +160,7 @@ The `androidx.core:core-splashscreen` library brings the same API back to API 23
 
 Icon sizing: with an icon background, the icon is 240 by 240 dp and must fit in a 160 dp circle; without one, 288 by 288 dp fitting in a 192 dp circle. Keep any animated icon short; the platform guidance is to stay within 1000 ms.
 
-The key judgement: keeping the splash on screen until data arrives makes TTID look the same but hides content longer. Keep it only for a short, bounded wait (reading a cached session from disk to decide between login and home), never for a network call.
+The key judgement: keeping the splash on screen until data arrives holds back the first frame, so TTID grows and the user looks at a logo for longer. Keep it only for a short, bounded wait (reading a cached session from disk to decide between login and home), never for a network call.
 
 ### TTID and TTFD
 
@@ -181,7 +181,7 @@ TTFD is the more honest metric. A team that optimises TTID only can "win" by sho
 | Deep dive | Perfetto system trace with custom `trace("name") { }` sections | Main thread states, binder calls, lock contention, class loading, I/O |
 | Production | Android vitals, `ApplicationStartInfo` (API 35+), your own timestamps from `Process.getStartUptimeMillis()` | Real users, real devices, by start type and reason |
 
-Rules for measuring correctly: measure **release** builds with R8 and a Baseline Profile (debug builds are interpreted and full of checks), on a **low-to-mid range device**, with the process killed and, for a true cold start, caches dropped. Compare percentiles (P50 and P90), not single runs.
+Rules for measuring correctly: measure **release** builds with R8 and a Baseline Profile (debuggable builds run without ahead-of-time compiled code and with extra checks), on a **low-to-mid range device**, with the process killed and, for a true cold start, caches dropped. Compare percentiles (P50 and P90), not single runs.
 
 ## Code examples
 
@@ -206,7 +206,7 @@ class App : Application() {
 
             // Phase 1: parallel, off the main thread, does not block first frame.
             appScope.launch(Dispatchers.IO) {
-                trace("prefetch") { remoteConfig.get().loadCachedValues() }
+                traceAsync("prefetch", cookie = 0) { remoteConfig.get().loadCachedValues() }
             }
         }
     }
@@ -224,7 +224,7 @@ class App : Application() {
 }
 ```
 
-`trace` comes from `androidx.tracing` and creates a named section visible in Perfetto and in Macrobenchmark traces. Leave these sections in release builds: they are cheap when tracing is off.
+`trace` comes from `androidx.tracing` and creates a named section visible in Perfetto and in Macrobenchmark traces. Around suspending code use `traceAsync`, because a plain section must begin and end on the same thread. Leave these sections in release builds: they are cheap when tracing is off.
 
 ### App Startup initializers with dependencies
 
@@ -347,7 +347,7 @@ class LaunchViewModel @Inject constructor(
 ) : ViewModel() {
     val launchState: StateFlow<LaunchState> = session.currentUserId
         .map { id -> if (id == null) LaunchState.SignedOut else LaunchState.SignedIn(id) }
-        .timeoutAfterFirst(400.milliseconds, fallback = LaunchState.SignedOut)
+        .withFallbackAfter(400.milliseconds, fallback = LaunchState.SignedOut)
         .stateIn(viewModelScope, SharingStarted.Eagerly, LaunchState.Loading)
 }
 
@@ -357,11 +357,17 @@ sealed interface LaunchState {
     data class SignedIn(val userId: String) : LaunchState
 }
 
-// Emits the first value, or the fallback if it takes too long, then continues normally.
-fun <T> Flow<T>.timeoutAfterFirst(timeout: Duration, fallback: T): Flow<T> = flow {
-    val first = withTimeoutOrNull(timeout) { this@timeoutAfterFirst.first() }
-    emit(first ?: fallback)
-    emitAll(this@timeoutAfterFirst.drop(1))
+// Emits the fallback if the first value takes too long. The real value still follows
+// when it arrives, so a slow read corrects itself instead of signing the user out.
+fun <T> Flow<T>.withFallbackAfter(timeout: Duration, fallback: T): Flow<T> = channelFlow {
+    val timer = launch {
+        delay(timeout)
+        send(fallback)
+    }
+    collect { value ->
+        timer.cancelAndJoin() // no fallback after a real value
+        send(value)
+    }
 }
 ```
 
@@ -423,6 +429,7 @@ class StartupReporter(private val context: Context, private val metrics: Metrics
     fun install() {
         if (Build.VERSION.SDK_INT < 35) return
         val am = context.getSystemService(ActivityManager::class.java)
+        // One-shot, and fires once the first frame is drawn: it covers UI starts only.
         am.addApplicationStartInfoCompletionListener(context.mainExecutor) { info ->
             val ts = info.startupTimestamps
             val launch = ts[ApplicationStartInfo.START_TIMESTAMP_LAUNCH]
@@ -449,7 +456,7 @@ class StartupReporter(private val context: Context, private val metrics: Metrics
 }
 ```
 
-Timestamps are in nanoseconds. Segmenting by `reason` is what reveals how many of your cold starts come from push messages or jobs and never draw a frame, which changes what you optimise. Older devices can fall back to `Process.getStartUptimeMillis()` and your own first-frame timestamp.
+Timestamps are in nanoseconds. A process started by a push or a job never draws a frame, so this listener does not report it: read `getHistoricalProcessStartReasons` on the next launch and segment by `reason` to see how many of your cold starts are background ones, which changes what you optimise. Older devices can fall back to `Process.getStartUptimeMillis()` and your own first-frame timestamp.
 
 ### Deferring work until after the first frame
 
@@ -488,7 +495,7 @@ An idle handler runs only when the main thread's queue is empty, so it naturally
 > Keeping the splash screen on until a network response arrives turns a fast TTID into a long logo screen, and with no timeout a slow or failed request leaves users stuck. Keep it only for fast, local, bounded checks.
 
 > [!TRAP]
-> **"Measure startup on the debug build from Android Studio."** Debug builds are not R8-optimised, have no Baseline Profile and run with debug checks, and launching from the IDE attaches a debugger and can disable compilation. Measure release-like builds with Macrobenchmark on a physical device.
+> **"Measure startup on the debug build from Android Studio."** Debug builds are not R8-optimised, run without ahead-of-time compiled code and with debug checks, and launching from the IDE attaches a debugger and can disable compilation. Measure release-like builds with Macrobenchmark on a physical device.
 
 > [!TRAP]
 > **"TTID is the startup metric."** TTID is what Android vitals reports, but users care about TTFD. An app that shows a blank shell in 400 ms and content at 2.5 s has a good TTID and a bad experience. Call `reportFullyDrawn` correctly and track both.
@@ -599,7 +606,7 @@ So `Application.onCreate` should contain only what every process needs. UI-orien
 
 ### Q12. How does DI affect startup, and how do you keep Hilt from slowing it down?
 
-Constructing the Hilt component is cheap; what costs is creating the objects in it. When the first activity's ViewModel is injected, every transitive dependency marked `@Singleton` is constructed on the main thread at that moment. If those constructors open databases, read files, build OkHttp clients with interceptors or initialise SDKs, that is startup time.
+Constructing the Hilt component is cheap; what costs is creating the objects in it. When the first activity's ViewModel is injected, every transitive dependency that does not exist yet is constructed on the main thread at that moment, except those behind `Lazy` or `Provider`. If those constructors open databases, read files, build OkHttp clients with interceptors or initialise SDKs, that is startup time.
 
 Fixes: inject `Lazy<T>` or `Provider<T>` for dependencies not needed on the first frame; keep constructors free of I/O and move initialisation into suspend functions called on a background dispatcher; avoid field injection of heavy objects in `Application`; split rarely used features into their own components or feature modules. Use KSP for Dagger and Hilt to speed up builds, but note that it does not change runtime cost; runtime cost comes from what you construct and when.
 
@@ -617,7 +624,7 @@ Measure TTFD as "the first page from cache is on screen", which rewards offline-
 
 ### Q15. What is in a Perfetto startup trace that tells you the main thread is waiting rather than working?
 
-The thread state track. Running (`R` or running on a CPU) means it is working; `S` (sleeping) means it is blocked, typically on a lock, a binder reply or a `Future.get()`; `D` (uninterruptible sleep) usually means disk I/O, often a page fault reading code or resources from the APK.
+The thread state track. Running means it is on a CPU and working; `R` (runnable) means it is ready but waiting for a free CPU, a sign of too many busy threads; `S` (sleeping) means it is blocked, typically on a lock, a binder reply or a `Future.get()`; `D` (uninterruptible sleep) usually means disk I/O, often a page fault reading code or resources from the APK.
 
 Long `S` slices next to a `binder transaction` slice mean a synchronous IPC to a system service. `S` on a monitor (shown as `Lock contention on ...` slices) means the main thread is waiting for another thread holding a lock, the classic case being a background SDK init. Many short `D` slices during class loading suggest the code is not in a profile or the DEX layout is poor, which is what startup profiles address.
 
@@ -634,6 +641,7 @@ Principle: features must not add startup cost unless the first screen uses them.
 enum class InitPhase { BeforeFirstFrame, AfterFirstFrame, OnFirstUse }
 
 interface FeatureInitializer {
+    val name: String // explicit: class names are obfuscated by R8
     val phase: InitPhase
     suspend fun initialize()
 }
@@ -644,7 +652,7 @@ class StartupOrchestrator @Inject constructor(
 ) {
     fun runAfterFirstFrame() = scope.launch(Dispatchers.Default) {
         initializers.filter { it.phase == InitPhase.AfterFirstFrame }
-            .map { init -> async { trace(init::class.simpleName ?: "init") { init.initialize() } } }
+            .map { init -> async { traceAsync(init.name, cookie = 0) { init.initialize() } } }
             .awaitAll()
     }
 }
@@ -742,14 +750,19 @@ class LaunchViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            val session = withTimeoutOrNull(500.milliseconds) { sessions.current() }
+            // Wrapped, so "no session" (null inside) differs from "timed out" (null result).
+            val read = withTimeoutOrNull(500.milliseconds) { SessionRead(sessions.current()) }
+            val session = read?.session
             _destination.value = when {
-                session == null -> Destination.Login(reason = "timeout_or_signed_out")
+                read == null -> Destination.Login(reason = "timeout")
+                session == null -> Destination.Login(reason = "signed_out")
                 session.isExpired -> Destination.Login(reason = "expired")
                 else -> Destination.Home(session.userId)
             }
         }
     }
+
+    private class SessionRead(val session: Session?)
 }
 
 sealed interface Destination {
@@ -762,7 +775,7 @@ sealed interface Destination {
 // splash.setKeepOnScreenCondition { viewModel.destination.value == null }
 ```
 
-Notes: `SessionStore.current()` must run its I/O on `Dispatchers.IO` (DataStore does). A timeout routes to login with a reason so you can measure how often it happens; the login screen can still detect the session once it loads and skip ahead, so a slow read degrades gracefully instead of logging the user out. On rotation the ViewModel survives, so the decision is not repeated; after process death the check runs again, which is correct.
+Notes: `SessionStore.current()` must run its I/O on `Dispatchers.IO` (DataStore does). A timeout routes to login with a reason so you can measure how often it happens; the login screen should keep observing the session and skip ahead once it loads, so a slow read degrades gracefully instead of logging the user out. On rotation the ViewModel survives, so the decision is not repeated; after process death the check runs again, which is correct.
 
 ### Problem 3: Report TTFD for a screen with three async sections
 

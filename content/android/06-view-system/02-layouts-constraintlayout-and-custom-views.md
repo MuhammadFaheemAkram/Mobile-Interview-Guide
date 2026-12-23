@@ -56,7 +56,7 @@ So inflation cost grows with the number of views and with constructor work. A ro
 
 #### RelativeLayout
 
-`RelativeLayout` sorts children by dependency graph twice (horizontal then vertical) and measures each child in each pass. It also resolves cycles poorly and has well-known quirks with `wrap_content` parents. It is never the right choice in new code, but you still see it in old screens and should recognise it as a double taxation risk when nested or used in list rows.
+`RelativeLayout` sorts children by dependency graph twice (horizontal then vertical) and measures each child in each pass. It throws `IllegalStateException` on circular dependencies and has well-known quirks with `wrap_content` parents. It is never the right choice in new code, but you still see it in old screens and should recognise it as a double taxation risk when nested or used in list rows.
 
 ### ConstraintLayout
 
@@ -317,7 +317,7 @@ The equivalent with nested layouts would be a vertical `LinearLayout` containing
 </androidx.constraintlayout.widget.ConstraintLayout>
 ```
 
-In English "Name" and "Email address" have one width; in German they are much longer. A guideline at a fixed 30% would truncate them; the barrier moves with the content.
+In English "Name" and "Email address" have one width; in another language or at a larger font scale they can be much wider. A guideline at a fixed 30% would truncate them; the barrier moves with the content.
 
 ### A weighted chain instead of nested LinearLayouts
 
@@ -435,6 +435,8 @@ class RatingBarView @JvmOverloads constructor(
             require(value > 0)
             field = value
             rating = rating.coerceAtMost(value)
+            updateStateDescription()
+            rebuildStarPath() // star size can change even if the view's size does not
             requestLayout() // desired width depends on the number of stars
             invalidate()
         }
@@ -445,7 +447,7 @@ class RatingBarView @JvmOverloads constructor(
             if (field == clamped) return
             field = clamped
             invalidate() // size unchanged, only drawing changes
-            stateDescription = "$clamped of $maxRating stars"
+            updateStateDescription()
             onRatingChanged?.invoke(clamped)
         }
 
@@ -458,7 +460,7 @@ class RatingBarView @JvmOverloads constructor(
         style = Paint.Style.STROKE
         strokeWidth = 2f * resources.displayMetrics.density
     }
-    private val starPath = Path() // rebuilt in onSizeChanged, reused in onDraw
+    private val starPath = Path() // rebuilt when the star size changes, reused in onDraw
 
     init {
         context.withStyledAttributes(attrs, R.styleable.RatingBarView, defStyleAttr, 0) {
@@ -471,8 +473,12 @@ class RatingBarView @JvmOverloads constructor(
         }
         isClickable = true
         isFocusable = true
-        stateDescription = "$rating of $maxRating stars"
+        updateStateDescription()
         installAccessibilityActions()
+    }
+
+    private fun updateStateDescription() {
+        stateDescription = "$rating of $maxRating stars"
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -485,9 +491,11 @@ class RatingBarView @JvmOverloads constructor(
         )
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
-        // Build a star centred at the origin once per size change.
-        val r = min(starSize(), (h - paddingTop - paddingBottom).toFloat()) / 2f
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = rebuildStarPath()
+
+    private fun rebuildStarPath() {
+        // Build a star centred at the origin, not in onDraw.
+        val r = min(starSize(), (height - paddingTop - paddingBottom).toFloat()) / 2f
         starPath.reset()
         for (i in 0 until 10) {
             val radius = if (i % 2 == 0) r else r * 0.45f
@@ -579,7 +587,7 @@ class RatingBarView @JvmOverloads constructor(
 }
 ```
 
-Points an interviewer looks for: setters choose `invalidate()` or `requestLayout()` deliberately, attributes are read with a recycled `TypedArray`, padding is respected, the path is built in `onSizeChanged`, `onDraw` allocates nothing, the click is routed through `performClick()` (lint's `ClickableViewAccessibility` check), TalkBack gets a role, a state description and adjust actions, and state survives rotation and process death because it goes through `BaseSavedState`. `stateDescription` needs API 30; on older devices use `ViewCompat.setStateDescription`. `MotionEvent` handling is covered in the touch events topic.
+Points an interviewer looks for: setters choose `invalidate()` or `requestLayout()` deliberately, attributes are read with a recycled `TypedArray`, padding is respected, the path is built only when the star size can change, `onDraw` allocates nothing, the click is routed through `performClick()` (lint's `ClickableViewAccessibility` check), TalkBack gets a role, a state description and adjust actions, and state survives rotation and process death because it goes through `BaseSavedState`. `stateDescription` needs API 30; on older devices use `ViewCompat.setStateDescription`. `MotionEvent` handling is covered in the touch events topic.
 
 ### A compound view with merge and safe state for duplicate instances
 
@@ -814,7 +822,7 @@ Rarely in new code. DataBinding adds an expression language in XML, binding adap
 
 ### Q15. Your list row layout has five levels of nesting. How do you refactor it, and how do you prove it helped?
 
-First I capture a baseline: Macrobenchmark scroll with `FrameTimingMetric`, or a Perfetto trace looking at `RV OnBindView`, `RV CreateView` and inflation slices, plus Layout Inspector to see the hierarchy and spot weighted LinearLayouts and RelativeLayouts. Then I rebuild the row as one `ConstraintLayout`: chains for weighted rows, barriers for label columns, baseline constraints instead of wrapper rows, ratio constraints for images so their height is known before loading, and `ViewStub` for rarely shown badges. I also remove backgrounds that cause overdraw. Then I run the same benchmark. Success means fewer frames over the deadline at the 90th and 99th percentile and shorter bind and create sections, not only a flatter tree in the inspector.
+First I capture a baseline: Macrobenchmark scroll with `FrameTimingMetric`, or a Perfetto trace looking at `RV onBindViewHolder`, `RV onCreateViewHolder` and inflation slices, plus Layout Inspector to see the hierarchy and spot weighted LinearLayouts and RelativeLayouts. Then I rebuild the row as one `ConstraintLayout`: chains for weighted rows, barriers for label columns, baseline constraints instead of wrapper rows, ratio constraints for images so their height is known before loading, and `ViewStub` for rarely shown badges. I also remove backgrounds that cause overdraw. Then I run the same benchmark. Success means fewer frames over the deadline at the 90th and 99th percentile and shorter bind and create sections, not only a flatter tree in the inspector.
 
 > [!SENIOR]
 > The lead-level addition is to ask whether to refactor the row at all. If the screen is scheduled for Compose migration this quarter, flattening the XML may be wasted work; writing the row in Compose inside the existing `RecyclerView` (through `ComposeView` items) or migrating the list to `LazyColumn` may deliver the performance and the migration together.
@@ -825,7 +833,7 @@ A view that draws its own content exposes nothing to TalkBack by default. For a 
 
 ### Q17. What is `CoordinatorLayout` and how do Behaviors work?
 
-`CoordinatorLayout` is a `FrameLayout` that lets direct children react to each other through `CoordinatorLayout.Behavior`s. A Behavior can declare dependencies on sibling views (`layoutDependsOn`, `onDependentViewChanged`), take part in nested scrolling (`onStartNestedScroll`, `onNestedPreScroll`) and customise layout and touch. Material components ship Behaviors: `AppBarLayout.ScrollingViewBehavior` positions scrolling content below a collapsing app bar, `FloatingActionButton` moves out of the way of a `Snackbar`, and `BottomSheetBehavior` turns a child into a bottom sheet. It is powerful but adds complexity to touch and layout; in Compose the same results come from `Scaffold`, nested scroll connections and `TopAppBarScrollBehavior`.
+`CoordinatorLayout` is a `ViewGroup` that stacks children much like a `FrameLayout` and lets direct children react to each other through `CoordinatorLayout.Behavior`s. A Behavior can declare dependencies on sibling views (`layoutDependsOn`, `onDependentViewChanged`), take part in nested scrolling (`onStartNestedScroll`, `onNestedPreScroll`) and customise layout and touch. Material components ship Behaviors: `AppBarLayout.ScrollingViewBehavior` positions scrolling content below a collapsing app bar, `FloatingActionButton` moves out of the way of a `Snackbar`, and `BottomSheetBehavior` turns a child into a bottom sheet. It is powerful but adds complexity to touch and layout; in Compose the same results come from `Scaffold`, nested scroll connections and `TopAppBarScrollBehavior`.
 
 ## Problem solving
 
@@ -923,7 +931,7 @@ Rewrite it flat and explain the measure-cost change.
 </androidx.constraintlayout.widget.ConstraintLayout>
 ```
 
-Before: the `RelativeLayout` measured its children twice, the inner vertical `LinearLayout` measured the horizontal row, and the weighted `name` was measured again within that row, so `name` could be measured four or more times per traversal across five containers. After: one container, six views, and each view is typically measured once or twice (the packed chain with `constrainedWidth` may measure `name` twice to clamp it). The barrier handles the case where a long handle pushes below the avatar, which the old layout handled by nesting. The badge stays next to the name instead of being pushed to the far end, which the weighted version could not do without more nesting. Verify with Layout Inspector and a scroll benchmark in the contacts list.
+Before: the `RelativeLayout` measured its children twice, the inner vertical `LinearLayout` measured the horizontal row, and the weighted `name` was measured again within that row, so `name` could be measured four or more times per traversal across four containers. After: one container, six views, and each view is typically measured once or twice (the packed chain with `constrainedWidth` may measure `name` twice to clamp it). The barrier handles the case where a long handle pushes below the avatar, which the old layout handled by nesting. The badge stays next to the name instead of being pushed to the far end, which the weighted version could not do without more nesting. Verify with Layout Inspector and a scroll benchmark in the contacts list.
 
 ### Problem 2: Build a "progress ring" view that respects any size
 
@@ -963,11 +971,10 @@ class ProgressRingView @JvmOverloads constructor(
     var progress: Float = 0f
         set(value) {
             val clamped = value.coerceIn(0f, 1f)
-            // Skip redraws that would not change a visible pixel (about 0.1 degree).
-            if (kotlin.math.abs(field - clamped) < 0.0003f) return
+            if (field == clamped) return
             field = clamped
             invalidate() // size never depends on progress
-            stateDescription = "${(clamped * 100).toInt()} percent"
+            updateStateDescription()
         }
 
     init {
@@ -979,7 +986,12 @@ class ProgressRingView @JvmOverloads constructor(
             progressPaint.color = getColor(R.styleable.ProgressRingView_ringProgressColor, 0xFF3D5AFE.toInt())
             progress = getFloat(R.styleable.ProgressRingView_ringProgress, 0f)
         }
+        updateStateDescription() // the setter skips the initial 0
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+
+    private fun updateStateDescription() {
+        stateDescription = "${(progress * 100).toInt()} percent"
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -1010,10 +1022,10 @@ class ProgressRingView @JvmOverloads constructor(
 Choices and trade-offs:
 
 - **Measure**: a 40dp default with `resolveSize` works in fixed, `wrap_content` and `match_parent` parents, and padding is included. The ring is centred in non-square bounds, so a `0dp` width in a chain does not stretch it into an ellipse.
-- **Updates**: `progress` only calls `invalidate()`, which re-records one small display list. At 60 updates a second that is a trivially cheap operation, and changes too small to see are skipped.
+- **Updates**: `progress` only calls `invalidate()`, which re-records one small display list. At 60 updates a second that is cheap, and several updates within one frame still produce one draw.
 - **No allocation in `onDraw`**: paints and bounds are fields; bounds are recomputed only on size change.
 - **Theming**: `defStyleAttr = R.attr.progressRingStyle` lets a theme set defaults for all rings; `@JvmOverloads` is safe because the default is a real attribute, not 0.
-- **Accessibility**: a state description in percent.
+- **Accessibility**: a state description in percent (API 30; use `ViewCompat.setStateDescription` below that).
 - **Alternative**: Material's `CircularProgressIndicator` already does this; build a custom view only if the design needs something it cannot do. If the screen is being written in Compose, a `Canvas` composable with `drawArc` replaces this whole class.
 
 ### Problem 3: The settings screen that forgets its toggles

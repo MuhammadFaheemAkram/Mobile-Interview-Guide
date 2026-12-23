@@ -9,7 +9,7 @@ tags: [android, kotlin, compose, recomposition, stability, strong-skipping, perf
 
 Recomposition is Compose re-running composable functions so the UI matches new state. Skipping is Compose deciding that a composable's inputs have not changed, so its previous output can be reused without running it. Stability is the property of a type that tells the compiler whether "equal now" means "equal later", which is what makes skipping safe.
 
-Interviewers ask about this because it is where Compose performance problems come from, and because the rules changed. Before Kotlin 2.0.20, a single unstable parameter (a `List`, a class from a data module, a `var` property) made a composable impossible to skip, and teams spent weeks adding `@Immutable` and kotlinx immutable collections everywhere. Strong skipping mode, the default since the Compose compiler moved into the Kotlin repository and shipped with Kotlin 2.0.20, made every restartable composable skippable and memoized lambdas automatically. Many interview answers in circulation are still pre-2024 answers.
+Interviewers ask about this because it is where Compose performance problems come from, and because the rules changed. Before Kotlin 2.0.20, a single unstable parameter (a `List`, a class from a data module, a `var` property) made a composable impossible to skip, and teams spent weeks adding `@Immutable` and kotlinx immutable collections everywhere. Strong skipping mode, on by default since Kotlin 2.0.20 (the Compose compiler has shipped with Kotlin since 2.0.0), made every restartable composable skippable and memoized lambdas automatically. Many interview answers in circulation are still pre-2024 answers.
 
 A senior answer separates three questions that people blur together:
 
@@ -76,13 +76,13 @@ fun Counter(viewModel: CounterViewModel) {
     Column {                              // inline: no scope of its own
         Title()                           // skippable child, no params
         Button(onClick = viewModel::increment) {
-            Text("Count: $count")         // read is in Counter's scope, not the lambda's
+            Text("Count: $count")         // the read happens here, in the lambda's scope
         }
     }
 }
 ```
 
-Here `count` is read through the delegated property at the top of `Counter`, so a change re-runs `Counter`. `Title()` skips. `Button` is called again, and its content lambda runs because the value it captured (`count`) changed. Moving the read into the lambda (pass the `State` or a provider down) would let `Counter` itself stay untouched.
+`count` is a delegated property, so `State.value` is read where `count` is used, not on the `by` line. Here that is inside `Button`'s content lambda, so a change re-runs only that lambda and `Counter` stays untouched. If `Counter` used `count` directly (or inside the inline `Column` content), or declared it as `val count = viewModel.count.collectAsStateWithLifecycle().value`, the read would belong to `Counter`: its whole body would re-run and `Title()` would then skip.
 
 ### How the compiler implements skipping
 
@@ -113,7 +113,7 @@ fun Greeting(name: String, modifier: Modifier, composer: Composer, changed: Int)
 The key ideas:
 
 - **`changed: Int` is a bitmask.** It carries a few bits per parameter from the caller: "I know this is the same", "I know this is different", "it is a static constant", or "uncertain, check yourself". Callers that can prove a value did not change (a literal, a parameter they themselves received as same) save the callee a comparison.
-- **`composer.changed(value)`** compares the new argument with the one stored in the slot table and stores the new one. For stable types it uses `equals`. For unstable types under strong skipping the compiler emits `changedInstance`, which uses `===`.
+- **`composer.changed(value)`** compares the new argument with the one stored in the slot table and stores the new one. For stable types it uses `equals`. For unstable types under strong skipping, and for function types, the compiler emits `changedInstance`, which uses `===`.
 - **`updateScope`** stores a lambda that can re-run exactly this function with the same arguments. That lambda is what the `Recomposer` invokes when the scope is invalidated by a state read, without re-running the parent.
 
 > [!NOTE]
@@ -144,7 +144,7 @@ The compiler **infers** stability where it can:
 | `class Box<T>(val value: T)` | Depends on `T` at runtime | Stability is computed per instantiation |
 | `Array<T>`, `IntArray` | Unstable | Mutable, and `equals` is identity |
 
-For generic classes the compiler cannot decide at compile time, so it emits a synthetic `$stable` field and computes stability at the call site from the type arguments. The compiler reports show these as `runtime`.
+For generic classes the compiler cannot decide at compile time, so it emits a synthetic `$stable` field and computes stability at the call site from the type arguments. The compiler reports show these as `runtime`. Kotlin 2.5 reports also show interface types as `runtime` with `Uncertain(List)` instead of `unstable`: the documentation treats them as unstable and compared with `===`, but the generated code picks `equals` or `===` from a stability flag the caller passes, so check the report and measure rather than relying on either.
 
 ### `@Stable` and `@Immutable`
 
@@ -207,7 +207,7 @@ val items: StateFlow<List<UiItem>> = repository.observeOrders()
 
 If `UiItem` is stable, each row compares with `equals` and skips. If `UiItem` is unstable (say it holds a `java.time.Instant` from a non-Compose module), every row compares with `===`, sees a new instance and recomposes.
 
-The official guidance in 2026 is deliberately cautious about the opposite mistake: do not blanket-convert `List` to `ImmutableList` or annotate collection-holding models. With strong skipping, a plain `List` parameter costs one `===` check. An `ImmutableList` or an `@Immutable` wrapper costs an element-by-element `equals` on every recomposition pass, which for a large list can be more expensive than just recomposing. Make a type stable when you have measured that new-but-equal instances are causing real recomposition, and the type is small with a cheap `equals`.
+The official guidance in 2026 is deliberately cautious about the opposite mistake: do not blanket-convert `List` to `ImmutableList` or annotate collection-holding models. With strong skipping, a plain `List` parameter costs one `===` check. An `ImmutableList` or an `@Immutable` wrapper costs an element-by-element `equals` whenever a different instance arrives, which for a large list can be more expensive than just recomposing. Make a type stable when you have measured that new-but-equal instances are causing real recomposition, and the type is small with a cheap `equals`.
 
 ### Stability configuration file
 
@@ -228,7 +228,7 @@ The file is a contract like the annotations. The compiler does not check it. If 
 
 ### Default arguments and static expressions
 
-Default parameter expressions are classified too. A default that is a compile-time constant or a reference to a stable top-level value is `@static`: callers that use it do not need a comparison. A default that reads something at runtime (`MaterialTheme.colorScheme.primary`, a `CompositionLocal`) is `@dynamic` and must be evaluated and compared each time. You will see these markers in the compiler reports; they explain why a composable with "only stable params" still does work when it is skipped by its parent.
+Default parameter expressions are classified too. A default that is a compile-time constant or a reference to a stable top-level value is `@static`: it can never change, so no comparison is needed. A default that computes or reads something at runtime (`MaterialTheme.colorScheme.primary`, a `CompositionLocal`) is `@dynamic`. A default is evaluated inside the composable itself, and only when its body runs, so leaving an argument out never prevents a skip. But any `CompositionLocal` or state read in the default belongs to that composable's scope and re-runs it when the value changes. You will see both markers in the compiler reports.
 
 ### Measuring: compiler reports and metrics
 
@@ -238,13 +238,13 @@ The Compose compiler can write reports describing every class and composable in 
 | --- | --- |
 | `<module>-classes.txt` | Each class with its inferred stability (`stable`, `unstable`, `runtime`) and the stability of every property |
 | `<module>-composables.txt` | Each composable with `restartable`, `skippable`, `inline` flags and the stability of each parameter |
-| `<module>-composables.csv` | The same data in CSV form, easy to diff or check in CI |
+| `<module>-composables.csv` | The per-composable flags and counts (not the per-parameter stability) in CSV form, easy to diff or check in CI |
 | `<module>-module.json` | Aggregate counts: how many composables are skippable, restartable, how many lambdas memoized |
 
 Reports are a compile-time view: they tell you what the compiler decided, not what happens at runtime. For runtime behaviour use the Layout Inspector's recomposition counts (how many times each composable recomposed and how many times it skipped) and composition tracing in Perfetto (which composables ran in a janky frame). The performance topic covers the tools in depth.
 
 > [!NOTE]
-> Measure on a release build with R8 and a Baseline Profile when you look at timing. Debug builds are debuggable, so ART runs them largely interpreted with no profile-guided compilation, and Android Studio adds live literals; they are slower in ways that have nothing to do with stability. Recomposition counts, on the other hand, are the same in debug and release, so the Layout Inspector is fine for counting.
+> Measure on a release build with R8 and a Baseline Profile when you look at timing. Debug builds are debuggable, so ART runs them largely interpreted with no profile-guided compilation, and they skip R8's optimisations; they are slower in ways that have nothing to do with stability. Recomposition counts, on the other hand, are essentially the same in debug and release, so the Layout Inspector is fine for counting.
 
 ## Code examples
 
@@ -306,7 +306,7 @@ data class Price(val amountMinor: Long, val currency: String)
 // Unstable: var without snapshot backing.
 class CartBadge(var count: Int)
 
-// Unstable: List is an interface, the instance may be an ArrayList.
+// Not stable: List is an interface, the instance may be an ArrayList.
 data class Cart(val items: List<Price>)
 
 // Stable: ImmutableList is known to the compiler as immutable.
@@ -325,7 +325,7 @@ class SearchBarState(initial: String) {
 data class Loadable<T>(val value: T?, val isLoading: Boolean)
 ```
 
-And the matching lines from `<module>-classes.txt` (abridged):
+And the matching lines from `<module>-classes.txt` (Kotlin 2.5, abridged):
 
 ```text
 stable class Price {
@@ -337,9 +337,9 @@ unstable class CartBadge {
   stable var count: Int
   <runtime stability> = Unstable
 }
-unstable class Cart {
-  unstable val items: List<Price>
-  <runtime stability> = Unstable
+runtime class Cart {
+  runtime val items: List<Price>
+  <runtime stability> = Uncertain(List)
 }
 runtime class Loadable {
   runtime val value: T?
@@ -405,9 +405,8 @@ fun OrderList(
                 // Memoized automatically with keys (onOpen, order).
                 // order is stable, so the key compares with equals.
                 onClick = { onOpen(order.id) },
-                // Bound reference: a new object each time, but bound references
-                // implement equals (same receiver and function), and function
-                // types are stable, so OrderRow still skips.
+                // Bound reference: memoized too, keyed on the receiver, so
+                // OrderRow gets the same instance and still skips.
                 onArchive = viewModel::archive,
             )
         }
@@ -492,7 +491,7 @@ Use it to confirm a hypothesis in a debug build, then remove it. The Layout Insp
 > **"Column creates a scope, so reading state inside it is isolated."** `Column`, `Row` and `Box` are inline. Their content lambdas are inlined into the caller, so a read inside them invalidates the enclosing function. To isolate a read, move it into a separate composable or into a non-inline content lambda.
 
 > [!TRAP]
-> **"Switch every `List` to `ImmutableList` for performance."** Under strong skipping this can make things slower: a plain `List` costs one `===` check, while a stable collection costs an element-by-element `equals` on every pass. Do it only where a measurement shows new-but-equal lists causing recomposition, and only for small lists or where structural sharing keeps `equals` cheap.
+> **"Switch every `List` to `ImmutableList` for performance."** Under strong skipping this can make things slower: a plain `List` costs one `===` check, while a stable collection costs an element-by-element `equals` whenever a new instance arrives. Do it only where a measurement shows new-but-equal lists causing recomposition, and only for small lists or where structural sharing keeps `equals` cheap.
 
 > [!TRAP]
 > **"`@Immutable` makes the class immutable."** Annotations are promises the compiler does not check. An `@Immutable` class that is mutated in place causes skipped updates and stale UI with no error.
@@ -558,7 +557,7 @@ The danger is the same for both: if the promise is false, Compose skips when it 
 
 Under strong skipping, a `List` parameter is compared with `===`. That is cheap and correct, and if your pipeline passes the same instance when nothing changed, the composable skips. You only have a problem when the data layer produces a new but equal list on every emission. Then the options are: keep references stable upstream (`distinctUntilChanged`, avoid re-mapping unchanged data), wrap or convert to a stable type (`ImmutableList`, an `@Immutable` wrapper, or a stability configuration entry), or restructure so the list goes straight into a `LazyColumn` with keys, where per-item skipping matters more than the list parameter.
 
-Converting to a stable collection is not free: it switches the comparison to element-by-element `equals` on every pass. Current official guidance is to do it only when a measurement shows a benefit.
+Converting to a stable collection is not free: it switches the comparison to element-by-element `equals` whenever the instance differs. Current official guidance is to do it only when a measurement shows a benefit.
 
 ### Q7. What is strong skipping mode, and what did it change?
 
@@ -590,7 +589,7 @@ val onClick = remember(viewModel, item.id) { { viewModel.select(item.id) } }
 Button(onClick = onClick) { Text(item.title) }
 ```
 
-Bound function references such as `viewModel::select` are compared by `equals`, which for bound references means same receiver and same function, so they also behave well. `@DontMemoize` opts out for a specific lambda, for example when a third-party API relies on getting a new function instance to detect a change.
+Bound function references such as `viewModel::select` are memoized the same way, keyed on the receiver, so they also behave well. This matters because parameters of function types are compared by instance. `@DontMemoize` opts out for a specific lambda, for example when a third-party API relies on getting a new function instance to detect a change.
 
 ### Q10. A composable recomposes on every update even though its parameters "look equal". What could cause it?
 
@@ -602,7 +601,7 @@ Work through the comparison rules:
 | `equals` not overridden (plain `class`) | Identity `equals` on a stable-looking class | Use a `data class` or implement `equals` |
 | A lambda capturing a value that changes each time (a new object) | Memoization key changed | Capture stable values, hoist the object, or pass the id instead |
 | The composable reads state itself | Invalidated by the read, not by parameters | Expected; narrow or defer the read |
-| A `@dynamic` default parameter | Evaluated and compared on each call | Pass explicitly or make it static |
+| A default argument that reads state or a `CompositionLocal` | The read belongs to the composable's own scope | Pass the value explicitly, or accept the recomposition |
 | `@NonSkippableComposable` or not restartable (inline, returns a value) | Never skips by design | Extract a restartable child |
 
 Then confirm with the compiler reports (is the parameter `unstable`?) and the Layout Inspector (recompose count rising, skip count flat).
@@ -628,7 +627,7 @@ restartable skippable scheme("[androidx.compose.ui.UiComposable]") fun OrderRow(
 I look for: hot composables (rows in lists, items on animated screens) with `unstable` parameters; UI model classes reported as `unstable` and the property that caused it; `@dynamic` defaults on composables called many times. I ignore unstable parameters on screen-level composables that run once per navigation.
 
 > [!SENIOR]
-> Reports are compile-time intent, not runtime behaviour. Pair them with runtime evidence before changing code, and if the team cares, export the CSV in CI and flag new unstable UI models in a pull request comment rather than failing the build.
+> Reports are compile-time intent, not runtime behaviour. Pair them with runtime evidence before changing code, and if the team cares, compare the classes report in CI and flag new unstable UI models in a pull request comment rather than failing the build.
 
 ### Q13. What is the stability configuration file and when would you use it?
 
@@ -720,7 +719,7 @@ There are three independent problems.
 
 1. **`Message` is unstable twice over.** It comes from a module without the Compose compiler, and it has a `var`. Under strong skipping it is compared with `===`.
 2. **Every emission creates new `Message` objects.** Room maps rows into new instances on each query re-run, so `===` fails for every row, even unchanged ones.
-3. **No keys.** Without `key`, items are identified by position. Inserting a message shifts every index, so items are matched to the wrong previous content.
+3. **No keys.** Without `key`, items are identified by position. Inserting a message anywhere but the end shifts the indexes after it, so items are matched to the wrong previous content.
 
 The `onLongPress` lambda is fine: under strong skipping it is memoized with `viewModel` and `message` as keys. It changes only when `message` does.
 
@@ -793,7 +792,7 @@ The screen recomposes about 60 times a second. Reduce the work without changing 
 
 #### Solution
 
-`elapsedMs` is read at the top of `WorkoutScreen`, so its scope is the whole function. `Column` is inline, so there is no boundary below it. Every tick re-runs the whole body: the children skip because their arguments are the same instances, but the screen function, the `Column` content and the parameter checks for every child still run 60 times a second, and any child given a freshly allocated argument recomposes too.
+`elapsedMs` is read in the `Column` content, and `Column` is inline, so the read belongs to `WorkoutScreen`'s scope: there is no boundary in between. Every tick re-runs the whole body: the children skip because their arguments are the same instances, but the screen function, the `Column` content and the parameter checks for every child still run 60 times a second, and any child given a freshly allocated argument recomposes too.
 
 Isolate the read in its own scope and reduce the update rate to what the display needs:
 
@@ -811,7 +810,7 @@ fun WorkoutScreen(viewModel: WorkoutViewModel) {
 
 @Composable
 private fun ElapsedTime(elapsedMs: StateFlow<Long>) {
-    // Only this scope reads the tick.
+    // Only the derivedStateOf calculation below reads the tick.
     val elapsed by elapsedMs.collectAsStateWithLifecycle()
     // derivedStateOf: the text changes once per second even though the input changes every frame.
     val text by remember { derivedStateOf { formatElapsed(elapsed / 1_000 * 1_000) } }
@@ -819,7 +818,7 @@ private fun ElapsedTime(elapsedMs: StateFlow<Long>) {
 }
 ```
 
-Now each tick recomposes only `ElapsedTime`'s own scope, and the `derivedStateOf` reader (`Text`) recomposes only when the visible second changes. Better still, change the ViewModel to emit once per second if nothing else needs millisecond precision: the cheapest recomposition is the one whose state never changes. If the element were a moving progress ring rather than text, read the value inside `drawBehind` or `Canvas` so only the draw phase runs.
+Now a tick only re-runs the small `derivedStateOf` calculation, and `ElapsedTime`, which reads the derived text, recomposes only when the visible second changes. Better still, change the ViewModel to emit once per second if nothing else needs millisecond precision: the cheapest recomposition is the one whose state never changes. If the element were a moving progress ring rather than text, read the value inside `drawBehind` or `Canvas` so only the draw phase runs.
 
 Trade-off: passing a `StateFlow` into a composable couples the child to flows; in a design system component you would pass a `() -> Long` provider or a `State<Long>` instead.
 
@@ -841,7 +840,9 @@ abstract class CheckComposeStability : DefaultTask() {
 
     @TaskAction
     fun check() {
-        val header = Regex("""^unstable class (\S+) \{""")
+        // "runtime" is included because a class holding a List is reported as Uncertain(List).
+        // Generic models are reported as runtime too: put those in the baseline.
+        val header = Regex("""^(?:unstable|runtime) class (\S+) \{""")
         val unstable = reports.files
             .filter { it.name.endsWith("-classes.txt") }
             .flatMap { file -> file.readLines().mapNotNull { header.find(it)?.groupValues?.get(1) } }

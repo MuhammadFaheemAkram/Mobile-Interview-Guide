@@ -134,7 +134,7 @@ When the activity saves its state, the `FragmentManager` saves every added fragm
 
 That one mechanism explains several rules:
 
-- A fragment must be instantiable without your help: a public class with a no-argument constructor, or a `FragmentFactory` that knows how to build it. Anonymous, inner and constructor-argument fragments crash with `Fragment.InstantiationException` on restore.
+- A fragment must be instantiable without your help: a public class with a no-argument constructor, or a `FragmentFactory` that knows how to build it. Anonymous, private and inner fragment classes are rejected with an `IllegalStateException` as soon as you add them; a fragment with constructor arguments crashes with `Fragment.InstantiationException` on restore.
 - Data goes in `arguments` (a Bundle, restored for you), not in constructor parameters or setters.
 - Adding the initial fragment in `onCreate` must be guarded by `savedInstanceState == null`, or you add a second copy on every rotation.
 - A custom `FragmentFactory` must be set **before** `super.onCreate`, because that is where restoration happens.
@@ -211,7 +211,7 @@ class OrdersFragment : Fragment(R.layout.fragment_orders) { // layout ID constru
     }
 
     override fun onDestroyView() {
-        binding.list.adapter = null // RecyclerView holds the adapter, the adapter holds ViewHolders
+        binding.list.adapter = null // unregisters the RecyclerView, which the adapter would keep alive
         _binding = null
         super.onDestroyView()
     }
@@ -334,6 +334,7 @@ With Hilt you usually use `@AndroidEntryPoint` field injection instead, which wo
 ```kotlin
 fun FragmentManager.switchTab(from: String, to: String, root: () -> Fragment) {
     saveBackStack(from) // saves fragments, their state and ViewModels of the current tab
+    executePendingTransactions() // run the queued save now, or the checks below see the old stack
     if (findFragmentByTag(to) == null && !restoreBackStackIfSaved(to)) {
         commit {
             setReorderingAllowed(true) // required for the stack to be saveable
@@ -436,7 +437,7 @@ It lets the `FragmentManager` optimise across the operations of transactions exe
 
 Once the activity has saved its state, any further change to fragments would not be in that saved Bundle. If the process then dies and the activity is restored, the user would see the old fragment state. Rather than lose the change silently, `commit` throws. AndroidX `FragmentManager` considers its state saved as soon as the host is stopped as well, so in practice any commit after `onStop` throws.
 
-The cause is almost always asynchronous work finishing while the app is in the background: a network response that navigates, a timer that shows a `DialogFragment`, a result callback. The proper fix is to separate the event from the UI change: the `ViewModel` updates state (or a navigation event in state), and the fragment applies it while it is at least STARTED, using `repeatOnLifecycle(STARTED)` or Navigation, which queues navigation correctly. The change then happens when the user comes back. `commitAllowingStateLoss` is only acceptable when losing the change on recreation is fine.
+The cause is almost always asynchronous work finishing while the app is in the background: a network response that navigates, a timer that shows a `DialogFragment`, a result callback. The proper fix is to separate the event from the UI change: the `ViewModel` updates state (or a navigation event in state), and the fragment applies it while it is at least STARTED, using `repeatOnLifecycle(STARTED)`. Navigation needs the same gate: after state is saved, its fragment navigator does not crash, it logs and ignores the `navigate()` call. With the gate, the change happens when the user comes back. `commitAllowingStateLoss` is only acceptable when losing the change on recreation is fine.
 
 > [!SENIOR]
 > Explain why `launchWhenStarted` was deprecated: it suspended the coroutine instead of cancelling it, so upstream work kept running while stopped. `repeatOnLifecycle` cancels and restarts, which is both correct for commits and cheaper in the background.
@@ -485,7 +486,7 @@ The activity adds the fragment in `onCreate` unconditionally. On rotation, the `
 
 ### Q18. How do you test fragments?
 
-With `fragment-testing`: `launchFragmentInContainer<MyFragment>(fragmentArgs, themeResId, initialState, factory)` hosts the fragment in an empty activity, lets me set its starting `Lifecycle.State`, inject fakes through a `FragmentFactory`, and use `scenario.moveToState(...)` and `scenario.recreate()` to exercise lifecycle and recreation. Espresso or the Compose test APIs then assert on the UI. For navigation, I set a `TestNavHostController` on the fragment's view and assert the destination after a click. To cover process death specifically, `recreate()` is not enough (it keeps the `ViewModel`); I combine `SavedStateHandle` unit tests with an instrumented test using "Don't keep activities" or a process kill.
+With `fragment-testing`: `launchFragmentInContainer<MyFragment>(fragmentArgs, themeResId, initialState, factory)` hosts the fragment in an empty activity, lets me set its starting `Lifecycle.State`, inject fakes through a `FragmentFactory`, and use `scenario.moveToState(...)` and `scenario.recreate()` to exercise lifecycle and recreation. Espresso or the Compose test APIs then assert on the UI. For navigation, I set a `TestNavHostController` on the fragment's view and assert the destination after a click. To cover process death specifically, `recreate()` is not enough (it keeps the `ViewModel`); I combine `SavedStateHandle` unit tests with an instrumented test that kills the process with `am kill`. "Don't keep activities" drops the `ViewModel` too, but singletons survive, so it is only a partial check.
 
 ### Q19. A 200-fragment app must move to Compose and Navigation 3 over a year. What is your plan?
 
@@ -528,11 +529,17 @@ class PaymentViewModel(
 ) : ViewModel() {
 
     val paymentId: StateFlow<String?> = handle.getStateFlow("paymentId", null)
+    private val _problem = MutableStateFlow<PayResult?>(null) // declined, or "pending, check status"
+    val problem = _problem.asStateFlow()
 
     fun pay(cart: Cart) {
         viewModelScope.launch {
-            val id = repo.pay(cart)       // suspend, survives rotation because it runs in viewModelScope
-            handle["paymentId"] = id      // saved, so a process death after success still navigates
+            // Survives rotation because it runs in viewModelScope. The repository stores an idempotency
+            // key for this cart before sending, so a retry after a timeout cannot charge twice.
+            when (val result = repo.pay(cart)) {
+                is PayResult.Success -> handle["paymentId"] = result.id // saved: process death still navigates
+                else -> _problem.value = result
+            }
         }
     }
 
@@ -564,7 +571,7 @@ If the app is in the background when payment completes, the navigation happens o
 
 ### Problem 2: A result that must survive process death
 
-A filter bottom sheet returns selected filters to a search fragment. QA tests with "Don't keep activities" and a process kill while the sheet is open: after returning and pressing "Apply", the search screen ignores the filters. The current code passes a lambda to the sheet's constructor. Redesign it.
+A filter bottom sheet returns selected filters to a search fragment. QA tests with "Don't keep activities" and a process kill while the sheet is open: after returning and pressing "Apply", the search screen ignores the filters. The current code sets a lambda property on the sheet (`sheet.onApply = { ... }`). Redesign it.
 
 #### Solution
 
@@ -638,14 +645,15 @@ List every bug and fix the code.
 
 #### Solution
 
-1. The fragment is added on every `onCreate`, so after rotation the restored one and the new one overlap.
-2. After process death the manager tries to recreate `FeedFragment` by reflection with no constructor arguments and crashes with `InstantiationException`.
+1. The fragment is added on every `onCreate`, so after rotation the restored one and the new one overlap (once bug 2 is fixed).
+2. On any recreation, rotation included, the manager recreates `FeedFragment` by reflection with no constructor arguments and crashes with `InstantiationException`.
 3. `observe(this)` uses the fragment lifecycle; returning from the back stack adds a second observer.
 4. `binding` is never cleared, leaking the view hierarchy while on the back stack.
 5. A new adapter is created on every emission, losing scroll position and recycling.
 6. `super.onViewCreated` is not called (harmless today, but a habit that breaks subclasses).
 
 ```kotlin
+@AndroidEntryPoint // required: a Hilt fragment needs a Hilt activity
 class MainActivity : AppCompatActivity(R.layout.activity_main) {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

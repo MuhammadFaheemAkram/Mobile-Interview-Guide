@@ -105,7 +105,7 @@ The table explains a classic surprise: a `match_parent` child inside a `wrap_con
 `ViewRootImpl.performMeasure()` calls `measure(widthSpec, heightSpec)` on the `DecorView`. `View.measure()` is `final`. It:
 
 1. Decides whether measuring is needed: if a layout was forced (`requestLayout` set `PFLAG_FORCE_LAYOUT`) or the specs changed in a way that could change the size.
-2. Checks a per-view **measure cache** keyed by the spec pair. If a forced layout is not pending and the cache has a result, it reuses it.
+2. Checks a per-view **measure cache** keyed by the spec pair. If the cache has a result for that pair, it reuses it. `requestLayout` clears the cache, and on older versions a forced layout ignores it completely.
 3. Otherwise calls `onMeasure(widthSpec, heightSpec)`, which you override.
 4. Verifies that `onMeasure` called `setMeasuredDimension()`, and throws `IllegalStateException` if it did not.
 
@@ -163,7 +163,7 @@ This structure gives the two biggest performance properties of the hardware pipe
 - **Invalidating one view re-records only that view.** Its parent's display list still contains the same `drawRenderNode(child)` call, so the parent is not re-recorded.
 - **Some property changes re-record nothing.** `alpha`, `translationX/Y/Z`, `scaleX/Y`, `rotation`, `elevation` and clip properties live on the `RenderNode`, not in its command list. Animating them with `ViewPropertyAnimator` or `ObjectAnimator` on those properties only updates the node, which is why they are the cheapest things to animate.
 
-With software rendering (`LAYER_TYPE_SOFTWARE` or a window without hardware acceleration), the whole dirty region is rasterised on the main thread through a `Bitmap`-backed `Canvas`, and an invalidated view forces every view that intersects the dirty rectangle to redraw.
+In a window without hardware acceleration, the whole dirty region is rasterised on the main thread through a software `Canvas`, and an invalidated view forces every view that intersects the dirty rectangle to redraw.
 
 ### RenderThread and the GPU
 
@@ -197,7 +197,7 @@ VSYNC is the heartbeat of the system. The display emits it at the refresh rate, 
 
 The budget is not "the main thread has 16 ms". Input handling, animation callbacks, measure, layout, recording, syncFrameState and RenderThread's GPU submission all have to fit before the deadline, and part of the main thread work overlaps with RenderThread of the previous frame. With buffering (usually triple buffering), the pipeline tolerates an occasional slow stage, but if the frame is not ready when SurfaceFlinger needs it, the display shows the previous frame again. The user sees a stutter: that is **jank**.
 
-Many devices change refresh rate dynamically. RecyclerView 1.4.0 calls `View.setFrameContentVelocity()` while flinging, so the system can pick a high refresh rate during fast scroll and drop it when idle. `View.setRequestedFrameRate()` (API 35) lets a view vote for a rate. Do not hard-code 16 ms in jank logic; derive the budget from `Display.refreshRate` or use `FrameMetrics` and JankStats, which report against the actual deadline.
+Many devices change refresh rate dynamically. On Android 15 and higher, RecyclerView 1.4.0 calls `View.setFrameContentVelocity()` while flinging, so the system can pick a high refresh rate during fast scroll and drop it when idle. `View.setRequestedFrameRate()` (API 35) lets a view vote for a rate. Do not hard-code 16 ms in jank logic; derive the budget from `Display.refreshRate` or use `FrameMetrics` (`DEADLINE`, API 31) and JankStats, which take the actual refresh rate into account.
 
 ### `requestLayout()` versus `invalidate()`
 
@@ -208,7 +208,7 @@ Many devices change refresh rate dynamically. RecyclerView 1.4.0 calls `View.set
 | `forceLayout()` | Only this view's flag | Nothing by itself; it is measured next time its parent measures it | Rarely needed directly |
 | Property setters (`translationX`, `alpha`) | The `RenderNode` property | No measure, no layout, no re-record | Animations |
 
-`requestLayout()` travels up to the root because a child's size change can change its parent's size, and so on. Every ancestor is flagged and re-measured, but views whose specs did not change and are not flagged can skip `onMeasure` through the measure cache. A frequent hidden cost is `TextView.setText()` on a `wrap_content` text view: it calls `requestLayout()` because the width may change. With a fixed width and a single line, `TextView` can avoid the relayout and only invalidate.
+`requestLayout()` travels up to the root because a child's size change can change its parent's size, and so on. Every ancestor is flagged and re-measured, but views whose specs did not change and are not flagged can skip `onMeasure` altogether. A frequent hidden cost is `TextView.setText()` on a `wrap_content` text view: it calls `requestLayout()` because the width may change. With a fixed width and a single line, `TextView` can avoid the relayout and only invalidate.
 
 ### Overdraw
 
@@ -321,7 +321,8 @@ fun View.centreTooltipWhenSized(tooltip: View) {
     // Runs immediately if already laid out and not pending layout,
     // otherwise once after the next layout. Removes its own listener.
     doOnLayout { anchor ->
-        tooltip.translationX = anchor.x + anchor.width / 2f - tooltip.width / 2f
+        // measuredWidth, not width: a later sibling is measured but not laid out yet.
+        tooltip.translationX = anchor.x + anchor.width / 2f - tooltip.measuredWidth / 2f
     }
 }
 
@@ -364,7 +365,8 @@ class FrameMonitor(private val activity: Activity) {
 
     fun start() {
         activity.window.addOnFrameMetricsAvailableListener(listener, handler)
-        // Jetpack JankStats: compares each frame with the real deadline for the current refresh rate.
+        // Jetpack JankStats: by default a frame is jank when it takes more than twice the
+        // expected duration for the current refresh rate (jankHeuristicMultiplier = 2).
         jankStats = JankStats.createAndTrack(activity.window) { frame ->
             if (frame.isJank) {
                 Log.w("Jank", "jank ${frame.frameDurationUiNanos / 1_000_000} ms states=${frame.states}")
@@ -505,10 +507,10 @@ The measure and layout logic must agree on line breaks, which is why production 
 > **"`measuredWidth` and `width` are the same."** `measuredWidth` is what the view asked for during measure. `width` is `right - left` after the parent laid it out. A parent may lay a child out at a different size than it measured, for example when a `LinearLayout` stretches children or a custom layout ignores the measurement.
 
 > [!WARNING]
-> Allocating in `onDraw` (new `Paint`, `Path`, `RectF`, string formatting) creates garbage on every frame. During a fling that is 60 to 120 allocations per second per view, which feeds the garbage collector and causes stutter. Lint flags `DrawAllocation`; keep it enabled as an error.
+> Allocating in `onDraw` (new `Paint`, `Path`, `RectF`, string formatting) creates garbage every time the view is redrawn. For a view that redraws every frame (a custom animation, a chart being dragged) that is 60 to 120 rounds of allocation per second, which feeds the garbage collector and causes stutter. Lint flags `DrawAllocation`; keep it enabled as an error.
 
 > [!WARNING]
-> Calling `requestLayout()` from inside `onLayout` or `onMeasure`, directly or by changing a child's text or `LayoutParams` there, causes a second layout pass on every frame and the "improperly called during layout" warning. In the worst case two views toggle each other forever and the screen re-lays out continuously.
+> Calling `requestLayout()` from inside `onLayout`, directly or by changing a child's text or `LayoutParams` there, causes a second layout pass in every frame where it happens and the "improperly called during layout" warning. In the worst case two views toggle each other forever and the screen re-lays out continuously.
 
 > [!TRAP]
 > **"Setting `LAYER_TYPE_HARDWARE` makes any view faster."** A hardware layer helps only while the content is static and only layer properties change. If the content changes every frame, the view is drawn into the texture and then the texture is drawn: more work and extra GPU memory. Use it temporarily with `withLayer()`.
@@ -520,7 +522,7 @@ The measure and layout logic must agree on line breaks, which is why production 
 
 ### Q1. Walk me through how a View gets on screen, from `setContentView` to pixels.
 
-`setContentView` inflates the layout into the window's `DecorView`. When the Activity resumes, `WindowManager.addView` creates a `ViewRootImpl` for the `DecorView`, which registers the window with `WindowManagerService` and calls `requestLayout()`, so `scheduleTraversals()` posts a sync barrier and asks `Choreographer` for the next VSYNC.
+`setContentView` inflates the layout into the window's `DecorView`. When the Activity resumes, `WindowManager.addView` creates a `ViewRootImpl` for the `DecorView`, which calls `requestLayout()` and registers the window with `WindowManagerService`, so `scheduleTraversals()` posts a sync barrier and asks `Choreographer` for the next VSYNC.
 
 On VSYNC, Choreographer runs the traversal callback and `ViewRootImpl.performTraversals()` runs three passes on the main thread: measure (`onMeasure` top down with `MeasureSpec`s), layout (`onLayout` positions children) and draw. With hardware acceleration, draw records each dirty view's commands into its `RenderNode` display list. The main thread then syncs the tree to RenderThread, which replays the display lists with Skia on the GPU into a buffer and queues it. On the next VSYNC SurfaceFlinger latches the buffer and composites it with the other layers, using the Hardware Composer where it can, and the display scans it out.
 
@@ -577,10 +579,10 @@ When a complex view is animated using only layer properties (alpha, translation,
 
 ### Q14. Your list scrolls smoothly on a 60 Hz phone but janks on a 120 Hz phone. Why, and how do you approach it?
 
-At 120 Hz the budget halves to about 8.3 ms. A row bind that takes 10 ms fits poorly at 60 Hz with buffering but misses almost every deadline at 120 Hz. I would capture a Perfetto trace or use Macrobenchmark with `FrameTimingMetric` on the 120 Hz device and look at `Choreographer#doFrame` and RecyclerView's `RV OnBindView`, `RV CreateView` and `RV Prefetch` sections. Typical findings are inflation of complex rows during scroll, nested weighted layouts in each row, text layout of long strings, image decoding on the main thread and allocation in `onDraw`. Fixes are flattening row layouts, precomputing text with `PrecomputedTextCompat`, moving decode to an image loader, enlarging prefetch, and making sure work is not hard-coded against a 16 ms assumption.
+At 120 Hz the budget halves to about 8.3 ms. A row bind that takes 10 ms fits poorly at 60 Hz with buffering but misses almost every deadline at 120 Hz. I would capture a Perfetto trace or use Macrobenchmark with `FrameTimingMetric` on the 120 Hz device and look at `Choreographer#doFrame` and RecyclerView's `RV onBindViewHolder`, `RV onCreateViewHolder` and `RV Prefetch` sections. Typical findings are inflation of complex rows during scroll, nested weighted layouts in each row, text layout of long strings, image decoding on the main thread and allocation in `onDraw`. Fixes are flattening row layouts, precomputing text with `PrecomputedTextCompat`, moving decode to an image loader, enlarging prefetch, and making sure work is not hard-coded against a 16 ms assumption.
 
 > [!SENIOR]
-> Mention adaptive refresh rate: RecyclerView 1.4.0 reports fling velocity with `setFrameContentVelocity`, so the system can raise the rate during fast scroll and lower it when idle. That means the same code path faces different budgets within one session, which is why frame metrics should always be measured against the actual deadline, never against a constant.
+> Mention adaptive refresh rate: RecyclerView 1.4.0 reports fling velocity with `setFrameContentVelocity`, so the system can raise the rate during fast scroll and lower it when idle. That means the same code path faces different budgets within one session, which is why frame metrics should always be measured against the current refresh rate, never against a constant.
 
 ### Q15. Why does reading `view.width` in `onCreate` return 0, and what is the right fix?
 
@@ -588,7 +590,7 @@ Because no traversal has happened yet. `onCreate` runs before the window is atta
 
 ### Q16. Why should you avoid allocating objects in `onDraw`?
 
-`onDraw` runs whenever the view is re-recorded, which during scrolling or animation can be on every frame. Allocating `Paint`, `Path`, `RectF`, `LinearGradient` or formatted strings there creates short-lived garbage at frame rate. ART's garbage collector is concurrent and efficient, but allocation still costs time on the main thread, and sustained churn triggers collections that compete for CPU at the worst moment. The fix is to allocate in the constructor or `onSizeChanged` (for size-dependent objects like shaders and paths) and reuse them. Lint's `DrawAllocation` check finds the obvious cases. The same principle applies to `onMeasure` and `onLayout`, which can run many times per frame in nested hierarchies.
+`onDraw` runs whenever the view is re-recorded, which can be on every frame when its content animates or follows a finger. (Plain list scrolling only moves the rows' `RenderNode`s, it does not call their `onDraw` again.) Allocating `Paint`, `Path`, `RectF`, `LinearGradient` or formatted strings there creates short-lived garbage at frame rate. ART's garbage collector is concurrent and efficient, but allocation still costs time on the main thread, and sustained churn triggers collections that compete for CPU at the worst moment. The fix is to allocate in the constructor or `onSizeChanged` (for size-dependent objects like shaders and paths) and reuse them. Lint's `DrawAllocation` check finds the obvious cases. The same principle applies to `onMeasure` and `onLayout`, which can run many times per frame in nested hierarchies.
 
 ### Q17. How do property animations avoid measure and layout?
 
@@ -609,7 +611,7 @@ A stock ticker screen has a `wrap_content` `TextView` inside a `LinearLayout` ro
 
 #### Solution
 
-`TextView.setText()` on a `wrap_content` view calls `requestLayout()`, because the new text may change its width. That flags the text view, the row, the `RecyclerView` and every ancestor up to `ViewRootImpl`, so every update re-measures the row and re-runs `RecyclerView` layout. With ten visible tickers that is ten forced layouts per 100 ms, and if the row uses weights it is measured twice each time.
+`TextView.setText()` on a `wrap_content` view calls `requestLayout()`, because the new text may change its width. That flags the text view, the row, the `RecyclerView` and every ancestor up to `ViewRootImpl`, so every update re-measures the row and re-runs `RecyclerView` layout. Requests made in the same frame are merged, but ten visible tickers that update at different moments can force a layout pass in almost every frame, and if the row uses weights its children are measured twice each time.
 
 Fixes, in order of impact:
 
@@ -640,7 +642,7 @@ override fun onBindViewHolder(holder: TickerHolder, position: Int, payloads: Mut
 }
 ```
 
-With a fixed width and a single line, `TextView` can recognise that its layout size will not change and avoid `requestLayout()`, invalidating only itself. Tabular figures (`tnum`) keep digits the same width so the text does not jump. The payload avoids rebinding images and other fields. The result is one re-recorded text view per update instead of a forced layout of the list. The trade-off is a fixed width that must fit the longest expected price, which is acceptable for numeric columns and should be checked with the largest font scale.
+With a fixed width and a single line, `TextView` can recognise that its layout size will not change and avoid `requestLayout()`, invalidating only itself. Tabular figures (`tnum`) keep digits the same width so the text does not jump. The payload avoids rebinding images and other fields. The result is one rebound text view per update. With `setHasFixedSize(true)`, RecyclerView also handles the change notification itself instead of requesting a layout from its ancestors. The trade-off is a fixed width that must fit the longest expected price, which is acceptable for numeric columns and should be checked with the largest font scale.
 
 ### Problem 2: Diagnose a slow frame from FrameMetrics
 
@@ -652,7 +654,7 @@ Measure and layout dominate at 11 ms of a 16.7 ms budget, so the problem is on t
 
 Steps:
 
-1. **Find out what is being laid out.** Record a Perfetto trace and look for repeated `measure` slices under `Choreographer#doFrame`, and RecyclerView's `RV OnLayout` and `RV OnBindView` sections. Check whether layout runs on every frame of the scroll (a sign of `requestLayout()` storms) or only when new rows appear.
+1. **Find out what is being laid out.** Record a Perfetto trace and look for repeated `measure` slices under `Choreographer#doFrame`, and RecyclerView's `RV OnLayout` and `RV onBindViewHolder` sections. Check whether layout runs on every frame of the scroll (a sign of `requestLayout()` storms) or only when new rows appear.
 2. **Look for double taxation in rows.** Open the row in Layout Inspector. Nested weighted `LinearLayout`s or `RelativeLayout`s inside a list row are the usual cause. Flatten into one `ConstraintLayout` or a simple custom layout.
 3. **Look for layout triggered during scroll.** Views that change text, visibility or `LayoutParams` in scroll listeners, `wrap_content` image views whose size changes when an image loads (give them fixed or ratio-based dimensions), and `notifyDataSetChanged()` calls that rebind and relayout everything.
 4. **Check `setHasFixedSize(true)`.** If the `RecyclerView`'s own size does not depend on its contents, setting it stops item change notifications from requesting a layout of the RecyclerView's parents.

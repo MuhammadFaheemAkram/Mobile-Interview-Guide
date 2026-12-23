@@ -53,14 +53,14 @@ sequenceDiagram
 
 - `ValueAnimator` is a timing engine. On `start()` it registers with a per-thread `AnimationHandler`, which posts a frame callback to `Choreographer`. Every VSYNC, the handler calls `doAnimationFrame` on each running animator **in the animation phase**, before layout and draw of the same frame. That is why property changes made in an update listener appear in the same frame.
 - Each frame: elapsed time divided by duration gives the **linear fraction**, the `TimeInterpolator` maps it to an **interpolated fraction** (easing), and the `TypeEvaluator` turns that into a value of the right type (`FloatEvaluator`, `IntEvaluator`, `ArgbEvaluator` for colours, or your own).
-- `ObjectAnimator` extends `ValueAnimator` and writes the value to a target. With a `Property` object such as `View.TRANSLATION_X` it calls the setter directly. With a string name it finds `setFoo` by reflection, which is slower and breaks under R8 renaming if the method is not kept.
+- `ObjectAnimator` extends `ValueAnimator` and writes the value to a target. With a `Property` object such as `View.TRANSLATION_X` it calls the setter directly. With a string name it finds `setFoo` by reflection, which is slower and breaks under R8 if the method is renamed or removed. The default Android rules keep setters on `View` subclasses, not on other target classes.
 - Because animators run on the thread that started them, which must have a `Looper`, they all run on the main thread in practice. A busy main thread means a stuttering animation.
 
 Defaults worth knowing: a `ValueAnimator` lasts 300 ms and uses `AccelerateDecelerateInterpolator` unless you set otherwise. All animator durations are multiplied by the "Animator duration scale" developer setting; when it is 0, animators jump to their end value. `ValueAnimator.areAnimatorsEnabled()` (API 26+) tells you whether that happened, which matters for code that waits for `onAnimationEnd` to continue a flow.
 
 ### ViewPropertyAnimator and RenderNode properties
 
-`view.animate().translationY(0f).alpha(1f)` returns a `ViewPropertyAnimator`. It batches all property changes into a single `ValueAnimator` and, instead of calling setters that invalidate the view, writes directly to the view's **RenderNode** properties (`translationX/Y/Z`, `scaleX/Y`, `rotation`, `alpha`, `elevation`). Changing a RenderNode property does not re-record the view's display list: RenderThread re-composites the existing one with a new transform. That makes transform and alpha animations cheap even for complex views.
+`view.animate().translationY(0f).alpha(1f)` returns a `ViewPropertyAnimator`. It batches all property changes into a single `ValueAnimator` and, instead of calling setters that invalidate the view, writes directly to the view's **RenderNode** properties (`translationX/Y/Z`, `scaleX/Y`, `rotation`, `alpha`). Changing a RenderNode property does not re-record the view's display list: RenderThread re-composites the existing one with a new transform. That makes transform and alpha animations cheap even for complex views.
 
 Layout properties are different. Animating `width`, `height`, margins or `layoutParams` calls `requestLayout()` every frame: measure, layout and display list re-recording for the view and often its parents. A height animation on a list row can cost more than everything else on screen.
 
@@ -136,7 +136,7 @@ Insets are the parts of the window covered or claimed by system UI. The window m
 | `navigationBars()` | Bottom or side navigation bar (gesture handle or three buttons) |
 | `captionBar()` | Title bar of a freeform or desktop window |
 | `systemBars()` | Status, navigation and caption bars together |
-| `displayCutout()` | Camera cutouts and rounded corners that are not drawable |
+| `displayCutout()` | Areas covered by camera cutouts (rounded corners are separate, see `RoundedCorner` on API 31+) |
 | `ime()` | The soft keyboard, when shown |
 | `systemGestures()` | Edges where system back and home gestures take priority |
 | `mandatorySystemGestures()` | Edges that apps cannot exclude (for example the home gesture area) |
@@ -166,7 +166,7 @@ flowchart TD
 | Target SDK | Behaviour |
 | --- | --- |
 | 34 and below | App opts in with `WindowCompat.setDecorFitsSystemWindows(window, false)` or `enableEdgeToEdge()` |
-| 35 (Android 15) | Edge-to-edge enforced on Android 15+ devices: content draws behind transparent system bars, `setStatusBarColor` and `setNavigationBarColor` have no effect, the display cutout mode is treated as always for non-floating windows. Opt-out via `windowOptOutEdgeToEdgeEnforcement` |
+| 35 (Android 15) | Edge-to-edge enforced on Android 15+ devices: content draws behind the system bars, `setStatusBarColor` has no effect, `setNavigationBarColor` affects only three-button navigation (which is 80% opaque by default), the display cutout mode is treated as always for non-floating windows. Opt-out via `windowOptOutEdgeToEdgeEnforcement` |
 | 36 (Android 16) | The opt-out attribute is deprecated and disabled, so apps cannot opt out on Android 16 devices |
 
 `ComponentActivity.enableEdgeToEdge()` (androidx.activity 1.8+) is the recommended call on all API levels: it makes the bars transparent, sets light or dark bar icons for the current theme, and handles three-button navigation with a translucent scrim (`isNavigationBarContrastEnforced`). Call it in `onCreate` before `setContentView`.
@@ -288,7 +288,7 @@ class ProgressRingView @JvmOverloads constructor(
 ### Choreographing with AnimatorSet and the KTX listeners
 
 ```kotlin
-fun View.revealCard(card: View, badge: View) {
+fun revealCard(card: View, badge: View) {
     val slideUp = ObjectAnimator.ofFloat(card, View.TRANSLATION_Y, 120f, 0f)
     val fadeIn = ObjectAnimator.ofFloat(card, View.ALPHA, 0f, 1f)
     val pop = ObjectAnimator.ofPropertyValuesHolder(
@@ -301,7 +301,12 @@ fun View.revealCard(card: View, badge: View) {
         play(slideUp).with(fadeIn) // together
         play(pop).after(slideUp)    // then the badge
         duration = 250
-        doOnStart { card.isVisible = true }
+        doOnStart {
+            // pop starts later, so hide the badge now or it shows at full size first.
+            badge.scaleX = 0f
+            badge.scaleY = 0f
+            card.isVisible = true
+        }
         doOnEnd { card.isClickable = true } // accept input only once settled
         start()
     }
@@ -474,7 +479,7 @@ val dialogView = LayoutInflater.from(themed).inflate(R.layout.dialog_confirm, nu
 > **Assuming onAnimationEnd always runs after the duration.** With the animator duration scale set to 0 (common on test devices and by users who disable animations), animators end immediately. Code that waits for the end to continue a flow still works, but code that assumes elapsed time (for example a timer) does not. Check `ValueAnimator.areAnimatorsEnabled()` when it matters, and disable animations on CI emulators for stable UI tests.
 
 > [!TRAP]
-> **ObjectAnimator with a property name string under R8.** `ObjectAnimator.ofFloat(view, "progress", 1f)` finds `setProgress` by reflection. If R8 renames or removes it, the animation silently does nothing in release builds. Use a `Property` object or keep rules.
+> **ObjectAnimator with a property name string under R8.** `ObjectAnimator.ofFloat(target, "progress", 1f)` finds `setProgress` by reflection. The default Android rules keep setters on `View` subclasses, but on any other class (a drawable, a state holder) R8 can rename or remove it, and in release builds the animation then does nothing except log a warning. Use a `Property` object or keep rules.
 
 > [!TRAP]
 > **"Edge-to-edge is just making the status bar transparent."** It is drawing behind every system bar, cutout and the keyboard, and then applying the right inset to each element: top for toolbars, bottom for lists (with `clipToPadding = false`), margins for floating buttons, and IME insets for input bars. Since target API 35 it is the default and since target API 36 there is no opt-out.
@@ -566,7 +571,7 @@ I use `WindowInsetsCompat` everywhere because it unifies behaviour back to API 2
 
 ### Q10. What does edge-to-edge mean for apps targeting API 35 and 36, and how do you implement it?
 
-For apps targeting API 35 on Android 15+ devices, the system draws the app behind transparent status and navigation bars by default, ignores `setStatusBarColor` and `setNavigationBarColor`, and treats display cutout mode as always for normal windows. API 35 still allowed an opt-out attribute; for apps targeting API 36 it is deprecated and disabled. Since Play requires target API 36, every app must support edge-to-edge.
+For apps targeting API 35 on Android 15+ devices, the system draws the app behind the status and navigation bars by default, ignores `setStatusBarColor` (and `setNavigationBarColor` with gesture navigation; the three-button bar still uses it, at 80% opacity), and treats display cutout mode as always for normal windows. API 35 still allowed an opt-out attribute; for apps targeting API 36 it is deprecated and disabled. Since Play requires target API 36, every app must support edge-to-edge.
 
 Implementation:
 
@@ -650,7 +655,7 @@ First, avoid the conflict by design: do not place primary gestures on the outer 
 I would treat it as one migration, not a set of bugs.
 
 1. **Inventory**: list activities and their `windowSoftInputMode`, uses of `fitsSystemWindows`, `setStatusBarColor`, `systemUiVisibility` flags and per-screen theme bar colours. Those are the symptoms of the pre-edge-to-edge model.
-2. **One entry point**: call `enableEdgeToEdge()` in a base activity, remove per-screen bar colour code (it has no effect on API 35+ anyway), set light or dark icons through the theme or `WindowInsetsControllerCompat`.
+2. **One entry point**: call `enableEdgeToEdge()` in a base activity, remove per-screen bar colour code (once you target API 35 it has no effect on Android 15+, except behind three-button navigation), set light or dark icons through the theme or `WindowInsetsControllerCompat`.
 3. **Shared helpers** for padding and margin from insets that store initial values, and `installCompatInsetsDispatch` at roots for API 29 and below.
 4. **Keyboard**: `adjustResize` everywhere, IME-aware input bars with `WindowInsetsAnimationCompat`, scroll focused fields into view.
 5. **Verification**: screenshot tests per key screen with gesture and three-button navigation, landscape with cutout, dark theme and large font; manual checks on an old API level.
@@ -674,6 +679,8 @@ class ChatFragment : Fragment(R.layout.fragment_chat) {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         val binding = FragmentChatBinding.bind(view)
+        // Its LinearLayoutManager uses stackFromEnd = true, so when the list shrinks
+        // the last visible message stays anchored to the bottom.
         val list = binding.messages
         val inputBar = binding.inputBar
         val initialInputPadding = inputBar.paddingBottom
@@ -690,11 +697,12 @@ class ChatFragment : Fragment(R.layout.fragment_chat) {
         ViewCompat.setWindowInsetsAnimationCallback(
             binding.root,
             object : WindowInsetsAnimationCompat.Callback(DISPATCH_MODE_STOP) {
-                private var startBottom = 0
-                private var endBottom = 0
+                // Measure the top: the bar's bottom edge never moves, its padding grows.
+                private var startTop = 0
+                private var endTop = 0
 
                 override fun onPrepare(animation: WindowInsetsAnimationCompat) {
-                    startBottom = inputBar.bottomOnScreen()
+                    startTop = inputBar.topOnScreen() // includes a translation in progress
                 }
 
                 override fun onStart(
@@ -702,8 +710,9 @@ class ChatFragment : Fragment(R.layout.fragment_chat) {
                     bounds: WindowInsetsAnimationCompat.BoundsCompat,
                 ): WindowInsetsAnimationCompat.BoundsCompat {
                     // Layout has already been updated with end insets by now.
-                    endBottom = inputBar.bottomOnScreen()
-                    val offset = (startBottom - endBottom).toFloat()
+                    inputBar.translationY = 0f // in case we interrupted an animation
+                    endTop = inputBar.topOnScreen()
+                    val offset = (startTop - endTop).toFloat()
                     inputBar.translationY = offset
                     list.translationY = offset
                     return bounds
@@ -716,7 +725,7 @@ class ChatFragment : Fragment(R.layout.fragment_chat) {
                     val imeAnim = running.firstOrNull {
                         it.typeMask and WindowInsetsCompat.Type.ime() != 0
                     } ?: return insets
-                    val offset = (startBottom - endBottom) * (1f - imeAnim.interpolatedFraction)
+                    val offset = (startTop - endTop) * (1f - imeAnim.interpolatedFraction)
                     inputBar.translationY = offset
                     list.translationY = offset
                     return insets
@@ -725,7 +734,6 @@ class ChatFragment : Fragment(R.layout.fragment_chat) {
                 override fun onEnd(animation: WindowInsetsAnimationCompat) {
                     inputBar.translationY = 0f
                     list.translationY = 0f
-                    list.scrollToLatest()
                 }
             },
         )
@@ -738,20 +746,15 @@ class ChatFragment : Fragment(R.layout.fragment_chat) {
         }
     }
 
-    private fun View.bottomOnScreen(): Int {
+    private fun View.topOnScreen(): Int {
         val location = IntArray(2)
         getLocationOnScreen(location)
-        return location[1] + height
-    }
-
-    private fun RecyclerView.scrollToLatest() {
-        val count = adapter?.itemCount ?: 0
-        if (count > 0) scrollToPosition(count - 1)
+        return location[1]
     }
 }
 ```
 
-How it works: when the keyboard starts to open, the insets listener immediately applies the final padding, so layout jumps to the end state. In `onStart` the callback measures that jump and translates the views back to where they started; `onProgress` then removes the translation as the keyboard animation's interpolated fraction advances. Only `translationY` changes per frame, which is a RenderNode property, so the animation is smooth. The same code handles closing. `DISPATCH_MODE_STOP` stops the callback from being dispatched to children that might also react.
+How it works: when the keyboard starts to open, the insets listener immediately applies the final padding, so layout jumps to the end state. In `onStart` the callback measures how far the top of the input bar jumped and translates the views back to where they started; `onProgress` then removes the translation as the keyboard animation's interpolated fraction advances. Only `translationY` changes per frame, which is a RenderNode property, so the animation is smooth. The same code handles closing. `DISPATCH_MODE_STOP` stops the callback from being dispatched to children that might also react.
 
 Trade-offs: on API 29 and below androidx emulates the animation, so it is less exact. The approach also assumes the input bar and list share a parent that resizes, which matches the usual layout.
 
@@ -806,6 +809,7 @@ class ExpandableCard @JvmOverloads constructor(
             )
             chevronSpring.animateToFinalPosition(if (value) 180f else 0f)
         } else {
+            chevronSpring.cancel() // or a running spring would overwrite this
             chevron.rotation = if (value) 180f else 0f
         }
         details.isVisible = value // the only layout change, done once

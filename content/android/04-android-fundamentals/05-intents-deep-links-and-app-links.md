@@ -42,7 +42,7 @@ sequenceDiagram
   participant Target as TargetProcess
   App->>ATMS: startActivity over Binder with Intent
   ATMS->>PMS: resolveIntent for caller uid
-  PMS-->>ATMS: candidates filtered by visibility and exported flag
+  PMS-->>ATMS: matching activities, package visibility not applied to launches
   ATMS->>ATMS: permission, exported and background launch checks
   ATMS->>ATMS: pick task using flags, launchMode and affinity
   ATMS->>Target: start process via Zygote if needed
@@ -50,7 +50,7 @@ sequenceDiagram
   Target->>Target: Activity onCreate with getIntent
 ```
 
-Your process never talks to the target directly. It parcels the intent and sends it over Binder to `system_server`. There, the activity manager asks the package manager to resolve it **as seen by your uid** (package visibility applies here), checks that the target is exported or belongs to the same uid, checks permissions declared on the component, applies background activity launch (BAL) rules, chooses or creates a task, and finally tells the target process to create the activity. If the target process is not running, it is forked from Zygote first.
+Your process never talks to the target directly. It parcels the intent and sends it over Binder to `system_server`. There, the activity manager asks the package manager to resolve it (package visibility filters `PackageManager` queries, not activity launches), checks that the target is exported or belongs to the same uid, checks permissions declared on the component, applies background activity launch (BAL) rules, chooses or creates a task, and finally tells the target process to create the activity. If the target process is not running, it is forked from Zygote first.
 
 This is why intents are the security boundary of Android apps. Anything an exported component receives may come from any app on the device, with any fields filled in.
 
@@ -66,8 +66,8 @@ Rules that changed over time and are asked in interviews:
 | Android 5.0 (API 21) | `bindService()` with an implicit intent throws. Always use explicit intents for services |
 | Android 8.0 (API 26) | Manifest receivers no longer get most implicit broadcasts (see Broadcast Receivers & Content Providers) |
 | Android 11 (API 30) | Package visibility: you only see packages you declare in `<queries>` or that are visible by default |
-| Android 12 (API 31) | Any component with an intent filter must declare `android:exported`, or the app cannot be installed. `PendingIntent` must state mutability |
-| Android 13 (API 33) | When the **target** app targets 33+, an external intent is delivered to its exported component only if it matches one of that component's filters on action and categories |
+| Android 12 (API 31) | For apps targeting 31: any component with an intent filter must declare `android:exported`, or the app cannot be installed; `PendingIntent` must state mutability |
+| Android 13 (API 33) | When the **target** app targets 33+, an external intent is delivered to an exported component that declares filters only if it matches one of them, even when the intent is explicit |
 | Android 14 (API 34) | For apps targeting 34: implicit intents are delivered only to **exported** components (use an explicit intent or `setPackage` for your own unexported ones); creating a **mutable** `PendingIntent` around an implicit intent throws |
 | Android 16 (API 36) | Opt-in "safer intents" via `android:intentMatchingFlags="enforceIntentFilter"`: explicit cross-app intents must match the filter, and intents without an action match nothing. Default intent redirection hardening for all apps |
 
@@ -83,7 +83,7 @@ If several activities match, the user sees the resolver ("Open with") and may se
 
 ```mermaid
 flowchart TD
-  I["Implicit Intent"] --> V["Filter packages by visibility for caller"]
+  I["Implicit Intent"] --> V["Collect activities, visibility does not limit launches"]
   V --> A["Action test"]
   A --> C["Category test, DEFAULT added by startActivity"]
   C --> D["Data test: scheme, host, path, MIME"]
@@ -95,7 +95,7 @@ flowchart TD
 
 ### Package visibility
 
-Since Android 11, an app targeting API 30+ sees a **filtered** view of installed packages. `PackageManager.queryIntentActivities`, `resolveActivity` and `getPackageInfo` return nothing for apps you cannot see. Some packages are always visible (the system, apps that started or bound you, the app that installed you, apps providing content you were granted). For the rest you declare intent in `<queries>`:
+Since Android 11, an app targeting API 30+ sees a **filtered** view of installed packages. For apps you cannot see, `PackageManager.queryIntentActivities` and `resolveActivity` return nothing and `getPackageInfo` throws `NameNotFoundException`. Some packages are always visible (the system, apps that started or bound you, the app that installed you, apps providing content you were granted). For the rest you declare intent in `<queries>`:
 
 ```xml
 <queries>
@@ -111,7 +111,7 @@ Since Android 11, an app targeting API 30+ sees a **filtered** view of installed
 </queries>
 ```
 
-Visibility affects **queries**, not launches. `startActivity` with an implicit intent still works when the handler is not visible to you, because resolution for launches happens with system privileges. That is why the recommended pattern is to call `startActivity` and catch `ActivityNotFoundException`, rather than calling `resolveActivity()` first, which returns `null` for invisible handlers and makes you wrongly hide a feature.
+Visibility affects **queries**, not activity launches (starting or binding another app's *service* does need it). `startActivity` with an implicit intent still works when the handler is not visible to you, because the visibility filter is skipped when resolving for a launch. That is why the recommended pattern is to call `startActivity` and catch `ActivityNotFoundException`, rather than calling `resolveActivity()` first, which returns `null` for invisible handlers and makes you wrongly hide a feature.
 
 `QUERY_ALL_PACKAGES` exists but Google Play only permits it for specific use cases (launchers, antivirus, device management and similar) with a declaration. A normal app that requests it will be rejected.
 
@@ -148,8 +148,8 @@ Classic production bug: a chat app builds a notification per conversation with r
 **Background activity launches.** Starting an activity from the background has been restricted since Android 10. The rules around `PendingIntent` have tightened every year:
 
 - Android 14 (targeting 34): a **sender** of a `PendingIntent` must opt in to lending its BAL privilege with `ActivityOptions.setPendingIntentBackgroundActivityStartMode(MODE_BACKGROUND_ACTIVITY_START_ALLOWED)`; a visible app binding a background app's service must pass `BIND_ALLOW_ACTIVITY_STARTS`.
-- Android 15 (targeting 35): `PendingIntent` **creators** block BAL by default, invisible windows no longer count as "visible", and other apps can no longer launch arbitrary activities into your task.
-- Android 16 added `MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE`, and Android 17 asks apps to migrate off `MODE_BACKGROUND_ACTIVITY_START_ALLOWED` to it and extends BAL protections to launches through `IntentSender`.
+- Android 15 (targeting 35): `PendingIntent` **creators** block BAL by default, and invisible windows no longer count as "visible". Stopping other apps from launching activities on top of yours in your task is a separate opt-in (`android:allowCrossUidActivitySwitchFromBelow="false"`).
+- Android 16 added `MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE`, and Android 17 asks apps to migrate off `MODE_BACKGROUND_ACTIVITY_START_ALLOWED` to it and requires the same sender opt-in for `IntentSender.sendIntent()` (targeting 37).
 
 The practical rule: an activity start must come from something the user is looking at or just tapped. If your design needs to pop an activity from the background, it needs a notification (full-screen intent only for calls and alarms) instead.
 
@@ -192,7 +192,7 @@ A link arrives as `ACTION_VIEW` with `intent.data` set, either in `onCreate` (ne
 3. Parse the URI into a typed destination, **validate** every parameter, and decide the back stack (synthetic parent screens so Back goes somewhere sensible).
 4. Gate on auth: if the destination needs a session, store the pending destination, show login, then navigate.
 
-Navigation Compose (Nav2) does most of this for you: destinations declare `deepLinks`, and `NavController.handleDeepLink(intent)` is called automatically for the activity's intent when the graph is set, building the start destination plus the target. Navigation 3 leaves the back stack to you, and since 1.2.0 (stable, September 2026) ships `DeepLinkRequest` and matchers (`UriDeepLinkMatcher`, `StaticKeyDeepLinkMatcher`, `withBackStack`) that turn an intent into a list of keys.
+Navigation Compose (Nav2) does most of this for you: destinations declare `deepLinks`, and `NavController.handleDeepLink(intent)` is called automatically for the activity's intent when the graph is set. If the link arrived with `FLAG_ACTIVITY_NEW_TASK` (browsers normally set it), it builds the start destination plus the target; without the flag only the target is shown and Back returns to the calling app. Navigation 3 leaves the back stack to you, and since 1.2.0 (stable, September 2026) ships `DeepLinkRequest` and matchers (`UriDeepLinkMatcher`, `StaticKeyDeepLinkMatcher`, `withBackStack`) that turn an intent into a list of keys.
 
 ### Intent attacks a senior engineer should name
 
@@ -359,7 +359,7 @@ object AppLinkParser {
 }
 ```
 
-`Unknown` is deliberate: the UI can open the URL in a Custom Tab so a link from a newer website version never dead-ends in the app.
+`Unknown` is deliberate: the UI can open an `https` URL of our own host in a Custom Tab so a link from a newer website version never dead-ends in the app. Set the browser's package on that intent (`CustomTabsClient.getPackageName`), otherwise a verified link to your own domain comes straight back to your app in a loop.
 
 ### Navigation Compose (Nav2) with type-safe deep links
 
@@ -385,7 +385,7 @@ fun ShopNavHost(navController: NavHostController = rememberNavController()) {
 }
 ```
 
-When the activity's intent matches, `NavHost` calls `handleDeepLink` for you and builds the start destination plus the target, so Back from the product goes to Home. For links delivered later through `onNewIntent`, call `navController.handleDeepLink(intent)` yourself.
+When the activity's intent matches, `NavHost` calls `handleDeepLink` for you. For a link opened in its own task (`FLAG_ACTIVITY_NEW_TASK`) it builds the start destination plus the target, so Back from the product goes to Home. For links delivered later through `onNewIntent`, call `navController.handleDeepLink(intent)` yourself.
 
 ### Navigation 3 deep links
 
@@ -436,6 +436,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+// Constructor injection needs a factory or @HiltViewModel (omitted here).
 class LinkViewModel(private val session: SessionRepository) : ViewModel() {
     private val _pending = MutableStateFlow<AppLink?>(null)
     val pending: StateFlow<AppLink?> = _pending.asStateFlow()
@@ -450,7 +451,7 @@ class LinkViewModel(private val session: SessionRepository) : ViewModel() {
 }
 ```
 
-The pending link is state, not a one-shot event: if the user must sign in first, the link waits in the `ViewModel` and is consumed after login.
+The pending link is state, not a one-shot event: if the user must sign in first, the link waits in the `ViewModel` and is consumed after login. Keep its URI in `SavedStateHandle` as well if it must survive process death while the user is signing in.
 
 ### `PendingIntent` done right
 
@@ -496,7 +497,7 @@ class ForwardingActivity : ComponentActivity() {
     }
 }
 
-// BETTER: only allow known destinations and strip dangerous flags.
+// BETTER: only allow a known destination, reject everything else.
 class SafeForwardingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -507,7 +508,7 @@ class SafeForwardingActivity : ComponentActivity() {
                     .allowComponent(ComponentName(this, CheckoutActivity::class.java))
                     .allowExtra("cart_id", String::class.java)
                     .build()
-                    .sanitizeByThrowing(it)   // drops grant flags, unknown extras, other targets
+                    .sanitizeByThrowing(it)   // throws on grant flags, unknown extras, other targets
             }.getOrNull()
         }
         if (safe != null) startActivity(safe)
@@ -612,15 +613,15 @@ An explicit intent names the target component, so the system skips filter matchi
 
 Use explicit intents for everything inside your own app and always for services: since Android 5.0 binding a service with an implicit intent throws, because the user cannot see which service would answer. Use implicit intents to ask other apps to act: view a URL, share, dial, pick a document.
 
-The security side is what makes it a senior answer. An implicit intent can be answered by any visible app that declares a matching filter, so sensitive data must never travel in one. On Android 14+, implicit intents only reach exported components, so code that relied on an implicit intent to reach its own unexported activity breaks: fix it with `setPackage(packageName)` or an explicit component.
+The security side is what makes it a senior answer. An implicit intent can be answered by any app that declares a matching filter, so sensitive data must never travel in one. On Android 14+, implicit intents only reach exported components, so code that relied on an implicit intent to reach its own unexported activity breaks: fix it with `setPackage(packageName)` or an explicit component.
 
 ### Q2. Walk me through how the system resolves an implicit intent.
 
-Your process parcels the intent and sends it over Binder to `system_server`. The package manager collects all components of the right kind (activities for `startActivity`), filters out packages your uid cannot see, then runs three tests on each filter: action (the intent's action must be listed), category (every category in the intent must be in the filter, and `startActivity` adds `CATEGORY_DEFAULT`), and data (scheme, host, port, path and MIME against the `<data>` elements).
+Your process parcels the intent and sends it over Binder to `system_server`. The package manager collects all components of the right kind (activities for `startActivity`; package visibility does not limit a launch, only your own queries), then runs three tests on each filter: action (the intent's action must be listed), category (every category in the intent must be in the filter, and `startActivity` adds `CATEGORY_DEFAULT`), and data (scheme, host, port, path and MIME against the `<data>` elements).
 
 With no match you get `ActivityNotFoundException`. With one match, or a default the user chose, that component starts. With several, the user sees the resolver; `createChooser` forces a chooser without a "remember" option.
 
-Two details catch people. All `<data>` elements in one filter are combined, so unrelated schemes and hosts should live in separate filters. And if the target app targets Android 13+, intents from other apps reach its exported components only if they match one of its filters, so you cannot reach an exported activity with an explicit intent carrying an action it never declared.
+Two details catch people. All `<data>` elements in one filter are combined, so unrelated schemes and hosts should live in separate filters. And if the target app targets Android 13+, an intent from another app reaches an exported component that has filters only if it matches one of them, so an explicit intent carrying an action the activity never declared is blocked.
 
 ### Q3. Why must an activity filter include `CATEGORY_DEFAULT`?
 
@@ -628,9 +629,9 @@ Because `startActivity()` and `startActivityForResult()` treat every implicit in
 
 ### Q4. What is package visibility and how does it affect your code?
 
-Since Android 11, an app targeting API 30+ gets a filtered list of installed packages. Query APIs (`queryIntentActivities`, `resolveActivity`, `getPackageInfo`, `getInstalledPackages`) silently omit packages you cannot see. You declare what you need in `<queries>`: by `<package>` name, by `<intent>` shape, or by `<provider>` authority.
+Since Android 11, an app targeting API 30+ gets a filtered list of installed packages. Query APIs (`queryIntentActivities`, `resolveActivity`, `getInstalledPackages`) silently omit packages you cannot see, and `getPackageInfo` throws `NameNotFoundException` as if they were not installed. You declare what you need in `<queries>`: by `<package>` name, by `<intent>` shape, or by `<provider>` authority.
 
-Launching is not affected the same way: `startActivity` with an implicit intent still reaches an invisible handler. So the bug pattern is "check `resolveActivity()` before showing the Share or Navigate button", which hides features on Android 11+. Either declare the intent in `<queries>` or launch and catch `ActivityNotFoundException`.
+Launching an activity is not affected: `startActivity` with an implicit intent still reaches an invisible handler. So the bug pattern is "check `resolveActivity()` before showing the Share or Navigate button", which hides features on Android 11+. Either declare the intent in `<queries>` or launch and catch `ActivityNotFoundException`.
 
 `QUERY_ALL_PACKAGES` is a restricted permission on Google Play, allowed only for categories such as launchers, device management or security apps, with a declaration. A banking app that wants to detect "risky apps" cannot just request it.
 
@@ -753,10 +754,10 @@ I expose one exported activity with an intent filter on a custom action (`com.ex
 - Requires user confirmation in the UI for any action with consequences. Nothing happens automatically on launch.
 - Returns the result with `setResult(RESULT_OK, data)` containing only what the partner needs, never tokens.
 
-The partner launches with `registerForActivityResult(StartActivityForResult())` or a contract we publish in an SDK. I would also document the action in `<queries>` guidance for the partner, since they need to see our package on Android 11+.
+The partner launches with `registerForActivityResult(StartActivityForResult())` or a contract we publish in an SDK. I would also tell the partner to add our package to `<queries>`: launching works without it, but checking that our app is installed and verifying its signing certificate on Android 11+ does not.
 
 > [!SENIOR]
-> For anything payment-like, the result must not be the source of truth. The partner's backend confirms the transaction server to server. An intent result can be forged by any app that can start the partner's activity.
+> For anything payment-like, the result must not be the source of truth. The partner's backend confirms the transaction server to server. An intent result can be forged by another app that answers the same action, or by a tampered build on a rooted device.
 
 ### Q16. How large can an Intent be?
 
@@ -792,7 +793,7 @@ class DeepLinkDispatcher @Inject constructor(
 
 ### Q18. What changed about launching activities from the background, and how does it affect PendingIntents?
 
-Since Android 10, an app in the background cannot start activities except in listed cases: it has a visible window, it was just interacted with via a notification or widget, it holds certain privileges, or a visible app lends its privilege. The rules around `PendingIntent` have narrowed each year. Android 14 requires the **sender** to opt in with `ActivityOptions.setPendingIntentBackgroundActivityStartMode(...)` to lend its privilege. Android 15 makes `PendingIntent` **creators** block background launches by default and stops counting invisible windows. Android 16 introduced `MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE`, and Android 17 asks apps to move to it from the broad `MODE_BACKGROUND_ACTIVITY_START_ALLOWED` and extends the protections to `IntentSender` launches.
+Since Android 10, an app in the background cannot start activities except in listed cases: it has a visible window, it was just interacted with via a notification or widget, it holds certain privileges, or a visible app lends its privilege. The rules around `PendingIntent` have narrowed each year. Android 14 requires the **sender** to opt in with `ActivityOptions.setPendingIntentBackgroundActivityStartMode(...)` to lend its privilege. Android 15 makes `PendingIntent` **creators** block background launches by default and stops counting invisible windows (both when targeting 35). Android 16 introduced `MODE_BACKGROUND_ACTIVITY_START_ALLOW_IF_VISIBLE`, and Android 17 asks apps to move to it from the broad `MODE_BACKGROUND_ACTIVITY_START_ALLOWED` and requires the same sender opt-in for `IntentSender.sendIntent()`.
 
 Design consequence: user-facing interruptions from the background go through notifications (full-screen intents only for calls and alarms). An SDK that "pops up" its own activity after a background event is a design that the platform keeps removing.
 
@@ -884,11 +885,11 @@ class InviteActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) {
-            val token = intent.data?.getQueryParameter("token")
-                ?.takeIf { it.matches(Regex("^[A-Za-z0-9_-]{16,64}$")) }
-            viewModel.load(token)   // shows "Join team X?" or an error state
-        }
+        val token = intent.data?.getQueryParameter("token")
+            ?.takeIf { it.matches(Regex("^[A-Za-z0-9_-]{16,64}$")) }
+        // Only a read, and the ViewModel ignores a token it already loaded: safe on
+        // rotation, and still runs after process death. Shows "Join team X?" or an error.
+        viewModel.load(token)
         // UI calls viewModel.accept() only when the user taps Join.
     }
 }

@@ -87,7 +87,7 @@ A foreground service is a started service that calls `startForeground(id, notifi
 | 11 (API 30) | FGS started while the app is in the background cannot access camera or microphone (and location without background permission) |
 | 12 (API 31) | Apps targeting 31 cannot **start** an FGS from the background except for listed exemptions: `ForegroundServiceStartNotAllowedException`. Notification may be deferred up to 10 seconds for short services |
 | 13 (API 33) | Users can stop an app running an FGS from the Task Manager in the notification drawer. Notification permission denial hides the notice but the FGS still runs |
-| 14 (API 34) | Every FGS must declare a **type** in the manifest and request `FOREGROUND_SERVICE_<TYPE>`; type prerequisites (runtime permissions) are checked at `startForeground`. Users can dismiss most FGS notifications. Types must be declared in Play Console |
+| 14 (API 34) | Every FGS must declare a **type** in the manifest and request `FOREGROUND_SERVICE_<TYPE>`; type prerequisites (runtime permissions) are checked at `startForeground`. Users can dismiss even ongoing FGS notifications, with a few exceptions. Types must be declared in Play Console |
 | 15 (API 35) | `dataSync` and the new `mediaProcessing` type get **6 hours per 24 hours** each, with `onTimeout(startId, fgsType)`. `BOOT_COMPLETED` receivers cannot start `dataSync`, `camera`, `mediaPlayback`, `phoneCall`, `mediaProjection` or `microphone` FGS. The `SYSTEM_ALERT_WINDOW` exemption needs a visible overlay |
 | 16 (API 36) | Jobs that run while an FGS runs now count against job runtime quotas |
 | 17 (API 37) | Background audio needs a visible activity or an FGS (not `shortService`); apps targeting 37 need an FGS with while-in-use capability |
@@ -202,7 +202,7 @@ flowchart TD
 
 - **Coroutines in `viewModelScope`**: work tied to a screen. Cancelled when the user leaves, which is usually correct.
 - **WorkManager**: deferrable, persistent, guaranteed work with constraints (sync, uploads, cleanup). It survives process death and reboots. It runs on JobScheduler and respects Doze and standby buckets. Expedited work covers "start soon" work; long-running workers call `setForeground(ForegroundInfo)` with a type.
-- **User-initiated data transfer jobs** (Android 14+, `JobInfo.Builder.setUserInitiated(true)` with `RUN_USER_INITIATED_JOBS`): the platform's answer for large user-started downloads and uploads, with a notification and no 6-hour `dataSync` budget.
+- **User-initiated data transfer jobs** (Android 14+, `JobInfo.Builder.setUserInitiated(true)` with `RUN_USER_INITIATED_JOBS`): the platform's answer for large user-started downloads and uploads over the network (a network constraint is mandatory), with a notification and no 6-hour `dataSync` budget.
 - **Foreground service**: ongoing, user-visible work that must continue now: navigation, a ride in progress, a call, a workout, media.
 - **Bound service**: an IPC surface or a local object whose lifetime is tied to clients. Rarely needed inside a single-process app, where DI singletons do the job.
 - **AlarmManager exact alarms**: user-facing alarms and calendar reminders only (Android 14 denies `SCHEDULE_EXACT_ALARM` by default for most apps).
@@ -211,7 +211,7 @@ flowchart TD
 
 Android 17 blocks audio playback, audio focus requests and volume changes that the user did not intend. For all apps on Android 17, audio from the background requires either a visible activity (including Picture-in-Picture) or a running foreground service that is not `shortService`. Apps **targeting** API 37 additionally need that FGS to have **while-in-use** capability, which it gets when it started while the app was visible or from a user interaction (notification, widget, media key from an external device). Apps holding the exact alarm permission are exempt for `USAGE_ALARM` streams.
 
-Failures are silent: `AudioTrack.write` (and therefore ExoPlayer) plays silence, `requestAudioFocus` returns `AUDIOFOCUS_REQUEST_FAILED`, volume calls are ignored. The migration is to use Media3's `MediaSessionService` (which manages the playback FGS correctly), or to start a `mediaPlayback` FGS **at the moment the user presses play**, keep it through transient interruptions such as buffering, and stop it on permanent ends (`AUDIOFOCUS_LOSS`, playback finished, pause from the media controls). Test with `adb shell cmd audio set-enable-hardening throw`, which turns silent failures into exceptions.
+Failures are silent: `AudioTrack.write` (and therefore ExoPlayer) plays silence, `requestAudioFocus` returns `AUDIOFOCUS_REQUEST_FAILED`, volume calls are ignored. The migration is to use Media3's `MediaSessionService` (which manages the playback FGS correctly), or to start a `mediaPlayback` FGS **at the moment the user presses play**, keep it through transient interruptions such as buffering, and stop it on permanent ends (`AUDIOFOCUS_LOSS`, playback finished, pause from the media controls). Test with `adb shell cmd audio set-enable-hardening throw`, which makes the failures loud: exceptions for focus and volume calls, an error code from `AudioTrack.write`.
 
 ## Code examples
 
@@ -221,6 +221,8 @@ Failures are silent: `AudioTrack.write` (and therefore ExoPlayer) plays silence,
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+    <!-- Android 12+: precise location must be requested together with coarse. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -237,6 +239,7 @@ Failures are silent: `AudioTrack.write` (and therefore ExoPlayer) plays silence,
 ### A location foreground service with a coroutine scope
 
 ```kotlin
+@AndroidEntryPoint
 class TripTrackingService : LifecycleService() {
 
     @Inject lateinit var locationSource: LocationSource          // wraps FusedLocationProviderClient
@@ -457,7 +460,14 @@ class VaultService : Service() {
         override fun sync(callback: IVaultCallback) {
             enforceCaller()
             scope.launch {
-                val ok = runCatching { vault.sync() }.isSuccess
+                val ok = try {
+                    vault.sync()
+                    true
+                } catch (e: CancellationException) {
+                    throw e                      // service destroyed: not a failed sync
+                } catch (e: Exception) {
+                    false
+                }
                 try { callback.onSyncFinished(ok) } catch (e: RemoteException) { /* client died */ }
             }
         }
@@ -487,7 +497,9 @@ class CommandService : Service() {
     private val handler = object : Handler(Looper.getMainLooper()) {
         override fun handleMessage(msg: Message) {
             when (msg.what) {
-                MSG_PING -> msg.replyTo?.send(Message.obtain(null, MSG_PONG))
+                MSG_PING -> try {
+                    msg.replyTo?.send(Message.obtain(null, MSG_PONG))
+                } catch (e: RemoteException) { /* client died */ }
                 else -> super.handleMessage(msg)
             }
         }
@@ -548,7 +560,7 @@ class PlaybackService : MediaSessionService() {
 </service>
 ```
 
-Media3 promotes the service to a `mediaPlayback` FGS when playback starts from the UI (so it has while-in-use) and demotes it on pause, which is exactly what the Android 17 audio rules expect. The service is exported because system UI, Bluetooth controllers and Android Auto connect to the session.
+Media3 promotes the service to a `mediaPlayback` FGS when playback starts from the UI (so it has while-in-use), keeps it through short pauses, and takes it out of the foreground after about 10 minutes paused or stopped, which fits the Android 17 audio rules. The app also needs the `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MEDIA_PLAYBACK` permissions. The service is exported because system UI, Bluetooth controllers and Android Auto connect to the session.
 
 ## Pitfalls and interview traps
 
@@ -562,7 +574,7 @@ Media3 promotes the service to a `mediaPlayback` FGS when playback starts from t
 > **"I can start a foreground service whenever I need one."** Since Android 12 (targeting 31), starting an FGS from the background throws `ForegroundServiceStartNotAllowedException` unless an exemption applies. And an exemption to start does not grant while-in-use access to location, camera, microphone or (Android 17) background audio.
 
 > [!WARNING]
-> Calling `startForegroundService()` and then doing slow work before `startForeground()` (waiting for a database, inflating a large notification) crashes the app on slow devices: the 5-second limit includes process start and `onCreate`. Call `startForeground` first thing in `onStartCommand`.
+> Calling `startForegroundService()` and then doing slow work before `startForeground()` (waiting for a database, inflating a large notification) crashes the app on slow devices: on a cold start the 5-second window also covers `Application.onCreate` and the service's `onCreate`. Call `startForeground` first thing in `onStartCommand`.
 
 > [!TRAP]
 > **"Declare `specialUse` to avoid picking a type."** Play reviews the `specialUse` declaration, and most uses fit a real type or should not be an FGS. Picking `dataSync` for an endless sync also fails on Android 15: 6 hours per 24 hours, then `onTimeout` and a crash if you do not stop.
@@ -621,7 +633,7 @@ The intent is accountability: every FGS must say what user-visible thing it does
 
 For apps targeting Android 12+, not in general: `startForegroundService` throws `ForegroundServiceStartNotAllowedException`. Exemptions include a visible app or recent visibility, the user interacting with the app's notification or widget, a high-priority FCM message, an exact alarm firing, some system broadcasts such as `BOOT_COMPLETED` (minus restricted types on Android 15), geofence transitions, companion device apps and apps the user exempted from battery optimisation.
 
-The important follow-up is that being allowed to start is not the same as getting **while-in-use** capability. An FGS started from `BOOT_COMPLETED` or FCM generally cannot use location (without background location permission), camera or microphone, and on Android 17 cannot play audio if the app targets 37. So "start tracking when the device boots" is not a valid design for a location app any more.
+The important follow-up is that being allowed to start is not the same as getting **while-in-use** capability. An FGS started from `BOOT_COMPLETED` or FCM generally cannot use location (without background location permission), camera or microphone, and on Android 17 cannot play audio if the app targets 37. So "start tracking when the device boots" only works with `ACCESS_BACKGROUND_LOCATION`, which needs a strong reason and a Play declaration.
 
 > [!SENIOR]
 > When designing a feature that needs an FGS, I ask "which user action starts it?" first. If there is no user action, the answer is usually WorkManager or a high-priority push that shows a notification the user taps, which then legitimately starts the FGS.
@@ -659,13 +671,13 @@ Binder also carries identity: the callee can read `Binder.getCallingUid()` and `
 Limits worth naming: the 1 MB per-process transaction buffer (`TransactionTooLargeException`), the limited binder thread pool (a slow service can starve other callers), and `DeadObjectException` when the other side has died.
 
 > [!SENIOR]
-> Every system call your app makes (`getSystemService` managers, `startActivity`, ContentResolver) is a Binder transaction to `system_server`. That is why doing many small `PackageManager` or `ContentResolver` calls on the main thread shows up in ANR traces as `BinderProxy.transact`: the main thread is blocked waiting for another process.
+> Every system call your app makes (`getSystemService` managers, `startActivity`, ContentResolver) is a Binder transaction to another process, usually `system_server` (for `ContentResolver`, the provider's process). That is why doing many small `PackageManager` or `ContentResolver` calls on the main thread shows up in ANR traces as `BinderProxy.transact`: the main thread is blocked waiting for another process.
 
 ### Q11. When should you use WorkManager instead of a service?
 
 Whenever the work is deferrable or must be guaranteed across process death and reboots: syncing, uploading logs or photos when on Wi-Fi, periodic refresh, cleanup. WorkManager persists requests in its own database, re-schedules after reboot, applies constraints (network, charging, storage), retries with backoff, and runs on JobScheduler, which respects Doze and App Standby buckets so the system can batch work for battery.
 
-A foreground service is right when the work is ongoing, user-visible and must continue now with the user aware of it: navigation, an active ride, a call, playback, a workout. For user-started large transfers, Android 14's user-initiated data transfer jobs or a long-running worker with `setForeground` are better than a `dataSync` FGS, which has a 6-hour budget on Android 15.
+A foreground service is right when the work is ongoing, user-visible and must continue now with the user aware of it: navigation, an active ride, a call, playback, a workout. For user-started large network transfers, Android 14's user-initiated data transfer jobs are better than a `dataSync` FGS, which has a 6-hour budget on Android 15. A long-running worker with `setForeground` is convenient on older versions, but it runs as a foreground service of the type you pass, so a `dataSync` worker spends the same budget.
 
 Plain background services are almost never the answer for new code: they cannot be started from the background since Android 8 and are stopped soon after the app leaves the foreground.
 
@@ -679,11 +691,11 @@ Without it, a `location` FGS only receives location if the app holds `ACCESS_BAC
 
 For all apps on Android 17, playback, audio focus and volume changes from the background require a visible activity or a non-`shortService` foreground service. Apps targeting 37 also need that service to have while-in-use capability. Failures are silent: silence instead of sound, `AUDIOFOCUS_REQUEST_FAILED`, ignored volume calls.
 
-For a podcast app: use Media3's `MediaSessionService`, which starts the `mediaPlayback` FGS when the user presses play in the app or the media controls and stops it on pause or end. Do not start playback from a push notification or boot receiver directly; instead show a notification the user taps. Keep the FGS alive through short interruptions (buffering, `AUDIOFOCUS_LOSS_TRANSIENT`) and stop it on `AUDIOFOCUS_LOSS` or end of queue. Add a test pass with `adb shell cmd audio set-enable-hardening throw` to turn silent failures into exceptions, and log the result of `requestAudioFocus`.
+For a podcast app: use Media3's `MediaSessionService`, which starts the `mediaPlayback` FGS when the user presses play in the app or the media controls and leaves the foreground after a long pause or the end of playback. Do not start playback from a push notification or boot receiver directly; instead show a notification the user taps. Keep the FGS alive through short interruptions (buffering, `AUDIOFOCUS_LOSS_TRANSIENT`) and stop it on `AUDIOFOCUS_LOSS` or end of queue. Add a test pass with `adb shell cmd audio set-enable-hardening throw` to make silent failures loud, and log the result of `requestAudioFocus`.
 
 ### Q14. What happens if you call `startForegroundService` but never call `startForeground`?
 
-The system gives the service 5 seconds from the start request to call `startForeground`. If it does not, the app gets an ANR and, on recent versions, crashes with `ForegroundServiceDidNotStartInTimeException` (a `RemoteServiceException`). The time includes process creation and `onCreate`, so a cold start on a slow device eats into it.
+The documented limit is 5 seconds to call `startForeground`. If it does not, the app gets an ANR and, on recent versions, crashes with `ForegroundServiceDidNotStartInTimeException` (a `RemoteServiceException`). On a cold start the window also has to cover `Application.onCreate` and the service's own `onCreate`, so a slow device or heavy app startup eats into it.
 
 Common causes: doing I/O before calling it, an early `return` in `onStartCommand` for an unexpected intent, or calling `stopSelf()` before `startForeground` (which still crashes on some versions). The fix is to call `startForeground` unconditionally at the top of `onStartCommand` with a simple notification, then decide whether to continue or stop.
 
@@ -716,7 +728,7 @@ Requirements: the user started it, the user expects progress, it must survive th
 - **Protocol**: resumable uploads in chunks (say 8 MB) with server-side offsets, so a kill or network change resumes from the last acknowledged chunk rather than restarting 2 GB.
 - **State**: the upload queue lives in Room (file URI, offset, status). The UI observes it as `Flow`. The worker updates progress with `setProgress`.
 - **Constraints**: network required; optionally unmetered by user setting; storage not low.
-- **Failure handling**: retry with exponential backoff for transient errors, permanent failure states for 4xx responses, user-visible retry.
+- **Failure handling**: retry with exponential backoff for transient errors, permanent failure states for 4xx responses other than 408 and 429, user-visible retry.
 - **Battery**: one upload at a time with a large chunk, no wake locks of our own.
 
 The answer an interviewer wants to hear is that a hand-rolled `dataSync` foreground service is the wrong default since Android 15, and why.
@@ -735,7 +747,7 @@ For each feature, name the mechanism and the reason: (a) a running app records t
 | (b) Nightly refresh | Periodic WorkManager with network and charging constraints | Deferrable, the system batches it for battery |
 | (c) Offline message | Outbox row in Room plus unique WorkManager work with a network constraint | Guaranteed delivery across process death; not visible ongoing work |
 | (d) Radio playback | Media3 `MediaSessionService` (`mediaPlayback` FGS) started from Play | Android 17 needs an FGS with while-in-use for background audio |
-| (e) Large copy | User-initiated data transfer job (Android 14+) or long-running worker with `setForeground` | User-started, long, must survive backgrounding; avoids the `dataSync` budget |
+| (e) Large copy | `dataSync` FGS, or a long-running worker with `setForeground` of that type, started from the tap | User-started, long, must survive backgrounding. A user-initiated data transfer job does not fit: it must declare a network. Checkpoint per file and handle `onTimeout` |
 | (f) Isolated crypto | Bound service with AIDL in a separate process (`android:process`, optionally `isolatedProcess`) | Process isolation and a typed IPC surface |
 
 The pattern to say out loud: start from "who started it and does the user see it", then constraints and duration, then the platform limit that applies.
@@ -775,7 +787,8 @@ class PushSync : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
         WorkManager.getInstance(this).enqueueUniqueWork(
             "sync",
-            ExistingWorkPolicy.KEEP,
+            // KEEP would drop a push that arrives after a running sync already fetched.
+            ExistingWorkPolicy.APPEND_OR_REPLACE,
             OneTimeWorkRequestBuilder<SyncWorker>()
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .setConstraints(Constraints(requiredNetworkType = NetworkType.CONNECTED))
@@ -808,10 +821,17 @@ class VaultClient(private val context: Context) {
         override fun onServiceConnected(name: ComponentName, binder: IBinder) {
             val recipient = IBinder.DeathRecipient {
                 // Called on a binder thread. While still bound, the system rebinds
-                // automatically when the service restarts.
-                _state.value = VaultState.Disconnected
+                // automatically when the service restarts. Ignore a late callback for
+                // an old binder if a new connection is already in place.
+                _state.update {
+                    if (it is VaultState.Connected && it.service.asBinder() === binder) VaultState.Disconnected else it
+                }
             }
-            binder.linkToDeath(recipient, 0)
+            try {
+                binder.linkToDeath(recipient, 0)
+            } catch (e: RemoteException) {      // already dead; wait for the reconnect
+                return
+            }
             deathRecipient = recipient
             _state.value = VaultState.Connected(IVaultService.Stub.asInterface(binder))
         }
@@ -848,12 +868,14 @@ class VaultClient(private val context: Context) {
             Result.success(connected.service.getItemCount())
         } catch (e: RemoteException) {      // includes DeadObjectException
             Result.failure(e)
+        } catch (e: SecurityException) {    // the service's permission check rejected us
+            Result.failure(e)
         }
     }
 }
 ```
 
-The screen calls `bind()` in `onStart` and `unbind()` in `onStop` (or wraps the client in a `DefaultLifecycleObserver`). `linkToDeath` and `onServiceDisconnected` both mark the state disconnected; while the binding is held with `BIND_AUTO_CREATE`, the system restarts and reconnects the service. `onBindingDied` (API 28+) covers the case where reconnection is impossible. Remote calls run on `Dispatchers.IO` because a synchronous AIDL call blocks the calling thread for as long as the remote method runs. In production I would also verify the vault app's signing certificate before binding, so a look-alike package cannot answer.
+The screen calls `bind()` in `onStart` and `unbind()` in `onStop` (or wraps the client in a `DefaultLifecycleObserver`). `linkToDeath` and `onServiceDisconnected` both mark the state disconnected; while the binding is held with `BIND_AUTO_CREATE`, the system restarts and reconnects the service. `onBindingDied` (API 26+) covers the case where reconnection is impossible. Remote calls run on `Dispatchers.IO` because a synchronous AIDL call blocks the calling thread for as long as the remote method runs. The client's manifest needs a `<queries>` entry for `com.example.vault` (binding to another app's service is subject to package visibility on Android 11+) and the signature permission the service enforces. In production I would also verify the vault app's signing certificate before binding, so a look-alike package cannot answer.
 
 ## Recap
 
@@ -864,4 +886,4 @@ The screen calls `bind()` in `onStart` and `unbind()` in `onStop` (or wraps the 
 - While-in-use capability comes from a user-initiated or visible start; it gates location, camera, microphone and, on Android 17 for apps targeting 37, background audio.
 - `shortService` has about 3 minutes; `dataSync` and `mediaProcessing` have 6 hours per 24 hours on Android 15+; implement `onTimeout` and stop within seconds.
 - Local Binder for same-process control, Messenger for serial cross-process commands, AIDL for typed concurrent APIs; Binder calls are synchronous, carry caller identity and share a 1 MB buffer.
-- Default to WorkManager for deferrable work, user-initiated data transfer jobs for big user-started transfers, Media3 `MediaSessionService` for playback, and an FGS only for ongoing user-visible work.
+- Default to WorkManager for deferrable work, user-initiated data transfer jobs for big user-started network transfers, Media3 `MediaSessionService` for playback, and an FGS only for ongoing user-visible work.

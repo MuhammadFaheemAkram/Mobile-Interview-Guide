@@ -182,8 +182,8 @@ On Android each window has a `Recomposer` (created by `WindowRecomposer` the fir
 
 1. Wait until some composition has invalid scopes or pending work.
 2. `withFrameNanos { }`: suspend until the next frame, so many state changes in the same frame produce one recomposition.
-3. Recompose all invalid compositions, apply their changes.
-4. Run frame-aligned work such as animations that also used `withFrameNanos`.
+3. When the frame arrives, first resume frame-aligned work such as animations that also used `withFrameNanos`, so the values they write count for this frame.
+4. Recompose all invalid compositions and apply their changes.
 
 This is why setting a state value does not recompose immediately: it schedules work for the next frame. It is also why tests need a clock: the Compose test rule controls the frame clock so recomposition can be advanced deterministically.
 
@@ -284,7 +284,8 @@ fun TaskList(tasks: List<Task>) {
     Column {
         for (task in tasks) {
             // Without key: each row's state is stored at "iteration N".
-            // Insert a task at the top and every row's checkbox state shifts down by one.
+            // Insert a task at the top: titles move down, checkbox states stay where they were,
+            // so every tick is now next to the wrong task.
             TaskRow(task)
         }
     }
@@ -336,7 +337,7 @@ fun UserHeader(userId: String, formatter: DateTimeFormatter) {
 }
 
 private fun colorFor(id: String): Color {
-    val hue = (id.hashCode().absoluteValue % 360).toFloat()
+    val hue = id.hashCode().mod(360).toFloat() // mod is never negative
     return Color.hsv(hue, 0.5f, 0.9f)
 }
 ```
@@ -527,7 +528,7 @@ Knowing the kinds explains behaviour: an `if` that flips destroys state because 
 
 ### Q8. Walk me through what happens between a state write and pixels on screen.
 
-1. Code writes `count.value = 3`. The state object records the write in the current snapshot. On the main thread outside a snapshot, the global snapshot is applied and observers are notified (the state topic covers snapshots).
+1. Code writes `count.value = 3`. The state object records the write in the current snapshot. A write outside any snapshot goes to the global snapshot; Compose UI posts a task to the main thread that applies it and notifies observers (the state topic covers snapshots).
 2. The `Recomposer` receives the apply notification with the set of changed state objects, finds the recompose scopes that read any of them, and marks them invalid.
 3. It suspends in `withFrameNanos` until the next frame, which batches all writes made in the meantime.
 4. On the frame, it recomposes the invalid scopes: their restart lambdas run, children with unchanged inputs are skipped, and the composer records changes.
@@ -555,7 +556,7 @@ In Compose UI the node type is `LayoutNode`. Every layout composable ends in `La
 
 The `Recomposer` drives recomposition for one or more compositions. It listens for snapshot apply notifications, keeps the set of invalid scopes, and on each frame from its `MonotonicFrameClock` recomposes and applies changes. On Android, there is typically one per window: `WindowRecomposer` creates it lazily when the first `ComposeView` in that window attaches, runs it on the main thread's `AndroidUiDispatcher`, and ties its frame clock to `Choreographer`. All `ComposeView`s in the window, and their subcompositions (lazy items, dialogs use their own window but a parent context), share it.
 
-Its lifecycle is tied to the window's view tree and lifecycle: it pauses when the lifecycle stops, so off-screen activities do not recompose.
+It is tied to the window's view tree and lifecycle. When the lifecycle stops, it pauses the frame clock it gives to compositions, so animations and other `withFrameNanos` users stop. Recomposition itself is not paused: a state write in a stopped activity can still recompose, which is one reason to collect flows with `collectAsStateWithLifecycle`.
 
 ### Q12. What are the rules for writing composable functions, and why?
 
@@ -616,7 +617,7 @@ I teach four shifts:
 3. **Identity is positional.** State lives at a position in the composition. Conditionals reset state, loops need keys, and moving content needs `movableContentOf` or hoisted state.
 4. **Phases.** Where you read state decides what re-runs. Defer frequently changing reads to layout or draw.
 
-The mistakes I expect, in order of frequency: side effects in bodies (analytics, navigation calls, ViewModel writes), reading animated or scroll state at screen level, unkeyed lists that shuffle state, unstable parameters causing excessive recomposition (less with strong skipping, but still real with new lambdas and collections), and wrapping everything in `remember` without keys so values go stale.
+The mistakes I expect, in order of frequency: side effects in bodies (analytics, navigation calls, ViewModel writes), reading animated or scroll state at screen level, unkeyed lists that shuffle state, unstable parameters causing excessive recomposition (less with strong skipping, but still real when each pass creates a new list or object to pass down), and wrapping everything in `remember` without keys so values go stale.
 
 > [!SENIOR]
 > A senior answer adds how you measure the migration: recomposition counts in Layout Inspector during review, Macrobenchmark scroll and startup tests before and after, and a small set of shared, well-reviewed components and patterns (a screen template with state hoisting and effects in the right places) so the team copies good code rather than inventing it per screen.
@@ -625,7 +626,7 @@ The mistakes I expect, in order of frequency: side effects in bodies (analytics,
 
 ### Problem 1: Explain and fix state jumping between rows
 
-A filter screen shows a list of saved searches. Each row has an "expanded" toggle held in `remember`. When the user deletes the first search, the second row suddenly appears expanded or collapsed incorrectly, and a running `LaunchedEffect` that loads a preview for one row restarts with another row's data. The code:
+A filter screen shows a list of saved searches. Each row has an "expanded" toggle held in `remember`. When the user deletes the first search, the second row suddenly appears expanded or collapsed incorrectly, and rows show a preview that was loaded for another search. The code:
 
 ```kotlin
 @Composable
@@ -650,7 +651,7 @@ Explain the bug in terms of the runtime and fix it.
 
 #### Solution
 
-Every `SavedSearchRow` call comes from the same source location inside the loop, so all rows share one group key and are identified only by their position. The `remember` slots and the `LaunchedEffect` live at "row 0", "row 1", and so on. Deleting the first item removes the **last** group (there is one fewer iteration), and every remaining row's slots now belong to the item that moved into that position: row 0's `expanded` value is shown for what used to be row 1. The effect has key `Unit`, so it does not restart for the new item; its `preview` holds the old item's data. Separately, `loadPreview(search.query)` captured the `search` from the first composition, so even a restart would not help without a proper key.
+Every `SavedSearchRow` call comes from the same source location inside the loop, so all rows share one group key and are identified only by their position. The `remember` slots and the `LaunchedEffect` live at "row 0", "row 1", and so on. Deleting the first item removes the **last** group (there is one fewer iteration), and every remaining row's slots now belong to the item that moved into that position: row 0's `expanded` value is shown for what used to be row 1. The effect has key `Unit`, so it does not restart for the new item; its `preview` holds the old item's data. A load still running at that moment also finishes with the old query, because the effect captured the `search` it was started with.
 
 Fix: give each row an identity based on the item, and key the effect on the data it uses.
 
@@ -830,7 +831,7 @@ The body of a composable is not "rendered once". The impression is logged every 
 1. **Recomposition.** Any state the card reads (price updates, a favourite toggle, theme change) re-runs the body and logs again.
 2. **Prefetch.** Lazy grids compose items that are about to scroll into view; since Compose 1.10, prefetch uses pausable composition by default. Those items are composed but not yet visible, and some never become visible if the user stops scrolling.
 3. **Discarded compositions.** A composition that throws or is abandoned still ran the body.
-4. **Device differences.** Faster devices prefetch more and recompose at higher refresh rates during animations, so the factor varies by device.
+4. **Device differences.** Idle time for prefetch, screen size and refresh rate (more recompositions per second during animations) differ, so the factor varies by device.
 5. **Configuration changes** recreate the composition and log again for the same visible items.
 
 The fix separates "composed" from "seen": log in a side effect that runs only after a real impression, and key it so it fires once per item per screen session.

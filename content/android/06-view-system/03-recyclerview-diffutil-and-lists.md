@@ -141,7 +141,7 @@ Correctness depends on these methods: if `areItemsTheSame` compares whole object
 `ListAdapter<T, VH>` wraps an `AsyncListDiffer`. When you call `submitList(newList)`:
 
 1. If `newList` is the **same instance** as the current list, nothing happens (it returns early). This is the most common ListAdapter bug.
-2. If either list is null or empty, it dispatches a simple insert or remove without diffing.
+2. If the current list is `null` (the first submit) or the new list is `null`, it dispatches a simple insert or remove at once, without diffing. An empty list is still diffed.
 3. Otherwise it increments a generation counter, computes the diff on a background executor (by default a small shared thread pool), and posts the result to the main thread.
 4. On the main thread, if no newer `submitList` happened in the meantime (generation still matches), it swaps the current list and dispatches the updates. Results of stale diffs are dropped.
 5. It calls the optional `commitCallback` once the list is committed.
@@ -169,7 +169,7 @@ The diff runs against the **currently displayed** list. Because the lists are re
 
 An `ItemDecoration` adds space and drawing without changing item layouts:
 
-- `getItemOffsets(outRect, view, parent, state)`: insets the item's bounds (spacing, grid gutters). RecyclerView caches these offsets and recomputes them on layout.
+- `getItemOffsets(outRect, view, parent, state)`: insets the item's bounds (spacing, grid gutters). RecyclerView caches these offsets and recomputes them when an item is rebound or its position shifts, or when you call `invalidateItemDecorations()`.
 - `onDraw(canvas, parent, state)`: draws below the items (dividers, section backgrounds).
 - `onDrawOver(canvas, parent, state)`: draws above the items (sticky headers, scroll shadows).
 
@@ -191,7 +191,7 @@ A vertical feed of horizontal carousels creates one inner `RecyclerView` per car
 - Share one `RecycledViewPool` between all inner RecyclerViews (`innerRv.setRecycledViewPool(sharedPool)`), ideally owned by the outer adapter, with view types that are unique across the app's carousels.
 - Call `(innerRv.layoutManager as LinearLayoutManager).recycleChildrenOnDetach = true` so that when a carousel row is recycled, its children are returned to the shared pool instead of staying attached to the detached inner list.
 - Set `setInitialPrefetchItemCount` on inner LayoutManagers for nested prefetch.
-- Save and restore each carousel's scroll position (keyed by item id), since recycled inner lists otherwise keep the scroll offset of the previous carousel.
+- Save and restore each carousel's scroll position (keyed by item id), since a recycled inner list otherwise keeps or loses its offset at random. With `recycleChildrenOnDetach`, save it in the outer adapter's `onViewDetachedFromWindow`: by the time `onViewRecycled` runs, the inner list has no children and the saved state is empty.
 
 ### Performance knobs
 
@@ -337,6 +337,8 @@ class FeedViewModel(private val repository: FeedRepository) : ViewModel() {
                 )
             }
         }
+        // The repository queues and retries the change, and rolls the like back if the
+        // server rejects it, so this call does not throw for a network error.
         viewModelScope.launch { repository.toggleLike(postId) }
     }
 }
@@ -364,7 +366,7 @@ class FeedFragment : Fragment(R.layout.fragment_feed) {
 }
 ```
 
-`StateFlow` conflates and only emits when the list is not equal to the previous one, and each emission is a fresh immutable list, which is exactly what `AsyncListDiffer` needs. Setting the adapter to null in `onDestroyView` is not required here because the adapter does not reference the fragment's view, but adapters that hold view references should be cleared.
+`StateFlow` conflates and only emits when the list is not equal to the previous one, and each emission is a fresh immutable list, which is exactly what `AsyncListDiffer` needs. Setting `binding.list.adapter = null` in `onDestroyView` is not required here because the adapter is a local created with the view and dies with it. If the adapter were a fragment property, it would keep the destroyed `RecyclerView` alive (the RecyclerView is registered as its observer), so there you must clear it.
 
 ### Multiple view types with a sealed model
 
@@ -451,11 +453,12 @@ class GridSpacingDecoration(private val spacingPx: Int) : RecyclerView.ItemDecor
         val layoutManager = parent.layoutManager as GridLayoutManager
         val spanCount = layoutManager.spanCount
         val lp = view.layoutParams as GridLayoutManager.LayoutParams
-        val column = lp.spanIndex // works with variable span sizes too
+        val column = lp.spanIndex
 
         // Split the gutter so every column ends up the same width.
         outRect.left = column * spacingPx / spanCount
-        outRect.right = spacingPx - (column + 1) * spacingPx / spanCount
+        // lp.spanSize covers items that span several columns.
+        outRect.right = spacingPx - (column + lp.spanSize) * spacingPx / spanCount
         outRect.top = if (layoutManager.spanSizeLookup.getSpanGroupIndex(position, spanCount) > 0) spacingPx else 0
     }
 }
@@ -502,17 +505,28 @@ class FeedAdapter : ListAdapter<CarouselUi, FeedAdapter.CarouselHolder>(Diff) {
 
     override fun onBindViewHolder(holder: CarouselHolder, position: Int) {
         val carousel = getItem(position)
-        holder.bind(carousel)
+        val isNewCarousel = holder.boundId != carousel.id
+        holder.bind(carousel, isNewCarousel)
+        if (!isNewCarousel) return // same carousel, new cards: keep the current scroll
         // Restore this carousel's own scroll position, not the previous occupant's.
         val saved = scrollStates[carousel.id]
         if (saved != null) holder.layoutManager.onRestoreInstanceState(saved)
         else holder.layoutManager.scrollToPosition(0)
     }
 
-    override fun onViewRecycled(holder: CarouselHolder) {
+    // Called just before the row is detached. recycleChildrenOnDetach then removes the
+    // cards, so this is the last moment the scroll position can be read.
+    override fun onViewDetachedFromWindow(holder: CarouselHolder) {
         holder.boundId?.let { scrollStates[it] = holder.layoutManager.onSaveInstanceState() }
-        super.onViewRecycled(holder)
     }
+
+    // A row that returns from the view cache is attached again without a bind.
+    override fun onViewAttachedToWindow(holder: CarouselHolder) {
+        val saved = holder.boundId?.let { scrollStates[it] } ?: return
+        holder.layoutManager.onRestoreInstanceState(saved)
+    }
+
+    override fun onViewRecycled(holder: CarouselHolder) = holder.clear()
 
     class CarouselHolder(
         private val binding: ItemCarouselBinding,
@@ -522,23 +536,33 @@ class FeedAdapter : ListAdapter<CarouselUi, FeedAdapter.CarouselHolder>(Diff) {
         var boundId: String? = null
             private set
 
-        init { binding.cards.adapter = cardAdapter }
-
-        fun bind(carousel: CarouselUi) {
+        fun bind(carousel: CarouselUi, isNewCarousel: Boolean) {
             boundId = carousel.id
             binding.title.text = carousel.title
             cardAdapter.submitList(carousel.cards)
+            // Nested prefetch skips a list with pending notifications, such as the insert
+            // submitList has just sent. Swapping the adapter in clears them.
+            if (isNewCarousel) binding.cards.swapAdapter(cardAdapter, false)
+        }
+
+        fun clear() {
+            boundId = null
+            // With no current list, the next submitList applies at once instead of
+            // showing the old carousel's cards until a background diff finishes.
+            cardAdapter.submitList(null)
         }
     }
 
     private object Diff : DiffUtil.ItemCallback<CarouselUi>() {
         override fun areItemsTheSame(oldItem: CarouselUi, newItem: CarouselUi) = oldItem.id == newItem.id
         override fun areContentsTheSame(oldItem: CarouselUi, newItem: CarouselUi) = oldItem == newItem
+        // Any payload makes RecyclerView rebind the same holder, which keeps its scroll position.
+        override fun getChangePayload(oldItem: CarouselUi, newItem: CarouselUi): Any = Unit
     }
 }
 ```
 
-`CardAdapter` is an ordinary `ListAdapter` whose view type is `R.layout.item_card`. Saving the scroll state on recycle and restoring it on bind fixes the bug where scrolling one carousel and then scrolling down makes another carousel appear already scrolled. In a production feed the scroll state map would be saved with the screen's state so it survives configuration changes.
+`CardAdapter` is an ordinary `ListAdapter` whose view type is `R.layout.item_card`. Saving the scroll state on detach and restoring it on bind or attach fixes the bug where scrolling one carousel and then scrolling down makes another carousel appear already scrolled. In a production feed the scroll state map would be saved with the screen's state so it survives configuration changes.
 
 ### Combining a header, content and a footer with ConcatAdapter
 
@@ -616,7 +640,7 @@ DiffUtil uses Eugene Myers' difference algorithm to find the shortest edit scrip
 
 ### Q7. How do ListAdapter and AsyncListDiffer work, and what are their rules?
 
-`ListAdapter` delegates to an `AsyncListDiffer`. `submitList(newList)` returns immediately if the new list is the same instance as the current one, short-circuits for empty or null lists, and otherwise computes the diff on a background executor against the currently shown list. Each submission increments a generation counter; when a result arrives on the main thread, it is applied only if no newer submission happened, so rapid updates do not apply out of order. On commit it swaps the list, dispatches updates and calls the optional commit callback. The rules follow from that: submit immutable snapshots, never mutate a submitted list or its items, use the commit callback for actions that depend on the new list (such as scrolling to a newly inserted item), and remember that `currentList` changes only after the diff completes.
+`ListAdapter` delegates to an `AsyncListDiffer`. `submitList(newList)` returns immediately if the new list is the same instance as the current one, applies the first list and a `null` list at once without diffing, and otherwise computes the diff on a background executor against the currently shown list. Each submission increments a generation counter; when a result arrives on the main thread, it is applied only if no newer submission happened, so rapid updates do not apply out of order. On commit it swaps the list, dispatches updates and calls the optional commit callback. The rules follow from that: submit immutable snapshots, never mutate a submitted list or its items, use the commit callback for actions that depend on the new list (such as scrolling to a newly inserted item), and remember that `currentList` changes only after the diff completes.
 
 ### Q8. What are payloads and when would you use them?
 
@@ -640,7 +664,7 @@ It tells RecyclerView that its own size does not depend on the adapter's content
 
 ### Q13. How do you build a fast feed of horizontal carousels inside a vertical list?
 
-I give all inner RecyclerViews one shared `RecycledViewPool` with view types unique across carousels and a capacity sized to what is visible, set `recycleChildrenOnDetach = true` on inner LinearLayoutManagers so recycled carousel rows return their cards to the shared pool, set `initialPrefetchItemCount` to the number of cards visible on first appearance for nested prefetch, and `setHasFixedSize(true)` on inner lists. I save and restore each carousel's scroll state keyed by carousel id so recycled rows do not inherit another carousel's scroll offset. Rows and cards have fixed or ratio-based image sizes, flat layouts and payload updates. Then I verify with a Macrobenchmark scroll test and Perfetto's `RV CreateView` counts: after warm-up, card creation during scroll should be close to zero.
+I give all inner RecyclerViews one shared `RecycledViewPool` with view types unique across carousels and a capacity sized to what is visible, set `recycleChildrenOnDetach = true` on inner LinearLayoutManagers so recycled carousel rows return their cards to the shared pool, set `initialPrefetchItemCount` to the number of cards visible on first appearance for nested prefetch, and `setHasFixedSize(true)` on inner lists. I save and restore each carousel's scroll state keyed by carousel id so recycled rows do not inherit another carousel's scroll offset (saved on detach, because `recycleChildrenOnDetach` empties the inner list before `onViewRecycled`). Rows and cards have fixed or ratio-based image sizes, flat layouts and payload updates. Then I verify with a Macrobenchmark scroll test and Perfetto's `RV onCreateViewHolder` counts: after warm-up, card creation during scroll should be close to zero.
 
 > [!SENIOR]
 > Also mention the touch side: horizontal carousels inside a vertical list need correct nested scrolling and touch slop handling so diagonal swipes do not fight, and snapping (`PagerSnapHelper` or `LinearSnapHelper`) changes the scroll feel. At team level, I would put these settings into a reusable "carousel row" component so every feature team gets them for free.
@@ -658,11 +682,11 @@ That exception means RecyclerView's view of the data and the adapter's data dive
 
 ### Q16. How do you keep a chat list pinned to the bottom when new messages arrive, but not when the user scrolled up?
 
-Use `LinearLayoutManager` with `stackFromEnd = true` (or `reverseLayout = true` with the newest message at position 0). Before submitting a new list, check whether the user is at the bottom: `findLastCompletelyVisibleItemPosition() == itemCount - 1`. Pass a commit callback to `submitList(list) { ... }` and, only if they were at the bottom, call `scrollToPosition(lastIndex)` inside it, because the new item exists in the adapter only after the diff is committed. If the user had scrolled up, show a "new messages" pill instead of moving them. The commit callback is the key detail: scrolling right after `submitList` returns races with the background diff.
+Use `LinearLayoutManager` with `stackFromEnd = true` (or `reverseLayout = true` with the newest message at position 0). Before submitting a new list, check whether the user is at the bottom: `findLastCompletelyVisibleItemPosition() == itemCount - 1` (with `reverseLayout`, the bottom is position 0 instead). Pass a commit callback to `submitList(list) { ... }` and, only if they were at the bottom, scroll to the newest message inside it, because the new item exists in the adapter only after the diff is committed. If the user had scrolled up, show a "new messages" pill instead of moving them. The commit callback is the key detail: scrolling right after `submitList` returns races with the background diff.
 
 ### Q17. How would you profile and fix a janky RecyclerView?
 
-I reproduce on a low-end and a 120 Hz device with a Macrobenchmark scroll test using `FrameTimingMetric`, then capture a Perfetto trace. RecyclerView emits trace sections such as `RV CreateView`, `RV OnBindView`, `RV Prefetch` and `RV OnLayout` (and 1.4.0 adds the view type to create and bind sections). Too many `CreateView` sections during steady scroll means pool or cache problems (no shared pool for nested lists, too many view types, pool too small). Long `OnBindView` means heavy bind work: text formatting, date parsing, image decoding, layout inflation inside bind, or `requestLayout` from binding images without fixed sizes. Long `OnLayout` in steady scroll suggests `notifyDataSetChanged` or layout invalidation storms. Fixes follow the cause: precompute display strings in the ViewModel, flatten rows, fix image sizes, payloads, shared pools, larger caches, and `PrecomputedTextCompat`.
+I reproduce on a low-end and a 120 Hz device with a Macrobenchmark scroll test using `FrameTimingMetric`, then capture a Perfetto trace. RecyclerView emits trace sections such as `RV onCreateViewHolder`, `RV onBindViewHolder` (with the view type; before 1.4.0 they were `RV CreateView` and `RV OnBindView`), `RV Prefetch` and `RV OnLayout`. Too many create sections during steady scroll means pool or cache problems (no shared pool for nested lists, too many view types, pool too small). Long bind sections mean heavy bind work: text formatting, date parsing, image decoding, layout inflation inside bind, or `requestLayout` from binding images without fixed sizes. Long `RV OnLayout` in steady scroll suggests `notifyDataSetChanged` or layout invalidation storms. Fixes follow the cause: precompute display strings in the ViewModel, flatten rows, fix image sizes, payloads, shared pools, larger caches, and `PrecomputedTextCompat`.
 
 ### Q18. RecyclerView is in maintenance mode. How do you decide whether to migrate a list to LazyColumn?
 
@@ -794,7 +818,7 @@ sealed interface ContactRow {
 
 fun buildRows(contacts: List<Pair<Long, String>>): List<ContactRow> =
     contacts.sortedBy { it.second.lowercase() }
-        .groupBy { it.second.first().uppercaseChar() }
+        .groupBy { it.second.firstOrNull()?.uppercaseChar() ?: '#' } // contacts can have no name
         .flatMap { (letter, people) ->
             listOf(ContactRow.Header(letter)) + people.map { ContactRow.Person(it.first, it.second) }
         }

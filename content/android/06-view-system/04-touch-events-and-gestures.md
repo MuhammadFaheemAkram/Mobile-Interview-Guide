@@ -39,11 +39,11 @@ flowchart LR
 1. The touch controller reports raw contacts to the kernel, which exposes them as evdev events.
 2. `InputReader` (a thread in `system_server`) turns raw events into `MotionEvent`s, applying calibration and display transforms.
 3. `InputDispatcher` finds the **touchable window** under the first pointer (respecting z-order, `FLAG_NOT_TOUCHABLE`, `FLAG_NOT_TOUCH_MODAL` and obscured-window rules) and sends the event over that window's `InputChannel`, a Unix socket pair shared with the app.
-4. In the app, `ViewRootImpl` receives the event on the main thread through a `WindowInputEventReceiver`. Motion events are **batched**: the receiver collects samples and hands them to `Choreographer`, which delivers them as part of the next frame's `CALLBACK_INPUT` work. That is why a move event usually carries several historical samples.
+4. In the app, `ViewRootImpl` receives the event on the main thread through a `WindowInputEventReceiver`. Move events are **batched** (down and up events are not held back): the receiver collects samples and hands them to `Choreographer`, which delivers them as part of the next frame's `CALLBACK_INPUT` work. That is why a move event usually carries several historical samples.
 5. `ViewRootImpl` pushes the event through a chain of **input stages** (pre-IME, IME, post-IME, synthetic). Touch events skip the IME stages and reach `ViewPostImeInputStage`, which calls `mView.dispatchPointerEvent()` on the `DecorView`.
 6. `DecorView.dispatchTouchEvent` calls the window callback, which is your `Activity`. `Activity.dispatchTouchEvent` calls `getWindow().superDispatchTouchEvent(ev)`, which goes back to `DecorView` and into the normal `ViewGroup` dispatch. If nothing consumes the event, `Activity.onTouchEvent` gets it last.
 
-The `InputDispatcher` also enforces the **input ANR**: if the focused window does not finish handling a dispatched input event within 5 seconds, the system raises an ANR. Every touch handler runs on the main thread, so slow `onTouchEvent` code is both jank and ANR risk.
+The `InputDispatcher` also enforces the **input ANR**: if the window that received an input event (the touched window for a touch, the focused window for a key) does not finish handling it within 5 seconds, the system raises an ANR. Every touch handler runs on the main thread, so slow `onTouchEvent` code is both jank and ANR risk.
 
 > [!NOTE]
 > Because `Activity.dispatchTouchEvent` is the first app-level hook that sees every touch for that window, it is the right place for global behaviour such as "hide the keyboard when the user taps outside an `EditText`" or idle-timeout tracking. Call `super` or nothing below it receives the event.
@@ -80,7 +80,7 @@ For a plain `View`, `dispatchTouchEvent` is simple:
 1. If an `OnTouchListener` is set and the view is enabled, call it. If it returns `true`, stop.
 2. Otherwise call `onTouchEvent`. Its return value is the result.
 
-`View.onTouchEvent` is where clicks and long clicks come from. A view that is `clickable` or `longClickable` returns `true` for every event in the gesture (even when disabled, a clickable view consumes events but does not react). It shows the pressed state, starts a long-press timer, and calls `performClick()` on `ACTION_UP` if the finger did not leave the view or exceed touch slop. That is why an `OnTouchListener` that returns `true` silently breaks `OnClickListener`: `onTouchEvent` never runs.
+`View.onTouchEvent` is where clicks and long clicks come from. A view that is `clickable` or `longClickable` returns `true` for every event in the gesture (even when disabled, a clickable view consumes events but does not react). It shows the pressed state, starts a long-press timer, and calls `performClick()` on `ACTION_UP` if the finger stayed within the view's bounds (plus touch slop as a margin) and no long press was handled. Moving around inside the view does not cancel the click. That is why an `OnTouchListener` that returns `true` silently breaks `OnClickListener`: `onTouchEvent` never runs.
 
 ### `ViewGroup.dispatchTouchEvent`, step by step
 
@@ -141,9 +141,9 @@ This is the canonical pattern: a scrolling container lets the child see `DOWN` s
 `ACTION_CANCEL` means "this gesture is over for you, and it did not end with a release". You receive it when:
 
 - A parent intercepts the gesture after you consumed `DOWN`.
-- Your view is removed from the hierarchy or becomes hidden during a gesture.
-- The window loses touch focus, for example a system dialog or a notification shade gesture takes over.
-- The system flags a touch as accidental (palm rejection). On API 33+ the event carries `FLAG_CANCELED`.
+- Your view is removed from its parent during a gesture. (Setting it to `GONE` does not send a cancel by itself.)
+- The system takes the gesture over, for example for a back swipe or the notification shade.
+- The system flags a touch as accidental (palm rejection). If only one of several pointers is rejected, API 33+ sends `ACTION_POINTER_UP` with `FLAG_CANCELED` instead, so check that flag before treating a pointer up as a real release.
 
 Treat `CANCEL` like `UP` for cleanup (reset pressed state, stop trackers, release resources) but **never** as a completed action. A swipe-to-delete that deletes on `CANCEL` is a bug.
 
@@ -156,7 +156,7 @@ Typical uses:
 - A horizontal slider or chart inside a vertical list: once the child sees mostly horizontal movement, it disallows interception so the list stops trying to scroll.
 - A map or drawing canvas inside a `ScrollView`: disallow on `DOWN` so the container never steals.
 
-The important limit: it only helps if the child **received** `DOWN`. If a parent intercepts on `DOWN` itself (for example a drawer in edge-swipe mode), the child never gets a chance.
+The important limit: it only helps if the child **received** `DOWN`. If a parent intercepts on `DOWN` itself (for example an open `DrawerLayout` when the touch lands on the dimmed content), the child never gets a chance.
 
 ### Touch slop, timeouts and velocity
 
@@ -166,11 +166,11 @@ The important limit: it only helps if the child **received** `DOWN`. If a parent
 | --- | --- | --- | --- |
 | Touch slop | `scaledTouchSlop` | 8 dp | Distance before a touch counts as a drag or scroll |
 | Paging touch slop | `scaledPagingTouchSlop` | 2x touch slop | Pagers, so small wobble does not flip pages |
-| Double tap slop | `scaledDoubleTapSlop` | Device config | Max distance between two taps of a double tap |
+| Double tap slop | `scaledDoubleTapSlop` | 100 dp | Max distance between two taps of a double tap |
 | Min and max fling velocity | `scaledMinimumFlingVelocity`, `scaledMaximumFlingVelocity` | 50 dp/s and 8000 dp/s | Whether a release is a fling, and clamping it |
 | Tap timeout | `ViewConfiguration.getTapTimeout()` | 100 ms | Delay before showing pressed state inside scrolling containers |
 | Double tap timeout | `getDoubleTapTimeout()` | 300 ms | Window for the second tap |
-| Long press timeout | `getLongPressTimeout()` | User-configurable in accessibility settings | When a long press fires |
+| Long press timeout | `getLongPressTimeout()` | 400 ms, user-configurable in accessibility settings | When a long press fires |
 
 Two subtleties:
 
@@ -180,7 +180,7 @@ Two subtleties:
 `VelocityTracker` turns a stream of positions into a velocity. You `addMovement` each event (it also consumes the historical samples), call `computeCurrentVelocity(1000, maxVelocity)` on `UP`, then read `getXVelocity(pointerId)` and `getYVelocity(pointerId)` in pixels per second. Obtain with `VelocityTracker.obtain()` and release with `recycle()`.
 
 > [!TIP]
-> Feed the tracker **raw** coordinates (`rawX`, `rawY`) or call `addMovement` on an event whose location you offset with `offsetLocation` when the view itself moves during the drag. If the view translates with the finger and you track view-relative coordinates, the velocity reads close to zero.
+> `addMovement` reads the event's view-relative coordinates. When the view itself moves during the drag, shift a copy of the event into screen space first (`offsetLocation(event.rawX - event.x, event.rawY - event.y)`). If the view translates with the finger and you track view-relative coordinates, the velocity reads close to zero.
 
 ### Multi-touch: index versus ID
 
@@ -228,7 +228,7 @@ sequenceDiagram
 - **Fling**: `dispatchNestedPreFling` and `dispatchNestedFling`, and since version 2 of the protocol, the fling itself runs as a `TYPE_NON_TOUCH` nested scroll so the parent participates frame by frame.
 - **Version 3** added the `consumed` array to `onNestedScroll` so a parent can report how much of the unconsumed delta it used, allowing chains of nested scrolling parents.
 
-`RecyclerView`, `NestedScrollView`, `CoordinatorLayout`, `AppBarLayout`, `SwipeRefreshLayout` and `MotionLayout` implement it. Plain `ScrollView` and `ListView` do not (they have partial platform support since API 21 but androidx is the version to rely on).
+`RecyclerView`, `NestedScrollView`, `CoordinatorLayout`, `AppBarLayout`, `SwipeRefreshLayout` and `MotionLayout` implement it. Plain `ScrollView` and `ListView` only have the original platform version of the protocol (API 21), switched off by default, so rely on the androidx classes.
 
 ### Gesture helpers
 
@@ -276,8 +276,14 @@ class DraggableDotView @JvmOverloads constructor(
     private var dotY = 0f
     private var downX = 0f
     private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var dragging = false
+
+    init {
+        isClickable = true // so accessibility services offer the click action
+    }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         dotX = w / 2f
@@ -306,12 +312,17 @@ class DraggableDotView @JvmOverloads constructor(
                 val y = event.getY(index)
                 if (!dragging && hypot(x - downX, y - downY) > touchSlop) {
                     dragging = true
+                    lastX = x
+                    lastY = y
                     // From now on, no ancestor may steal this gesture.
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 if (dragging) {
-                    dotX = x
-                    dotY = y
+                    // Move by the delta, so the dot never jumps to the finger.
+                    dotX += x - lastX
+                    dotY += y - lastY
+                    lastX = x
+                    lastY = y
                     invalidate()
                 }
             }
@@ -323,6 +334,8 @@ class DraggableDotView @JvmOverloads constructor(
                     activePointerId = event.getPointerId(newIndex)
                     downX = event.getX(newIndex)
                     downY = event.getY(newIndex)
+                    lastX = downX // rebase, or the dot jumps to the other finger
+                    lastY = downY
                 }
             }
             MotionEvent.ACTION_UP -> {
@@ -349,7 +362,7 @@ class DraggableDotView @JvmOverloads constructor(
 }
 ```
 
-The points an interviewer looks for: `actionMasked`, returning `true` on `DOWN`, a slop check before dragging, pointer IDs rather than indices, handling `POINTER_UP` for the tracked pointer, treating `CANCEL` as cleanup and calling `performClick()` so the lint check `ClickableViewAccessibility` passes and TalkBack users can activate the view.
+The points an interviewer looks for: `actionMasked`, returning `true` on `DOWN`, a slop check before dragging, pointer IDs rather than indices, handling `POINTER_UP` for the tracked pointer, treating `CANCEL` as cleanup, and being clickable and calling `performClick()` so the lint check `ClickableViewAccessibility` passes and TalkBack users can activate the view.
 
 ### Intercepting like a scroll container
 
@@ -468,6 +481,7 @@ class ZoomableImageView @JvmOverloads constructor(
                 val factor = newScale / scale
                 scale = newScale
                 matrixValues.postScale(factor, factor, detector.focusX, detector.focusY)
+                if (newScale == 1f) matrixValues.reset() // also drop any leftover pan
                 imageMatrix = matrixValues
                 return true
             }
@@ -477,7 +491,12 @@ class ZoomableImageView @JvmOverloads constructor(
     private val gestureDetector = GestureDetector(
         context,
         object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent) = true // claim the gesture
+            override fun onDown(e: MotionEvent): Boolean {
+                // While zoomed, panning belongs to us. Ask on DOWN: a parent pager sees
+                // each MOVE first and could steal the gesture before onScroll runs.
+                if (scale > 1f) parent?.requestDisallowInterceptTouchEvent(true)
+                return true // claim the gesture
+            }
 
             override fun onScroll(
                 e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float,
@@ -485,7 +504,7 @@ class ZoomableImageView @JvmOverloads constructor(
                 if (scale > 1f) {
                     matrixValues.postTranslate(-distanceX, -distanceY)
                     imageMatrix = matrixValues
-                    // While zoomed, panning belongs to us, not to a parent pager.
+                    // Covers a pinch that started at 1x in this same gesture.
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 return true
@@ -496,6 +515,7 @@ class ZoomableImageView @JvmOverloads constructor(
                 val factor = target / scale
                 scale = target
                 matrixValues.postScale(factor, factor, e.x, e.y)
+                if (target == 1f) matrixValues.reset() // also drop any leftover pan
                 imageMatrix = matrixValues
                 return true
             }
@@ -515,7 +535,7 @@ class ZoomableImageView @JvmOverloads constructor(
 }
 ```
 
-Note that `onScroll`'s first parameter is nullable in recent SDKs: the platform can deliver a scroll without the original down event, for example after a gesture was split.
+Note that `onScroll`'s first parameter is nullable in recent SDKs: the detector passes `null` when it never saw the original down event (an incomplete event stream).
 
 ### Expanding a small touch target with TouchDelegate
 
@@ -548,7 +568,8 @@ class FormActivity : AppCompatActivity() {
             if (focused is EditText) {
                 val r = Rect()
                 focused.getGlobalVisibleRect(r)
-                if (!r.contains(ev.rawX.toInt(), ev.rawY.toInt())) {
+                // Both are relative to the window, so this also works in split screen.
+                if (!r.contains(ev.x.toInt(), ev.y.toInt())) {
                     focused.clearFocus()
                     WindowCompat.getInsetsController(window, focused)
                         .hide(WindowInsetsCompat.Type.ime())
@@ -566,7 +587,7 @@ class FormActivity : AppCompatActivity() {
 > **"I return false from onTouchEvent on DOWN because I only care about MOVE."** Then you never get `MOVE`. The parent only routes a gesture to a child that consumed `ACTION_DOWN`. Return `true` on `DOWN` if you want the stream, and decide later whether to act.
 
 > [!TRAP]
-> **"onInterceptTouchEvent is called for every event."** Only while a child owns the gesture and nobody has disallowed interception. Once the group intercepts, or if no child took `DOWN`, the group's own `onTouchEvent` receives the stream and `onInterceptTouchEvent` is not called again until the next `DOWN`.
+> **"onInterceptTouchEvent is called for every event."** It is called on `DOWN`, and after that only while a child owns the gesture and nobody has disallowed interception. Once the group intercepts, or if no child took `DOWN`, the group's own `onTouchEvent` receives the stream and `onInterceptTouchEvent` is not called again until the next `DOWN`.
 
 > [!TRAP]
 > **"requestDisallowInterceptTouchEvent(true) once in init is enough."** The flag is reset on every `ACTION_DOWN`. Call it during each gesture, and it only works if the child received `DOWN` in the first place.
@@ -587,7 +608,7 @@ class FormActivity : AppCompatActivity() {
 > **Holding on to a MotionEvent.** The framework recycles events. Keeping a reference (for example to compare later in a coroutine) reads garbage values or crashes. Copy with `MotionEvent.obtain(event)` and recycle the copy.
 
 > [!WARNING]
-> **Slow work in a touch handler.** Touch callbacks run on the main thread inside the frame's input phase. Database calls or JSON parsing on `ACTION_UP` cause dropped frames and, past 5 seconds of unhandled input, an ANR. Post the work to a coroutine and keep the handler to state changes.
+> **Slow work in a touch handler.** Touch callbacks run on the main thread inside the frame's input phase. Database calls or JSON parsing on `ACTION_UP` cause dropped frames and, past 5 seconds of unhandled input, an ANR. Move the work to a coroutine on a background dispatcher and keep the handler to state changes.
 
 > [!TRAP]
 > **Hard-coding slop in pixels.** `if (dy > 10)` means different physical distances on every device and ignores device tuning. Use `ViewConfiguration.get(context).scaledTouchSlop`.
@@ -618,13 +639,13 @@ The return on `DOWN` matters most: it decides who owns the gesture. Returns on l
 
 ### Q3. When does a View receive ACTION_CANCEL, and how should it react?
 
-It receives `CANCEL` when it owned a gesture that ended without a normal release: a parent intercepted mid-gesture, the view was detached or hidden, the window lost touch focus (a system dialog or the notification shade took over), or the system classified the touch as accidental (API 33+ adds `FLAG_CANCELED`).
+It receives `CANCEL` when it owned a gesture that ended without a normal release: a parent intercepted mid-gesture, the view was removed from its parent, the system took the gesture over (a back swipe, the notification shade), or the system classified the touch as accidental (palm rejection). When only one of several pointers is rejected, API 33+ sends `ACTION_POINTER_UP` with `FLAG_CANCELED` instead.
 
 The right reaction is cleanup without side effects: clear pressed and dragging state, stop and recycle the `VelocityTracker`, animate back to the rest position and cancel timers such as a long-press runnable. Never commit the action. Built-in views follow this rule: `View.onTouchEvent` removes the pressed state and long-press callback on `CANCEL` and does not call `performClick`.
 
 ### Q4. How does a ScrollView let a button inside it be clicked and still scroll?
 
-It never intercepts `DOWN`, so the button receives it, becomes the touch target and shows pressed (after the tap timeout, because `ScrollView` delays children's pressed state). On each `MOVE`, `ScrollView.onInterceptTouchEvent` checks vertical distance from the down point. While it stays under touch slop, it returns `false`, and a tap that ends there is a click. Once movement exceeds slop, it returns `true`: the button gets `ACTION_CANCEL` (so no click, pressed state cleared) and the scroll view's `onTouchEvent` handles the rest and scrolls.
+It does not intercept `DOWN` (unless it is still flinging, when the touch just stops the fling), so the button receives it, becomes the touch target and shows pressed (after the tap timeout, because `ScrollView` delays children's pressed state). On each `MOVE`, `ScrollView.onInterceptTouchEvent` checks vertical distance from the down point. While it stays under touch slop, it returns `false`, and a tap that ends there is a click. Once movement exceeds slop, it returns `true`: the button gets `ACTION_CANCEL` (so no click, pressed state cleared) and the scroll view's `onTouchEvent` handles the rest and scrolls.
 
 This "observe then steal" pattern is what every scrolling container uses, and it is why taps inside lists still work.
 
@@ -667,7 +688,7 @@ A classic bug is a drag that "jumps" when the first finger lifts while a second 
 
 ### Q9. How do OnTouchListener, onTouchEvent and OnClickListener interact?
 
-`View.dispatchTouchEvent` calls the `OnTouchListener` first. If it returns `true`, `onTouchEvent` never runs. Clicks, long clicks, pressed state, ripples and accessibility click handling all live in `onTouchEvent`, so a touch listener that returns `true` breaks them.
+`View.dispatchTouchEvent` calls the `OnTouchListener` first. If it returns `true`, `onTouchEvent` never runs. Touch clicks, long clicks, pressed state and ripples all come from `onTouchEvent`, so a touch listener that returns `true` breaks them.
 
 `OnClickListener` fires from `onTouchEvent` on `ACTION_UP`, through `performClick()`, only if the view consumed the gesture, it was not cancelled, and the finger stayed within the view (with some slop). Setting a click listener makes the view clickable, which makes `onTouchEvent` return `true` for the whole gesture.
 
@@ -732,11 +753,11 @@ I would reproduce with "Show taps" and "Pointer location" in developer options, 
 5. **Main thread**: does a frame stall delay handling so the user taps again? Check with Perfetto.
 
 > [!SENIOR]
-> Add a lightweight event log in debug builds by overriding `dispatchTouchEvent` in the base `Activity` and logging the deepest view that consumed `DOWN`. That turns "sometimes" reports into evidence, and it is cheap to keep behind a debug flag.
+> Add a lightweight event log in debug builds by overriding `dispatchTouchEvent` in the base `Activity` and logging whether `DOWN` was consumed and which view a small hit test finds under the finger. That turns "sometimes" reports into evidence, and it is cheap to keep behind a debug flag.
 
 ### Q16. What is filterTouchesWhenObscured and why does it matter?
 
-It is a security feature against tapjacking. When another app's window draws over yours (a toast-like overlay or a malicious `SYSTEM_ALERT_WINDOW` window), events reaching your window carry `FLAG_WINDOW_IS_OBSCURED` (or `FLAG_WINDOW_IS_PARTIALLY_OBSCURED`). A view with `filterTouchesWhenObscured = true` (or that overrides `onFilterTouchEventForSecurity`) drops those touches, so a user cannot be tricked into tapping "Allow" or "Pay" through an overlay.
+It is a security feature against tapjacking. When another app's window draws over yours (a toast-like overlay or a malicious `SYSTEM_ALERT_WINDOW` window), events reaching your window carry `FLAG_WINDOW_IS_OBSCURED` (or `FLAG_WINDOW_IS_PARTIALLY_OBSCURED`). A view with `filterTouchesWhenObscured = true` drops the touches flagged as obscured, so a user cannot be tricked into tapping "Allow" or "Pay" through an overlay. The attribute checks only `FLAG_WINDOW_IS_OBSCURED`; to reject partially obscured windows too, override `onFilterTouchEventForSecurity`.
 
 Set it on sensitive actions: payment confirmations, permission-like dialogs, security settings. Since API 31 the platform also blocks most untrusted overlays from passing touches through, but the flag is still the explicit defence for critical buttons.
 
@@ -893,12 +914,13 @@ class SwipeDismissLayout @JvmOverloads constructor(
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
-        // Raw coordinates, because the content moves under the finger.
+        // Only the content moves, not this layout, so ev.x is a stable reference here.
         tracker?.addMovement(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> return true // no child took it: empty area
             MotionEvent.ACTION_MOVE -> {
-                if (!dragging && abs(ev.rawX - downRawX) > touchSlop) {
+                val moved = abs(ev.rawX - downRawX)
+                if (!dragging && moved > touchSlop && moved > abs(ev.rawY - downRawY)) {
                     dragging = true
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
@@ -933,6 +955,7 @@ class SwipeDismissLayout @JvmOverloads constructor(
             .translationX(direction * width)
             .alpha(0f)
             .setDuration(180)
+            // In a recycled row, reset translationX and alpha when binding the next item.
             .withEndAction { onDismissed?.invoke() }
             .start()
     }
@@ -956,8 +979,8 @@ class SwipeDismissLayout @JvmOverloads constructor(
 Points to explain:
 
 - The layout does not intercept `DOWN`, so a tap on the content still clicks. It intercepts only when horizontal movement passes slop and dominates; at that moment the child receives `CANCEL`, which removes its pressed state.
-- Velocity uses raw coordinates because the content moves with the finger.
-- The fling threshold (`minFling * 4`) and the direction check stop a slow drag back toward the centre from dismissing. The multiplier is a product decision, tune it with designers.
+- Velocity and distance are measured against the layout and the screen, which stay still, not against the moving content. The sample follows one finger; for multi-touch, track a pointer ID as in the first example.
+- The fling threshold (`minFling * 4`) and the direction check stop a slow drag, or a flick back toward the centre, from counting as a fling. The multiplier is a product decision, tune it with designers.
 - `CANCEL` snaps back. If the list removes the row during the gesture, the row gets `CANCEL` and stays consistent.
 - Add `ViewCompat.addAccessibilityAction(this, "Dismiss") { _, _ -> onDismissed?.invoke(); true }` so TalkBack users can dismiss without the gesture.
 
@@ -1051,13 +1074,13 @@ class PanZoomCanvasView @JvmOverloads constructor(
 
 Why it works: the focal point is the average of the active pointers, so it is independent of which index is which. Each time a pointer goes down or up, the code recomputes the focal point and span for the **new** set of pointers (excluding the one lifting on `POINTER_UP`) before the next `MOVE`, so the first delta after the change is near zero. This is the same technique `GestureDetector` and `ScaleGestureDetector` use internally.
 
-Complexity: O(p) per event where p is the pointer count (at most 10 on typical hardware). No allocation except the small `Triple`, which you can replace with fields in a hot path.
+Complexity: O(p) per event where p is the pointer count (at most 10 on typical hardware). No allocation except the small `Triple` and its boxed floats, which you can replace with fields in a hot path.
 
 ## Recap
 
 - A touch travels from `InputDispatcher` over the window's `InputChannel` to `ViewRootImpl`, `DecorView`, `Activity.dispatchTouchEvent`, then the `ViewGroup` tree. Input is batched per frame by `Choreographer`.
 - **Whoever consumes `ACTION_DOWN` owns the gesture.** Later events go to that touch target without new hit testing. Return `true` on `DOWN` if you want the rest.
-- `ViewGroup` calls `onInterceptTouchEvent` only while a child owns the gesture and interception is allowed. Intercepting mid-gesture sends `ACTION_CANCEL` to the child.
+- `ViewGroup` calls `onInterceptTouchEvent` on `DOWN`, then only while a child owns the gesture and interception is allowed. Intercepting mid-gesture sends `ACTION_CANCEL` to the child.
 - `ACTION_CANCEL` means cleanup without action. Never commit a swipe or click on cancel.
 - `requestDisallowInterceptTouchEvent(true)` stops every ancestor from stealing for one gesture; it resets on each `DOWN` and only helps a child that received `DOWN`.
 - Use `ViewConfiguration` scaled values: touch slop for drag detection, min and max fling velocity, timeouts. Never hard-code pixels.

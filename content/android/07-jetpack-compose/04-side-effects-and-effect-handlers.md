@@ -99,8 +99,9 @@ sequenceDiagram
   C->>RC: changes recorded, snapshot applied
   RC->>C: apply changes to the node tree
   C->>RO: dispose removed effects, in reverse order
-  C->>RO: start new effects and run SideEffects
-  RO->>D: LaunchedEffect bodies were launched, run when dispatched
+  C->>RO: set up DisposableEffects, launch LaunchedEffects
+  C->>RO: run SideEffects
+  RO->>D: LaunchedEffect bodies run later, when dispatched
   D->>D: layout and draw for the frame
 ```
 
@@ -108,16 +109,17 @@ What you can rely on:
 
 - Effects run on the main thread after the composition's changes have been applied to the UI tree.
 - Disposal happens before setup in the same apply, and disposals run in reverse order of composition, so an inner effect is torn down before an outer one, like nested `try`/`finally`.
-- Within one effect type, setups run in composition order (top to bottom in the source, parent before child).
+- `DisposableEffect` setups and `LaunchedEffect` launches share one queue and run in composition order (the order in which the effect calls were reached).
+- `SideEffect` blocks run after all of those callbacks, also in composition order. The `SideEffect` documentation states this.
 - A `LaunchedEffect` body starts later, when the main dispatcher runs it.
 
-What you should not rely on is the relative order between **different** effect types. The Compose 1.12 release notes explicitly warn that `SideEffect` runs its effect before `DisposableEffect` and `LaunchedEffect`, so moving code from one kind of effect to another (for example into the new keyed `SideEffect`) can change when it runs relative to its neighbours. If two effects depend on each other's order, merge them into one effect.
+So in one apply a `SideEffect` runs after the `DisposableEffect` setups but before any `LaunchedEffect` body. Moving code from one kind of effect to another (for example into the new keyed `SideEffect`) therefore changes when it runs relative to its neighbours, and the Compose 1.12 announcement warns to be careful with `LaunchedEffect`s that must start after the current frame. If two effects depend on each other's order, merge them into one effect instead of relying on the queue.
 
 ### `SideEffect` and keyed `SideEffect`
 
 `SideEffect { }` publishes Compose state to non-Compose code after every successful recomposition of its scope: set a property on an analytics SDK, update a non-Compose controller, sync a view's property. It has no coroutine and no cleanup, so it is the cheapest effect. It runs after every recomposition, so the work must be cheap and idempotent.
 
-Compose 1.12 added keyed overloads, `SideEffect(key1, key2) { }`, which fire only when the keys change (and on first composition). They fill a long-standing gap: "run this when the screen or id changes" used to be written as `LaunchedEffect(key) { }` with an unused coroutine or `DisposableEffect(key) { ...; onDispose { } }` with an empty dispose. The release notes describe `SideEffect` as up to 90% faster than `LaunchedEffect` and about 20% faster than `DisposableEffect` for this use, because it creates no coroutine and no disposable handle.
+Compose 1.12 added keyed overloads, `SideEffect(key1, key2) { }`, which fire only when the keys change (and on first composition). They fill a long-standing gap: "run this when the screen or id changes" used to be written as `LaunchedEffect(key) { }` with an unused coroutine or `DisposableEffect(key) { ...; onDispose { } }` with an empty dispose. The release announcement describes `SideEffect` as up to 90% faster than `LaunchedEffect` and about 20% faster than `DisposableEffect` for this use, because it creates no coroutine and no disposable handle.
 
 ### `rememberCoroutineScope`
 
@@ -135,7 +137,7 @@ A long-running effect captures values when it starts. If a parent passes a new l
 
 ### Lifecycle-aware effects
 
-Composition lifetime and Android lifecycle are different. A composable can stay in the composition while its activity is stopped (in the back stack of an activity, or while the app is in the background). Work that should run only while the screen is visible needs the lifecycle, not just the composition.
+Composition lifetime and Android lifecycle are different. A composable can stay in the composition while its activity is stopped (covered by another activity, or while the app is in the background). Work that should run only while the screen is visible needs the lifecycle, not just the composition.
 
 `lifecycle-runtime-compose` provides:
 
@@ -234,7 +236,8 @@ fun CheckoutRoute(
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             viewModel.events.collect { event ->
                 when (event) {
-                    is CheckoutEvent.ShowError -> snackbarHostState.showSnackbar(event.message)
+                    // showSnackbar suspends until dismissed: launch it, or it blocks the next event.
+                    is CheckoutEvent.ShowError -> launch { snackbarHostState.showSnackbar(event.message) }
                     is CheckoutEvent.OrderPlaced -> currentOnOrderPlaced(event.orderId)
                 }
             }
@@ -246,7 +249,7 @@ fun CheckoutRoute(
 }
 ```
 
-`viewModel.events` is a `Channel`-backed flow (`receiveAsFlow()`), so each event is delivered once even if the collector stops and restarts. Many teams prefer to model such outcomes as state that the UI consumes and acknowledges; the architecture section discusses the trade-off. Either way, the effect is the bridge, and the decision logic stays in the ViewModel.
+`viewModel.events` is a `Channel`-backed flow (`receiveAsFlow()`), so events wait in the buffer while nobody collects, and each one is handled at most once even if the collector stops and restarts. Many teams prefer to model such outcomes as state that the UI consumes and acknowledges; the architecture section discusses the trade-off. Either way, the effect is the bridge, and the decision logic stays in the ViewModel.
 
 ### `DisposableEffect` for a listener that must be removed
 
@@ -353,15 +356,18 @@ fun FeedScreen(items: List<FeedItemUi>, onRefresh: suspend () -> Unit) {
             onRefresh = {
                 scope.launch {
                     isRefreshing = true
-                    try {
+                    val failed = try {
                         onRefresh()
+                        false
                     } catch (e: CancellationException) {
                         throw e                     // never swallow cancellation
                     } catch (e: Exception) {
-                        snackbarHostState.showSnackbar("Refresh failed")
+                        true
                     } finally {
                         isRefreshing = false
                     }
+                    // Suspends until dismissed, so show it after the spinner is gone.
+                    if (failed) snackbarHostState.showSnackbar("Refresh failed")
                 }
             },
             modifier = Modifier.padding(padding),
@@ -384,7 +390,7 @@ fun rememberNetworkAvailable(connectivity: ConnectivityManager): State<Boolean> 
     produceState(initialValue = connectivity.isCurrentlyConnected(), connectivity) {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) { value = true }
-            override fun onLost(network: Network) { value = connectivity.isCurrentlyConnected() }
+            override fun onLost(network: Network) { value = false } // no default network is left
         }
         connectivity.registerDefaultNetworkCallback(callback)
         // Suspends until the effect leaves the composition or the key changes.
@@ -425,7 +431,7 @@ Writing `value` from the callback thread is safe because it is snapshot state. F
 > **"Catch exceptions in a `LaunchedEffect` with `catch (e: Exception)`."** That also catches the `CancellationException` thrown when the effect is cancelled by a key change or by leaving the composition. Swallowing it lets the coroutine keep running code after it should have stopped. Rethrow `CancellationException`, or catch narrower types.
 
 > [!WARNING]
-> **Effects that write state they read loop.** A `SideEffect` or `LaunchedEffect` that writes a state object the same scope reads causes another recomposition, which runs the effect again. With `SideEffect` this can turn into a recomposition every frame. Effects should write to the outside world, or to state the effect itself does not trigger on.
+> **Effects that write state they read loop.** A `SideEffect` that writes a new value to a state object the same scope reads causes another recomposition, which runs the effect again, possibly every frame. A `LaunchedEffect` does the same if it writes the state it is keyed on. Effects should write to the outside world, or to state the effect itself does not trigger on.
 
 > [!WARNING]
 > **Heavy work in `SideEffect` runs on every recomposition.** If the scope recomposes 60 times a second during an animation, so does the effect. Keep plain `SideEffect` trivial, and use the keyed form (Compose 1.12) or `LaunchedEffect(key)` for anything that should happen only when something changes.
@@ -486,7 +492,7 @@ It is right for non-suspending registrations whose lifetime should match the com
 
 `SideEffect { }` runs its block after every successful recomposition of its scope, on the main thread. It is for publishing Compose state to code that Compose does not manage: setting a property on an analytics SDK, syncing a value into a non-Compose controller. Because it runs after every recomposition, the work must be cheap and idempotent. It has no keys, no coroutine and no cleanup.
 
-Compose 1.12 added keyed overloads, such as `SideEffect(key1, key2) { }`, which run on first composition and then only when a key changes. That covers "do this once per screen view or per id" without a coroutine or an empty `onDispose`, and the release notes report it as much cheaper than `LaunchedEffect` and somewhat cheaper than `DisposableEffect`. The notes also warn that `SideEffect` runs before `DisposableEffect` and `LaunchedEffect`, so migrating code into it can change ordering.
+Compose 1.12 added keyed overloads, such as `SideEffect(key1, key2) { }`, which run on first composition and then only when a key changes. That covers "do this once per screen view or per id" without a coroutine or an empty `onDispose`, and the release announcement reports it as much cheaper than `LaunchedEffect` and somewhat cheaper than `DisposableEffect`. `SideEffect` runs after `DisposableEffect` setups and before `LaunchedEffect` bodies, so migrating code into it can change ordering.
 
 ### Q8. What is `produceState` and how does it relate to other effects?
 
@@ -496,15 +502,15 @@ It is a convenient way to turn a callback API, a one-shot suspend call or a non-
 
 ### Q9. In what order do effects run?
 
-Effects run after the composition's changes are applied to the UI tree, on the main thread. Effects that are leaving are disposed first, in reverse order of composition, so inner effects are cleaned up before outer ones. New effects are then started in composition order. `LaunchedEffect` bodies begin later still, when the main dispatcher runs the launched coroutine.
+Effects run after the composition's changes are applied to the UI tree, on the main thread. Effects that are leaving are disposed first, in reverse order of composition, so inner effects are cleaned up before outer ones. New `DisposableEffect` and `LaunchedEffect` objects are then started in composition order, and `SideEffect` blocks run after them. `LaunchedEffect` bodies begin later still, when the main dispatcher runs the launched coroutine.
 
-I avoid relying on order between different effect types. The Compose 1.12 notes call out that `SideEffect` runs before `DisposableEffect` and `LaunchedEffect`, which already surprises people migrating code. If two effects must happen in a fixed order, I put them in one effect.
+I still avoid relying on order between different effect types, because replacing a `LaunchedEffect` with a keyed `SideEffect` moves the work earlier, which surprises people migrating code. If two effects must happen in a fixed order, I put them in one effect.
 
 ### Q10. How do you make an effect run only while the screen is visible?
 
 Use the lifecycle, not the composition. `LifecycleStartEffect(keys) { ...; onStopOrDispose { } }` starts on `ON_START` and cleans up on `ON_STOP` or when the composable leaves; `LifecycleResumeEffect` does the same for resume and pause. For flows, `collectAsStateWithLifecycle()` collects only while `STARTED`, and inside a `LaunchedEffect` you can use `lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) { }`.
 
-The lifecycle owner comes from `LocalLifecycleOwner`. In Navigation Compose and Navigation 3, each destination provides its own owner, so a screen covered by another destination is `CREATED`, not `STARTED`, and its visible-only work stops even though it is still composed in the back stack.
+The lifecycle owner comes from `LocalLifecycleOwner`. In Navigation Compose and Navigation 3, each destination provides its own owner, so a screen covered by another full-screen destination drops to `CREATED` and then leaves the composition, and its visible-only work stops. Under a dialog destination it stays composed and `STARTED`, but not `RESUMED`.
 
 ### Q11. A `LaunchedEffect` keyed on `Unit` calls a lambda parameter after a delay. What can go wrong?
 
@@ -514,7 +520,7 @@ The fix is `rememberUpdatedState(onTimeout)` and a key that reflects what should
 
 ### Q12. How should a composable handle one-off events such as "show a snackbar" or "navigate after success"?
 
-The ViewModel decides that something happened; the UI performs the UI part. There are two accepted shapes. One is modelling the outcome as state (`uiState.userMessage`, `uiState.placedOrderId`) that the UI renders and then acknowledges by calling the ViewModel, which clears it; this survives configuration changes and process death and is easy to test. The other is a one-shot event stream backed by a `Channel`, collected in a `LaunchedEffect` with `repeatOnLifecycle(STARTED)`, which guarantees each event is consumed once while visible.
+The ViewModel decides that something happened; the UI performs the UI part. There are two accepted shapes. One is modelling the outcome as state (`uiState.userMessage`, `uiState.placedOrderId`) that the UI renders and then acknowledges by calling the ViewModel, which clears it; this survives configuration changes (and process death if it is backed by `SavedStateHandle`) and is easy to test. The other is a one-shot event stream backed by a `Channel`, collected in a `LaunchedEffect` with `repeatOnLifecycle(STARTED)`, which buffers events while the screen is not visible and hands each one to the collector at most once.
 
 What I avoid is a `LaunchedEffect` keyed on a boolean in state with no acknowledgement, because it re-fires when the screen re-enters the composition, and collecting a `SharedFlow` without replay outside `STARTED`, which can drop events.
 
@@ -543,7 +549,7 @@ During a gradual migration, where a `ComposeView` sits inside a fragment, `Local
 
 Through their observable behaviour with the Compose test rule. Effects run when the test's composition is applied; `LaunchedEffect` coroutines run on the test's effect dispatcher, and `delay` advances with the test's main clock. With `mainClock.autoAdvance = false` you can step time with `advanceTimeBy` and assert, for example, that a timeout callback fired after exactly the configured duration.
 
-Compose tests are moving from an unconfined to a standard test dispatcher (opt in with `createComposeRule(effectContext = ...)`), which makes effect timing more realistic: launched work does not run until the test lets it, so tests must wait for idle or advance the clock explicitly. For lifecycle effects, provide a `TestLifecycleOwner` through `LocalLifecycleOwner` and move it between states. The testing section covers the details.
+The v2 test APIs (`androidx.compose.ui.test.junit4.v2.createComposeRule`, since Compose 1.11) use a standard test dispatcher where the deprecated v1 rule used an unconfined one, which makes effect timing more realistic: launched work does not run until the test lets it, so tests must wait for idle or advance the clock explicitly. For lifecycle effects, provide a `TestLifecycleOwner` through `LocalLifecycleOwner` and move it between states. The testing section covers the details.
 
 ### Q17. Review this code. What is wrong and how would you fix it?
 
@@ -644,7 +650,7 @@ Why this works: each write to `lastInteraction` changes the effect key, so the o
 Trade-offs worth mentioning:
 
 - Every pointer event recomposes `InactivityTimeout` (it reads `lastInteraction` for the key). That is a small scope with no layout work, so it is cheap; if it showed up in a trace, throttle the writes (only update when more than a second has passed).
-- The timer runs only while this composable is composed. If the app goes to the background, the activity is stopped but the composition stays, so the timer keeps running, which is usually what a security timeout wants. If not, add a `LifecycleResumeEffect` that records the time on pause and checks elapsed time on resume.
+- The timer runs only while this composable is composed. If the app goes to the background, the activity is stopped but the composition stays, so the timer usually keeps running, but not reliably: `delay` does not advance while the device sleeps, and the system can freeze a background process. For a real security timeout also record `SystemClock.elapsedRealtime()` on pause and check the elapsed time on resume with a `LifecycleResumeEffect`.
 - A real banking app also enforces the session timeout on the server; the client timer is a UX convenience.
 
 ### Problem 2: Shake to report, only while resumed
@@ -733,8 +739,8 @@ fun SearchFieldB(onSearch: (String) -> Unit, modifier: Modifier = Modifier) {
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString().trim() }
             .debounce(300)
+            .distinctUntilChanged()            // before filter, so clear + same query searches again
             .filter { it.isNotEmpty() }
-            .distinctUntilChanged()
             .collect { currentOnSearch(it) }
     }
     OutlinedTextField(state = state, modifier = modifier, label = { Text("Search") })
@@ -761,5 +767,5 @@ Both cancel correctly: in A because the key change cancels the delay, in B becau
 - `DisposableEffect` pairs registration with cleanup for the composable's whole time in the composition; `LifecycleStartEffect`, `LifecycleResumeEffect` and `collectAsStateWithLifecycle` limit work to when the screen is visible. `LifecycleEventEffect` cannot see `ON_DESTROY`.
 - `SideEffect` runs after every successful recomposition; keyed `SideEffect` (Compose 1.12) runs only on key changes and is cheaper than a `LaunchedEffect` or `DisposableEffect` for one-shot work.
 - `produceState` turns callbacks or suspend calls into `State`, with `awaitDispose` for cleanup; prefer ViewModel flows for screen data.
-- Disposals run before setups, inner before outer; do not rely on ordering between different effect types, especially when migrating to keyed `SideEffect`.
+- Disposals run before setups, inner before outer; then come new `DisposableEffect` setups, then `SideEffect` blocks, then `LaunchedEffect` bodies. Check this order when migrating to keyed `SideEffect`.
 - Classic bugs: stale captured callbacks, effects keyed on whole state objects, navigation re-firing from unacknowledged state, listeners registered in `remember`, swallowed `CancellationException`, frame-based animations in `viewModelScope`.

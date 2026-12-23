@@ -36,7 +36,7 @@ Every permission has a protection level declared by whoever defines it (the plat
 | `dangerous` | At runtime, by the user through a system dialog | `CAMERA`, `RECORD_AUDIO`, `ACCESS_FINE_LOCATION`, `READ_CONTACTS`, `POST_NOTIFICATIONS` | Yes, any time |
 | Special (app op based) | By the user on a dedicated Settings screen | `SYSTEM_ALERT_WINDOW`, `MANAGE_EXTERNAL_STORAGE`, `SCHEDULE_EXACT_ALARM`, `REQUEST_INSTALL_PACKAGES` | Yes |
 
-`INTERNET` is a normal permission, but it is still enforced: holding it adds the app's UID to the `inet` group that the kernel checks when a socket is opened. Remove it and socket creation fails with a permission error.
+`INTERNET` is a normal permission, but it is still enforced: holding it is what lets the app's UID open network sockets, and the kernel makes that check (the `inet` group, and an eBPF filter on recent releases). Remove it and socket creation fails with a permission error.
 
 Signature permissions are how components protect themselves across apps: a bound service declared with `android:permission="com.example.permission.SYNC"` and a `signature` permission can only be bound by your own signed apps. Since Android 5, the installer refuses an app that defines a custom permission already defined by an app with a different signing key, which closed the old "permission squatting" attack.
 
@@ -79,13 +79,13 @@ flowchart TD
   G -->|"granted"| Z
   G -->|"denied"| H{"Rationale now true?"}
   H -->|"yes"| I["Soft denial: degrade gracefully, may ask later"]
-  H -->|"no, and we asked before"| J["Permanent denial: explain and link to app settings"]
+  H -->|"no, and an earlier denial was recorded"| J["Permanent denial: explain and link to app settings"]
 ```
 
 Key mechanics:
 
 - The request is asynchronous and goes through a system activity (`GrantPermissionsActivity` in the PermissionController module). Your activity is paused, then resumed with the result. That is why the result arrives through the Activity Result API and must be registered **before** the activity reaches `STARTED`: after a configuration change or process death, the result is delivered to the new instance through the registry, keyed by the registration order.
-- `shouldShowRequestPermissionRationale` returns `true` only when the user has denied once and can still be asked. It returns `false` before the first request, after a grant, and after a permanent denial. On its own it cannot tell "never asked" from "permanently denied". You need to remember that you asked.
+- `shouldShowRequestPermissionRationale` returns `true` only when the user has denied once and can still be asked. It returns `false` before the first request, after a grant, after a permanent denial, when the user dismissed the first dialog without answering, and after an "Only this time" grant expires. On its own it cannot tell "can still ask" from "permanently denied". You need to remember that you once saw it return `true`, which proves a real denial, and forget that on a grant. Remembering only "I asked" is not enough: it would send a user whose one-time grant expired to Settings.
 - Since Android 11, if the user taps **Deny** for the same permission twice during the app's install lifetime, further requests return denied immediately with no dialog. Dismissing the dialog by tapping outside it does not count as a denial.
 - Requests for several permissions at once show one dialog per permission group, in sequence.
 - A grant applies to the whole UID: all processes of the app see it immediately. A revocation from Settings **kills the app's processes**, which is why you must handle process death correctly (Configuration Changes & Process Death).
@@ -105,6 +105,7 @@ Do not build logic on group membership. Since Android 10 the platform does not e
 ```kotlin
 val status = PackageManagerCompat.getUnusedAppRestrictionsStatus(context).await()
 if (status == UnusedAppRestrictionsConstants.API_30 ||
+    status == UnusedAppRestrictionsConstants.API_30_BACKPORT ||
     status == UnusedAppRestrictionsConstants.API_31
 ) {
     val intent = IntentCompat.createManageUnusedAppRestrictionsIntent(context, packageName)
@@ -118,7 +119,7 @@ The consequence for design: **a grant is never permanent**. Check before every u
 
 | Permission | What the user grants | Notes |
 | --- | --- | --- |
-| `ACCESS_COARSE_LOCATION` | Approximate location, roughly city-block accuracy | Enough for weather, local content, store lists |
+| `ACCESS_COARSE_LOCATION` | Approximate location, accurate to an area of about 3 square kilometres | Enough for weather, local content, store lists |
 | `ACCESS_FINE_LOCATION` | Precise location | Must be requested **together** with coarse on API 31+, the user may downgrade to approximate |
 | `ACCESS_BACKGROUND_LOCATION` | Location while no activity is visible and no location FGS runs | Requested separately, after foreground location is granted, and on API 30+ the user grants it on the Settings page, not in a dialog |
 
@@ -166,7 +167,7 @@ Google Play enforces its own rules on top of the platform:
 
 ## Code examples
 
-### Runtime permission in an Activity with a remembered "asked" flag
+### Runtime permission in an Activity with a remembered denial
 
 ```kotlin
 class CameraActivity : ComponentActivity() {
@@ -176,6 +177,7 @@ class CameraActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
+            rememberDenial(false)
             openCamera()
         } else {
             onCameraDenied()
@@ -187,30 +189,37 @@ class CameraActivity : ComponentActivity() {
     fun onScanClicked() {
         when {
             ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
-                PackageManager.PERMISSION_GRANTED -> openCamera()
+                PackageManager.PERMISSION_GRANTED -> {
+                rememberDenial(false)
+                openCamera()
+            }
 
             shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) ->
                 // Soft denial earlier: explain first, in our own UI, then ask.
                 showRationale(onContinue = { launchCameraRequest() })
 
+            // If the denial is permanent, no dialog shows and the callback gets "denied".
             else -> launchCameraRequest()
         }
     }
 
-    private fun launchCameraRequest() {
-        prefs.edit().putBoolean(Manifest.permission.CAMERA, true).apply()
-        cameraPermission.launch(Manifest.permission.CAMERA)
-    }
+    private fun launchCameraRequest() = cameraPermission.launch(Manifest.permission.CAMERA)
 
     private fun onCameraDenied() {
-        val askedBefore = prefs.getBoolean(Manifest.permission.CAMERA, false)
-        val canAskAgain = shouldShowRequestPermissionRationale(Manifest.permission.CAMERA)
-        if (askedBefore && !canAskAgain) {
-            // Permanent denial: the dialog will not show again. Offer Settings.
-            showGoToSettings()
-        } else {
-            showFeatureUnavailableMessage()
+        when {
+            shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) -> {
+                rememberDenial(true) // a real denial, but we can ask again
+                showFeatureUnavailableMessage()
+            }
+            // Denied earlier and rationale is false now: permanent. Offer Settings.
+            prefs.getBoolean(Manifest.permission.CAMERA, false) -> showGoToSettings()
+            // Dialog dismissed without an answer.
+            else -> showFeatureUnavailableMessage()
         }
+    }
+
+    private fun rememberDenial(denied: Boolean) {
+        prefs.edit().putBoolean(Manifest.permission.CAMERA, denied).apply()
     }
 
     private fun showGoToSettings() {
@@ -227,58 +236,62 @@ class CameraActivity : ComponentActivity() {
 }
 ```
 
-The "asked before" flag is the only way to tell "never asked" from "permanently denied", because `shouldShowRequestPermissionRationale` is `false` in both cases. In a real app store it in DataStore, not SharedPreferences (Jetpack Libraries section).
+The stored flag means "the user really denied this", not "we asked": it is set only when the rationale method returns `true` and cleared on a grant. That separates a permanent denial from "never asked", "dialog dismissed" and "one-time grant expired", which all return `false`. In a real app store it in DataStore, not SharedPreferences (Jetpack Libraries section), and exclude it from backup, because a restored flag would describe another install.
 
 ### A permission state model for Compose
 
 ```kotlin
 sealed interface PermissionState {
     data object Granted : PermissionState
-    data object NotRequested : PermissionState
+    data object NotRequested : PermissionState      // or dismissed, or one-time grant expired
     data object Denied : PermissionState            // can ask again, show rationale
     data object PermanentlyDenied : PermissionState // only Settings can fix it
 }
 
-fun Activity.permissionState(permission: String, askedBefore: Boolean): PermissionState =
+fun Activity.permissionState(permission: String, deniedBefore: Boolean): PermissionState =
     when {
         ContextCompat.checkSelfPermission(this, permission) ==
             PackageManager.PERMISSION_GRANTED -> PermissionState.Granted
-        !askedBefore -> PermissionState.NotRequested
         shouldShowRequestPermissionRationale(permission) -> PermissionState.Denied
-        else -> PermissionState.PermanentlyDenied
+        deniedBefore -> PermissionState.PermanentlyDenied
+        else -> PermissionState.NotRequested
     }
 
 @Composable
 fun rememberPermissionState(
     permission: String,
-    askedStore: AskedStore, // wraps DataStore, survives process death
+    denials: DenialStore, // in-memory copy of a DataStore, survives process death
 ): Pair<PermissionState, () -> Unit> {
     val activity = LocalActivity.current ?: error("Needs an Activity")
-    var state by remember {
-        mutableStateOf(activity.permissionState(permission, askedStore.wasAsked(permission)))
+    var state by remember(permission) {
+        mutableStateOf(activity.permissionState(permission, denials.wasDenied(permission)))
     }
+
+    fun refresh() {
+        state = activity.permissionState(permission, denials.wasDenied(permission))
+        when (state) {
+            PermissionState.Granted -> denials.setDenied(permission, false)
+            PermissionState.Denied -> denials.setDenied(permission, true)
+            else -> Unit
+        }
+    }
+
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) {
-        state = activity.permissionState(permission, askedBefore = true)
-    }
+    ) { refresh() }
 
     // Re-check when we come back from Settings: the user may have granted or revoked.
     LifecycleResumeEffect(permission) {
-        state = activity.permissionState(permission, askedStore.wasAsked(permission))
+        refresh()
         onPauseOrDispose { }
     }
 
-    val request = {
-        askedStore.markAsked(permission)
-        launcher.launch(permission)
-    }
-    return state to request
+    return state to { launcher.launch(permission) }
 }
 
-interface AskedStore {
-    fun wasAsked(permission: String): Boolean
-    fun markAsked(permission: String)
+interface DenialStore {
+    fun wasDenied(permission: String): Boolean
+    fun setDenied(permission: String, denied: Boolean)
 }
 ```
 
@@ -422,7 +435,7 @@ class TrackingSetupActivity : ComponentActivity() {
 }
 ```
 
-Requesting background and foreground location in the same call is ignored on API 30+: the system grants neither through that request. Always two steps.
+For apps targeting API 30+, requesting background and foreground location in the same call is ignored: the system grants neither through that request. Always two steps.
 
 ### Android 17: local network access and SMS Retriever
 
@@ -553,7 +566,7 @@ Check the merged manifest (Android Studio's Merged Manifest tab, or `build/inter
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"`shouldShowRequestPermissionRationale` false means permanently denied."** It is also false before the first request and after a grant. Track "asked before" yourself; permanent denial is "asked before, not granted, rationale false".
+> **"`shouldShowRequestPermissionRationale` false means permanently denied."** It is also false before the first request and after a grant. It is false again after a dismissed first dialog or an expired one-time grant, so an "asked before" flag is not enough either. Store a flag when you see it return true and clear it on a grant; permanent denial is "flag set, not granted, rationale false".
 
 > [!TRAP]
 > **"Ask for all permissions on first launch."** Users deny out of context, and after two denials the dialog never shows again. Ask at the moment of use, from a user action, with the feature's value visible. Onboarding prompts are acceptable only for permissions the app cannot function without, and even then a pre-prompt screen should explain.
@@ -565,7 +578,7 @@ Check the merged manifest (Android Studio's Merged Manifest tab, or `build/inter
 > Revoking a permission from Settings kills the app process. If your screen state is not restorable (no `SavedStateHandle`, no persisted draft), the user returns to an app that lost their work. Test with "revoke from Settings, return via Recents".
 
 > [!TRAP]
-> **"Request fine and background location together."** On API 30+ that request is ignored for background, and on API 31+ requesting fine without coarse is ignored too. Request fine plus coarse first, then background separately from a screen that explains why.
+> **"Request fine and background location together."** For apps targeting API 30+ the system ignores that request and grants neither, and for apps targeting API 31+ a request for fine without coarse is also invalid and may be ignored. Request fine plus coarse first, then background separately from a screen that explains why.
 
 > [!TRAP]
 > **"I need `READ_MEDIA_IMAGES` to let users pick a profile picture."** The photo picker needs no permission, works back to old API levels through the backport, and is what Play policy expects. Broad media access is for galleries, editors and backup apps.
@@ -599,13 +612,13 @@ Enforcement happens on the system side: a system service checks the calling UID 
 
 Check first with `ContextCompat.checkSelfPermission`. If granted, proceed. If not, ask whether the feature can avoid the permission entirely (a picker or a system intent). If it cannot, check `shouldShowRequestPermissionRationale`: if true, the user denied once, so show an in-app explanation first. Then launch the request through an Activity Result launcher registered before `STARTED`.
 
-In the result callback: granted means proceed. Denied with rationale now true is a soft denial: degrade the feature and allow a later retry. Denied with rationale false after we asked is a permanent denial: the system dialog will not appear again, so show a screen that explains and deep links to the app's details page in Settings.
+In the result callback: granted means proceed. Denied with rationale now true is a soft denial: degrade the feature and allow a later retry. Denied with rationale false after an earlier real denial is a permanent denial: the system dialog will not appear again, so show a screen that explains and deep links to the app's details page in Settings.
 
-Two production details: record "asked before" in persistent storage, because rationale alone cannot distinguish "never asked" from "permanently denied", and re-check state on resume, because users change permissions in Settings while the app is in the background.
+Two production details: record in persistent storage that rationale was once true (and clear it on a grant), because rationale alone cannot distinguish "never asked", "dismissed" or "one-time grant expired" from "permanently denied", and re-check state on resume, because users change permissions in Settings while the app is in the background.
 
 ### Q3. Why must the Activity Result launcher be registered before the activity is started?
 
-Because the result may be delivered to a different instance. The permission dialog is a separate activity; while it is showing, your activity can be destroyed by a configuration change or the process can be killed. When the user answers, the result is routed through the `ActivityResultRegistry`, which restores pending requests from saved state and matches them to launchers by the key generated at registration time. If registration happened in a click handler, the new instance would not have registered the launcher yet and the result would be lost.
+Because the result may be delivered to a different instance. The permission dialog is a separate activity; while it is showing, your activity can be destroyed by a configuration change or the process can be killed. When the user answers, the result is routed through the `ActivityResultRegistry`, which restores pending requests from saved state and matches them to launchers by the key generated at registration time. If registration happened in a click handler, the new instance would have no launcher registered for that key, so your callback would not run.
 
 That is why `registerForActivityResult` throws if called after `onStart`, and why in Compose `rememberLauncherForActivityResult` must be called unconditionally in composition, not inside an `if` that may not run after recreation.
 
@@ -613,13 +626,13 @@ That is why `registerForActivityResult` throws if called after `onStart`, and wh
 
 | State | `checkSelfPermission` | Rationale |
 | --- | --- | --- |
-| Never asked | Denied | `false` |
+| Never asked, first dialog dismissed, or one-time grant expired | Denied | `false` |
 | Denied once, can ask again | Denied | `true` |
 | Denied twice (Android 11+) or "Don't ask again" (older) | Denied | `false` |
 | Granted | Granted | `false` |
 | Restricted by device policy | Denied | `false` |
 
-So `false` plus denied is ambiguous between "never asked" and "permanently denied". The fix is to persist a flag when you launch the request. Some teams instead launch the request and measure: if the callback returns denied within a few hundred milliseconds and no dialog appeared, treat it as permanent. That heuristic is fragile; the stored flag is the reliable approach.
+So `false` plus denied is ambiguous between "can still ask" and "permanently denied". The fix is to persist a flag when you see `true` (proof of a real denial) and clear it when the permission is granted. A flag set at launch time is a common bug: it reports an expired "Only this time" grant as permanent. Some teams instead launch the request and measure time: if the callback returns denied within a few hundred milliseconds and no dialog appeared, treat it as permanent. That heuristic is fragile; the stored flag is the reliable approach.
 
 ### Q5. What changed with permissions in Android 11?
 
@@ -656,7 +669,7 @@ Ask in context, after the user does something that makes the value obvious ("Not
 
 ### Q10. How do you read OTP codes from SMS, and what changed in Android 17?
 
-Not with `READ_SMS`: SMS and call log permissions are hard-restricted, and Google Play allows them only for default handlers and a short list of exceptions. Use the **SMS Retriever API**: start a retriever, the server sends an SMS containing a short hash of your app's signing certificate, and Play services delivers that one message to your app through a broadcast, with no permission. If you cannot change the SMS format, use the **SMS User Consent API**, which asks the user to share a single message.
+Not with `READ_SMS`: SMS and call log permissions are hard-restricted, and Google Play allows them only for default handlers and a short list of exceptions. Use the **SMS Retriever API**: start a retriever, the server sends an SMS containing a short hash derived from your app's package name and signing certificate, and Play services delivers that one message to your app through a broadcast, with no permission. If you cannot change the SMS format, use the **SMS User Consent API**, which asks the user to share a single message.
 
 Android 17 makes this mandatory in practice: OTP-bearing SMS messages are hidden from other apps for three hours after receipt (`SMS_RECEIVED_ACTION` withheld, `Telephony.Sms` queries filtered). WebOTP and Retriever-format messages are protected for all apps, and apps targeting API 37 get the protection for standard SMS. Any app still scraping SMS for codes simply stops getting them in time.
 
@@ -727,9 +740,9 @@ Five practices I would expect in a code review:
 
 ### Q18. Your app's camera feature shows a black preview for some users. Permission is granted. What could it be?
 
-The likely cause is the **camera privacy toggle** (Android 12+): when the user disables camera access globally, apps keep their permission but receive a blank feed, with no exception. The same applies to the microphone toggle (silence). Other candidates: another app holds the camera (handle `CameraDevice.StateCallback.onError` and disconnect), a device policy disables the camera, or a one-time grant expired because the app went to the background while a dialog of yours was on top of another app.
+The likely cause is the **camera privacy toggle** (Android 12+): when the user disables camera access globally, apps keep their permission but receive a blank feed, with no exception. The same applies to the microphone toggle (silence). Other candidates: another app holds the camera (handle `CameraDevice.StateCallback.onError` and disconnect), a device policy disables the camera, or your own code never attached the preview surface or bound the use case to a started lifecycle.
 
-To handle the toggle, `SensorPrivacyManager` (API 31+) reports whether toggles are supported, and the system shows its own dialog asking to unblock when you open the camera. Your UI should detect a frame stream of black frames only as a last resort; prefer checking the toggle state where available and showing a hint.
+To handle the toggle, `SensorPrivacyManager.supportsSensorToggle` (API 31+) reports whether the device has the toggle, but there is no public API to read whether it is on. The system shows its own dialog asking to unblock when you open the camera. Your UI can add a hint ("Check that camera access is on in quick settings") when the toggle is supported; detecting a stream of black frames is a last resort.
 
 ## Problem solving
 
@@ -745,7 +758,7 @@ Split the decision logic (pure, testable) from the Android glue (launcher, ratio
 // Pure logic: no Android types, unit-testable.
 data class PermissionInputs(
     val granted: Boolean,
-    val askedBefore: Boolean,
+    val deniedBefore: Boolean, // rationale was true at some point since the last grant
     val rationale: Boolean,
 )
 
@@ -758,35 +771,32 @@ sealed interface GateState {
 
 fun decide(input: PermissionInputs): GateState = when {
     input.granted -> GateState.Granted
-    !input.askedBefore -> GateState.ShouldRequest
     input.rationale -> GateState.ShouldExplain
-    else -> GateState.ShouldOpenSettings
+    input.deniedBefore -> GateState.ShouldOpenSettings
+    else -> GateState.ShouldRequest // never asked, dismissed, or one-time grant expired
 }
 
 // Android glue.
 class PermissionGate(
     private val activity: ComponentActivity,
     private val permission: String,
-    private val asked: AskedStore,
+    private val denials: DenialStore, // as in the Compose example
     private val onResult: (GateState) -> Unit,
 ) {
     private val launcher = activity.registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { onResult(current()) }
 
-    fun current(): GateState = decide(
-        PermissionInputs(
-            granted = ContextCompat.checkSelfPermission(activity, permission) ==
-                PackageManager.PERMISSION_GRANTED,
-            askedBefore = asked.wasAsked(permission),
-            rationale = activity.shouldShowRequestPermissionRationale(permission),
-        )
-    )
-
-    fun request() {
-        asked.markAsked(permission)
-        launcher.launch(permission)
+    fun current(): GateState {
+        val granted = ContextCompat.checkSelfPermission(activity, permission) ==
+            PackageManager.PERMISSION_GRANTED
+        val rationale = activity.shouldShowRequestPermissionRationale(permission)
+        if (granted) denials.setDenied(permission, false)
+        else if (rationale) denials.setDenied(permission, true)
+        return decide(PermissionInputs(granted, denials.wasDenied(permission), rationale))
     }
+
+    fun request() = launcher.launch(permission)
 
     fun openSettings() {
         activity.startActivity(
@@ -804,20 +814,20 @@ class DecideTest {
     @Test fun permanentDenial() {
         assertEquals(
             GateState.ShouldOpenSettings,
-            decide(PermissionInputs(granted = false, askedBefore = true, rationale = false))
+            decide(PermissionInputs(granted = false, deniedBefore = true, rationale = false))
         )
     }
 
     @Test fun firstTime() {
         assertEquals(
             GateState.ShouldRequest,
-            decide(PermissionInputs(granted = false, askedBefore = false, rationale = false))
+            decide(PermissionInputs(granted = false, deniedBefore = false, rationale = false))
         )
     }
 }
 ```
 
-Why it holds up: the gate registers in the activity's construction path, so results survive recreation; "asked" lives in persistent storage, so the state is correct after process death; `current()` is cheap and called again from `ON_RESUME`; and the decision table is a pure function with four tests. The trade-off is one more persisted flag per permission, which is negligible. If the user clears app data, the flag resets, but so do the grants, so the state stays consistent.
+Why it holds up: the gate registers in the activity's construction path, so results survive recreation; the denial flag lives in persistent storage, so the state is correct after process death; `current()` is cheap and called again from `ON_RESUME`; and the decision table is a pure function with four outcomes to test (two shown). The trade-off is one more persisted flag per permission, which is negligible. If the user clears app data, the flag resets, but so do the grants, so the state stays consistent.
 
 ### Problem 2: Fail the build when the merged manifest gains a permission
 
@@ -895,7 +905,7 @@ The reasoning to say out loud: start from what the user is doing, pick the narro
 - Protection levels: normal (install, silent), signature (same signing key), dangerous (runtime, revocable), special (app ops, Settings screen, dedicated check APIs).
 - Enforcement is on the system side against the Binder calling UID; app ops record usage for indicators, the dashboard and auditing.
 - Register Activity Result launchers before `STARTED`; check before every use; re-check on resume because grants change behind your back.
-- `shouldShowRequestPermissionRationale` is false both before the first ask and after permanent denial; persist an "asked" flag to tell them apart. Two denials on Android 11+ mean no more dialogs.
+- `shouldShowRequestPermissionRationale` is false before the first ask, after a dismissed dialog or expired one-time grant, and after permanent denial; persist that it was once true, and clear that on a grant, to tell them apart. Two denials on Android 11+ mean no more dialogs.
 - One-time grants and auto-reset make grants temporary; revocation from Settings kills the process.
 - Location: request fine with coarse, accept approximate, request background separately (Settings on API 30+), prefer a `location` FGS over background location.
 - Prefer pickers: photo picker (no permission), Storage Access Framework, Android 17 contact picker (temporary session URI). Handle selected photos access as a third state.
