@@ -86,7 +86,7 @@ React does not apply state updates immediately. It **batches** them and processe
 
 Synchronous `act` cannot wait for a promise that suspends a component. React 19 made async `act` the reliable form, so RNTL 14 wraps `render`, `fireEvent`, `renderHook` and every `userEvent` call in **async `act`** and returns a promise. If you forget to `await`, the test continues while React is still working, and you get stale assertions or `act` warnings.
 
-`waitFor` and `findBy*` also call `act` internally on each attempt, which is why the right way to wait for async UI is almost always `findBy*`, not a manual `act` with a sleep.
+`waitFor` and `findBy*` also take care of `act` while they wait, which is why the right way to wait for async UI is almost always `findBy*`, not a manual `act` with a sleep.
 
 ### `fireEvent` versus `userEvent`
 
@@ -99,13 +99,13 @@ Synchronous `act` cannot wait for a promise that suspends a component. React 19 
 | Event objects | Only what you pass | Realistic `nativeEvent` payloads |
 | Supported interactions | Any prop name | `press`, `longPress`, `type`, `clear`, `paste`, `scrollTo`, `pullToRefresh` and `accessibilityAction` (the last two since 14.1) |
 
-Prefer `userEvent` whenever it supports the interaction. It catches bugs `fireEvent` misses, such as a field that validates on `blur`, or a handler on `onPressIn` that `fireEvent.press` never calls. Use `fireEvent` for events `userEvent` does not model (`layout`, `contentSizeChange`, a custom native component's event) or to call a handler on a composite.
+Prefer `userEvent` whenever it supports the interaction. It catches bugs `fireEvent` misses, such as a field that validates on `blur`, or a handler on `onPressIn` that `fireEvent.press` never calls. Use `fireEvent` for events `userEvent` does not model (`layout`, `contentSizeChange`, a custom native component's event).
 
 Because `press` waits for real React Native timing, `userEvent` tests take at least 130 ms per press with real timers. With Jest fake timers, `userEvent.setup()` detects them and advances time automatically.
 
 ### Waiting: `findBy`, `waitFor`, `waitForElementToBeRemoved`
 
-`waitFor(callback)` calls the callback every 50 ms (`interval`) until it stops throwing or 1000 ms pass (`timeout`, configurable globally with `configure({ asyncUtilTimeout })`). Each attempt runs inside `act`. With Jest fake timers enabled, it advances fake time by `interval` on each attempt instead of waiting for real time.
+`waitFor(callback)` calls the callback every 50 ms (`interval`) until it stops throwing or 1000 ms pass (`timeout`, configurable globally with `configure({ asyncUtilTimeout })`). Updates that arrive while it waits cause no `act` warning. With Jest fake timers enabled, it advances fake time by `interval` on each attempt instead of waiting for real time.
 
 `findBy*` is `waitFor` plus a `getBy*` query. `waitForElementToBeRemoved` waits until a query stops finding the element, which is useful for "loading spinner disappears".
 
@@ -113,7 +113,7 @@ Because `press` waits for real React Native timing, `userEvent` tests take at le
 
 After each test RNTL unmounts what was rendered (auto cleanup), so effects clean up and nothing leaks into the next test. Importing anything from `@testing-library/react-native` also registers its Jest matchers: `toBeOnTheScreen`, `toHaveTextContent`, `toHaveDisplayValue`, `toBeDisabled`/`toBeEnabled`, `toBeChecked`, `toBeSelected`, `toBeExpanded`, `toBeBusy`, `toBeVisible`, `toHaveStyle`, `toHaveAccessibleName`, `toHaveAccessibilityValue`, `toContainElement`, `toBeEmptyElement` and `toHaveProp`.
 
-Test Renderer also enforces React Native's text rule: a string rendered outside `<Text>` throws `Text strings must be rendered within a <Text> component`, just as on a device.
+Test Renderer also enforces React Native's text rule: a string rendered outside `<Text>` throws `Text strings must be rendered within a <Text> component`. That is stricter than a device: since 0.89 the app itself logs an error in development and draws nothing for that string in release.
 
 ## Code examples
 
@@ -271,8 +271,9 @@ export function createTestQueryClient() {
   return new QueryClient({
     defaultOptions: {
       // A failing request should fail the test now, not after three retries with backoff.
-      queries: { retry: false },
-      mutations: { retry: false },
+      // gcTime: Infinity sets no clean-up timer, which would keep Jest from exiting.
+      queries: { retry: false, gcTime: Infinity },
+      mutations: { retry: false, gcTime: Infinity },
     },
   });
 }
@@ -337,6 +338,7 @@ export const server = setupServer(...handlers);
 import { server } from './test/msw/server';
 
 // Any request without a handler fails the test, so nothing reaches the real network.
+// This is MSW 2's option name. MSW 3 calls it onUnhandledFrame and ignores the old one.
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers()); // drop per-test overrides
 afterAll(() => server.close());
@@ -374,7 +376,7 @@ it('shows a retry button on server error and recovers', async () => {
 ```
 
 > [!WARNING]
-> MSW 3.0 (September 2026) is **ESM-only**, requires Node 22, and moved React Native in-app mocking from `msw/native` to a separate `@msw/react-native` package. Jest runs CommonJS by default and the React Native preset does not transform `node_modules` outside React Native packages, so MSW 3 in Jest needs extra configuration (transforming `msw` and its `@mswjs` dependencies, or running Jest in ESM mode). Many React Native teams still pin MSW 2.x for Jest, where `setupServer` from `msw/node` works as shown. Check the MSW and RNTL guides for the version you install.
+> MSW 3.0 (September 2026) is **ESM-only**, requires Node 22, moved React Native in-app mocking from `msw/native` to a separate `@msw/react-native` package, and renamed `onUnhandledRequest` to `onUnhandledFrame` (the old name is ignored without an error, so unmocked requests go to the real network). Jest runs CommonJS by default and the React Native preset does not transform `node_modules` outside React Native packages, so MSW 3 in Jest needs extra configuration (transforming `msw` and its `@mswjs` dependencies, or running Jest in ESM mode). Many React Native teams still pin MSW 2.x for Jest, where `setupServer` from `msw/node` works as shown. Check the MSW and RNTL guides for the version you install.
 
 ### Testing a screen with React Navigation
 
@@ -441,7 +443,8 @@ it('navigates to a profile with params', async () => {
   await testRouter.push('/profile/42?tab=posts');
 
   expect(screen).toHavePathname('/profile/42');
-  expect(screen).toHaveSearchParams({ tab: 'posts' });
+  // The whole object must match, and dynamic segments such as id count as params.
+  expect(screen).toHaveSearchParams({ id: '42', tab: 'posts' });
   expect(screen.getByText('Profile 42')).toBeOnTheScreen();
 });
 ```
@@ -498,9 +501,10 @@ it('loads the next page when the user scrolls to the end', async () => {
   const user = userEvent.setup();
   await renderWithProviders(<Feed />);
 
-  // Without layout, FlatList renders only its initial window (initialNumToRender, default 10).
+  // The MSW handler returns pages of 10 posts. Without layout, FlatList renders
+  // only its initial window anyway (initialNumToRender, default 10).
   expect(await screen.findByText('Post 1')).toBeOnTheScreen();
-  expect(screen.queryByText('Post 25')).not.toBeOnTheScreen();
+  expect(screen.queryByText('Post 15')).not.toBeOnTheScreen();
 
   // Give the virtualized list sizes so it can compute the visible window, then scroll.
   await user.scrollTo(screen.getByTestId('feed-list'), {
@@ -509,7 +513,7 @@ it('loads the next page when the user scrolls to the end', async () => {
     layoutMeasurement: { width: 400, height: 800 },
   });
 
-  expect(await screen.findByText('Post 25')).toBeOnTheScreen();
+  expect(await screen.findByText('Post 15')).toBeOnTheScreen();
 });
 ```
 
@@ -525,7 +529,7 @@ it('loads the next page when the user scrolls to the end', async () => {
 > "I waited with `waitFor` and pressed the button inside it." `waitFor` runs its callback many times, so the side effect runs many times. Act outside, wait for the result inside, and keep one assertion per `waitFor`. Better still, use `findBy*`.
 
 > [!TRAP]
-> `fireEvent.press` on a disabled `Pressable` can still reach an ancestor's handler, while a real user could not press it. `userEvent.press` respects disabled state and `pointerEvents`. RNTL 14.1's `configure({ eventDiagnostics: true })` warns when an event calls no handler, which exposes tests that silently do nothing.
+> Pressing a disabled `Pressable` and checking only that its own handler did not run. Both `fireEvent.press` and `userEvent.press` then look further up the tree and call an enabled ancestor's `onPress`, as the touch system does on a device, so a tappable row around a disabled button still fires. RNTL 14.1's `configure({ eventDiagnostics: true })` warns when an event calls no handler, which exposes tests that silently do nothing.
 
 > [!WARNING]
 > Jest's modern fake timers also fake `process.nextTick` and `queueMicrotask` by default. Node's `fetch` and MSW use those internally, so a test that combines fake timers with a mocked network can hang until the timeout. Pass `jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] })` in tests that do both.
@@ -590,11 +594,11 @@ Each has an `All` version returning arrays. A common mistake is `await waitFor((
 
 ### Q6. `fireEvent.press` versus `userEvent.press`: what is the difference in practice?
 
-`fireEvent.press(element)` finds the nearest `onPress` handler from that element upwards and calls it. It sends no `pressIn`/`pressOut`, and it may reach a handler a real user could not trigger, for example through a disabled element to an enabled parent.
+`fireEvent.press(element)` finds the nearest `onPress` handler from that element upwards and calls it. It sends no `pressIn`/`pressOut` and takes no time. Like a real touch, it skips a disabled element and can reach an enabled parent.
 
 `userEvent.press(element)` replays React Native's real sequence: `pressIn`, then after the press timing (at least 130 ms) `pressOut` and `press`, only on host elements, with realistic event objects, and respecting `disabled`, `editable={false}` and `pointerEvents`.
 
-In practice `userEvent` catches bugs such as a component reacting on `onPressIn`, a press feedback state that never resets, or a button that looks disabled but is not. I use `userEvent` by default, `fireEvent` for events it does not cover (`layout`, `contentSizeChange`, a custom native component event), and fake timers when the 130 ms per press adds up.
+In practice `userEvent` catches bugs such as a component reacting on `onPressIn`, or a press feedback state that never resets. I use `userEvent` by default, `fireEvent` for events it does not cover (`layout`, `contentSizeChange`, a custom native component event), and fake timers when the 130 ms per press adds up.
 
 ### Q7. What does `user.type` do that `fireEvent.changeText` does not?
 
@@ -610,7 +614,7 @@ I make the network deterministic and wait for the UI, never for time.
 
 1. **Network**: MSW handlers return fixed responses. The real API client runs, so headers, parsing and error mapping are covered. Unhandled requests fail the test.
 2. **Fresh caches**: a new `QueryClient` (with `retry: false`) or store per test, through a custom render.
-3. **Wait for the result**: `await screen.findByText('Flat white')`, or `waitForElementToBeRemoved` for the loading indicator. Each attempt runs in `act`, so updates are flushed.
+3. **Wait for the result**: `await screen.findByText('Flat white')`, or `waitForElementToBeRemoved` for the loading indicator. Both handle `act` for you.
 4. **Cover the states**: loading, success, empty, error, and retry, by overriding handlers per test with `server.use(...)`.
 
 What I avoid: `await new Promise(r => setTimeout(r, 500))` sleeps, mocking the data hook (which skips the logic under test), and asserting on the request count unless deduplication or caching is the behaviour being tested.
@@ -621,7 +625,7 @@ Mocking the HTTP client couples tests to an implementation detail. Switch from `
 
 MSW intercepts at the **network level**. The test describes the server ("GET /orders returns these two orders", "POST /checkout returns 409"), and the app's entire data path runs for real: the client, interceptors, serialisation, retries, caching library, error mapping. The same handlers can be reused in Storybook, in a development build to work offline, and in E2E builds through the React Native integration.
 
-Two practical rules: set `onUnhandledRequest: 'error'` so a forgotten handler fails loudly, and call `server.resetHandlers()` after each test so per-test overrides do not leak. Note the version split: MSW 3 is ESM-only and moved React Native in-app support to `@msw/react-native`; for Jest, the Node integration (`msw/node`) is what intercepts requests.
+Two practical rules: set `onUnhandledRequest: 'error'` (`onUnhandledFrame` in MSW 3) so a forgotten handler fails loudly, and call `server.resetHandlers()` after each test so per-test overrides do not leak. Note the version split: MSW 3 is ESM-only and moved React Native in-app support to `@msw/react-native`; for Jest, the Node integration (`msw/node`) is what intercepts requests.
 
 ### Q10. What does this test do wrong?
 
@@ -637,7 +641,7 @@ it('shows the welcome message', async () => {
 
 Four problems:
 
-1. `render` is not awaited. In RNTL 14 it is async, so the screen may not have finished rendering.
+1. `render` is not awaited. In RNTL 14 it is async, so nothing is on the screen yet, and an immediate `screen` query throws "`render` function has not been called".
 2. The press is **inside** `waitFor`, which retries the callback every 50 ms, so the button may be pressed many times. Side effects belong outside `waitFor`.
 3. `toBeTruthy()` on a `getBy` result is meaningless: `getBy` already throws if it is missing. Use `toBeOnTheScreen()` to express intent.
 4. It uses `fireEvent` where `userEvent` would replay the real press sequence.
@@ -687,7 +691,7 @@ it('shows the price', async () => {
 });
 ```
 
-It does not render: `render` throws `Invariant Violation: Text strings must be rendered within a <Text> component`. React Native requires every string to be inside `<Text>`, and Test Renderer enforces the same rule (in RNTL 14 this check is always on). The same component would crash on a device, so the test is doing its job.
+It does not render: `render` throws `Invariant Violation: Text strings must be rendered within a <Text> component`. React Native requires every string to be inside `<Text>`, and Test Renderer enforces the rule by throwing (in RNTL 14 this check is always on). On a device, versions before 0.89 threw the same error; 0.89 logs it in development and draws nothing in release, so users would see no price. Either way the test is doing its job.
 
 Note also that even with `<Text>£{amount.toFixed(2)}</Text>`, the text is rendered as two children, `"£"` and `"3.00"`. `getByText('£3.00')` still matches, because text queries match the concatenated text content of a `Text` element, including nested `Text`.
 

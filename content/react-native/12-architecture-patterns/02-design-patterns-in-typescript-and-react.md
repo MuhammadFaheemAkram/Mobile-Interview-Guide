@@ -116,6 +116,7 @@ export function createHttp(config: {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     const onCallerAbort = () => controller.abort();
+    if (signal?.aborted) controller.abort(); // an aborted signal never fires the event again
     signal?.addEventListener('abort', onCallerAbort);
 
     try {
@@ -129,8 +130,11 @@ export function createHttp(config: {
         },
         body: body === undefined ? undefined : JSON.stringify(body),
       });
+      if (!res.ok) {
+        // An error body may be empty or HTML from a proxy: the status still has to reach the caller.
+        throw new HttpError(res.status, await res.json().catch(() => undefined));
+      }
       const json = res.status === 204 ? undefined : await res.json();
-      if (!res.ok) throw new HttpError(res.status, json);
       return json as T;
     } finally {
       clearTimeout(timer); // never leave a timer running after the request settles
@@ -146,7 +150,7 @@ export function createHttp(config: {
 ```
 
 > [!TIP]
-> Newer web APIs such as `AbortSignal.timeout()` and `AbortSignal.any()` express the same timeout-plus-caller-signal logic in one line. Check that your React Native and Hermes versions provide them before relying on them; the hand-written controller above works everywhere. The Networking & API Layer topic covers timeouts and cancellation in depth.
+> Since React Native 0.87, core includes `AbortSignal.timeout()` and `AbortSignal.any()`, so `AbortSignal.any([signal, AbortSignal.timeout(15_000)])` replaces the controller, timer and listener, and `signal.reason` tells a timeout from a cancellation. On older versions use the hand-written controller above. The Networking & API Layer topic covers timeouts and cancellation in depth.
 
 When not to use a factory: for plain data. A `Quote` is an object literal typed by an interface; wrapping it in `createQuote()` adds nothing unless there is validation or derived data to compute.
 
@@ -280,7 +284,7 @@ An adapter converts one interface into another that the client expects. In React
 // features/booking/ports.ts: what the feature wants, in its own words.
 export interface LocationSource {
   current(): Promise<LatLng>;
-  watch(onChange: (position: LatLng) => void): () => void; // returns unsubscribe
+  watch(onChange: (position: LatLng) => void, onError?: (error: unknown) => void): () => void; // returns unsubscribe
   permission(): Promise<'granted' | 'denied' | 'blocked'>;
 }
 ```
@@ -297,7 +301,7 @@ export function createExpoLocationSource(): LocationSource {
       return { lat: coords.latitude, lng: coords.longitude };
     },
 
-    watch(onChange) {
+    watch(onChange, onError) {
       let subscription: Location.LocationSubscription | null = null;
       let cancelled = false;
       Location.watchPositionAsync(
@@ -307,6 +311,8 @@ export function createExpoLocationSource(): LocationSource {
         // The subscription arrives asynchronously; if the caller already unsubscribed, remove it now.
         if (cancelled) sub.remove();
         else subscription = sub;
+      }).catch((error) => {
+        if (!cancelled) onError?.(error); // rejects without permission or with location off
       });
       return () => {
         cancelled = true;
@@ -355,7 +361,8 @@ A facade gives a simple interface to a complex subsystem. Card payments are the 
 export type PayResult =
   | { status: 'paid'; receiptId: string }
   | { status: 'cancelled' }
-  | { status: 'failed'; reason: 'declined' | 'network' | 'unknown'; retryable: boolean };
+  | { status: 'pending'; paymentId: string } // outcome unknown: check the status, never charge again
+  | { status: 'failed'; reason: 'declined' | 'network'; retryable: boolean };
 
 export interface Payments {
   payForRide(rideId: string, amountMinor: number, currency: string): Promise<PayResult>;
@@ -380,34 +387,40 @@ export function createPayments(deps: { http: Http; sheet: PaymentSheet; track: (
     async payForRide(rideId, amountMinor, currency): Promise<PayResult> {
       let intent: { clientSecret: string; paymentId: string };
       try {
-        // Idempotency key: retries of this call never create a second charge.
+        // One intent per ride: a retry gets the same intent back, never a second charge.
         intent = await http.post('/payments/intents', { rideId, amountMinor, currency, idempotencyKey: `ride:${rideId}` });
+        await sheet.init(intent.clientSecret);
       } catch {
-        return { status: 'failed', reason: 'network', retryable: true };
+        return { status: 'failed', reason: 'network', retryable: true }; // nothing was charged yet
       }
 
-      await sheet.init(intent.clientSecret);
       const outcome = await sheet.present();
 
       if (outcome === 'cancelled') {
         track('payment_cancelled', { rideId });
         return { status: 'cancelled' };
       }
-      if (typeof outcome === 'object') {
-        track('payment_failed', { rideId, reason: outcome.error });
-        return { status: 'failed', reason: outcome.error, retryable: outcome.error !== 'declined' };
+      if (typeof outcome === 'object' && outcome.error === 'declined') {
+        track('payment_failed', { rideId, reason: 'declined' });
+        return { status: 'failed', reason: 'declined', retryable: false };
       }
 
-      // The backend, not the client, is the source of truth for "paid".
-      const { receiptId } = await http.post<{ receiptId: string }>(`/payments/${intent.paymentId}/confirm`, {});
-      track('payment_succeeded', { rideId });
-      return { status: 'paid', receiptId };
+      // Completed, or an unknown error after the card was submitted: only the backend knows.
+      const pending: PayResult = { status: 'pending', paymentId: intent.paymentId };
+      try {
+        const { receiptId } = await http.post<{ receiptId: string | null }>(`/payments/${intent.paymentId}/confirm`, {});
+        if (receiptId === null) return pending;
+        track('payment_succeeded', { rideId });
+        return { status: 'paid', receiptId };
+      } catch {
+        return pending; // the charge may have gone through
+      }
     },
   };
 }
 ```
 
-The screen calls `payments.payForRide(...)` and switches on a three-case union. It does not know the vendor, the intent API or 3-D Secure.
+The screen calls `payments.payForRide(...)` and switches on a four-case union. It does not know the vendor, the intent API or 3-D Secure.
 
 > [!TRAP]
 > "A facade is just a wrapper." A facade **reduces** an interface: it hides steps and choices. A wrapper that exposes every SDK method one to one is an adapter at best, and at worst a pass-through layer that adds nothing. If your `PaymentsFacade` has 25 methods mirroring the SDK, it is not a facade.
@@ -431,7 +444,7 @@ export function withRetry<A extends unknown[], R>(
         lastError = error;
         if (!options.shouldRetry(error) || attempt === options.attempts - 1) break;
         // Exponential backoff with full jitter to avoid synchronised retries from many phones.
-        const delay = Math.random() * options.baseDelayMs * 2 ** attempt;
+        const delay = Math.random() * Math.min(30_000, options.baseDelayMs * 2 ** attempt); // capped
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
     }
@@ -460,7 +473,9 @@ export function withTiming<A extends unknown[], R>(
 
 ```typescript
 // Decorators stack, and each one is independently testable.
-const isTransient = (e: unknown) => e instanceof HttpError && (e.status >= 500 || e.status === 429);
+// fetch reports a network failure as a TypeError (Expo's fetch as a FetchError); an abort is neither.
+const isTransient = (e: unknown) =>
+  e instanceof HttpError ? e.status >= 500 || e.status === 408 || e.status === 429 : e instanceof TypeError;
 
 const fetchQuotes = withTiming(
   'quotes.fetch',
@@ -513,7 +528,7 @@ export function cachingGeocoder(inner: Geocoder, options = { maxEntries: 200, pr
     async reverse(position, signal) {
       const key = keyOf(position);
       if (cache.has(key)) {
-        const value = cache.get(key)!;
+        const value = cache.get(key) ?? null; // null is a valid cached answer: no address here
         cache.delete(key);
         cache.set(key, value); // refresh recency: Map keeps insertion order
         return value;
@@ -611,10 +626,15 @@ export function createConnection(url: string) {
   let socket: WebSocket | null = null;
 
   function open() {
+    if (socket) return; // never two sockets; reconnecting with backoff is left out here
+    store.set((s) => ({ ...s, status: 'connecting' }));
     socket = new WebSocket(url);
     socket.onopen = () => store.set((s) => ({ ...s, status: 'online' }));
     socket.onmessage = () => store.set((s) => ({ ...s, lastMessageAt: Date.now() }));
-    socket.onclose = () => store.set((s) => ({ ...s, status: 'offline' }));
+    socket.onclose = () => {
+      socket = null;
+      store.set((s) => ({ ...s, status: 'offline' }));
+    };
   }
 
   return { store, open, close: () => socket?.close() };
@@ -718,6 +738,7 @@ export function createOutbox(deps: {
 }) {
   let queue = deps.load();
   let flushing: Promise<void> | null = null;
+  let kicked = false;
 
   async function flushOnce() {
     while (queue.length > 0) {
@@ -741,9 +762,17 @@ export function createOutbox(deps: {
     },
     // Single-flight: concurrent triggers (reconnect, foreground, enqueue) share one flush.
     flush(): Promise<void> {
-      flushing ??= flushOnce().finally(() => {
-        flushing = null;
-      });
+      kicked = true; // a trigger that arrives during a run must not be lost
+      flushing ??= (async () => {
+        try {
+          while (kicked) {
+            kicked = false;
+            await flushOnce();
+          }
+        } finally {
+          flushing = null;
+        }
+      })();
       return flushing;
     },
     size: () => queue.length,
@@ -855,9 +884,11 @@ export const rideMachine = setup({
   },
   actors: {
     // Placeholder implementation; the app provides the real one with .provide().
+    // The server keeps one active ride per quoteId, so RETRY after a timeout cannot book twice.
     requestRide: fromPromise<{ rideId: string }, { quoteId: string }>(async () => {
       throw new Error('requestRide not provided');
     }),
+    // The real one saves the cancel in the outbox before sending, so it survives a network error.
     cancelRide: fromPromise<void, { rideId: string }>(async () => {}),
   },
 }).createMachine({
@@ -880,7 +911,8 @@ export const rideMachine = setup({
     },
     searching: {
       after: {
-        120_000: { target: 'failed', actions: assign({ failure: 'noDrivers' }) }, // timer is cancelled on exit
+        // The server ends its own search at the same limit. The timer is cancelled on exit.
+        120_000: { target: 'failed', actions: assign({ failure: 'noDrivers' }) },
       },
       on: {
         DRIVER_ASSIGNED: { target: 'driverEnRoute', actions: assign({ driver: ({ event }) => event.driver }) },
@@ -895,7 +927,7 @@ export const rideMachine = setup({
         src: 'cancelRide',
         input: ({ context }) => ({ rideId: context.rideId! }),
         onDone: 'cancelled',
-        onError: 'cancelled', // the server reconciles; the rider is not stuck
+        onError: 'cancelled', // the outbox delivers the cancel later; the rider is not stuck
       },
     },
     onTrip: { on: { TRIP_ENDED: 'completed' } },
@@ -918,7 +950,7 @@ import { useDependencies } from '../app/AppDependencies';
 export function RideScreen({ quoteId }: { quoteId: string }) {
   const { rides } = useDependencies();
   // Provide the real side effects; tests provide fakes the same way.
-  // useMachine reads the machine once, on mount, and keeps the same actor afterwards.
+  // useMachine creates one actor on mount and keeps it; later renders only refresh these implementations.
   const [snapshot, send] = useMachine(
     rideMachine.provide({
       actors: {
@@ -975,18 +1007,28 @@ export function compose(middlewares: Middleware[], terminal: Next): Next {
   return middlewares.reduceRight<Next>((next, mw) => (req) => mw(req, next), terminal);
 }
 
-export function authMiddleware(tokens: {
-  access(): Promise<string | null>;
-  refresh(): Promise<string | null>; // must be single-flight inside
-}): Middleware {
+export function authMiddleware(
+  tokens: {
+    access(): Promise<string | null>;
+    refresh(): Promise<string | null>; // must be single-flight inside
+  },
+  apiBase: string, // with a trailing slash, so a look-alike host cannot match
+): Middleware {
+  const withToken = (req: HttpRequest, token: string): HttpRequest => ({
+    ...req,
+    headers: { ...req.headers, Authorization: `Bearer ${token}` },
+  });
   return async (req, next) => {
     const token = await tokens.access();
-    const first = await next({ ...req, headers: { ...req.headers, Authorization: `Bearer ${token}` } });
+    if (!token || !req.url.startsWith(apiBase)) return next(req); // never send the token to another host
+    const first = await next(withToken(req, token));
     if (first.status !== 401) return first;
 
-    const fresh = await tokens.refresh(); // every concurrent 401 waits for the same refresh
-    if (!fresh) return first;             // refresh failed: the session layer logs the user out
-    return next({ ...req, headers: { ...req.headers, Authorization: `Bearer ${fresh}` } });
+    // Another request may have refreshed meanwhile; if not, every concurrent 401 shares one refresh.
+    const latest = await tokens.access();
+    const fresh = latest && latest !== token ? latest : await tokens.refresh();
+    if (!fresh) return first; // no new token: the session layer decides whether to sign out
+    return next(withToken(req, fresh));
   };
 }
 
@@ -1001,12 +1043,12 @@ export const loggingMiddleware =
 
 // Usage
 const send = compose(
-  [loggingMiddleware(console.log), authMiddleware(tokenStore)],
+  [loggingMiddleware(console.log), authMiddleware(tokenStore, 'https://api.example.com/')],
   (req) => fetch(req.url, { method: req.method, headers: req.headers, body: req.body }),
 );
 ```
 
-Order matters: logging outside auth logs the final status once; retry inside auth would retry 401s pointlessly. This is exactly how Axios interceptors, Apollo Link and urql exchanges are structured.
+Order matters: logging outside auth logs the final status once; retry sits inside auth so that its attempts carry the current token, and it must hand a 401 back to auth instead of repeating it. Apollo Link and urql exchanges are chains of the same kind; Axios interceptors do the same job with separate request and response hooks.
 
 #### Iterator: async generators for pagination
 
@@ -1017,7 +1059,7 @@ export async function* ridesHistory(http: Http, signal?: AbortSignal) {
   let cursor: string | null = null;
   do {
     const page: { items: RideSummary[]; next: string | null } = await http.get(
-      `/rides/history${cursor ? `?cursor=${cursor}` : ''}`,
+      `/rides/history${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
       { signal },
     );
     yield page.items;
@@ -1025,11 +1067,14 @@ export async function* ridesHistory(http: Http, signal?: AbortSignal) {
   } while (cursor);
 }
 
-// Export all rides for a receipt PDF, stopping at 500 items.
-const all: RideSummary[] = [];
-for await (const items of ridesHistory(http)) {
-  all.push(...items);
-  if (all.length >= 500) break; // break calls the generator's return(), so no more pages load
+// Export rides for a receipt PDF, stopping at 500 items. Metro has no top-level await, hence the function.
+export async function collectRides(http: Http): Promise<RideSummary[]> {
+  const all: RideSummary[] = [];
+  for await (const items of ridesHistory(http)) {
+    all.push(...items);
+    if (all.length >= 500) break; // break calls the generator's return(), so no more pages load
+  }
+  return all.slice(0, 500);
 }
 ```
 
@@ -1109,7 +1154,7 @@ The `@decorator` syntax is standard ECMAScript decorators, supported by TypeScri
 
 React itself is an observer system for state inside React. I build explicit observables for state that lives outside React: a WebSocket connection's status, network reachability, a native module's event stream, or an in-memory store shared between React and non-React code such as an outbox.
 
-`useSyncExternalStore(subscribe, getSnapshot)` is the correct way to read such a store in a component. It subscribes and unsubscribes with the component's lifecycle, re-renders when the snapshot changes, and, importantly, prevents **tearing** in concurrent rendering, where different components in the same commit could otherwise read different versions of the store. The contract is that `getSnapshot` returns the same reference until the store changes; returning a fresh object each time causes infinite re-renders. Zustand, Redux's `useSelector` and Jotai all sit on this mechanism.
+`useSyncExternalStore(subscribe, getSnapshot)` is the correct way to read such a store in a component. It subscribes and unsubscribes with the component's lifecycle, re-renders when the snapshot changes, and, importantly, prevents **tearing** in concurrent rendering, where different components in the same commit could otherwise read different versions of the store. The contract is that `getSnapshot` returns the same reference until the store changes; returning a fresh object each time causes infinite re-renders. Zustand and Redux's `useSelector` sit on this mechanism (Jotai's `useAtomValue` uses its own reducer and effect instead).
 
 ### Q8. What is wrong with this code?
 
@@ -1131,7 +1176,7 @@ export function useUnread() {
 }
 ```
 
-Two bugs and one design issue. The effect never removes its listener, so every mounted-and-unmounted component leaves `setCount` in the set: a memory leak, and in development Strict Mode's double effect run adds it twice. There is also a gap: if `setUnread` runs between the first render (which read `unread`) and the effect subscribing, the component misses the update and shows a stale count until the next change. And in concurrent rendering, two components could read different values during one render.
+Two bugs and one design issue. The effect never removes its listener, so every mounted-and-unmounted component leaves `setCount` in the set: a memory leak, and every later `setUnread` still calls the setters of components that are gone. There is also a gap: if `setUnread` runs between the first render (which read `unread`) and the effect subscribing, the component misses the update and shows a stale count until the next change. And in concurrent rendering, two components could read different values during one render.
 
 The fix is to use `useSyncExternalStore`, which handles subscription, the missed-update gap and tearing:
 
@@ -1156,7 +1201,7 @@ React uses Strategy constantly through function props: `renderItem` and `keyExtr
 
 It is the Command pattern: each user intent becomes a serialisable command object, queued and executed later. Commands are plain JSON with a type tag, an id used as the idempotency key, a timestamp and the payload. Handlers live in a map keyed by type; a mapped type makes the map exhaustive, so adding a command type without a handler is a compile error.
 
-The queue is persisted (MMKV or SQLite) on every enqueue and dequeue, so it survives an app kill. Flushing is single-flight, so reconnect, foreground and enqueue triggers do not run two flushes concurrently. It processes in order, keeps a command on transient failures (network, 5xx, 429) and drops and reports it on permanent failures (most 4xx) so one bad command cannot block the queue forever. The backend honours the idempotency key, which makes retries after timeouts safe. The UI shows pending state optimistically and reconciles when the server confirms. Ordering across command types and conflict resolution are design decisions to state explicitly.
+The queue is persisted (MMKV or SQLite) on every enqueue and dequeue, so it survives an app kill. Flushing is single-flight, so reconnect, foreground and enqueue triggers do not run two flushes concurrently. It processes in order, keeps a command on transient failures (network, 5xx, 408, 429) and drops and reports it on permanent failures (most 4xx) so one bad command cannot block the queue forever. The backend honours the idempotency key, which makes retries after timeouts safe. The UI shows pending state optimistically and reconciles when the server confirms. Ordering across command types and conflict resolution are design decisions to state explicitly.
 
 ### Q11. When would you use XState instead of `useReducer` with a discriminated union?
 
@@ -1243,7 +1288,7 @@ That is a classic decorator bug for async functions: timing or logging decorator
 
 ### Problem 1: Single-flight token refresh
 
-Write a `createTokenStore` whose `refresh()` can be called by many concurrent 401 handlers but performs only one network refresh at a time, and returns the same result to all callers. If the refresh fails, all callers get `null` and the session is cleared.
+Write a `createTokenStore` whose `refresh()` can be called by many concurrent 401 handlers but performs only one network refresh at a time, and returns the same result to all callers. If the server rejects the refresh token, all callers get `null` and the session is cleared; a timeout, a 5xx or no network must not sign the user out.
 
 #### Solution
 
@@ -1261,15 +1306,21 @@ export function createTokenStore(deps: {
   async function doRefresh(): Promise<string | null> {
     const current = await deps.read();
     if (!current) return null;
+    let next: { access: string; refresh: string };
     try {
-      const next = await deps.refreshRequest(current.refresh);
-      await deps.write(next); // persist before anyone uses it
-      return next.access;
-    } catch {
-      await deps.write(null);
-      deps.onSessionExpired(); // the session layer navigates to sign-in
+      next = await deps.refreshRequest(current.refresh); // throws HttpError on a non-2xx status
+    } catch (error) {
+      // Only a rejected refresh token ends the session. Offline, timeout and 5xx keep it.
+      if (error instanceof HttpError && (error.status === 400 || error.status === 401)) {
+        await deps.write(null);
+        deps.onSessionExpired(); // the session layer navigates to sign-in
+      }
       return null;
     }
+    // Signed out (or in as someone else) while waiting: do not bring the old session back.
+    if ((await deps.read())?.refresh !== current.refresh) return null;
+    await deps.write(next); // persist before anyone uses it
+    return next.access;
   }
 
   return {

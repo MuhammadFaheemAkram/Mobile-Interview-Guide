@@ -53,7 +53,7 @@ A function component renders again when one of these happens:
 
 | Trigger | Example | Notes |
 | --- | --- | --- |
-| Its own state changes | `setCount(c => c + 1)` | Setting the same value (by `Object.is`) bails out early |
+| Its own state changes | `setCount(c => c + 1)` | Setting the same value (by `Object.is`) bails out early; React may still call the component once more |
 | Its parent re-renders | Parent state changes | **The default**: children re-render whether or not their props changed |
 | A context it reads changes | `use(ThemeContext)` value is a new object | Every consumer re-renders; `memo` does not stop it |
 | An external store it subscribes to changes | Zustand, Redux, `useSyncExternalStore` | Only if the selected snapshot changed |
@@ -259,11 +259,14 @@ export function UnreadBadge({ threadId }: { threadId: string }) {
 }
 
 // Selecting several values: useShallow compares the returned object shallowly,
-// so a new object with equal fields does not trigger a render.
+// so a new object with equal fields does not trigger a render. The fields must be
+// stable themselves: an inline `?? []` is a new array each time and would loop.
+const NO_TYPERS: string[] = [];
+
 export function TypingLine({ threadId }: { threadId: string }) {
   const { typers, unread } = useChatStore(
     useShallow(s => ({
-      typers: s.typingByThread[threadId] ?? [],
+      typers: s.typingByThread[threadId] ?? NO_TYPERS,
       unread: s.unreadByThread[threadId] ?? 0,
     })),
   );
@@ -281,7 +284,7 @@ import { Image } from 'expo-image';
 
 type Message = { id: string; author: string; text: string; avatarUrl: string; sentAt: number };
 
-// Format once per row render, not once per character, and never in the parent.
+// Create the formatter once: constructing Intl objects costs far more than calling them.
 const timeFormatter = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
 
 // `memo` is redundant when the React Compiler is on, but harmless; it documents
@@ -296,7 +299,7 @@ const MessageRow = memo(function MessageRow({
   return (
     <Pressable onPress={() => onPress(message.id)} style={{ flexDirection: 'row', padding: 12 }}>
       {/* Ask for a small image and let expo-image cache and downsample it */}
-      <Image source={{ uri: `${message.avatarUrl}?w=80` }} style={{ width: 40, height: 40 }} recyclingKey={message.id} />
+      <Image source={{ uri: `${message.avatarUrl}?w=120` }} style={{ width: 40, height: 40 }} recyclingKey={message.id} />
       <View style={{ marginLeft: 12, flex: 1 }}>
         <Text>{message.author}</Text>
         <Text numberOfLines={2}>{message.text}</Text>
@@ -322,7 +325,7 @@ Note the `recyclingKey` on `expo-image`: with FlashList recycling, a row compone
 ### Keep typing responsive with `useDeferredValue`
 
 ```tsx
-import { useDeferredValue, useMemo, useState, type ReactNode } from 'react';
+import { useDeferredValue, useMemo, useState, type MemoExoticComponent, type ReactNode } from 'react';
 import { TextInput, View } from 'react-native';
 
 type Contact = { id: string; name: string };
@@ -350,7 +353,9 @@ export function ContactSearch({ contacts }: { contacts: Contact[] }) {
   );
 }
 
-declare function ContactList(props: { contacts: Contact[] }): ReactNode;
+// Must be memoised, by `memo` or by the React Compiler. Otherwise the urgent render
+// re-renders the list too and the deferred value buys nothing.
+declare const ContactList: MemoExoticComponent<(props: { contacts: Contact[] }) => ReactNode>;
 ```
 
 ### Measure a screen's render from code
@@ -370,10 +375,14 @@ const onRender: ProfilerOnRenderCallback = (id, phase, actualDuration, baseDurat
 
 export function ProfiledScreen({ name, children }: { name: string; children: ReactNode }) {
   // performance.mark/measure work in production and appear as User Timings
-  // in the DevTools Performance panel next to the React tracks.
+  // in the DevTools Performance panel next to the React tracks. Jest's React Native
+  // preset mocks only performance.now, so stub the other methods in tests.
   useEffect(() => {
     performance.mark(`${name}:mounted`);
+    // measure() throws if a mark is missing, for example when a deep link opened the screen.
+    if (performance.getEntriesByName(`${name}:navigate`, 'mark').length === 0) return;
     performance.measure(`${name}:open`, `${name}:navigate`, `${name}:mounted`);
+    performance.clearMarks(`${name}:navigate`); // the next visit needs its own start mark
   }, [name]);
 
   return (
@@ -385,6 +394,14 @@ export function ProfiledScreen({ name, children }: { name: string; children: Rea
 
 // The caller marks the start when navigation begins:
 // performance.mark('Checkout:navigate'); navigation.navigate('Checkout');
+
+// A global at runtime, but React Native's TypeScript types do not declare it.
+declare const performance: {
+  mark(name: string): void;
+  measure(name: string, startMark: string, endMark: string): void;
+  getEntriesByName(name: string, type: 'mark' | 'measure'): readonly unknown[];
+  clearMarks(name: string): void;
+};
 ```
 
 ### Catch long tasks in production
@@ -404,6 +421,13 @@ observer.observe({ entryTypes: ['longtask'] });
 
 declare const analytics: { track: (name: string, props: Record<string, unknown>) => void };
 declare function currentRouteName(): string;
+
+// A global at runtime, but React Native's TypeScript types do not declare it.
+declare class PerformanceObserver {
+  constructor(callback: (list: { getEntries(): { duration: number }[] }) => void);
+  observe(options: { entryTypes: string[] }): void;
+  disconnect(): void;
+}
 ```
 
 ## Pitfalls and interview traps
@@ -512,7 +536,7 @@ Problems appear when a context holds a frequently changing value or a large obje
 
 ### Q10. A chat screen stutters while new messages stream in. How do you investigate?
 
-I first check which thread drops frames with the Perf Monitor on a release build. Assuming the JS FPS drops, I record the Performance panel while messages arrive and look at the React tracks: how often commits happen and how long each takes.
+I first check which thread drops frames with the Perf Monitor, in a development build with JS dev mode off because release builds have no Dev Menu, and confirm the stutter on a release build. Assuming the JS FPS drops, I record the Performance panel while messages arrive and look at the React tracks: how often commits happen and how long each takes.
 
 Typical findings: each incoming message triggers a separate state update, so we render dozens of times a second; the whole list re-renders because the message array is rebuilt and rows are not stable; and each row formats timestamps and parses markdown in render. Fixes: batch incoming messages into one update per frame or per 100 ms, keep message objects immutable so unchanged rows keep their identity, use FlashList with stable keys and memoised rows, precompute formatted fields when messages enter the store, and keep the typing indicator in its own small subscription. If the UI FPS drops instead, I look at mounting cost of rows, image sizes and shadows with Instruments or an Android system trace.
 
@@ -539,7 +563,7 @@ function List({ items }: { items: Item[] }) {
 
 Without the React Compiler, every `Row` renders again on each press and logs its id, even though `item` did not change. The `onPress` prop is a new arrow function on every render of `List`, so `memo`'s shallow comparison fails for every row. The `memo` is doing nothing but costing a comparison.
 
-With the compiler on, the arrow function and the `Row` elements are cached against `item`, so pressing the button re-renders only `List` and the `Button`, and no `Row` logs. Without the compiler, the fix is to pass a stable callback that takes the id, for example `onPress={handlePress}` with `useCallback` and have `Row` call `onPress(item.id)`.
+With the compiler on, the whole result of `items.map(...)` is cached against `items`, so pressing the button re-renders only `List` and the `Button`, and no `Row` logs. (If `items` itself becomes a new array, every arrow is new again and every `Row` renders.) Without the compiler, the fix is to pass a stable callback that takes the id, for example `onPress={handlePress}` with `useCallback` and have `Row` call `onPress(item.id)`.
 
 ### Q12. How do `useTransition` and `useDeferredValue` help rendering performance?
 
@@ -630,7 +654,7 @@ export function SearchScreen() {
 Problems: the query lives at the top, so every keystroke renders everything; the context mixes cart and query, so every consumer re-renders on typing; the context value is a new object every render; the list is not virtualised; keys are indices; `onAdd` closes over `cart`, so it is new every render and also suffers from a stale-state bug when tapped quickly; and filtering runs on every render with an urgent priority.
 
 ```tsx
-import { createContext, use, useCallback, useDeferredValue, useMemo, useState, type ReactNode } from 'react';
+import { memo, useCallback, useDeferredValue, useMemo, useState, type MemoExoticComponent, type ReactNode } from 'react';
 import { TextInput, View } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { create } from 'zustand';
@@ -644,10 +668,11 @@ export const useCart = create<CartState>()(set => ({
   add: id => set(s => ({ ids: [...s.ids, id] })), // updater: never stale
 }));
 
-export function CartBadge() {
-  const count = useCart(s => s.ids.length); // re-renders only when the count changes
+// memo stops the parent's keystroke renders; the selector limits store updates to the count.
+export const CartBadge = memo(function CartBadge() {
+  const count = useCart(s => s.ids.length);
   return <Badge value={count} />;
-}
+});
 
 export function SearchScreen() {
   // Query state stays in the screen, but nothing else subscribes to it through context.
@@ -670,22 +695,24 @@ export function SearchScreen() {
   );
 }
 
-function ProductResults({ products }: { products: Product[] }) {
+// Without memo, every urgent keystroke render would re-render the list as well.
+const ProductResults = memo(function ProductResults({ products }: { products: Product[] }) {
   const add = useCart(s => s.add); // functions in the store are stable
   const renderItem = useCallback(
     ({ item }: { item: Product }) => <ProductCard product={item} onAdd={add} />,
     [add],
   );
   return <FlashList data={products} renderItem={renderItem} keyExtractor={p => p.id} />;
-}
+});
 
 declare function useProducts(): Product[];
-declare function FilterBar(): ReactNode;
 declare function Badge(props: { value: number }): ReactNode;
-declare function ProductCard(props: { product: Product; onAdd: (id: string) => void }): ReactNode;
+// Both wrapped in memo where they are defined.
+declare const FilterBar: MemoExoticComponent<() => ReactNode>;
+declare const ProductCard: MemoExoticComponent<(props: { product: Product; onAdd: (id: string) => void }) => ReactNode>;
 ```
 
-`ProductCard` calls `onAdd(product.id)`, so the callback is shared by all rows. With the compiler on, the `useMemo` and `useCallback` are optional, but the store, the deferred value, virtualisation and stable keys are not: the compiler cannot add those.
+`ProductCard` calls `onAdd(product.id)`, so the callback is shared by all rows. With the compiler on, the `memo`, `useMemo` and `useCallback` are optional, but the store, the deferred value, virtualisation and stable keys are not: the compiler cannot add those.
 
 ### Problem 2: Coalesce high-frequency updates
 
@@ -713,6 +740,15 @@ export const usePrices = create<PriceState>()(set => ({
     }),
 }));
 
+function parseTick(raw: string): Tick | null {
+  try {
+    const t = JSON.parse(raw);
+    return typeof t?.symbol === 'string' && typeof t?.price === 'number' ? { symbol: t.symbol, price: t.price } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function usePriceFeed(socket: WebSocket) {
   useEffect(() => {
     let buffer = new Map<string, Tick>(); // last tick per symbol wins
@@ -726,7 +762,8 @@ export function usePriceFeed(socket: WebSocket) {
     };
 
     const onMessage = (event: WebSocketMessageEvent) => {
-      const tick = JSON.parse(String(event.data)) as Tick;
+      const tick = parseTick(String(event.data));
+      if (!tick) return; // skip a malformed message instead of throwing in the handler
       buffer.set(tick.symbol, tick);
       if (frame === null) frame = requestAnimationFrame(flush);
     };

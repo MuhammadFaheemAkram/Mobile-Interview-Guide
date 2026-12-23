@@ -17,7 +17,7 @@ Five ideas cover almost every architecture discussion in React Native:
 4. **Clean Architecture**: use cases and repository interfaces in a framework-free domain layer, implementations in the data layer, wiring in a composition root.
 5. **Unidirectional data flow**: state flows down, events flow up, and changes happen in one place (a reducer, a store or a server cache), never by mutation from the view.
 
-And one modern fact that changes the classic picture: most mobile app data is **server state**, and libraries such as TanStack Query or RTK Query already implement caching, de-duplication, background refetching and retries. A good React Native architecture decides **where that cache sits** in the layers instead of rebuilding it inside hand-written repositories.
+And one modern fact that changes the classic picture: most mobile app data is **server state**, and libraries such as TanStack Query or RTK Query already implement caching, de-duplication, background refetching and retries (opt-in in RTK Query). A good React Native architecture decides **where that cache sits** in the layers instead of rebuilding it inside hand-written repositories.
 
 > [!NOTE]
 > **Coming from Flutter or iOS:** a screen hook is your `ObservableObject` or `@Observable` view model, or your Cubit, but it is a function that React calls on every render, with state held by React rather than by an object you own. A repository and use case look exactly like their Swift or Dart versions, written as TypeScript interfaces and functions. Feature-first folders are the same idea as Flutter's feature-first structure or Swift packages per feature.
@@ -118,7 +118,7 @@ Each boundary has its own model, and mapping happens at the boundary:
 | Network to data | Raw JSON (`unknown`) | `RideDto`, validated with a zod schema | The API client |
 | Data to domain | `RideDto` (snake_case, strings for dates, nullable fields) | `Ride` entity (camelCase, `Date`, explicit unions) | The repository's mapper |
 | Domain to presentation | `Ride`, `Money` | `RideRowModel` with formatted strings and an accessibility label | The view model |
-| Errors | `TypeError: Network request failed`, HTTP 4xx and 5xx, schema failures | `RideHistoryError` union: `offline`, `unauthorised`, `unknown` | The repository |
+| Errors | Network failures (`TypeError: Network request failed` from React Native's `fetch`, a `FetchError` from Expo's), HTTP 4xx and 5xx, schema failures | `RideHistoryError` union: `offline`, `unauthorised`, `unknown` | The repository |
 
 Validation at the network boundary matters more in TypeScript than in Swift or Kotlin. A Swift `Decodable` fails loudly if a field is missing; `await res.json() as RideDto` is a lie the compiler believes, and the crash happens later in a component. Parsing with a schema at the edge restores the guarantee.
 
@@ -129,7 +129,7 @@ In MVVM, the **model** is domain data and services, the **view** renders, and th
 In React Native, the view model is a **custom hook**:
 
 ```typescript
-function useRideHistoryViewModel(deps): {
+declare function useRideHistoryViewModel(deps: RideHistoryDeps): {
   state: RideHistoryViewState;   // what to render, already formatted
   onRefresh(): void;             // intents
   onEndReached(): void;
@@ -142,7 +142,7 @@ Three differences from an iOS or Android view model matter in interviews:
 | Aspect | SwiftUI `@Observable` or Android `ViewModel` | React screen hook |
 | --- | --- | --- |
 | Identity | An object instance that lives while the screen does | A function called on every render; state lives in React's fiber or in a store |
-| Lifetime across configuration changes | Android `ViewModel` survives rotation | Not an issue: React Native does not recreate the component on rotation |
+| Lifetime across configuration changes | Android `ViewModel` survives rotation | Not an issue: the React Native template keeps the Activity alive on rotation, so components are not recreated |
 | Derived state | Computed properties or `@Published` pipelines | Computed during render (cheap) or memoised; never stored in state if derivable |
 | Async work | `Task`, coroutines in `viewModelScope` | Effects, query libraries, or event handlers; cancellation via cleanup and `AbortController` |
 | Testing | Instantiate the class, call methods | `renderHook`, call returned functions inside `act`, assert on returned state |
@@ -289,10 +289,10 @@ export function makeRebookRide(deps: {
   now: () => Date;
 }) {
   return async function rebookRide(rideId: string): Promise<RebookResult> {
-    // Read the latest version: the list may be stale.
-    const ride = await deps.rides.byId(rideId);
-    if (!isRebookable(ride, deps.now())) return { ok: false, reason: 'notRebookable' };
     try {
+      // Read the latest version: the list may be stale. Inside the try, so an offline read is a result, not a throw.
+      const ride = await deps.rides.byId(rideId);
+      if (!isRebookable(ride, deps.now())) return { ok: false, reason: 'notRebookable' };
       const { quoteId } = await deps.quotes.quoteFor(ride.pickup, ride.dropoff, ride.vehicle);
       return { ok: true, quoteId };
     } catch (error) {
@@ -316,7 +316,7 @@ export const RideDtoSchema = z.object({
   id: z.string(),
   pickup: z.object({ label: z.string(), lat: z.number(), lng: z.number() }),
   dropoff: z.object({ label: z.string(), lat: z.number(), lng: z.number() }),
-  requested_at: z.string(), // ISO 8601
+  requested_at: z.iso.datetime({ offset: true }), // a bad date fails here, not later in the formatter
   status: z.enum(['completed', 'rider_cancelled', 'driver_cancelled']),
   fare: z.object({ amount_minor: z.number().int(), currency: z.string().length(3) }).nullable(),
   vehicle_class: z.enum(['economy', 'comfort', 'xl']),
@@ -355,7 +355,7 @@ export function mapRide(dto: RideDto): Ride {
 
 ```typescript
 // features/ride-history/data/httpRideHistoryRepository.ts
-import { HttpError, type Http } from '../../../shared/data/http';
+import { HttpError, NetworkError, type Http } from '../../../shared/data/http';
 import type { RideHistoryError, RideHistoryRepository } from '../domain/ports';
 import { RideDtoSchema, RidePageDtoSchema } from './rideDto';
 import { mapRide } from './mapRide';
@@ -363,7 +363,8 @@ import { mapRide } from './mapRide';
 // Translate transport errors into domain errors at the boundary.
 function toDomainError(error: unknown): RideHistoryError {
   if (error instanceof HttpError && error.status === 401) return { kind: 'unauthorised' };
-  if (error instanceof TypeError) return { kind: 'offline' }; // fetch rejects with TypeError on network failure
+  // Our client wraps a failed fetch in NetworkError: React Native's fetch rejects with a TypeError, Expo's with a FetchError.
+  if (error instanceof NetworkError) return { kind: 'offline' };
   return { kind: 'unknown', cause: error };
 }
 
@@ -375,13 +376,15 @@ export function createHttpRideHistoryRepository(http: Http): RideHistoryReposito
         const dto = RidePageDtoSchema.parse(raw); // throws if the contract is broken
         return { rides: dto.items.map(mapRide), nextCursor: dto.next_cursor };
       } catch (error) {
+        if (signal?.aborted) throw error; // a cancelled request is not a domain error
         throw toDomainError(error);
       }
     },
     async byId(id, signal) {
       try {
-        return mapRide(RideDtoSchema.parse(await http.get<unknown>(`/v2/rides/${id}`, { signal })));
+        return mapRide(RideDtoSchema.parse(await http.get<unknown>(`/v2/rides/${encodeURIComponent(id)}`, { signal })));
       } catch (error) {
+        if (signal?.aborted) throw error;
         throw toDomainError(error);
       }
     },
@@ -398,17 +401,17 @@ The view model uses TanStack Query for caching and pagination, the repository fo
 
 ```typescript
 // features/ride-history/presentation/useRideHistoryViewModel.ts
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { isRebookable, type Ride } from '../domain/ride';
 import type { RideHistoryError, RideHistoryRepository } from '../domain/ports';
-import type { RebookRide } from '../domain/rebookRide';
+import type { RebookResult, RebookRide } from '../domain/rebookRide';
 import { formatMoney } from '../../../shared/ui/formatMoney';
 
 export interface RideRowModel {
   id: string;
   title: string;          // "DHA Phase 5 to Gulberg"
-  subtitle: string;       // "12 Dec, 18:40 · Comfort"
+  subtitle: string;       // "12 Dec, 18:40 · comfort"
   fareLabel: string;      // "Rs 1,250" or "No charge"
   canRebook: boolean;
   accessibilityLabel: string;
@@ -439,13 +442,19 @@ function toRow(ride: Ride, now: Date): RideRowModel {
 function messageFor(error: RideHistoryError): { message: string; canRetry: boolean } {
   switch (error.kind) {
     case 'offline':
-      return { message: 'You are offline. Pull to try again.', canRetry: true };
+      return { message: 'You are offline. Check your connection and try again.', canRetry: true };
     case 'unauthorised':
       return { message: 'Please sign in again.', canRetry: false };
     case 'unknown':
       return { message: 'Something went wrong.', canRetry: true };
   }
 }
+
+const rebookMessages = {
+  notRebookable: 'This ride cannot be rebooked.',
+  noVehicles: 'No vehicles available right now.',
+  failed: 'Could not get a price. Please try again.',
+} satisfies Record<Extract<RebookResult, { ok: false }>['reason'], string>;
 
 export function useRideHistoryViewModel(deps: {
   repository: RideHistoryRepository;
@@ -456,8 +465,12 @@ export function useRideHistoryViewModel(deps: {
 }) {
   const { repository, rebookRide, now, onQuoteReady, onRebookFailed } = deps;
   const [rebookingId, setRebookingId] = useState<string | null>(null);
+  const rebookInFlight = useRef(false);
 
-  const query = useInfiniteQuery({
+  // Destructured: the query result object is new on every render, its functions are stable.
+  const {
+    data, error, isPending, isFetching, isFetchingNextPage, isRefetching, hasNextPage, fetchNextPage, refetch,
+  } = useInfiniteQuery({
     queryKey: ['rides', 'history'],
     queryFn: ({ pageParam, signal }) => repository.page(pageParam, signal),
     initialPageParam: null as string | null,
@@ -467,33 +480,38 @@ export function useRideHistoryViewModel(deps: {
 
   // Derived state: computed from the cache, never stored separately.
   const state: RideHistoryViewState = useMemo(() => {
-    if (query.isPending) return { kind: 'loading' };
-    if (query.isError) return { kind: 'error', ...messageFor(query.error as unknown as RideHistoryError) };
+    if (isPending) return { kind: 'loading' };
+    // Full-screen error only when there is nothing to show: a failed refresh keeps the rows.
+    if (!data) return { kind: 'error', ...messageFor(error as unknown as RideHistoryError) };
     const current = now();
-    const rows = query.data.pages.flatMap((p) => p.rides).map((r) => toRow(r, current));
+    const rows = data.pages.flatMap((p) => p.rides).map((r) => toRow(r, current));
     if (rows.length === 0) return { kind: 'empty' };
-    return { kind: 'list', rows, loadingMore: query.isFetchingNextPage, refreshing: query.isRefetching };
-  }, [query.isPending, query.isError, query.error, query.data, query.isFetchingNextPage, query.isRefetching, now]);
+    return { kind: 'list', rows, loadingMore: isFetchingNextPage, refreshing: isRefetching };
+  }, [isPending, error, data, isFetchingNextPage, isRefetching, now]);
 
   const onEndReached = useCallback(() => {
-    if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
-  }, [query]);
+    if (hasNextPage && !isFetching) void fetchNextPage(); // never cancel a fetch already running
+  }, [hasNextPage, isFetching, fetchNextPage]);
 
-  const onRefresh = useCallback(() => void query.refetch(), [query]);
+  const onRefresh = useCallback(() => {
+    void refetch();
+  }, [refetch]);
 
   const onRebook = useCallback(
     async (rideId: string) => {
-      if (rebookingId) return; // ignore double taps
+      if (rebookInFlight.current) return; // ignore double taps: a ref updates at once, state only after a render
+      rebookInFlight.current = true;
       setRebookingId(rideId);
       try {
         const result = await rebookRide(rideId);
         if (result.ok) onQuoteReady(result.quoteId);
-        else onRebookFailed(result.reason === 'noVehicles' ? 'No vehicles available right now.' : 'This ride cannot be rebooked.');
+        else onRebookFailed(rebookMessages[result.reason]);
       } finally {
+        rebookInFlight.current = false;
         setRebookingId(null);
       }
     },
-    [rebookRide, rebookingId, onQuoteReady, onRebookFailed],
+    [rebookRide, onQuoteReady, onRebookFailed],
   );
 
   return { state, rebookingId, onEndReached, onRefresh, onRebook };
@@ -541,7 +559,7 @@ export function RideHistoryView({ state, rebookingId, onRefresh, onEndReached, o
           onEndReached={onEndReached}
           onEndReachedThreshold={0.5}
           refreshControl={<RefreshControl refreshing={state.refreshing} onRefresh={onRefresh} />}
-          ListFooterComponent={state.loadingMore ? <ActivityIndicator /> : null}
+          ListFooterComponent={state.loadingMore ? <ActivityIndicator /> : undefined}
         />
       );
   }
@@ -584,7 +602,10 @@ export function RideHistoryScreen({ navigation }: Props) {
     repository: rideHistoryRepository,
     rebookRide,
     now,
-    onQuoteReady: (quoteId) => navigation.navigate('ConfirmRide', { quoteId }),
+    onQuoteReady: (quoteId) => {
+      // The user may have left while the quote was loading.
+      if (navigation.isFocused()) navigation.navigate('ConfirmRide', { quoteId });
+    },
     onRebookFailed: toast.show,
   });
 
@@ -656,10 +677,12 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { useRideHistoryViewModel } from '../useRideHistoryViewModel';
 import { aRide } from '../../../../test/builders/rideBuilder';
 
-function wrapper({ children }: { children: ReactNode }) {
+function createWrapper() {
   // A fresh client per test, with retries off so errors surface immediately.
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return function Wrapper({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  };
 }
 
 it('maps rides to rows and navigates when a rebook succeeds', async () => {
@@ -672,7 +695,7 @@ it('maps rides to rows and navigates when a rebook succeeds', async () => {
     onRebookFailed: jest.fn(),
   };
 
-  const { result } = renderHook(() => useRideHistoryViewModel(deps), { wrapper });
+  const { result } = await renderHook(() => useRideHistoryViewModel(deps), { wrapper: createWrapper() });
 
   await waitFor(() => expect(result.current.state.kind).toBe('list'));
   await act(() => result.current.onRebook('r1'));
@@ -733,7 +756,7 @@ Then I scale structure per feature: a settings screen can be a screen hook plus 
 
 It is a custom hook that a screen calls: it gathers data from the query cache, stores and services, derives a **view state** shaped for rendering (formatted strings, flags like `canRebook`, accessibility labels), and returns **intents** such as `onRefresh` and `onRebook`. The component renders that state and wires intents to gestures.
 
-The difference is identity. A SwiftUI `@Observable` class or an Android `ViewModel` is an object that lives while the screen lives, holds state in properties, and survives (on Android) configuration changes. A hook is a function React calls on every render; its state lives in React (in the component's fiber) or in external stores, and derived values are recomputed per render or memoised. So I never store derivable data in hook state, I clean up async work in effect cleanups or through the query library's cancellation, and I test it with `renderHook` rather than by instantiating a class. React Native also does not recreate components on rotation, so the Android-specific reason for a long-lived view model does not apply.
+The difference is identity. A SwiftUI `@Observable` class or an Android `ViewModel` is an object that lives while the screen lives, holds state in properties, and survives (on Android) configuration changes. A hook is a function React calls on every render; its state lives in React (in the component's fiber) or in external stores, and derived values are recomputed per render or memoised. So I never store derivable data in hook state, I clean up async work in effect cleanups or through the query library's cancellation, and I test it with `renderHook` rather than by instantiating a class. React Native also does not recreate components on rotation (the template's Activity handles that configuration change itself), so the Android-specific reason for a long-lived view model does not apply.
 
 ### Q3. Explain the dependency rule in Clean Architecture and how you apply it in TypeScript.
 
@@ -749,13 +772,13 @@ It is ceremony when it forwards a single repository call with no logic (`getRide
 
 ### Q5. Where do TanStack Query or RTK Query fit in a layered architecture?
 
-They are a **server-state cache**, and that cache belongs at the presentation edge, because its hooks are React hooks. My default arrangement: the view model calls `useQuery` or `useInfiniteQuery`, with a query function that calls a repository; the repository owns the backend contract, validation, mapping to domain types and error translation; the domain stays framework-free. The library then handles caching, de-duplication, retries, background refetch on focus and reconnect, and pagination, which are things I would otherwise build badly inside repositories.
+They are a **server-state cache**, and that cache belongs at the presentation edge, because its hooks are React hooks. My default arrangement: the view model calls `useQuery` or `useInfiniteQuery`, with a query function that calls a repository; the repository owns the backend contract, validation, mapping to domain types and error translation; the domain stays framework-free. The library then handles caching, de-duplication, retries, pagination, and background refetch on focus and reconnect (once `focusManager` and `onlineManager` are wired to `AppState` and a network library), which are things I would otherwise build badly inside repositories.
 
 Two variations are legitimate. In smaller apps, query hooks can be the data layer directly (`useRideHistory()` hooks in a `queries.ts` file), trading purity for less indirection. In offline-first apps, the local database is the source of truth and the repository owns synchronisation; the UI observes the database rather than the network, and the query library becomes optional. The senior point is to choose one arrangement per app and not mix them per screen.
 
 ### Q6. Why validate API responses at runtime in a TypeScript app?
 
-Because TypeScript types disappear at runtime. `res.json()` returns `any`, and a cast to `RideDto` is a promise the compiler cannot check. When the backend renames a field, ships a null where there was a string, or a proxy returns an HTML error page, the app fails later, in a component, with an unhelpful `undefined is not an object`. A schema such as zod at the boundary turns that into a single, early, descriptive error that can be reported with the endpoint and app version.
+Because TypeScript types disappear at runtime. `res.json()` returns `any`, and a cast to `RideDto` is a promise the compiler cannot check. When the backend renames a field, ships a null where there was a string, or a proxy returns an HTML error page, the app fails later, in a component, with an unhelpful `Cannot read property 'amount_minor' of undefined`. A schema such as zod at the boundary turns that into a single, early, descriptive error that can be reported with the endpoint and app version.
 
 It also gives me the right place for decisions: for a list, I can `safeParse` each item and skip invalid ones rather than failing the page. For critical flows such as payments, I fail closed. And `z.infer` keeps the DTO type in sync with the schema, so there is one definition. The cost is some CPU on large payloads; on very hot endpoints I validate in development and sample in production.
 
@@ -785,9 +808,9 @@ export function useWalletViewModel() {
 }
 ```
 
-It creates two sources of truth. The query cache holds the wallet, and the hook copies a derived value into `useState` through an effect. That costs an extra render on every fetch, and after `topUp` the local balance and the cache disagree. When the query refetches (on focus or reconnect), the effect overwrites the optimistic value, which might be right or wrong depending on timing. The hook also knows the DTO shape (`balance_minor`), divides by 100 (wrong for currencies with zero or three decimals), calls an `api` module directly, and has no error or pending state.
+It creates two sources of truth. The query cache holds the wallet, and the hook copies a derived value into `useState` through an effect. That costs an extra render on every fetch, and after `topUp` the local balance and the cache disagree. When the query refetches (on focus or reconnect), the effect overwrites the locally added amount, which might be right or wrong depending on timing. The hook also knows the DTO shape (`balance_minor`), divides by 100 (wrong for currencies with zero or three decimals), calls an `api` module directly, and has no error or pending state.
 
-The fix is to derive the balance during render from the query data mapped through a repository, run the top-up as a mutation that either updates the cache optimistically with rollback or invalidates `['wallet']` on success, format with the currency-aware money formatter, and expose a view state union with loading and error cases.
+The fix is to derive the balance during render from the query data mapped through a repository, run the top-up as a mutation that sends an idempotency key and invalidates `['wallet']` on success (the server computes a balance, so I would not guess it optimistically, and a timeout means "pending", not "failed"), format with the currency-aware money formatter, and expose a view state union with loading and error cases.
 
 ### Q9. How does unidirectional data flow in React Native compare with TCA on iOS and Bloc on Flutter?
 
@@ -803,9 +826,9 @@ Inside a feature, `domain`, `data` and `presentation` folders make the dependenc
 
 ### Q11. How do you map errors across layers?
 
-Each layer speaks its own error language. The transport layer produces `TypeError` for network failures, `HttpError` with a status for HTTP errors, `AbortError` for cancellations and schema errors for contract breaks. The repository translates those into a **domain error union**, for example `{ kind: 'offline' } | { kind: 'unauthorised' } | { kind: 'notFound' } | { kind: 'unknown'; cause }`. The view model maps domain errors to **user-facing messages** and recovery affordances: "You are offline, pull to retry", or a sign-in prompt.
+Each layer speaks its own error language. The transport layer produces a network error (a `TypeError` from React Native's `fetch`, a `FetchError` from Expo's, so I wrap both in one `NetworkError`), `HttpError` with a status for HTTP errors, an abort for cancellations and schema errors for contract breaks. The repository translates those into a **domain error union**, for example `{ kind: 'offline' } | { kind: 'unauthorised' } | { kind: 'notFound' } | { kind: 'unknown'; cause }`. The view model maps domain errors to **user-facing messages** and recovery affordances: "You are offline, pull to retry", or a sign-in prompt.
 
-That way a view model never switches on HTTP status codes, a change from REST to GraphQL changes only the repository, and analytics can count error kinds consistently. Cancellation is special: an aborted request is not an error to show, so I filter it out at the boundary or in the view model. Unexpected errors keep their `cause` so the error tracker still gets a stack trace.
+That way a view model never switches on HTTP status codes, a change from REST to GraphQL changes only the repository, and analytics can count error kinds consistently. Cancellation is special: an aborted request is not an error to show, so I check `signal.aborted` at the boundary and do not translate it. Unexpected errors keep their `cause` so the error tracker still gets a stack trace.
 
 ### Q12. What does this render after the user taps Rebook twice quickly, and how would you fix it?
 
@@ -819,7 +842,7 @@ const onRebook = async (id: string) => {
 };
 ```
 
-Both taps can start a rebook. `busy` is a snapshot from the render the handler was created in; the second tap usually arrives before React has re-rendered with `busy === true`, so its handler still sees `false`. The user can get two quote requests and two navigations to the confirm screen. If `rebook` throws, `busy` is never reset because there is no `finally`.
+Both taps can start a rebook. `busy` is a snapshot from the render the handler was created in; the second tap can arrive before React has re-rendered with `busy === true`, so its handler still sees `false`. The user can get two quote requests and two navigations to the confirm screen. If `rebook` throws, `busy` is never reset because there is no `finally`.
 
 Fixes: disable the button as soon as possible (the re-render will disable it, but taps can race it), and guard with a ref that updates synchronously, `if (inFlight.current) return; inFlight.current = true;`, resetting it in `finally`. With TanStack Query, use a mutation and check `isPending`, still guarded by a ref or the mutation's own state for the race. On the server side, the quote endpoint should be idempotent for the same ride within a short window, because client guards are never perfect.
 
@@ -863,7 +886,7 @@ The layers stay the same, but responsibilities shift: the data layer grows a syn
 
 ### Problem 1: Refactor a screen into MVVM
 
-Refactor this screen so that the view is presentational, the logic is in a testable hook, and the backend shape does not leak. Keep behaviour the same.
+Refactor this screen so that the view is presentational, the logic is in a testable hook, and the backend shape does not leak. Keep the happy path the same, and fix the failure cases it ignores.
 
 ```tsx
 export function PromoScreen() {
@@ -898,7 +921,7 @@ export function PromoScreen() {
 
 #### Solution
 
-Split into a port with a domain result, a hook with a union state and intents, and a view. The delay before going back becomes an effect with cleanup, so it cannot fire after unmount.
+Split into a port with a domain result, a hook with a union state and intents, and a view. The delay before going back becomes an effect with cleanup, so it cannot fire after unmount. A failed request gets its own state, where the original stayed on "Checking..." for ever.
 
 ```typescript
 // domain
@@ -911,7 +934,7 @@ export interface PromoService {
 }
 
 export const normalisePromo = (raw: string) => raw.trim().toUpperCase();
-export const isPlausiblePromo = (code: string) => /^[A-Z0-9]{4,12}$/.test(code);
+export const isPlausiblePromo = (code: string) => code.length >= 4; // same rule as before; the server decides the rest
 ```
 
 ```typescript
@@ -968,7 +991,8 @@ export function usePromoViewModel(deps: { promos: PromoService; onDone: () => vo
     code,
     onChangeCode: (text: string) => {
       setCode(text);
-      if (state.kind !== 'checking') setState({ kind: 'editing' }); // clear old messages on edit
+      inFlight.current?.abort(); // an answer for the old code must not show next to the new one
+      if (state.kind !== 'applied') setState({ kind: 'editing' }); // clear old messages on edit
     },
     canApply,
     state,
@@ -1020,23 +1044,25 @@ A corrected use case:
 ```typescript
 // features/wallet/domain/topUp.ts
 export interface WalletRepository {
-  topUp(amount: Money, method: PaymentMethodKind): Promise<Wallet>;
+  topUp(amount: Money, method: PaymentMethodKind, idempotencyKey: string): Promise<Wallet>;
 }
 
 export type TopUpError = { kind: 'requiresWalletPayment' } | { kind: 'belowMinimum' };
 
+// Limits in minor units of the wallet's one currency; a multi-currency app needs one per currency.
 export const LARGE_TOP_UP_MINOR = 50_000;
+export const MIN_TOP_UP_MINOR = 1_000;
 
 export function makeTopUp(deps: { wallets: WalletRepository }) {
-  return async (amount: Money, method: PaymentMethodKind): Promise<Wallet> => {
-    if (amount.minor < 1_000) throw { kind: 'belowMinimum' } satisfies TopUpError;
+  return async (amount: Money, method: PaymentMethodKind, idempotencyKey: string): Promise<Wallet> => {
+    if (amount.minor < MIN_TOP_UP_MINOR) throw { kind: 'belowMinimum' } satisfies TopUpError;
     if (amount.minor > LARGE_TOP_UP_MINOR && method === 'card') throw { kind: 'requiresWalletPayment' } satisfies TopUpError;
-    return deps.wallets.topUp(amount, method);
+    return deps.wallets.topUp(amount, method, idempotencyKey);
   };
 }
 ```
 
-The view model wraps it in `useMutation`, invalidates the wallet query on success, and maps `TopUpError` to text.
+The view model creates one idempotency key per top-up attempt and reuses it for every retry, so a timeout cannot charge twice. It wraps the use case in `useMutation`, invalidates the wallet query on success, and maps `TopUpError` to text.
 
 ### Problem 3: Design the folder and layer structure for a food-delivery app
 

@@ -17,10 +17,10 @@ What changes is the set of decisions the interviewer expects you to make out lou
 - **Two release trains.** A binary goes through the stores, but the JavaScript bundle can be updated over the air. That gives you a rollback lever native teams do not have, and a new class of bugs (a new bundle on an old binary) they do not have either.
 - **Bundle and startup.** Hermes bytecode, how much code runs before the first screen, and what you lazily load.
 
-This page gives you the skeleton with time boxes, a reference architecture you can draw from memory, the React Native specific axes with the default choice for each in December 2026 (React Native 0.89, React 19.3, Expo SDK 58, New Architecture only), the standard building blocks, and the mistakes that cost a level. The case studies in this section apply it.
+This page gives you the skeleton with time boxes, a reference architecture you can draw from memory, the React Native specific axes with the default choice for each in December 2026 (React Native 0.89, React 19.3, Expo SDK 58 on React Native 0.88, New Architecture only), the standard building blocks, and the mistakes that cost a level. The case studies in this section apply it.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** the shape of the answer is the one you already give. Clarify, put numbers on it, agree the API, draw layers, trace one flow, go deep where the risk is. The new parts are the JS and native split (similar to deciding what goes through a Flutter platform channel or FFI, but more central, because your whole UI layer is JavaScript), and OTA updates, which Flutter and native iOS do not have in the store-approved form React Native does.
+> **Coming from Flutter or iOS:** the shape of the answer is the one you already give. Clarify, put numbers on it, agree the API, draw layers, trace one flow, go deep where the risk is. The new parts are the JS and native split (similar to deciding what goes through a Flutter platform channel or FFI, but more central, because your whole UI layer is JavaScript), and OTA updates: native iOS has nothing equivalent, and Flutter only has them through a third party, Shorebird.
 
 ## How it works under the hood
 
@@ -74,7 +74,7 @@ Ask the two or three product questions whose answers change the architecture (cr
 
 - **Expo with Continuous Native Generation, or a bare app?** With Expo you get config plugins, EAS Build and EAS Update, and you regenerate `ios/` and `android/` from configuration. Bare gives you full control of native projects. Most greenfield apps in 2026 use Expo; many large existing apps are bare. It changes how you add a Notification Service Extension, a widget or a custom native SDK.
 - **Greenfield or brownfield?** Embedding React Native screens in an existing native app changes navigation, startup, state sharing and the release process. Covered in the Brownfield Integration and App Lifecycle topic.
-- **Which React Native and minimum OS versions?** On React Native 0.82 and later you are on the New Architecture only, so every native library must support Fabric and TurboModules (or work through the interop layer). On 0.89, Android `targetSdk` is 37 and new iOS projects default to Swift Package Manager.
+- **Which React Native and minimum OS versions?** On React Native 0.82 and later you are on the New Architecture only, so every native library must support Fabric and TurboModules (or work through the interop layer). The 0.89 template targets Android SDK 37 and new iOS projects default to Swift Package Manager.
 - **Is OTA allowed and how is it governed?** Some regulated businesses forbid it or require it to go through change control. It changes your rollback story completely.
 - **Which native SDKs are non-negotiable?** Payments, maps, analytics, identity verification, video. Each one is a dependency on a React Native wrapper that may lag behind, or a module you write and own.
 - **Web too?** React Native Web or Expo Router on web changes how you pick libraries (no native-only list or storage) and where you draw the platform boundary.
@@ -104,7 +104,7 @@ Write functional requirements as a short numbered list and non-functional ones a
 The contract is the same discipline as on any client: resources and verbs, cursor pagination, idempotency keys on every write that matters, a typed error model, and a realtime channel if freshness needs it. Three React Native specific points:
 
 1. **Generate the types.** An OpenAPI or GraphQL schema generates TypeScript types and a client, so the contract is checked at compile time in the app. That is cheaper in TypeScript than in most native stacks, so not doing it is a missed opportunity.
-2. **Validate at the boundary.** TypeScript types disappear at runtime. A server that sends `null` where the type says `string` will crash a render, not a parser. Validate responses with a schema library (for example `zod`) at the API layer, at least in development and for critical endpoints, and degrade unknown enum values to a fallback.
+2. **Validate at the boundary.** TypeScript types disappear at runtime. A server that sends `null` where the type says `string` will crash a render later, far from the request that caused it. Validate responses with a schema library (for example `zod`) at the API layer, at least in development and for critical endpoints, and degrade unknown enum values to a fallback.
 3. **Three compatibility surfaces, not one.** The API must serve old binaries, old bundles on old binaries, and new bundles on old binaries. Send the app version, the **runtime version** and the **update ID** in a header so the server can branch, and so logs can tell which bundle produced a request.
 
 ### Step 4: A reference client architecture for React Native
@@ -394,22 +394,27 @@ export class ApiError extends Error {
 
 type TokenProvider = {
   getAccessToken(): Promise<string | null>;
-  refresh(): Promise<string | null>; // single-flight, see next example
+  // Single-flight, see next example. null means signed out; it throws when the refresh could not be done.
+  refresh(rejectedToken: string | null): Promise<string | null>;
 };
 
 export function createApiClient(baseUrl: string, tokens: TokenProvider) {
   // Headers that let the server and logs know exactly which code sent a request.
   const contextHeaders: Record<string, string> = {
     'X-App-Version': Application.nativeApplicationVersion ?? 'unknown',
-    'X-Runtime-Version': Updates.runtimeVersion ?? 'embedded',
-    'X-Update-Id': Updates.updateId ?? 'embedded',
+    'X-Runtime-Version': Updates.runtimeVersion ?? 'none',
+    'X-Update-Id': Updates.updateId ?? 'none',
     'X-Platform': Platform.OS,
   };
 
   async function request<T>(
     path: string,
     schema: z.ZodType<T>,
-    init: RequestInit & { idempotencyKey?: string; timeoutMs?: number } = {},
+    init: Omit<RequestInit, 'headers'> & {
+      headers?: Record<string, string>;
+      idempotencyKey?: string;
+      timeoutMs?: number;
+    } = {},
     attempt = 0,
   ): Promise<T> {
     const token = await tokens.getAccessToken();
@@ -418,38 +423,47 @@ export function createApiClient(baseUrl: string, tokens: TokenProvider) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), init.timeoutMs ?? 15_000);
     const forwardAbort = () => controller.abort();
+    if (init.signal?.aborted) forwardAbort(); // it may have been aborted while we read the token
     init.signal?.addEventListener('abort', forwardAbort);
 
-    const response = await fetch(`${baseUrl}${path}`, {
-      ...init,
-      signal: controller.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        ...contextHeaders,
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        ...(init.idempotencyKey ? { 'Idempotency-Key': init.idempotencyKey } : {}),
-        ...init.headers,
-      },
-    }).finally(() => {
+    let response: Response;
+    let body: any;
+    try {
+      response = await fetch(`${baseUrl}${path}`, {
+        ...init,
+        signal: controller.signal,
+        headers: {
+          'Content-Type': 'application/json',
+          ...contextHeaders,
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(init.idempotencyKey ? { 'Idempotency-Key': init.idempotencyKey } : {}),
+          ...init.headers,
+        },
+      });
+      // Read the body before the timer is cleared, so the timeout covers it too.
+      body = await response.json().catch((error) => {
+        if (controller.signal.aborted) throw error;
+        return null; // empty or not JSON
+      });
+    } finally {
       clearTimeout(timer);
       init.signal?.removeEventListener('abort', forwardAbort);
-    });
+    }
 
     if (response.status === 401 && attempt === 0) {
-      await tokens.refresh();
-      return request(path, schema, init, attempt + 1);
+      const fresh = await tokens.refresh(token);
+      if (fresh) return request(path, schema, init, attempt + 1); // one retry, same idempotency key
     }
     if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
       throw new ApiError(
         response.status,
-        body.code ?? 'unknown',
-        body.message ?? response.statusText,
-        response.status >= 500 || response.status === 429,
+        body?.code ?? 'unknown',
+        body?.message ?? response.statusText,
+        response.status >= 500 || response.status === 429 || response.status === 408,
       );
     }
     // Types vanish at runtime: validate so bad data fails here, not inside a render.
-    return schema.parse(await response.json());
+    return schema.parse(body);
   }
 
   return { request };
@@ -464,21 +478,30 @@ import * as SecureStore from 'expo-secure-store';
 
 let inFlight: Promise<string | null> | null = null;
 
-async function doRefresh(): Promise<string | null> {
+async function doRefresh(rejectedToken: string | null): Promise<string | null> {
+  // Another request may already have refreshed: use its token instead of refreshing again.
+  const current = await SecureStore.getItemAsync('access_token');
+  if (current && current !== rejectedToken) return current;
+
   const refreshToken = await SecureStore.getItemAsync('refresh_token');
   if (!refreshToken) return null;
   const res = await fetch('https://api.example.com/auth/refresh', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ refreshToken }),
+    signal: AbortSignal.timeout(15_000),
   });
-  if (!res.ok) {
+  if (res.status === 400 || res.status === 401) {
+    // Only a real rejection ends the session.
     await SecureStore.deleteItemAsync('refresh_token');
+    await SecureStore.deleteItemAsync('access_token');
     return null; // caller routes to sign-in
   }
+  // 5xx, timeout or offline: keep the session, fail this request only.
+  if (!res.ok) throw new Error(`Token refresh failed: ${res.status}`);
   const { accessToken, refreshToken: next } = await res.json();
+  await SecureStore.setItemAsync('refresh_token', next); // rotation: the old one is dead, save this first
   await SecureStore.setItemAsync('access_token', accessToken);
-  await SecureStore.setItemAsync('refresh_token', next); // rotation
   return accessToken;
 }
 
@@ -486,8 +509,8 @@ export const tokenStore = {
   getAccessToken: () => SecureStore.getItemAsync('access_token'),
   // Ten requests failing with 401 at once share one refresh. A second refresh
   // with a rotated token would be rejected and log the user out.
-  refresh(): Promise<string | null> {
-    inFlight ??= doRefresh().finally(() => {
+  refresh(rejectedToken: string | null): Promise<string | null> {
+    inFlight ??= doRefresh(rejectedToken).finally(() => {
       inFlight = null;
     });
     return inFlight;
@@ -509,7 +532,8 @@ import type { ReactNode } from 'react';
 
 // React Native has no window focus or navigator.onLine, so tell TanStack Query.
 onlineManager.setEventListener((setOnline) =>
-  NetInfo.addEventListener((state) => setOnline(!!state.isConnected)),
+  // isConnected is null while unknown: do not pause every query for that.
+  NetInfo.addEventListener((state) => setOnline(state.isConnected !== false)),
 );
 
 AppState.addEventListener('change', (status: AppStateStatus) => {
@@ -522,7 +546,9 @@ const persister = createAsyncStoragePersister({
   storage: {
     getItem: (key) => mmkv.getString(key) ?? null,
     setItem: (key, value) => mmkv.set(key, value),
-    removeItem: (key) => mmkv.remove(key),
+    removeItem: (key) => {
+      mmkv.remove(key);
+    },
   },
   throttleTime: 1_000,
 });
@@ -593,7 +619,9 @@ export function useFlag(name: FlagName): boolean {
   return useSyncExternalStore(
     (onChange) => {
       listeners.add(onChange);
-      return () => listeners.delete(onChange);
+      return () => {
+        listeners.delete(onChange);
+      };
     },
     () => snapshot[name],
   );
@@ -630,8 +658,12 @@ export async function evaluateGate(policy: GatePolicy) {
   // A broken OTA update: fetch and apply whatever the channel now serves
   // (a rollback publishes the good bundle or points back to the embedded one).
   if (Updates.updateId && policy.blockedUpdateIds.includes(Updates.updateId)) {
-    const result = await Updates.fetchUpdateAsync();
-    if (result.isNew) await Updates.reloadAsync();
+    try {
+      const result = await Updates.fetchUpdateAsync();
+      if (result.isNew || result.isRollBackToEmbedded) await Updates.reloadAsync();
+    } catch {
+      // Offline or server error: keep running and try again at the next check.
+    }
   }
   if (compare(binary, policy.recommendedBinary) < 0) return { kind: 'suggestStoreUpdate' } as const;
   return { kind: 'ok' } as const;
@@ -756,7 +788,7 @@ Virtualise every long list with FlashList v2, which recycles cells and no longer
 
 ### Q11. How do you get data to the user when the app is not running?
 
-Push is the only reliable trigger. For simple notifications the server sends display content. For encrypted or enriched content I use native code: a Notification Service Extension on iOS, which runs in its own process without React Native, and a `FirebaseMessagingService` on Android handling data messages. Both read keys from shared secure storage and may write to a shared database so the app opens with the data already there. For periodic refresh, `expo-background-task` uses `BGTaskScheduler` and `WorkManager`, but it runs at the system's discretion with a 15-minute minimum interval, so it is an optimisation, never a guarantee. On launch the app always catches up over HTTP.
+Push is the main trigger, and even that is best effort. For simple notifications the server sends display content. For encrypted or enriched content I use native code: a Notification Service Extension on iOS, which runs in its own process without React Native, and a `FirebaseMessagingService` on Android handling data messages. Both read keys from shared secure storage and may write to a shared database so the app opens with the data already there. For periodic refresh, `expo-background-task` uses `BGTaskScheduler` and `WorkManager`, but it runs at the system's discretion with a 15-minute minimum interval, so it is an optimisation, never a guarantee. On launch the app always catches up over HTTP.
 
 ### Q12. What would you do about startup time?
 

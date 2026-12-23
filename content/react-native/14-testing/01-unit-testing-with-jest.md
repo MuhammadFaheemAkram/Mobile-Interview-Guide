@@ -90,7 +90,7 @@ There are four mocking tools, each for a different job:
 | `jest.mock('module', factory?)` | Replace a whole module for every importer in this test file |
 | `__mocks__/module.ts` next to the module (or at the root for packages) | A reusable manual mock picked up by `jest.mock('module')` without a factory; root-level mocks for node packages apply automatically |
 
-Configuration flags control clean-up between tests: `clearMocks` (reset call records), `resetMocks` (also remove implementations) and `restoreMocks` (also restore `spyOn` originals). Turning on `restoreMocks: true` in the config prevents a whole class of order-dependent failures.
+Configuration flags control clean-up between tests: `clearMocks` (reset call records), `resetMocks` (also remove implementations) and `restoreMocks` (put back the originals replaced by `spyOn` and `replaceProperty`; it leaves plain `jest.fn()` mocks alone). Turning on `restoreMocks: true` together with `clearMocks: true` prevents a whole class of order-dependent failures.
 
 ### Fake timers
 
@@ -111,7 +111,7 @@ Promises are **not** faked. A promise continuation is a microtask, and microtask
 
 A test that returns a promise (any `async` test) is awaited by Jest. If the promise rejects, the test fails. If the test never resolves, it fails after the timeout (5 seconds by default, change with `jest.setTimeout` or a third argument to `test`). Two classic mistakes follow:
 
-- **Forgetting `await`** before `expect(...).rejects`: the test finishes before the assertion runs and passes regardless.
+- **Forgetting `await`** before `expect(...).rejects`: the test finishes before the assertion settles, so a failure is lost or reported against another test.
 - **Asserting inside a callback** that never runs: zero assertions, green test. `expect.assertions(n)` or `expect.hasAssertions()` makes the test fail if fewer assertions ran.
 
 ### Node is not Hermes
@@ -147,7 +147,7 @@ module.exports = {
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/src/$1',
   },
-  // Reset spies and mock implementations between tests: no order-dependent tests.
+  // Between tests: put back what spyOn replaced, and forget recorded calls.
   restoreMocks: true,
   clearMocks: true,
   testPathIgnorePatterns: ['/node_modules/', '<rootDir>/e2e/'],
@@ -164,7 +164,7 @@ jest.mock('react-native-safe-area-context', () =>
   require('react-native-safe-area-context/jest/mock').default,
 );
 
-// Fail loudly on console.error: React's act() warnings and prop-type errors become test failures.
+// Fail loudly on console.error: React's act() and missing-key warnings become test failures.
 const originalError = console.error;
 beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation((...args: unknown[]) => {
@@ -209,7 +209,7 @@ export function estimateFare({ distanceKm, durationMin, surge }: FareInput): num
   if (distanceKm < 0 || durationMin < 0) throw new RangeError('negative trip');
   if (surge < 1) throw new RangeError('surge below 1');
   const raw = (BASE + distanceKm * PER_KM + durationMin * PER_MIN) * surge;
-  // Work in cents to avoid floating point drift, then round to two decimals.
+  // Round once, at the end, to whole cents.
   const cents = Math.round(Math.max(raw, MINIMUM) * 100);
   return cents / 100;
 }
@@ -284,7 +284,7 @@ it('propagates network errors', async () => {
   const api = makeApi();
   api.get.mockRejectedValueOnce(new Error('offline'));
 
-  // Without "await" this assertion would never be checked.
+  // Without "await" the test would end before this assertion settles.
   await expect(loadProfile(api, '42')).rejects.toThrow('offline');
 });
 ```
@@ -458,7 +458,7 @@ it('opens the Play Store listing on Android', () => {
 });
 ```
 
-`Platform.select` reads `Platform.OS` at call time, so this works for code that branches at runtime. Code that picks a file by extension (`foo.android.ts`) is resolved by Jest's haste map at import time, so testing the Android file needs a separate Jest project with `haste.defaultPlatform: 'android'`.
+This works for code that compares `Platform.OS` at runtime. It does **not** change `Platform.select`: the iOS implementation, which the preset loads, always picks the `ios` branch. Mock that call too (`jest.spyOn(Platform, 'select').mockImplementation((spec) => spec.android ?? spec.default)`) or run the test in an Android Jest project. Code that picks a file by extension (`foo.android.ts`) is resolved by Jest's haste map at import time, so testing the Android file needs a separate Jest project with `haste.defaultPlatform: 'android'`.
 
 ### Mocking a Turbo Native Module at its spec
 
@@ -560,7 +560,9 @@ it('restarts when the input changes and clears the old interval', async () => {
   expect(result.current).toBe(10);
 
   await unmount();
-  expect(jest.getTimerCount()).toBe(0); // no leaked interval
+  // React may leave one-off timers of its own. Run them: a leaked interval would still be there.
+  jest.runOnlyPendingTimers();
+  expect(jest.getTimerCount()).toBe(0);
 });
 ```
 
@@ -626,7 +628,7 @@ Store design for state libraries in general is covered in the Zustand and Redux 
 > Referencing a test-file variable in a `jest.mock` factory throws `The module factory of jest.mock() is not allowed to reference any out-of-scope variables`. The call is hoisted above the declaration. Name the variable `mockSomething` and read it lazily inside a function, or configure the mock in the test with `jest.mocked(fn).mockReturnValue(...)`.
 
 > [!TRAP]
-> `expect(promise).rejects.toThrow()` without `await` always passes. The test returns before the assertion settles. With `async` tests, every `resolves` and `rejects` needs `await` (or a `return`).
+> `expect(promise).rejects.toThrow()` without `await` does not test anything reliably. The test returns before the assertion settles, so a failure can be missed (a green test) or blamed on another test. With `async` tests, every `resolves` and `rejects` needs `await` (or a `return`).
 
 > [!WARNING]
 > `jest.runAllTimers()` with a `setInterval` that is never cleared loops until Jest gives up after 100,000 timers. Use `advanceTimersByTime` or `runOnlyPendingTimers` for intervals.
@@ -690,9 +692,9 @@ The rule of thumb: inject when you own the code, spy when you need one method, m
 
 - `mockClear` (`clearMocks: true` in config) empties the record of calls and results. Implementations stay.
 - `mockReset` (`resetMocks: true`) does that and also removes implementations, so the mock returns `undefined` again. Note this also wipes implementations you set in a `jest.mock` factory, which surprises people.
-- `mockRestore` (`restoreMocks: true`) does both and, for spies created with `jest.spyOn` (and properties replaced with `jest.replaceProperty`), puts the original back.
+- `mockRestore` on one mock does both and, for a spy created with `jest.spyOn`, puts the original back. The config flag `restoreMocks: true` calls `jest.restoreAllMocks()`, which only puts back spies and properties replaced with `jest.replaceProperty`: a plain `jest.fn()` keeps its implementation and its recorded calls.
 
-I turn on `restoreMocks: true` (and usually `clearMocks: true`) in the shared config. Without it, a `spyOn` in one test leaks into the next test in the same file, and tests pass or fail depending on order. Making cleanup automatic removes a whole category of flaky failures.
+I turn on both `restoreMocks: true` and `clearMocks: true` in the shared config. Without the first, a `spyOn` in one test leaks into the next test in the same file, and tests pass or fail depending on order. Making cleanup automatic removes a whole category of flaky failures.
 
 ### Q7. How do Jest fake timers work, and why do they interact badly with promises?
 
@@ -710,7 +712,7 @@ it('rejects an invalid coupon', () => {
 });
 ```
 
-It always passes. `applyCoupon` returns a promise, `.rejects.toThrow` returns another promise, and nothing waits for it. The test function returns `undefined` synchronously, Jest marks it green, and the assertion settles later, after the test has ended (sometimes producing a confusing error attributed to a different test).
+It does not wait for its own assertion. `applyCoupon` returns a promise, `.rejects.toThrow` returns another promise, and the test function returns `undefined` synchronously. If the assertion fails later, the result depends on timing: when the file has already finished, the test stays green and the failure is lost; when it is still running, Jest reports an unhandled rejection, possibly against a different test.
 
 Fix it by making the test async and awaiting the assertion:
 
@@ -748,13 +750,13 @@ A hook can only run inside a component, so you render a tiny host component that
 
 Any call that causes a state update (calling a returned function, advancing fake timers that trigger `setState`) goes inside `await act(...)` so React processes the update and runs effects before you assert. For hooks that need context (a query client, a theme, a store), pass a `wrapper` component that provides it.
 
-What I test: the returned values over time, that effects clean up (no timers left with `jest.getTimerCount()`, unsubscribe called on unmount), and behaviour when inputs change through `rerender`. If the hook mostly wraps pure logic, I extract that logic and unit test it directly, keeping the hook test thin.
+What I test: the returned values over time, that effects clean up (no interval left after unmount, unsubscribe called on unmount), and behaviour when inputs change through `rerender`. If the hook mostly wraps pure logic, I extract that logic and unit test it directly, keeping the hook test thin.
 
 ### Q11. How do you mock a Turbo Native Module in Jest?
 
 A Turbo Native Module is accessed through its Codegen spec file, which calls `TurboModuleRegistry.getEnforcing('Name')`. In Jest there is no native registry, so `getEnforcing` throws when the spec is imported.
 
-I mock the **spec module itself**, because it is the one seam every caller goes through: `jest.mock('@/specs/NativeBiometrics', () => ({ __esModule: true, default: { authenticate: jest.fn(), isAvailable: jest.fn() } }))`. Tests then set per-test behaviour with `jest.mocked(NativeBiometrics).authenticate.mockResolvedValue(...)`. Because the spec has a TypeScript interface, `jest.mocked` gives a typed mock, and a method added to the spec without a mock shows up as a type error.
+I mock the **spec module itself**, because it is the one seam every caller goes through: `jest.mock('@/specs/NativeBiometrics', () => ({ __esModule: true, default: { authenticate: jest.fn(), isAvailable: jest.fn() } }))`. Tests then set per-test behaviour with `jest.mocked(NativeBiometrics).authenticate.mockResolvedValue(...)`. Because the spec has a TypeScript interface, `jest.mocked` gives a typed mock. The factory itself is not checked, so I add `satisfies Spec` to its `default` object: then a method added to the spec without a mock is a type error.
 
 For a module used across many tests I put the mock in `jest.setup.ts` with sensible defaults. Better still, I wrap the native module in a small TypeScript facade (`biometrics.authenticate(reason)`), and app code imports the facade, so most tests mock the facade and only the facade's own test touches the spec. The native implementation itself is tested natively, with XCTest and JUnit.
 
@@ -775,7 +777,7 @@ And beyond the engine, the React Native runtime itself is mocked. So I keep loca
 
 ### Q13. How do you test code that branches on `Platform.OS` or uses `.ios.tsx` / `.android.tsx` files?
 
-For runtime branches (`Platform.OS === 'android'`, `Platform.select`), I override the property in the test: `jest.replaceProperty(Platform, 'OS', 'android')`, which `restoreMocks` restores afterwards. The preset's default platform is iOS, so tests without the override take the iOS path.
+For runtime branches on `Platform.OS === 'android'`, I override the property in the test: `jest.replaceProperty(Platform, 'OS', 'android')`, which `restoreMocks` restores afterwards. That does not affect `Platform.select`, which always takes the `ios` branch under the default preset, so I mock `Platform.select` as well or use an Android Jest project. The preset's default platform is iOS, so tests without the override take the iOS path.
 
 Platform-specific **files** are resolved at import time by Jest's haste map, using `haste.defaultPlatform` from the preset (`'ios'`). Changing `Platform.OS` in a test does not change which file was imported. To test the Android variants, I define a Jest **project** for each platform in `jest.config.js` (`projects: [iosConfig, androidConfig]` with different `haste.defaultPlatform`), so the suite runs twice where it matters, or I limit platform files to thin UI shells and keep the logic in shared modules.
 
@@ -918,7 +920,7 @@ The design point to mention: the async timer API is what makes this testable wit
 
 ### Problem 2: Make a flaky test file deterministic
 
-This file passes alone but fails when run with others, and sometimes fails on its own in CI. Find the problems and fix them.
+Each test passes when run alone (`jest -t 'starts signed out'`), but the file fails when all of them run together, and sometimes the first test fails too. Find the problems and fix them.
 
 ```typescript
 import { sessionStore } from '@/auth/sessionStore'; // created at import time

@@ -94,11 +94,11 @@ The examples use a ride-booking app: request a quote, pick a payment method, boo
 A typical first version of a checkout screen does everything:
 
 ```tsx
-// CheckoutScreen.tsx: before. One file, five reasons to change.
+// CheckoutScreen.tsx: before. One file, six reasons to change.
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import analytics from '@react-native-firebase/analytics';
+import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 
 export function CheckoutScreen({ route, navigation }: any) {
   const [quote, setQuote] = useState<any>(null);
@@ -127,7 +127,7 @@ export function CheckoutScreen({ route, navigation }: any) {
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({ quote_id: quote.id }),
     });
-    await analytics().logEvent('ride_booked', { total }); // Analytics detail
+    await logEvent(getAnalytics(), 'ride_booked', { total }); // Analytics detail
     navigation.replace('Trip'); // Navigation decision
   };
 
@@ -184,6 +184,7 @@ export function createQuoteApi(http: { get<T>(path: string): Promise<T>; post<T>
       return toQuote(await http.get<QuoteDto>(`/v2/quotes/${id}`));
     },
     async book(quoteId: string): Promise<{ rideId: string }> {
+      // The server allows one ride per quote, so quote_id doubles as the idempotency key.
       return http.post('/v2/rides', { quote_id: quoteId });
     },
   };
@@ -193,7 +194,7 @@ export type QuoteApi = ReturnType<typeof createQuoteApi>;
 
 ```typescript
 // features/checkout/useCheckout.ts: screen behaviour. Testable with renderHook.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { totalFor, type Quote } from '../../domain/pricing';
 import type { QuoteApi } from '../../data/quoteApi';
 
@@ -210,9 +211,11 @@ export function useCheckout(
 ) {
   const [state, setState] = useState<CheckoutState>({ status: 'loading' });
   const { api, track } = deps;
+  const inFlight = useRef(false); // set at once: a second tap can arrive before the re-render
 
   useEffect(() => {
     let cancelled = false;
+    setState({ status: 'loading' }); // a new quoteId must not leave the old fare bookable
     api.getQuote(quoteId).then(
       (quote) => !cancelled && setState({ status: 'ready', quote, total: totalFor(quote) }),
       () => !cancelled && setState({ status: 'error', message: 'Could not load the fare' }),
@@ -223,15 +226,26 @@ export function useCheckout(
   }, [api, quoteId]);
 
   const book = useCallback(async () => {
-    if (state.status !== 'ready') return;
-    setState({ ...state, status: 'booking' });
+    if (state.status !== 'ready' || inFlight.current) return;
+    const { quote, total } = state;
+    inFlight.current = true;
+    setState({ status: 'booking', quote, total });
+    let rideId: string;
     try {
-      const { rideId } = await api.book(state.quote.id);
-      track('ride_booked', { total: state.total });
-      onBooked(rideId);
+      ({ rideId } = await api.book(quote.id));
     } catch {
-      setState({ status: 'error', message: 'Booking failed, please try again' });
+      // After a timeout the ride may exist, so never claim "failed, try again".
+      setState((s) =>
+        s.status === 'booking' && s.quote.id === quote.id
+          ? { status: 'error', message: 'Could not confirm the booking. Check your rides.' }
+          : s,
+      );
+      return;
+    } finally {
+      inFlight.current = false;
     }
+    track('ride_booked', { total });
+    onBooked(rideId);
   }, [api, onBooked, state, track]);
 
   return { state, book };
@@ -283,14 +297,14 @@ function PaymentRow({ method }: { method: PaymentMethod }) {
     case 'card':
       return <Text>{`Card ending ${method.last4}`}</Text>;
     case 'wallet':
-      return <Text>{`Wallet balance ${method.balance}`}</Text>;
+      return <Text>{`Wallet balance ${method.balanceMinor}`}</Text>;
   }
 }
 ```
 
 There are two honest answers, and the senior skill is choosing between them.
 
-**Option 1: keep the closed union and rely on exhaustiveness.** If the set of methods is fixed and owned by one team, a discriminated union with an exhaustive check is the best design. Adding a case produces a compile error everywhere the union is switched on, which is a checklist, not a violation.
+**Option 1: keep the closed union and rely on exhaustiveness.** If the set of methods is fixed and owned by one team, a discriminated union with an exhaustive check is the best design. Adding a case produces a compile error in every switch that ends with that check, which is a checklist, not a violation.
 
 ```typescript
 type PaymentMethod =
@@ -408,15 +422,15 @@ type ButtonLike = ComponentType<{ label: string; onPress: () => void; disabled?:
 
 export function runButtonContract(name: string, Button: ButtonLike) {
   describe(`${name} honours the Button contract`, () => {
-    it('exposes the button role and label', () => {
-      render(<Button label="Book" onPress={() => {}} />);
+    it('exposes the button role and label', async () => {
+      await render(<Button label="Book" onPress={() => {}} />);
       expect(screen.getByRole('button', { name: 'Book' })).toBeOnTheScreen();
     });
 
     it('does not call onPress when disabled', async () => {
       const user = userEvent.setup();
       const onPress = jest.fn();
-      render(<Button label="Book" onPress={onPress} disabled />);
+      await render(<Button label="Book" onPress={onPress} disabled />);
       await user.press(screen.getByRole('button', { name: 'Book' }));
       expect(onPress).not.toHaveBeenCalled();
     });
@@ -558,7 +572,7 @@ export function useDependencies(): AppDependencies {
 In a test, the provider receives `{ quotes: { quotesFor: async () => [fixtureQuote] }, track: jest.fn() }`. No `jest.mock` of module paths is needed, and the test does not break when the HTTP client file is renamed. The Dependency Injection & Modularisation topic goes further into scopes, lifetimes and package boundaries.
 
 > [!TRAP]
-> "`jest.mock('../network/quoteClient')` is dependency injection." It is module interception: the test reaches into the module system and replaces a file by path. It works, and it is sometimes the pragmatic choice for third-party modules, but the production code still has a hard import. Rename the file and the test silently mocks nothing. Real DI passes the dependency in.
+> "`jest.mock('../network/quoteClient')` is dependency injection." It is module interception: the test reaches into the module system and replaces a file by path. It works, and it is sometimes the pragmatic choice for third-party modules, but the production code still has a hard import. Rename the file and every test that mocks its path fails; move the function to another file and the test silently mocks the wrong module. Real DI passes the dependency in.
 
 ### DRY: duplicated code versus duplicated knowledge
 
@@ -566,27 +580,36 @@ DRY is about **knowledge**, not text. Two functions that look identical but enco
 
 ```typescript
 // Looks duplicated, is not: two different business rules that happen to match today.
-export const maxDriverRatingForPriority = (r: number) => r >= 4.8;
-export const minRatingToShowBadge = (r: number) => r >= 4.8;
+export const getsPriorityDispatch = (rating: number) => rating >= 4.8;
+export const showsTopRatedBadge = (rating: number) => rating >= 4.8;
 
 // Is duplicated: the same rule (the currency's minor unit) hard-coded twice.
 const fare = `PKR ${(fareMinor / 100).toFixed(2)}`;         // in CheckoutView
 const refund = `PKR ${(refundMinor / 100).toFixed(2)}`;     // in RefundRow
-// Fix: one formatter built on Intl.NumberFormat that knows each currency's digits.
+// Fix: one formatter that knows each currency's minor unit (yen has none, the Kuwaiti dinar has three digits).
 ```
 
 ```typescript
 // ui/formatMoney.ts: one place for the knowledge "how money is displayed".
 const formatters = new Map<string, Intl.NumberFormat>();
 
+// ISO 4217 minor units that are not 2 (excerpt). Do not read them from the formatter: locale data
+// says how many decimals to SHOW, and for PKR that can be 0, which would print 100 times the fare.
+const MINOR_DIGITS: Record<string, number> = { JPY: 0, KRW: 0, VND: 0, KWD: 3, BHD: 3, OMR: 3, JOD: 3, TND: 3 };
+
 export function formatMoney(minor: number, currency: string, locale = 'en-PK'): string {
+  const digits = MINOR_DIGITS[currency] ?? 2;
   const key = `${locale}:${currency}`;
   let fmt = formatters.get(key);
   if (!fmt) {
-    fmt = new Intl.NumberFormat(locale, { style: 'currency', currency });
+    fmt = new Intl.NumberFormat(locale, {
+      style: 'currency',
+      currency,
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    });
     formatters.set(key, fmt); // constructing formatters is not free; cache them
   }
-  const digits = fmt.resolvedOptions().maximumFractionDigits ?? 2;
   return fmt.format(minor / 10 ** digits);
 }
 ```
@@ -656,7 +679,7 @@ The selector is the "neighbour". When the backend moves `address` under `user.ad
 
 ### Functional core, imperative shell
 
-A principle that fits TypeScript and React especially well: keep **decisions** in pure functions (the functional core) and **effects** at the edges (the imperative shell: hooks, API clients, native modules). The pricing function, the state reducer, the form validation schema and the "can this ride be cancelled for free?" rule are all pure. They need no mocks, run in microseconds, and are safe to share between the app, a web dashboard and the backend's Node services. It is the same idea as a Bloc's pure `mapEventToState` logic or a TCA reducer, and it is the single most useful refactor in a large React Native codebase.
+A principle that fits TypeScript and React especially well: keep **decisions** in pure functions (the functional core) and **effects** at the edges (the imperative shell: hooks, API clients, native modules). The pricing function, the state reducer, the form validation schema and the "can this ride be cancelled for free?" rule are all pure. They need no mocks, run in microseconds, and are safe to share between the app, a web dashboard and the backend's Node services. It is the same idea as the pure state-transition logic inside a Bloc or a TCA reducer, and it is the single most useful refactor in a large React Native codebase.
 
 ## Pitfalls and interview traps
 
@@ -808,14 +831,14 @@ In React Native this matters for three reasons. Pure functions are tested with p
 
 ```typescript
 // analytics.ts
-import analytics from '@react-native-firebase/analytics';
+import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 import { Mixpanel } from 'mixpanel-react-native';
 
 const mixpanel = new Mixpanel('TOKEN', true);
 mixpanel.init();
 
 export async function track(event: string, props: Record<string, unknown>) {
-  await analytics().logEvent(event, props);
+  await logEvent(getAnalytics(), event, props);
   mixpanel.track(event, props);
   if (event === 'ride_booked') {
     await fetch('https://api.example.com/attribution', { method: 'POST', body: JSON.stringify(props) });
@@ -861,7 +884,7 @@ This hook is hard to test. Refactor it so a test can supply fakes without interc
 import { useEffect, useState } from 'react';
 import { getQuotes } from '../../network/quotes';
 import { currentLocation } from '../../native/location';
-import analytics from '@react-native-firebase/analytics';
+import { getAnalytics, logEvent } from '@react-native-firebase/analytics';
 
 export function useRideOptions(dropoff: LatLng) {
   const [options, setOptions] = useState<RideQuote[] | null>(null);
@@ -873,7 +896,7 @@ export function useRideOptions(dropoff: LatLng) {
       const quotes = await getQuotes(here, dropoff);
       setOptions(quotes);
       setEmpty(quotes.length === 0);
-      if (quotes.length === 0) await analytics().logEvent('no_drivers', { lat: here.lat });
+      if (quotes.length === 0) await logEvent(getAnalytics(), 'no_drivers', { lat: here.lat });
     })();
   }, [dropoff]);
 
@@ -959,7 +982,7 @@ it('reports noDrivers and tracks it when there are no quotes', async () => {
     track,
   };
 
-  const { result } = renderHook(() => useRideOptions(dropoff, deps));
+  const { result } = await renderHook(() => useRideOptions(dropoff, deps));
 
   await waitFor(() => expect(result.current).toEqual({ status: 'noDrivers' }));
   expect(track).toHaveBeenCalledWith('no_drivers');
@@ -1017,6 +1040,7 @@ interface Cache<T> {
   set(key: string, value: T, ttlMs: number): void; // TTL is now required and part of the contract
 }
 
+// T must be a type alias such as `type Fare = {...}`: an interface has no implicit index signature.
 class DiskCache<T extends Json> implements Cache<T> {
   constructor(
     private storage: { getString(k: string): string | undefined; set(k: string, v: string): void; delete(k: string): void },
@@ -1026,16 +1050,18 @@ class DiskCache<T extends Json> implements Cache<T> {
   get(key: string): T | undefined {
     const raw = this.storage.getString(key);
     if (!raw) return undefined;
-    const entry = JSON.parse(raw) as { value: T; expiresAt: number };
-    if (entry.expiresAt < this.now()) {
-      this.storage.delete(key); // honour the same expiry semantics as MemoryCache
+    const entry = JSON.parse(raw) as { value: T; savedAt: number; ttlMs: number };
+    const age = this.now() - entry.savedAt;
+    // Same expiry as MemoryCache. A negative age means the phone's clock moved back: treat it as stale.
+    if (!(age >= 0 && age < entry.ttlMs)) {
+      this.storage.delete(key);
       return undefined;
     }
     return entry.value;
   }
 
   set(key: string, value: T, ttlMs: number): void {
-    this.storage.set(key, JSON.stringify({ value, expiresAt: this.now() + ttlMs }));
+    this.storage.set(key, JSON.stringify({ value, savedAt: this.now(), ttlMs }));
   }
 }
 ```

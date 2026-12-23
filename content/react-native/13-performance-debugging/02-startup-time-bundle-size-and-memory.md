@@ -45,8 +45,8 @@ flowchart LR
 | Metric | Measures | Where it comes from |
 | --- | --- | --- |
 | Cold start | Process not running, caches cold | Platform launch metrics, device benchmarks |
-| Warm start | Process killed but some state cached by the OS | Platform launch metrics |
-| Hot start / resume | Process in background, brought forward | Not a launch at all; no bundle load |
+| Warm start | iOS: the process ended recently and much is still in memory. Android: usually the process is alive but the activity is created again | Platform launch metrics |
+| Hot start / resume | App in the background, brought forward | Mostly a resume, not a launch; no bundle load |
 | Bundle load | Loading and evaluating the JS bundle | Marks around the run of the JS bundle |
 | Time to first render | Native launch end to root component's first render | Marks in your app |
 | TTID (Android time to initial display) | Process start to first frame | Logcat "Displayed" line, Android vitals |
@@ -104,7 +104,7 @@ The fixes are a strategy, not one trick: render a useful shell from cached data 
 
 React Native apps are native apps, so native startup advice applies:
 
-- **iOS**: every dynamic framework costs launch time. `use_frameworks!` in a Podfile turns pods into dynamic frameworks; prefer static linking unless a library requires dynamic. Avoid work in `+load` and static initialisers. Since 0.84, React Native's iOS core ships as **precompiled binaries** by default; that speeds up builds, not launch.
+- **iOS**: every dynamic framework costs launch time. `use_frameworks!` in a Podfile (projects still on CocoaPods) turns pods into dynamic frameworks; prefer static linking unless a library requires dynamic. Avoid work in `+load` and static initialisers. Since 0.84, React Native's iOS core ships as **precompiled binaries** by default; that speeds up builds, not launch.
 - **Android**: keep `Application.onCreate` lean, use R8 in release, avoid synchronous disk or network work on the main thread during launch, and consider Baseline Profiles for your own Kotlin code paths.
 - Measure native launch separately from JS. If native launch is 600 ms before the first JS runs, no amount of inline requires will fix it.
 
@@ -159,7 +159,7 @@ Common React Native leak sources:
 - **iOS** terminates apps that exceed a per-device memory limit (jetsam). There is no crash log in the usual sense; MetricKit's `MXAppExitMetric` and the Organizer report memory-limit terminations.
 - **Android** kills background processes first, and a foreground app that exhausts the Java heap throws `OutOfMemoryError`, often while decoding a bitmap. Native memory (including Hermes and image buffers in newer Android versions) counts towards the process total that the low-memory killer watches.
 
-Both platforms warn before killing. React Native surfaces the iOS memory warning through `AppState`'s `memoryWarning` event, which is the place to drop caches; on Android the equivalent signal is `onTrimMemory` in native code, so check what your React Native version forwards to JavaScript before relying on the JS event alone.
+Both platforms warn before killing. React Native surfaces the iOS memory warning through `AppState`'s `memoryWarning` event, which is the place to drop caches. On Android, React Native 0.89 does not send that event: the equivalent signal is `onTrimMemory` in native code, which you would have to forward to JavaScript yourself.
 
 ## Code examples
 
@@ -215,6 +215,8 @@ const config = getDefaultConfig(__dirname);
 
 config.transformer.getTransformOptions = async () => ({
   transform: {
+    // Expo's default. This function replaces the default one, so repeat it.
+    experimentalImportSupport: true,
     // Move require() calls to the point of first use, so modules are
     // evaluated lazily instead of all at startup.
     inlineRequires: true,
@@ -244,7 +246,8 @@ export async function initAnalytics(apiKey: string): Promise<void> {
   if (client) return;
   // Load the SDK module only when we initialise it.
   const { Analytics } = await import('some-analytics-sdk');
-  client = new Analytics({ key: apiKey });
+  // ??= because a second call may have finished while this one was loading.
+  client ??= new Analytics({ key: apiKey });
 }
 
 export function track(event: string, props?: Record<string, unknown>): void {
@@ -256,7 +259,7 @@ export function track(event: string, props?: Record<string, unknown>): void {
 ### Defer non-critical work until after the first screen
 
 ```tsx
-import { useEffect, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { initAnalytics } from './analytics';
 
@@ -274,9 +277,9 @@ export function App({ children }: { children: ReactNode }) {
         // The navigator has rendered its first screen.
         performance.mark('app:first-screen');
         runWhenIdle(() => {
-          void initAnalytics(ANALYTICS_KEY);
-          void prefetchSecondaryData();
-          void warmImageCache();
+          initAnalytics(ANALYTICS_KEY).catch(reportError);
+          prefetchSecondaryData().catch(reportError);
+          warmImageCache().catch(reportError);
         });
       }}
     >
@@ -288,6 +291,7 @@ export function App({ children }: { children: ReactNode }) {
 declare const ANALYTICS_KEY: string;
 declare function prefetchSecondaryData(): Promise<void>;
 declare function warmImageCache(): Promise<void>;
+declare function reportError(error: unknown): void;
 ```
 
 ### Show cached content first, refresh in parallel
@@ -310,24 +314,33 @@ export function useHomeFeed() {
 
   useEffect(() => {
     const controller = new AbortController();
-    // Fetch in parallel instead of a waterfall: none of these depend on each other.
-    Promise.all([
-      fetch('https://api.example.com/feed', { signal: controller.signal }).then(r => r.json() as Promise<Feed>),
-      fetch('https://api.example.com/flags', { signal: controller.signal }).then(r => r.json()),
-    ])
-      .then(([fresh]) => {
+    const { signal } = controller;
+
+    async function loadFeed() {
+      try {
+        const res = await fetch('https://api.example.com/feed', { signal });
+        if (!res.ok) return; // an error body must not replace the cached feed
+        const fresh = (await res.json()) as Feed;
+        if (signal.aborted) return;
         storage.set('feed', JSON.stringify(fresh));
         setFeed(fresh);
-        performance.mark('home:interactive'); // our own TTI signal
-      })
-      .catch(() => {
-        /* keep cached content; surface errors elsewhere */
-      });
+        performance.mark('home:fresh-content'); // our own TTI signal when there was no cache
+      } catch {
+        /* offline or aborted: keep cached content; surface errors elsewhere */
+      }
+    }
+
+    // Start both together instead of a waterfall: neither depends on the other,
+    // and a failed flags request does not throw the feed away.
+    void loadFeed();
+    void loadFlags(signal);
     return () => controller.abort();
   }, []);
 
   return feed;
 }
+
+declare function loadFlags(signal: AbortSignal): Promise<void>; // handles its own errors
 ```
 
 The MMKV API shown (`createMMKV`) is the v4 API; older code uses `new MMKV()`. Storage choices are covered in the Storage topic.
@@ -379,7 +392,7 @@ Libraries that use reflection need keep rules; test release builds after enablin
 
 ```tsx
 import { useEffect, useState } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState } from 'react-native';
 
 // Leak 1: a module-level cache that grows forever.
 const profileCache = new Map<string, Profile>(); // every profile ever viewed stays reachable
@@ -411,8 +424,9 @@ class LruCache<K, V> {
 export const profiles = new LruCache<string, Profile>(200);
 
 // Leak 2: a listener and an interval without cleanup.
+// Pass a stable onTick (useCallback): a new function on every render restarts the interval.
 export function usePolling(onTick: () => void) {
-  const [state, setState] = useState<AppStateStatus>(AppState.currentState);
+  const [state, setState] = useState<string | null | undefined>(AppState.currentState);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', setState);
@@ -568,11 +582,14 @@ useEffect(() => {
   socket.onmessage = e => {
     if (active) setScore(JSON.parse(String(e.data)) as Score);
   };
-  const ping = setInterval(() => socket.send('ping'), 10_000);
+  const ping = setInterval(() => {
+    if (socket.readyState === WebSocket.OPEN) socket.send('ping'); // send throws while connecting
+  }, 10_000);
   return () => {
     active = false;
     clearInterval(ping);
     socket.close();
+    setScore(null); // do not show the old match's score under the new one
   };
 }, [matchId]);
 ```
@@ -675,7 +692,8 @@ export function useThreadMessages(threadId: string) {
     return unsubscribe; // removes the listener on unmount and when threadId changes
   }, [threadId]);
 
-  return messages;
+  // After a switch of thread, the old thread's messages must not show under the new one.
+  return messages.filter(m => m.threadId === threadId);
 }
 ```
 
@@ -707,5 +725,5 @@ The recommendation I would give: use the system viewer for the first release, me
 - Most startup time is self-inflicted: SDK initialisation, storage rehydration, network waterfalls, rendering too much. Show cached content, parallelise, defer after the first frame.
 - JS bundle size and app size are different. Analyse the bundle with Expo Atlas or source-map-explorer; shrink the app with App Bundles, R8, resource shrinking and fewer native SDKs.
 - Memory = JS heap + native views + decoded images + native modules. Leaks are reachable-but-unneeded objects: missing cleanups, timers, unbounded caches, deep navigation stacks.
-- Find JS leaks with the DevTools Memory panel (three snapshots, retainers); native leaks with Xcode Memory Graph, Instruments and Android Studio's profiler or LeakCanary. Drop caches on `memoryWarning`.
+- Find JS leaks with the DevTools Memory panel (three snapshots, retainers); native leaks with Xcode Memory Graph, Instruments and Android Studio's profiler or LeakCanary. Drop caches on `memoryWarning` (iOS) or `onTrimMemory` (Android, native).
 - Enforce budgets in CI and dashboards so regressions are caught in the pull request.

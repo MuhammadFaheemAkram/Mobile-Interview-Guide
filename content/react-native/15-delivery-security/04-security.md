@@ -80,7 +80,7 @@ React Native has no secure storage of its own. You pick a library that wraps the
 
 | Storage | Backed by | Encrypted at rest | Use for |
 | --- | --- | --- | --- |
-| AsyncStorage | Files or SQLite in the app sandbox | Only by the OS file encryption when the device is locked | Non-sensitive preferences, cache |
+| AsyncStorage | Files or SQLite in the app sandbox | Only by the OS file encryption, normally open from the first unlock after a restart | Non-sensitive preferences, cache |
 | MMKV | Memory-mapped files | Optional, with a key you supply | Fast non-sensitive state, or sensitive data if the key itself lives in the Keychain or Keystore |
 | `expo-secure-store` | iOS Keychain; Android Keystore-protected encrypted storage | Yes | Tokens, small secrets, with optional biometric requirement |
 | `react-native-keychain` | iOS Keychain; Android Keystore with several storage options | Yes | Tokens and credentials with fine-grained access control (biometry, passcode, current biometric set) |
@@ -109,7 +109,7 @@ Then:
 There are two ways to "protect with Face ID":
 
 1. **Boolean gate.** Call `LocalAuthentication.authenticateAsync()` and, if it returns `success: true`, read the token from storage. An attacker with Frida hooks the function to return success. The token was readable all along.
-2. **Key-bound access.** Store the secret with an access control that requires biometry (`requireAuthentication` in `expo-secure-store`, or an access control such as `BIOMETRY_CURRENT_SET` in `react-native-keychain`). The operating system releases the item only after a successful biometric check, inside the Secure Enclave or Keystore. Hooking JavaScript does not help, because the data never left the secure hardware without the check.
+2. **Key-bound access.** Store the secret with an access control that requires biometry (`requireAuthentication: 'biometry'` in `expo-secure-store`, `true` before SDK 59, or an access control such as `BIOMETRY_CURRENT_SET` in `react-native-keychain`). The operating system releases the item only after a successful biometric check, inside the Secure Enclave or Keystore. Hooking JavaScript does not help, because the data never left the secure hardware without the check.
 
 For high-value actions (payments, changing a payout account) the strongest pattern is a **server challenge signed by a hardware-backed key** that requires biometry. The server verifies the signature with the public key registered at enrolment. This also proves the request came from the enrolled device.
 
@@ -121,7 +121,7 @@ For high-value actions (payments, changing a payout account) the strongest patte
 React Native's `fetch` and `XMLHttpRequest` (and so axios) run on the platform stacks: `NSURLSession` on iOS and OkHttp on Android. So platform transport rules apply:
 
 - **iOS App Transport Security** blocks plain HTTP and weak TLS by default. Exceptions go in `Info.plist`. A blanket `NSAllowsArbitraryLoads` is a review flag and a real risk.
-- **Android network security config** (`res/xml/network_security_config.xml`) blocks cleartext by default since Android 9 (API 28) and controls which certificate authorities are trusted. Since Android 7, user-installed CAs are not trusted by apps unless the config says so. Debug builds often add `<debug-overrides>` to trust user CAs for proxy tools, which must never reach release.
+- **Android network security config** (`res/xml/network_security_config.xml`) blocks cleartext by default since Android 9 (API 28) and controls which certificate authorities are trusted. Since Android 7, user-installed CAs are not trusted by apps unless the config says so. To use proxy tools in debug builds, trust user CAs inside `<debug-overrides>`, which the system ignores when the app is not debuggable; never add them to the base config.
 
 ### Certificate and public-key pinning
 
@@ -140,10 +140,10 @@ Options in React Native:
 
 Two traps specific to React Native:
 
-- Pinning covers only traffic that goes through the platform stack your configuration touches. Native SDKs (analytics, payments, maps) that bring their own HTTP clients are **not** pinned by a JS library. WebViews are not pinned either.
+- Pinning covers only traffic that goes through the platform stack your configuration touches. Native SDKs (analytics, payments, maps) that bring their own HTTP clients are **not** pinned by a JS library. WebViews are not pinned either. Expo replaces the global `fetch` with its own implementation since SDK 56, and the library's README does not mention it, so prove coverage with a deliberately wrong pin on both platforms.
 - With Expo development builds, the dev client's network inspector can interfere with pinning on iOS; test pinning in a release-like build.
 
-**Should you pin at all?** It is a trade-off. Pinning protects against a narrow but real threat, and it can **brick the app** if your server key changes without a matching release. Many large apps now rely on standard validation instead, helped by Certificate Transparency, which Apple platforms enforce for publicly trusted certificates. A senior answer: pin when the threat model includes targeted interception (banking, payments, health, enterprise apps in hostile networks), pin public keys with a backup, set an expiry so an old app fails open rather than failing forever, monitor pin failures, and have a runbook for rotation. Otherwise rely on TLS plus ATS and network security config.
+**Should you pin at all?** It is a trade-off. Pinning protects against a narrow but real threat, and it can **brick the app** if your server key changes without a matching release. Many large apps now rely on standard validation instead, helped by Certificate Transparency, which Apple platforms enforce for publicly trusted certificates and Android enables by default for apps targeting Android 17. A senior answer: pin when the threat model includes targeted interception (banking, payments, health, enterprise apps in hostile networks), pin public keys with a backup, set an expiry so an old app fails open rather than failing forever, monitor pin failures, and have a runbook for rotation. Otherwise rely on TLS plus ATS and network security config.
 
 > [!WARNING]
 > Pinning does not stop someone who controls the device. With a rooted or jailbroken phone, Frida scripts disable pinning in one command. Pinning protects honest users on hostile networks; it is not anti-reverse-engineering.
@@ -207,12 +207,12 @@ sequenceDiagram
 
 **WebViews** (`react-native-webview`) are a browser inside your app with a bridge back to your code:
 
-- Restrict navigation with `originWhitelist` and `onShouldStartLoadWithRequest`.
+- Restrict navigation with `originWhitelist` and `onShouldStartLoadWithRequest`. The whitelist is only a prefix match (`https://help.example.com` also lets `https://help.example.com.evil.com` through), so compare the exact origin in the callback.
 - Treat every `onMessage` payload as untrusted; check `event.nativeEvent.url` and validate the message shape.
 - Do not inject tokens into pages you do not control. If a page needs auth, use a short-lived, scoped token.
 - On Android, keep file access off unless you need it (`allowFileAccess`, `allowFileAccessFromFileURLs`, `allowUniversalAccessFromFileURLs`).
 
-**Screenshots and the app switcher.** On Android, `FLAG_SECURE` blocks screenshots, screen recording and the recent-apps thumbnail for a window. On iOS you cannot block screenshots, but you can cover sensitive content when the app goes to the background (the app switcher snapshot) and react to screen capture. In Expo, `expo-screen-capture` exposes prevention and detection APIs.
+**Screenshots and the app switcher.** On Android, `FLAG_SECURE` blocks screenshots, screen recording and the recent-apps thumbnail for a window. iOS has no official API to block screenshots (libraries use a secure text field trick), but you can cover sensitive content when the app goes to the background (the app switcher snapshot) and react to screen capture. In Expo, `expo-screen-capture` exposes prevention and detection APIs.
 
 **Clipboard and keyboard.** Avoid copying secrets to the clipboard; if you must (a one-time recovery code), clear it after a short time. Mark password fields with `secureTextEntry` and set `autoComplete` and `textContentType` correctly so password managers work and keyboards do not learn the value.
 
@@ -306,6 +306,8 @@ const INSTALL_MARKER = 'app.installMarker';
 
 // AsyncStorage is deleted with the app; the iOS Keychain is not.
 // If the marker is missing, this is a fresh install, so wipe anything the Keychain kept.
+// Adding this to an app that is already live? Existing users have no marker either: first check
+// for another key the old versions wrote, or the update signs everyone out.
 export async function clearKeychainOnFreshInstall(): Promise<void> {
   const marker = await AsyncStorage.getItem(INSTALL_MARKER);
   if (marker === null) {
@@ -327,7 +329,7 @@ const VAULT_KEY = 'vault.paymentSecret';
 // Hooking JavaScript cannot skip this, because the check happens in secure hardware.
 export async function saveVaultSecret(secret: string): Promise<void> {
   await SecureStore.setItemAsync(VAULT_KEY, secret, {
-    requireAuthentication: true,
+    requireAuthentication: 'biometry', // before SDK 59: true
     authenticationPrompt: 'Confirm to unlock payments',
     keychainAccessible: SecureStore.WHEN_PASSCODE_SET_THIS_DEVICE_ONLY,
   });
@@ -336,11 +338,12 @@ export async function saveVaultSecret(secret: string): Promise<void> {
 export async function readVaultSecret(): Promise<string | null> {
   try {
     return await SecureStore.getItemAsync(VAULT_KEY, {
-      requireAuthentication: true,
+      requireAuthentication: 'biometry',
       authenticationPrompt: 'Confirm to unlock payments',
     });
   } catch {
-    // User cancelled, too many attempts, or biometrics changed and the key was invalidated.
+    // The prompt failed: user cancelled, or too many attempts. The value is still stored.
+    // (If biometrics changed, the key is invalidated and getItemAsync resolves with null.)
     return null;
   }
 }
@@ -389,7 +392,8 @@ export async function enablePinning(): Promise<void> {
 ```xml
 <!-- android/app/src/main/res/xml/network_security_config.xml -->
 <network-security-config>
-  <!-- No cleartext anywhere. -->
+  <!-- No cleartext anywhere. Debug builds load the bundle from Metro over HTTP, so give them
+       their own copy in src/debug/res/xml that permits it. -->
   <base-config cleartextTrafficPermitted="false" />
 
   <domain-config>
@@ -415,7 +419,9 @@ export async function enablePinning(): Promise<void> {
 // linking/parseDeepLink.ts
 import { z } from 'zod';
 
-const ALLOWED_HOSTS = new Set(['example.com', 'www.example.com']);
+// Compare origins, not hostnames: React Native's own URL class parses `hostname` loosely and
+// reads https://evil.com\@example.com/ as example.com.
+const ALLOWED_ORIGINS = new Set(['https://example.com', 'https://www.example.com']);
 
 const orderParams = z.object({
   orderId: z.string().regex(/^[A-Z0-9]{8,20}$/),
@@ -434,7 +440,7 @@ export function parseDeepLink(raw: string): DeepLinkTarget {
     return { kind: 'home' };
   }
 
-  if (url.protocol !== 'https:' || !ALLOWED_HOSTS.has(url.hostname)) {
+  if (!ALLOWED_ORIGINS.has(url.origin)) {
     return { kind: 'home' };
   }
 
@@ -463,6 +469,15 @@ const HELP_ORIGIN = 'https://help.example.com';
 
 type HelpMessage = { type: 'openTicket'; ticketId: string };
 
+// startsWith would also accept https://help.example.com.evil.com, so compare origins.
+function isHelpOrigin(url: string): boolean {
+  try {
+    return new URL(url).origin === HELP_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
 function isHelpMessage(value: unknown): value is HelpMessage {
   return (
     typeof value === 'object' &&
@@ -474,15 +489,15 @@ function isHelpMessage(value: unknown): value is HelpMessage {
 
 export function HelpCentreWebView({ onOpenTicket }: { onOpenTicket: (id: string) => void }) {
   const onShouldStartLoad = (request: ShouldStartLoadRequest): boolean => {
-    if (request.url.startsWith(HELP_ORIGIN)) return true;
-    // Anything else opens in the system browser, outside our bridge.
-    void Linking.openURL(request.url);
+    if (isHelpOrigin(request.url)) return true;
+    // Other web pages open in the system browser, outside our bridge.
+    if (request.url.startsWith('https://')) Linking.openURL(request.url).catch(() => {});
     return false;
   };
 
   const onMessage = (event: WebViewMessageEvent) => {
     // Only trust messages from our own origin, and only known shapes.
-    if (!event.nativeEvent.url.startsWith(HELP_ORIGIN)) return;
+    if (!isHelpOrigin(event.nativeEvent.url)) return;
     let data: unknown;
     try {
       data = JSON.parse(event.nativeEvent.data);
@@ -495,6 +510,7 @@ export function HelpCentreWebView({ onOpenTicket }: { onOpenTicket: (id: string)
   return (
     <WebView
       source={{ uri: `${HELP_ORIGIN}/app` }}
+      // A prefix match; the library itself passes URLs outside it to Linking.
       originWhitelist={[HELP_ORIGIN]}
       onShouldStartLoadWithRequest={onShouldStartLoad}
       onMessage={onMessage}
@@ -591,7 +607,7 @@ It depends on the threat model, and I would say so explicitly. Pinning defends a
 
 The cost is operational risk: if the server key changes and the app does not know the new pin, every installed version fails to connect, and you cannot fix it without a store release. So if we pin, I pin SPKI hashes with at least one backup key whose private part is stored offline, set an expiry so very old builds fail open instead of failing forever, monitor pin failures, and agree a rotation runbook with the backend and security teams.
 
-If the threat model does not justify that, I rely on TLS, ATS, Android's network security config, plus the Certificate Transparency enforcement that Apple platforms already apply.
+If the threat model does not justify that, I rely on TLS, ATS, Android's network security config, plus the Certificate Transparency checks that Apple platforms enforce and Android 17 turns on by default for apps that target it.
 
 ### Q6. How would you implement pinning in a React Native app?
 
@@ -617,7 +633,7 @@ async function unlockWallet() {
 
 Three things. The token is in AsyncStorage, which is not secure storage, so anyone with file access reads it without any biometric check. The biometric result is a boolean returned to JavaScript, so on a compromised device hooking `authenticateAsync` to return success bypasses it. And the token is passed as a navigation param, which can end up in navigation state persistence, logs or analytics screen tracking.
 
-The fix is to store the token in the Keychain or Keystore with an access control that requires biometry (`requireAuthentication` in `expo-secure-store`, or a biometric access control in `react-native-keychain`), read it inside the data layer and keep it in memory, and pass only an identifier through navigation. For payments, I would go further and sign a server challenge with a biometric-protected hardware key.
+The fix is to store the token in the Keychain or Keystore with an access control that requires biometry (`requireAuthentication: 'biometry'` in `expo-secure-store`, or a biometric access control in `react-native-keychain`), read it inside the data layer and keep it in memory, and pass only an identifier through navigation. For payments, I would go further and sign a server challenge with a biometric-protected hardware key.
 
 ### Q8. How useful is jailbreak and root detection?
 
@@ -703,7 +719,7 @@ export const config = {
 // session.ts
 import AsyncStorage from '@react-native-async-storage/async-storage';
 export async function saveSession(token: string, refresh: string) {
-  await AsyncStorage.multiSet([['token', token], ['refresh', refresh]]);
+  await AsyncStorage.setMany({ token, refresh });
   console.log('Saved session', token, refresh);
 }
 
@@ -725,7 +741,8 @@ Linking.addEventListener('url', async ({ url }) => {
 ```typescript
 // linking.ts (fixed)
 Linking.addEventListener('url', ({ url }) => {
-  const target = parseDeepLink(url);             // allow-listed hosts and schema-validated params
+  // parseDeepLink, extended with a payRequest target: allow-listed origins, validated params
+  const target = parseDeepLink(url);
   if (target.kind === 'payRequest') {
     // Show the request; nothing is sent until the user confirms on this screen.
     navigationRef.navigate('ConfirmPayment', { requestId: target.requestId });

@@ -311,7 +311,7 @@ jobs:
       message: 'Main ${{ github.sha }}'
 ```
 
-Two things a reviewer should notice. Each platform decides independently, because a change in an iOS-only config plugin changes only the iOS fingerprint. And the update starts as a 10% rollout, so a bad JavaScript change reaches a tenth of users before someone raises it with `eas update:edit` or an `update-rollout` job.
+Two things a reviewer should notice. Each platform decides independently, because a change in an iOS-only config plugin changes only the iOS fingerprint. And the update starts as a 10% rollout, so a bad JavaScript change reaches a tenth of users before someone raises it with `eas update:edit` or an `update-rollout` job. Until that rollout is finished or reverted, the next merge with the same fingerprint cannot publish: only one rollout can be active per branch, platform and runtime version, so the update job stops with an error unless the CLI is told to end the active rollout (`--force-end-active-rollout`).
 
 > [!WARNING]
 > Publishing every merge to production as an OTA update is continuous delivery to users, with no QA step. Many teams publish merges to a `staging` or `beta` channel automatically and promote to `production` from a release branch, a tag, or after a `require-approval` job. Decide this as a release policy, not as a side effect of a YAML file.
@@ -324,7 +324,7 @@ name: Preview update
 
 on:
   push:
-    branches: ['*', '!main']
+    branches: ['**', '!main']   # ** also matches names with a slash, such as feature/basket
 
 jobs:
   publish_preview_update:
@@ -485,13 +485,13 @@ platform :android do
     end
     next_code = (codes.max || 0) + 1
 
+    ENV["VERSION_CODE"] = next_code.to_s   # read by defaultConfig in android/app/build.gradle
     gradle(
       project_dir: "android",
       task: "bundle",
       flavor: "prod",
       build_type: "Release",
       properties: {
-        "android.injected.version.code" => next_code,
         "RIDES_UPLOAD_STORE_FILE" => "upload.keystore",
         "RIDES_UPLOAD_STORE_PASSWORD" => ENV.fetch("UPLOAD_STORE_PASSWORD"),
         "RIDES_UPLOAD_KEY_ALIAS" => ENV.fetch("UPLOAD_KEY_ALIAS"),
@@ -550,7 +550,7 @@ platform :ios do
 end
 ```
 
-The Android lane computes the next `versionCode` from Play itself and injects it through the Android Gradle plugin's `android.injected.version.code` property, which overrides `defaultConfig.versionCode` for that build without editing files.
+The Android lane computes the next `versionCode` from Play itself and passes it in the `VERSION_CODE` environment variable, which `defaultConfig.versionCode` reads (see the Build Configuration, Environments and Signing topic), so no file is edited.
 
 ### EAS Build hooks and an npm script for source maps
 
@@ -817,7 +817,7 @@ For each change on a release branch, say whether it needs a store build or can s
 | (c) Permission text | Store build | Lives in Info.plist and the manifest; native config cannot change over the air |
 | (d) New screen from existing components | OTA update | Pure JavaScript, as long as it uses no native module the build lacks |
 | (e) Version bump in SDK 58 | OTA update, but usually paired with a store release | Since SDK 58 the `balanced` fingerprint preset ignores version fields, so the runtime version does not change |
-| (f) Patch to native code in a library | Store build, and verify the fingerprint saw it | With the `balanced` preset, native modules are hashed by name and version, so an edit inside `node_modules` may not change the hash; make the patch file part of the fingerprint (extra sources or the `strict` preset) and check with `eas fingerprint:compare` |
+| (f) Patch to native code in a library | Store build, and verify the fingerprint saw it | With the `balanced` preset, native modules are hashed by name and version, so the edit inside `node_modules` is invisible. The fingerprint does hash the project's `patches/` folder, where `patch-package` writes, but not patches kept elsewhere (Yarn's `.yarn/patches`, a monorepo root); add those as extra sources and check with `eas fingerprint:compare` |
 
 Case (f) is the trap: the automatic decision is only as good as what the fingerprint hashes, so a senior engineer knows its blind spots.
 

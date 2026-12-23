@@ -46,14 +46,14 @@ Before any of these, ask the cheaper questions: can the server do it, can it be 
 `InteractionManager.runAfterInteractions(cb)` was React Native's original answer to "do this after the navigation animation". Touches and JS-driven animations registered "interaction handles", and queued callbacks ran only when no handles were open. Its history matters because legacy code is full of it:
 
 - The documentation marks it **deprecated** from React Native 0.80 with the guidance "avoid long-running work and use `requestIdleCallback` instead".
-- By 0.86 the implementation had become a **stub**: `runAfterInteractions` scheduled the callback with `setImmediate` straight away, `createInteractionHandle` returned a dummy value and tracked nothing, and `setDeadline` did nothing. Code that relied on it to wait for a transition had silently lost that protection.
+- The same release changed its behaviour to that of `setImmediate`, so the implementation was only a **stub**: `runAfterInteractions` scheduled the callback with `setImmediate` straight away, `createInteractionHandle` returned a dummy value and tracked nothing, and `setDeadline` did nothing. Code that relied on it to wait for a transition had silently lost that protection.
 - **React Native 0.87 removed it.** The release notes say to use `requestIdleCallback` instead.
 
 The lesson interviewers like: modern navigation transitions run natively (native stack, native tabs) or on the UI thread (Reanimated), so "wait until animations are done" lost most of its meaning. What you actually need is "do not run heavy JavaScript while the user is waiting for the next frame", and `requestIdleCallback` is not a drop-in replacement for the old semantics: it waits for idle time on the JS thread, not for a navigation transition to end. When you truly need "after the transition", use the navigator's own event, for example `transitionEnd` on a native stack screen.
 
 #### `requestIdleCallback`
 
-`requestIdleCallback(cb, { timeout })` runs `cb` when the JS thread has no more urgent work, passing a deadline object with `timeRemaining()` (milliseconds left in the idle period) and `didTimeout`. The `timeout` option guarantees the callback eventually runs even if the thread is never idle. `cancelIdleCallback(id)` cancels it. React Native implements it as the web-spec global; do not assume identical idle-period lengths to a browser, and measure `timeRemaining()` on a real device before relying on large values.
+`requestIdleCallback(cb, { timeout })` runs `cb` when the JS thread has no more urgent work, passing a deadline object with `timeRemaining()` (milliseconds left in the idle period) and `didTimeout`. The `timeout` option guarantees the callback eventually runs even if the thread is never idle. `cancelIdleCallback(id)` cancels it. React Native implements it as a global with the web API's shape, but it has no real idle periods: every callback gets its own 50 ms deadline, so `timeRemaining()` is a fixed budget counting down, not a measure of how free the thread is. Stopping earlier than 50 ms is your job if a frame matters.
 
 Good uses: prefetching the next screen's data, warming caches, sending analytics batches, building secondary indexes. Bad uses: anything the user is waiting for.
 
@@ -74,7 +74,7 @@ What React cannot do is interrupt **your** code: a 300 ms `sort` inside a compon
 
 ### Running JavaScript on another thread: worklets
 
-`react-native-worklets`, from Software Mansion, started as the engine inside Reanimated and is now a standalone package (Reanimated 4 depends on it). The current line in December 2026 is **0.14**. It provides additional JavaScript runtimes and a Babel plugin that turns functions marked with a `'worklet'` directive into code that can be shipped to those runtimes.
+`react-native-worklets`, from Software Mansion, started as the engine inside Reanimated and is now a standalone package (Reanimated 4 depends on it). The current line in December 2026 is **0.15**. It provides additional JavaScript runtimes and a Babel plugin that turns functions marked with a `'worklet'` directive into code that can be shipped to those runtimes.
 
 #### Runtime kinds
 
@@ -86,14 +86,14 @@ What React cannot do is interrupt **your** code: a 300 ms `sort` inside a compon
 
 Each worklet runtime is a separate JavaScript runtime with its own heap. It shares no memory with the RN runtime or with other worklet runtimes by default, and it has no access to React, your components or most React Native APIs.
 
-#### The threading API in Worklets 0.14
+#### The threading API in Worklets 0.15
 
 | Function | Target | Returns | Notes |
 | --- | --- | --- | --- |
 | `scheduleOnUI(worklet, ...args)` | UI runtime | `void` | Fire and forget. Replaces the deprecated `runOnUI` |
 | `runOnUIAsync(worklet, ...args)` | UI runtime | `Promise` of the result | Await a value computed on the UI runtime |
 | `runOnUISync(worklet, ...args)` | UI runtime | The result | **Blocks the calling thread** until done |
-| `createWorkletRuntime(config)` | New worker runtime | `WorkletRuntime` | Options include `name`, `initializer`, `enableEventLoop` (timers, `queueMicrotask`), `enableNetworking` (`fetch`, XHR, and WebSocket since 0.14) |
+| `createWorkletRuntime(config)` | New worker runtime | `WorkletRuntime` | Options include `name`, `initializer`, `enableEventLoop` (timers, `queueMicrotask`), `enableNetworking` (`fetch`, XHR, and WebSocket since 0.14; Bundle Mode only). Both default to on |
 | `scheduleOnRuntime(runtime, worklet, ...args)` | Worker runtime | `void` | Queued on the runtime's async queue. Replaces `runOnRuntime` |
 | `runOnRuntimeAsync(runtime, worklet, ...args)` | Worker runtime | `Promise` of the result | Available since 0.8 |
 | `runOnRuntimeSync(runtime, worklet, ...args)` | Worker runtime | The result | Blocks the caller |
@@ -103,11 +103,11 @@ The naming convention is worth remembering: `schedule*` is fire and forget, `run
 
 #### What crosses the boundary
 
-When you schedule a worklet, the Babel plugin has already recorded which outer variables the function captures. At scheduling time, those captured values and the arguments are **serialised and copied** into the target runtime. The worklet sees a snapshot; later changes on the JS thread are not visible, and changes the worklet makes to its copies are not visible to the JS thread. The return value is copied back the same way. It is message passing with automatic closure capture, which is exactly the Dart isolate model with nicer syntax.
+When you schedule a worklet, the Babel plugin has already recorded which outer variables the function captures. At scheduling time, those captured values and the arguments are **serialised and copied** into the target runtime. (Calls to the UI runtime are batched to the end of the current task, so never mutate an object you have just passed. In development Worklets freezes such objects to catch it: writing to a key only warns, `push` throws.) The worklet sees a snapshot; later changes on the JS thread are not visible, and changes the worklet makes to its copies are not visible to the JS thread. The return value is copied back the same way. It is message passing with automatic closure capture, which is exactly the Dart isolate model with nicer syntax.
 
 Two consequences matter for performance:
 
-- **Copying is not free and happens on the sending thread.** Sending a 20 MB array into a worker runtime costs JS-thread time to serialise it. If the data is large, the worker should load it itself (from the network with `enableNetworking`, from a file, or from a native database) and send back only the small result.
+- **Copying is not free and happens on the sending thread.** Sending a 20 MB array into a worker runtime costs JS-thread time to serialise it. If the data is large, the worker should load it itself (from the network in Bundle Mode, or through a native module that is available in its runtime) and send back only the small result.
 - **Functions cross only if they are worklets.** A worklet can call other worklets it captures. It cannot call an arbitrary library function unless that code is available in its runtime.
 
 For the cases where copying is wrong, Worklets offers explicit shared-memory primitives:
@@ -119,7 +119,7 @@ These are locks and shared state, with all the usual hazards, introduced deliber
 
 #### Bundle Mode versus Legacy Eval Mode
 
-By default (**Legacy Eval Mode**), a worklet runtime receives only the worklet functions you send it, so worklets cannot import modules and many threading functions are callable only from the RN runtime. **Bundle Mode** is an opt-in setup (a `bundleMode: true` option on the Worklets Babel plugin plus a Metro config wrapper, and at the time of writing some recommended Metro patches) in which every runtime has access to the full JavaScript bundle. That lets worklets use imported code and lets runtimes call each other more freely, and some features, such as the networking module added in 0.13, need it. It is newer and more involved to set up, so treat it as an explicit architectural decision rather than a default.
+By default (**Legacy Eval Mode**), a worklet runtime receives only the worklet functions you send it, so worklets cannot import modules and many threading functions are callable only from the RN runtime. **Bundle Mode** is an opt-in setup (a `bundleMode: true` option on the Worklets Babel plugin plus a Metro config wrapper; with Metro 0.87.4 or newer the Metro patches of earlier versions are no longer needed) in which every runtime has access to the full JavaScript bundle. That lets worklets use imported code and lets runtimes call each other more freely, and some features, such as the networking module added in 0.13, need it. It is newer and more involved to set up, so treat it as an explicit architectural decision rather than a default.
 
 #### Other multithreading options
 
@@ -163,24 +163,24 @@ Here the constraint is the operating system, and both platforms are designed to 
 
 | Mechanism | Time you get | Who decides when |
 | --- | --- | --- |
-| `beginBackgroundTask` | A short grace period to finish work in progress (tens of seconds, not guaranteed) | Starts immediately on backgrounding |
+| `beginBackgroundTask` | A short grace period to finish work in progress (tens of seconds, not guaranteed) | You call it before the app is suspended; iOS sets the limit |
 | `BGTaskScheduler` app refresh task | Around 30 seconds | iOS, based on usage patterns; may be hours apart or never |
 | `BGTaskScheduler` processing task | Minutes, often while charging and idle | iOS |
 | Background `URLSession` transfers | The transfer itself continues even while the app is suspended or terminated by the system | The system; the app is woken when it finishes |
 | Silent push (`content-available`) | About 30 seconds | Your server sends, iOS throttles |
-| Background modes (audio, location, VoIP) | Continuous, for apps that genuinely need them | App Review |
+| Background modes (audio, location) | Continuous while playing or tracking, for apps that genuinely need them | You start it; App Review checks the need |
 
 If the user force-quits the app from the app switcher, iOS will not launch it for background fetch until the user opens it again.
 
 **Android.** WorkManager is the standard for deferrable work: periodic work with a minimum interval of 15 minutes, constraints (network, charging), persistence across reboots, and vendor-specific battery optimisations that can delay it. Long-running user-visible work uses a **foreground service** with a notification, which since Android 14 must declare a service type. **Headless JS** is React Native's own Android mechanism for running a JavaScript task (registered with `AppRegistry.registerHeadlessTask`) from a service when the app is not in the foreground.
 
-**What React Native adds.** A background task that needs JavaScript must start (or reuse) a JavaScript runtime, load the bundle and run your task inside the OS budget. On a cold start that is a large fraction of a 30-second iOS window. So background tasks must be small, idempotent, persist their progress, and never assume they will run on schedule.
+**What React Native adds.** A background task that needs JavaScript must start (or reuse) a JavaScript runtime, load the bundle and run your task inside the OS budget. On a cold start that is a large fraction of a 30-second iOS refresh window. So background tasks must be small, idempotent, persist their progress, and never assume they will run on schedule.
 
 #### `expo-background-task`
 
 The Expo module for deferrable periodic work, which replaced the deprecated `expo-background-fetch`:
 
-- Uses **WorkManager** on Android and **`BGTaskScheduler`** on iOS. JavaScript runs through `expo-task-manager`.
+- Uses **WorkManager** on Android and a **`BGTaskScheduler`** processing task on iOS (so runs can last minutes, but iOS can end one at any time). Both require a network connection. JavaScript runs through `expo-task-manager`.
 - The task is defined with `TaskManager.defineTask(name, fn)` **in the global scope** (module level), not inside a component, because the OS may start the app headlessly with no React tree. Registration (`BackgroundTask.registerTaskAsync(name, { minimumInterval })`) can happen anywhere.
 - `minimumInterval` is in **minutes**, defaults to 12 hours, and cannot go below 15 minutes. It is a minimum: the OS decides the real schedule, and on iOS short intervals are often ignored.
 - One worker runs all registered JavaScript tasks, and the last registered task's interval sets the worker's schedule.
@@ -355,7 +355,7 @@ export function PrimeCounter() {
   return (
     <View>
       <Button title="Count primes up to 5 million" onPress={start} />
-      <Text>{result === null ? 'Working, the UI stays responsive' : `${result} primes`}</Text>
+      <Text>{result === null ? 'No result yet' : `${result} primes`}</Text>
     </View>
   );
 }
@@ -410,8 +410,8 @@ const OUTBOX_SYNC = 'outbox-sync';
 // Must be at module scope: the OS can start the app headlessly with no React tree.
 TaskManager.defineTask(OUTBOX_SYNC, async () => {
   try {
-    // Keep it short and idempotent: iOS may give you about 30 seconds in total,
-    // including the time to start the JS runtime.
+    // Keep it short and idempotent: the system can end the run at any time,
+    // and starting the JS runtime uses part of it.
     await flushOutbox({ timeBudgetMs: 15_000 });
     return BackgroundTask.BackgroundTaskResult.Success;
   } catch {
@@ -421,7 +421,7 @@ TaskManager.defineTask(OUTBOX_SYNC, async () => {
 
 export async function enableOutboxSync() {
   const status = await BackgroundTask.getStatusAsync();
-  if (status === BackgroundTask.BackgroundTaskStatus.Restricted) return false; // user or OS disabled it
+  if (status === BackgroundTask.BackgroundTaskStatus.Restricted) return false; // iOS simulator, Expo Go or web
 
   if (!(await TaskManager.isTaskRegisteredAsync(OUTBOX_SYNC))) {
     // Minutes. A hint, not a schedule: the OS decides when (if ever) it runs.
@@ -450,8 +450,11 @@ BackgroundFetch.registerHeadlessTask(async ({ taskId, timeout }) => {
     BackgroundFetch.finish(taskId);           // out of time: stop immediately
     return;
   }
-  await flushOutbox({ timeBudgetMs: 20_000 });
-  BackgroundFetch.finish(taskId);
+  try {
+    await flushOutbox({ timeBudgetMs: 20_000 });
+  } finally {
+    BackgroundFetch.finish(taskId);           // also when the flush throws
+  }
 });
 
 export async function configureBackgroundFetch() {
@@ -464,8 +467,11 @@ export async function configureBackgroundFetch() {
       requiredNetworkType: BackgroundFetch.NETWORK_TYPE_ANY,
     },
     async (taskId) => {
-      await flushOutbox({ timeBudgetMs: 20_000 });
-      BackgroundFetch.finish(taskId);         // always finish, or the OS penalises the app
+      try {
+        await flushOutbox({ timeBudgetMs: 20_000 });
+      } finally {
+        BackgroundFetch.finish(taskId);       // always finish, or the OS penalises the app
+      }
     },
     async (taskId) => {
       BackgroundFetch.finish(taskId);         // the OS is about to end our time
@@ -477,7 +483,7 @@ export async function configureBackgroundFetch() {
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"Use `InteractionManager.runAfterInteractions` to defer heavy work."** It was deprecated, became a stub that no longer waited for interactions (by 0.86 it just used `setImmediate`), and was removed in React Native 0.87. Use the navigator's `transitionEnd` event for "after the transition" and `requestIdleCallback` for "when the JS thread is idle". Neither moves work off the JS thread.
+> **"Use `InteractionManager.runAfterInteractions` to defer heavy work."** It was deprecated, became a stub that no longer waited for interactions (since 0.80 it just behaved like `setImmediate`), and was removed in React Native 0.87. Use the navigator's `transitionEnd` event for "after the transition" and `requestIdleCallback` for "when the JS thread is idle". Neither moves work off the JS thread.
 
 > [!TRAP]
 > **"`await Promise.resolve()` inside a loop yields to the UI."** It yields to other microtasks only. The microtask queue is drained completely before the event loop handles touches, timers or rendering. To yield, schedule a macrotask (`setTimeout(..., 0)`) or an idle callback.
@@ -513,7 +519,7 @@ I decide by asking what the user is waiting for and what the work touches. If th
 
 ### Q2. What happened to `InteractionManager`, and what do you use instead?
 
-`InteractionManager.runAfterInteractions` used to queue callbacks until touches and registered animations had finished, so heavy work would not jank a navigation transition. The docs marked it deprecated from 0.80 with the advice to use `requestIdleCallback`. Its implementation had already become a stub that scheduled callbacks with `setImmediate` and ignored interaction handles, so it no longer waited for anything, and React Native 0.87 removed it.
+`InteractionManager.runAfterInteractions` used to queue callbacks until touches and registered animations had finished, so heavy work would not jank a navigation transition. The docs marked it deprecated from 0.80 with the advice to use `requestIdleCallback`. In the same release its implementation became a stub that scheduled callbacks with `setImmediate` and ignored interaction handles, so it no longer waited for anything, and React Native 0.87 removed it.
 
 Replacements depend on what the code actually meant. "After the screen transition": subscribe to the navigator's transition event, such as `transitionEnd` on a native stack screen. "When the JS thread is idle": `requestIdleCallback` with a `timeout` so it always runs eventually. "Do not block the UI at all": move the work off the JS thread. When migrating, I would not do a find-and-replace to `requestIdleCallback`, because it has different semantics; I would look at each call site and ask which of the three it needs.
 
@@ -549,9 +555,9 @@ counter = 2;
 console.log('JS sees', counter);
 ```
 
-It logs `JS sees 2` first, then `worklet sees 1`. `scheduleOnUI` is fire and forget: it queues the worklet on the UI runtime and returns immediately, so the JS thread carries on and logs first. The worklet captured `counter` when it was scheduled, as a serialised copy with the value 1, so the later assignment on the JS thread is invisible to it.
+It logs `JS sees 2` first, then `worklet sees 1`. `scheduleOnUI` is fire and forget: it queues the worklet on the UI runtime and returns immediately, so the JS thread carries on and logs first. The worklet captured `counter` when the function was created, with the value 1, and that value is copied to the UI runtime, so the later assignment on the JS thread is invisible to it.
 
-Strictly, the relative order of the two logs is a cross-thread timing question, and on a different runtime there is no guarantee. What is guaranteed is the value the worklet sees: the copy taken at scheduling time. In an interview I would say both: "the value is deterministic, the interleaving of logs from two threads is not".
+Strictly, the relative order of the two logs is a cross-thread timing question, and on a different runtime there is no guarantee. What is guaranteed is the value the worklet sees: the captured copy. In an interview I would say both: "the value is deterministic, the interleaving of logs from two threads is not".
 
 ### Q7. When would you use a worker runtime and when a native module?
 
@@ -565,7 +571,7 @@ The deciding questions: where does the data live (if it is in SQLite, query it n
 
 Arguments and captured values are serialised on the sending thread and recreated in the target runtime; the result comes back the same way. For small inputs this is negligible. For large ones it can eat the benefit: serialising tens of megabytes on the JS thread is itself a long task, and the data now exists twice in memory.
 
-So the design rule is to move computation to the data rather than data to the computation. Pass identifiers, file paths or URLs, let the worker load the data itself (worker runtimes can have networking enabled; files and databases can be read natively), and return a small result. If even that is too heavy, the feature belongs in native code where the data never enters JavaScript.
+So the design rule is to move computation to the data rather than data to the computation. Pass identifiers, file paths or URLs, let the worker load the data itself (worker runtimes have `fetch` in Bundle Mode; files and databases can be read natively), and return a small result. If even that is too heavy, the feature belongs in native code where the data never enters JavaScript.
 
 ### Q9. How do worklet runtimes compare with Dart isolates?
 
@@ -635,7 +641,7 @@ Third, guard against regression: a long-task metric for this screen in productio
 
 What problem it solves for us: Bundle Mode gives every runtime the full bundle, so worklets can import shared code and runtimes can call each other more freely, and some features such as worker-runtime networking need it. If our worklets are small animation functions, we do not need it.
 
-Then cost and risk: it changes the Babel and Metro configuration, at the time of writing benefits from Metro patches, and affects Fast Refresh, so I would want to know how it behaves with our monorepo, our Metro version, our upgrade cadence and our CI caching. I would check memory, because each runtime evaluating the full bundle costs more than a runtime holding a few worklets, and startup if runtimes are created early. And ownership: who on the team understands it well enough to debug a "worklet not found" error at release time. My recommendation would be a spike on one feature with measurable benefit, with the configuration isolated so it can be reverted.
+Then cost and risk: it changes the Babel and Metro configuration, needs Metro 0.87.4 or newer, and affects Fast Refresh, so I would want to know how it behaves with our monorepo, our Metro version, our upgrade cadence and our CI caching. I would check memory, because each runtime evaluating the full bundle costs more than a runtime holding a few worklets, and startup if runtimes are created early. And ownership: who on the team understands it well enough to debug a "worklet not found" error at release time. My recommendation would be a spike on one feature with measurable benefit, with the configuration isolated so it can be reverted.
 
 ### Q20. Senior: how would you explain to a product manager why a "sync every 5 minutes in the background" requirement cannot be met as written?
 
@@ -742,7 +748,7 @@ Technicians work offline for hours, editing job records and attaching signatures
 - `InteractionManager` was deprecated (0.80 docs), became a stub that no longer waited for interactions, and was **removed in 0.87**; use navigator transition events and `requestIdleCallback`, chosen per call site.
 - **Chunk** long JavaScript with a time budget and yield with a **macrotask**; microtasks do not yield.
 - React transitions and `<Activity>` reprioritise **rendering**; they cannot split one slow function.
-- **Worklets 0.14**: UI runtime for per-frame work on the main thread, **worker runtimes** (`createWorkletRuntime`, `scheduleOnRuntime`, `runOnRuntimeAsync`) for heavy JavaScript, `scheduleOnRN` to talk back to React; `runOnJS`, `runOnUI` and `runOnRuntime` are deprecated.
+- **Worklets 0.15**: UI runtime for per-frame work on the main thread, **worker runtimes** (`createWorkletRuntime`, `scheduleOnRuntime`, `runOnRuntimeAsync`) for heavy JavaScript, `scheduleOnRN` to talk back to React; `runOnJS`, `runOnUI` and `runOnRuntime` are deprecated.
 - Worklet inputs and captured values are **copied**; copying is JS-thread work, so send small inputs and return small results. `Shareable` and `Synchronizable` are explicit, lock-based exceptions.
 - React Native core has **no Web Workers**; worker runtimes and libraries such as Margelo's React Native Runtimes provide isolate-like parallelism.
 - Native-shaped work (crypto, images, DB, compression) goes to **native modules on their own executors**, resolving promises back to the JS thread.

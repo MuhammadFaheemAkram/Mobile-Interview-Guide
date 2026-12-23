@@ -255,7 +255,8 @@ export function initSentry(): void {
 
   // One binary runs many bundles: tag every event with the JS update it came from.
   Sentry.setTags({
-    'update.id': Updates.updateId ?? 'embedded',
+    // The embedded bundle has an update ID too, so check isEmbeddedLaunch, not a missing ID.
+    'update.id': Updates.isEmbeddedLaunch ? 'embedded' : (Updates.updateId ?? 'none'),
     'update.channel': Updates.channel ?? 'none',
     'update.runtime': Updates.runtimeVersion ?? 'unknown',
   });
@@ -268,7 +269,9 @@ import * as Sentry from '@sentry/react-native';
 import { initSentry } from './observability/sentry';
 import { RootNavigator } from './navigation/RootNavigator';
 
-initSentry();   // as early as possible, before other modules run
+// Before the first render. The imports above have already run: to catch errors in them too,
+// move this call into its own module and import that first in the entry file.
+initSentry();
 
 function App() {
   return (
@@ -297,7 +300,7 @@ module.exports = config;
 
 ```bash
 # After publishing an OTA update with EAS, upload that update's source maps.
-eas update --channel production --message "Fix basket total rounding"
+eas update --channel production --environment production --message "Fix basket total rounding"
 SENTRY_AUTH_TOKEN="$SENTRY_AUTH_TOKEN" npx @sentry/expo-upload-sourcemaps dist
 ```
 
@@ -469,12 +472,17 @@ export async function refreshFlags(
   userId: string,
   signal: AbortSignal,
 ): Promise<Flags> {
-  const response = await fetch(`https://config.example.com/flags?user=${encodeURIComponent(userId)}`, { signal });
-  if (!response.ok) return loadCachedFlags(storage);  // keep last known values on failure
-  const remote = (await response.json()) as Partial<Flags>;
-  const merged = { ...DEFAULTS, ...remote };
-  storage.set(CACHE_KEY, JSON.stringify(merged));
-  return merged;
+  try {
+    const response = await fetch(`https://config.example.com/flags?user=${encodeURIComponent(userId)}`, { signal });
+    if (!response.ok) return loadCachedFlags(storage);
+    const remote = (await response.json()) as Partial<Flags>;
+    if (signal.aborted) return loadCachedFlags(storage);  // a cancelled refresh must not write the cache
+    const merged = { ...DEFAULTS, ...remote };
+    storage.set(CACHE_KEY, JSON.stringify(merged));
+    return merged;
+  } catch {
+    return loadCachedFlags(storage);                 // offline, timeout, bad JSON: keep last known values
+  }
 }
 
 // Stable bucketing for percentage rollouts evaluated on the client:
@@ -532,7 +540,7 @@ export async function evaluate(
 }
 ```
 
-`HealthSource` wraps your crash service's API and `RolloutControl` wraps the Play Developer API, App Store Connect's phased release or the OTA service. Keeping them behind interfaces makes the gate testable with fakes.
+`HealthSource` wraps your crash service's API and `RolloutControl` wraps the Play Developer API or the OTA service. Apple's phased release has fixed daily steps, so there the gate can only pause, resume or release to everyone. Keeping them behind interfaces makes the gate testable with fakes.
 
 ## Pitfalls and interview traps
 
@@ -665,7 +673,7 @@ Investigation: group by main-thread stack, look for our native modules or librar
 
 ### Q15. How do you build an automated release health gate?
 
-A scheduled CI job during the rollout. It reads crash-free sessions and users, ANR rate and maybe startup p75 for the candidate release and the previous one from the crash service's API, waits until there is enough data (a minimum number of sessions), and compares: absolute thresholds as a floor, plus a relative threshold against the baseline. If healthy, it advances the stage (1, 5, 20, 50, 100 percent) through the Play Developer API, App Store Connect's phased release, or the OTA service. If not, it halts and pages the release owner with the numbers.
+A scheduled CI job during the rollout. It reads crash-free sessions and users, ANR rate and maybe startup p75 for the candidate release and the previous one from the crash service's API, waits until there is enough data (a minimum number of sessions), and compares: absolute thresholds as a floor, plus a relative threshold against the baseline. If healthy, it advances the stage (1, 5, 20, 50, 100 percent) through the Play Developer API or the OTA service; Apple's phased release advances by itself on fixed days, so there the gate only pauses or resumes it. If not, it halts and pages the release owner with the numbers.
 
 I keep the metric source and rollout control behind interfaces so the logic is unit-tested with fakes. I also include business metrics where possible (checkout conversion), because a release can be crash-free and still broken. The value is consistency: rollouts no longer depend on someone watching dashboards on a Friday night.
 

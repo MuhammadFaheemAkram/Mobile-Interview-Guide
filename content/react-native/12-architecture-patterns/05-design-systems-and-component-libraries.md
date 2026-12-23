@@ -67,7 +67,7 @@ React Native has no CSS cascade and, natively, no CSS variables. A style object 
 | Approach | How a theme change reaches the screen | Cost of a theme change | Notes |
 | --- | --- | --- | --- |
 | **Theme context** | Components read the theme from context and build styles; a change re-renders consumers | Re-renders every themed component | Simple, no dependency; needs care to avoid recreating styles every render |
-| **Native dynamic colours** | `PlatformColor` and `DynamicColorIOS` resolve in native code when the system appearance changes | No JavaScript re-render | Only for colours; follows the system setting, not an in-app toggle on its own |
+| **Native dynamic colours** | iOS resolves `PlatformColor` and `DynamicColorIOS` again when the appearance changes; Android resolves a `PlatformColor` when the style reaches the native view | No JavaScript re-render on iOS | Only for colours; follows the system setting, not an in-app toggle on its own. On Android, test a theme switch while the screen is open |
 | **Styling library with a native or compiled theme layer** | The library updates styles without a React re-render, or precompiles styles | Low | Adds a dependency and its build integration |
 
 The library landscape in late 2026:
@@ -121,7 +121,7 @@ If every team implements accessibility per screen, it is inconsistent and often 
 | Text scaling | Text respects the user's font size by default; `maxFontSizeMultiplier` is applied only where layout truly cannot grow, such as a tab label |
 | Contrast | Token pairs (foreground on background) are checked against WCAG AA ratios (4.5:1 for body text, 3:1 for large text and UI components) when tokens change |
 | Motion | Animations check the reduced-motion setting (`AccessibilityInfo.isReduceMotionEnabled`, or Reanimated's `useReducedMotion`) |
-| Focus and announcements | Toasts and inline errors announce themselves (`role="alert"` or `AccessibilityInfo.announceForAccessibility`); modals and sheets trap focus |
+| Focus and announcements | Toasts and inline errors announce themselves (`aria-live` on Android, `AccessibilityInfo.announceForAccessibility` on iOS; `role="alert"` alone does not trigger an announcement); modals and sheets trap focus |
 
 The Accessibility & Localisation topic covers the platform details; the design system's job is to make the accessible path the default path.
 
@@ -260,7 +260,7 @@ describe.each(Object.values(themes))('$name theme contrast', (theme) => {
 });
 ```
 
-Running this in CI turns "is dark mode accessible?" from a manual audit into a failing test whenever someone changes a token. With the illustrative palette above, `text.secondary` on the light surface would likely fail AA, which is exactly the kind of issue this test exists to catch.
+Running this in CI turns "is dark mode accessible?" from a manual audit into a failing test whenever someone changes a token. With the illustrative palette above, the dark theme passes and the light theme fails three pairs: `text.secondary` on the surface (3.98), white on `action.primary` (3.60) and the border (1.37). Those are exactly the issues this test exists to catch.
 
 ### Theme provider: system appearance, user override and stable values
 
@@ -276,13 +276,13 @@ const ThemeContext = createContext<Theme>(themes.light);
 const ThemePreferenceContext = createContext<{ preference: Preference; setPreference: (p: Preference) => void } | null>(null);
 
 export function ThemeProvider({ children, initialPreference = 'system' }: { children: ReactNode; initialPreference?: Preference }) {
-  const system = useColorScheme(); // 'light' | 'dark' | null (or 'unspecified' on newer versions); re-renders on OS change
+  const system = useColorScheme(); // 'light' | 'dark' | null; re-renders on OS change
   const [preference, setPreference] = useState<Preference>(initialPreference);
 
   const name = preference === 'system' ? (system === 'dark' ? 'dark' : 'light') : preference;
   const theme = themes[name]; // stable object per theme: consumers re-render only on an actual switch
 
-  // Separate context for the setter, so screens that only change preference do not re-render on theme reads.
+  // Separate context for the preference, so components that only read colours do not depend on it.
   const preferenceValue = useMemo(() => ({ preference, setPreference }), [preference]);
 
   return (
@@ -301,7 +301,7 @@ export function useThemePreference() {
 }
 ```
 
-If the in-app preference should also change native UI that React Native does not render (system alerts, the keyboard appearance, date pickers), call `Appearance.setColorScheme` with the chosen scheme so native components follow it. Persist the preference (for example in MMKV) and read it synchronously before the first render to avoid a flash of the wrong theme.
+If the in-app preference should also change native UI that React Native does not render (system alerts, the keyboard appearance, date pickers), call `Appearance.setColorScheme` with the chosen scheme so native components follow it, and with `'auto'` when the user goes back to "system" (until then `useColorScheme` returns the override, not the system value). Persist the preference (for example in MMKV) and read it synchronously before the first render to avoid a flash of the wrong theme.
 
 ### Styles created once per theme
 
@@ -309,17 +309,17 @@ Building `StyleSheet.create` inside every render, or inline style objects in lis
 
 ```typescript
 // design-system/src/theme/makeStyles.ts
-import { StyleSheet } from 'react-native';
+import { StyleSheet, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native';
 import { useTheme } from './ThemeProvider';
 import type { Theme } from '../tokens/themes';
 
-export function makeStyles<T extends StyleSheet.NamedStyles<T>>(factory: (theme: Theme) => T) {
+export function makeStyles<T extends Record<string, ViewStyle | TextStyle | ImageStyle>>(factory: (theme: Theme) => T) {
   const cache = new WeakMap<Theme, T>(); // one sheet per theme object; garbage-collected with it
   return function useStyles(): T {
     const theme = useTheme();
     let styles = cache.get(theme);
     if (!styles) {
-      styles = StyleSheet.create(factory(theme));
+      styles = StyleSheet.create(factory(theme)) as T;
       cache.set(theme, styles);
     }
     return styles;
@@ -378,7 +378,7 @@ Removing `style` from the public props and offering a narrow `layout` escape hat
 ```tsx
 // design-system/src/components/Button.tsx
 import type { Ref } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, View, type ViewInstance } from 'react-native';
 import { Text } from '../primitives/Text';
 import { Icon, type IconName } from '../primitives/Icon';
 import { useTheme } from '../theme/ThemeProvider';
@@ -392,8 +392,10 @@ const variants = {
 
 const sizes = {
   md: { height: 48, paddingHorizontal: 20, iconSize: 20 },
-  sm: { height: 36, paddingHorizontal: 14, iconSize: 16 }, // visually 36, hit area padded to 44 below
+  sm: { height: 36, paddingHorizontal: 14, iconSize: 16 }, // visually 36, hit area extended below
 } as const;
+
+const MIN_TARGET = Platform.OS === 'android' ? 48 : 44;
 
 type CommonProps = {
   variant?: keyof typeof variants;
@@ -402,7 +404,7 @@ type CommonProps = {
   disabled?: boolean;
   loading?: boolean;
   testID?: string;
-  ref?: Ref<View>; // React 19: ref is a regular prop, no forwardRef needed
+  ref?: Ref<ViewInstance>; // React 19: ref is a regular prop, no forwardRef needed
 };
 
 // A text button may have an icon; an icon-only button must have an accessibility label.
@@ -417,8 +419,8 @@ export function Button(props: ButtonProps) {
   const s = sizes[size];
   const inactive = disabled || loading;
 
-  // Guarantee a 44 point hit area even for the small size.
-  const extra = Math.max(0, (44 - s.height) / 2);
+  // Extend the hit area to the platform minimum even for the small size.
+  const extra = Math.max(0, (MIN_TARGET - s.height) / 2);
 
   return (
     <Pressable
@@ -462,8 +464,8 @@ What the API guarantees:
 
 - An icon-only button without `accessibilityLabel` is a **compile error**, thanks to the discriminated union.
 - Role, disabled and busy states are always announced correctly, because callers cannot set them.
-- The hit area is at least 44 points tall, whatever the visual size.
-- Loading disables presses, which prevents double submissions.
+- The hit area reaches 44 points on iOS and 48 dp on Android, whatever the visual size, as long as the layout leaves that space around it: `hitSlop` does not extend past the parent's bounds.
+- Loading disables presses once it has rendered. A handler that pays or books still needs its own synchronous guard against a fast second tap.
 - Colours come only from semantic tokens, so dark mode and brand themes work without changes.
 
 The `style` callback creates a new object per render; for a button that is fine. In a list row rendered hundreds of times, use the cached-styles helper and pick precomputed styles by pressed state instead.
@@ -521,22 +523,23 @@ import { render, screen, userEvent } from '@testing-library/react-native';
 import { Button } from '../Button';
 import { ThemeProvider } from '../../theme/ThemeProvider';
 
+// render is async in Testing Library 14, so every call is awaited.
 const renderButton = (ui: React.ReactElement) => render(<ThemeProvider>{ui}</ThemeProvider>);
 
-it('is announced as a button with its label', () => {
-  renderButton(<Button label="Book ride" onPress={() => {}} />);
+it('is announced as a button with its label', async () => {
+  await renderButton(<Button label="Book ride" onPress={() => {}} />);
   expect(screen.getByRole('button', { name: 'Book ride' })).toBeOnTheScreen();
 });
 
-it('uses the accessibility label for icon-only buttons', () => {
-  renderButton(<Button icon="close" accessibilityLabel="Close" onPress={() => {}} />);
+it('uses the accessibility label for icon-only buttons', async () => {
+  await renderButton(<Button icon="close" accessibilityLabel="Close" onPress={() => {}} />);
   expect(screen.getByRole('button', { name: 'Close' })).toBeOnTheScreen();
 });
 
 it('ignores presses while loading and reports busy', async () => {
   const user = userEvent.setup();
   const onPress = jest.fn();
-  renderButton(<Button label="Pay" loading onPress={onPress} />);
+  await renderButton(<Button label="Pay" loading onPress={onPress} />);
   const button = screen.getByRole('button', { name: 'Pay' });
   await user.press(button);
   expect(onPress).not.toHaveBeenCalled();
@@ -613,7 +616,7 @@ Components should use semantic tokens because intent is stable while values chan
 
 ### Q3. How do you implement theming and dark mode in React Native, and what are the performance trade-offs?
 
-There are three mechanisms. A **theme context**: components read the current theme and build styles from it; switching themes re-renders themed components. It is simple and dependency-free; the work is keeping theme objects stable and caching style sheets per theme so a switch costs one re-render, not continuous recomputation. **Native dynamic colours** with `PlatformColor` and `DynamicColorIOS`: native code resolves the colour when the system appearance changes, with no JavaScript re-render, but this covers colours only and follows the system setting. **A styling library** that updates styles without re-rendering, such as Unistyles 3, which pushes new styles through its C++ layer on theme changes, or one that precompiles styles, such as Tamagui's compiler.
+There are three mechanisms. A **theme context**: components read the current theme and build styles from it; switching themes re-renders themed components. It is simple and dependency-free; the work is keeping theme objects stable and caching style sheets per theme so a switch costs one re-render, not continuous recomputation. **Native dynamic colours** with `PlatformColor` and `DynamicColorIOS`: iOS resolves the colour again when the system appearance changes, with no JavaScript re-render, but this covers colours only, follows the system setting, and is less automatic on Android, where the colour is resolved when the style is applied. **A styling library** that updates styles without re-rendering, such as Unistyles 3, which pushes new styles through its C++ layer on theme changes, or one that precompiles styles, such as Tamagui's compiler.
 
 For most apps, a context-based theme with stable theme objects and cached styles is fast enough, because users switch theme rarely. I would reach for a library when the app needs instant switches across very large trees, responsive breakpoints and variants at scale, or when the team wants that tooling anyway. I keep the design system's own API independent of the library so the choice can change later.
 
@@ -621,7 +624,7 @@ For most apps, a context-based theme with stable theme objects and cached styles
 
 Read the system scheme with `useColorScheme()`, which re-renders when the OS appearance changes, and store a user preference of `system`, `light` or `dark`. The effective theme is the preference unless it is `system`, in which case it is the system scheme. Persist the preference in synchronous storage such as MMKV and read it before the first render, so the app does not flash the wrong theme on launch.
 
-Native UI that React Native does not render, such as alerts, date pickers and the keyboard, follows the system appearance unless you call `Appearance.setColorScheme` with the user's choice, so I call it whenever the preference changes. I also set the status bar style from the theme, and check that the splash screen and launch background match both themes, which is a native configuration on each platform.
+Native UI that React Native does not render, such as alerts, date pickers and the keyboard, follows the system appearance unless you call `Appearance.setColorScheme` with the user's choice, so I call it whenever the preference changes, and pass `'auto'` for `system` to remove the override. I also set the status bar style from the theme, and check that the splash screen and launch background match both themes, which is a native configuration on each platform.
 
 ### Q5. What is wrong with this component from a design-system point of view?
 
@@ -711,7 +714,7 @@ I also involve feature teams in decisions: a rotating representative in design-s
 </View>
 ```
 
-The text scales up with the user's font setting, which can be roughly three times larger at the largest accessibility sizes on iOS, but the container is fixed at 40 points. The text either overflows the container and overlaps neighbouring content, or it is clipped if a parent clips overflow, and on a narrow screen it may also be truncated horizontally. The design looked fine at the default size, which is why this bug survives reviews.
+The text scales up with the user's font setting, which can be more than three times larger at the largest accessibility size on iOS (about two times on Android), but the container is fixed at 40 points. At that size the text also wraps onto several lines. It overflows the container and overlaps neighbouring content, or it is clipped if a parent clips overflow. The design looked fine at the default size, which is why this bug survives reviews.
 
 The fix is to avoid fixed heights on containers of text: use `minHeight: 40` with vertical padding, let rows wrap or stack vertically at large sizes (`useWindowDimensions().fontScale` can switch a horizontal layout to vertical), and add a Storybook story and screenshot test at the largest font size. Capping `maxFontSizeMultiplier` is acceptable only for a few constrained elements, never for body text like this.
 
@@ -744,7 +747,7 @@ Design the props and implementation outline for a `TextField` design-system comp
 ```tsx
 // design-system/src/components/TextField.tsx
 import { useEffect, useId, useRef, type Ref } from 'react';
-import { AccessibilityInfo, TextInput, View, type TextInputProps } from 'react-native';
+import { AccessibilityInfo, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native';
 import { Text } from '../primitives/Text';
 import { useTheme } from '../theme/ThemeProvider';
 
@@ -753,7 +756,7 @@ export type TextFieldProps = Omit<TextInputProps, 'style' | 'editable' | 'placeh
   helperText?: string;
   errorMessage?: string;        // when present, the field is invalid
   disabled?: boolean;
-  ref?: Ref<TextInput>;
+  ref?: Ref<TextInputInstance>;
 };
 
 export function TextField({ label, helperText, errorMessage, disabled = false, ref, ...inputProps }: TextFieldProps) {
@@ -814,7 +817,7 @@ Users with large ride histories report a visible freeze when they toggle dark mo
 1. **Stop recreating styles.** Replace per-render `StyleSheet.create(factory(theme))` with the cached `makeStyles` helper, so each component builds its sheet once per theme. That removes most of the JavaScript work in the switch.
 2. **Make sure the theme object is stable** (one object per theme) and that the theme context contains only the theme, so the switch is the only thing that triggers these re-renders.
 3. **Reduce what re-renders.** Memoise list rows so that only rows whose props changed re-render on data updates; for the theme switch itself every themed row must update, so the next steps reduce the per-row cost.
-4. **Move colours to native dynamic colours where the switch follows the system**: `PlatformColor` and `DynamicColorIOS` let native code update colours without any JavaScript re-render. For an in-app toggle, combine with `Appearance.setColorScheme` so the native appearance changes, and the dynamic colours follow.
+4. **Move colours to native dynamic colours where the switch follows the system**: `PlatformColor` and `DynamicColorIOS` let iOS update colours without any JavaScript re-render (on Android check that open screens follow). For an in-app toggle, combine with `Appearance.setColorScheme` so the native appearance changes, and the dynamic colours follow.
 5. **Adopt a styling layer that updates without re-rendering**, such as Unistyles 3, if instant switches across very large trees are a product requirement.
 6. **Hide the remaining cost**: run the preference change inside a transition (`startTransition`) so the settings toggle responds immediately, and keep off-screen screens from re-rendering until they are visible, for example with the navigator's lazy loading and freeze-on-blur options.
 

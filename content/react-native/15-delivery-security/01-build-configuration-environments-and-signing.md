@@ -70,7 +70,7 @@ There is no real process environment in a running React Native app. `process.env
 
 - **Expo CLI** reads `.env` files and inlines every variable whose name starts with `EXPO_PUBLIC_` wherever the code says `process.env.EXPO_PUBLIC_NAME`. The access must be static: `process.env[name]` or destructuring `const { EXPO_PUBLIC_API_URL } = process.env` is not replaced. Variables without the prefix are available to `app.config.ts` and build tooling but not to app code.
 - Since Expo SDK 58, Expo CLI sets `NODE_ENV` itself (`development` or `production`) from the command, and that decides which `.env.<mode>` file is loaded. Debug builds use development; every other build, including a custom `Staging` configuration, uses production. So "staging" must not be modelled as a `NODE_ENV` value: it is your own variable, set per build profile.
-- **EAS environment variables** live on Expo's servers in the `development`, `preview` and `production` environments (custom environment names need a paid plan). Each variable has a visibility: **plain text** (visible everywhere), **sensitive** (masked in build and workflow logs, readable in the CLI) or **secret** (never readable outside EAS servers, for tokens a build job needs, such as a private npm token). A build profile picks its environment with the `environment` key, `eas update --environment production` uses the same set for updates, and `eas env:pull` writes non-secret values into a local `.env` file.
+- **EAS environment variables** live on Expo's servers in the `development`, `preview` and `production` environments (custom environment names need a paid plan). Each variable has a visibility: **plain text** (visible everywhere), **sensitive** (masked in build and workflow logs, readable in the CLI) or **secret** (never readable outside EAS servers, for tokens a build job needs, such as a private npm token). A build profile picks its environment with the `environment` key, `eas update --environment production` uses the same set for updates, and `eas env:pull` writes non-secret values into a local file (`.env.local` by default).
 - **Bare React Native** projects often use `react-native-config`, which reads a `.env` file at native build time and exposes the values to JavaScript, to Gradle (`resValue`, `buildConfigField`) and to Info.plist. Which file is used is selected per flavor or per scheme.
 
 > [!WARNING]
@@ -84,7 +84,7 @@ To install development, preview and production builds on the same device, each v
 
 **In bare React Native**, you use the native mechanisms directly:
 
-- Android: `productFlavors` in a flavor dimension, combined with build types, produce variants such as `stagingRelease`. `applicationIdSuffix` gives each flavor its own ID, and per-flavor source sets (`src/staging/res`, `src/staging/google-services.json`) hold resources. The React Native CLI selects one with `npx react-native run-android --mode stagingDebug` (the option was called `--variant` before React Native 0.72).
+- Android: `productFlavors` in a flavor dimension, combined with build types, produce variants such as `stagingRelease`. `applicationIdSuffix` gives each flavor its own ID, and per-flavor source sets (`src/staging/res`, `src/staging/google-services.json`) hold resources. The React Native CLI selects one with `npx react-native run-android --mode stagingDebug` (older CLI versions called the option `--variant`); because the flavor changes the application ID, add `--appIdSuffix staging`, or the CLI installs the app but cannot launch it.
 - iOS: add build configurations (`Debug-Staging`, `Release-Staging`), give each an xcconfig file that sets `PRODUCT_BUNDLE_IDENTIFIER`, display name and any `$(VARIABLE)` used in Info.plist, and create a shared scheme per environment. Run with `npx react-native run-ios --scheme MyApp-Staging --mode Release-Staging`. CocoaPods and Swift Package Manager integration must know about the new configurations (for CocoaPods, map them in the `Podfile` with `project 'MyApp', 'Release-Staging' => :release`), or release-only settings such as optimisation are not applied.
 
 ### Signing on iOS
@@ -100,7 +100,7 @@ Signing on iOS works exactly as in a native app: a distribution certificate (pri
 Android has two keys, and confusing them is a classic interview trap.
 
 - The **app signing key** signs what users install. With **Play App Signing** (required for new apps since app bundles became mandatory in 2021), Google holds this key, builds optimised APKs from your `.aab` and signs them.
-- The **upload key** is yours. You sign the `.aab` with it, Google verifies the upload with it, then re-signs with the app signing key. If the upload key leaks or is lost, the account owner can request an upload key reset from Play Console support; if you had held the app signing key yourself and lost it, you could never update the app again.
+- The **upload key** is yours. You sign the `.aab` with it, Google verifies the upload with it, then re-signs with the app signing key. If the upload key leaks or is lost, the account owner can request an upload key reset in Play Console; if you had held the app signing key yourself and lost it, you could never update the app again.
 
 A keystore file holds the upload key with a store password, an alias and a key password. The React Native template ships a **debug keystore** in `android/app` and, to make first release builds easy, its `release` build type initially points at the debug signing config. You must replace that before publishing. Store the release keystore and passwords outside git: in `~/.gradle/gradle.properties` locally, and as CI secrets (the keystore base64-encoded) in CI. EAS can generate and store an upload keystore for you in the same way it handles iOS credentials.
 
@@ -239,7 +239,7 @@ const raw = {
 };
 
 const schema = z.object({
-  apiUrl: z.string().url(),
+  apiUrl: z.url(),
   sentryDsn: z.string().min(1),
   environment: z.enum(['development', 'staging', 'production']),
   flagsClientKey: z.string().min(1), // a client key, designed to be public
@@ -266,7 +266,7 @@ eas env:set --name EXPO_PUBLIC_API_URL --value https://api.example.com \
   --environment production --visibility plaintext
 eas env:set --name NPM_TOKEN --value "$NPM_TOKEN" \
   --environment production --visibility secret   # used by the build, never inlined
-eas env:pull --environment preview                # write a local .env for debugging preview
+eas env:pull --environment preview                # write .env.local for debugging preview
 ```
 
 > [!TIP]
@@ -282,8 +282,8 @@ apply plugin: "com.facebook.react"
 
 react {
     // Variants listed here load JS from Metro; every other variant gets an embedded,
-    // Hermes-compiled bundle. The default is just "debug", which matches no variant
-    // once flavors exist, so list the flavored debug variants explicitly.
+    // Hermes-compiled bundle. The default is ["debug", "debugOptimized"], which matches no
+    // variant once flavors exist, so list the flavored debug variants explicitly.
     debuggableVariants = ["devDebug", "stagingDebug", "prodDebug"]
 }
 
@@ -303,7 +303,8 @@ android {
             keyPassword "android"
         }
         release {
-            // Values come from ~/.gradle/gradle.properties locally and env variables on CI.
+            // Gradle properties: ~/.gradle/gradle.properties locally; on CI, -P flags or
+            // ORG_GRADLE_PROJECT_RIDES_UPLOAD_... environment variables.
             if (project.hasProperty("RIDES_UPLOAD_STORE_FILE")) {
                 storeFile file(RIDES_UPLOAD_STORE_FILE)
                 storePassword RIDES_UPLOAD_STORE_PASSWORD
@@ -318,6 +319,7 @@ android {
         dev {
             dimension "environment"
             applicationIdSuffix ".dev"
+            // Delete app_name from src/main/res/values/strings.xml, or the build fails on a duplicate.
             resValue "string", "app_name", "Rides Dev"
         }
         staging {
@@ -439,7 +441,7 @@ export function BuildInfo() {
 > Changing native configuration (identifiers, permissions, Info.plist keys, entitlements, plugins) cannot be delivered over the air. If a value lives in native config, a new binary is required. Teams that move a value from native config into `EXPO_PUBLIC_*` should do it deliberately, knowing it will now change with updates.
 
 > [!TRAP]
-> "We added flavors and now every debug build takes minutes longer." The React Native Gradle plugin decides per variant whether to bundle JavaScript into the app using `debuggableVariants`, which defaults to `["debug"]`. With flavors the variants are named `devDebug` or `stagingDebug`, which do not match, so the plugin runs the full production bundling and Hermes compilation for every debug build. List the flavored debug variants explicitly.
+> "We added flavors and now every debug build takes minutes longer." The React Native Gradle plugin decides per variant whether to bundle JavaScript into the app using `debuggableVariants`, which defaults to `["debug", "debugOptimized"]`. With flavors the variants are named `devDebug` or `stagingDebug`, which do not match, so the plugin runs the full production bundling and Hermes compilation for every debug build. List the flavored debug variants explicitly.
 
 > [!TRAP]
 > "We bump `versionCode` by hand in the release PR." Two release branches or a hotfix and a train will collide, and Play rejects an upload whose `versionCode` is not higher than every previous one. Let EAS remote versioning, the CI run number or a timestamp-derived integer generate it.
@@ -478,7 +480,7 @@ Nothing fundamental. I need a distribution certificate with its private key, an 
 
 ### Q7. What is the difference between the upload key and the app signing key on Android?
 
-With Play App Signing, Google keeps the app signing key and uses it to sign the APKs it generates from my app bundle. I sign the `.aab` with an upload key; Google checks the upload against that key and then re-signs. The difference matters in an incident. If the upload key leaks or is lost, the account owner asks Play support to register a new upload key, and users are unaffected. If an app was published without Play App Signing and its signing key is lost, no future build can update the installed app, because Android only installs updates signed with the same key. So Play App Signing is the default, the upload keystore lives in a password manager and in CI secrets, and nobody keeps the only copy on their laptop.
+With Play App Signing, Google keeps the app signing key and uses it to sign the APKs it generates from my app bundle. I sign the `.aab` with an upload key; Google checks the upload against that key and then re-signs. The difference matters in an incident. If the upload key leaks or is lost, the account owner requests an upload key reset in Play Console and registers a new key, and users are unaffected. If an app was published without Play App Signing and its signing key is lost, no future build can update the installed app, because Android only installs updates signed with the same key. So Play App Signing is the default, the upload keystore lives in a password manager and in CI secrets, and nobody keeps the only copy on their laptop.
 
 ### Q8. Where should these values live: bundle identifier, API base URL, maps API key, kill switch for checkout, payment provider secret key?
 
@@ -558,7 +560,7 @@ import { z } from 'zod';
 
 const schema = z.object({
   environment: z.enum(['development', 'staging', 'production']),
-  apiUrl: z.string().url(),
+  apiUrl: z.url(),
   sentryDsn: z.string().min(1),
   stripePublishableKey: z.string().startsWith('pk_'), // publishable keys are designed to be public
 });

@@ -67,7 +67,7 @@ The ideas that hold the design together:
 ### Back-of-envelope numbers
 
 - **Page:** 20 items. With normalised users and media metadata, about 40 to 60 KB of JSON. Parsing and normalising that on the JS thread is a few milliseconds even on a slow phone, so the JSON is not the bottleneck; **rendering cells is**.
-- **Session:** an engaged user scrolls 200 posts. At one 1080 px wide image of about 150 KB each, that is around **30 MB of image downloads**. Serving 720 px to a phone whose slot is 390 pt at 2x (780 px) instead of the 1440 px original halves it. Bucketed sizes also raise CDN cache hit rates.
+- **Session:** an engaged user scrolls 200 posts. At one 1080 px wide image of about 150 KB each, that is around **30 MB of image downloads**. Serving 1080 px to a phone whose slot is 390 pt at 2x (780 px, rounded up to a bucket) instead of a 1440 px original roughly halves the bytes. Bucketed sizes also raise CDN cache hit rates.
 - **Decoded images:** a 1080 x 1350 image decoded is about 5.8 MB in memory (4 bytes per pixel). Thirty decoded images is around 175 MB. **The memory cache must be bounded and images must be decoded at display size**, which expo-image does.
 - **Video:** a 15 s clip at 1.5 Mbps is about 3 MB. Preloading five ahead wastes 15 MB if the user stops. **Preload only the next one, and only its first seconds.** Each live player holds a hardware decoder; low-end Android phones have few. **At most two or three players exist at once.**
 - **Impressions:** 200 posts at a few events each is several hundred events per session. **Batch them** (for example every 30 s or 50 events, and on backgrounding).
@@ -250,9 +250,9 @@ Rules:
 
 ### Pagination, refresh and the "new posts" pill
 
-- **Next page** when the end is within about one screen (`onEndReachedThreshold` around 1). `useInfiniteQuery` guarantees one in-flight `fetchNextPage` at a time; guard with `hasNextPage && !isFetchingNextPage`.
+- **Next page** when the end is within about one screen (`onEndReachedThreshold` around 1). By default a second `fetchNextPage` cancels whatever fetch is in flight, a refresh included, so guard with `hasNextPage && !isFetching`.
 - **De-duplicate across pages by item ID.** A ranked server can occasionally repeat an item at a page boundary; the client filters on flatten.
-- **Refresh resets the session.** A full refetch of an infinite query in TanStack Query refetches every loaded page in sequence with its old cursors, which is wrong for a ranked feed (old cursors belong to an old session). Pull to refresh trims the cache to nothing and fetches a new first page.
+- **Refresh resets the session.** A full refetch of an infinite query in TanStack Query refetches every loaded page in sequence with its old cursors, which is wrong for a ranked feed (old cursors belong to an old session). Pull to refresh trims the cache to one page with a `null` cursor and fetches that again. For the same reason the automatic refetches on focus, reconnect and mount are switched off for this query.
 - **Never insert above the user's position.** While the user is scrolled down, poll `/feed/home/new` occasionally (or receive a push hint) and show a "new posts" pill. Tapping it scrolls to the top and refreshes. FlashList v2's `maintainVisibleContentPosition` keeps the viewport stable if anything above does change size.
 
 ### Optimistic actions: likes, follows, saves
@@ -265,13 +265,14 @@ stateDiagram-v2
   pending --> sending: debounce fires with the final desired state
   sending --> idle: success ingests server entity and clears override
   sending --> pending: tap while sending queues the new desired state
-  sending --> idle: failure restores server state and shows a message
+  sending --> pending: timeout, offline or 5xx keeps the override and retries
+  sending --> idle: a definite rejection restores server state and shows a message
 ```
 
 - **Override first, network later.** The tap sets `postOverrides[id]` to the desired `likedByMe` and adjusted count. Every screen updates in the same frame.
 - **Coalesce taps.** Rapid like, unlike, like is one network call with the final desired state after about 400 ms. A tap during an in-flight request queues one more call with the newest desired state.
 - **Idempotent desired-state calls** (PUT or DELETE) with an idempotency key per call. Duplicates and replays cannot flip the result.
-- **Settle.** On success, ingest the server's post (newer `version`) and remove the override. On failure, remove the override (falling back to the last server state) and show a short message. If offline, keep the override and enqueue the desired state in a small persisted queue that flushes on reconnect.
+- **Settle.** On success, ingest the server's post (newer `version`) and remove the override. On a definite rejection (4xx), remove the override (falling back to the last server state) and show a short message. On a timeout, a 5xx or no network the server may already have it, so keep the override and send the same desired state again with backoff, from a small persisted queue if it must survive a restart.
 - **The double-tap heart animation** runs on the UI thread with Gesture Handler and Reanimated; the gesture calls back into JS only to record the like.
 
 > [!TIP]
@@ -423,8 +424,8 @@ import { z } from 'zod';
 const media = z.object({
   id: z.string(),
   kind: z.enum(['image', 'video']),
-  url: z.string().url(),
-  posterUrl: z.string().url().optional(),
+  url: z.url(),
+  posterUrl: z.url().optional(),
   width: z.number().positive(),
   height: z.number().positive(),
   blurhash: z.string().optional(),
@@ -446,7 +447,7 @@ export const postSchema = z.object({
 export const userSchema = z.object({
   id: z.string(),
   handle: z.string(),
-  avatar: z.object({ url: z.string().url(), blurhash: z.string().optional() }),
+  avatar: z.object({ url: z.url(), blurhash: z.string().optional() }),
   isFollowing: z.boolean(),
   version: z.number(),
 });
@@ -460,11 +461,22 @@ const knownItem = z.discriminatedUnion('type', [
 // A newer server may send item types this bundle does not know: keep them as 'unknown'.
 const feedItem = z.union([knownItem, z.object({ type: z.string(), id: z.string() }).transform((i) => ({ ...i, type: 'unknown' as const }))]);
 
+// One malformed post must not fail the whole page: drop it, and its cell renders nothing.
+const validEntries = <T extends z.ZodType>(schema: T) =>
+  z.record(z.string(), z.unknown()).transform((raw) => {
+    const valid: Record<string, z.output<T>> = {};
+    for (const [id, value] of Object.entries(raw)) {
+      const parsed = schema.safeParse(value);
+      if (parsed.success) valid[id] = parsed.data;
+    }
+    return valid;
+  });
+
 export const feedPageSchema = z.object({
   sessionId: z.string(),
   items: z.array(feedItem),
-  posts: z.record(z.string(), postSchema),
-  users: z.record(z.string(), userSchema),
+  posts: validEntries(postSchema),
+  users: validEntries(userSchema),
   nextCursor: z.string().nullable(),
 });
 
@@ -548,7 +560,11 @@ import { useEntities } from './entities';
  */
 export function startIngest(queryClient: QueryClient) {
   return queryClient.getQueryCache().subscribe((event) => {
-    if (event.type !== 'added' && event.type !== 'updated') return;
+    // Only events that bring data; 'updated' also fires when a fetch starts, pauses or fails.
+    const bringsData =
+      event.type === 'added' ||
+      (event.type === 'updated' && (event.action.type === 'success' || event.action.type === 'setState'));
+    if (!bringsData) return;
     const key = event.query.queryKey;
     if (key[0] !== 'feed' && key[0] !== 'profile-posts') return;
     const data = event.query.state.data as InfiniteData<FeedPage> | undefined;
@@ -563,7 +579,7 @@ export function startIngest(queryClient: QueryClient) {
 
 ```typescript
 // @feed/data/useFeed.ts
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { feedPageSchema, type FeedPage } from '@feed/domain';
 import { api } from '@core/api';
@@ -581,11 +597,16 @@ export const feedQueryOptions = {
   initialPageParam: null as string | null,
   getNextPageParam: (last: FeedPage) => last.nextCursor ?? undefined,
   staleTime: 60_000,
+  // An automatic refetch would re-request every loaded page with cursors of the old session.
+  refetchOnMount: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
 };
 
 export function useFeed() {
   const queryClient = useQueryClient();
   const query = useInfiniteQuery(feedQueryOptions);
+  const [isRefreshing, setIsRefreshing] = useState(false); // the spinner is only for the user's own pull
 
   // Flatten and de-duplicate: a ranked server can repeat an item at a page boundary.
   const items = useMemo(() => {
@@ -606,20 +627,28 @@ export function useFeed() {
    * the old ranking session. Drop the pages and fetch a fresh first page instead.
    */
   const refresh = async () => {
-    await queryClient.cancelQueries({ queryKey: feedKey });
-    queryClient.setQueryData<InfiniteData<FeedPage, string | null>>(feedKey, (data) =>
-      data ? { pages: data.pages.slice(0, 1), pageParams: [null] } : data,
-    );
-    await queryClient.refetchQueries({ queryKey: feedKey, exact: true });
+    setIsRefreshing(true);
+    try {
+      await queryClient.cancelQueries({ queryKey: feedKey });
+      queryClient.setQueryData<InfiniteData<FeedPage, string | null>>(feedKey, (data) =>
+        data ? { pages: data.pages.slice(0, 1), pageParams: [null] } : data,
+      );
+      await queryClient.refetchQueries({ queryKey: feedKey, exact: true });
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   return {
     items,
-    loadMore: () => query.hasNextPage && !query.isFetchingNextPage && query.fetchNextPage(),
+    loadMore: () => {
+      // cancelRefetch: false covers a second call before the next render.
+      if (query.hasNextPage && !query.isFetching) void query.fetchNextPage({ cancelRefetch: false });
+    },
     refresh,
-    isRefreshing: query.isRefetching && !query.isFetchingNextPage,
+    isRefreshing,
     isLoading: query.isPending,
-    isError: query.isError,
+    isError: query.isError && !query.data, // a failed refresh keeps showing the old posts
   };
 }
 ```
@@ -635,7 +664,8 @@ import { queryClient } from './providers';
 import { feedQueryOptions } from '@feed/data';
 
 // The network round trip overlaps with mounting the navigator and the first screen.
-// If a persisted page exists, the screen renders it at once and this result swaps in or raises the pill.
+// If a persisted page exists, the screen renders it at once and this result replaces it.
+// To raise the pill for a user who already scrolled, fetch into a separate key and swap on tap.
 void queryClient.prefetchInfiniteQuery(feedQueryOptions);
 ```
 
@@ -644,13 +674,13 @@ void queryClient.prefetchInfiniteQuery(feedQueryOptions);
 ```typescript
 // @feed/data/likes.ts
 import { useEntities } from './entities';
-import { api } from '@core/api';
+import { api, ApiError } from '@core/api';
 import { postSchema } from '@feed/domain';
 import { uuidv4 } from '@core/ids';
 import { showToast } from '@core/design-system';
 
-type Lane = { desired: boolean; timer?: ReturnType<typeof setTimeout>; inFlight?: Promise<void> };
-const lanes = new Map<string, Lane>();
+type Lane = { desired: boolean; sending: boolean; failures: number; timer?: ReturnType<typeof setTimeout> };
+const lanes = new Map<string, Lane>(); // mirror this in storage if a like must survive a process kill
 const DEBOUNCE_MS = 400;
 
 export function toggleLike(postId: string) {
@@ -668,45 +698,54 @@ export function toggleLike(postId: string) {
   });
 
   // 2. Coalesce: rapid taps end in one request with the final desired state.
-  const lane = lanes.get(postId) ?? { desired };
+  const lane = lanes.get(postId) ?? { desired, sending: false, failures: 0 };
   lane.desired = desired;
-  clearTimeout(lane.timer);
-  lane.timer = setTimeout(() => void flush(postId), DEBOUNCE_MS);
   lanes.set(postId, lane);
+  if (!lane.sending) schedule(postId, lane, DEBOUNCE_MS); // a running request picks up the change when it ends
 }
 
-async function flush(postId: string) {
-  const lane = lanes.get(postId);
-  if (!lane) return;
-  if (lane.inFlight) {
-    // A request is running: send the latest desired state after it finishes.
-    await lane.inFlight;
-  }
-  const desired = lane.desired;
-  lane.inFlight = (async () => {
-    try {
-      // Desired state, not a toggle: replays and reordering cannot flip the result.
-      const updated = await api.request(`/v1/posts/${postId}/like`, postSchema.pick({ likeCount: true, likedByMe: true, version: true }), {
-        method: desired ? 'PUT' : 'DELETE',
-        idempotencyKey: uuidv4(),
-      });
-      const { posts, ingest, setPostOverride } = useEntities.getState();
-      const existing = posts[postId];
-      if (existing) ingest({ [postId]: { ...existing, ...updated } }, {});
-      // Only clear the override if the user has not changed their mind meanwhile.
-      if (lanes.get(postId)?.desired === desired) setPostOverride(postId, null);
-    } catch {
-      if (lanes.get(postId)?.desired === desired) {
-        useEntities.getState().setPostOverride(postId, null); // back to the last server state
-        showToast("Couldn't update like. Try again.");
-      }
-    } finally {
-      lane.inFlight = undefined;
-      if (lanes.get(postId)?.desired === desired && !lane.timer) lanes.delete(postId);
+function schedule(postId: string, lane: Lane, delay: number) {
+  clearTimeout(lane.timer);
+  lane.timer = setTimeout(() => void flush(postId, lane), delay);
+}
+
+function settle(postId: string) {
+  lanes.delete(postId);
+  useEntities.getState().setPostOverride(postId, null);
+}
+
+async function flush(postId: string, lane: Lane) {
+  if (lane.sending) return; // one request per post at a time
+  lane.sending = true;
+  const sent = lane.desired;
+  try {
+    // Desired state, not a toggle: replays and reordering cannot flip the result.
+    const updated = await api.request(
+      `/v1/posts/${postId}/like`,
+      postSchema.pick({ likeCount: true, likedByMe: true, version: true }),
+      { method: sent ? 'PUT' : 'DELETE', idempotencyKey: uuidv4() },
+    );
+    lane.failures = 0;
+    const { posts, ingest } = useEntities.getState();
+    const existing = posts[postId];
+    if (existing) ingest({ [postId]: { ...existing, ...updated } }, {});
+    // Only clear the override if the user has not changed their mind meanwhile.
+    if (lane.desired === sent) settle(postId);
+    else schedule(postId, lane, 0);
+  } catch (error) {
+    if (lane.desired !== sent) {
+      schedule(postId, lane, 0);
+    } else if (error instanceof ApiError && !error.retryable) {
+      settle(postId); // a definite no: back to the last server state
+      showToast("Couldn't update like. Try again.");
+    } else {
+      // Timeout, offline or 5xx: the server may have it. Keep the heart and send the same state again.
+      const cap = Math.min(60_000, 1_000 * 2 ** lane.failures++);
+      schedule(postId, lane, cap / 2 + Math.random() * (cap / 2));
     }
-  })();
-  lane.timer = undefined;
-  await lane.inFlight;
+  } finally {
+    lane.sending = false;
+  }
 }
 ```
 
@@ -714,9 +753,9 @@ async function flush(postId: string) {
 
 ```tsx
 // @feed/ui/FeedScreen.tsx
-import { useCallback, useEffect, useRef } from 'react';
-import { RefreshControl, type ViewToken } from 'react-native';
-import { FlashList, type ListRenderItemInfo } from '@shopify/flash-list';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { RefreshControl } from 'react-native';
+import { FlashList, type ListRenderItemInfo, type ViewToken } from '@shopify/flash-list';
 import { useFeed } from '@feed/data';
 import type { FeedItem } from '@feed/domain';
 import { usePlayback, pickActiveVideo } from './playback';
@@ -744,7 +783,9 @@ export function FeedScreen() {
   useEffect(() => {
     itemsRef.current = items;
   }, [items]);
-  const prefetchAhead = useRef(makePrefetcher((index) => urlsForItem(itemsRef.current[index]))).current;
+  const [prefetchAhead] = useState(() =>
+    makePrefetcher((index) => urlsForItem(itemsRef.current[index]), () => itemsRef.current.length),
+  );
 
   const renderItem = useCallback(({ item }: ListRenderItemInfo<FeedItem>) => {
     switch (item.type) {
@@ -760,13 +801,16 @@ export function FeedScreen() {
   }, []);
 
   // Two viewability configs: a loose one for playback, a strict one for impressions.
-  const viewabilityPairs = useRef([
+  const [viewabilityPairs] = useState(() => [
     {
       viewabilityConfig: { itemVisiblePercentThreshold: 60 },
       onViewableItemsChanged: ({ viewableItems }: { viewableItems: ViewToken<FeedItem>[] }) => {
         const visible = viewableItems.map((v) => ({ id: v.item.id, index: v.index ?? 0 }));
-        setVisible(pickActiveVideo(visible), visible.map((v) => v.id));
-        const lastIndex = visible.length ? visible[visible.length - 1].index : 0;
+        // Between two posts nothing passes 60 percent: pause, but keep the players that exist.
+        if (visible.length === 0) return usePlayback.setState({ activeId: null });
+        const lastIndex = visible[visible.length - 1].index;
+        const next = itemsRef.current[lastIndex + 1]; // the neighbour gets its player early
+        setVisible(pickActiveVideo(visible), [...visible.map((v) => v.id), ...(next ? [next.id] : [])]);
         prefetchAhead(lastIndex); // images for the next few posts beyond the draw distance
       },
     },
@@ -776,7 +820,7 @@ export function FeedScreen() {
         for (const token of changed) impressions.onVisibilityChange(token.item.id, token.isViewable);
       },
     },
-  ]).current;
+  ]);
 
   return (
     <FlashList
@@ -910,13 +954,13 @@ import { useEntities } from '@feed/data/entities';
 type Playback = {
   activeId: string | null;
   nearIds: Set<string>;
-  setVisible(activeId: string | null, visibleIds: string[]): void;
+  setVisible(activeId: string | null, nearIds: string[]): void;
 };
 
 export const usePlayback = create<Playback>()((set) => ({
   activeId: null,
   nearIds: new Set(),
-  setVisible: (activeId, visibleIds) => set({ activeId, nearIds: new Set(visibleIds) }),
+  setVisible: (activeId, nearIds) => set({ activeId, nearIds: new Set(nearIds) }),
 }));
 
 /** The first sufficiently visible video wins; everything else shows a poster. */
@@ -928,7 +972,7 @@ export function pickActiveVideo(visible: { id: string }[]): string | null {
 
 ```tsx
 // @feed/ui/VideoMedia.tsx
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AppState, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { useVideoPlayer, VideoView } from 'expo-video';
@@ -948,7 +992,8 @@ export function VideoMedia({ postId, media }: { postId: string; media: Media }) 
     // Far away: no player, no decoder, just the poster.
     return <Image style={StyleSheet.absoluteFill} source={{ uri: media.posterUrl }} recyclingKey={media.id} contentFit="cover" />;
   }
-  return <LivePlayer uri={media.url} posterUri={media.posterUrl} playing={isActive && focused} />;
+  // key: a recycled cell with another video starts from a clean player and poster.
+  return <LivePlayer key={media.id} uri={media.url} posterUri={media.posterUrl} playing={isActive && focused} />;
 }
 
 function LivePlayer({ uri, posterUri, playing }: { uri: string; posterUri?: string; playing: boolean }) {
@@ -957,20 +1002,33 @@ function LivePlayer({ uri, posterUri, playing }: { uri: string; posterUri?: stri
     p.muted = true; // autoplay is always muted; a tap unmutes
   });
 
+  const [firstFrame, setFirstFrame] = useState(false);
+  const [appActive, setAppActive] = useState(AppState.currentState !== 'background');
+
+  // State, not a direct pause(): the video must also start again when the app comes back.
   useEffect(() => {
-    if (playing) player.play();
-    else player.pause();
-  }, [playing, player]);
+    const sub = AppState.addEventListener('change', (state) => setAppActive(state === 'active'));
+    return () => sub.remove();
+  }, []);
 
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') player.pause();
-    });
-    return () => sub.remove();
-  }, [player]);
+    if (playing && appActive) player.play();
+    else player.pause();
+  }, [playing, appActive, player]);
 
   // useVideoPlayer releases the native player when this component unmounts (no longer near).
-  return <VideoView style={StyleSheet.absoluteFill} player={player} contentFit="cover" nativeControls={false} />;
+  return (
+    <>
+      <VideoView
+        style={StyleSheet.absoluteFill}
+        player={player}
+        contentFit="cover"
+        nativeControls={false}
+        onFirstFrameRender={() => setFirstFrame(true)}
+      />
+      {!firstFrame && <Image style={StyleSheet.absoluteFill} source={{ uri: posterUri }} contentFit="cover" />}
+    </>
+  );
 }
 ```
 
@@ -988,7 +1046,8 @@ export function imageUrl(baseUrl: string, slotWidthDp: number, dataSaver = false
   let index = BUCKETS.findIndex((b) => b >= px);
   if (index === -1) index = BUCKETS.length - 1;
   if (dataSaver && index > 0) index -= 1;
-  return `${baseUrl}?w=${BUCKETS[index]}&fmt=webp`;
+  const separator = baseUrl.includes('?') ? '&' : '?'; // signed URLs already carry a query
+  return `${baseUrl}${separator}w=${BUCKETS[index]}&fmt=webp`;
 }
 
 // @feed/ui/prefetch.ts
@@ -1008,11 +1067,11 @@ export function urlsForItem(item: FeedItem | undefined): string[] {
   return source ? [imageUrl(source, width)] : [];
 }
 
-export function makePrefetcher(getUrlsAt: (index: number) => string[]) {
+export function makePrefetcher(getUrlsAt: (index: number) => string[], getCount: () => number) {
   let lastPrefetched = -1;
   const prefetch = (lastVisibleIndex: number, ahead = 5) => {
     const from = Math.max(lastVisibleIndex + 1, lastPrefetched + 1);
-    const to = lastVisibleIndex + ahead;
+    const to = Math.min(lastVisibleIndex + ahead, getCount() - 1); // never past the loaded pages
     const urls: string[] = [];
     for (let i = from; i <= to; i++) urls.push(...getUrlsAt(i));
     if (urls.length) void Image.prefetch(urls); // small window: never hundreds of requests
@@ -1034,6 +1093,7 @@ import { createMMKV } from 'react-native-mmkv';
 import { uuidv4 } from '@core/ids';
 import { api } from '@core/api';
 
+// sessionId and position from the contract are left out here to keep the sample short.
 type ImpressionEvent = { id: string; type: 'impression'; itemId: string; visibleMs: number; ts: number };
 
 const storage = createMMKV({ id: 'impressions' });
@@ -1061,6 +1121,13 @@ export const impressions = {
     if (queue.length >= 50) void impressions.flush();
   },
 
+  /** The app leaves the foreground: close open items, or the time in the background counts as dwell time. */
+  onBackground() {
+    for (const itemId of [...visibleSince.keys()]) impressions.onVisibilityChange(itemId, false);
+    persist(); // the process may be killed before the request ends
+    void impressions.flush();
+  },
+
   resetSession() {
     reported.clear();
   },
@@ -1069,8 +1136,8 @@ export const impressions = {
     if (flushing || queue.length === 0) return;
     flushing = true;
     const batch = queue.slice(0, 200);
-    persist(); // at-least-once: the batch stays stored until the server accepts it
     try {
+      persist(); // at-least-once: the batch stays stored until the server accepts it
       await api.rawPost('/v1/events/batch', { events: batch }); // server de-duplicates by event id
       queue = queue.slice(batch.length);
       persist();
@@ -1084,7 +1151,7 @@ export const impressions = {
 
 setInterval(() => void impressions.flush(), 30_000);
 AppState.addEventListener('change', (state) => {
-  if (state !== 'active') void impressions.flush();
+  if (state === 'background') impressions.onBackground();
 });
 ```
 
@@ -1126,7 +1193,7 @@ I keep each post once, in a normalised entity store keyed by ID, and every cell 
 
 ### Q3. Walk me through what happens when the user taps like three times quickly.
 
-Each tap flips the desired state in an override for that post, so the heart and count change instantly on every screen. The taps also reset a 400 ms debounce, so after the third tap one request goes out with the final desired state: liked. It is a PUT, not a toggle, with an idempotency key, so a retry cannot unlike. If a tap arrives while a request is in flight, one more request is queued with the newest desired state. When the response arrives with a newer version, I ingest it and clear the override only if the user has not changed their mind since. On failure I clear the override, which falls back to the last server state, and show a short message.
+Each tap flips the desired state in an override for that post, so the heart and count change instantly on every screen. The taps also reset a 400 ms debounce, so after the third tap one request goes out with the final desired state: liked. It is a PUT, not a toggle, with an idempotency key, so a retry cannot unlike. If a tap arrives while a request is in flight, one more request is queued with the newest desired state. When the response arrives with a newer version, I ingest it and clear the override only if the user has not changed their mind since. If the server rejects it, I clear the override, which falls back to the last server state, and show a short message. On a timeout or without network I keep the heart and send the same desired state again.
 
 ### Q4. What goes wrong with local state inside FlashList cells, and how do you fix it?
 

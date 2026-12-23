@@ -345,7 +345,7 @@ Babel's conversion keeps live bindings by compiling uses to `_featureFlags.flags
 
 ### Q3. What happens with circular imports in a React Native app?
 
-If module A imports B and B imports A, then when A starts evaluating, it first requires B; B's body runs and requires A, but A is not finished, so B receives A's partially filled exports. In Metro's CommonJS-style runtime, a `const`, `let` or class that A has not yet assigned reads as `undefined` (function declarations are hoisted, so they already work). In native ES modules it would be a `ReferenceError` from the temporal dead zone.
+If module A imports B and B imports A, then when A starts evaluating, it first requires B; B's body runs and requires A, but A is not finished, so B receives A's partially filled exports. In Metro's CommonJS-style runtime, a `const`, `let` or class that A has not yet assigned reads as `undefined` (function declarations are hoisted, so they already work). Inline requires, on by default in the React Native CLI's Metro config and off in Expo's, can hide this by loading A only at first use. In native ES modules it would be a `ReferenceError` from the temporal dead zone.
 
 If B only uses A's exports inside functions called later, it works by luck of timing. If B uses them at its top level, for example `const client = createClient(getToken)` where `getToken` is a `const` arrow function, you get `undefined is not a function` or a subtly wrong value, and the failure depends on which module the app imported first, so it can appear only on one screen or one platform.
 

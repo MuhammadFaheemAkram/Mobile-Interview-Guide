@@ -99,7 +99,7 @@ Two ways to share TypeScript code inside the repository:
 - **Source packages ("just-in-time").** The package's `main` or `exports` points at `src/index.ts`. Metro transpiles it like app code, Fast Refresh works across packages, and there is no build step. The consumer's Babel config applies, so the package must not need special transforms. This is the usual choice for app-only packages.
 - **Built packages.** The package compiles to `dist/` with `tsc` or a bundler and points `exports` at the output. Needed for packages published to a registry or consumed by tools that cannot transpile TypeScript, at the cost of a build step and watch mode during development.
 
-Either way, write an `exports` map deliberately. Metro 0.88 (React Native 0.89) resolves `exports` the way Node does, from the package root, and deep imports that bypass `exports` fail.
+Either way, write an `exports` map deliberately. Metro 0.88 (React Native 0.89) reads `exports` from the package root, but unlike Node it only warns about a deep import that `exports` doesn't list and then falls back to the file, so add a lint rule if you want deep imports to fail.
 
 ### Task runners
 
@@ -568,7 +568,7 @@ An app is on React Native 0.85 (unsupported since 0.88 shipped), with 34 native 
 - Node 22.13+ is the baseline; pin Node and the package manager, commit one lockfile and install frozen in CI.
 - Metro needs a real `node_modules`: no Yarn Plug'n'Play; pnpm isolated installs work with Expo since SDK 54, with `nodeLinker: hoisted` as the fallback.
 - Monorepos: workspaces link packages, Expo configures Metro automatically since SDK 52, shared packages make `react` and `react-native` peer dependencies, and there must be one version of each native module (automatic `autolinkingModuleResolution` in Expo monorepos since SDK 55).
-- Internal packages are usually source packages with an explicit `exports` map; Metro 0.88 resolves `exports` like Node.
+- Internal packages are usually source packages with an explicit `exports` map; Metro 0.88 honours it, but only warns about unlisted deep imports.
 - ESLint flat config with hooks rules and import boundaries, Prettier for formatting, `tsc --noEmit` in CI because Babel never type-checks.
 - The Strict TypeScript API (default since 0.87) bans deep `react-native/Libraries` imports; its opt-out is temporary.
 - Path aliases must be configured for both TypeScript and Metro; across apps, prefer workspace packages.

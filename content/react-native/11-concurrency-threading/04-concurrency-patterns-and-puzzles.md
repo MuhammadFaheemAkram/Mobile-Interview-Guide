@@ -94,7 +94,7 @@ So `await` never blocks the thread; it splits the function into pieces that run 
 
 React batches all updates that happen in the same event or the same task, wherever they come from: event handlers, timeouts, promise callbacks, native module callbacks. Calling `setA` and `setB` in a row produces one render, not two. Updates are queued and applied in call order during the next render; an updater function (`setCount(c => c + 1)`) receives the result of the previous queued update, while a value (`setCount(count + 1)`) uses the snapshot from the current render.
 
-Updates separated by an `await` are in different tasks or microtasks, so they usually produce separate renders. If you need to force a render synchronously, `flushSync` exists but is rarely the right answer. In React Native, `unstable_batchedUpdates` has been a no-op since 0.86 because automatic batching made it redundant.
+In a press handler, updates before and after an `await` produce separate renders, because React renders an urgent event's updates before the continuation runs. Outside such events (a timer, a socket message) React renders in a later task, so updates split only by an already resolved promise can still share one render. If you need to force a render synchronously, `flushSync` exists but is rarely the right answer. In React Native, `unstable_batchedUpdates` has been a no-op since 0.86 because automatic batching made it redundant.
 
 ### Q5. In what order do effects run on mount, and why are children first?
 
@@ -363,14 +363,14 @@ after call
 run resolved
 ```
 
-and then an **unhandled promise rejection** for `boom`, shown by LogBox in development and reported to your global rejection handler (if you installed one) in production.
+and then an **unhandled promise rejection** for `boom`, shown by LogBox in development. In a release build it is silent unless your crash reporter (or your own code) installed a rejection tracker.
 
 An `async` function never throws synchronously: `throw` inside it rejects the returned promise. Without `await`, nothing observes that promise, so the `try/catch` has nothing to catch, `run` completes normally, and the rejection surfaces as unhandled. Adding `await` makes the rejection throw at the `await` inside the `try`, printing `caught boom` and then `run resolved`. The `@typescript-eslint/no-floating-promises` lint rule catches this whole class of bug.
 
 ### Problem 8: `forEach` with an async callback
 
 ```typescript
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const ids = [3, 1, 2];
 
 async function main() {
@@ -1008,12 +1008,16 @@ async function main() {
 main();
 ```
 
+What does it print in a release build, and why does it fail in development?
+
 #### Solution
 
 ```text
 length in worker 4
 length on JS 4
 ```
+
+That is the release build. In development `samples.push(4)` throws a `TypeError`: Worklets makes every object you pass non-extensible on the JS side, precisely to expose code that mutates data after handing it over. Pass a copy (`[...samples]`) if you need to keep mutating the original.
 
 The argument is serialised and copied into the worker runtime when `runOnRuntimeAsync` is called, so the worker receives `[1, 2, 3]` and pushes onto its own copy, giving 4. The JS thread's `samples.push(4)` happens after the copy was taken and affects only the JS array, which also ends at length 4. The two 4s are a coincidence; they describe two different arrays, `[1, 2, 3, 100]` in the worker and `[1, 2, 3, 4]` on the JS thread. Workers never share plain objects with the JS thread.
 
@@ -1127,7 +1131,7 @@ A partner API allows 5 requests per second with bursts up to 10. Write a limiter
 export class TokenBucket {
   private tokens: number;
   private lastRefill = performance.now();
-  private queue: Array<{ resolve: () => void; reject: (e: unknown) => void; signal?: AbortSignal }> = [];
+  private queue: Array<{ resolve: () => void; signal?: AbortSignal }> = [];
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private capacity: number, private refillPerSecond: number) {
@@ -1160,8 +1164,15 @@ export class TokenBucket {
   take(signal?: AbortSignal): Promise<void> {
     return new Promise<void>((resolve, reject) => {
       if (signal?.aborted) return reject(signal.reason);
-      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
-      this.queue.push({ resolve, reject, signal });
+      const onAbort = () => reject(signal?.reason);
+      signal?.addEventListener('abort', onAbort, { once: true });
+      this.queue.push({
+        resolve: () => {
+          signal?.removeEventListener('abort', onAbort); // a long-lived signal must not collect listeners
+          resolve();
+        },
+        signal,
+      });
       if (this.timer === null) this.drain();
     });
   }

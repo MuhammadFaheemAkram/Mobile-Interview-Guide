@@ -74,7 +74,7 @@ The **Performance panel** is the most useful addition for senior work. A single 
 
 - **JavaScript samples**: a flame chart of the JS thread.
 - **React performance tracks**: the Scheduler track (render passes split into Update, Render, Commit and Remaining Effects, by priority lane, with cascading updates flagged) and the Components track (component render durations).
-- **Network** events on a track, linked to the Network panel.
+- **Network** events on a track, linked to the Network panel (HTTP requests; WebSocket events show only in the Network panel).
 - **User Timings** from your own `performance.mark` and `performance.measure`.
 - **Frames** (0.89): each frame's duration, and with Screenshots on, a filmstrip of changed frames, so you can see layout shifts and dropped frames against the work that caused them.
 
@@ -90,7 +90,7 @@ The **Performance panel** is the most useful addition for senior work. A single 
 Hermes can record a **sampling CPU profile**: it periodically records the JS call stack, which shows where JS time goes with low overhead. Ways to use it:
 
 - **The Performance panel** in DevTools is the everyday way: record, interact, stop.
-- **From the Dev Menu**: "Enable Sampling Profiler", interact, then "Disable Sampling Profiler". On Android the profile is saved in the app's cache directory, and `npx react-native profile-hermes [destinationDir]` pulls it over adb and converts it to the Chrome trace format, which you load in a Chrome-compatible Performance panel.
+- **The old Dev Menu route is gone.** Older guides describe "Enable Sampling Profiler" in the Dev Menu followed by `npx react-native profile-hermes`. The Community CLI removed that command in 0.75, and 0.89 no longer has the menu item. Record in the Performance panel instead.
 - **In release builds**, where DevTools is not available, a library such as Margelo's `react-native-release-profiler` exposes `startProfiling()` and `stopProfiling()`; its CLI processes the saved profile so you can open it in Speedscope, the Perfetto UI or Chrome's tracing view. Profiling release builds avoids development-only overhead that makes some code look slow when it is not.
 
 A sampling profiler shows where time is spent, not how many times something ran. A function that takes 0.1 ms but runs 5,000 times per scroll and one that takes 500 ms once can look similar. Use User Timings or counters to understand frequency.
@@ -113,7 +113,7 @@ When the JS thread is not the problem, or you need to see JS and native together
 - **Profiler**: "Capture System Activities" records a system trace of every thread; "Find CPU Hotspots (Java/Kotlin Recording)" shows where native time goes; the memory profiler shows Java, native and graphics memory and takes heap dumps. Run the app as **profileable** for accurate results (a release-like build with `<profileable android:shell="true" />`).
 - **Perfetto**: system traces can be exported from Android Studio and opened in the Perfetto UI, which handles large traces well and supports SQL queries over trace data. Since 0.89, React Native's C++ `TraceSection` markers appear in Perfetto and systrace captures, so renderer work is labelled. The standalone `systrace` tool has been removed from Android platform tools; the Android Studio Profiler and Perfetto replace it.
 
-Reading an Android system trace for a React Native app, the threads to find are the **UI thread** (your package name: `Choreographer`, `traversals`), the **JS thread** (named `mqt_js`), and the **RenderThread** (`DrawFrame`, `queueBuffer`). Turn on VSync highlighting to see frame boundaries. Work crossing frame boundaries on the JS thread means a JS problem; on the UI thread or RenderThread it means a native rendering problem.
+Reading an Android system trace for a React Native app, the threads to find are the **UI thread** (your package name: `Choreographer`, `traversals`), the **JS thread** (named `mqt_v_js` in the New Architecture, `mqt_js` in older apps and guides), and the **RenderThread** (`DrawFrame`, `queueBuffer`). Turn on VSync highlighting to see frame boundaries. Work crossing frame boundaries on the JS thread means a JS problem; on the UI thread or RenderThread it means a native rendering problem.
 
 ```mermaid
 flowchart TD
@@ -129,7 +129,7 @@ flowchart TD
 
 ### Release builds: source maps and symbolication
 
-Release JavaScript is minified and compiled to Hermes bytecode, so a production JS stack trace looks like `p@1:132161`: a minified function name and a bytecode offset. To turn it back into `App.tsx:54 initializeMap`, you need the **source map** for that exact build.
+Release JavaScript is compiled to Hermes bytecode, and sometimes minified first (the standard Android and iOS build scripts skip minification for Hermes). A production JS stack trace therefore looks like `p@1:132161`: a function name, shortened if the bundle was minified, and an offset into the bundle instead of your file and line. To turn it back into `App.tsx:54 initializeMap`, you need the **source map** for that exact build.
 
 - **Android**: source maps are on by default; the Hermes flags in `android/app/build.gradle` include `-output-source-map`.
 - **iOS**: source maps are off by default; set `SOURCEMAP_FILE` in the "Bundle React Native code and images" build phase.
@@ -160,13 +160,13 @@ The structural difference: Flutter and native apps have one runtime per platform
 import { useState } from 'react';
 import { Button, Text, View } from 'react-native';
 
-export function CheckoutButton({ cartId }: { cartId: string }) {
+export function ValidateCartButton({ cartId }: { cartId: string }) {
   const [status, setStatus] = useState<'idle' | 'pending' | 'error'>('idle');
 
   async function submit() {
     setStatus('pending');
     try {
-      const res = await fetch(`https://api.example.com/carts/${cartId}/checkout`, { method: 'POST' });
+      const res = await fetch(`https://api.example.com/carts/${cartId}/validate`, { method: 'POST' });
       if (!res.ok) {
         // Pauses here when DevTools is open; no effect when it is closed.
         // Remove before committing, or use a conditional breakpoint in Sources instead.
@@ -178,14 +178,14 @@ export function CheckoutButton({ cartId }: { cartId: string }) {
     } catch (error) {
       // console.error shows in the Console with a stack; LogBox shows it on device
       // when DevTools is closed.
-      console.error('checkout failed', { cartId, error });
+      console.error('cart validation failed', { cartId, error });
       setStatus('error');
     }
   }
 
   return (
     <View>
-      <Button title="Pay" onPress={submit} disabled={status === 'pending'} />
+      <Button title="Check my basket" onPress={submit} disabled={status === 'pending'} />
       {status === 'error' ? <Text>Something went wrong</Text> : null}
     </View>
   );
@@ -259,7 +259,7 @@ export function useProfileScenario(enabled: boolean, scenario: () => Promise<voi
         const path = await stopProfiling(true);
         if (!cancelled) console.log('Hermes profile saved to', path);
       }
-    })();
+    })().catch(error => console.error('profiled scenario failed', error));
 
     return () => {
       cancelled = true;
@@ -274,9 +274,6 @@ npx react-native-release-profiler --fromDownload --appId com.example.app
 
 # iOS: convert a profile file you copied from the device
 npx react-native-release-profiler --local ./profile.cpuprofile
-
-# Development builds on Android: pull a profile recorded from the Dev Menu
-npx react-native profile-hermes ./profiles
 ```
 
 Open the converted file in Speedscope, the Perfetto UI or a Chrome-compatible Performance panel. Load source maps for readable function names where the tool supports it.
@@ -405,19 +402,19 @@ On iOS I use Instruments: Time Profiler and Animation Hitches for frames, System
 
 ### Q8. How do you read an Android system trace for a React Native app?
 
-I record with Android Studio's "Capture System Activities" on a profileable build, then open it in Android Studio or Perfetto and turn on VSync highlighting so frame boundaries are visible. Then I find the threads: the UI thread under the package name with `Choreographer` and `traversals` slices, the JS thread named `mqt_js`, and the RenderThread with `DrawFrame`.
+I record with Android Studio's "Capture System Activities" on a profileable build, then open it in Android Studio or Perfetto and turn on VSync highlighting so frame boundaries are visible. Then I find the threads: the UI thread under the package name with `Choreographer` and `traversals` slices, the JS thread named `mqt_v_js` (`mqt_js` before the New Architecture), and the RenderThread with `DrawFrame`.
 
 If the JS thread is busy across frame boundaries, the problem is JavaScript and I go back to the Hermes profile. If the UI thread or RenderThread runs over, it is native: too many views created in one frame, expensive drawing, overdraw or transparency. Since 0.89 React Native's C++ trace sections appear in these traces, so renderer work like commits and layout is labelled. Perfetto's SQL queries help with large traces, for example finding every frame over 16 ms and what ran on the main thread during it.
 
 ### Q9. A production crash report shows `p@1:132161` in the stack. What do you do?
 
-That is a Hermes frame from a minified release bundle: a minified function name and a bytecode offset. I need the source map from the exact build or OTA update that crashed. If our crash reporter is set up properly, it symbolicates automatically because CI uploaded the composed Hermes source map with the release identifier. If not, I find the map for that build and run `npx metro-symbolicate` on it with the stack trace.
+That is a frame from a release bundle: `p` is a function name shortened by minification, and `1:132161` is a position in the bundle (a bytecode offset with Hermes), not a line in my code. I need the source map from the exact build or OTA update that crashed. If our crash reporter is set up properly, it symbolicates automatically because CI uploaded the composed Hermes source map with the release identifier. If not, I find the map for that build and run `npx metro-symbolicate` on it with the stack trace.
 
 The real fix is process: source maps on for both platforms (Android by default, iOS via `SOURCEMAP_FILE`), uploaded in CI for every store build and every OTA update, keyed by release and distribution, plus dSYMs and R8 mapping files for native frames. A crash you cannot read is a crash you cannot fix.
 
 ### Q10. How do you debug an issue that only happens in release builds?
 
-First, list what differs: minification and Hermes bytecode, `__DEV__` false, no development checks, R8 on Android stripping classes, different environment configuration, release signing, real push and deep link setup, and different timing.
+First, list what differs: Hermes bytecode (and minification where it is on), `__DEV__` false, no development checks, R8 on Android stripping classes, different environment configuration, release signing, real push and deep link setup, and different timing.
 
 Then reproduce locally with a release build (`--mode release` on Android, the Release configuration in Xcode) with source maps on. Read logs: `adb logcat` and the Xcode or Console.app device logs; JS console output is visible there in release unless stripped. Common causes: R8 removed a class used by reflection in a native library (add keep rules), code that depends on `__DEV__` or on module evaluation order changed by inline requires, a missing environment variable, a console statement that accidentally carried side effects, or a timing race hidden by slower development builds. For performance-only differences, profile the release build with a release profiler and native tools.
 
@@ -461,7 +458,7 @@ Better options: React DevTools to see renders and props, the Profiler to see why
 
 ### Q16. Your team gets a report "the app freezes for a few seconds when opening a chat" from some Android users. How do you investigate end to end?
 
-First production data: does our APM or Android vitals show ANRs or frozen frames on that screen, on which devices and versions? An ANR means the Android main thread was blocked for about five seconds, which points to native work on the UI thread. Frozen frames without ANRs could be a long JS task, since the UI stays responsive to the OS but the app does not react.
+First production data: does our APM or Android vitals show ANRs or frozen frames on that screen, on which devices and versions? An ANR means the Android main thread was blocked for about five seconds, which points to native work on the UI thread. Frozen frames (over 700 ms) also mean the main thread or rendering was held up. If neither shows, suspect a long JS task: the main thread stays free, so Android records nothing, but the app does not react to taps.
 
 Then reproduce on a similar device with a release build and a realistic account (lots of messages). Record the Performance panel in a development build to see JS work, and a release Hermes profile to confirm. In parallel, capture a system trace to see the UI thread. Typical findings: parsing thousands of messages on the JS thread when the screen opens, a synchronous storage read on the main thread in a native module, or mounting a huge list without virtualisation. After the fix, add a `performance.measure` around opening the chat and a `PerformanceObserver` for long tasks on that screen, and watch the metric in the next release.
 
@@ -561,7 +558,7 @@ Also break up the work: append the new page with `startTransition` so React can 
 - React Native DevTools speaks CDP directly to Hermes on the device; default since 0.76, desktop app since 0.83. Breakpoints pause only the JS thread.
 - Panels: Console, Sources, Network (fetch, XHR, WebSocket since 0.89, Image; Initiator; no throttling or mocking yet), Performance (JS samples, React tracks, network, User Timings, Frames and screenshots since 0.89), Memory (JS heap), React Components, React Profiler, React Suspense (React DevTools 8 in 0.89).
 - Chrome remote debugging was removed because it ran JS in the wrong engine and could not support synchronous JSI calls. Flipper's React Native integration was removed in 0.74.
-- Hermes sampling profiler: Performance panel in development, Dev Menu plus `profile-hermes`, or `react-native-release-profiler` for release builds; view in Speedscope, Perfetto or Chrome.
-- Android traces: find the UI thread, `mqt_js` and RenderThread, use VSync highlighting; C++ trace sections appear in Perfetto since 0.89. Standalone systrace is gone.
+- Hermes sampling profiler: Performance panel in development, `react-native-release-profiler` for release builds (the old `profile-hermes` command is gone); view in Speedscope, Perfetto or Chrome.
+- Android traces: find the UI thread, `mqt_v_js` (older: `mqt_js`) and RenderThread, use VSync highlighting; C++ trace sections appear in Perfetto since 0.89. Standalone systrace is gone.
 - Release stacks like `p@1:132161` need the exact composed source map: on by default on Android, `SOURCEMAP_FILE` on iOS, `metro-symbolicate` locally, CI uploads for every build and OTA update.
 - LogBox is development only; when DevTools is open the Console is the source of truth. Strip `console` calls in release.

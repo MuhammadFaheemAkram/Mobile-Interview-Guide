@@ -162,13 +162,13 @@ jest.mock('react-native-safe-area-context', () =>
   require('react-native-safe-area-context/jest/mock').default,
 );
 
-// Our own Turbo Native Modules, built from their Codegen spec types.
+// Our own Turbo Native Modules. "satisfies Spec" makes a method without a mock a type error.
 jest.mock('@/specs/NativeBiometrics', () => ({
   __esModule: true,
   default: {
     isAvailable: jest.fn(async () => true),
     authenticate: jest.fn(async () => ({ success: true })),
-  },
+  } satisfies import('@/specs/NativeBiometrics').Spec,
 }));
 
 // Storage: a fake with real behaviour rather than a call recorder.
@@ -291,7 +291,7 @@ it('every MSW orders fixture matches the API contract', () => {
 });
 ```
 
-If the backend adds a status the app does not handle, regenerating the schema makes this test fail in the app's pipeline before users see an unknown status. Teams with many services go further with consumer-driven contract testing (for example Pact), where the app publishes the requests and responses it relies on and the backend pipeline verifies them.
+If the backend renames a field or drops a status, regenerating the schema makes this test fail in the app's pipeline. A **new** status does not fail it, because the old fixtures are still valid: that case is caught by the compiler, if the app switches exhaustively over the generated type, and by a fallback for unknown values at runtime. Teams with many services go further with consumer-driven contract testing (for example Pact), where the app publishes the requests and responses it relies on and the backend pipeline verifies them.
 
 ### Performance regression tests with Reassure
 
@@ -372,7 +372,7 @@ jobs:
         shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
-        with: { fetch-depth: 0 } # needed for --changedSince
+        with: { fetch-depth: 0 } # only needed if you add --changedSince
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
@@ -385,7 +385,8 @@ jobs:
         run: >
           npx jest --ci --cacheDirectory .jest-cache
           --shard=${{ matrix.shard }}/4
-          --coverage --reporters=default --reporters=jest-junit
+          --coverage --coverageThreshold='{}'
+          --reporters=default --reporters=jest-junit
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -412,16 +413,16 @@ jobs:
   # then runs the Maestro smoke flows on an emulator.
 ```
 
-`jest-junit` is a separate reporter package; install it as a dev dependency if you use it. On a monorepo, replace the plain Jest step with the monorepo tool's affected command so only changed packages and their dependants run.
+`jest-junit` is a separate reporter package; install it as a dev dependency if you use it. Each shard sees only a quarter of the coverage, so the thresholds from the config would fail there: the empty `--coverageThreshold` switches them off, and a later job merges the shard reports and checks the limits. On a monorepo, replace the plain Jest step with the monorepo tool's affected command so only changed packages and their dependants run.
 
 ### A flaky test policy, in code
 
 ```javascript
 // jest.config.js (excerpt): quarantined tests run in a separate, non-blocking job.
 module.exports = {
-  testPathIgnorePatterns: process.env.RUN_QUARANTINE
-    ? []
-    : ['/node_modules/', '\\.quarantine\\.test\\.tsx?$'],
+  ...(process.env.RUN_QUARANTINE
+    ? { testMatch: ['**/*.quarantine.test.{ts,tsx}'] } // only the quarantined tests
+    : { testPathIgnorePatterns: ['/node_modules/', '\\.quarantine\\.test\\.tsx?$'] }),
 };
 ```
 
@@ -451,7 +452,7 @@ The naming convention makes quarantine visible in code review and searchable; th
 > Automatic retries without tracking. A pipeline that retries every failed test three times goes green while hiding race conditions that users hit. Allow at most one retry, record every retry as a flake, and give flaky tests owners and deadlines.
 
 > [!TRAP]
-> Testing only the debug build. Release builds use Hermes bytecode, minification and R8 or ProGuard on Android, different environment variables and no dev tooling. Run at least the E2E smoke suite on a release build before every store submission.
+> Testing only the debug build. Release builds use Hermes bytecode, R8 or ProGuard on Android, different environment variables and no dev tooling. Run at least the E2E smoke suite on a release build before every store submission.
 
 > [!WARNING]
 > Over-the-air updates bypass the store pipeline. A JavaScript update that depends on a native module the installed binary does not have will crash on launch. Tie OTA publishing to the same test gates as a release, and protect compatibility with runtime versions or fingerprints.
@@ -771,7 +772,7 @@ import '@acme/test-utils/nativeMocks';
 
 configure({ asyncUtilTimeout: 2000 });
 
-// Network: every request must have a handler.
+// Network: every request must have a handler. (MSW 3 renames the option to onUnhandledFrame.)
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());

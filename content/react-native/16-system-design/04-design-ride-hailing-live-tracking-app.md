@@ -160,7 +160,7 @@ The rule I use: **put it in native if it must run without the JavaScript runtime
 | Navigation | React Navigation 7 or Expo Router (built on it) | A single persistent map under a sheet navigator, explained below |
 | Sheets and gestures | `@gorhom/bottom-sheet` or native sheets, Reanimated 4, Gesture Handler | Gesture-driven sheets animate on the UI thread |
 | Push | `@react-native-firebase/messaging` or `expo-notifications` for JavaScript-visible pushes, plus native services for silent status updates | Two paths on purpose |
-| Live Activity | A small native module plus a widget extension target added by a config plugin; `expo-widgets` (alpha) or `expo-live-activity` for teams that want less native code | Own module: the trip activity is business-critical |
+| Live Activity | A small native module plus a widget extension target added by a config plugin; `expo-widgets` (still young) or `expo-live-activity` for teams that want less native code | Own module: the trip activity is business-critical |
 | Payments | Provider SDK, for example `@stripe/stripe-react-native` | Native sheets, 3-D Secure handled by the SDK |
 | OTA | EAS Update or a self-hosted alternative | Runtime version by fingerprint, explicit apply policy |
 
@@ -302,10 +302,10 @@ Components subscribe to the trip store with **narrow selectors** (`useTrip((s) =
 The sequence that must never produce two rides:
 
 1. The rider taps Request. The booking service creates a `clientRequestId`, writes the pending request **synchronously** to MMKV, and only then calls `fetch`. MMKV writes are synchronous and cheap, which matters: an async write that has not finished when the process dies leaves no record.
-2. The request goes out with `Idempotency-Key: clientRequestId`. React Native's `fetch` has **no default timeout**, so each attempt gets one through an `AbortController`. On a timeout, network error or 5xx, it retries with exponential backoff and full jitter, the same key, inside an overall budget of about 45 s. A second tap joins the in-flight promise instead of starting another.
+2. The request goes out with `Idempotency-Key: clientRequestId`. React Native's `fetch` has **no default timeout**, so each attempt gets one through an `AbortController`. On a timeout, network error, 429 or 5xx, it retries with exponential backoff and full jitter, the same key, inside an overall budget of about 45 s. A second tap joins the in-flight promise instead of starting another.
 3. The server stores the key with the created ride and returns the same ride for a repeat. It also enforces **one active ride per rider**: a different key while a ride is active returns a conflict carrying the existing ride, which the client adopts.
 4. If the budget runs out with no answer, the outcome is **unknown**, not failed. The flow shows "Checking your request" and calls `GET /rides/active`.
-5. On every cold start (including after an OTA reload or a crash), the app reads the pending record before rendering the home screen, checks the active ride, and resends with the same key only if there is none and the quote has not expired.
+5. On every cold start (including after an OTA reload or a crash), the app reads the pending record before rendering the home screen, checks the active ride, and resends with the same key only if there is none. The server decides whether the quote has expired, not the phone's clock.
 6. Quote expiry is a specific error code; the client re-quotes and shows the new price.
 
 > [!SENIOR]
@@ -321,7 +321,7 @@ The client:
 - **Subscribes with `lastVersion`** so the server sends a fresh snapshot if anything changed while disconnected. After every reconnect, it also calls `GET /rides/active`: the socket is an optimisation, HTTP is the source of truth.
 - **Heartbeats** every 20 to 25 s and treats two missed pongs as a dead connection. Mobile networks and NATs drop idle connections silently, and the `close` event may never fire.
 - **Reconnects with exponential backoff and full jitter**, capped at about 30 s, reset on success, triggered early by NetInfo reporting connectivity again.
-- **Routes frames by type**: snapshots go to the trip store's reducer; positions go to a **latest-wins channel** that drops anything older than what it holds (by `seq` and `recordedAt`) and pushes at most one value per animation frame to the map.
+- **Routes frames by type**: snapshots go to the trip store's reducer; positions go to a **latest-wins channel** that drops anything older than what it holds (by `seq`, never by a clock that can jump back) and pushes at most one value per animation frame to the map.
 
 **Throttling happens at every hop.** The driver app samples every 3 to 5 s. The gateway forwards only the newest position per ride. The rider's channel keeps only the newest value and coalesces to one update per frame. If the JS thread is busy for 300 ms, the map receives one position afterwards, not a burst of stale ones replayed in order.
 
@@ -371,7 +371,7 @@ This is where React Native designs most often go wrong, so be concrete.
 
 Why native handlers instead of JavaScript background handlers: `@react-native-firebase/messaging` can run a JavaScript handler for data messages when the app is in the background, which requires the system to start your JavaScript runtime. For a status update that must appear within seconds on a 2 GB phone, a few lines of Kotlin that update a notification are faster and more reliable. JavaScript still handles pushes that need product logic when the app opens.
 
-**iOS Live Activity in React Native.** The widget extension is a native target written in SwiftUI (or produced by `expo-widgets`, which is in alpha, from `@expo/ui` components). It shares the `ActivityAttributes` type with a small Swift module the app calls. The JavaScript side calls the module to start the activity when the ride enters `searching`, and subscribes to a TurboModule event that reports each new push token, which it sends to `PUT /rides/{id}/live-status`. Tokens can change during the activity, so registration is a stream. The server sends `liveactivity` pushes: low priority for ETA changes, high priority with an alert for driver arrived. Countdowns render locally from a target time so the server pushes only when the estimate changes. Decode the content state tolerantly: if the server sends a status the installed extension does not know, the system drops the update silently.
+**iOS Live Activity in React Native.** The widget extension is a native target written in SwiftUI (or produced by `expo-widgets`, which is still young, from `@expo/ui` components). It shares the `ActivityAttributes` type with a small Swift module the app calls. The JavaScript side calls the module to start the activity when the ride enters `searching`, and subscribes to a TurboModule event that reports each new push token, which it sends to `PUT /rides/{id}/live-status`. Tokens can change during the activity, so registration is a stream. The server sends `liveactivity` pushes: low priority for ETA changes, high priority with an alert for driver arrived. Countdowns render locally from a target time so the server pushes only when the estimate changes. Decode the content state tolerantly: if the server sends a status the installed extension does not know, the system drops the update silently.
 
 **Android Live Update.** On Android 16 (API 36) and later, an ongoing notification can request promotion with `setRequestPromotedOngoing(true)` (the manifest declares `POST_PROMOTED_NOTIFICATIONS`) and use a supported style such as `ProgressStyle`, which shows pickup and trip progress. It appears at the top of the shade, on the lock screen and as a status bar chip. Android's own guidance lists active rideshare tracking as an appropriate use. Requirements to remember: ongoing, a content title, no custom `RemoteViews`, not colourised, and users can turn promotion off, so check `canPostPromotedNotifications()` and fall back to a normal ongoing notification on older versions.
 
@@ -411,6 +411,7 @@ sequenceDiagram
 - **Foreground service of type `location`**, declared with `android:foregroundServiceType="location"` and the `FOREGROUND_SERVICE_LOCATION` permission (required from Android 14). It is started from the Go Online tap **while the app is in the foreground**: since Android 12, apps generally cannot start a foreground service from the background, so the start must be tied to the user action, not to a later JavaScript callback.
 - A location foreground service started while the app is visible can receive updates with only while-in-use permission. Ask for `ACCESS_BACKGROUND_LOCATION` only if a feature truly needs to start tracking without the user opening the app; it brings a Play Console declaration and review.
 - `FusedLocationProviderClient` with a `LocationRequest` whose priority and interval come from the current mode: high accuracy every 3 to 5 s en route and on trip, balanced every 10 to 20 s while available, longer when stationary.
+- **After a kill, the service does not simply come back.** A restart from the background has no while-in-use location access, so it returns `START_NOT_STICKY`, and the server prompts the driver after missed heartbeats.
 - Fixes go into a **native ring buffer** (SQLite or a small file-backed queue) bounded to about 10 minutes, and a native uploader sends batches over OkHttp. Upload acknowledgements carry the last accepted `seq` so retries are idempotent.
 - **OEM battery managers** on some popular Android brands kill foreground services aggressively. Detect gaps from the server side (missed heartbeats), show drivers in-app guidance for their device's battery settings, and measure the problem by manufacturer. Play restricts directly requesting exemption from battery optimisation to specific use cases, so treat it as a policy question, not a quick fix.
 
@@ -426,7 +427,7 @@ sequenceDiagram
 **Adaptive cadence** keeps battery reasonable over a 10-hour shift: lower frequency when stationary, when the thermal state is serious, or in power-saving modes; distance filters when parked. All thresholds come from remote config so ops can tune per market without a release.
 
 > [!WARNING]
-> **"We use a JavaScript background task for driver location."** With `expo-location`'s `startLocationUpdatesAsync`, each batch invokes a JavaScript task defined with `TaskManager.defineTask`. After Android kills the process, the system restarts the service and must boot your JavaScript runtime to deliver the batch. On a low-end phone that is seconds of CPU and memory per wake, and if your bundle has a startup error, location stops silently. It is a valid choice for small apps; for a driver fleet, the sampling, buffer and upload belong in native, with JavaScript as an optional consumer.
+> **"We use a JavaScript background task for driver location."** With `expo-location`'s `startLocationUpdatesAsync`, each batch invokes a JavaScript task defined with `TaskManager.defineTask`. When Android has killed the process and creates a new one for a batch, it must first boot your JavaScript runtime. On a low-end phone that is seconds of CPU and memory per wake, and if your bundle has a startup error, location stops silently. It is a valid choice for small apps; for a driver fleet, the sampling, buffer and upload belong in native, with JavaScript as an optional consumer.
 
 ### Driver offers in the background
 
@@ -480,7 +481,7 @@ OTA is a big advantage for this product (fix a booking bug in hours, not days) a
 
 **Apply policy**:
 
-- Turn off automatic apply on launch for the riskiest moments. Check and download in the background, then **apply only at a safe point**: on a cold start with no active ride and the driver offline, or when the app is on the home screen and idle.
+- Turn off automatic apply on launch for the riskiest moments. Check and download in the background, then **reload only at a safe point**: when the app is idle on the home screen with no active ride, and for drivers only while offline. A downloaded update also starts on the next cold start.
 - Never call `reloadAsync()` while a ride is active or a driver is online. A reload restarts JavaScript; the native location pipeline keeps running, which is exactly why it is native, but the rider would see the screen flash and the booking flow would lose in-memory state.
 - **Staged rollout** per market and platform using update rollouts (for example `eas update --rollout-percentage=10`, then `eas update:edit` to widen), watching booking funnel, crash-free sessions and JS error rate per update ID.
 - **Rollback** by republishing the previous update or rolling back to the embedded bundle (`eas update:rollback` offers both). `expo-updates` also refuses to relaunch an update that never launched successfully and reports emergency launches through `isEmergencyLaunch`.
@@ -566,7 +567,7 @@ Upload source maps for every OTA update and every binary so JavaScript stack tra
 | Decision | Chosen | Alternative | Why |
 | --- | --- | --- | --- |
 | Marker animation | Native interpolation in a Fabric component | JS-driven animation | Smooth regardless of JS thread load; one prop update per fix |
-| Driver location | Custom native pipeline | `expo-location` task or commercial library | Works without JavaScript, survives process restarts; the commercial library is a good choice for smaller teams |
+| Driver location | Custom native pipeline | `expo-location` task or commercial library | Works without JavaScript, so no JS cold start for a batch; the commercial library is a good choice for smaller teams |
 | Background status | Native push handling and system surfaces | JavaScript background handlers | No JS cold start per push on low-end devices |
 | State sync | Versioned full snapshots | Event deltas | Immune to loss and reordering |
 | Navigation | One map, sheets derived from trip state | Stack of screens each with a map | Memory, startup, no navigation races |
@@ -591,9 +592,9 @@ Upload source maps for every OTA update and every binary so JavaScript stack tra
 // A vanilla Zustand store: usable from React (via useStore) and from plain modules
 // such as the socket client and push handlers.
 import { createStore } from 'zustand/vanilla';
-import type { RideSnapshot } from './types';
+import type { RideSnapshot, RideStatus } from './types';
 
-const KNOWN_STATUSES = new Set([
+const KNOWN_STATUSES = new Set<string>([
   'searching',
   'driver_assigned',
   'driver_arrived',
@@ -602,11 +603,15 @@ const KNOWN_STATUSES = new Set([
   'paid',
   'cancelled',
   'no_drivers',
-]);
+] satisfies RideStatus[]);
+
+function isKnownStatus(status: string): status is RideStatus {
+  return KNOWN_STATUSES.has(status);
+}
 
 export type TripView =
   | { kind: 'none' }
-  | { kind: 'known'; ride: RideSnapshot }
+  | { kind: 'known'; status: RideStatus; ride: RideSnapshot }
   | { kind: 'unknown_status'; ride: RideSnapshot }; // newer server, older bundle
 
 interface TripState {
@@ -626,23 +631,31 @@ export const tripStore = createStore<TripState>()((set, get) => ({
     if (current && current.version >= snapshot.version) {
       return false; // duplicate or out-of-order: ignore
     }
-    const terminal = snapshot.status === 'paid' || snapshot.status === 'cancelled';
     set((state) => ({
       ridesById: { ...state.ridesById, [snapshot.rideId]: snapshot },
-      activeRideId: terminal ? null : snapshot.rideId,
+      activeRideId: nextActiveRide(state.activeRideId, snapshot),
     }));
     return true;
   },
 
+  // The rating sheet calls this when the rider is done.
   clearActive: () => set({ activeRideId: null }),
 }));
+
+// A late update of the previous ride (its payment settling) must not replace or clear the current one.
+function nextActiveRide(active: string | null, { rideId, status }: RideSnapshot): string | null {
+  if (status === 'cancelled') return active === rideId ? null : active;
+  if (status === 'paid') return active; // stays until the rider closes the rating sheet
+  if (status === 'completed') return active ?? rideId;
+  return rideId;
+}
 
 // Derived view used by the root layout to choose what to render.
 export function selectTripView(state: TripState): TripView {
   const ride = state.activeRideId ? state.ridesById[state.activeRideId] : undefined;
   if (!ride) return { kind: 'none' };
-  return KNOWN_STATUSES.has(ride.status)
-    ? { kind: 'known', ride }
+  return isKnownStatus(ride.status)
+    ? { kind: 'known', status: ride.status, ride }
     : { kind: 'unknown_status', ride };
 }
 ```
@@ -674,8 +687,7 @@ function renderSheet(view: ReturnType<typeof selectTripView>) {
   if (view.kind === 'none') return <HomeSheet />;
   if (view.kind === 'unknown_status') return <UpdatingSheet rideId={view.ride.rideId} />;
 
-  const status = view.ride.status;
-  switch (status) {
+  switch (view.status) {
     case 'searching':
     case 'no_drivers':
       return <SearchingSheet ride={view.ride} />;
@@ -684,10 +696,14 @@ function renderSheet(view: ReturnType<typeof selectTripView>) {
     case 'on_trip':
       return <TrackingSheet rideId={view.ride.rideId} />;
     case 'completed':
+    case 'paid':
       return <RatingSheet ride={view.ride} />;
-    default:
-      // 'paid' and 'cancelled' clear the active ride, so they never reach here.
-      return <HomeSheet />;
+    case 'cancelled':
+      return <HomeSheet />; // the store clears a cancelled ride, so this is only for completeness
+    default: {
+      const unhandled: never = view.status; // a new status in RideStatus fails to compile here
+      return unhandled;
+    }
   }
 }
 
@@ -714,7 +730,6 @@ interface PendingRideRequest {
   quoteId: string;
   productId: string;
   paymentMethodId: string;
-  quoteExpiresAt: number; // epoch ms
   createdAt: number;
 }
 
@@ -734,12 +749,16 @@ export class RideRequester {
   constructor(
     private readonly kv: SyncKeyValueStore,
     private readonly baseUrl: string,
-    private readonly authHeader: () => Promise<string>,
+    private readonly authHeader: () => Promise<string>, // refreshes an expired token
   ) {}
 
   /** A second tap while a request is running joins the same promise. */
   request(input: Omit<PendingRideRequest, 'clientRequestId' | 'createdAt'>): Promise<BookingOutcome> {
     if (this.inFlight) return this.inFlight;
+
+    // An earlier request whose result we never learned comes first: a new key could order a second car.
+    const unresolved = this.readPending();
+    if (unresolved) return this.run(() => this.resolve(unresolved));
 
     const pending: PendingRideRequest = {
       ...input,
@@ -748,29 +767,40 @@ export class RideRequester {
     };
     // Written synchronously BEFORE any network call: survives a crash or reload.
     this.kv.set(PENDING_KEY, JSON.stringify(pending));
+    return this.run(() => this.send(pending));
+  }
 
-    this.inFlight = this.send(pending).finally(() => {
+  /** Called at startup, before the home screen decides what to render, and again when the network returns. */
+  async recoverOnLaunch(): Promise<BookingOutcome | null> {
+    if (this.inFlight) return this.inFlight;
+    const pending = this.readPending();
+    return pending ? this.run(() => this.resolve(pending)) : null;
+  }
+
+  private run(task: () => Promise<BookingOutcome>): Promise<BookingOutcome> {
+    this.inFlight = task().finally(() => {
       this.inFlight = null;
     });
     return this.inFlight;
   }
 
-  /** Called once at startup, before the home screen decides what to render. */
-  async recoverOnLaunch(): Promise<BookingOutcome | null> {
+  private readPending(): PendingRideRequest | null {
     const raw = this.kv.getString(PENDING_KEY);
-    if (!raw) return null;
-    const pending = JSON.parse(raw) as PendingRideRequest;
+    return raw ? (JSON.parse(raw) as PendingRideRequest) : null;
+  }
 
-    const active = await this.fetchActiveRide();
-    if (active) {
-      this.finish(active);
-      return { kind: 'booked', ride: active };
+  private async resolve(pending: PendingRideRequest): Promise<BookingOutcome> {
+    try {
+      const active = await this.fetchActiveRide();
+      if (active) {
+        this.finish(active);
+        return { kind: 'booked', ride: active };
+      }
+    } catch {
+      return { kind: 'unknown' }; // offline: still unknown, the record stays on disk
     }
-    if (Date.now() >= pending.quoteExpiresAt) {
-      this.kv.remove(PENDING_KEY);
-      return { kind: 'quote_expired' };
-    }
-    // No ride exists and the quote is still valid: resend with the SAME key.
+    // No active ride: resend with the SAME key. The server, not the phone's clock, decides
+    // whether the quote has expired, and it replays the result if it did handle the request.
     return this.send(pending);
   }
 
@@ -781,21 +811,29 @@ export class RideRequester {
     while (Date.now() < deadline) {
       attempt += 1;
       try {
-        const res = await this.postWithTimeout(pending);
-        if (res.ok || res.status === 409) {
+        const { status, body } = await this.http('/rides', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Idempotency-Key': pending.clientRequestId },
+          body: JSON.stringify({
+            quoteId: pending.quoteId,
+            productId: pending.productId,
+            paymentMethodId: pending.paymentMethodId,
+          }),
+        });
+        if (body && ((status >= 200 && status < 300) || status === 409)) {
           // 409: one active ride per rider; the body carries the existing ride.
-          const ride = (await res.json()) as RideSnapshot;
+          const ride = body as RideSnapshot;
           this.finish(ride);
           return { kind: 'booked', ride };
         }
-        if (res.status === 422) {
-          const body = (await res.json()) as { code: string };
+        if (status >= 400 && status < 500 && ![401, 408, 409, 429].includes(status)) {
+          // A definite no: nothing was created, so the next tap may use a new key.
           this.kv.remove(PENDING_KEY);
-          return body.code === 'quote_expired'
+          return body?.code === 'quote_expired'
             ? { kind: 'quote_expired' }
-            : { kind: 'rejected', code: body.code };
+            : { kind: 'rejected', code: body?.code ?? `http_${status}` };
         }
-        // 5xx and 429 fall through to retry.
+        // 5xx, 429, 408 and an expired token fall through to retry.
       } catch {
         // Timeout or network error: the server MAY have committed. Retry with the same key.
       }
@@ -811,37 +849,35 @@ export class RideRequester {
     return { kind: 'unknown' }; // UI shows "Checking your request"; record stays on disk
   }
 
-  private async postWithTimeout(pending: PendingRideRequest): Promise<Response> {
-    // fetch in React Native has no default timeout, so every attempt gets one.
+  private async http(
+    path: string,
+    init: { method?: string; headers?: Record<string, string>; body?: string } = {},
+  ): Promise<{ status: number; body: any }> {
+    // fetch in React Native has no default timeout. This one also covers reading the body.
+    const authorization = await this.authHeader();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT_MS);
     try {
-      return await fetch(`${this.baseUrl}/rides`, {
-        method: 'POST',
+      const res = await fetch(`${this.baseUrl}${path}`, {
+        ...init,
         signal: controller.signal,
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: await this.authHeader(),
-          'Idempotency-Key': pending.clientRequestId,
-        },
-        body: JSON.stringify({
-          quoteId: pending.quoteId,
-          productId: pending.productId,
-          paymentMethodId: pending.paymentMethodId,
-        }),
+        headers: { ...init.headers, Authorization: authorization },
       });
+      const body = await res.json().catch((error) => {
+        if (controller.signal.aborted) throw error;
+        return null; // 204, or an error page that is not JSON
+      });
+      return { status: res.status, body };
     } finally {
       clearTimeout(timer);
     }
   }
 
   private async fetchActiveRide(): Promise<RideSnapshot | null> {
-    const res = await fetch(`${this.baseUrl}/rides/active`, {
-      headers: { Authorization: await this.authHeader() },
-    });
-    if (res.status === 204) return null;
-    if (!res.ok) throw new Error(`active ride: ${res.status}`);
-    return (await res.json()) as RideSnapshot;
+    const { status, body } = await this.http('/rides/active');
+    if (status === 204) return null;
+    if (status !== 200 || !body) throw new Error(`active ride: ${status}`);
+    return body as RideSnapshot;
   }
 
   private finish(ride: RideSnapshot) {
@@ -912,8 +948,9 @@ export function createLatestPositionChannel(onFrame: (p: DriverPosition) => void
 
   return {
     push(next: DriverPosition) {
-      // Drop duplicates and out-of-order fixes.
-      if (latest && (next.seq <= latest.seq || next.recordedAt <= latest.recordedAt)) return;
+      // Drop duplicates and out-of-order fixes. By seq only: after a clock correction,
+      // comparing recordedAt would drop every new fix and freeze the car.
+      if (latest && next.seq <= latest.seq) return;
       latest = next;
       if (!scheduled) {
         scheduled = true;
@@ -948,11 +985,13 @@ export function TrackingMap(props: ViewProps) {
 
   useEffect(() => {
     if (!rideId) return;
-    channel.reset();
-    setTarget(null);
     // The realtime client routes driver_position frames for this ride into the channel.
     const subscription = realtime.onDriverPosition(rideId, channel.push);
-    return () => subscription.remove();
+    return () => {
+      subscription.remove();
+      channel.reset();
+      setTarget(null); // the ride ended or changed: take the car off the map
+    };
   }, [rideId, channel]);
 
   return (
@@ -985,8 +1024,9 @@ export type LocationConfig = {
   mode: string; // one of LocationMode; strings keep the native side tolerant
   intervalMs: CodegenTypes.Int32;
   distanceFilterMeters: CodegenTypes.Float;
-  uploadUrl: string;
-  shiftToken: string; // short-lived, scope-limited
+  // Missing until the shift exists: the module only buffers, then uploads after configure().
+  uploadUrl?: string;
+  shiftToken?: string; // short-lived, scope-limited
   notificationTitle: string; // Android foreground service notification
   notificationBody: string;
 };
@@ -1012,7 +1052,7 @@ export type LocationHealth = {
 export interface Spec extends TurboModule {
   /** Must be called from a user action while the app is in the foreground. */
   start(config: LocationConfig): Promise<void>;
-  /** Changes cadence without restarting the service. */
+  /** Changes cadence, upload URL or token without restarting the service. */
   configure(config: LocationConfig): void;
   stop(): Promise<void>;
   isRunning(): boolean;
@@ -1043,17 +1083,23 @@ export function useGoOnline() {
   // Called directly from the Go Online button press handler, while the app is in front,
   // so Android allows the foreground service to start.
   const goOnline = useCallback(async () => {
-    const { shiftToken, uploadUrl } = await api.startShift();
     const cadence = remoteConfig.cadence('available');
-    await NativeDriverLocation.start({
+    const config = {
       mode: 'available',
       intervalMs: cadence.intervalMs,
       distanceFilterMeters: cadence.distanceFilterMeters,
-      uploadUrl,
-      shiftToken,
       notificationTitle: 'You are online',
       notificationBody: 'Sharing your location so riders can find you',
-    });
+    };
+    // The service first, the network second: during an await the driver may switch apps.
+    await NativeDriverLocation.start(config);
+    try {
+      const { shiftToken, uploadUrl } = await api.startShift();
+      NativeDriverLocation.configure({ ...config, uploadUrl, shiftToken });
+    } catch (error) {
+      await NativeDriverLocation.stop();
+      throw error; // the button shows "Could not go online"
+    }
   }, []);
 
   const goOffline = useCallback(async () => {
@@ -1072,7 +1118,9 @@ export function useGoOnline() {
 class DriverLocationService : Service() {
   private lateinit var fused: FusedLocationProviderClient
   private lateinit var buffer: FixBuffer       // bounded, SQLite-backed ring buffer
-  private lateinit var uploader: BatchUploader // OkHttp, idempotent by seq
+  private lateinit var uploader: BatchUploader // OkHttp, idempotent by seq; waits for a token
+  // fused, buffer and uploader are created in onCreate (left out)
+  private val locationThread = HandlerThread("driver-location").apply { start() }
 
   private val callback = object : LocationCallback() {
     override fun onLocationResult(result: LocationResult) {
@@ -1091,7 +1139,9 @@ class DriverLocationService : Service() {
       ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION, // manifest declares foregroundServiceType="location"
     )
     requestUpdates(config)
-    return START_STICKY                       // restarted by the system if killed
+    // A restart from the background would have no while-in-use location access, so do not ask for one:
+    // the server notices the missed heartbeats and prompts the driver to open the app.
+    return START_NOT_STICKY
   }
 
   @SuppressLint("MissingPermission")         // permission checked in the module before start
@@ -1099,7 +1149,13 @@ class DriverLocationService : Service() {
     val request = LocationRequest.Builder(config.priority, config.intervalMs)
       .setMinUpdateDistanceMeters(config.distanceFilterMeters)
       .build()
-    fused.requestLocationUpdates(request, callback, Looper.getMainLooper())
+    fused.requestLocationUpdates(request, callback, locationThread.looper) // disk writes stay off the main thread
+  }
+
+  override fun onDestroy() {
+    fused.removeLocationUpdates(callback)
+    locationThread.quitSafely()
+    super.onDestroy()
   }
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -1121,9 +1177,10 @@ export async function checkAndDownload(): Promise<void> {
   if (!Updates.isEnabled) return;
   try {
     const result = await Updates.checkForUpdateAsync();
-    if (!result.isAvailable) return;
+    // A rollback to the embedded bundle is not "available": it has its own flag.
+    if (!result.isAvailable && !result.isRollBackToEmbedded) return;
     const fetched = await Updates.fetchUpdateAsync();
-    downloaded = fetched.isNew;
+    if (fetched.isNew || fetched.isRollBackToEmbedded) downloaded = true;
   } catch {
     // Network or server error: try again later. Never block the user on this.
   }
@@ -1138,7 +1195,7 @@ export async function applyIfSafe(): Promise<void> {
 }
 ```
 
-The driver app uses the same idea with "offline and no active trip" as the safe point. Either way, an update downloaded during a ride applies on the next cold start or idle moment, never mid-journey.
+The driver app uses the same idea with "offline and no active trip" as the safe point. Either way, an update downloaded during a ride applies on the next cold start or idle moment, never by reloading the running app mid-journey.
 
 ## Pitfalls and interview traps
 
@@ -1180,7 +1237,7 @@ I draw the line with three tests. Does it have to run when the JavaScript runtim
 
 ### Q2. How does the rider see the driver move smoothly when positions arrive every few seconds?
 
-The gateway sends the newest position for the ride every 2 to 3 seconds over a WebSocket while the tracking screen is visible. In JavaScript, a latest-wins channel drops duplicates and out-of-order fixes by sequence and timestamp and delivers at most one position per animation frame, so a busy JS thread produces one update afterwards instead of a burst. That position becomes a single prop on a native map component. The native side animates the marker from where it is displayed to the new target over the time between the two fixes, rotating heading along the shortest arc, teleporting on large gaps and dead-reckoning briefly if a fix is late. Because the per-frame work is native, the car keeps moving smoothly even when JavaScript is doing something expensive like rendering ride history.
+The gateway sends the newest position for the ride every 2 to 3 seconds over a WebSocket while the tracking screen is visible. In JavaScript, a latest-wins channel drops duplicates and out-of-order fixes by sequence number and delivers at most one position per animation frame, so a busy JS thread produces one update afterwards instead of a burst. That position becomes a single prop on a native map component. The native side animates the marker from where it is displayed to the new target over the time between the two fixes, rotating heading along the shortest arc, teleporting on large gaps and dead-reckoning briefly if a fix is late. Because the per-frame work is native, the car keeps moving smoothly even when JavaScript is doing something expensive like rendering ride history.
 
 ### Q3. Why not animate the marker with Reanimated or with state updates in JavaScript?
 
@@ -1192,15 +1249,15 @@ The server owns it: searching, driver assigned, arrived, on trip, completed, pai
 
 ### Q5. How do you make sure one tap creates exactly one ride?
 
-The tap creates a client request ID and writes the pending request to MMKV synchronously before any network call. Every attempt sends that ID as the idempotency key, with an explicit per-attempt timeout through `AbortController` because React Native's `fetch` has none, and retries with exponential backoff and full jitter inside an overall budget. A second tap joins the in-flight promise. The server returns the original ride for a repeated key and enforces one active ride per rider, returning the existing ride on conflict. If the budget runs out without an answer, the outcome is unknown, so the app reads the active ride before doing anything else. On every cold start, which includes a crash or an OTA reload, a leftover pending record is resolved the same way, and a resend reuses the same key only if no ride exists and the quote is still valid.
+The tap creates a client request ID and writes the pending request to MMKV synchronously before any network call. Every attempt sends that ID as the idempotency key, with an explicit per-attempt timeout through `AbortController` because React Native's `fetch` has none, and retries with exponential backoff and full jitter inside an overall budget. A second tap joins the in-flight promise. The server returns the original ride for a repeated key and enforces one active ride per rider, returning the existing ride on conflict. If the budget runs out without an answer, the outcome is unknown, so the app reads the active ride before doing anything else. On every cold start, which includes a crash or an OTA reload, a leftover pending record is resolved the same way, and only if no ride exists does it resend, always with the same key; the server then decides whether the quote is still valid.
 
 ### Q6. How does the driver app keep reporting location in the background?
 
-With a native pipeline that does not need JavaScript. On Android, the Go Online tap starts a foreground service of type location while the app is visible, which Android 12 and later require; the manifest declares the type and Android 14 needs the `FOREGROUND_SERVICE_LOCATION` permission. The service uses the fused location provider with an interval chosen by mode, writes fixes to a bounded native buffer and uploads batches with OkHttp, using a shift-scoped token. It is sticky, so the system restarts it after a kill, and its configuration is persisted so it can resume without JavaScript. On iOS, the location background mode and a `CLBackgroundActivitySession` started from the same tap keep updates flowing under When In Use, with the system indicator shown. JavaScript configures the mode and displays batches and health events when it is running. The server marks drivers offline after missed heartbeats, which is the safety net for kills we cannot prevent.
+With a native pipeline that does not need JavaScript. On Android, the Go Online tap starts a foreground service of type location while the app is visible, which Android 12 and later require; the manifest declares the type and Android 14 needs the `FOREGROUND_SERVICE_LOCATION` permission. The service uses the fused location provider with an interval chosen by mode, writes fixes to a bounded native buffer and uploads batches with OkHttp, using a shift-scoped token. It is not sticky: a service that Android restarts from the background has no while-in-use location access, so after a kill the server notices the missed heartbeats and asks the driver to open the app. On iOS, the location background mode and a `CLBackgroundActivitySession` started from the same tap keep updates flowing under When In Use, with the system indicator shown. JavaScript configures the mode and displays batches and health events when it is running. The server marks drivers offline after missed heartbeats, which is the safety net for kills we cannot prevent.
 
 ### Q7. Why not use `expo-location` with a background task for drivers?
 
-It works, and for many apps it is the right choice. The issue is what runs for each batch: `startLocationUpdatesAsync` delivers locations to a JavaScript task defined with `TaskManager.defineTask`. When Android has killed the process and restarts the location service, delivering the batch means booting the JavaScript runtime in the background. On a low-end phone that costs seconds and memory per wake, and if anything in the bundle's startup path throws, location stops quietly. For a driver fleet where gaps cost earnings and dispatch quality, I want sampling, buffering and upload to have no JavaScript dependency at all. The commercial `react-native-background-geolocation` library is a good middle ground because it does that work natively, at the cost of a licence for Android release builds and less control.
+It works, and for many apps it is the right choice. The issue is what runs for each batch: `startLocationUpdatesAsync` delivers locations to a JavaScript task defined with `TaskManager.defineTask`. When Android has killed the process and creates a new one for a batch, delivering it means booting the JavaScript runtime in the background. On a low-end phone that costs seconds and memory per wake, and if anything in the bundle's startup path throws, location stops quietly. For a driver fleet where gaps cost earnings and dispatch quality, I want sampling, buffering and upload to have no JavaScript dependency at all. The commercial `react-native-background-geolocation` library is a good middle ground because it does that work natively, at the cost of a licence for Android release builds and less control.
 
 ### Q8. What runs when the rider app goes to the background?
 
@@ -1208,7 +1265,7 @@ Very little. The socket closes after a short grace period and any in-flight inte
 
 ### Q9. How do you build the Live Activity in a React Native app?
 
-The Live Activity is rendered by a widget extension, which is native SwiftUI, so React Native does not render it. I add the extension target with a config plugin, share the `ActivityAttributes` type with a small Swift module the app uses, and expose that module to JavaScript through a TurboModule with methods to start, update and end the activity and an event that reports push tokens. When the ride enters searching, JavaScript starts the activity and sends every token it receives to the server, because tokens can change. The server sends low-priority pushes for ETA changes and high-priority pushes with an alert for key moments; countdowns render locally from a target time. If a team wants less Swift, `expo-widgets` lets you describe the UI with `@expo/ui` components, but it is in alpha, so for a business-critical surface I own the native code.
+The Live Activity is rendered by a widget extension, which is native SwiftUI, so React Native does not render it. I add the extension target with a config plugin, share the `ActivityAttributes` type with a small Swift module the app uses, and expose that module to JavaScript through a TurboModule with methods to start, update and end the activity and an event that reports push tokens. When the ride enters searching, JavaScript starts the activity and sends every token it receives to the server, because tokens can change. The server sends low-priority pushes for ETA changes and high-priority pushes with an alert for key moments; countdowns render locally from a target time. If a team wants less Swift, `expo-widgets` lets you describe the UI with `@expo/ui` components, but it is a young library, so for a business-critical surface I own the native code.
 
 ### Q10. How would you structure navigation for this app?
 
@@ -1220,7 +1277,7 @@ By kind. Server state such as quotes, places, history and receipts lives in TanS
 
 ### Q12. How do OTA updates fit a ride-hailing app, and what can go wrong?
 
-They are valuable because JavaScript holds the product logic, so a booking or copy bug can be fixed in hours. The risks are shipping JavaScript that expects native code the binary does not have, and reloading in the middle of a ride. The first is handled by runtime versions derived from a fingerprint of native inputs, so an update only reaches compatible binaries. The second by an explicit apply policy: check and download in the background, but reload only at a safe point, such as a cold start with no active ride or an idle home screen, and for drivers only while offline. Rollouts are staged per market with update-level percentages, and dashboards break down errors and crash-free sessions by update ID. Rollback is republishing the previous update or rolling back to the embedded bundle. The server keeps compatibility with older bundles for weeks because adoption is never complete.
+They are valuable because JavaScript holds the product logic, so a booking or copy bug can be fixed in hours. The risks are shipping JavaScript that expects native code the binary does not have, and reloading in the middle of a ride. The first is handled by runtime versions derived from a fingerprint of native inputs, so an update only reaches compatible binaries. The second by an explicit apply policy: check and download in the background, but reload only at a safe point, such as an idle home screen with no active ride, and for drivers only while offline. Rollouts are staged per market with update-level percentages, and dashboards break down errors and crash-free sessions by update ID. Rollback is republishing the previous update or rolling back to the embedded bundle. The server keeps compatibility with older bundles for weeks because adoption is never complete.
 
 ### Q13. What changes for markets with slow networks and low-end Android phones?
 

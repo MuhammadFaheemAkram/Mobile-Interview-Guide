@@ -38,7 +38,7 @@ flowchart LR
   F --> H["TalkBack"]
 ```
 
-Two consequences matter. First, view flattening: Fabric removes layout-only `View`s from the native tree, but a view with accessibility props is kept, so adding accessibility props is never ignored because of flattening. Second, platform differences leak through: some props are iOS-only or Android-only, and the same props can sound different on each screen reader. You must test on both.
+Two consequences matter. First, view flattening: Fabric removes layout-only `View`s from the native tree, but a view with `accessible`, `nativeID`, a live region or a hidden or modal flag is kept. A label or role alone does not keep it: `<View aria-label="Total">` without `accessible` can be flattened away and the label lost. Second, platform differences leak through: some props are iOS-only or Android-only, and the same props can sound different on each screen reader. You must test on both.
 
 ### The core props
 
@@ -62,7 +62,7 @@ The `role` and `aria-*` props were added to align React Native with web standard
 
 Without grouping, a product card with an image, a title, a price and a rating makes the screen reader stop on each piece. With `accessible={true}` on the container, the platform treats the whole card as one element and reads the children's text as one label. Better still, write an explicit label that reads naturally ("Blue running shoes, 89 pounds, rated 4.5 out of 5"), because concatenated text often reads badly ("4.5", "(212)").
 
-Grouping has a cost: interactive children inside a grouped container are no longer reachable individually. For a row with a main action and a secondary button (favourite, delete), keep the main element grouped and expose the secondary actions as **accessibility actions** on it. That is how native apps do swipe actions for screen readers, and it is the React Native equivalent of SwiftUI's `.accessibilityAction(named:)`.
+Grouping has a cost: interactive children inside a grouped container are no longer reachable individually with VoiceOver (TalkBack can still stop on nested accessible views, so there the group is not one clean stop). For a row with a main action and a secondary button (favourite, delete), keep the main element grouped and expose the secondary actions as **accessibility actions** on it. That is how native apps do swipe actions for screen readers, and it is the React Native equivalent of SwiftUI's `.accessibilityAction(named:)`.
 
 ### Focus, announcements and screen changes
 
@@ -392,12 +392,12 @@ const styles = StyleSheet.create({
 ```typescript
 // i18n/index.ts
 // Hermes has no Intl.PluralRules, which i18next needs for plurals. Polyfill first.
-import '@formatjs/intl-getcanonicallocales/polyfill';
-import '@formatjs/intl-locale/polyfill';
-import '@formatjs/intl-pluralrules/polyfill';
-import '@formatjs/intl-pluralrules/locale-data/en';
-import '@formatjs/intl-pluralrules/locale-data/pl';
-import '@formatjs/intl-pluralrules/locale-data/ar';
+import '@formatjs/intl-getcanonicallocales/polyfill.js';
+import '@formatjs/intl-locale/polyfill.js';
+import '@formatjs/intl-pluralrules/polyfill.js';
+import '@formatjs/intl-pluralrules/locale-data/en.js';
+import '@formatjs/intl-pluralrules/locale-data/pl.js';
+import '@formatjs/intl-pluralrules/locale-data/ar.js';
 
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
@@ -495,7 +495,10 @@ export function BasketSummary({ count, total }: { count: number; total: string }
 // i18n/format.ts
 export function formatMoney(amountMinor: number, currency: string, locale: string): string {
   // Work in minor units (pence, cents) to avoid floating-point errors, convert at the edge.
-  return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(amountMinor / 100);
+  const formatter = new Intl.NumberFormat(locale, { style: 'currency', currency });
+  // Not every currency has two decimals: JPY has 0, KWD has 3.
+  const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+  return formatter.format(amountMinor / 10 ** digits);
 }
 
 export function formatShortDate(date: Date, locale: string, timeZone: string): string {
@@ -534,10 +537,14 @@ const styles = StyleSheet.create({
 import { I18nManager } from 'react-native';
 import * as Updates from 'expo-updates';
 import i18n from './index';
+import { saveLanguage } from './languageStorage';
 
 const RTL_LANGUAGES = new Set(['ar', 'he', 'fa', 'ur']);
 
 export async function changeLanguage(language: string): Promise<void> {
+  // Persist first. i18n/index.ts must read the saved language before getLocales(),
+  // or the reload below goes back to the device language.
+  await saveLanguage(language);
   await i18n.changeLanguage(language);
   const shouldBeRTL = RTL_LANGUAGES.has(language);
   if (I18nManager.isRTL !== shouldBeRTL) {
@@ -558,7 +565,7 @@ import { IconButton } from '../IconButton';
 
 test('icon button is reachable by role and name', async () => {
   const onPress = jest.fn();
-  render(<IconButton icon={null} label="Add to favourites" onPress={onPress} />);
+  await render(<IconButton icon={null} label="Add to favourites" onPress={onPress} />);
 
   // Querying by role and accessible name tests what a screen reader would expose.
   const button = screen.getByRole('button', { name: 'Add to favourites' });
@@ -566,8 +573,8 @@ test('icon button is reachable by role and name', async () => {
   expect(onPress).toHaveBeenCalledTimes(1);
 });
 
-test('disabled state is exposed', () => {
-  render(<IconButton icon={null} label="Delete" onPress={jest.fn()} disabled />);
+test('disabled state is exposed', async () => {
+  await render(<IconButton icon={null} label="Delete" onPress={jest.fn()} disabled />);
   expect(screen.getByRole('button', { name: 'Delete' })).toBeDisabled();
 });
 ```
@@ -607,7 +614,7 @@ test('disabled state is exposed', () => {
 
 React Native renders real native views, and the screen reader reads their native accessibility properties, exactly like a native app. Fabric creates a `UIView` or Android `View` for each host component that survives view flattening, and React Native copies our accessibility props onto it: on iOS `isAccessibilityElement`, label, traits and value; on Android focusability, content description and node info through an accessibility delegate.
 
-So there is no separate accessibility tree we build in JavaScript. We describe name, role, state, value and grouping with props, and the platform does the rest. Views with accessibility props are never flattened away, so the information is not lost. The practical consequence is that we must test on both platforms, because the two screen readers phrase things differently and some props are platform-specific.
+So there is no separate accessibility tree we build in JavaScript. We describe name, role, state, value and grouping with props, and the platform does the rest. A view with `accessible` is never flattened away, but a plain `View` with only a label or role can be, so I set `accessible` on any `View` that should be an element. The practical consequence is that we must test on both platforms, because the two screen readers phrase things differently and some props are platform-specific.
 
 ### Q2. What is the difference between `accessibilityRole` and `role`, and between `accessibilityLabel` and `aria-label`?
 
@@ -619,7 +626,7 @@ State follows the same pattern: `aria-checked`, `aria-disabled`, `aria-selected`
 
 The card should be one stop for the screen reader, with a natural label, and the favourite button should still be reachable. I set `accessible` on the card container with `role="button"` if tapping opens the product, and write an explicit label: "Blue running shoes, 89 pounds, rated 4.5 out of 5, 212 reviews". Concatenated child text would read "4.5", "(212)" which is unclear.
 
-Grouping makes the favourite button unreachable, so I expose it as an accessibility action on the card: `accessibilityActions` with a "Add to favourites" or "Remove from favourites" label and an `onAccessibilityAction` handler. VoiceOver offers it in the actions rotor, TalkBack in its actions menu. The image inside is decorative in this context, so it does not need its own label. And I check the touch targets and that the price uses `Intl` formatting for the user's locale.
+Grouping makes the favourite button unreachable with VoiceOver, so I expose it as an accessibility action on the card: `accessibilityActions` with a "Add to favourites" or "Remove from favourites" label and an `onAccessibilityAction` handler. VoiceOver offers it in the actions rotor, TalkBack in its actions menu. The image inside is decorative in this context, so it does not need its own label. And I check the touch targets and that the price uses `Intl` formatting for the user's locale.
 
 ### Q4. When do you need `AccessibilityInfo.announceForAccessibility` and when do you move focus instead?
 
@@ -718,7 +725,7 @@ console.log(t('basket.itemCount', { count: 22 }));
 
 With a working `Intl.PluralRules` it prints "1 produkt" (`one`), "3 produkty" (`few`), "5 produktów" (`many`) and "22 produkty" (`few`, because Polish numbers ending in 2 to 4, except 12 to 14, are `few`).
 
-Without the polyfill on Hermes, i18next cannot resolve the plural category, so depending on the version you get a console warning and the wrong form, or the raw key. Jest runs on Node, which has full `Intl`, so tests pass while the device shows nonsense. That is why the polyfills are imported in the app entry and plural behaviour is checked on a device build.
+Without the polyfill on Hermes, current i18next versions silently fall back to a simple rule, `one` for 1 and `other` for everything else, so you get "3 produktu" and "5 produktu" with no warning. Jest runs on Node, which has full `Intl`, so tests pass while the device shows the wrong forms. That is why the polyfills are imported in the app entry and plural behaviour is checked on a device build.
 
 ### Q14. How do you support right-to-left languages in React Native?
 
@@ -776,7 +783,7 @@ export function BookingCard({ booking, onCancel }: { booking: Booking; onCancel:
 
 #### Solution
 
-Issues: no grouped label, so the screen reader stops on every piece and reads "$" prices and a raw date; a nested, unlabelled 14-point cancel button that is unreachable once the card is grouped; string concatenation that cannot be translated, with an English-only plural; a hard-coded dollar sign and `toDateString()` that ignore the locale; and a decorative image that adds a stop.
+Issues: no grouped label, so the screen reader stops on every piece and reads "$" prices and a raw date; a nested, unlabelled 14-point cancel button that VoiceOver cannot reach, because the outer touchable groups its children; string concatenation that cannot be translated, with an English-only plural; a hard-coded dollar sign and `toDateString()` that ignore the locale; and a decorative image that adds a stop.
 
 ```tsx
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -862,7 +869,7 @@ Resources (English):
 }
 ```
 
-The card is one stop with a natural sentence, cancel is reachable as an action, the visible button has a large enough target, and every string, plural, price and date follows the user's locale.
+The card reads as one natural sentence, cancel is reachable as an action (TalkBack may also stop on the labelled button), the visible button has a large enough target, and every string, plural, price and date follows the user's locale.
 
 ### Problem 2: Fix the localisation bugs
 

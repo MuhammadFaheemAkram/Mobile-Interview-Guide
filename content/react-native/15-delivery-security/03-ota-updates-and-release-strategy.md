@@ -29,7 +29,7 @@ Used well, OTA turns a three-day hotfix (build, review, phased release, users sl
 The boundary is the **native interface**: the set of native modules, components, their methods and props, and the engine that runs the bytecode. JavaScript that only uses what the installed binary already contains can be swapped. JavaScript that calls a native method the binary does not have crashes or misbehaves.
 
 > [!NOTE]
-> The JavaScript in a release update is **Hermes bytecode**, compiled for a specific Hermes version. A binary built with one React Native version cannot run bytecode compiled by another, which is one more reason a React Native upgrade always needs a new binary.
+> The JavaScript in a release update is **Hermes bytecode**, compiled for a specific Hermes version. A binary can only run the bytecode version its own Hermes understands, and that changes between React Native versions, which is one more reason a React Native upgrade always needs a new binary.
 
 ### What an update is
 
@@ -81,7 +81,7 @@ sequenceDiagram
   Note over App,Lib: next cold start or reloadAsync launches update 42
 ```
 
-**Error recovery.** If a newly downloaded update crashes before the app is usable, `expo-updates` treats it as failed, falls back to an earlier working update or the embedded one, and does not launch the failed update again. When the app runs the embedded update because newer updates failed, `Updates.isEmergencyLaunch` is `true` and `emergencyLaunchReason` explains why: report both to your crash reporter. This protects users from the worst case (a crash loop), but it only works for crashes during startup; an update that crashes on the checkout screen is a normal bug and needs a rollback.
+**Error recovery.** If a newly downloaded update crashes before the app is usable, `expo-updates` treats it as failed, falls back to an earlier working update or the embedded one, and does not launch the failed update again. This fallback does not set `Updates.isEmergencyLaunch`. That flag is `true` only when `expo-updates` itself could not start normally (for example its database failed) and had to run the embedded bundle; `emergencyLaunchReason` explains why, so report both. To see that an update was skipped, compare the running `updateId` with the published one, or read `Updates.readLogEntriesAsync()`. Error recovery protects users from the worst case (a crash loop), but it only works for crashes during startup; an update that crashes on the checkout screen is a normal bug and needs a rollback.
 
 ### Runtime versions: the compatibility contract
 
@@ -102,12 +102,12 @@ The `fingerprint` policy works for projects with and without committed native fo
 
 - Version fields in the app config are skipped, so bumping `version` alone no longer changes the fingerprint.
 - Native modules are hashed by **package name and version**, not by the files inside `node_modules`, so a different install layout does not change the hash.
-- Other presets exist: `strict` (highest fidelity, even a version bump changes the fingerprint) and `relaxed` (for building several variants from one native project: it also ignores icons, the Android package and the iOS bundle identifier).
+- Other presets exist: `strict` (highest fidelity, even a version bump changes the fingerprint) and `relaxed` (for building several variants from one native project: it also ignores the app name, icons, URL schemes, the Android package and the iOS bundle identifier).
 
 Tuning happens in `.fingerprintignore` (gitignore-style patterns) and `fingerprint.config.js` (`sourceSkips` such as `ExpoConfigVersions` or `ExpoConfigAssets`, `extraSources` to add files, and a file hook to transform sources). `eas fingerprint:generate` and `eas fingerprint:compare` show the hash and, more usefully, which sources differ between two builds or commits.
 
 > [!WARNING]
-> Every preset is a trade-off between false positives (a needless new runtime that cuts existing users off updates) and false negatives (a native change the hash misses, so an update reaches a binary it is incompatible with). With `balanced`, an edit to native code inside `node_modules`, for example through `patch-package`, may not change the hash because modules are hashed by name and version. Add such patches to the fingerprint explicitly and check with `eas fingerprint:compare` before trusting the automation.
+> Every preset is a trade-off between false positives (a needless new runtime that cuts existing users off updates) and false negatives (a native change the hash misses, so an update reaches a binary it is incompatible with). With `balanced`, an edit to native code inside `node_modules` does not change the hash, because modules are hashed by name and version. The project's `patches/` folder (`patch-package`) is hashed automatically, but patches kept elsewhere, such as Yarn's `.yarn/patches` or a monorepo root, are not. Add those to the fingerprint explicitly and check with `eas fingerprint:compare` before trusting the automation.
 
 ### Channels and branches
 
@@ -222,9 +222,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
 ```javascript
 // fingerprint.config.js: make sure native patches count, keep the rest default ('balanced').
 module.exports = {
-  // Files whose contents must change the runtime version even though the preset ignores node_modules.
+  // ./patches (patch-package) is hashed by default. Patches kept anywhere else must be added.
   extraSources: [
-    { type: 'dir', filePath: 'patches', reasons: ['patch-package patches to native code'] },
+    { type: 'dir', filePath: '.yarn/patches', reasons: ['Yarn patches to native code'] },
   ],
 };
 ```
@@ -317,9 +317,13 @@ export async function enforceUpdatePolicy(policy: UpdatePolicy, isSafeToRestart:
   if (!current || !policy.blockedUpdateIds.includes(current)) return;
 
   // The server already serves a fixed update (or a rollback directive) on this channel.
-  const result = await Updates.checkForUpdateAsync();
-  if (result.isAvailable || result.isRollBackToEmbedded) {
+  try {
+    const result = await Updates.checkForUpdateAsync();
+    // No fix published yet: a reload would start the same bad update again, in a loop.
+    if (!result.isAvailable && !result.isRollBackToEmbedded) return;
     await Updates.fetchUpdateAsync();
+  } catch {
+    return; // offline or server error: try again on the next foreground
   }
   if (isSafeToRestart()) {
     await Updates.reloadAsync();
@@ -408,7 +412,7 @@ A React Native app is a native binary plus a JavaScript bundle and assets. An OT
 
 ### Q2. Explain how `expo-updates` decides what to run on launch.
 
-Every build embeds an update, the bundle produced at build time. On a cold start the library launches the newest downloaded update that matches the build's runtime version and has not failed; if there is none, it runs the embedded one. Then, if `checkAutomatically` allows it (on load by default), it asks the server for the newest update on the branch its channel points to, for the same platform and runtime version. It downloads the manifest and any assets it lacks. With the default `fallbackToCacheTimeout` of zero it does not wait: the new update runs on the next cold start, or immediately if the app calls `reloadAsync`. If a new update crashes during startup, it is marked failed and the library falls back to the previous working update or the embedded one, and reports an emergency launch.
+Every build embeds an update, the bundle produced at build time. On a cold start the library launches the newest downloaded update that matches the build's runtime version and has not failed; if there is none, it runs the embedded one. Then, if `checkAutomatically` allows it (on load by default), it asks the server for the newest update on the branch its channel points to, for the same platform and runtime version. It downloads the manifest and any assets it lacks. With the default `fallbackToCacheTimeout` of zero it does not wait: the new update runs on the next cold start, or immediately if the app calls `reloadAsync`. If a new update crashes during startup, it is marked failed and the library first looks for a newer update, then falls back to the previous working update or the embedded one.
 
 ### Q3. What is a runtime version and why does it matter?
 
@@ -416,7 +420,7 @@ It is the compatibility contract between a binary and its updates: a string in t
 
 ### Q4. What changed about the fingerprint in Expo SDK 58?
 
-SDK 58 made `balanced` the default preset. Version fields in the app config are no longer part of the hash, so bumping `version` does not create a new runtime and does not cut existing users off updates. Native modules are hashed by package name and version instead of by their files, so the hash is stable across machines and install layouts. The trade-off is that a local edit inside `node_modules`, such as a `patch-package` patch to native code, may not change the hash unless you add it explicitly. The other presets are `strict`, where even a version bump changes the hash, and `relaxed`, which also ignores icons and identifiers for multi-variant projects.
+SDK 58 made `balanced` the default preset. Version fields in the app config are no longer part of the hash, so bumping `version` does not create a new runtime and does not cut existing users off updates. Native modules are hashed by package name and version instead of by their files, so the hash is stable across machines and install layouts. The trade-off is that a local edit inside `node_modules`, is not seen; the project's `patches/` folder is hashed automatically, but patches stored anywhere else must be added explicitly. The other presets are `strict`, where even a version bump changes the hash, and `relaxed`, which also ignores icons and identifiers for multi-variant projects.
 
 ### Q5. Channels versus branches: what is each for?
 
@@ -442,7 +446,7 @@ It sets a manual runtime version of `"5"`, so every build with that string, acro
 
 ### Q8. What happens if an OTA update crashes the app?
 
-If it crashes during startup, `expo-updates` error recovery marks the update as failed, falls back to the last good update or the embedded bundle, and does not launch the failed update again on that device; `isEmergencyLaunch` tells the app this happened. Users see one crash, not a loop. If it crashes later, in a specific screen, there is no automatic protection: I roll back the update or revert its rollout, flip a kill switch for the feature if one exists, and publish a fix. Crash reports must include the update ID so I can see that the crash belongs to one update and confirm the rollback worked.
+If it crashes during startup, `expo-updates` error recovery marks the update as failed, falls back to the last good update or the embedded bundle, and does not launch the failed update again on that device. (`isEmergencyLaunch` does not report this case; it means `expo-updates` itself failed to start.) Users see one crash, not a loop. If it crashes later, in a specific screen, there is no automatic protection: I roll back the update or revert its rollout, flip a kill switch for the feature if one exists, and publish a fix. Crash reports must include the update ID so I can see that the crash belongs to one update and confirm the rollback worked.
 
 ### Q9. Is OTA allowed by Apple and Google?
 
@@ -601,8 +605,8 @@ What interviewers look for: no restart during the ride (the effect re-runs when 
 ## Recap
 
 - An OTA update replaces the JavaScript bundle (Hermes bytecode) and assets; native code, native dependencies, permissions, identifiers and SDK upgrades need a store binary.
-- `expo-updates` launches the newest compatible downloaded update or the embedded one, checks on load by default, downloads in the background, and applies on the next cold start or `reloadAsync`; startup crashes trigger error recovery and an emergency launch.
-- The runtime version is the compatibility contract; prefer the `fingerprint` policy. Since Expo SDK 58 the `balanced` preset ignores version fields and hashes native modules by name and version, so make native patches part of the fingerprint deliberately.
+- `expo-updates` launches the newest compatible downloaded update or the embedded one, checks on load by default, downloads in the background, and applies on the next cold start or `reloadAsync`; startup crashes trigger error recovery, which falls back to a working update or the embedded one.
+- The runtime version is the compatibility contract; prefer the `fingerprint` policy. Since Expo SDK 58 the `balanced` preset ignores version fields and hashes native modules by name and version, so check that native patches are part of the fingerprint (`patches/` is by default, other folders are not).
 - Channels are fixed per build and point to branches; branches hold updates. Branch per environment or branch per release are both valid; the pointer move is a powerful promotion and rollback tool.
 - Use per-update or branch rollouts, roll back by republishing or returning to the embedded bundle, and keep kill switches for harm that cannot wait for a restart.
 - Bundle diffing (SDK 55+, on by default since 56, from the embedded bundle since 58) shrinks downloads; end-to-end code signing protects integrity.

@@ -168,9 +168,9 @@ Two mechanics cause most monorepo bugs:
 
 A barrel is an `index.ts` that re-exports many modules. Barrels are convenient as a public API, but in React Native they have costs:
 
-- In development, Metro does not tree-shake, so importing one function from a barrel loads every module it re-exports.
+- Metro does not tree-shake on its own (Expo adds it, for production builds only), so importing one function from a barrel bundles every module it re-exports.
 - At runtime, every re-exported module is **evaluated** at the first import unless inline requires defer it, which adds startup work.
-- Large barrels make circular imports likely, which Metro reports as "Require cycle" warnings and which can produce `undefined` values at startup.
+- Large barrels make circular imports likely, which Metro reports as "Require cycle" warnings in development and which can produce `undefined` values at startup.
 
 So keep public entry points **small and intentional** (the few things other packages may use), prefer subpath exports for distinct areas (`@rider/design-system/button`), and never create a barrel that re-exports a whole feature's internals.
 
@@ -181,7 +181,7 @@ So keep public entry points **small and intentional** (the few things other pack
 ```typescript
 // apps/rider/src/di/createAppDependencies.ts: app scope.
 import { createHttp } from '@rider/data/http';
-import { createMmkvStorage } from '@rider/data/storage';
+import { createMmkvStorage, createSecureStorage } from '@rider/data/storage';
 import { createAnalytics, firebaseSink, consoleSink } from '@rider/analytics';
 import { createFlags } from '@rider/flags';
 import { createTokenStore } from '@rider/auth';
@@ -193,7 +193,7 @@ export interface AppConfig {
 
 export function createAppDependencies(config: AppConfig) {
   const storage = createMmkvStorage('app');
-  const tokens = createTokenStore({ storage });
+  const tokens = createTokenStore({ storage: createSecureStorage() }); // Keychain and Keystore, never plain MMKV
   const http = createHttp({ baseUrl: config.apiBaseUrl, getToken: tokens.access });
   const analytics = createAnalytics(config.env === 'production' ? [firebaseSink()] : [consoleSink()]);
   const flags = createFlags({ http, storage });
@@ -215,7 +215,7 @@ import type { AppDependencies } from './createAppDependencies';
 export function createSessionDependencies(app: AppDependencies, userId: string) {
   // A storage namespace per user: switching accounts cannot read another user's data.
   const userStorage = createMmkvStorage(`user.${userId}`);
-  const realtime = createRealtime({ url: `${app.config.apiBaseUrl.replace('https', 'wss')}/rt`, getToken: app.tokens.access });
+  const realtime = createRealtime({ url: `${app.config.apiBaseUrl.replace(/^http/, 'ws')}/rt`, getToken: app.tokens.access });
   const outbox = createOutbox({ http: app.http, storage: userStorage });
 
   return {
@@ -224,6 +224,11 @@ export function createSessionDependencies(app: AppDependencies, userId: string) 
     wallet: createHttpWalletRepository(app.http),
     realtime,
     outbox,
+    // The factory only builds objects. Connections open here, and may be reopened after dispose().
+    start() {
+      realtime.connect();
+      outbox.resume();
+    },
     dispose() {
       realtime.close();   // stop listening to this user's channel
       outbox.pause();     // do not send this user's commands under another user's token
@@ -255,7 +260,10 @@ export function AppDependenciesProvider({ config, children }: { config: AppConfi
 function SessionScope({ userId, children }: { userId: string; children: ReactNode }) {
   const app = useAppDependencies();
   const [deps] = useState(() => createSessionDependencies(app, userId));
-  useEffect(() => () => deps.dispose(), [deps]); // tear down when the session subtree unmounts
+  useEffect(() => {
+    deps.start();
+    return () => deps.dispose(); // tear down when the session subtree unmounts
+  }, [deps]);
   return <SessionDepsContext value={deps}>{children}</SessionDepsContext>;
 }
 
@@ -283,7 +291,7 @@ export function useSessionDependencies(): SessionDependencies {
 ```
 
 > [!WARNING]
-> In development, Strict Mode mounts, unmounts and remounts components to surface missing cleanups. With the code above, the session's `dispose` runs once during that check, and the same `deps` object is reused on the remount because `useState` keeps it. Services must therefore tolerate being disposed and used again, or be created lazily on first use. Writing `dispose` as idempotent and services that reconnect on demand handles both Strict Mode and real-world reconnects.
+> In development, Strict Mode mounts, unmounts and remounts components to surface missing cleanups. With the code above, `start`, `dispose` and `start` run in that order on the same `deps` object, because `useState` keeps it. Services must therefore tolerate being disposed and started again. Strict Mode also calls the `useState` initialiser twice and throws one result away without disposing it, so a factory must only build objects: no sockets, timers or listeners until `start`.
 
 ```tsx
 // apps/rider/src/App.tsx
@@ -305,7 +313,7 @@ export default function App() {
 }
 ```
 
-The query client is also keyed by user, so its cache cannot serve the previous user's data after an account switch.
+`QueryProvider` creates its query client in state and is also keyed by user, so its cache cannot serve the previous user's data after an account switch.
 
 ### Screens read context, hooks receive parameters
 
@@ -340,8 +348,8 @@ export function renderWithDependencies(ui: ReactElement, overrides: PartialDeps 
   return render(<TestDependenciesProvider overrides={overrides}>{ui}</TestDependenciesProvider>);
 }
 
-// In a test: only the services this screen uses are specified.
-renderWithDependencies(<WalletScreen />, {
+// In a test: only the services this screen uses are specified. render is async in Testing Library 14.
+await renderWithDependencies(<WalletScreen />, {
   session: { wallet: { balance: async () => ({ minor: 120_000, currency: 'PKR' }) } },
 });
 ```
@@ -358,6 +366,7 @@ renderWithDependencies(<WalletScreen />, {
   "exports": {
     ".": "./src/index.ts",
     "./data": "./src/data/index.ts",
+    "./module": "./src/module.ts",
     "./testing": "./src/testing/index.ts"
   },
   "dependencies": {
@@ -384,8 +393,9 @@ export const walletRoutes = { Wallet: 'wallet', TopUp: 'wallet/top-up' } as cons
 
 Points to note:
 
-- `exports` lists exactly what is importable. A deep import such as `@rider/feature-wallet/src/domain/rules` does not resolve, because it is not in the map.
+- `exports` lists exactly what is importable. TypeScript and Jest reject a deep import such as `@rider/feature-wallet/src/domain/rules`, because it is not in the map. Metro itself only prints a warning and falls back to the file path, so make type-checking a required CI step.
 - `./data` is a separate entry used only by the app's composition root, so feature code elsewhere cannot reach the wallet's data layer through the main entry.
+- `./module` exposes the feature's registration object for the app shell (the contract is shown below).
 - `./testing` exports fakes and fixtures for other packages' tests, which avoids copy-pasted mocks.
 - `react`, `react-native` and shared libraries with module-level state (TanStack Query, the navigation library) are **peer dependencies** so the app provides exactly one copy.
 - Sources are consumed as TypeScript directly; Metro and Babel transpile them like app code, so no per-package build step is needed for app-internal packages.
@@ -422,7 +432,7 @@ In an Expo project, `expo/metro-config`'s `getDefaultConfig` sets up monorepo re
 Core ESLint's `no-restricted-imports` covers most needs and has no plugin dependency:
 
 ```javascript
-// eslint.config.mjs (flat config)
+// eslint.config.mjs (flat config). Your base config must also set a TypeScript parser for these files.
 export default [
   // 1. Domain code must stay framework-free.
   {
@@ -434,7 +444,8 @@ export default [
           { name: 'react-native', message: 'Domain code must not depend on React Native.' },
         ],
         patterns: [
-          { group: ['**/data/**', '**/presentation/**'], message: 'Domain must not import outer layers.' },
+          // '**/data' covers '../data' and everything below it; '**/data/**' would miss '../data' itself.
+          { group: ['**/data', '**/presentation'], message: 'Domain must not import outer layers.' },
           { group: ['@tanstack/*', 'axios', 'react-native-*', 'expo-*'], message: 'Keep I/O libraries out of the domain.' },
         ],
       }],
@@ -463,11 +474,11 @@ For richer rules, such as "features may depend on shared packages but not on eac
 | Tool | What it checks | Notes |
 | --- | --- | --- |
 | `no-restricted-imports` (ESLint core) | Forbidden import paths and patterns per file glob | No plugin; limited to path patterns |
-| `eslint-plugin-boundaries` | Allowed dependencies between element types (feature, shared, app) | v7 replaced the older `element-types` rule with `boundaries/dependencies`; check the version you install |
+| `eslint-plugin-boundaries` | Allowed dependencies between element types (feature, shared, app) | `boundaries/dependencies` is the current rule; the older `boundaries/element-types` is deprecated |
 | `dependency-cruiser` | Whole-graph rules, cycles, orphans; generates graphs | Runs as a CI step, not in the editor |
 | Nx `@nx/enforce-module-boundaries` | Tag-based rules between projects | Natural if the monorepo already uses Nx |
 | TypeScript project references | A package can only see packages it references | Also speeds up incremental type-checking |
-| Package `exports` maps | Deep imports fail to resolve | The cheapest and strongest boundary |
+| Package `exports` maps | Deep imports fail in TypeScript and Jest; Metro only warns | The cheapest boundary, as long as CI type-checks |
 
 ### A feature module contract for larger apps
 
@@ -491,7 +502,7 @@ export interface FeatureModule {
   linking: Record<string, string>;
   // Optional tiles on the home screen, ordered by the shell.
   homeTiles?: Array<{ id: string; Component: ComponentType; priority: number }>;
-  // Called once at startup with app-scoped services; returns the feature's own services.
+  // Called once at startup with app-scoped services, for the feature's own initialisation.
   setup?(ctx: FeatureContext): Promise<void> | void;
   // Lets the shell hide a feature per market or by remote flag.
   isEnabled?(ctx: FeatureContext): boolean;
@@ -535,7 +546,7 @@ Three standard fixes, in order of preference:
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "`jest.mock` everywhere is how we inject dependencies." That is module interception. Production code still has fixed imports, tests depend on file paths, and a rename silently turns a mock into a no-op. Use real injection for your own code; reserve `jest.mock` for third-party native modules that cannot run in Jest.
+> "`jest.mock` everywhere is how we inject dependencies." That is module interception. Production code still has fixed imports, tests depend on file paths, so moving a file breaks them, and a hand-written mock can keep passing after the real module's exports have changed. Use real injection for your own code; reserve `jest.mock` for third-party native modules that cannot run in Jest.
 
 > [!TRAP]
 > "Context causes re-renders, so do not use it for DI." Context re-renders consumers when the **value identity** changes. A dependency object created once and never replaced causes no re-renders after the first. The problem is mixing frequently changing state into the same context.
@@ -565,7 +576,7 @@ That gives me everything a DI framework would: explicit dependencies, compile-ti
 
 ### Q2. What is a composition root, and where is it in a React Native app?
 
-It is the single place where concrete implementations are chosen and connected, and the only code that imports both the interfaces and their implementations. In React Native it is a set of factory functions called near the top of the component tree: `createAppDependencies(config)` in an app-level provider, and `createSessionDependencies(app, userId)` in a session provider that mounts after sign-in. Native-side setup, such as initialising a crash reporter before JavaScript loads, sits in the native app delegate and is a separate concern.
+It is the single place where concrete implementations are chosen and connected, and the only code that imports both the interfaces and their implementations. In React Native it is a set of factory functions called near the top of the component tree: `createAppDependencies(config)` in an app-level provider, and `createSessionDependencies(app, userId)` in a session provider that mounts after sign-in. Native-side setup, such as initialising a crash reporter before JavaScript loads, sits in the native startup code (the app delegate on iOS, the `Application` class on Android) and is a separate concern.
 
 Keeping it in one place makes the dependency rule enforceable (features do not import data implementations), makes environments a configuration change, and gives tests a single seam: a test composition root that builds fakes.
 
@@ -623,13 +634,13 @@ Then I make sure only one copy of React exists: hoisted dependencies, consistent
 
 ### Q10. How do you enforce module boundaries in a TypeScript monorepo?
 
-In layers, from cheapest to richest. **Package `exports` maps** make deep imports fail to resolve, which is the strongest boundary because it does not depend on lint. **Declared dependencies**: with strict package managers or a lint rule, a package cannot import a workspace package it does not list. **ESLint**: `no-restricted-imports` per file glob for rules like "domain must not import React Native" and "features import other features only from their entry"; `eslint-plugin-boundaries` or Nx's module boundary rule when I want element-type or tag-based policies. **Graph checks in CI**: `dependency-cruiser` to forbid cycles and cross-feature imports and to render the graph for reviews. **TypeScript project references** so a package only sees what it references, which also speeds up type-checking. And **CODEOWNERS** so changes to shared packages get the right reviewers.
+In layers, from cheapest to richest. **Package `exports` maps** make deep imports fail in TypeScript and Jest without any lint rule. Metro only warns and falls back to the file, so this holds only if type-checking is a required check. **Declared dependencies**: with strict package managers or a lint rule, a package cannot import a workspace package it does not list. **ESLint**: `no-restricted-imports` per file glob for rules like "domain must not import React Native" and "features import other features only from their entry"; `eslint-plugin-boundaries` or Nx's module boundary rule when I want element-type or tag-based policies. **Graph checks in CI**: `dependency-cruiser` to forbid cycles and cross-feature imports and to render the graph for reviews. **TypeScript project references** so a package only sees what it references, which also speeds up type-checking. And **CODEOWNERS** so changes to shared packages get the right reviewers.
 
 I roll new rules out as warnings first, fix the existing violations, then make them errors, so the rule does not become a pile of disabled comments.
 
 ### Q11. What are the risks of barrel files in React Native?
 
-A barrel re-exports many modules from one `index.ts`. In development Metro does not tree-shake, so importing one symbol from a large barrel pulls in every re-exported module, slowing Fast Refresh and dev startup. At runtime, importing the barrel evaluates every module it re-exports unless inline requires defer them, which adds startup cost. Barrels also make cycles easy: module A imports the barrel, the barrel imports B, B imports A. Metro prints "Require cycle" warnings, and in a cycle a module can observe another module's exports as `undefined` during initialisation, which causes intermittent startup crashes.
+A barrel re-exports many modules from one `index.ts`. Metro does not tree-shake on its own (Expo adds it for production builds only), so importing one symbol from a large barrel pulls in every re-exported module, which also slows dev startup. At runtime, importing the barrel evaluates every module it re-exports unless inline requires defer them, which adds startup cost. Barrels also make cycles easy: module A imports the barrel, the barrel imports B, B imports A. Metro prints "Require cycle" warnings, and in a cycle a module can observe another module's exports as `undefined` during initialisation, which causes intermittent startup crashes.
 
 My rule is to keep one small, intentional public entry per package with the handful of things others may use, use subpath exports for distinct areas, and never re-export a feature's internals. A lint rule against importing from the same package's own barrel prevents self-cycles.
 
@@ -650,7 +661,9 @@ console.log('b sees', a);
 import './a';
 ```
 
-Under Metro, which compiles ES modules to CommonJS-style `require` calls, it prints `b sees undefined` and then `a sees B`. Evaluating `a.ts` first requires `b.ts`; `b.ts` requires `a.ts`, which is already being evaluated, so `b` receives `a`'s partially initialised exports, where `a` has not been set yet. Then `b.ts` finishes, `a.ts` continues and sees `b` correctly. Metro also warns about the require cycle in development. In a native ES module environment the read in `b.ts` would instead throw a `ReferenceError`, because `a` is in its temporal dead zone; either way, the value is not available.
+It depends on Metro's **inline requires** setting. With it off, as in Expo's default config, ES modules become CommonJS-style `require` calls that run at the top of the file, and it prints `b sees undefined` and then `a sees B`. Evaluating `a.ts` first requires `b.ts`; `b.ts` requires `a.ts`, which is already being evaluated, so `b` receives `a`'s partially initialised exports, where `a` has not been set yet. Then `b.ts` finishes, `a.ts` continues and sees `b` correctly.
+
+With inline requires on, the default in a Community CLI app's `@react-native/metro-config`, the `require('./b')` moves to the first place `b` is used, the `console.log`, after `a` has been exported. So it prints `b sees A` and then `a sees B`: the cycle is still there, but hidden until someone uses `b` earlier in the file. Metro also warns about the require cycle in development. In a native ES module environment the read in `b.ts` would instead throw a `ReferenceError`, because `a` is in its temporal dead zone.
 
 In an app the symptom is a constant, a context object or a registry that is `undefined` only on cold start, depending on which file is imported first. The fix is structural: break the cycle by moving the shared value into a third module, or invert a dependency, rather than reordering imports.
 
@@ -700,7 +713,7 @@ My recommendation is usually the first or second level with strong module contra
 
 ### Problem 1: Fix a session leak
 
-After a user signs out and another signs in on the same device, the second user briefly sees the first user's recent rides, and occasionally the first user's pending tip is sent. Here is the setup. Find the causes and fix them.
+After a user signs out and another signs in on the same device, the second user sees the first user's recent rides, and occasionally the first user's pending tip is sent. Here is the setup. Find the causes and fix them.
 
 ```typescript
 // data/rides.ts
@@ -748,6 +761,9 @@ export function createSessionDependencies(app: AppDependencies, userId: string) 
   return {
     rides: createRideRepository(app.http),
     outbox,
+    start() {
+      outbox.resume();
+    },
     dispose() {
       outbox.pause();
     },
@@ -785,7 +801,7 @@ A team moved the design system into `packages/design-system`. The app now crashe
 
 #### Solution
 
-The package declares `react` and `react-native` as regular dependencies, so the package manager can install a second copy under `packages/design-system/node_modules`. Metro resolves `react` for files in the package from the nearest `node_modules`, so design-system components import a different React instance from the app's renderer. Hooks read the current dispatcher from their own React copy, which is not rendering anything, hence "Invalid hook call". A second `react-native` copy is worse: native module and component registration can conflict. `react-native-svg` has native code and must also exist once, at a version the app autolinks.
+The package declares `react` and `react-native` as regular dependencies, so when their versions differ from the app's, the package manager installs a second copy under `packages/design-system/node_modules`. Metro resolves `react` for files in the package from the nearest `node_modules`, so design-system components import a different React instance from the app's renderer. Hooks read the current dispatcher from their own React copy, which is not rendering anything, hence "Invalid hook call". A second `react-native` copy is worse: native module and component registration can conflict. `react-native-svg` has native code and must also exist once, at a version the app autolinks.
 
 ```json
 {
@@ -818,7 +834,7 @@ Build each block's options from shared constants, and keep file globs disjoint p
 ```javascript
 // eslint.config.mjs
 const crossFeature = [
-  { group: ['@rider/feature-*/src/**'], message: 'Import other features only from their package entry.' },
+  { group: ['@rider/feature-*/src/**', '@rider/feature-*/data'], message: 'Import other features only from their package entry.' },
 ];
 
 const layer = (glob, extraPaths, extraPatterns) => ({
@@ -838,16 +854,17 @@ export default [
       { name: 'react-native', message: 'Domain is framework-free.' },
     ],
     [
-      { group: ['../data/**', '../presentation/**', '**/data/**', '**/presentation/**'], message: 'Domain must not import outer layers.' },
+      // '**/data' matches the folder and everything below it; '**/data/**' would miss `../data`.
+      { group: ['**/data', '**/presentation'], message: 'Domain must not import outer layers.' },
     ]),
   layer('packages/feature-*/src/data/**/*.{ts,tsx}', [],
-    [{ group: ['../presentation/**', '**/presentation/**'], message: 'Data must not import presentation.' }]),
+    [{ group: ['**/presentation'], message: 'Data must not import presentation.' }]),
   layer('packages/feature-*/src/presentation/**/*.{ts,tsx}', [],
-    [{ group: ['../data/**', '**/data/**'], message: 'Presentation uses domain interfaces; data is wired in the app root.' }]),
+    [{ group: ['**/data'], message: 'Presentation uses domain interfaces; data is wired in the app root.' }]),
 ];
 ```
 
-Roll-out: run it once in warning mode and count violations per package; fix the easy ones in a sweep; for each package, switch to `error` once it is clean, so new violations cannot appear while old ones are being fixed; add a CI job with `dependency-cruiser` to forbid cycles across packages and to publish the graph; and document the rules with one example of an allowed and a forbidden import per layer. Mention that path patterns are approximate (a relative import that climbs several levels can evade them), which is why `exports` maps and declared package dependencies are the stronger, complementary boundary.
+Roll-out: run it once in warning mode and count violations per package; fix the easy ones in a sweep; for each package, switch to `error` once it is clean, so new violations cannot appear while old ones are being fixed; add a CI job with `dependency-cruiser` to forbid cycles across packages and to publish the graph; and document the rules with one example of an allowed and a forbidden import per layer. These blocks also need a TypeScript parser from the base config. Mention that path patterns are approximate (they see only the import text, so a path alias can evade them), which is why `exports` maps and declared package dependencies are the stronger, complementary boundary.
 
 ## Recap
 
@@ -859,5 +876,5 @@ Roll-out: run it once in warning mode and count violations per package; fix the 
 - Modularisation in React Native buys ownership, boundaries, faster type-checking and tests and code sharing between apps, not a smaller bundle.
 - Workspace packages: `exports` maps, React and React Native as peer dependencies, one version policy, Metro `watchFolders` in bare apps.
 - Enforce boundaries with `exports`, declared dependencies, `no-restricted-imports` (mind flat config replacing options), boundary plugins, graph checks and CODEOWNERS.
-- Keep barrel files small; cycles cause `undefined` exports at startup. Break cycles by moving shared interfaces down or inverting a dependency.
+- Keep barrel files small; cycles can cause `undefined` exports at startup. Break cycles by moving shared interfaces down or inverting a dependency.
 - Super apps: one bundle with module contracts first; separate bundles only when independent delivery is worth the platform cost.

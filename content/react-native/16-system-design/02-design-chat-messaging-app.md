@@ -55,7 +55,7 @@ The React Native specific idea that holds it together: **JavaScript owns the pro
 
 | Requirement | Target (assumption) |
 | --- | --- |
-| Send, user perspective | Bubble visible within one frame or two of the tap, independent of network |
+| Send, user perspective | Bubble visible within about 100 ms of the tap, independent of network |
 | Delivery | p95 under 500 ms sender to recipient when both are foregrounded |
 | Exactly once | No duplicates after retries, reconnects, or delivery over two channels |
 | Order | Identical order for every participant |
@@ -162,7 +162,7 @@ Tables:
 
 - `conversations(id, kind, title, last_seq, last_message_preview, last_activity_at, unread_count, muted_until, read_watermark)`
 - `messages(local_id PK, conversation_id, seq NULLABLE, sender_id, kind, body, media_id, state, created_at, server_ts, edited_at, deleted)` with a unique index on `(conversation_id, seq)` and an index on `(conversation_id, seq, created_at)`.
-- `outbox(id, conversation_id, local_id, op, payload, attempts, next_attempt_at)`.
+- `outbox(id, conversation_id, local_id, op, payload, ciphertext, attempts, next_attempt_at, failed)`.
 - `media(id, kind, remote_url, local_path, width, height, bytes, thumb_base64, transfer_state)`.
 - `sync_state(device_cursor)`: the last event the device applied from its event log.
 
@@ -183,7 +183,7 @@ POST /v1/conversations/{id}/read          { upToSeq }
 POST /v1/media/uploads                    { bytes, mime, sha256 } -> { mediaId, uploadUrl }
 
 WebSocket /v1/realtime
-  client -> server: hello { deviceId, cursor }, typing { conversationId }, ping
+  client -> server: hello { protocol }, typing { conversationId }, ping
   server -> client: event { cursor, event }, typing { conversationId, userId }, pong
 ```
 
@@ -191,9 +191,16 @@ An `Event` is a tagged union: `message.created`, `message.edited`, `message.dele
 
 ```typescript
 // @chat/domain/events.ts
+export type WireMessage = {
+  localId: string; conversationId: string; seq: number; senderId: string;
+  kind: string; ciphertext: string; serverTs: number;
+};
+export type WireConversation = { id: string; kind: string; title: string | null; lastActivityAt: number };
+
+// A selection; deletes for everyone, reactions and members follow the same shape.
 export type ServerEvent =
   | { type: 'message.created'; cursor: number; message: WireMessage }
-  | { type: 'message.edited'; cursor: number; conversationId: string; localId: string; ciphertext: string; editedAt: string }
+  | { type: 'message.edited'; cursor: number; conversationId: string; localId: string; ciphertext: string; editedAt: number }
   | { type: 'message.deleted'; cursor: number; conversationId: string; localId: string }
   | { type: 'receipt.read'; cursor: number; conversationId: string; userId: string; upToSeq: number }
   | { type: 'conversation.updated'; cursor: number; conversation: WireConversation }
@@ -240,7 +247,7 @@ I choose **SQLite through expo-sqlite** (or op-sqlite if profiling shows the bin
 stateDiagram-v2
   [*] --> sending: tap Send writes message and outbox row
   sending --> sent: server returns seq
-  sending --> failed: attempts exhausted or permanent error
+  sending --> failed: permanent error or a day of failed retries
   failed --> sending: user taps retry
   sent --> delivered: delivered watermark passes seq
   delivered --> read: read watermark passes seq
@@ -273,8 +280,8 @@ Rules that make it correct:
 1. **One transaction for the message and the outbox row.** If the app dies between two writes, you either lose the message or send a message that is not on screen.
 2. **FIFO per conversation, parallel across conversations.** Messages in one chat must arrive in the order typed; a stuck chat must not block others.
 3. **Every retry reuses `localId` as the idempotency key.** The server returns the original result for a replay, so a timeout followed by a retry never creates a duplicate.
-4. **Classify errors.** Network errors and 5xx retry with jittered exponential backoff; 4xx (other than 408 and 429) are permanent and mark the message `failed` with a retry button.
-5. **Kick the worker on events, not only timers:** after insert, on reconnect (NetInfo), on `AppState` becoming active, and after the socket says hello.
+4. **Classify errors.** Network errors and 5xx keep retrying with capped, jittered exponential backoff (for about a day, not for a handful of attempts: the phone may just be offline); 4xx (other than 408 and 429) are permanent and mark the message `failed` with a retry button. The request body is frozen with its key at the first send, because encrypting again would give a different body under the same key.
+5. **Kick the worker on events, not only timers:** after insert, on reconnect (NetInfo), on `AppState` becoming active, and after the socket opens. A reconnect also cuts short a backoff that started offline.
 
 ### Ordering with server sequence numbers
 
@@ -287,7 +294,7 @@ Rules that make it correct:
 | Situation | Channel | Behaviour |
 | --- | --- | --- |
 | App active | WebSocket | Events applied as they arrive; typing and presence |
-| App in background or killed | Push | Native handler decrypts and shows a notification, optionally writes the message row |
+| App in background or killed | Push | Native handler decrypts and shows a notification, and stores the message text |
 | Every foreground and every reconnect | HTTP catch-up | Fetch from the device cursor until `hasMore` is false |
 | Socket blocked by a network | HTTP long polling fallback | Same events, worse latency |
 
@@ -316,9 +323,9 @@ Each member has a `delivered_up_to` and `read_up_to` per conversation. When the 
 
 ### The live query: how the screen observes SQLite
 
-expo-sqlite can notify a listener when a table changes (open the database with `enableChangeListener: true` and use `addDatabaseChangeListener`). The hook reruns the page query when `messages` changes for that conversation. Two details make it efficient:
+expo-sqlite can notify a listener when a table changes (open the database with `enableChangeListener: true` and use `addDatabaseChangeListener`). The hook reruns the page query when `messages` changes. Two details make it correct and efficient:
 
-- **Coalesce notifications.** Applying 200 events fires many row notifications. Schedule one rerun per frame or per microtask burst, not one per row.
+- **Coalesce notifications.** Applying 200 events fires many row notifications, and they fire before the transaction commits. Rerun once, a short moment after the last one, not once per row.
 - **Keep object identity for unchanged rows.** Map rows into message objects and reuse the previous object when the row's version (state, seq, edited_at) is unchanged, so memoised bubbles do not re-render. The React Compiler or `memo` relies on that identity.
 
 Drizzle's `useLiveQuery` for expo-sqlite gives you the same idea with a typed query builder.
@@ -341,7 +348,7 @@ JavaScript is single-threaded, but this pipeline has lots of interleaving async 
 2. **One worker per conversation lane in the outbox.** A `Map<conversationId, Promise>` gives FIFO per conversation and parallelism across conversations.
 3. **Batch work, yield between batches.** Apply events in transactions of up to 200 and `await` between them so input and rendering get a turn.
 4. **Non-urgent UI updates use transitions.** Recomputing the conversation list order after a large catch-up can be wrapped in `startTransition` so typing stays responsive.
-5. **SQLite transactions are exclusive.** `withExclusiveTransactionAsync` stops other async work from slipping a query into the middle of your transaction.
+5. **All local writes go through one queue.** `withExclusiveTransactionAsync` keeps other async queries out of your transaction, but it uses its own connection, so a second writer at the same moment fails with "database is locked". A small `writeTransaction` helper runs them one after another.
 
 Covered in depth in the Async Patterns, Cancellation and Races topic.
 
@@ -372,12 +379,12 @@ On iOS, an alert push with `mutable-content: 1` launches the **Notification Serv
 2. Load the session key from a Keychain access group shared with the app, readable after first unlock.
 3. Decrypt with the same crypto core the app uses.
 4. Look up the conversation title in the shared SQLite database (read-only, short transaction).
-5. Set the title, body, thread identifier for grouping, and optionally write the message row so the app opens with it.
+5. Set the title, body and thread identifier for grouping, and store the message row. With a ratchet protocol this is not optional: decrypting uses up the message key, so the app cannot decrypt the same message again and needs the stored text.
 6. On failure or timeout, show "New message" rather than nothing.
 
 With Expo, add the extension target through a config plugin (for example the community `@bacons/apple-targets`, also known as expo-apple-targets) so prebuild keeps generating it, and put the database in the App Group container that the plugin configures.
 
-On Android, use **data messages** (not notification messages) so your code runs. Two options:
+On Android, use **data messages** (not notification messages) so your code runs, sent with high priority or Doze delays them. Two options:
 
 | Option | How | Trade-off |
 | --- | --- | --- |
@@ -537,9 +544,12 @@ CREATE TABLE IF NOT EXISTS outbox (
   local_id TEXT NOT NULL,
   op TEXT NOT NULL,                   -- 'send' | 'edit' | 'delete' | 'react'
   payload TEXT NOT NULL,
+  ciphertext TEXT,                    -- frozen at the first send, repeated on every retry
   depends_on_media TEXT,
   attempts INTEGER NOT NULL DEFAULT 0,
-  next_attempt_at INTEGER NOT NULL DEFAULT 0
+  next_attempt_at INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  failed INTEGER NOT NULL DEFAULT 0   -- 1: parked until the user taps retry
 );
 CREATE INDEX IF NOT EXISTS outbox_lane ON outbox(conversation_id, id);
 
@@ -561,6 +571,18 @@ CREATE TABLE IF NOT EXISTS schema_meta (
 import * as SQLite from 'expo-sqlite';
 import * as Updates from 'expo-updates';
 import { migrations } from './migrations'; // array of SQL strings, index + 1 = version
+
+let lastWrite: Promise<unknown> = Promise.resolve();
+
+/** Every write goes through here, one after another: two at once fail with "database is locked". */
+export function writeTransaction(
+  db: SQLite.SQLiteDatabase,
+  task: (txn: SQLite.SQLiteDatabase) => Promise<void>,
+): Promise<void> {
+  const run = lastWrite.then(() => db.withExclusiveTransactionAsync(task));
+  lastWrite = run.catch(() => undefined); // a failed write must not block the next one
+  return run;
+}
 
 export async function openChatDatabase(directory?: string) {
   // directory lets the file live in a shared container the push handlers can read.
@@ -637,6 +659,7 @@ export interface ChatRepository {
 // @chat/sync/repository.ts
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ChatRepository } from '@chat/domain';
+import { writeTransaction } from '@chat/db';
 import { uuidv7 } from '@core/ids';
 import type { OutboxWorker } from './outbox';
 
@@ -651,15 +674,15 @@ export function createChatRepository(
       const localId = uuidv7();
       const now = Date.now();
       // Message row and outbox row commit together, or not at all.
-      await db.withExclusiveTransactionAsync(async (txn) => {
+      await writeTransaction(db, async (txn) => {
         await txn.runAsync(
           `INSERT INTO messages(local_id, conversation_id, sender_id, kind, body, state, created_at)
            VALUES (?, ?, ?, 'text', ?, 'sending', ?)`,
           localId, conversationId, me, text, now,
         );
         await txn.runAsync(
-          `INSERT INTO outbox(conversation_id, local_id, op, payload) VALUES (?, ?, 'send', ?)`,
-          conversationId, localId, JSON.stringify({ kind: 'text', text }),
+          `INSERT INTO outbox(conversation_id, local_id, op, payload, created_at) VALUES (?, ?, 'send', ?, ?)`,
+          conversationId, localId, JSON.stringify({ kind: 'text', text }), now,
         );
         await txn.runAsync(
           `UPDATE conversations SET last_preview = ?, last_activity_at = ? WHERE id = ?`,
@@ -671,11 +694,17 @@ export function createChatRepository(
     },
 
     async retry(localId) {
-      await db.runAsync(
-        `UPDATE messages SET state = 'sending', version = version + 1 WHERE local_id = ? AND state = 'failed'`,
-        localId,
-      );
-      await db.runAsync(`UPDATE outbox SET attempts = 0, next_attempt_at = 0 WHERE local_id = ?`, localId);
+      await writeTransaction(db, async (txn) => {
+        await txn.runAsync(
+          `UPDATE messages SET state = 'sending', version = version + 1 WHERE local_id = ? AND state = 'failed'`,
+          localId,
+        );
+        // The parked row goes again: same localId, same body.
+        await txn.runAsync(
+          `UPDATE outbox SET failed = 0, attempts = 0, next_attempt_at = 0, created_at = ? WHERE local_id = ?`,
+          Date.now(), localId,
+        );
+      });
       const row = await db.getFirstAsync<{ conversation_id: string }>(
         `SELECT conversation_id FROM messages WHERE local_id = ?`, localId,
       );
@@ -695,15 +724,18 @@ export function createChatRepository(
 // @chat/sync/outbox.ts
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { ApiError } from '@core/api';
+import { writeTransaction } from '@chat/db';
 import SecureCrypto from '@native/secure-crypto';
 
 type OutboxRow = {
   id: number; conversation_id: string; local_id: string; op: string;
-  payload: string; depends_on_media: string | null; attempts: number; next_attempt_at: number;
+  payload: string; ciphertext: string | null; depends_on_media: string | null;
+  attempts: number; next_attempt_at: number; created_at: number;
 };
 
-const MAX_ATTEMPTS = 8;
+const GIVE_UP_AFTER_MS = 24 * 60 * 60 * 1000; // not a small attempt count: the phone may just be offline
 
+// Shows op 'send'. Edits, deletes and reactions use the same lanes with their own endpoint and their own key.
 export class OutboxWorker {
   // One promise chain per conversation: FIFO inside a lane, lanes run in parallel.
   private lanes = new Map<string, Promise<void>>();
@@ -717,21 +749,32 @@ export class OutboxWorker {
   /** Called after insert, on reconnect, on foreground. Safe to call often. */
   kick(conversationId?: string) {
     if (conversationId) return this.schedule(conversationId);
-    void this.db
-      .getAllAsync<{ conversation_id: string }>('SELECT DISTINCT conversation_id FROM outbox')
-      .then((rows) => rows.forEach((r) => this.schedule(r.conversation_id)));
+    this.kickAll().catch((e) => console.warn('outbox kick failed', e));
+  }
+
+  private async kickAll() {
+    // Reconnected or back in the foreground: do not sit out a backoff that started offline.
+    await writeTransaction(this.db, async (txn) => {
+      await txn.runAsync('UPDATE outbox SET next_attempt_at = 0 WHERE failed = 0');
+    });
+    const rows = await this.db.getAllAsync<{ conversation_id: string }>(
+      'SELECT DISTINCT conversation_id FROM outbox WHERE failed = 0',
+    );
+    rows.forEach((r) => this.schedule(r.conversation_id));
   }
 
   private schedule(conversationId: string) {
     const previous = this.lanes.get(conversationId) ?? Promise.resolve();
-    const next = previous.then(() => this.drain(conversationId)).catch(() => undefined);
+    const next = previous
+      .then(() => this.drain(conversationId))
+      .catch((e) => console.warn('outbox lane failed', e)); // the next kick tries again
     this.lanes.set(conversationId, next);
   }
 
   private async drain(conversationId: string): Promise<void> {
     while (true) {
       const row = await this.db.getFirstAsync<OutboxRow>(
-        'SELECT * FROM outbox WHERE conversation_id = ? ORDER BY id LIMIT 1',
+        'SELECT * FROM outbox WHERE conversation_id = ? AND failed = 0 ORDER BY id LIMIT 1',
         conversationId,
       );
       if (!row) return;
@@ -742,13 +785,22 @@ export class OutboxWorker {
       try {
         const payload = JSON.parse(row.payload);
         // Encryption is native: bytes in, bytes out, keys never in JS.
-        const ciphertext = await SecureCrypto!.encrypt(conversationId, toBase64(JSON.stringify(payload)));
+        let ciphertext = row.ciphertext;
+        if (!ciphertext) {
+          const fresh = await SecureCrypto!.encrypt(conversationId, toBase64(JSON.stringify(payload)));
+          // Saved before the first send: a ratchet never gives the same ciphertext twice,
+          // and a retry must repeat the same request under the same key.
+          await writeTransaction(this.db, async (txn) => {
+            await txn.runAsync('UPDATE outbox SET ciphertext = ? WHERE id = ?', fresh, row.id);
+          });
+          ciphertext = fresh;
+        }
         const result = await this.api.sendMessage(
           conversationId,
           { localId: row.local_id, kind: payload.kind, ciphertext },
           row.local_id, // the same key on every attempt
         );
-        await this.db.withExclusiveTransactionAsync(async (txn) => {
+        await writeTransaction(this.db, async (txn) => {
           await txn.runAsync(
             `UPDATE messages SET seq = ?, server_ts = ?, state = 'sent', version = version + 1
              WHERE local_id = ?`,
@@ -759,21 +811,24 @@ export class OutboxWorker {
       } catch (error) {
         const permanent =
           error instanceof ApiError && !error.retryable && error.status !== 408;
-        if (permanent || row.attempts + 1 >= MAX_ATTEMPTS) {
-          await this.db.withExclusiveTransactionAsync(async (txn) => {
+        if (permanent || Date.now() - row.created_at > GIVE_UP_AFTER_MS) {
+          await writeTransaction(this.db, async (txn) => {
             await txn.runAsync(
               `UPDATE messages SET state = 'failed', version = version + 1 WHERE local_id = ?`,
               row.local_id,
             );
-            await txn.runAsync('DELETE FROM outbox WHERE id = ?', row.id);
+            // Parked, not deleted: Retry sends the same request with the same key.
+            await txn.runAsync('UPDATE outbox SET failed = 1 WHERE id = ?', row.id);
           });
           continue; // the next message in this lane may still be sendable
         }
         const delay = backoff(row.attempts);
-        await this.db.runAsync(
-          'UPDATE outbox SET attempts = attempts + 1, next_attempt_at = ? WHERE id = ?',
-          Date.now() + delay, row.id,
-        );
+        await writeTransaction(this.db, async (txn) => {
+          await txn.runAsync(
+            'UPDATE outbox SET attempts = attempts + 1, next_attempt_at = ? WHERE id = ?',
+            Date.now() + delay, row.id,
+          );
+        });
         return this.retryLater(conversationId, delay);
       }
     }
@@ -797,7 +852,7 @@ function toBase64(text: string): string {
 ```
 
 > [!WARNING]
-> Marking a failed message and then continuing the lane means a later message can be sent while an earlier one failed. That is the behaviour of most chat apps (the failed bubble stays with a retry button). If your product needs strict ordering even across failures, stop the lane instead and say so in the interview.
+> Marking a message as permanently failed and then continuing the lane means a later message can be sent while an earlier one failed. (A message that is only waiting for its next retry is never overtaken.) That is the behaviour of most chat apps (the failed bubble stays with a retry button). If your product needs strict ordering even across failures, stop the lane instead and say so in the interview.
 
 ### Sync engine: one writer, duplicates dropped, gaps filled
 
@@ -805,6 +860,7 @@ function toBase64(text: string): string {
 // @chat/sync/syncEngine.ts
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { ServerEvent } from '@chat/domain';
+import { writeTransaction } from '@chat/db';
 import SecureCrypto from '@native/secure-crypto';
 
 type SyncApi = {
@@ -812,13 +868,14 @@ type SyncApi = {
 };
 
 export class SyncEngine {
-  private chain: Promise<void> = Promise.resolve(); // serial queue: one writer
+  private chain: Promise<unknown> = Promise.resolve(); // serial queue: one writer
   private catchUpInFlight: Promise<void> | null = null;
   private buffered: ServerEvent[] = [];
   private cursor = 0;
 
   constructor(private db: SQLiteDatabase, private api: SyncApi) {}
 
+  /** Await this before opening the socket. */
   async start() {
     const row = await this.db.getFirstAsync<{ value: string }>(
       "SELECT value FROM sync_state WHERE key = 'device_cursor'",
@@ -828,45 +885,59 @@ export class SyncEngine {
 
   /** Socket events arrive here one at a time. */
   onSocketEvent(event: ServerEvent) {
-    if (this.catchUpInFlight) {
-      this.buffered.push(event); // applied after catch-up, so the cursor never goes backwards
-      return;
-    }
-    if (event.cursor <= this.cursor) return; // duplicate
-    if (event.cursor !== this.cursor + 1) {
-      void this.catchUp(); // gap: something was missed
-      return;
-    }
-    this.enqueue([event]);
+    this.buffered.push(event);
+    if (!this.catchUpInFlight) void this.drainBuffer(true); // otherwise applied when catch-up ends
   }
 
-  /** Single-flight: reconnect, foreground and gaps share one run. */
+  /** Single-flight: reconnect, foreground and gaps share one run. Never rejects. */
   catchUp(): Promise<void> {
-    this.catchUpInFlight ??= this.runCatchUp().finally(() => {
-      this.catchUpInFlight = null;
-      const pending = this.buffered.filter((e) => e.cursor > this.cursor);
-      this.buffered = [];
-      if (pending.length) this.enqueue(pending);
-    });
+    this.catchUpInFlight ??= this.runCatchUp();
     return this.catchUpInFlight;
   }
 
   private async runCatchUp() {
-    let hasMore = true;
-    while (hasMore) {
-      const page = await this.api.sync(this.cursor, 200);
-      await this.enqueue(page.events);
-      hasMore = page.hasMore;
-      // Yield so input and rendering get a turn between pages on slow phones.
-      await new Promise((resolve) => setTimeout(resolve, 0));
+    try {
+      let hasMore = true;
+      while (hasMore) {
+        const page = await this.api.sync(this.cursor, 200);
+        await this.serial(() => this.apply(page.events));
+        hasMore = page.hasMore && page.events.length > 0;
+        // Yield so input and rendering get a turn between pages on slow phones.
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      }
+    } catch (e) {
+      // The cursor did not move past the failure: the next event, reconnect or foreground tries again.
+      console.warn('catch-up failed', e);
+    } finally {
+      this.catchUpInFlight = null;
+      void this.drainBuffer(false);
     }
   }
 
-  private enqueue(events: ServerEvent[]): Promise<void> {
-    this.chain = this.chain.then(() => this.apply(events)).catch((e) => {
+  private async drainBuffer(catchUpOnGap: boolean) {
+    try {
+      const gap = await this.serial(() => this.applyBuffered());
+      if (gap && catchUpOnGap) void this.catchUp(); // something was missed
+    } catch (e) {
       console.warn('sync apply failed', e); // reported to crash reporting with the update ID
-    });
-    return this.chain;
+    }
+  }
+
+  /** Applies only the events that follow the cursor directly. Returns true if a gap is left. */
+  private async applyBuffered(): Promise<boolean> {
+    const ready: ServerEvent[] = [];
+    for (const e of [...this.buffered].sort((a, b) => a.cursor - b.cursor)) {
+      if (e.cursor === this.cursor + ready.length + 1) ready.push(e);
+    }
+    await this.apply(ready);
+    this.buffered = this.buffered.filter((e) => e.cursor > this.cursor); // drops duplicates too
+    return this.buffered.length > 0 && !this.buffered.some((e) => e.cursor === this.cursor + 1);
+  }
+
+  private serial<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(task);
+    this.chain = run.catch(() => undefined); // a failed batch must not block the next one
+    return run;
   }
 
   private async apply(events: ServerEvent[]) {
@@ -874,18 +945,16 @@ export class SyncEngine {
     if (!fresh.length) return;
 
     // Decrypt before the transaction: native calls outside the write lock keep it short.
-    const plaintexts = new Map<string, string | null>();
+    const plaintexts = new Map<number, string | null>(); // event cursor -> text, null if it cannot be read
     for (const e of fresh) {
-      if (e.type === 'message.created') {
-        plaintexts.set(
-          e.message.localId,
-          await SecureCrypto!.decrypt(e.message.conversationId, e.message.ciphertext).catch(() => null),
-        );
-      }
+      const source = e.type === 'message.created' ? e.message : e.type === 'message.edited' ? e : null;
+      if (!source) continue;
+      const text = await SecureCrypto!.decrypt(source.conversationId, source.ciphertext).catch(() => null);
+      plaintexts.set(e.cursor, text);
     }
 
     const last = fresh[fresh.length - 1].cursor;
-    await this.db.withExclusiveTransactionAsync(async (txn) => {
+    await writeTransaction(this.db, async (txn) => {
       for (const e of fresh) {
         switch (e.type) {
           case 'message.created': {
@@ -898,14 +967,30 @@ export class SyncEngine {
                  seq = excluded.seq, server_ts = excluded.server_ts, state = 'sent',
                  body = COALESCE(messages.body, excluded.body), version = messages.version + 1`,
               m.localId, m.conversationId, m.seq, m.senderId, m.kind,
-              plaintexts.get(m.localId) ?? null, m.serverTs, m.serverTs,
+              plaintexts.get(e.cursor) ?? null, m.serverTs, m.serverTs,
             );
             await txn.runAsync(
               `UPDATE conversations SET last_seq = MAX(last_seq, ?), last_activity_at = ? WHERE id = ?`,
               m.seq, m.serverTs, m.conversationId,
             );
+            // My own echo proves that the server has it: nothing left to send.
+            await txn.runAsync(`DELETE FROM outbox WHERE local_id = ? AND op = 'send'`, m.localId);
             break;
           }
+          case 'message.edited':
+            await txn.runAsync(
+              `UPDATE messages SET body = COALESCE(?, body), edited_at = ?, version = version + 1
+               WHERE local_id = ? AND deleted = 0`,
+              plaintexts.get(e.cursor) ?? null, e.editedAt, e.localId,
+            );
+            break;
+          case 'conversation.updated':
+            await txn.runAsync(
+              `INSERT INTO conversations(id, kind, title, last_activity_at) VALUES (?, ?, ?, ?)
+               ON CONFLICT(id) DO UPDATE SET title = excluded.title`,
+              e.conversation.id, e.conversation.kind, e.conversation.title, e.conversation.lastActivityAt,
+            );
+            break;
           case 'message.deleted':
             await txn.runAsync(
               `UPDATE messages SET deleted = 1, body = NULL, version = version + 1 WHERE local_id = ?`,
@@ -949,7 +1034,10 @@ export class RealtimeConnection {
   private heartbeat: ReturnType<typeof setInterval> | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private lastPong = 0;
-  private active = AppState.currentState === 'active';
+  private connecting = false;
+  // iOS reports 'inactive' for a glance at Control Center: only 'background' closes the socket.
+  private active = AppState.currentState !== 'background';
+  private subscriptions: (() => void)[] = [];
 
   constructor(
     private url: string,
@@ -957,16 +1045,26 @@ export class RealtimeConnection {
     private sync: SyncEngine,
     private outbox: OutboxWorker,
   ) {
-    AppState.addEventListener('change', this.onAppState);
-    NetInfo.addEventListener((s) => {
-      if (s.isConnected && this.active && !this.ws) this.connect();
+    const appState = AppState.addEventListener('change', this.onAppState);
+    const stopNetInfo = NetInfo.addEventListener((s) => {
+      if (s.isConnected) void this.connect();
     });
+    this.subscriptions = [() => appState.remove(), stopNetInfo];
+  }
+
+  /** On logout. */
+  dispose() {
+    this.subscriptions.forEach((unsubscribe) => unsubscribe());
+    this.active = false;
+    this.close();
   }
 
   private onAppState = (status: AppStateStatus) => {
-    this.active = status === 'active';
-    if (this.active) {
-      this.connect();
+    const active = status !== 'background';
+    if (active === this.active) return;
+    this.active = active;
+    if (active) {
+      void this.connect();
       void this.sync.catchUp(); // always catch up on foreground
       this.outbox.kick();
     } else {
@@ -975,38 +1073,57 @@ export class RealtimeConnection {
   };
 
   async connect() {
-    if (this.ws || !this.active) return;
-    const token = await this.getToken();
+    // Checked before the await: two triggers at once must not open two sockets.
+    if (this.ws || this.connecting || !this.active) return;
+    this.connecting = true;
+    const token = await this.getToken().catch(() => null);
+    this.connecting = false;
+    if (!this.active) return; // went to the background meanwhile
+    if (!token) return this.scheduleReconnect();
     // React Native's WebSocket accepts headers as a third argument.
     const ws = new WebSocket(this.url, undefined, { headers: { Authorization: `Bearer ${token}` } });
     this.ws = ws;
     useChatUi.getState().setConnection('connecting');
 
+    // Runs once per socket. The check matters: a late close event must not tear down its successor.
+    const lost = () => {
+      if (this.ws !== ws) return;
+      this.cleanup();
+      useChatUi.getState().setConnection('offline');
+      if (this.active) this.scheduleReconnect();
+    };
+
     ws.onopen = () => {
-      this.attempt = 0;
+      if (this.ws !== ws) return;
       this.lastPong = Date.now();
       useChatUi.getState().setConnection('online');
       ws.send(JSON.stringify({ type: 'hello', protocol: 3 }));
       void this.sync.catchUp();
       this.outbox.kick();
       this.heartbeat = setInterval(() => {
-        if (Date.now() - this.lastPong > 45_000) return ws.close(); // half-open socket
+        if (Date.now() - this.lastPong > 45_000) {
+          lost(); // half-open socket: its close event can take a minute, so do not wait for it
+          return ws.close();
+        }
         ws.send(JSON.stringify({ type: 'ping' }));
       }, 20_000);
     };
 
     ws.onmessage = (msg) => {
-      const frame = JSON.parse(String(msg.data));
+      if (this.ws !== ws) return;
+      this.attempt = 0; // reset on a real frame, not on open: a server may accept and drop at once
+      let frame;
+      try {
+        frame = JSON.parse(String(msg.data));
+      } catch {
+        return; // one bad frame is skipped; the cursor gap brings its event back through catch-up
+      }
       if (frame.type === 'pong') this.lastPong = Date.now();
       else if (frame.type === 'event') this.sync.onSocketEvent(frame.event);
       else if (frame.type === 'typing') useChatUi.getState().showTyping(frame.conversationId, frame.userId);
     };
 
-    ws.onclose = () => {
-      this.cleanup();
-      useChatUi.getState().setConnection('offline');
-      if (this.active) this.scheduleReconnect();
-    };
+    ws.onclose = lost;
     ws.onerror = () => ws.close();
   }
 
@@ -1017,15 +1134,18 @@ export class RealtimeConnection {
   }
 
   private scheduleReconnect() {
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     const base = Math.min(30_000, 500 * 2 ** this.attempt++);
     const delay = base / 2 + Math.random() * (base / 2);
-    this.reconnectTimer = setTimeout(() => this.connect(), delay);
+    this.reconnectTimer = setTimeout(() => void this.connect(), delay);
   }
 
   private close() {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
-    this.ws?.close();
-    this.cleanup();
+    const ws = this.ws;
+    this.cleanup(); // first, so that the close event below is ignored
+    ws?.close();
+    useChatUi.getState().setConnection('offline');
   }
 
   private cleanup() {
@@ -1045,7 +1165,7 @@ import { addDatabaseChangeListener, type SQLiteDatabase } from 'expo-sqlite';
 import type { Message } from '@chat/domain';
 import { rowToMessage, type MessageRow } from './mapping';
 
-const PAGE = 50;
+export const PAGE = 50;
 
 export function useMessages(db: SQLiteDatabase, conversationId: string, pages: number) {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -1053,10 +1173,11 @@ export function useMessages(db: SQLiteDatabase, conversationId: string, pages: n
 
   useEffect(() => {
     let cancelled = false;
-    let scheduled = false;
+    let latest = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
 
     const run = async () => {
-      scheduled = false;
+      const id = ++latest;
       // Newest N rows (unconfirmed sends are newest), then reversed to chronological order.
       const rows = await db.getAllAsync<MessageRow>(
         `SELECT local_id, conversation_id, seq, sender_id, kind, body, media_id, state,
@@ -1066,7 +1187,7 @@ export function useMessages(db: SQLiteDatabase, conversationId: string, pages: n
          LIMIT ?`,
         conversationId, PAGE * pages,
       );
-      if (cancelled) return;
+      if (cancelled || id !== latest) return; // an older, slower read must not win
       const next = rows.reverse().map((row) => {
         const previous = cache.current.get(row.local_id);
         // Same version means same content: reuse the object so memoised bubbles skip rendering.
@@ -1078,19 +1199,21 @@ export function useMessages(db: SQLiteDatabase, conversationId: string, pages: n
       setMessages(next);
     };
 
-    // Coalesce bursts: 200 inserts during catch-up cause one query, not 200.
+    const load = () => run().catch((e) => console.error('Loading messages failed', e));
+    // Events fire once per row and before the commit, so wait until they stop, then read once.
+    // 200 inserts during catch-up cause one query, not 200.
     const schedule = () => {
-      if (scheduled) return;
-      scheduled = true;
-      requestAnimationFrame(() => void run());
+      clearTimeout(timer);
+      timer = setTimeout(load, 50);
     };
 
-    void run();
+    void load();
     const sub = addDatabaseChangeListener((event) => {
       if (event.tableName === 'messages') schedule();
     });
     return () => {
       cancelled = true;
+      clearTimeout(timer);
       sub.remove();
     };
   }, [db, conversationId, pages]);
@@ -1111,7 +1234,7 @@ import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native';
 import { FlashList, type ListRenderItemInfo } from '@shopify/flash-list';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import type { Message } from '@chat/domain';
-import { useMessages } from '@chat/db';
+import { useMessages, PAGE } from '@chat/db';
 import { useChatUi } from './uiStore';
 import { useDependencies } from '@app/dependencies';
 import { useThrottledTyping } from './useThrottledTyping';
@@ -1142,7 +1265,8 @@ export function ChatScreen({ conversationId, me }: { conversationId: string; me:
     const text = draft.trim();
     if (!text) return;
     setDraft(conversationId, '');
-    void chat.sendText(conversationId, text); // optimistic: the live query shows it
+    // Optimistic: the live query shows it. If the local write fails (disk full), give the text back.
+    chat.sendText(conversationId, text).catch(() => setDraft(conversationId, text));
   };
 
   return (
@@ -1154,7 +1278,10 @@ export function ChatScreen({ conversationId, me }: { conversationId: string; me:
         getItemType={(m) => (m.deleted ? 'deleted' : m.kind)}
         // Anchor to the bottom and keep position when older pages are prepended.
         maintainVisibleContentPosition={{ startRenderingFromBottom: true, autoscrollToBottomThreshold: 0.2 }}
-        onStartReached={() => setPages((p) => p + 1)}
+        onStartReached={() => {
+          // A short page means all local rows are shown; older ones come from GET /messages?beforeSeq.
+          if (messages.length >= pages * PAGE) setPages((p) => p + 1);
+        }}
         onStartReachedThreshold={0.5}
       />
       <View style={styles.composer}>
@@ -1220,7 +1347,7 @@ const mmkv = createMMKV({ id: 'chat-ui' });
 
 type ChatUi = {
   drafts: Record<string, string>;
-  typing: Record<string, { userId: string; until: number }[]>;
+  typing: Record<string, { userId: string; until: number }[]>; // the header hides an entry with a timer at `until`
   connection: 'online' | 'connecting' | 'offline';
   setDraft(conversationId: string, text: string): void;
   showTyping(conversationId: string, userId: string): void;
@@ -1283,7 +1410,8 @@ final class NotificationService: UNNotificationServiceExtension {
     }
 
     // Same crypto core as the app's SecureCrypto module, keys from the shared Keychain group
-    // with an accessibility class readable after first unlock.
+    // with an accessibility class readable after first unlock. With a ratchet this decrypt uses up
+    // the message key, so the core also stores the text for the app (left out here).
     if let plaintext = try? ChatCryptoCore.shared.decrypt(conversationId: conversationId, base64: ciphertext) {
       content.body = plaintext.preview
       content.title = ConversationLookup.title(for: conversationId) ?? plaintext.senderName
@@ -1305,8 +1433,8 @@ enum ConversationLookup {
     else { return nil }
     var db: OpaquePointer?
     let path = dir.appendingPathComponent("chat.db").path
+    defer { sqlite3_close(db) } // also needed when opening failed
     guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { return nil }
-    defer { sqlite3_close(db) }
     var stmt: OpaquePointer?
     defer { sqlite3_finalize(stmt) }
     guard sqlite3_prepare_v2(db, "SELECT title FROM conversations WHERE id = ?", -1, &stmt, nil) == SQLITE_OK
@@ -1336,24 +1464,29 @@ import com.acme.chat.crypto.ChatCryptoCore
 class ChatMessagingService : FirebaseMessagingService() {
 
   override fun onMessageReceived(message: RemoteMessage) {
-    // Data messages reach this method whether the app is in the foreground, background or killed.
+    // Data messages reach this method in the foreground, the background and after a process kill,
+    // but not after the user force-stopped the app in Settings.
     val conversationId = message.data["cid"] ?: return
     val ciphertext = message.data["ct"] ?: return
 
     val decrypted = runCatching { ChatCryptoCore.decrypt(applicationContext, conversationId, ciphertext) }.getOrNull()
     val sender = Person.Builder().setName(decrypted?.senderName ?: "New message").build()
 
-    val style = NotificationCompat.MessagingStyle(Person.Builder().setName("Me").build())
+    val manager = getSystemService(NotificationManager::class.java)
+    val id = conversationId.hashCode()     // one notification per conversation, updated in place
+    // Start from the visible notification, or the new message would replace the unread ones before it.
+    val shown = manager.activeNotifications.firstOrNull { it.id == id }?.notification
+    val style = (shown?.let { NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it) }
+      ?: NotificationCompat.MessagingStyle(Person.Builder().setName("Me").build()))
       .addMessage(decrypted?.preview ?: "", System.currentTimeMillis(), sender)
 
     val notification = NotificationCompat.Builder(this, CHANNEL_MESSAGES)
       .setSmallIcon(R.drawable.ic_notification)
       .setStyle(style)
-      .setGroup(conversationId)       // one group per conversation
       .setAutoCancel(true)
       .build()
 
-    getSystemService(NotificationManager::class.java).notify(conversationId.hashCode(), notification)
+    manager.notify(id, notification) // shows nothing without the POST_NOTIFICATIONS permission (Android 13)
   }
 
   override fun onNewToken(token: String) {
@@ -1403,7 +1536,7 @@ SQLite on the device. Messages are written locally first, must survive process d
 
 ### Q3. Walk me through sending a message in a lift with no signal.
 
-On tap, the repository writes the message with state `sending` and an outbox row in one exclusive transaction, and the live query shows the bubble with a clock icon in the next frame. The outbox worker picks the row, encrypts through the native module, and the POST fails with a network error, so it records the attempt and schedules a retry with jittered backoff. When the lift opens, NetInfo reports connectivity and the realtime connection's `onopen` kicks the worker, which sends again with the same `localId` as the idempotency key. The server assigns a `seq`; the worker updates the message to `sent` and deletes the outbox row in one transaction. If the app had been killed in the lift, the outbox row would still be there on the next launch.
+On tap, the repository writes the message with state `sending` and an outbox row in one exclusive transaction, and the live query shows the bubble with a clock icon almost at once. The outbox worker picks the row, encrypts through the native module, and the POST fails with a network error, so it records the attempt and schedules a retry with jittered backoff. When the lift opens, NetInfo reports connectivity and the realtime connection's `onopen` kicks the worker, which sends again with the same `localId` as the idempotency key. The server assigns a `seq`; the worker updates the message to `sent` and deletes the outbox row in one transaction. If the app had been killed in the lift, the outbox row would still be there on the next launch.
 
 ### Q4. How do you make sure everyone sees the same order?
 
@@ -1419,7 +1552,7 @@ JavaScript owns the screens, the message state machine, the sync and outbox logi
 
 ### Q7. How do you keep the chat screen smooth on a low-end Android phone?
 
-The list is FlashList v2 with chronological data, bottom anchoring through `maintainVisibleContentPosition`, `onStartReached` for history, stable keys from `localId` and item types per message kind. The live query loads only a window of 50 per page and reuses message objects whose version did not change, so memoised bubbles do not re-render when one row changes. Media rows know their aspect ratio. The keyboard is tracked on the UI thread with react-native-keyboard-controller, and swipe to reply runs on the UI thread with Gesture Handler and Reanimated. Catch-up applies events in pages with a yield between them so the JS thread never blocks for long. I would verify all of this with the Performance panel's frames track on the reference phone.
+The list is FlashList v2 with chronological data, bottom anchoring through `maintainVisibleContentPosition`, `onStartReached` for history, stable keys from `localId` and item types per message kind. The live query loads only pages of 50 and reuses message objects whose version did not change, so memoised bubbles do not re-render when one row changes. Media rows know their aspect ratio. The keyboard is tracked on the UI thread with react-native-keyboard-controller, and swipe to reply runs on the UI thread with Gesture Handler and Reanimated. Catch-up applies events in pages with a yield between them so the JS thread never blocks for long. I would verify all of this with the Performance panel's frames track on the reference phone.
 
 ### Q8. Why not use an inverted FlatList like most tutorials?
 
@@ -1435,7 +1568,7 @@ It depends on what the handler does. Headless JS, for example React Native Fireb
 
 ### Q11. What goes wrong when the app and a push handler share a database?
 
-Concurrent writers and schema drift. The iOS extension is a separate process, so both processes can open the file: use WAL mode, keep the extension's transactions tiny or read-only, and handle `SQLITE_BUSY` with a short retry. The bigger risk in React Native is that the schema is migrated by JavaScript, which can change over the air, while the extension's SQL is compiled into the binary. If an update renames a column the extension uses, notifications break on that binary. So I treat the extension's queries as a contract, keep migrations additive, and have the app tolerate rows that the extension wrote with fewer columns.
+Concurrent writers and schema drift. The iOS extension is a separate process, so both processes can open the file: use WAL mode, keep the extension's transactions tiny or read-only, and handle `SQLITE_BUSY` with a short retry. iOS also kills an app that is suspended while it holds a lock on a file in the shared container (exception code `0xdead10cc`), so finish or stop writes when the app goes to the background. The bigger risk in React Native is that the schema is migrated by JavaScript, which can change over the air, while the extension's SQL is compiled into the binary. If an update renames a column the extension uses, notifications break on that binary. So I treat the extension's queries as a contract, keep migrations additive, and have the app tolerate rows that the extension wrote with fewer columns.
 
 ### Q12. How do you send a 200 MB video reliably?
 
@@ -1514,9 +1647,9 @@ After a two-week holiday a user opens the app; it is unresponsive for four secon
 The engine fetched with a large page size, decrypted and parsed everything, then applied it in one transaction while the first render also needed the JS thread. Fixes:
 
 1. **Render first.** Show the conversation list from SQLite before catch-up starts; start catch-up after the first frame (`requestAnimationFrame` or a short timeout after mount).
-2. **Page size 200, one transaction per page, yield between pages** with `await new Promise(r => setTimeout(r, 0))` so input and rendering interleave.
+2. **Page size 200, one transaction per page, yield between pages** with `await new Promise<void>((r) => setTimeout(r, 0))` so input and rendering interleave.
 3. **Decrypt outside the transaction** and in batches; consider a batch decrypt method on the native module to cut JSI calls.
-4. **Coalesce UI updates** from the database listener to one per frame, and wrap the conversation list re-sort in `startTransition`.
+4. **Coalesce UI updates** from the database listener into one query after the burst, and wrap the conversation list re-sort in `startTransition`.
 5. **Threshold reset:** if the backlog is above, for example, 5,000 events, skip historical events for inactive conversations and fetch only the latest page per conversation, then lazily fill history on open.
 6. **Measure:** add a metric for catch-up duration and long tasks, broken down by backlog size.
 
