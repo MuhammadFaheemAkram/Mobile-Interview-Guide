@@ -257,7 +257,7 @@ You can use Nuke, Kingfisher or SDWebImage, which implement most of this. In the
 
 - **One player, reused.** A `FeedAutoplay` controller on the main actor owns an `AVPlayer` (and optionally a second one preloading the next video). Cells own only an `AVPlayerLayer` and attach the shared player when they become the active cell. Creating an `AVPlayer` per cell exhausts decoders and memory.
 - **Choosing the active cell**: on scroll, compute the visible fraction of each video cell; the one with the largest fraction above 60 percent becomes active after a short dwell (about 250 ms), so a fling does not start and stop a dozen videos.
-- **Start fast**: show the poster image (the first frame, from the image pipeline) until `AVPlayerLayer.isReadyForDisplay` becomes true; use HLS with a low-bitrate first variant; set `preferredForwardBufferDuration` to a few seconds because feed videos are short and often skipped; cap `preferredPeakBitRate` on cellular.
+- **Start fast**: show the poster image (the first frame, from the image pipeline) until `AVPlayerLayer.isReadyForDisplay` becomes true; use HLS with a low-bitrate variant (since iOS 13, `AVPlayer` picks the first one itself; set `startsOnFirstEligibleVariant` on the item to start with the first in the list); set `preferredForwardBufferDuration` to a few seconds because feed videos are short and often skipped; cap `preferredPeakBitRate` on cellular.
 - **Audio**: muted autoplay with the audio session category `.ambient`, so the user's music keeps playing. When they tap unmute, switch to `.playback` and activate the session.
 - **Respect settings**: `UIAccessibility.isVideoAutoplayEnabled`, Low Power Mode and Low Data Mode turn autoplay off.
 - **Stop** on scroll away, when the app resigns active, and when a full-screen player takes over; release the item (`replaceCurrentItem(with: nil)`) when nothing is active for a while.
@@ -745,7 +745,7 @@ final class FeedAutoplay {
         dwell = Task {
             try? await Task.sleep(for: .milliseconds(250)) // no autoplay during a fling
             guard !Task.isCancelled else { return }
-            let item = AVPlayerItem(url: url)              // HLS, low first variant
+            let item = AVPlayerItem(url: url)              // HLS with a low variant
             item.preferredForwardBufferDuration = 3        // feed clips are short and often skipped
             player.replaceCurrentItem(with: item)
             player.play()

@@ -174,7 +174,7 @@ X-Integrity-Token: ...          # Play Integrity standard token, requestHash = S
 
 # Reconciliation by key
 GET /v1/transfers/by-key/{idempotencyKey}
--> 200 transfer | 404 never received
+-> 200 transfer (state pending while the first request is still running) | 404 never received
 
 GET /v1/history?cursor=...&limit=50
 GET /v1/balance

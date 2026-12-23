@@ -163,7 +163,7 @@ X-Signature: base64(DER ECDSA P-256 over the canonical body)
 → 200 same body if the key was already used with the same payload
 → 422 { code: "idempotency_key_reused" } if the key was used for a different transfer
 → 403 { code: "step_up_required", stepUp: { type: "biometric_signature" | "otp" | "selfie" , challenge } }
-→ 409 { code: "insufficient_funds" | "limit_exceeded" | "recipient_blocked" }
+→ 409 { code: "insufficient_funds" | "limit_exceeded" | "recipient_blocked" | "challenge_expired" }
 
 # Status by idempotency key, for reconciliation
 GET /v1/transfers/by-key/{idempotencyKey}
@@ -211,7 +211,7 @@ Server side, the idempotency record and the ledger entries are written in **one 
 1. One intent per review screen: the first Confirm tap creates it, any later tap reuses it, and the button is disabled while it is in flight.
 2. The intent and its key are persisted before the first byte is sent.
 3. Timeouts and transport errors move the intent to `unknown`, never to `failed`.
-4. `unknown` intents are reconciled by querying by key: found means apply the server's state; "never received" within a short window means resend the same signed envelope; still nothing after the window means mark failed and tell the user nothing was sent. The window must be at least as long as the challenge's lifetime, so that a late copy of the request, still travelling, is refused as expired and cannot execute after we said "nothing was sent".
+4. `unknown` intents are reconciled by querying by key: found means apply the server's state; "never received" means resend the same signed envelope. If its challenge has expired, the server refuses it with `challenge_expired`, and only then is the intent failed and may we tell the user nothing was sent: a late copy of the request, still travelling, is refused the same way. Do not decide this with the phone's clock, which can be wrong.
 5. On launch and on foreground, the outbox reconciles every `submitting` and `unknown` intent before showing a "Send" success or failure.
 
 > [!SENIOR]
@@ -593,13 +593,12 @@ struct TransferIntent: Codable, Sendable, Identifiable {
 
 protocol OutboxStore: Sendable {
     func save(_ intent: TransferIntent) async
-    func unresolved() async -> [TransferIntent]  // submitting or unknown
+    func unresolved() async -> [TransferIntent]  // submitting, unknown or pending
 }
 
 actor TransferService {
     private let api: any TransfersAPI
     private let outbox: any OutboxStore
-    private let resendWindow: TimeInterval = 120   // at least the challenge's lifetime
     private var inFlight: Set<UUID> = []
 
     init(api: any TransfersAPI, outbox: any OutboxStore) {
@@ -648,13 +647,10 @@ actor TransferService {
                 intent.state = found.state
                 intent.transferID = found.transferID
                 await outbox.save(intent)
-            } else if Date().timeIntervalSince(intent.createdAt) < resendWindow {
-                // Same key, same bytes: safe. Attach a fresh assertion if the server requires one.
-                _ = await submit(intent, assertion: nil)
             } else {
-                intent.state = .failed         // server never got it; nothing was sent
-                intent.failureCode = "not_received"
-                await outbox.save(intent)
+                // Same key, same bytes: safe at any time. Too late? The server answers challenge_expired,
+                // submit marks the intent failed, and only then may we say "nothing was sent".
+                _ = await submit(intent, assertion: nil)
             }
         }
     }
@@ -662,7 +658,7 @@ actor TransferService {
 ```
 
 > [!WARNING]
-> Do not shorten the status call to `try?`: that treats "status call failed" like "not found", and an offline phone would then report a false failure. If the status call itself fails, the intent stays unresolved and is tried later; only a definitive 404 from the server allows the resend-or-fail decision.
+> Do not shorten the status call to `try?`: that treats "status call failed" like "not found", and an offline phone would then report a false failure. If the status call itself fails, the intent stays unresolved and is tried later; only a definitive 404 from the server allows the resend.
 
 ### Certificate pinning with a delegate
 
@@ -855,7 +851,7 @@ Exactly-once delivery is impossible over a network, so I aim for exactly-once ef
 
 ### Q2. What does the client do when it does not know whether a transfer succeeded?
 
-It moves the intent to an `unknown` state and shows "Confirming your transfer", not an error. Reconciliation runs immediately, then on foreground, on connectivity changes and on launch. It queries the transfer by idempotency key: if found, it adopts the server state. If the server definitively says it never received the key and we are still inside a short window, it resends the same signed request, which is safe. If we are past the window, it marks the intent failed with "nothing was sent" and the user can try again with a new intent. A push for the completed transfer may also arrive and resolve it. The UX principle is that a false failure is worse than a short wait.
+It moves the intent to an `unknown` state and shows "Confirming your transfer", not an error. Reconciliation runs immediately, then on foreground, on connectivity changes and on launch. It queries the transfer by idempotency key: if found, it adopts the server state. If the server definitively says it never received the key it resends the same signed request, which is safe. If that request is too old by now, the server refuses it with a definitive code, and only then is the intent marked failed with "nothing was sent" and may the user try again with a new intent. A push for the completed transfer may also arrive and resolve it. The UX principle is that a false failure is worse than a short wait.
 
 ### Q3. How does device binding work, and why is it stronger than storing a token?
 
