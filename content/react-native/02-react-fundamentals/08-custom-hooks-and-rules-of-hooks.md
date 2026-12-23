@@ -43,13 +43,15 @@ flowchart LR
 
 ### Why conditional hooks break
 
-If a hook is skipped on one render, every later hook reads the node of the hook before it. A `useState` might receive the ref object, an effect might compare its dependencies with a memo's dependencies. React detects many of these mismatches in development and warns ("React has detected a change in the order of Hooks called by SearchScreen", or "Rendered more hooks than during the previous render"), but in the worst case you get silently wrong state.
+If a hook is skipped on one render, every later hook reads the node of the hook before it. A `useState` might receive the ref object, an effect might compare its dependencies with a memo's dependencies. React warns about many of these mismatches in development ("React has detected a change in the order of Hooks called by SearchScreen") and throws when the count differs ("Rendered more hooks than during the previous render"), but in the worst case you get silently wrong state.
 
 ```tsx
 function Profile({ userId }: { userId?: string }) {
   if (!userId) return <SignInPrompt />;         // early return BEFORE hooks...
   const [tab, setTab] = useState('posts');      // ...so this hook is skipped on some renders
   // Rules of hooks violation: the hook list changes shape between renders.
+  // Here all hooks come and go together, so React does not even throw: going back to
+  // no userId silently drops the tab state.
   return <ProfileTabs tab={tab} onChange={setTab} />;
 }
 ```
@@ -113,7 +115,7 @@ export function useDebouncedValue<T>(value: T, delayMs: number): T {
 
 ### `useDebouncedCallback`: debounce an action, not a value
 
-Sometimes you want to debounce a **call** (saving a draft, sending a typing indicator) rather than a value. This version always calls the latest callback, cancels on unmount, and exposes `flush` and `cancel`.
+Sometimes you want to debounce a **call** (saving a draft, sending a typing indicator) rather than a value. This version always calls the latest callback, cancels on unmount, and exposes `run`, `flush` and `cancel`.
 
 ```tsx
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
@@ -151,21 +153,21 @@ export function useDebouncedCallback<Args extends unknown[]>(
         latest.current(...args);      // refs are read in callbacks, not in render
       }
     };
-    const debounced = (...args: Args) => {
+    const run = (...args: Args) => {
       pendingArgs.current = args;
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(flush, delayMs);
     };
-    return Object.assign(debounced, { cancel, flush });
+    return { run, cancel, flush };
   }, [delayMs]);
 }
 
 // const saveDraft = useDebouncedCallback((text: string) => api.saveDraft(id, text), 800);
-// <TextInput onChangeText={saveDraft} onBlur={saveDraft.flush} />
+// <TextInput onChangeText={saveDraft.run} onBlur={saveDraft.flush} />
 ```
 
 > [!NOTE]
-> Why not `useEffectEvent` here? Effect events may only be called from inside effects (including callbacks that an effect sets up, such as a timer or a listener). The debounced function returned by this hook is called from event handlers like `onChangeText`, so an effect event would break its contract and the lint rules would flag it. The latest-ref pattern, writing the ref in a layout effect and reading it only in callbacks, is the correct tool for "always call the newest function from an event handler".
+> Why not `useEffectEvent` here? Effect events may only be called from inside effects (including callbacks that an effect sets up, such as a timer or a listener). The `run` function returned by this hook is called from event handlers like `onChangeText`, so an effect event would break its contract and the lint rules would flag it. The latest-ref pattern, writing the ref in a layout effect and reading it only in callbacks, is the correct tool for "always call the newest function from an event handler".
 
 ### `usePrevious`, written so the React Compiler accepts it
 
@@ -175,8 +177,9 @@ The widely copied version stores the value in a ref inside an effect and **reads
 import { useState } from 'react';
 
 /**
- * Returns the value from the previous **distinct** value of `value`
- * (not the previous render). Returns undefined until the value first changes.
+ * Returns the previous **distinct** value (not the value at the previous render),
+ * or undefined until the value first changes. Pass a primitive or a stable reference:
+ * an object created in the calling component would never settle ("Too many re-renders").
  */
 export function usePrevious<T>(value: T): T | undefined {
   const [current, setCurrent] = useState(value);
@@ -192,7 +195,7 @@ export function usePrevious<T>(value: T): T | undefined {
 }
 
 // const prevStatus = usePrevious(order.status);
-// if (prevStatus === 'preparing' && order.status === 'on_the_way') showCourierBanner();
+// const showCourierBanner = prevStatus === 'preparing' && order.status === 'on_the_way';
 ```
 
 Be ready to explain the semantic difference: this returns the previous **different** value, which is almost always what you want ("what did the status change from?"). The ref version returns the value from the previous **render**, which equals the current value after any unrelated re-render.
@@ -255,6 +258,7 @@ export function useFetch<T>(url: string | null, parse: (json: unknown) => T): Fe
         const res = await fetch(url, { signal: controller.signal });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = parse(await res.json());     // validate, e.g. with zod
+        if (controller.signal.aborted) return;    // the body can finish after the abort
         setState({ status: 'success', data });
       } catch (e) {
         if (controller.signal.aborted) return;    // superseded or unmounted: ignore
@@ -262,8 +266,8 @@ export function useFetch<T>(url: string | null, parse: (json: unknown) => T): Fe
       }
     })();
 
-    // Runs when url changes or the component unmounts: cancels the request
-    // and guarantees a stale response can never overwrite newer state.
+    // Runs when url changes or the component unmounts: cancels the request. With the
+    // aborted checks above, a stale response can never overwrite newer state.
     return () => controller.abort();
   }, [url, parse]);   // parse must be stable: a module-level function or memoized
 
@@ -289,7 +293,7 @@ function subscribe(onChange: () => void): () => void {
 
 // Module-level functions: stable identities, so React never resubscribes needlessly.
 function getSnapshot(): AppStateStatus {
-  return AppState.currentState;
+  return (AppState.currentState ?? 'unknown') as AppStateStatus; // typed as a plain string
 }
 
 export function useAppStateStatus(): AppStateStatus {
@@ -304,7 +308,7 @@ export function useIsForeground(): boolean {
 
 ### Testing a custom hook
 
-`renderHook` from React Native Testing Library renders a tiny test component that calls your hook. Combine it with Jest fake timers for time-based hooks.
+`renderHook` from React Native Testing Library renders a tiny test component that calls your hook. Since version 14 it is asynchronous, so `renderHook`, `rerender`, `unmount` and `act` are awaited. Combine it with Jest fake timers for time-based hooks.
 
 ```tsx
 import { act, renderHook } from '@testing-library/react-native';
@@ -314,33 +318,34 @@ describe('useDebouncedValue', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  it('only publishes the last value after the delay', () => {
-    const { result, rerender } = renderHook(
+  it('only publishes the last value after the delay', async () => {
+    const { result, rerender } = await renderHook(
       ({ value }: { value: string }) => useDebouncedValue(value, 300),
       { initialProps: { value: 'a' } },
     );
     expect(result.current).toBe('a');
 
-    rerender({ value: 'ab' });
-    rerender({ value: 'abc' });
-    act(() => {
+    await rerender({ value: 'ab' });
+    await rerender({ value: 'abc' });
+    await act(async () => {
       jest.advanceTimersByTime(299);
     });
     expect(result.current).toBe('a');          // still waiting
 
-    act(() => {
+    await act(async () => {
       jest.advanceTimersByTime(1);
     });
     expect(result.current).toBe('abc');        // intermediate 'ab' never published
   });
 
-  it('cancels the pending update on unmount', () => {
-    const { rerender, unmount } = renderHook(({ v }: { v: number }) => useDebouncedValue(v, 100), {
+  it('cancels the pending update on unmount', async () => {
+    const { rerender, unmount } = await renderHook(({ v }: { v: number }) => useDebouncedValue(v, 100), {
       initialProps: { v: 1 },
     });
-    rerender({ v: 2 });
-    unmount();
-    // No "state update on an unmounted component" and no pending timers left.
+    await rerender({ v: 2 });
+    await unmount();
+    // Drain React's own short timers; a leaked 100 ms timeout would still be pending.
+    jest.advanceTimersByTime(50);
     expect(jest.getTimerCount()).toBe(0);
   });
 });
@@ -392,7 +397,7 @@ In an Expo project on SDK 55 or later, `eslint-config-expo` already includes the
 > Silencing `exhaustive-deps` with `// eslint-disable-next-line`. Almost every disable hides a stale closure. Fix the cause: use an updater function, move the function inside the effect, make the dependency stable, or use `useEffectEvent` for the "read latest without reacting" part.
 
 > [!TRAP]
-> A "mounted ref" hook (`const isMounted = useRef(false); useEffect(() => { isMounted.current = true; return () => { isMounted.current = false; }; }, []);`) to avoid setting state after unmount. React 18 removed the warning it was written to silence, and in Strict Mode the double mount makes it unreliable. Cancel the work instead: `AbortController`, a cleanup flag local to the effect, or a query library.
+> A "mounted ref" hook (`const isMounted = useRef(false); useEffect(() => { isMounted.current = true; return () => { isMounted.current = false; }; }, []);`) to avoid setting state after unmount. React 18 removed the warning it was written to silence, it does nothing against races (a still-mounted component accepts the stale response), and the common variant that sets `true` only in `useRef(true)` stays `false` after Strict Mode's simulated remount. Cancel the work instead: `AbortController`, a cleanup flag local to the effect, or a query library.
 
 ## Interview questions
 
@@ -427,7 +432,7 @@ function OrderDetails({ orderId }: { orderId: string | null }) {
 }
 ```
 
-It calls `useOrder` and `useState` after an early return. When `orderId` goes from `null` to an id, the component renders with two more hooks than before; when it goes back, two fewer. React throws "Rendered more hooks than during the previous render" or "Rendered fewer hooks than expected", and the lint rule `rules-of-hooks` flags it at edit time.
+It calls `useOrder` and `useState` after an early return. When `orderId` goes from `null` to an id, the component renders with more hooks than before; when it goes back, fewer. If some hooks ran before the `return`, React would throw "Rendered more hooks than during the previous render" or "Rendered fewer hooks than expected". Here none do, and React's check misses the change between no hooks and some hooks, which is worse: going back to `null` silently drops the hook state, and the effects inside `useOrder` are not cleaned up. The lint rule `rules-of-hooks` flags it at edit time.
 
 Two fixes. Split the component: `OrderDetails` renders the placeholder or `<OrderDetailsLoaded orderId={orderId} />`, and the hooks live in the child, which is only mounted when there is an id. Or call the hooks first and let `useOrder` accept `null` and return an idle state. The split is usually cleaner because it also resets the expanded state when switching orders if you add `key={orderId}`.
 
@@ -441,7 +446,7 @@ If you want shared state, the shared part must live outside both components: lif
 
 It means a hook was called when React had no active render dispatcher. React forwards every hook call to the current dispatcher, which it sets only while rendering a function component.
 
-The three causes: calling a hook outside a component render (in an event handler, a class component, a utility, at module level); calling it from a component that is invoked as a plain function, `MyComponent()` instead of `<MyComponent />`; or two copies of React in the bundle, so the component's hooks import one copy while the renderer set the dispatcher on the other. In React Native the third is common in monorepos and with locally linked packages, because Metro may resolve `react` from a package's own `node_modules`. I check with `npm ls react`, make internal packages declare `react` as a peer dependency, and configure Metro's resolution so one copy is used.
+The three causes: calling a hook outside a component render (in an event handler, a class component, a utility, at module level); mismatched versions of `react` and React Native, whose bundled renderer expects one exact React version; or two copies of React in the bundle, so the component's hooks import one copy while the renderer set the dispatcher on the other. In React Native the third is common in monorepos and with locally linked packages, because Metro may resolve `react` from a package's own `node_modules`. I check with `npm ls react`, make internal packages declare `react` as a peer dependency, and configure Metro's resolution so one copy is used.
 
 ### Q7. How would you write `useDebouncedValue`, and what are its edge cases?
 
@@ -451,7 +456,7 @@ Edge cases worth mentioning: the first render returns the initial value immediat
 
 ### Q8. Write `usePrevious`. Is the common ref-based version correct?
 
-The common version is `const ref = useRef<T>(); useEffect(() => { ref.current = value; }); return ref.current;`. It works in simple cases but has two problems. It reads `ref.current` during render, which the Rules of React forbid; the React Compiler's `refs` lint rule flags it, and under concurrent rendering a render that is thrown away can leave the ref and the UI disagreeing. And its semantics are "the value at the previous render", so after any unrelated re-render it returns the current value, which is rarely what callers want.
+The common version is `const ref = useRef<T | undefined>(undefined); useEffect(() => { ref.current = value; }); return ref.current;`. It works in simple cases but has two problems. It reads `ref.current` during render, which the Rules of React forbid; the React Compiler's `refs` lint rule flags it, and under concurrent rendering a render that is thrown away can leave the ref and the UI disagreeing. And its semantics are "the value at the previous render", so after any unrelated re-render it returns the current value, which is rarely what callers want.
 
 The compiler-safe version keeps the current and previous values in state and, during render, if the incoming value differs from the stored current one, sets both. Setting state of the same component during render is an allowed pattern: React immediately re-runs the component before rendering its children. That returns the previous **distinct** value, which is what "what did the status change from?" needs.
 
@@ -481,7 +486,7 @@ Without cancellation, a slow response for "re" can arrive after a fast response 
 
 ### Q13. How do you test a custom hook?
 
-With `renderHook` from React Native Testing Library, which renders a tiny component that calls the hook and exposes `result.current`, `rerender` with new props, and `unmount`. State changes and timers are wrapped in `act` so React processes updates before assertions.
+With `renderHook` from React Native Testing Library, which renders a tiny component that calls the hook and exposes `result.current`, `rerender` with new props, and `unmount`. State changes and timers are wrapped in `act` so React processes updates before assertions; from version 14 of the library these calls are async and awaited.
 
 For time-based hooks I use Jest fake timers and advance them deterministically. For hooks that use context (navigation, a query client, an API client), I pass a `wrapper` option that renders the providers with fakes. For hooks around native modules, I mock the module at the boundary, usually with the mocks that come with the library or the React Native Jest preset, now published as `@react-native/jest-preset` since 0.85. And I test behaviour, not implementation: "only the last value is published after 300 ms", "no timers remain after unmount", not "useEffect was called twice".
 
@@ -592,7 +597,7 @@ Write `usePolling(fetcher, intervalMs)` that calls an async `fetcher` immediatel
 
 ```tsx
 import { useEffect, useEffectEvent, useState } from 'react';
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState } from 'react-native';
 
 type PollState<T> = { data: T | undefined; error: Error | undefined; lastUpdated: number | undefined };
 
@@ -601,7 +606,7 @@ export function usePolling<T>(
   intervalMs: number,
 ): PollState<T> {
   const [state, setState] = useState<PollState<T>>({ data: undefined, error: undefined, lastUpdated: undefined });
-  const [appState, setAppState] = useState<AppStateStatus>(AppState.currentState);
+  const [appState, setAppState] = useState(AppState.currentState);
 
   // Track foreground and background.
   useEffect(() => {
@@ -695,7 +700,7 @@ Two further improvements: split into `useCartItems()` and `useCartActions()` so 
 
 - Hooks are stored on the component's fiber as a linked list, identified by call order; the rules of hooks keep that order identical on every render.
 - Call hooks at the top level of components and custom hooks only; `use` is the exception and may be conditional, but only during render.
-- "Invalid hook call" means no render dispatcher: a hook outside render, a component called as a function, or two copies of React (common in Metro monorepos).
+- "Invalid hook call" means no render dispatcher: a hook outside render, mismatched `react` and renderer versions, or two copies of React (common in Metro monorepos).
 - A custom hook shares logic, not state; each caller gets independent state and effects.
 - Classic hooks to write fluently: `useDebouncedValue`, a debounced callback, a compiler-safe `usePrevious`, `useInterval` with `useEffectEvent`, `useFetch` with `AbortController`.
 - Wrap external sources (`AppState`, stores, MMKV) with `useSyncExternalStore`; React Native 0.89 ships `useAppState()`.

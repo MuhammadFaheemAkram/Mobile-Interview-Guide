@@ -31,7 +31,7 @@ This topic covers all of those. The core `Image` basics also appear in the Core 
 <Image source={{ uri: 'file:///.../photo.jpg' }} style={{ width: 120, height: 120 }} />
 ```
 
-**Static assets** go through Metro's asset system. `require('./logo.png')` must be a literal string because Metro resolves it at build time; `require('./icons/' + name + '.png')` fails. Metro registers the asset with its dimensions, so static images get their size automatically. If you provide `logo@2x.png` and `logo@3x.png` next to `logo.png`, Metro records all variants and the native side picks the one matching the device's pixel ratio, falling back to the nearest available.
+**Static assets** go through Metro's asset system. `require('./logo.png')` must be a literal string because Metro resolves it at build time; `require('./icons/' + name + '.png')` fails. Metro registers the asset with its dimensions, so static images get their size automatically. If you provide `logo@2x.png` and `logo@3x.png` next to `logo.png`, Metro records all variants and the app picks the smallest one that is at least the device's pixel ratio, falling back to the largest available.
 
 **Remote images** are fetched at runtime. Their size is unknown until the image downloads, so you must give them a width and height (or a width and an `aspectRatio`), otherwise they render at zero size. That is deliberate: sizing from the downloaded image would make the layout jump.
 
@@ -90,11 +90,11 @@ The core `Image` uses React Native's own image loader on iOS (with HTTP caching 
 
 Its limitations are why teams move away from it for feeds:
 
-- Caching is controlled by HTTP headers and platform defaults, with an iOS-only `cache` option on the source. You cannot set cache keys, sizes, or explicitly clear caches across platforms.
+- Caching is controlled by HTTP headers and platform defaults, with a coarse per-request `cache` option on the source (iOS, and Android in recent versions). You cannot set cache keys, sizes, or explicitly clear caches across platforms.
 - No placeholders beyond a static `defaultSource` (ignored in Android debug builds), no blurhash, no crossfade on iOS.
-- Format support differs: animated GIF and WebP on Android need extra Fresco modules in custom native builds; AVIF is not supported.
+- Format support differs: animated GIF and WebP on Android need extra Fresco modules in custom native builds; AVIF is not officially supported.
 - Downsampling control is Android-only (`resizeMethod`, `resizeMultiplier`).
-- `ImageBackground` is marked deprecated since the 0.87 docs; use a `View` with an absolutely positioned `Image` instead.
+- `ImageBackground` is deprecated since 0.87; use a `View` with an absolutely positioned `Image` instead.
 
 ### expo-image
 
@@ -180,8 +180,9 @@ type RemoteImageProps = {
   style?: StyleProp<ImageStyle>;
 };
 
-// Ask the image CDN for exactly the pixels this view needs.
-function sizedUrl(url: string, widthPoints: number) {
+// Ask the image CDN for about the pixels this view needs. Exported so that
+// prefetching asks for exactly the same URL.
+export function sizedUrl(url: string, widthPoints: number) {
   const px = PixelRatio.getPixelSizeForLayoutSize(widthPoints);
   // Round up to a few buckets so different screens share cache entries.
   const bucket = [160, 320, 480, 720, 1080, 1440, 2160].find((b) => b >= px) ?? 2160;
@@ -227,7 +228,7 @@ import { FlashList } from '@shopify/flash-list';
 import { useEffect } from 'react';
 import { Image } from 'expo-image';
 import { useWindowDimensions } from 'react-native';
-import { RemoteImage } from './RemoteImage';
+import { RemoteImage, sizedUrl } from './RemoteImage';
 
 type Post = { id: string; imageUrl: string; ratio: number; blurhash: string; caption: string };
 
@@ -237,9 +238,9 @@ export function Feed({ posts, nextPage }: { posts: Post[]; nextPage: Post[] }) {
   // Warm the disk cache for the next page while the user reads this one.
   useEffect(() => {
     if (nextPage.length) {
-      Image.prefetch(nextPage.map((p) => p.imageUrl), 'disk').catch(() => {});
+      Image.prefetch(nextPage.map((p) => sizedUrl(p.imageUrl, width)), 'disk').catch(() => {});
     }
-  }, [nextPage]);
+  }, [nextPage, width]);
 
   return (
     <FlashList
@@ -261,7 +262,7 @@ export function Feed({ posts, nextPage }: { posts: Post[]; nextPage: Post[] }) {
 }
 ```
 
-In a real app the prefetch URLs must go through the same `sizedUrl` function as the rendered images, otherwise the prefetch warms a different cache entry. The Lists topic covers FlashList itself.
+The prefetch URLs go through the same `sizedUrl` function as the rendered images; with the plain `imageUrl` the prefetch would warm a different cache entry. The Lists topic covers FlashList itself.
 
 ### Core Image: a remote image whose ratio is unknown
 
@@ -308,6 +309,7 @@ export function UnknownRatioImage({ uri, width }: { uri: string; width: number }
 const { getDefaultConfig } = require('expo/metro-config'); // or @react-native/metro-config
 
 const config = getDefaultConfig(__dirname);
+// In a bare app the path is 'react-native-svg-transformer/react-native'.
 config.transformer.babelTransformerPath = require.resolve('react-native-svg-transformer/expo');
 config.resolver.assetExts = config.resolver.assetExts.filter((ext) => ext !== 'svg');
 config.resolver.sourceExts = [...config.resolver.sourceExts, 'svg'];
@@ -410,6 +412,7 @@ const styles = StyleSheet.create({ video: { backgroundColor: 'black' } });
 ```tsx
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
+import { File } from 'expo-file-system';
 
 export async function pickAndPrepareAvatar(): Promise<{ uri: string; width: number; height: number } | null> {
   // System picker: no photo library permission needed on iOS or Android 13+.
@@ -434,8 +437,10 @@ export async function pickAndPrepareAvatar(): Promise<{ uri: string; width: numb
 
 export async function uploadAvatar(fileUri: string, token: string, signal?: AbortSignal) {
   const form = new FormData();
-  // React Native's FormData accepts a { uri, name, type } file descriptor.
-  form.append('file', { uri: fileUri, name: 'avatar.jpg', type: 'image/jpeg' } as unknown as Blob);
+  // Recent Expo SDKs replace the global fetch with expo/fetch, which takes a File here
+  // and throws on React Native's { uri, name, type } descriptor. In a bare app without
+  // Expo's fetch, append that descriptor instead; the native side streams it from disk.
+  form.append('file', new File(fileUri));
   const res = await fetch('https://api.example.com/me/avatar', {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}` },
@@ -461,7 +466,7 @@ export async function uploadAvatar(fileUri: string, token: string, signal?: Abor
 > **Image flicker in recycled lists.** With FlashList, a cell is reused for a new item; the old image stays visible until the new one loads, so users briefly see the wrong photo. Set expo-image's `recyclingKey` to the item ID so the view resets immediately, and use a placeholder.
 
 > [!TRAP]
-> **"The core `Image` caches like a browser, so it is fine."** On iOS caching follows HTTP headers, and many image endpoints send `no-cache` or short lifetimes, so images re-download on every launch. On Android Fresco caches differently. There is no cross-platform API to control or clear it. If caching behaviour matters, use expo-image with an explicit `cachePolicy`.
+> **"The core `Image` caches like a browser, so it is fine."** On iOS caching follows HTTP headers, and many image endpoints send `no-cache` or short lifetimes, so images re-download on every launch. On Android Fresco caches differently. There is no API to set keys or limits or to clear it. If caching behaviour matters, use expo-image with an explicit `cachePolicy`.
 
 > [!WARNING]
 > **Changing an image without changing its URL.** Disk caches key by URL. If the server overwrites `avatar.jpg`, clients keep showing the old one until eviction. Use immutable, content-hashed or versioned URLs (`avatar.jpg?v=17`) rather than trying to clear client caches.
@@ -482,7 +487,7 @@ A remote image's size is unknown until it downloads. React Native could resize t
 
 ### Q2. How do `@2x` and `@3x` image variants work in React Native?
 
-When you `require('./icon.png')` and `icon@2x.png` and `icon@3x.png` exist alongside it, Metro registers all scales for that asset. At runtime the native side chooses the variant closest to the device's pixel ratio: `@3x` on a 3x iPhone, `@2x` on a 2x iPad, and the nearest one on Android densities like 2.625. In Android release builds, the variants are copied into the `drawable-*dpi` folders so Android's resource system can choose.
+When you `require('./icon.png')` and `icon@2x.png` and `icon@3x.png` exist alongside it, Metro registers all scales for that asset. At runtime the smallest variant that covers the device's pixel ratio is chosen: `@3x` on a 3x iPhone, `@2x` on a 2x iPad, and `@3x` on an Android density like 2.625. In Android release builds, the variants are copied into the `drawable-*dpi` folders so Android's resource system can choose.
 
 The layout size is always the 1x size, so the icon takes the same number of points everywhere and simply has more pixels on dense screens. Missing a variant means the platform upscales a smaller one (blurry) or downsamples a larger one (wasted memory). For icons, vector formats (SVG components or icon fonts) avoid the problem entirely.
 
@@ -494,7 +499,7 @@ So the levers are: request images at the size you display (layout size times pix
 
 ### Q4. How does image caching work in the core `Image` versus expo-image?
 
-The core `Image` uses React Native's loader on iOS, which caches responses through `NSURLCache` following HTTP headers, plus a memory cache of decoded images; a `cache` option on the source (`'default'`, `'reload'`, `'force-cache'`, `'only-if-cached'`) exists on iOS only. On Android it uses Fresco's memory and disk caches. You get `Image.prefetch` and `Image.queryCache`, but no cross-platform way to control cache policy, keys or clearing.
+The core `Image` uses React Native's loader on iOS, which caches responses through `NSURLCache` following HTTP headers, plus a memory cache of decoded images; a `cache` option on the source (`'default'`, `'reload'`, `'force-cache'`, `'only-if-cached'`) adjusts one request. On Android it uses Fresco's memory and disk caches, and recent versions honour the same `cache` option there. You get `Image.prefetch` and `Image.queryCache`, but no way to set cache keys or sizes, or to clear the caches.
 
 expo-image uses SDWebImage on iOS and Glide on Android, which both have a memory cache of decoded bitmaps and a disk cache of encoded data that ignores restrictive HTTP headers. You choose per image with `cachePolicy` (`'disk'` by default, `'memory-disk'`, `'memory'`, `'none'`), and can prefetch and clear caches. That predictability is the main reason feeds move to it.
 
@@ -805,30 +810,35 @@ Design:
 - **Do not bundle** 60 MB of diagrams in the binary or OTA updates: they change independently of releases and only some technicians need some sets.
 - **Manifest-driven sync**: the server exposes a manifest of `{ id, url, sha256, bytes }` for the technician's assigned equipment. URLs are content-hashed, so a change means a new URL.
 - **Download to app storage**, not the image cache: caches can be evicted under storage pressure, which breaks the offline guarantee. Store files in the app's document directory and keep a local index.
-- **Diff and resume**: download only missing or changed entries, with limited concurrency, retries and integrity checks; delete entries no longer in the manifest.
+- **Diff and resume**: download only missing or changed entries, with limited concurrency, retries and integrity checks. Delete old files only after the downloads, and keep the old version of a diagram whose new one failed, so the technician is never left with nothing.
 - **Render local files** with expo-image from `file://` URIs; fall back to the network URL if a file is missing.
 
 ```typescript
+import { CryptoDigestAlgorithm, digest } from 'expo-crypto';
 import { Directory, File, Paths } from 'expo-file-system';
 
 type ManifestEntry = { id: string; url: string; sha256: string; bytes: number };
 
 const dir = new Directory(Paths.document, 'diagrams');
 
+// Files are named "<id>-<sha256>.webp"; a SHA-256 is always 64 hex characters.
+const fileName = (m: ManifestEntry) => `${m.id}-${m.sha256}.webp`;
+const idOf = (name: string) => name.slice(0, -'-.webp'.length - 64);
+
+async function sha256Of(file: File) {
+  const hash = await digest(CryptoDigestAlgorithm.SHA256, await file.bytes());
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 export async function syncDiagrams(manifest: ManifestEntry[], concurrency = 4) {
   if (!dir.exists) dir.create();
 
-  const wanted = new Map(manifest.map((m) => [`${m.id}-${m.sha256}.webp`, m]));
-  // Remove files that are no longer in the manifest (old versions included).
-  for (const entry of dir.list()) {
-    if (entry instanceof File && !wanted.has(entry.name)) entry.delete();
-  }
-
+  const wanted = new Map(manifest.map((m) => [fileName(m), m]));
   const missing = [...wanted.entries()].filter(([name]) => !new File(dir, name).exists);
 
   // Simple concurrency pool: a fixed number of workers pull from a queue.
   let next = 0;
-  const failures: string[] = [];
+  const failures = new Set<string>();
   async function worker() {
     while (next < missing.length) {
       const [name, entry] = missing[next++];
@@ -837,31 +847,45 @@ export async function syncDiagrams(manifest: ManifestEntry[], concurrency = 4) {
         const tmp = new File(dir, `${name}.part`);
         if (tmp.exists) tmp.delete();
         await File.downloadFileAsync(entry.url, tmp);
-        // Verify integrity here (sha256 of the file) before accepting it.
-        tmp.move(new File(dir, name));
+        // Verify before accepting: a truncated file must not count as downloaded.
+        if ((await sha256Of(tmp)) !== entry.sha256) throw new Error('checksum mismatch');
+        await tmp.move(new File(dir, name));       // move() is asynchronous
       } catch {
-        failures.push(entry.id);
+        failures.add(entry.id);
       }
     }
   }
   await Promise.all(Array.from({ length: concurrency }, worker));
-  return { downloaded: missing.length - failures.length, failures };
+
+  // Clean up last: drop unassigned diagrams, leftovers and replaced versions,
+  // but keep the old version of a diagram whose new one did not arrive.
+  for (const file of dir.list()) {
+    if (!(file instanceof File) || wanted.has(file.name)) continue;
+    const keepOld = file.name.endsWith('.webp') && failures.has(idOf(file.name));
+    if (!keepOld) file.delete();
+  }
+  return { downloaded: missing.length - failures.size, failures: [...failures] };
 }
 
 export function diagramUri(entry: ManifestEntry): string {
-  const local = new File(dir, `${entry.id}-${entry.sha256}.webp`);
-  return local.exists ? local.uri : entry.url; // offline first, network fallback
+  const local = new File(dir, fileName(entry));
+  if (local.exists) return local.uri;
+  // The new version is not here yet: an older one beats a broken image offline.
+  const older = dir.exists
+    ? dir.list().find((f) => f instanceof File && f.name.endsWith('.webp') && idOf(f.name) === entry.id)
+    : undefined;
+  return older?.uri ?? entry.url;
 }
 ```
 
-Points to discuss: run the sync after login and on reconnect, ideally in a background task (covered in the Offloading Work, Worklets and Background Tasks topic); show progress and storage used; respect low storage; and verify the SHA-256 before accepting a file, because a truncated download on a flaky network would otherwise show a broken diagram in the field. The broader offline-sync design is in the Databases and Offline-First Sync topic.
+Points to discuss: run only one sync at a time (two would delete each other's `.part` files); run it after login and on reconnect, ideally in a background task (covered in the Offloading Work, Worklets and Background Tasks topic); show progress and storage used; respect low storage; and keep the SHA-256 check, because a truncated download on a flaky network would otherwise show a broken diagram in the field. The broader offline-sync design is in the Databases and Offline-First Sync topic.
 
 ## Recap
 
 - Static images use `require` with a literal path; Metro records sizes and `@2x`/`@3x` variants and copies them into the iOS bundle or Android `drawable-*dpi` folders. OTA updates ship changed assets too.
 - Remote images need an explicit size: width plus `aspectRatio` from the API avoids layout shift.
 - Memory is about decoded pixels (about 4 bytes per pixel): a 12 MP photo is about 49 MB unless downsampled. Request layout size times pixel ratio from a CDN.
-- Core `Image`: iOS loader with HTTP caching, Fresco on Android, little cross-platform cache control; `ImageBackground` marked deprecated since the 0.87 docs.
+- Core `Image`: iOS loader with HTTP caching, Fresco on Android, little cross-platform cache control; `ImageBackground` deprecated since 0.87.
 - expo-image (SDWebImage and Glide): `cachePolicy` (default `'disk'`), blurhash and thumbhash placeholders, `transition`, `contentFit`, `allowDownscaling`, `recyclingKey` for recycled lists, `priority`, `prefetch`, AVIF and SVG support.
 - Use content-hashed URLs instead of clearing caches; prefetch to disk, at low priority, with the same URLs you render.
 - SVG via react-native-svg and the SVG transformer for themed icons; Skia for heavy vector work; embed fonts at build time with expo-font's config plugin.

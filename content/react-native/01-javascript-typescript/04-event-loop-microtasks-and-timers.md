@@ -9,7 +9,7 @@ tags: [javascript, event-loop, microtasks, timers, hermes, setimmediate, request
 
 JavaScript runs your code on **one thread** and never interrupts a function halfway through. Everything asynchronous, a timer firing, a network response, a tap, a resolved promise, is turned into a piece of work that waits in a queue until the thread is free. The **event loop** is the mechanism that picks the next piece of work. Two kinds of queue matter: **tasks** (also called macrotasks: timers, events, native callbacks) and **microtasks** (promise reactions, `await` continuations, `queueMicrotask`). The rule that explains almost every ordering question is: **after each task, the engine runs every microtask, including ones added along the way, before anything else happens.**
 
-In React Native this is not academic. The JavaScript thread runs your components, effects, state updates, business logic and most event handlers. If it is busy, taps feel ignored and JavaScript-driven animations stutter. Since the New Architecture, React Native has a real event loop modelled on the web's: run a task, drain microtasks, then update the rendering. Knowing that model tells you why `useLayoutEffect` no longer flickers, why `await Promise.resolve()` does not let the screen repaint, why `setImmediate` behaves differently on a device than in Jest, and why `requestAnimationFrame` is not frame-synchronised in React Native 0.89.
+In React Native this is not academic. The JavaScript thread runs your components, effects, state updates, business logic and most event handlers. If it is busy, taps feel ignored and JavaScript-driven animations stutter. Since the New Architecture, React Native has a real event loop modelled on the web's: run a task, drain microtasks, then update the rendering. Knowing that model tells you why `useLayoutEffect` no longer flickers, why `await Promise.resolve()` does not let the screen repaint, why `setImmediate` behaves differently on a device than in Jest, and why `requestAnimationFrame` is not tied to the frame being drawn in React Native 0.89.
 
 Interviewers ask "what does this print" puzzles because they are fast and hard to bluff. Senior rounds go further: how Hermes and React Native split the job, what happens when the JS thread is blocked, how to chunk heavy work, and what changed when `InteractionManager` was removed in 0.87. This topic covers the language-level model, the React Native implementation in 0.89, and a set of puzzles. Promise APIs and `async`/`await` in depth are in the promises and async/await topic, threads beyond the JS thread in the threading model topic, and render-order puzzles with React state in the concurrency patterns and puzzles topic.
 
@@ -57,19 +57,19 @@ Two consequences to state in every interview: a promise callback always runs **b
 An `async` function runs **synchronously** until its first `await`. At an `await`, the function saves its state and returns a promise to its caller; the rest of the function is scheduled as a microtask once the awaited value settles. The ordering rules that follow:
 
 - `await x` where `x` is not a promise, or is an already-resolved native promise, still costs **one microtask tick**: the continuation is queued, never run inline.
-- Returning a promise from a `then` callback, or `return somePromise` from an `async` function, costs **two extra ticks** compared with returning a plain value, because the engine must adopt the inner promise's state through an extra job. `return await somePromise` costs fewer ticks than `return somePromise`.
+- Returning a promise from a `then` callback, or `return somePromise` from an `async` function, costs **two extra ticks** in the specification compared with returning a plain value, because the engine must adopt the inner promise's state through an extra job, so there `return await somePromise` costs fewer ticks than `return somePromise`. The Hermes version shipped with React Native 0.89 takes a shortcut and adopts one of its own promises with **no** extra tick.
 - The `new Promise(executor)` executor runs synchronously; only the reactions are asynchronous. Resolving twice is ignored.
 
-These tick counts come from the specification and are what interview puzzles test. Production code must never depend on them: they are a property of how promises are chained, and refactoring a helper can change them.
+The specification's counts are what Node and browsers follow and what interview puzzles test. Production code must never depend on them: Hermes already differs, and refactoring a helper can change them.
 
 ### Timers
 
 `setTimeout(fn, ms)` asks the host to queue `fn` as a task **no earlier than** `ms` milliseconds from now. It is a minimum, never a guarantee: if the thread is busy when the timer expires, the callback waits until the current task and its microtasks finish. Other rules:
 
-- Callbacks of timers that expire at the same time run in the order they were scheduled in practice; do not build logic on that.
-- Browsers clamp nested timers to a minimum of 4 ms after several levels of nesting. React Native's timer manager (0.89) does not clamp: it only turns negative or `NaN` delays into `0`.
+- Timers with the same delay normally fire in the order they were scheduled, but React Native does not promise it: on Android, three or more timers due in the same millisecond can swap places, because the native queue has no tie-breaker. Do not build logic on that.
+- Browsers clamp nested timers to a minimum of 4 ms after several levels of nesting. React Native's timer manager (0.89) has no such rule and only turns negative or `NaN` delays into `0`, but the native side collects expired timers once per display frame (`CADisplayLink` on iOS, `Choreographer` on Android), so even `setTimeout(fn, 0)` waits for about the next frame.
 - `setInterval` does not compensate for drift. If you need "seconds since start", compute it from timestamps (`Date.now()` or `performance.now()`), never by counting interval ticks.
-- Timers do not run while the app is suspended. iOS suspends a backgrounded app's process, and React Native's Android timer implementation has historically paused timer callbacks while the app is in the background. Expect a burst of late callbacks on resume, and use `AppState` (or the `useAppState()` hook added in 0.89) to pause and resume time-based logic.
+- Timers do not run while the app is suspended. iOS suspends a backgrounded app's process, and React Native's Android timers stop firing by default while the app is in the background, unless a Headless JS task is running. Expect a burst of late callbacks on resume, and use `AppState` (or the `useAppState()` hook added in 0.89) to pause and resume time-based logic.
 
 ### React Native's event loop (New Architecture, bridgeless)
 
@@ -77,7 +77,7 @@ With the legacy bridge, React Native had no true microtask checkpoint. JavaScrip
 
 **Bridgeless mode**, on by default with the New Architecture since 0.76 and the only mode since 0.82, brought an event loop aligned with the web's. It lives in C++, in React Native's **RuntimeScheduler**, and runs on the JavaScript thread:
 
-1. **Select a task** from a priority queue. Priorities follow React's scheduler: immediate, user-blocking, normal, low and idle, each with a timeout after which a waiting task is treated as expired so it cannot starve. Work from native, such as touch events, timer callbacks and native module responses, enters this queue as tasks.
+1. **Select a task** from a priority queue. Priorities follow React's scheduler: immediate, user-blocking, normal, low and idle, each with a timeout after which a waiting task is treated as expired so it cannot starve. Work from native, such as touch events, timer callbacks and native module responses, normally enters this queue as immediate-priority tasks. React's scheduled renders are usually normal priority, and idle callbacks are idle priority.
 2. **Run the task** on the Hermes runtime.
 3. **Microtask checkpoint**: React Native asks the engine to drain its microtask queue (through JSI's `drainMicrotasks`), repeating until it is empty.
 4. **Update the rendering**: apply the UI updates that the task produced (React commits that need mounting), and run steps such as `IntersectionObserver` updates and event timing entries. The Fabric commit has already computed layout on the JS thread during the commit, so the mounting work handed to the UI thread is a consistent, finished tree.
@@ -87,20 +87,20 @@ sequenceDiagram
   participant UI as UI thread
   participant S as RuntimeScheduler
   participant H as Hermes
-  UI->>S: touch event queued as a user blocking task
-  S->>H: run the onPress handler task
-  H->>H: setState, React renders and commits, layout effects run
-  S->>H: microtask checkpoint, promise reactions and await continuations
+  UI->>S: touch event queued as an immediate priority task
+  S->>H: run the onPress handler task, setState queues a microtask
+  S->>H: microtask checkpoint
+  H->>H: React renders and commits, layout effects run, promise reactions run
   S->>UI: update the rendering, mount the committed tree
   UI-->>UI: draw the next frame
 ```
 
 Practical consequences:
 
-- **`useLayoutEffect` is reliable.** React's commit and layout effects run inside the same task, and state updates they make are flushed before the rendering step, so the user never sees the intermediate layout. In the legacy architecture, layout was asynchronous and layout effects could not prevent a flicker; that is why tooltips and popovers positioned in `useLayoutEffect` used to jump.
-- **React batches through microtasks.** In bridgeless mode React Native tells React (through the `RN$enableMicrotasksInReact` flag set in its timer setup) to use `queueMicrotask` for updates that must flush synchronously, instead of scheduling a regular task. So several `setState` calls in one handler produce one render, flushed in the same event loop iteration as the event.
+- **`useLayoutEffect` is reliable.** React runs layout effects synchronously as part of the commit, and state updates they make are flushed before the rendering step of the same loop iteration, so the user never sees the intermediate layout. In the legacy architecture, layout was asynchronous and layout effects could not prevent a flicker; that is why tooltips and popovers positioned in `useLayoutEffect` used to jump.
+- **React batches through microtasks.** For updates from discrete events such as a tap, React's Fabric renderer uses `queueMicrotask` to flush the render at the end of the current task, instead of scheduling a regular task. So several `setState` calls in one handler produce one render, flushed in the same event loop iteration as the event.
 - **A microtask yield is not a frame yield.** `await Promise.resolve()` inside long work does not let the rendering step run or let touch events through, because microtasks drain before rendering. Only finishing the task, for example with `setTimeout` or `requestIdleCallback`, does.
-- **Priorities let urgent work cut in line.** A tap is a user-blocking task, so it runs before queued normal-priority render work. Long single tasks still cannot be pre-empted: priority only decides which task starts next.
+- **Priorities let urgent work cut in line.** A tap arrives as an immediate-priority task, so it runs before queued normal-priority render work. Long single tasks still cannot be pre-empted: priority only decides which task starts next.
 
 ### Where Hermes fits
 
@@ -110,7 +110,7 @@ Hermes is the engine, not the host. Its jobs in this picture:
 - It runs those microtasks only when the host asks: React Native's RuntimeScheduler calls the JSI `drainMicrotasks` API at each checkpoint. Hermes does not run a loop of its own.
 - It compiles JavaScript to bytecode ahead of time in release builds, so startup does not parse source. That reduces time to the first task, but it does not change ordering.
 
-Hermes V1, the default since 0.84, runs modern syntax such as classes, block scoping and `async` functions natively instead of relying on Babel to lower them. Older setups lowered `async` functions to generators plus promises; the observable ordering is meant to be the same, which is one more reason not to write code that depends on exact tick counts.
+Hermes V1, the default since 0.84, supports modern syntax such as classes, block scoping and `async` functions natively. What reaches it depends on Babel: in 0.89 the default React Native preset keeps classes but still lowers `let` and `const` to `var` and `async` functions to generators plus promises, while the SDK 59 Expo preset keeps `async` functions. The observable ordering is meant to be the same, which is one more reason not to write code that depends on exact tick counts.
 
 ### Timer and scheduling APIs in React Native 0.89
 
@@ -119,15 +119,15 @@ Hermes V1, the default since 0.84, runs modern syntax such as classes, block sco
 | `queueMicrotask(fn)` | Native, through the runtime's microtask queue | Microtask, FIFO with promise reactions | Deferring work to the end of the current task while staying before rendering |
 | `Promise.then`, `await` | Hermes built-in promises | Microtask | Async flow |
 | `setImmediate(fn)` | Deprecated shim: one `queueMicrotask` per call | Microtask, FIFO with promises | Legacy code only; prefer `queueMicrotask` or `setTimeout` |
-| `setTimeout`, `setInterval` | JSI host functions in the C++ timer manager, backed by platform timers | Task, after at least the delay | Delays, debouncing, yielding to the event loop |
-| `requestAnimationFrame(fn)` | Same as `setTimeout(fn, 0)`, with `performance.now()` passed to the callback | Task, **not** synchronised with vsync | Code ported from the web; not for animation timing |
-| `requestIdleCallback(fn, { timeout })` | Native idle callbacks | Low-priority task when the loop is idle, or on timeout | Non-urgent work such as prefetching, cache warming, analytics batching |
+| `setTimeout`, `setInterval` | JSI host functions in the C++ timer manager, backed by platform timers that are checked once per frame | Task, after at least the delay | Delays, debouncing, yielding to the event loop |
+| `requestAnimationFrame(fn)` | Same as `setTimeout(fn, 0)`, with `performance.now()` passed to the callback | Task, about once per frame but **not** tied to the frame being drawn | Code ported from the web; not for animation timing |
+| `requestIdleCallback(fn, { timeout })` | Native idle callbacks | Idle-priority task when the loop has nothing else to do, or on timeout | Non-urgent work such as prefetching, cache warming, analytics batching |
 | `InteractionManager.runAfterInteractions` | **Removed in 0.87** | Not available | Migrate to `requestIdleCallback`, or to explicit transition-end events |
 
 Three facts here regularly surprise even experienced React Native engineers:
 
 1. **`setImmediate` is a microtask in bridgeless React Native.** It runs before any timer and interleaves with promise callbacks in FIFO order. In Node.js, and therefore in Jest, `setImmediate` is a macrotask that runs in a later phase, after promise callbacks and around timers.
-2. **`requestAnimationFrame` is `setTimeout(0)`.** The timer manager's own comment says the implementation "is the same as setTimeout(0)" and "may change in the future". Animations must not be driven from JavaScript frame callbacks; use the native driver of `Animated` or Reanimated worklets, which run on the UI thread.
+2. **`requestAnimationFrame` is `setTimeout(0)`.** The timer manager's own comment says the implementation "is the same as setTimeout(0)" and "may change in the future". The callback comes about once per frame while the JS thread is free, but late or not at all for a given frame when it is busy, and its timestamp is not the frame's. Animations must not be driven from JavaScript frame callbacks; use the native driver of `Animated` or Reanimated worklets, which run on the UI thread.
 3. **`InteractionManager` stopped waiting for interactions before it was removed.** By 0.86 `runAfterInteractions` simply scheduled the callback with `setImmediate`, so it protected nothing. Code that "waited for the navigation transition" through it was already running immediately. The 0.87 release replaced it with a one-line instruction: use `requestIdleCallback`.
 
 > [!NOTE]
@@ -197,8 +197,8 @@ export async function processInChunks<T>(
       work(items[index]);
       index++;
     }
-    onProgress?.(index); // a setState here is batched and rendered once this task ends
-    await yieldToEventLoop(); // end the task: rendering and touch handling can happen now
+    onProgress?.(index); // a setState here is rendered in a task of its own, once this one ends
+    await yieldToEventLoop(); // end the task: rendering and touches can happen until the next timer frame
   }
 }
 ```
@@ -320,7 +320,7 @@ export function startPolling(run: (signal: AbortSignal) => Promise<void>, interv
 > "`setImmediate` runs after promises, like in Node." In bridgeless React Native (0.82 and later, and by default since 0.76), `setImmediate` is a deprecated shim on `queueMicrotask`, so it runs in FIFO order with promise reactions, before any timer. Tests running in Jest use Node's `setImmediate`, which is a macrotask, so the same code can order differently in tests and on a device.
 
 > [!TRAP]
-> "`requestAnimationFrame` gives me a callback per frame in React Native." In 0.89 it is implemented as `setTimeout(0)` and is not synchronised with the display. Use `Animated` with the native driver or Reanimated for animation, and `onLayout` or layout effects for measuring.
+> "`requestAnimationFrame` gives me a callback per frame in React Native." In 0.89 it is implemented as `setTimeout(0)`: roughly once per frame when the JS thread is free, with no guarantee and no link to the frame being drawn. Use `Animated` with the native driver or Reanimated for animation, and `onLayout` or layout effects for measuring.
 
 > [!WARNING]
 > `InteractionManager.runAfterInteractions` was removed in 0.87, and in the releases before that it no longer waited for interactions. Code that relied on it to defer heavy work until after a navigation transition has been running that work during the transition. Use `requestIdleCallback`, React Navigation's `transitionEnd` event, or `useTransition` for render work.
@@ -379,7 +379,7 @@ Promise.resolve().then(() => {
 });
 ```
 
-It prints `D`, `A`, `B`, `C`, `E`.
+It prints `D`, `A`, `B`, `C`, `E`. (On an Android device `C` and `E` can swap if all three timers fall in the same millisecond.)
 
 The script itself is the first task. It schedules two timers and one microtask. When the script ends, the microtask runs: it prints `D` and schedules a third timer, which goes behind the first two. The first timer's task prints `A` and queues a microtask; that microtask runs right after this task, before the next timer, so `B` comes before `C`. Then the second timer prints `C`, and finally `E`. The key insight is that the microtask queue is drained after **each** task, not once per batch of timers.
 
@@ -418,11 +418,11 @@ Promise.resolve()
   .then(() => console.log(6));
 ```
 
-It prints `1`, `3`, `4`, `5`, `2`, `6`.
+In Node and browsers it prints `1`, `3`, `4`, `5`, `2`, `6`. On Hermes in React Native 0.89 it prints `1`, `3`, `2`, `4`, `5`, `6`.
 
-Both chains start with a microtask, so `1` and `3` print first. The first callback returns a promise instead of a value. The promise returned by that `then` cannot simply take the value: the specification queues a job that calls the inner promise's `then`, and that call queues another job to deliver the value. Those two extra ticks let the second chain print `4` and `5` in between. Only then is the outer promise resolved, queuing the `console.log(v)` reaction, which prints `2` alongside the `6` from the other chain, and since `2`'s reaction was queued first, `2` comes before `6`.
+Both chains start with a microtask, so `1` and `3` print first. The first callback returns a promise instead of a value. The promise returned by that `then` cannot simply take the value: the specification queues a job that calls the inner promise's `then`, and that call queues another job to deliver the value. Those two extra ticks let the second chain print `4` and `5` in between. Only then is the outer promise resolved, queuing the `console.log(v)` reaction, which prints `2` alongside the `6` from the other chain, and since `2`'s reaction was queued first, `2` comes before `6`. Hermes' built-in `Promise` skips those two jobs when the returned value is one of its own promises, so there `2` is queued straight after `3`.
 
-The interview point is the mechanism, adopting a thenable costs extra microtask ticks, plus the engineering point: never write code whose correctness depends on how many ticks a promise chain takes.
+The interview point is the mechanism, adopting a promise costs extra microtask ticks in the specification, plus the engineering point: never write code whose correctness depends on how many ticks a promise chain takes.
 
 ### Q7. What does this print?
 
@@ -435,15 +435,15 @@ c().then(console.log);
 a().then(console.log);
 ```
 
-It prints `a`, `c`, `b`, even though `b` was called first.
+In Node and browsers it prints `a`, `c`, `b`, even though `b` was called first. On Hermes in React Native 0.89 it prints `b`, `a`, `c`, because Hermes adopts its own promises without the extra ticks.
 
-`a` returns a plain value, so its promise is fulfilled immediately and its reaction is queued at once. `c` awaits an already-resolved promise, which costs one tick before the function resumes and returns a plain value. `b` returns a promise from an `async` function, which means its result promise must adopt the inner promise, costing the same two extra ticks as in the previous question. So `return await` is not just a stylistic choice: it changes timing slightly, and more importantly it keeps the `async` function on the stack trace and lets a surrounding `try`/`catch` catch a rejection, which is why linters recommend it inside `try` blocks.
+`a` returns a plain value, so its promise is fulfilled immediately and its reaction is queued at once. `c` awaits an already-resolved promise, which costs one tick before the function resumes and returns a plain value. `b` returns a promise from an `async` function, which means its result promise must adopt the inner promise, costing the same two extra ticks as in the previous question (none on Hermes). So `return await` is not just a stylistic choice: it changes timing slightly, and more importantly it keeps the `async` function on the stack trace and lets a surrounding `try`/`catch` catch a rejection, which is why linters recommend it inside `try` blocks.
 
 ### Q8. How does React Native's event loop work in the New Architecture?
 
 Bridgeless mode, the default with the New Architecture since 0.76 and the only mode since 0.82, has an event loop modelled on the web's, implemented in C++ in the RuntimeScheduler on the JS thread. Each iteration selects the highest-priority task from a priority queue, runs it on Hermes, performs a microtask checkpoint by asking Hermes to drain its microtask queue through JSI, and then runs an "update the rendering" step that mounts the UI updates the task produced and runs steps such as `IntersectionObserver` updates.
 
-Native events, timer callbacks and native module responses all enter that queue as tasks with priorities like React's scheduler: immediate, user-blocking, normal, low and idle, with timeouts so low-priority work cannot starve forever. React's own scheduled work goes through the same scheduler, and React Native tells React to batch synchronous updates through `queueMicrotask`.
+Tasks have priorities like React's scheduler: immediate, user-blocking, normal, low and idle, with timeouts so low-priority work cannot starve forever. Native events, timer callbacks and native module responses normally enter at immediate priority. React's own scheduled work goes through the same scheduler, usually at normal priority, and React flushes updates from discrete events such as taps through `queueMicrotask`.
 
 The consequences I would call out: one atomic UI update per iteration instead of intermediate states, reliable `useLayoutEffect` because layout is available synchronously in the commit and its updates flush before mounting, and priorities that let a tap run before queued background render work. What it does not do is pre-empt a long task: once a task starts, it runs to completion.
 
@@ -451,7 +451,7 @@ The consequences I would call out: one atomic UI update per iteration instead of
 
 Hermes is the JavaScript engine. It executes bytecode, provides the built-in `Promise`, and owns the microtask queue that promise reactions, `await` continuations and `queueMicrotask` all share. It does not run an event loop by itself; it drains microtasks only when the host calls `drainMicrotasks` through JSI.
 
-React Native is the host. It owns the task queue and priorities (RuntimeScheduler), timers (a C++ timer manager that installs `setTimeout`, `setInterval` and `requestAnimationFrame` as JSI host functions on top of platform timers), idle callbacks, the rendering step and the threads. The split is the same as V8 inside Chrome or Node. It matters in interviews because questions like "why is `setImmediate` a microtask" or "why is `requestAnimationFrame` not vsync-aligned" are answered by React Native's host implementation, not by Hermes. Hermes V1, the default since 0.84, changed performance and native support for modern syntax, not the ordering model.
+React Native is the host. It owns the task queue and priorities (RuntimeScheduler), timers (a C++ timer manager that installs `setTimeout`, `setInterval` and `requestAnimationFrame` as JSI host functions on top of platform timers), idle callbacks, the rendering step and the threads. The split is the same as V8 inside Chrome or Node. It matters in interviews because questions like "why is `setImmediate` a microtask" or "why is `requestAnimationFrame` not vsync-aligned" are answered by React Native's host implementation, not by Hermes. Hermes V1, the default since 0.84, changed performance and native support for modern syntax, not the task and microtask model.
 
 ### Q10. What does this print in a React Native 0.89 app, and what does it print in a Jest test?
 
@@ -475,7 +475,7 @@ In Jest, which runs on Node, it prints `sync`, `promise`, `microtask` and then `
 
 ### Q11. How does `requestAnimationFrame` work in React Native, and how should you drive animations?
 
-In 0.89, React Native's timer manager implements `requestAnimationFrame` as a zero-delay timer that passes `performance.now()` to the callback; the source comments say it is "the same as setTimeout(0)" and may change. So it is not synchronised with the display's refresh, and a JavaScript loop of `requestAnimationFrame` calls runs as fast as the JS thread allows, not once per frame.
+In 0.89, React Native's timer manager implements `requestAnimationFrame` as a zero-delay timer that passes `performance.now()` to the callback; the source comments say it is "the same as setTimeout(0)" and may change. The native side fires expired timers once per display frame and then queues them on the JS thread, so a loop gets about one call per frame while JavaScript is idle. But the callback is not tied to the frame being drawn: it arrives late or skips frames when the JS thread is busy, and its timestamp is not the frame's.
 
 More fundamentally, animations should not be driven from the JS thread at all, because any long task would freeze them. `Animated` with `useNativeDriver: true` hands the animation to native, and since 0.85 the shared animation backend serves both `Animated` and Reanimated, with layout props animatable natively by default in 0.89. Reanimated runs worklets on the UI thread, which is the closest equivalent of a Flutter `Ticker` or a `CADisplayLink`. I use `requestAnimationFrame` only for code shared with the web, never for timing.
 
@@ -502,9 +502,9 @@ That is starvation: a microtask chain that keeps feeding itself blocks every tas
 
 ### Q14. Is `setTimeout(fn, 1000)` guaranteed to run after one second?
 
-No. It guarantees that `fn` will not run before roughly one second has passed. When the timer expires, its callback is queued as a task, and it runs only when the current task and the microtask checkpoint have finished, and after any higher-priority tasks. A blocked JS thread delays it by however long the block lasts.
+No. It guarantees that `fn` will not run before roughly one second has passed. When the timer expires, its callback is queued as a task, and it runs only when the current task and the microtask checkpoint have finished, and after the tasks queued ahead of it. A blocked JS thread delays it by however long the block lasts.
 
-There are app-specific delays too: while the app is in the background the process can be suspended (iOS), and React Native's Android timers have historically paused in the background, so callbacks fire late in a burst on resume. So I never use timers as clocks. Countdown timers, session expiry and rate limits derive time from timestamps, recompute when `AppState` returns to active, and anything that must happen at a specific time while the app is closed uses a local notification or a server-side job instead.
+There are app-specific delays too: while the app is in the background the process can be suspended (iOS), and React Native's Android timers stop firing in the background by default, so callbacks fire late in a burst on resume. So I never use timers as clocks. Countdown timers, session expiry and rate limits derive time from timestamps, recompute when `AppState` returns to active, and anything that must happen at a specific time while the app is closed uses a local notification or a server-side job instead.
 
 ### Q15. How do you keep a long computation from freezing the UI in React Native?
 
@@ -555,7 +555,7 @@ setTimeout(() => p.catch(() => console.log('caught late')), 0);
 Promise.resolve().then(() => console.log('then'));
 ```
 
-By the language rules it prints `then` and later `caught late`: the rejection reaction only exists once the timer task attaches the `catch`. What differs is how the host treats the window in between, when a rejected promise has no handler. The specification lets the host track "rejected without a handler" and "handler added later", and hosts choose when to report. Browsers report after the microtask checkpoint and retract if a handler arrives. Node, since version 15, treats an unhandled rejection as fatal by default, so the process exits after `then` and never prints `caught late`. React Native reports unhandled rejections through its rejection tracker, as a warning in development and to your crash reporter in production.
+By the language rules it prints `then` and later `caught late`: the rejection reaction only exists once the timer task attaches the `catch`. What differs is how the host treats the window in between, when a rejected promise has no handler. The specification lets the host track "rejected without a handler" and "handler added later", and hosts choose when to report. Browsers report after the microtask checkpoint and retract if a handler arrives. Node, since version 15, treats an unhandled rejection as fatal by default, so the process exits after `then` and never prints `caught late`. React Native turns its rejection tracker on in development only, and it waits before reporting (100 ms for type, reference and range errors, 2 seconds for others), so here it prints both lines and reports nothing. In a release build nothing is reported unless your crash reporter hooks the tracker.
 
 The lesson is that attaching handlers in a later task is fragile everywhere: attach them in the same task that creates the promise, or `await` it immediately. The full treatment of rejection tracking and error handling is in the promises and async/await topic.
 
@@ -639,7 +639,7 @@ H
 - **Current task (the script):** `A`; the first timer is scheduled (timer 1); `setImmediate` queues microtask `D`; the async function runs synchronously and prints `E`, then `await null` queues its continuation (microtask `F`); the promise executor runs synchronously and prints `I`, and `then` queues microtask `J`; finally `K`.
 - **Microtask checkpoint:** FIFO order `D`, `F`, `J`. While running `F`, the function schedules timer 2 (`G`) and then timer 3 (the resolver for the next `await`), and suspends.
 - **Timer 1 task:** prints `B`, queues microtask `C`, which runs in the checkpoint right after this task.
-- **Timer 2 task:** prints `G`.
+- **Timer 2 task:** prints `G`. (On Android, `G` and `H` can swap if all three timers fall in the same millisecond.)
 - **Timer 3 task:** resolves the promise, which queues the async function's continuation; the checkpoint runs it and prints `H`.
 
 In Jest the only difference would be `D`: Node's `setImmediate` is a macrotask, so it prints after the microtasks, near the timers. Saying that unprompted is what makes this a senior answer.
@@ -712,9 +712,13 @@ export async function normaliseAllResponsive(
   const result: Contact[] = [];
   let index = 0;
 
-  while (index < contacts.length) {
-    if (signal?.aborted) throw new Error('Contact import cancelled'); // stop between chunks when the screen goes away
+  // Throws between chunks once the screen has gone away.
+  const checkCancelled = () => {
+    if (signal?.aborted) throw new Error('Contact import cancelled');
+  };
+  checkCancelled();
 
+  while (index < contacts.length) {
     const start = performance.now();
     while (index < contacts.length && performance.now() - start < budgetMs) {
       result.push(normaliseContact(contacts[index]));
@@ -725,6 +729,7 @@ export async function normaliseAllResponsive(
     // End the task: the event loop can now handle touches and run the rendering step.
     // A microtask (await Promise.resolve()) would not let either happen.
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    checkCancelled(); // also after the last chunk, so a cancelled import never returns a result
   }
 
   return result;
@@ -740,7 +745,7 @@ export async function normaliseAllResponsive(
 // }, [raw]);
 ```
 
-The 8 ms budget leaves room in a 16.7 ms frame for React to render the progress update. A senior answer goes further: measure first, since the profiler may show deduplication is quadratic and the real fix is an algorithm change; consider doing the parsing natively, since phone number normalisation libraries exist natively on both platforms and can run off the JS thread entirely; and note that the total time increases slightly with chunking, which is the price of responsiveness.
+The 8 ms budget leaves room in a 16.7 ms frame for React to render the progress update. A senior answer goes further: measure first, since the profiler may show deduplication is quadratic and the real fix is an algorithm change; consider doing the parsing natively, since phone number normalisation libraries exist natively on both platforms and can run off the JS thread entirely; and note that the total time grows with chunking, here to roughly double at 60 Hz because each `setTimeout(0)` waits for about the next frame, which is the price of responsiveness.
 
 ### Problem 4: Explain and fix the frozen spinner
 
@@ -783,11 +788,11 @@ export async function syncAll(records: readonly SyncRecord[], budgetMs = 8): Pro
 
 - One JS thread, run to completion. The host's event loop runs a task, drains **all** microtasks, updates the rendering, and repeats.
 - Microtasks: promise reactions, `await` continuations, `queueMicrotask`, and in bridgeless React Native `setImmediate`. Tasks: timers, native events, native module callbacks, scheduled React work.
-- `async` functions run synchronously until the first `await`; each `await` costs at least one tick; returning a promise costs two extra ticks. Never depend on tick counts.
+- `async` functions run synchronously until the first `await`; each `await` costs at least one tick; returning a promise costs two extra ticks in the specification but none on Hermes. Never depend on tick counts.
 - React Native's bridgeless event loop (default since 0.76, mandatory since 0.82) lives in the C++ RuntimeScheduler: priority task queue, microtask checkpoint through JSI `drainMicrotasks`, then the rendering step. That is why `useLayoutEffect` no longer flickers.
 - Hermes is the engine: built-in promises and one microtask queue, drained when React Native asks. React Native is the host: tasks, timers, priorities, rendering.
 - In 0.89, `setImmediate` is a deprecated microtask shim, `requestAnimationFrame` is `setTimeout(0)`, `requestIdleCallback` is native, and `InteractionManager` is gone (removed in 0.87).
 - Jest runs on Node, where `setImmediate` is a macrotask: ordering can differ from devices. Avoid `setImmediate`.
 - A microtask yield does not let the screen update or taps through; yield with a timer or idle callback, or move work off the JS thread.
-- Timers are minimum delays, delayed by busy JavaScript and paused in the background: compute time from timestamps and resync on `AppState` changes.
+- Timers are minimum delays, checked once per frame, delayed by busy JavaScript and paused in the background: compute time from timestamps and resync on `AppState` changes.
 - Animations belong on the UI thread (native driver, Reanimated), never on JavaScript frame callbacks.

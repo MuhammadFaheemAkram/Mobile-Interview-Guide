@@ -28,9 +28,9 @@ Interviewers ask about this to see whether you understand what actually happens 
 
 To understand the design, start with what it replaced. In the legacy architecture:
 
-- At startup the bridge **created every registered native module**, whether the app used it or not. An app with 80 modules paid for 80 initialisations before the first screen.
+- At startup the bridge **registered every native module**, collected its metadata and created many of the instances, whether the app used them or not. Startup cost grew with the number of modules installed.
 - JavaScript saw a `NativeModules` object built from **method metadata** each module exported (`RCT_EXPORT_METHOD`, `@ReactMethod`).
-- A call such as `NativeModules.Storage.getItem('token', cb)` was **queued** as a message `[moduleId, methodId, args]`, batched, serialised to JSON, sent over the asynchronous bridge, deserialised on the native side and dispatched by reflection. Results came back the same way, through a callback or a promise.
+- A call such as `NativeModules.Storage.getItem('token', cb)` was **queued** as a message `[moduleId, methodId, args]`, batched, converted to JSON-shaped data, sent over the asynchronous bridge, decoded on the native side and dispatched by reflection. Results came back the same way, through a callback or a promise.
 - Types were checked by nobody. If JavaScript sent a number where native expected a string, you found out from a crash report.
 
 The costs were startup time (eager init), latency and CPU (serialisation both ways), no synchronous calls (except an awkward "blocking synchronous method" escape hatch that broke debugging), and type errors at runtime. The legacy bridge and why it was replaced is covered in its own topic; here we focus on the replacement.
@@ -90,7 +90,7 @@ The **return type in the spec** decides how a method runs:
 | `Promise<T>` | **Asynchronously.** The glue returns a pending promise at once; native runs on the module's queue or thread and resolves later | I/O, anything slow, anything that waits for the system |
 | `void` | **Fire and forget**, dispatched asynchronously on the platform side | Logging, sending a command where you do not need a result |
 
-Asynchronous work runs off the JS thread: on iOS on the module's method queue (a serial queue per module by default; a module can provide its own), on Android on the native modules thread. When native resolves the promise, React Native uses a **`CallInvoker`** to schedule the resolution back onto the JS thread, because JSI values may only be touched on the thread that owns the runtime.
+Asynchronous work runs off the JS thread: on iOS on the module's method queue (by default one serial queue shared by all TurboModules that do not provide their own `methodQueue`), on Android on the native modules thread. When native resolves the promise, React Native uses a **`CallInvoker`** to schedule the resolution back onto the JS thread, because JSI values may only be touched on the thread that owns the runtime.
 
 > [!WARNING]
 > "TurboModules are synchronous" is half the story. They **can** be synchronous, and that is the point of JSI, but a synchronous call blocks the JS thread for as long as native takes. A 30 ms synchronous Keychain read on every render drops frames just as surely as a 30 ms JavaScript loop. Expose slow work as `Promise<T>`.
@@ -124,7 +124,7 @@ When it runs:
 | Platform | Trigger | Output location for the app |
 | --- | --- | --- |
 | Android | The React Native Gradle Plugin runs `generateCodegenArtifactsFromSchema` for the app and every autolinked library during the build | `android/app/build/generated/source/codegen`, and `node_modules/<lib>/android/build/generated/source/codegen` for libraries |
-| iOS | Node scripts invoked while installing native dependencies and during the build (`generate-codegen-artifacts.js`) | `ios/build/generated/ios/` |
+| iOS | Node scripts invoked while installing native dependencies and during the build (`generate-codegen-artifacts.js`) | `ios/build/generated/ios/ReactCodegen/` |
 | Manual | `npx @react-native-community/cli codegen --platform ios` | Wherever `--outputPath` points |
 
 By default a **library does not ship generated code**: the app that installs it runs Codegen at build time, against the app's React Native version. A library can set `includesGeneratedCode: true` to ship generated files instead (useful for prebuilt binaries), at the cost of tying the generated code to the React Native version the library was built with. React Native 0.89 is a good example of that cost: libraries that ship pre-generated Android JNI code fail to build until they regenerate it with 0.89's Codegen.
@@ -140,19 +140,19 @@ Codegen understands a subset of TypeScript. The common mappings:
 | --- | --- | --- | --- |
 | `string` | `String` | `NSString *` | `string \| null` for nullable |
 | `boolean` | `boolean` / `Boolean` | `BOOL` / `NSNumber *` | |
-| `number` | `double` | `double` / `NSNumber *` | Not nullable in module specs |
-| `CodegenTypes.Int32`, `CodegenTypes.Float`, `CodegenTypes.Double` | `int`, `float`, `double` | matching C types | Use when the native API needs a specific width |
-| Object literal type `{ id: string; count: number }` | `ReadableMap` | Generated C++ struct or `NSDictionary` | Preferred over `Object`, because it is checked |
+| `number` | `double` / `Double` | `double` / `NSNumber *` | Boxed type when nullable |
+| `CodegenTypes.Int32`, `CodegenTypes.Float`, `CodegenTypes.Double` | `double` for all three | `NSInteger`, `float`, `double` | Android modules always receive a `double` |
+| Object literal type `{ id: string; count: number }` | `ReadableMap` | Generated C++ struct for arguments, `NSDictionary` for results | Preferred over `Object`: typed in TypeScript and on iOS, but still an untyped map on Android |
 | `Object` or `CodegenTypes.UnsafeObject` | `ReadableMap` | `NSDictionary *` | Untyped, an escape hatch |
 | `Array<T>` / `ReadonlyArray<T>` | `ReadableArray` | `NSArray *` | |
 | `Promise<T>` | `com.facebook.react.bridge.Promise` parameter | resolve and reject blocks | Makes the method asynchronous |
 | A function type `(value: string) => void` | `Callback` | `RCTResponseSenderBlock` | Prefer promises or events |
-| `ArrayBuffer` | `ArrayBuffer` (Java, since 0.88) | | Binary data without Base64; see below |
+| `ArrayBuffer` | `ArrayBuffer` (since 0.88) | `RCTArrayBuffer *` (`NSMutableData *` in 0.87 and 0.88) | Binary data without Base64; see below |
 | `CodegenTypes.EventEmitter<T>` (readonly property) | generated `emitOn...` method | generated `emit...` method | Typed events from native to JS |
 
-Two rules prevent most spec errors: prefer **object literal types** to `Object`, because the generated code then validates and converts each field, and keep the spec to **plain data**: no classes, no generic helpers, no imported types that Codegen cannot see through.
+Two rules prevent most spec errors: prefer **object literal types** to `Object`, because callers are then type-checked and iOS and C++ get a typed struct (on Android you still read fields from a `ReadableMap`, so check them), and keep the spec to **plain data**: no classes, no generic helpers, no imported types that Codegen cannot see through.
 
-React Native 0.88 added `ArrayBuffer` support for Java TurboModules, so binary payloads (image bytes, audio frames, encrypted blobs) no longer need Base64 strings. For synchronous methods the Java side may **borrow** the JavaScript memory without copying; the borrowed bytes are valid only until the method returns, so a module that keeps them must copy them during the call.
+C++ and Objective-C TurboModules gained `ArrayBuffer` support in 0.87 and Java ones in 0.88, so binary payloads (image bytes, audio frames, encrypted blobs) no longer need Base64 strings. It works for arguments and synchronous return values; `Promise<ArrayBuffer>` is supported only in C++ modules. For synchronous methods the Java side may **borrow** the JavaScript memory without copying; the borrowed bytes are valid only until the method returns, so a module that keeps them must copy them during the call.
 
 ### C++ TurboModules
 
@@ -191,7 +191,7 @@ The interop layer is a migration tool, not a destination. React Native has been 
 import type { TurboModule, CodegenTypes } from 'react-native';
 import { TurboModuleRegistry } from 'react-native';
 
-// Object literal types become typed structs or checked maps on the native side.
+// Object literal types become typed structs on iOS and C++, and a ReadableMap on Android.
 export type StoredItem = {
   key: string;
   value: string;
@@ -253,7 +253,7 @@ export default TurboModuleRegistry.getEnforcing<Spec>('NativeSecureStore');
 You never edit these files, but reading them is the fastest way to see what you must implement. Simplified:
 
 ```objectivec
-// ios/build/generated/ios/MyAppSpecs/MyAppSpecs.h (simplified)
+// ios/build/generated/ios/ReactCodegen/MyAppSpecs/MyAppSpecs.h (simplified)
 @protocol NativeSecureStoreSpec <RCTBridgeModule, RCTTurboModule>
 - (NSString * _Nullable)getCachedValue:(NSString *)key;
 - (void)getItem:(NSString *)key
@@ -345,13 +345,20 @@ export function SessionBadge() {
 
   useEffect(() => {
     let active = true;
-    secureStore.get('session').then((item) => {
-      if (active) setLoggedIn(item !== null);
-    });
-    // Subscribe and return the cleanup so the listener is removed on unmount.
+    let changed = false; // an event is newer than the first read, so it wins
+    // Subscribe first; the cleanup removes the listener on unmount.
     const unsubscribe = secureStore.onKeyChanged((key, removed) => {
-      if (key === 'session') setLoggedIn(!removed);
+      if (key !== 'session') return;
+      changed = true;
+      setLoggedIn(!removed);
     });
+    secureStore
+      .get('session')
+      .then((item) => {
+        if (active && !changed) setLoggedIn(item !== null);
+      })
+      // A failed read means "unknown", not "signed out": report it and keep null.
+      .catch((error) => console.warn('Session read failed', error));
     return () => {
       active = false;
       unsubscribe();
@@ -456,9 +463,9 @@ The registration code differs per platform (a provider function in `OnLoad.cpp` 
 
 ### Q1. What is a TurboModule, and how does it differ from a legacy native module?
 
-A TurboModule is a native module exposed to JavaScript through JSI as a C++ host object. JavaScript holds a direct reference to it and calls its methods as host functions. A legacy native module was reached through the bridge: calls were turned into messages, batched, serialised to JSON, sent asynchronously and dispatched by reflection.
+A TurboModule is a native module exposed to JavaScript through JSI as a C++ host object. JavaScript holds a direct reference to it and calls its methods as host functions. A legacy native module was reached through the bridge: calls were turned into messages, batched, converted to JSON-shaped data, sent asynchronously and dispatched by reflection.
 
-That leads to four differences. First, transport: TurboModule calls convert arguments directly between JSI values and platform types, with no JSON step. Second, synchrony: a TurboModule method can return a value synchronously, because the call is just a C++ function call on the JS thread. Third, loading: TurboModules are created lazily on first access, while the bridge created every module at startup. Fourth, typing: TurboModules are defined by a typed spec that Codegen turns into native interfaces, so mismatches fail the native build instead of crashing at runtime. Since 0.82 this is the only architecture, and old modules run through an interop layer.
+That leads to four differences. First, transport: TurboModule calls convert arguments directly between JSI values and platform types, with no JSON step. Second, synchrony: a TurboModule method can return a value synchronously, because the call is just a C++ function call on the JS thread. Third, loading: TurboModules are created lazily on first access, while the bridge registered every module and created many of them at startup. Fourth, typing: TurboModules are defined by a typed spec that Codegen turns into native interfaces, so mismatches fail the native build instead of crashing at runtime. Since 0.82 this is the only architecture, and old modules run through an interop layer.
 
 ### Q2. Walk me through what happens when JavaScript calls `NativeSecureStore.getItem('session')`.
 
@@ -476,7 +483,7 @@ So the API designer decides, per method, how much they are willing to block the 
 
 ### Q4. What exactly does "lazy loading" of TurboModules mean, and how can you accidentally defeat it?
 
-It means the native module instance is created the first time JavaScript asks for it through `TurboModuleRegistry`, not at app startup. The legacy bridge created every registered module during initialisation, so startup cost scaled with the number of modules installed, used or not.
+It means the native module instance is created the first time JavaScript asks for it through `TurboModuleRegistry`, not at app startup. The legacy bridge registered every module and created many of them during initialisation, so startup cost scaled with the number of modules installed, used or not.
 
 You defeat it by asking early. If a file imported by your root component imports the spec at the top level, evaluating that file calls `getEnforcing`, and the module is created during startup. On iOS, setting `unstableRequiresMainQueueSetup` (or the legacy `requiresMainQueueSetup`) forces creation on the main thread before JavaScript runs. Fixes are inline requires in Metro, keeping native access behind functions that are only called when needed, and code splitting heavy features so their imports load later.
 
@@ -490,7 +497,7 @@ It finds specs through `codegenConfig` in `package.json` and by naming conventio
 
 Because cross-boundary type errors were a classic source of crashes in React Native apps. With the bridge, JavaScript could send `null` where native expected a string, or an object missing a field, and nobody checked until native code dereferenced it in production.
 
-With Codegen, the spec is the single source of truth. The generated protocol or abstract class has the exact signatures, so if the Kotlin implementation takes an `Int` where the spec says `string`, the build fails. Object literal types in the spec generate code that checks and converts each field. Nullability is explicit. Library authors have reported fixing long-standing null pointer crashes simply by moving to typed specs. It moves a class of bugs from production crash reports to compile errors.
+With Codegen, the spec is the single source of truth. The generated protocol or abstract class has the exact signatures, so if the Kotlin implementation takes an `Int` where the spec says `string`, the build fails. Object literal types become typed structs on iOS and in C++ (on Android they arrive as a `ReadableMap`, so there you still check the fields). Nullability is explicit. Library authors have reported fixing long-standing null pointer crashes simply by moving to typed specs. It moves a class of bugs from production crash reports to compile errors.
 
 ### Q7. Should a library ship its Codegen output? What are the trade-offs?
 
@@ -502,7 +509,7 @@ Setting `includesGeneratedCode: true` ships the generated files with the library
 
 Synchronous methods run on the JS thread, because they are called directly by Hermes through JSI and must return before JavaScript continues.
 
-Asynchronous methods (promises and `void`) run off the JS thread. On iOS each module has a method queue, by default a serial queue created for that module, which the module can override, for example to use the main queue when it must touch UIKit. On Android they run on the native modules thread. C++ modules are called on the JS thread and must hand work to their own threads explicitly.
+Asynchronous methods (promises and `void`) run off the JS thread. On iOS each module has a method queue: by default a single serial queue shared by all TurboModules, so one slow method delays the others. A module can return its own queue, for example to use the main queue when it must touch UIKit. On Android they run on the native modules thread. C++ modules are called on the JS thread and must hand work to their own threads explicitly.
 
 Results always come back to the JS thread: promise resolution and event emission are scheduled there through the `CallInvoker`, because JSI values are only valid on the runtime's thread.
 
@@ -534,7 +541,7 @@ export interface Spec extends TurboModule {
 export default TurboModuleRegistry.get<Spec>('UserModule');
 ```
 
-Several things. `User` is a class from the app's model layer; Codegen only understands plain data types it can see, so the type should be an object literal type declared in the spec. `readFile` returns `string` synchronously, so file I/O would block the JS thread; it should return `Promise<string>`. `configure(options: Object)` is untyped; an object literal type would give native code checked fields. The module name `UserModule` breaks the convention that a spec file and module name start with `Native`, which is how Codegen finds module specs. Finally, `get` returns `Spec | null`, so every call site must handle null; if the module is required, `getEnforcing` fails fast at load time with a clear error.
+Several things. `User` is a class from the app's model layer; Codegen only understands plain data types it can see, so the type should be an object literal type declared in the spec. `readFile` returns `string` synchronously, so file I/O would block the JS thread; it should return `Promise<string>`. `configure(options: Object)` is untyped; an object literal type would be checked in TypeScript and give iOS a typed struct. The module name `UserModule` hints at a second problem: Codegen finds module specs by **file name**, which must start with `Native`. The string itself only has to match the name native registers, but using the same `Native...` name for both avoids mistakes. Finally, `get` returns `Spec | null`, so every call site must handle null; if the module is required, `getEnforcing` fails fast at load time with a clear error.
 
 ### Q12. How do native modules send events to JavaScript in the New Architecture?
 
@@ -552,7 +559,7 @@ So I would ask for numbers first, then the right shape: read once at startup or 
 
 For asynchronous methods, native rejects the promise with a code, a message and optionally an underlying error. The code is the contract: JavaScript should branch on stable codes (`E_NOT_FOUND`, `E_USER_CANCELLED`), not on message text. I normalise rejections in a JavaScript facade into a typed error class so screens never see raw native errors.
 
-For synchronous methods, a native exception propagates as a JavaScript exception at the call site. A crash in native code (a null dereference, a Kotlin `NullPointerException` not caught) is still a native crash. Codegen's typed specs prevent many of those by making nullability explicit, but native code must still validate input it cannot trust, such as paths or sizes. Crash reporting must capture both JavaScript errors and native crashes with symbols, which is covered in the observability topic.
+For synchronous methods, a native exception propagates as a JavaScript exception at the call site. In a promise method, Android turns a Java or Kotlin exception thrown by the method call itself into a rejection (not one thrown later on your own thread), but on iOS an Objective-C exception on the module's queue still crashes the app, as does an exception in a `void` method on either platform, a C++ null dereference or a Swift trap. Codegen's typed specs prevent many of those by making nullability explicit, but native code must still validate input it cannot trust, such as paths or sizes. Crash reporting must capture both JavaScript errors and native crashes with symbols, which is covered in the observability topic.
 
 ### Q15. What does `TurboModuleRegistry.get` versus `getEnforcing` change in practice?
 
@@ -576,7 +583,7 @@ C++ wins when the work itself is better in C++ (an existing optimised library), 
 
 ### Q18. What changed for binary data in TurboModules with React Native 0.88?
 
-Java TurboModules gained `ArrayBuffer` as a spec type, mapped to a Java `ArrayBuffer` class. Before that, binary data such as image bytes or encrypted payloads was usually passed as Base64 strings or number arrays, which cost a copy, an encoding step and about a third more memory.
+Java TurboModules gained `ArrayBuffer` as a spec type, mapped to a Java `ArrayBuffer` class, which completed the set after C++ and Objective-C modules got it in 0.87. Before that, binary data such as image bytes or encrypted payloads was usually passed as Base64 strings or number arrays, which cost a copy, an encoding step and about a third more memory.
 
 For synchronous methods the Java side can **borrow** the JavaScript buffer without copying. The bytes are only valid until the method returns; after that, accessing them throws. If the module needs the data later, it must copy it during the call. That is a classic lifetime rule from systems programming, and it is a good thing to mention in an interview because it shows you know that zero-copy APIs move responsibility to the native side.
 
@@ -637,7 +644,7 @@ Decisions to explain:
 
 - **Everything is a promise.** `authenticate` waits for a human; even `getStatus` may query the system the first time. Nothing here belongs on the JS thread synchronously.
 - **Cancellation is a result, not an exception.** A user tapping Cancel is expected; returning `success: false` with `E_USER_CANCEL` keeps `try`/`catch` for real failures.
-- **Object literal types**, so native code gets checked fields and JavaScript gets precise types.
+- **Object literal types**, so JavaScript gets precise types and the payload shape is documented in one place.
 - **An event** for enrolment changes, so screens can react without polling.
 - **A string for `kind`** rather than a union, so adding a new biometry type is a native-only change. In the JavaScript facade, narrow it to a TypeScript union with a fallback.
 

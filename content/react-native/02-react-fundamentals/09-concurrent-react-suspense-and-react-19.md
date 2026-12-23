@@ -20,7 +20,7 @@ On top of that engine sit the features interviewers ask about:
 - **`<Activity>`** (React 19.2) hides part of the tree while keeping its state, and pre-renders hidden content at low priority.
 - **`useEffectEvent`** (React 19.2) separates "read the latest value" from "react to a change" inside effects.
 
-For React Native the key fact is that all of this requires the **New Architecture**. The legacy renderer only supported synchronous (legacy root) rendering. Fabric renders with a concurrent root, and since React Native 0.82 the New Architecture is the only architecture, so every current app can use these features. React Native 0.88 and 0.89 ship React 19.3. Some React 19 features are **DOM-only**: form actions on `<form>`, `useFormStatus`, document metadata and resource preloading, and the 19.3 `<ViewTransition>` and Fragment refs. Knowing which is which is itself a common senior question.
+For React Native the key fact is that all of this requires the **New Architecture**. The legacy renderer only supported synchronous (legacy root) rendering. Fabric renders with a concurrent root, and since React Native 0.82 the New Architecture is the only architecture, so every current app can use these features. React Native 0.88 and 0.89 ship React 19.3. Some React 19 features are **DOM-only**: form actions on `<form>`, `useFormStatus`, document metadata and resource preloading, and the 19.3 `<ViewTransition>`; Fragment refs, also new in 19.3, are documented only for the DOM. Knowing which is which is itself a common senior question.
 
 > [!NOTE]
 > **Coming from Flutter or iOS:** Flutter has no direct equivalent of interruptible rendering: a `build` pass runs to completion within a frame, and you move work off the UI isolate to stay responsive. SwiftUI likewise evaluates `body` synchronously on the main actor. React's model is different: the render work itself can be paused and resumed between components on the JS thread, and a transition is closer to "render this in the background at low QoS, and only swap it in when complete". Suspense is roughly what a `FutureBuilder` does, but declared once at a boundary above many components instead of inside each widget.
@@ -154,8 +154,8 @@ Stable in React 19.2. It creates a function that always sees the latest props an
 | `cacheSignal` | 19.2 | Server Components only |
 | `<form action>`, `useFormStatus`, `requestFormReset` | 19 | No, `react-dom` only |
 | `<title>`, `<meta>`, stylesheet precedence, `preload`/`preinit` | 19 | No, DOM only |
-| `<ViewTransition>`, `addTransitionType` | 19.3 stable | No, DOM only for now |
-| Fragment refs | 19.3 stable | No, DOM only for now |
+| `<ViewTransition>`, `addTransitionType` | 19.3 stable | No, DOM only for now; React Native support is in progress |
+| Fragment refs | 19.3 stable | Documented for the DOM only; Fabric has part of the API (`observeUsing`, `getClientRects`), so do not rely on it |
 | Server Components, `react-dom/static` prerendering | 19 | Not part of a standard React Native app |
 
 ## Code examples
@@ -248,14 +248,18 @@ export function ProductSearch({ products }: { products: Product[] }) {
 ```tsx
 import { Suspense, type ReactNode } from 'react';
 import { ActivityIndicator, Text } from 'react-native';
-import { useSuspenseQuery } from '@tanstack/react-query';
+import { QueryErrorResetBoundary, useSuspenseQuery } from '@tanstack/react-query';
 import { ErrorBoundary } from 'react-error-boundary';
 
 function OrderSummary({ orderId }: { orderId: string }) {
   // Suspends until data exists; data is never undefined here.
   const { data: order } = useSuspenseQuery({
     queryKey: ['order', orderId],
-    queryFn: ({ signal }) => fetch(`https://api.example.com/orders/${orderId}`, { signal }).then((r) => r.json() as Promise<Order>),
+    queryFn: async () => {
+      const res = await fetch(`https://api.example.com/orders/${orderId}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);   // fetch does not reject on 404 or 500
+      return (await res.json()) as Order;
+    },
   });
   return <Text>{order.title}: {order.total}</Text>;
 }
@@ -263,11 +267,16 @@ function OrderSummary({ orderId }: { orderId: string }) {
 export function OrderScreen({ orderId }: { orderId: string }) {
   return (
     // Error boundary outside, Suspense inside: a rejected load shows the error UI.
-    <ErrorBoundary fallbackRender={({ resetErrorBoundary }) => <RetryView onRetry={resetErrorBoundary} />}>
-      <Suspense fallback={<ActivityIndicator style={{ marginTop: 32 }} />}>
-        <OrderSummary orderId={orderId} />
-      </Suspense>
-    </ErrorBoundary>
+    // Without the query reset, "Retry" would rethrow the cached error and never refetch.
+    <QueryErrorResetBoundary>
+      {({ reset }) => (
+        <ErrorBoundary onReset={reset} fallbackRender={({ resetErrorBoundary }) => <RetryView onRetry={resetErrorBoundary} />}>
+          <Suspense fallback={<ActivityIndicator style={{ marginTop: 32 }} />}>
+            <OrderSummary orderId={orderId} />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+    </QueryErrorResetBoundary>
   );
 }
 
@@ -288,7 +297,10 @@ const profileCache = new Map<string, Promise<Profile>>();
 function fetchProfile(id: string): Promise<Profile> {
   let p = profileCache.get(id);
   if (!p) {
-    p = fetch(`https://api.example.com/profiles/${id}`).then((r) => r.json() as Promise<Profile>);
+    p = fetch(`https://api.example.com/profiles/${id}`).then((r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json() as Promise<Profile>;
+    });
     profileCache.set(id, p);
   }
   return p;
@@ -308,7 +320,7 @@ export function ProfileScreen({ id }: { id: string }) {
 }
 ```
 
-A hand-written cache like this never evicts and ignores errors and invalidation; in production, use a library or framework that owns the cache.
+A hand-written cache like this never evicts or invalidates, and it keeps a rejected promise forever, so a retry fails again without a request; in production, use a library or framework that owns the cache.
 
 ### An Action with `useActionState` and `useOptimistic`
 
@@ -379,7 +391,7 @@ export function Comments({ postId, initial }: { postId: string; initial: Comment
 }
 ```
 
-If `postComment` fails, the action returns the previous comments plus an error. The optimistic comment disappears when the Action settles because the real list does not contain it, and the error message explains why: rollback without any manual bookkeeping.
+If `postComment` fails, the action returns the previous comments plus an error. The optimistic comment disappears when the Action settles because the real list does not contain it, and the error message explains why: rollback without any manual bookkeeping. The typed text is lost, though, because `send` cleared the draft: a real screen puts it back or offers a retry, and sends a client-generated id so that a retry after a timeout cannot post twice.
 
 ### `<Activity>` to keep and pre-render tabs
 
@@ -441,7 +453,7 @@ In real apps a navigation library usually manages tab screens. React Navigation 
 > `useDeferredValue` without memoisation does nothing useful. The point is that the first render with the old value is cheap because memoised children skip. If the slow component is not memoised (by `memo` or the React Compiler), both renders are slow.
 
 > [!TRAP]
-> Assuming every React 19 feature works in React Native. `<form action>`, `useFormStatus`, document metadata tags, resource preloading, `<ViewTransition>` and Fragment refs are `react-dom` features. In React Native you call action dispatchers yourself inside `startTransition` and animate with Reanimated or the Animated API.
+> Assuming every React 19 feature works in React Native. `<form action>`, `useFormStatus`, document metadata tags, resource preloading and `<ViewTransition>` work only in the DOM, and Fragment refs are documented only for it. In React Native you call action dispatchers yourself inside `startTransition` and animate with Reanimated or the Animated API.
 
 > [!WARNING]
 > `<Activity mode="hidden">` keeps native views and state alive. Hiding ten heavy screens keeps ten screens of memory, image buffers included. Use it for a few likely destinations, and measure memory on low-end Android devices.
@@ -487,7 +499,7 @@ function Weather({ city }: { city: string }) {
 
 It creates a new promise on every render. The first render suspends on promise A; when React retries after A resolves, it renders `Weather` again, which creates promise B, which is pending, so it suspends again, forever. React warns that a component was suspended by an uncached promise.
 
-The promise must be stable: create it outside render, for example in a cache keyed by city, in a framework loader, or in a parent that creates it once and passes it down; or use a Suspense-enabled library such as TanStack Query's `useSuspenseQuery`, which manages the cache, deduplication, cancellation and errors. There is also no error handling: a failed request would throw to the nearest error boundary, so there should be one.
+The promise must be stable: create it outside render, for example in a cache keyed by city, in a framework loader, or in a parent that creates it once and passes it down; or use a Suspense-enabled library such as TanStack Query's `useSuspenseQuery`, which manages the cache, deduplication and errors. There is also no error handling: a failed request would throw to the nearest error boundary, so there should be one.
 
 ### Q7. How do React 19 Actions differ from plain transitions?
 
@@ -515,7 +527,7 @@ Uses: keeping a tab's scroll position and typed text while another tab is shown;
 
 ### Q11. Which React 19 features are DOM-only?
 
-The `react-dom` integrations: `<form action>` and `formAction`, `useFormStatus` and `requestFormReset`; document metadata (`<title>`, `<meta>`, `<link>` hoisting); stylesheet precedence and async script handling; resource preloading APIs such as `preload` and `preinit`; the static prerendering APIs; and in React 19.3, `<ViewTransition>`, `addTransitionType` and Fragment refs, which the React team says work only in the DOM for now. Server Components and `cacheSignal` are not part of a standard React Native app.
+The `react-dom` integrations: `<form action>` and `formAction`, `useFormStatus` and `requestFormReset`; document metadata (`<title>`, `<meta>`, `<link>` hoisting); stylesheet precedence and async script handling; resource preloading APIs such as `preload` and `preinit`; the static prerendering APIs; and in React 19.3, `<ViewTransition>` with `addTransitionType`, which the React team says works only in the DOM for now. Fragment refs, also from 19.3, are documented only in DOM terms, so I would not use them in React Native yet. Server Components and `cacheSignal` are not part of a standard React Native app.
 
 Everything in the `react` package core works in React Native on the New Architecture: transitions and async Actions, `useDeferredValue`, Suspense, `use`, `useActionState`, `useOptimistic`, `ref` as a prop and ref cleanup, `<Context>` as a provider, `<Activity>` and `useEffectEvent`.
 
@@ -584,7 +596,7 @@ The older pattern was a ref updated after each render, with the effect calling `
 
 ### Q18. Your app's search screen feels laggy on low-end Android when typing. Walk me through using concurrent features to fix it, and their limits.
 
-First I measure in a release build with the Performance panel of React Native DevTools to confirm the lag is JS-thread rendering, not network or UI thread work. If each keystroke re-renders a list of thousands of results synchronously, the input waits for that render.
+First I reproduce the lag in a release build, then record it with the Performance panel of React Native DevTools, which needs a development build, to confirm it is JS-thread rendering, not network or UI thread work. If each keystroke re-renders a list of thousands of results synchronously, the input waits for that render.
 
 The fix: keep the `TextInput` state urgent; pass `useDeferredValue(query)` to the results component; make sure the results are memoised (`memo` or the React Compiler) so the urgent render skips them; show staleness by comparing `query` and the deferred value. Typing now commits immediately, and the results catch up when React has time, abandoning intermediate renders.
 
@@ -704,7 +716,7 @@ export function FollowButton({ userId, initiallyFollowing }: { userId: string; i
 declare const api: { setFollow(userId: string, value: boolean): Promise<void> };
 ```
 
-Why it works: the optimistic value shows immediately; the action queue serialises requests so "follow, unfollow, follow" reaches the server in order; on failure the action returns the previous real value, so when the Action settles the optimistic layer disappears and the button shows the true state, with an error. Rapid taps compute `next` from the optimistic value, which is what the user sees.
+Why it works: the optimistic value shows immediately; the action queue serialises requests so "follow, unfollow, follow" reaches the server in order; on failure the action returns the previous real value, so when the Action settles the optimistic layer disappears and the button shows the true state, with an error. Rapid taps compute `next` from the optimistic value, which is what the user sees. One refinement: a timeout does not mean that the server refused, so on a timeout re-read the follow state from the server instead of reverting to the old value.
 
 ### Problem 3: Predict the render sequence
 
@@ -743,5 +755,5 @@ Now: spinner until about 200 ms, then the profile header with a posts skeleton, 
 - `use(promise)` needs a stable, cached promise; errors go to error boundaries, and `use` cannot sit in `try`/`catch`.
 - Actions are async transitions; updates after `await` need their own `startTransition` in React 19. `useActionState` queues dispatches; `useOptimistic` rolls back automatically. In React Native, dispatch inside `startTransition`.
 - `<Activity>` (19.2, RN 0.83+) hides a subtree, keeps state, cleans up effects and pre-renders at low priority; it costs memory.
-- DOM-only: form actions, `useFormStatus`, metadata and resource APIs, `<ViewTransition>`, `addTransitionType` and Fragment refs (19.3).
+- DOM-only: form actions, `useFormStatus`, metadata and resource APIs, `<ViewTransition>` with `addTransitionType` (19.3). Fragment refs (19.3) are documented only for the DOM.
 - Concurrent features schedule work; they do not shrink it. Pair them with virtualisation, memoisation and moving heavy work off the JS thread.

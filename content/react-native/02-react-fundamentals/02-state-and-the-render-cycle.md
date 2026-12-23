@@ -46,7 +46,7 @@ flowchart LR
 1. **Trigger.** Something schedules work: the initial `AppRegistry` render, a state setter, a `useSyncExternalStore` subscription, or a context value change. The setter adds an update object to that hook's queue, gives it a priority (a **lane**, covered in the reconciliation topic), and marks the fiber and its ancestors as having pending work. Nothing renders yet.
 2. **Render.** React walks the tree from the root, skipping subtrees with no pending work, and calls each component that needs to render. For each `useState`, it processes the queued updates to compute the new value. The output is a new tree of fibers marked with what changed. This phase is **pure** and **interruptible** for non-urgent updates: React can pause it, throw it away and start again. Nothing is visible yet.
 3. **Commit.** React applies the changes in one synchronous pass. In React Native, the host changes become a new immutable **shadow tree** in Fabric's C++ layer, which Yoga lays out. Refs are attached and layout effects (`useLayoutEffect`) run here.
-4. **Mount.** Fabric diffs the new shadow tree against the previously mounted one and sends the minimal set of view operations to the **UI thread**, which updates the native views. Then the user sees the change. Passive effects (`useEffect`) run after that, without blocking the frame.
+4. **Mount.** Fabric diffs the new shadow tree against the previously mounted one and sends the minimal set of view operations to the **UI thread**, which updates the native views. Then the user sees the change. Passive effects (`useEffect`) usually run after that, without blocking the frame; for an update caused by a discrete event such as a press, React may run them right at the end of the commit.
 
 Two consequences matter in interviews: "render" does not mean "touched native views" (a render that produces the same output changes nothing on screen), and calling a component is cheap compared with creating native views, which is why React is comfortable re-rendering often.
 
@@ -120,7 +120,7 @@ async function onRefresh() {
 }
 ```
 
-Each `await` boundary ends the current batch, so the code above renders twice: once for `setRefreshing(true)` and once for the two updates after the await.
+An `await` that waits for real work, such as a network call, ends the current batch, so the code above renders twice: once for `setRefreshing(true)` and once for the two updates after the await.
 
 ### Bailing out: when a setter does not re-render
 
@@ -411,7 +411,7 @@ Batching means React groups several state updates made in the same task into one
 
 Before React 18 with the legacy root, React only batched updates inside its own synthetic event handlers. Updates in `setTimeout`, promise callbacks or native module callbacks each caused a separate render, so React Native code wrapped them in `unstable_batchedUpdates`. React 18's concurrent root batches automatically in every context. React Native's New Architecture always uses the concurrent root, and since 0.82 it is the only architecture, so every current app batches everywhere. Since 0.86 `unstable_batchedUpdates` is a no-op.
 
-One detail: each `await` ends a batch, because code after it runs in a later task. So `setA(1); await x; setB(2); setC(3)` gives two renders.
+One detail: an `await` on real asynchronous work ends a batch, because React renders before the code after it resumes. So `setA(1); await fetchX(); setB(2); setC(3)` gives two renders. (An already resolved promise resumes in a microtask, which can be early enough to share the same render.)
 
 ### Q5. When should you use an updater function instead of a value?
 
@@ -596,7 +596,7 @@ The first two setters are batched into one render. `setItems([])` creates a new 
 
 ### Problem 3: Fix the "select all" list
 
-The "Select all" button selects everything, but tapping a single row afterwards does nothing visible until another row is tapped. Find the bug and fix it.
+The "Select all" button selects everything, but tapping a single row afterwards does nothing visible until something else re-renders the screen. Find the bug and fix it.
 
 ```tsx
 function PhotoPicker({ photos }: { photos: Photo[] }) {
@@ -646,7 +646,7 @@ Using the updater also makes rapid taps safe: each toggle applies to the latest 
 - Every update goes trigger, render (pure, interruptible), commit (synchronous, layout effects); in React Native Fabric then mounts native changes on the UI thread, and `useEffect` runs after.
 - State is a snapshot: the current render's values never change, including inside timers and promises it created.
 - The queue applies values (replace) and updater functions (compute from previous) in order. Use updaters when the next value depends on the previous one.
-- Automatic batching works everywhere in React Native on the New Architecture; each `await` starts a new batch; `unstable_batchedUpdates` is a no-op since 0.86.
+- Automatic batching works everywhere in React Native on the New Architecture; updates after an `await` on real async work form a new batch; `unstable_batchedUpdates` is a no-op since 0.86.
 - `Object.is` decides whether state changed: never mutate, always create new arrays and objects. `useState` does not merge objects.
 - Re-render triggers: own state, parent render, context change, external store change. Not refs, not mutation, not identical values.
 - Derive what you can compute; store ids, not copies; use discriminated unions; reset with `key`.

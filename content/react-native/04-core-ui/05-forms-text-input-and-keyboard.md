@@ -71,7 +71,7 @@ React Native's built-in `KeyboardAvoidingView` listens to `Keyboard` events and 
 
 ### react-native-keyboard-controller
 
-`react-native-keyboard-controller` (included in Expo Go, recommended by Expo's keyboard guide, version 1.22 at the end of 2026) solves the problem natively:
+`react-native-keyboard-controller` (included in Expo Go, recommended by Expo's keyboard guide, version 1.25 at the end of 2026) solves the problem natively:
 
 - It reports the keyboard's position **on every frame** on both platforms (on Android through the `WindowInsetsAnimation` APIs), exposed as Reanimated shared values, so your UI moves exactly with the keyboard. Reanimated is a required peer dependency.
 - It gives Android the `keyboardWillShow` and `keyboardWillHide` style events that it lacks.
@@ -112,7 +112,7 @@ For a field-to-field chain, use `submitBehavior="submit"` on every field except 
 
 ```tsx
 import { useRef, useState } from 'react';
-import { Button, TextInput, View } from 'react-native';
+import { Button, TextInput, View, type TextInputInstance } from 'react-native';
 
 // Controlled: React state is the source of truth. Re-renders on every keystroke.
 export function ControlledSearch({ onSearch }: { onSearch: (query: string) => void }) {
@@ -135,7 +135,7 @@ export function ControlledSearch({ onSearch }: { onSearch: (query: string) => vo
 // Uncontrolled: the native field owns the text. No render per keystroke.
 export function UncontrolledNote({ onSave }: { onSave: (text: string) => void }) {
   const text = useRef('');
-  const input = useRef<TextInput>(null);
+  const input = useRef<TextInputInstance>(null);     // the ref type since React Native 0.87
   return (
     <View>
       <TextInput
@@ -165,7 +165,7 @@ export function UncontrolledNote({ onSave }: { onSave: (text: string) => void })
 
 ```tsx
 import { useCallback, type Ref } from 'react';
-import { Text, TextInput, View, type TextInputProps } from 'react-native';
+import { Text, TextInput, View, type TextInputInstance, type TextInputProps } from 'react-native';
 import { useController, type Control, type FieldPath, type FieldValues } from 'react-hook-form';
 
 type FormTextFieldProps<T extends FieldValues> = {
@@ -173,23 +173,24 @@ type FormTextFieldProps<T extends FieldValues> = {
   name: FieldPath<T>;
   label: string;
   // React 19: ref is an ordinary prop, so no forwardRef wrapper is needed.
-  ref?: Ref<TextInput>;
+  ref?: Ref<TextInputInstance>;
 } & Omit<TextInputProps, 'value' | 'onChangeText' | 'onBlur' | 'defaultValue'>;
 
 export function FormTextField<T extends FieldValues>({ control, name, label, ref, ...inputProps }: FormTextFieldProps<T>) {
   // Subscribes only to this field: typing here does not re-render other fields.
   const { field, fieldState } = useController({ control, name });
+  const fieldRef = field.ref;                 // stable, while field changes with the value
   const labelId = `${String(name)}-label`;
 
   // Give the native input to both the form (for setFocus and focus on error)
   // and the caller (for a manual focus chain).
   const setRefs = useCallback(
-    (node: TextInput | null) => {
-      field.ref(node);
+    (node: TextInputInstance | null) => {
+      fieldRef(node);
       if (typeof ref === 'function') ref(node);
       else if (ref) ref.current = node;
     },
-    [field, ref],
+    [fieldRef, ref],
   );
 
   return (
@@ -230,7 +231,7 @@ The caller's props are spread first, so the wiring to the form always wins. The 
 
 ```tsx
 import { useRef } from 'react';
-import { ActivityIndicator, Pressable, Text, TextInput } from 'react-native';
+import { ActivityIndicator, Pressable, Text, type TextInputInstance } from 'react-native';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -257,18 +258,19 @@ export function SignUpScreen({ signUp }: { signUp: (values: SignUpValues) => Pro
     control,
     handleSubmit,
     setError,
-    formState: { isSubmitting },
+    formState: { errors, isSubmitting },
   } = useForm<SignUpValues>({
     resolver: zodResolver(signUpSchema),
     mode: 'onTouched',            // validate after first blur, then on change
     defaultValues: { name: '', email: '', password: '', confirmPassword: '' },
   });
 
-  const emailRef = useRef<TextInput>(null);
-  const passwordRef = useRef<TextInput>(null);
-  const confirmRef = useRef<TextInput>(null);
+  const emailRef = useRef<TextInputInstance>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
+  const confirmRef = useRef<TextInputInstance>(null);
+  const inFlight = useRef(false);
 
-  const onSubmit = handleSubmit(async (values) => {
+  const submit = handleSubmit(async (values) => {
     try {
       await signUp(values);
     } catch (error) {
@@ -280,6 +282,17 @@ export function SignUpScreen({ signUp }: { signUp: (values: SignUpValues) => Pro
       }
     }
   });
+
+  const onSubmit = async () => {
+    // A ref flips at once; isSubmitting only blocks a second tap after a re-render.
+    if (inFlight.current) return;
+    inFlight.current = true;
+    try {
+      await submit();
+    } finally {
+      inFlight.current = false;
+    }
+  };
 
   return (
     <>
@@ -331,6 +344,11 @@ export function SignUpScreen({ signUp }: { signUp: (values: SignUpValues) => Pro
           submitBehavior="blurAndSubmit"                // last field: submit and close
           onSubmitEditing={onSubmit}
         />
+        {errors.root ? (
+          <Text accessibilityLiveRegion="polite" style={{ color: '#c62828', marginBottom: 8 }}>
+            {errors.root.message}
+          </Text>
+        ) : null}
         <Pressable
           onPress={onSubmit}
           disabled={isSubmitting}
@@ -462,7 +480,7 @@ A single hidden input with six drawn boxes is more robust than six separate inpu
 > Defining a field component inside the screen component: `function Screen() { const Field = () => <TextInput ... />; return <Field /> }`. Every render creates a new component type, React unmounts and remounts the input, and the keyboard closes after each keystroke. Define components at module level.
 
 > [!TRAP]
-> "`KeyboardAvoidingView` with `behavior="padding"` fixes the keyboard everywhere." It reacts once per keyboard event, needs a `keyboardVerticalOffset` equal to any header above it, behaves differently on iOS and Android, and with Android edge-to-edge often does nothing useful. In 2026 the answer is `react-native-keyboard-controller`, and React Native 0.88 deprecated `InputAccessoryView` in its favour.
+> "`KeyboardAvoidingView` with `behavior="padding"` fixes the keyboard everywhere." It reacts once per keyboard event, needs a `keyboardVerticalOffset` equal to any header above it, behaves differently on iOS and Android, and was broken with Android edge-to-edge until React Native 0.86. In 2026 the answer is `react-native-keyboard-controller`, and React Native 0.88 deprecated `InputAccessoryView` in its favour.
 
 > [!TRAP]
 > Masking or transforming text in a controlled `onChangeText` and seeing flicker or the cursor jump to the end. The native field already shows the raw character; React's formatted value replaces it a moment later. Format on blur, use a masking library that sets selection correctly, or keep the field uncontrolled and validate on submit.
@@ -596,7 +614,7 @@ The practical point: if you need the latest value inside the handler, use `next`
 
 One form instance for the whole flow, so values persist across steps and one schema describes the final shape. Each step validates only its own fields with `trigger(['email', 'password'])` before moving on. The steps can be screens in a stack (so back works naturally and each step is deep-linkable) with the form provided through `FormProvider` above the stack, or sub-views of one screen when the flow is short.
 
-Persist the draft (MMKV or another fast store) on change with a debounce, so a killed app resumes where the user left. Keep server side effects at the end, or make each step's side effect idempotent. A per-step zod schema can be composed with `schema.pick` or by defining step schemas and merging them for the final submit.
+Persist the draft (MMKV or another fast store) on change with a debounce, so a killed app resumes where the user left. Keep server side effects at the end, or make each step's side effect idempotent. Per-step zod schemas are best defined first and merged for the final submit. `schema.pick` also works, but only on a plain object schema: zod 4 throws when the schema has a refinement such as the matching-passwords rule, so add refinements last.
 
 > [!SENIOR]
 > In a production onboarding flow I also think about analytics (drop-off per step), experiments (steps reordered by flags), and resumption across devices. Putting the step order in configuration rather than navigation code, with each step a self-contained component bound to a slice of the schema, is what lets product iterate without rewriting the flow.
@@ -648,30 +666,36 @@ List the problems and rewrite it.
 
 #### Solution
 
-Problems: `blurOnSubmit` no longer exists in React Native 0.89; no keyboard types, autofill hints, `secureTextEntry` or `autoCapitalize="none"` on the email; no labels for accessibility; tapping the button with the keyboard open needs two taps because the `ScrollView` does not persist taps; `KeyboardAvoidingView` inside a `ScrollView` with no offset is unreliable; `setForm({ ...form, ... })` reads a possibly stale snapshot; no submission state, so double taps send two requests; no error handling.
+Problems: `blurOnSubmit` no longer exists in React Native 0.89; no keyboard types, autofill hints, `secureTextEntry` or `autoCapitalize="none"` on the email; no labels for accessibility; tapping the button with the keyboard open needs two taps because the `ScrollView` does not persist taps; `KeyboardAvoidingView` inside a `ScrollView` with no offset is unreliable; `setForm({ ...form, ... })` reads a possibly stale snapshot; no submission state, so double taps send two requests; no error handling, so a rejected `login` is an unhandled rejection.
 
 ```tsx
 import { useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text, TextInput } from 'react-native';
+import { ActivityIndicator, Pressable, Text, TextInput, type TextInputInstance } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 export function Login({ login }: { login: (email: string, password: string) => Promise<void> }) {
   // Uncontrolled: values only matter on submit.
   const email = useRef('');
   const password = useRef('');
-  const passwordRef = useRef<TextInput>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
+  const inFlight = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function submit() {
-    if (submitting) return;                         // ignore double taps
+    // A ref, not the state: two taps can arrive before the next render.
+    if (inFlight.current) return;
+    inFlight.current = true;
     setSubmitting(true);
     setError(null);
     try {
       await login(email.current.trim(), password.current);
-    } catch {
-      setError('Email or password is incorrect');
+    } catch (e) {
+      // Only blame the credentials when the server did; offline is not a wrong password.
+      const rejected = e instanceof Error && e.message === 'INVALID_CREDENTIALS';
+      setError(rejected ? 'Email or password is incorrect' : 'Could not log in. Check your connection and try again.');
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }
@@ -733,40 +757,39 @@ export function useUsernameAvailability(
   username: string,
   check: (name: string, signal: AbortSignal) => Promise<boolean>,
 ): Availability {
-  const [state, setState] = useState<Availability>({ status: 'idle' });
+  const name = username.trim();
+  // The answer is stored with the name it belongs to.
+  const [result, setResult] = useState<Availability & { name: string }>({ name: '', status: 'idle' });
 
   useEffect(() => {
-    const name = username.trim();
-    if (name.length < 3) {
-      setState({ status: 'idle' });
-      return;
-    }
+    if (name.length < 3) return;
     const controller = new AbortController();
     const timer = setTimeout(async () => {
-      setState({ status: 'checking' });
       try {
         const available = await check(name, controller.signal);
         // check() must pass the signal to fetch, so an aborted request rejects here.
         if (controller.signal.aborted) return;
-        setState({ status: available ? 'available' : 'taken' });
+        setResult({ name, status: available ? 'available' : 'taken' });
       } catch {
         if (controller.signal.aborted) return;   // superseded by newer input
-        setState({ status: 'error' });
+        setResult({ name, status: 'error' });
       }
     }, 400);
 
-    // Runs when username changes or the component unmounts.
+    // Runs when the name changes or the component unmounts.
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [username, check]);
+  }, [name, check]);
 
-  return state;
+  if (name.length < 3) return { status: 'idle' };
+  // Derived, so "available" for the previous name never shows for the new one.
+  return { status: result.name === name ? result.status : 'checking' };
 }
 ```
 
-The effect cleanup is the whole trick: each new value clears the pending timer and aborts the previous request, so only the latest input can update state. `check` must be stable (memoised or defined outside the component), or the effect restarts every render. With `react-hook-form`, feed it `useWatch({ control, name: 'username' })` and surface "taken" through `setError`. Effect races are covered in the async patterns and races topic.
+The effect cleanup is the whole trick: each new value clears the pending timer and aborts the previous request, so only the latest input can update state. The other half is the return value: an answer counts only for the name it was asked for, so the UI shows "checking" from the first new keystroke instead of a stale "available". `check` must be stable (memoised or defined outside the component), or the effect restarts every render. With `react-hook-form`, feed it `useWatch({ control, name: 'username' })` and surface "taken" through `setError`. Effect races are covered in the async patterns and races topic.
 
 ### Problem 3: Keyboard-safe bottom sheet with an input
 

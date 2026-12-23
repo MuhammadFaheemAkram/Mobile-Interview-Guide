@@ -37,7 +37,7 @@ flowchart LR
 
 In a React Native app, **Metro never type-checks**. It runs Babel, which removes type annotations file by file and compiles JSX. A file with type errors still bundles and runs. Type checking happens in the editor (the TypeScript language service) and in CI with `tsc --noEmit`. A project without a type-check step in CI is relying on developers to notice red squiggles.
 
-Babel compiling one file at a time also restricts which TypeScript features you can use. Features that need type information to emit code (re-exporting a type without `export type`, `const enum` across files) do not work reliably. The `isolatedModules` setting makes the checker reject them; TypeScript 5.8 added `erasableSyntaxOnly`, which goes further and rejects any syntax that is not pure annotation (enums, namespaces with values, constructor parameter properties), so code can be "type-stripped" by any tool.
+Babel compiling one file at a time also restricts which TypeScript features you can use. Features that need type information to emit code (re-exporting a type without `export type`, using a `const enum` that exists only in a `.d.ts` file) do not work reliably. The `isolatedModules` setting makes the checker reject them; TypeScript 5.8 added `erasableSyntaxOnly`, which goes further and rejects any syntax that is not pure annotation (enums, namespaces with values, constructor parameter properties), so code can be "type-stripped" by any tool.
 
 Because types are erased:
 
@@ -68,7 +68,7 @@ Compatibility is decided by **members**, not names or declarations. A type `S` i
 
 The flip side: two IDs that are both `string` (`UserId` and `OrderId` as aliases) are interchangeable, so passing an order ID where a user ID is expected compiles. The fix is a **branded type**, covered in the TypeScript Advanced Types for React topic.
 
-### Excess property checks: the one non-structural rule
+### Excess property checks: a non-structural rule
 
 ```typescript
 interface Options { timeoutMs?: number; retries?: number }
@@ -114,7 +114,7 @@ TypeScript tracks narrowing through control flow:
 | `assertIsUser(x)` where it is `asserts x is User` | An **assertion function**: narrows for the rest of the scope |
 | `arr.filter((x) => x !== undefined)` | An **inferred type predicate** (TypeScript 5.5+) |
 
-Narrowing is reset when something could have changed the value: a narrowed property of an object is widened again after a function call that might mutate it, and narrowing does not survive into a callback that runs later.
+Narrowing is reset when you **assign** to the variable or property. It is not reset by a function call, even one that mutates the object, so a narrowed property can be out of date (one more deliberate hole). Inside a callback, a narrowed object property is wide again, while a `const`, or a parameter or `let` that is not reassigned later (TypeScript 5.4+), stays narrowed.
 
 ### `any`, `unknown`, `never` and `void`
 
@@ -126,7 +126,7 @@ flowchart TD
 ```
 
 - **`unknown`** is the safe top type. Any value can be assigned to it, but you can do nothing with it until you narrow. It is the right type for JSON, `catch` variables and anything from outside.
-- **`any`** turns checking off: it is assignable to and from everything, and any property access is allowed. It spreads: the result of operations on `any` is `any`. Use it only at carefully contained boundaries.
+- **`any`** turns checking off: it is assignable to and from everything (except to `never`), and any property access is allowed. It spreads: the result of operations on `any` is `any`. Use it only at carefully contained boundaries.
 - **`never`** is the bottom type: no value has it. A function that always throws or loops returns `never`, an impossible branch has type `never`, and assigning a value to `never` is how you check exhaustiveness.
 - **`void`** is the return type of a function whose result should be ignored. A function type returning `void` accepts functions that return something (so `arr.forEach(x => list.push(x))` is fine); a declared `function f(): void` cannot return a value.
 
@@ -203,7 +203,7 @@ import { Pressable, StyleSheet, Text, type PressableProps } from 'react-native';
 type ButtonVariant = 'primary' | 'secondary' | 'danger';
 
 // Props: an explicit type, extending the platform props we forward.
-type ButtonProps = Omit<PressableProps, 'children'> & {
+type ButtonProps = Omit<PressableProps, 'children' | 'style'> & {
   title: string;
   variant?: ButtonVariant;          // optional: defaults below
   loading?: boolean;
@@ -270,7 +270,7 @@ import { z } from 'zod';
 const UserSchema = z.object({
   id: z.string(),
   name: z.string(),
-  email: z.string().email().optional(),
+  email: z.email().optional(),       // Zod 4 syntax
 });
 export type ApiUser = z.infer<typeof UserSchema>;   // the static type comes from the schema
 
@@ -334,8 +334,8 @@ This is the TypeScript equivalent of Swift's exhaustive `switch` over an enum, e
 ```typescript
 // A numeric enum generates a runtime object with reverse mapping.
 enum Direction { Up, Down }          // Direction[0] === 'Up'
-// A const enum is inlined by tsc, but Babel compiles files in isolation
-// and cannot inline across files: avoid with isolatedModules.
+// A const enum is inlined by tsc, but Babel compiles it like a normal enum, so the
+// benefit is lost, and one that exists only in a .d.ts file has no runtime object.
 
 // Preferred in React Native codebases: a union, or an `as const` object when you
 // also need the values at runtime (to iterate, or to show in a picker).
@@ -404,7 +404,7 @@ At build time there are two separate things. Metro uses Babel to strip type anno
 
 At runtime TypeScript does nothing: types are erased. The code on Hermes is plain JavaScript. So there is no runtime type information: no checking an object against an interface, no reified generics, and nothing validates JSON from the server.
 
-The consequences I design around: CI must run the type checker, because the build will not; any value from outside the app (network, storage, native modules, deep links) is typed as `unknown` and validated at the boundary; and I avoid TypeScript features that need cross-file type information to emit code, like `const enum`, because Babel compiles files in isolation. `isolatedModules`, `verbatimModuleSyntax` or `erasableSyntaxOnly` enforce that.
+The consequences I design around: CI must run the type checker, because the build will not; any value from outside the app (network, storage, native modules, deep links) is typed as `unknown` and validated at the boundary; and I avoid TypeScript features that need cross-file type information to emit code, like a `const enum` from a library's `.d.ts` file, because Babel compiles files in isolation. `isolatedModules`, `verbatimModuleSyntax` or `erasableSyntaxOnly` enforce that.
 
 ### Q2. What is structural typing? How does it differ from Swift and Dart?
 
@@ -452,7 +452,7 @@ A union type like `string | number` or `Success | Failure` only lets you use mem
 
 The constructs: `typeof` for primitives; `instanceof` for classes (it needs a runtime class, so not interfaces); `in` for property presence; equality and truthiness checks, including against `null` and `undefined`; checks on a **discriminant** property with literal types, such as `if (state.status === 'error')`; user-defined type predicates (`function isUser(x: unknown): x is User`); and assertion functions (`asserts x is User`) that narrow for the rest of the scope. Since TypeScript 5.5, simple filter callbacks like `x => x !== undefined` infer a type predicate automatically, so `array.filter` narrows the result.
 
-Narrowing has limits: it is reset after calls that might mutate a narrowed property, and it does not carry into callbacks that run later, because the value might have changed by then. When a narrowed value is used in a closure, I copy it into a `const` first.
+Narrowing has limits. A narrowed object property does not stay narrowed inside a callback, because the value might have changed by the time it runs; neither does a variable that is reassigned later. And a function call does not reset it, so if that call mutates the object, the narrowed type is wrong. When a narrowed value is used in a closure, I copy it into a `const` first.
 
 ### Q7. `interface` or `type`? What are the real differences?
 
@@ -504,7 +504,7 @@ A common symptom of widening is an error like "Type 'string' is not assignable t
 
 They work, but I default to string literal unions, plus an `as const` object when I need the values at runtime.
 
-The reasons: enums are one of the few TypeScript features that generate JavaScript, so they are not pure type annotations (TypeScript 5.8's `erasableSyntaxOnly` rejects them, which matters if you want any tool to be able to strip types). Numeric enums are not type-safe in older TypeScript versions and generate reverse mappings that surprise people. `const enum` is inlined by `tsc` but cannot be handled correctly by Babel across files, so it is effectively unusable in a Metro project with `isolatedModules`. String enums are nominal, so a plain `'card'` from JSON is not assignable to `PaymentMethod.Card`, which adds conversions at every API boundary.
+The reasons: enums are one of the few TypeScript features that generate JavaScript, so they are not pure type annotations (TypeScript 5.8's `erasableSyntaxOnly` rejects them, which matters if you want any tool to be able to strip types). Numeric enums are not type-safe in older TypeScript versions and generate reverse mappings that surprise people. `const enum` is inlined by `tsc`, but Babel compiles it like a normal enum, so in a Metro project it brings no benefit, and one that exists only in a `.d.ts` file does not work at all. String enums are nominal, so a plain `'card'` from JSON is not assignable to `PaymentMethod.Card`, which adds conversions at every API boundary.
 
 Literal unions are erased completely, work directly with JSON and switch statements, and give exhaustiveness checks with `never`. The `as const` object pattern gives named constants and an iterable list of values with one source of truth.
 
@@ -514,14 +514,16 @@ Literal unions are erased completely, work directly with JSON and switch stateme
 type Product = { id: string; price: number };
 
 async function loadProducts(): Promise<Product[]> {
-  const res = await fetch('/products');
+  const res = await fetch('https://api.example.com/products');
   return res.json();
 }
 
-const total = (await loadProducts()).reduce((sum, p) => sum + p.price, 0);
+async function cartTotal() {
+  return (await loadProducts()).reduce((sum, p) => sum + p.price, 0);
+}
 ```
 
-It compiles, but nothing checks the data. `res.json()` returns `Promise<any>`, and returning `any` from a function declared to return `Promise<Product[]>` satisfies the checker silently. If the backend sends `price` as a string ("12.50"), `sum + p.price` concatenates strings and `total` becomes "012.50...", with no error anywhere. It also ignores HTTP errors, because `fetch` does not reject on 4xx and 5xx.
+It compiles, but nothing checks the data. `res.json()` returns `Promise<any>`, and returning `any` from a function declared to return `Promise<Product[]>` satisfies the checker silently. If the backend sends `price` as a string ("12.50"), `sum + p.price` concatenates strings and the total becomes "012.50...", with no error anywhere. It also ignores HTTP errors, because `fetch` does not reject on 4xx and 5xx.
 
 The fix is to treat the body as `unknown` and validate it at the boundary, checking the status first:
 
@@ -532,7 +534,7 @@ const ProductSchema = z.object({ id: z.string(), price: z.number() });
 type Product = z.infer<typeof ProductSchema>;
 
 async function loadProducts(): Promise<Product[]> {
-  const res = await fetch('/products');
+  const res = await fetch('https://api.example.com/products');
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const body: unknown = await res.json();
   return z.array(ProductSchema).parse(body);   // throws with a precise path on bad data
@@ -608,9 +610,9 @@ TypeScript 6.0, released in March 2026, was the last compiler written in JavaScr
 
 For a React Native app, the bundling side does not change at all, because Metro uses Babel to strip types. What changes is type checking in CI and editors: a full `tsc --noEmit` on a large monorepo goes from minutes to seconds, which makes it practical to type-check on every commit.
 
-The catch is tooling that imports the `typescript` package as a library. TypeScript 7.0 shipped without the programmatic API, with a new one planned for 7.1, so typescript-eslint with type-aware rules, some codegen and documentation tools must stay on 6.0 through the compatibility package that installs alongside 7.0.
+The catch is tooling that imports the `typescript` package as a library. TypeScript 7.0 shipped without a programmatic API. TypeScript 7.1 (December 2026) added one, but it is new, not the old one ported, so tools such as typescript-eslint, codegen and documentation generators must be rewritten for it. Until each tool supports 7.x, it needs TypeScript 6.0 installed alongside.
 
-My adoption plan: first move to 6.0 and fix deprecations, because 7.0 has the same semantics, so that is where the real work is. Then run 7.0's `tsc` in CI next to 6.0 for a while and compare results, while keeping 6.0 for lint and other API consumers. Then switch editors and CI, and remove 6.0 when the tools that need the API support 7.x.
+My adoption plan: first move to 6.0 and fix deprecations, because 7.0 has the same semantics, so that is where the real work is. Then run the 7.x `tsc` in CI next to 6.0 for a while and compare results, while keeping 6.0 for lint and other API consumers. Then switch editors and CI, and remove 6.0 when the tools that need the API support 7.x.
 
 ### Q20. Your team inherits a large React Native codebase with `strict` off and hundreds of `any`s. How do you raise type safety without stopping feature work?
 
@@ -797,4 +799,4 @@ Each strict error pointed at a real bug: the original `greeting()` crashes befor
 - Generics are erased: no runtime `T`, and `parse<User>()` validates nothing. Validate with schemas and derive types from them.
 - `strict` (default from TypeScript 6.0) plus `noUncheckedIndexedAccess`, `verbatimModuleSyntax`, `noImplicitOverride`. Prefer literal unions or `as const` objects over enums; avoid `const enum` with Babel.
 - Know the unsound spots: `any`, `as`, `!`, unchecked indexing, method bivariance, array covariance, unvalidated JSON.
-- TypeScript 6.0 (March 2026) changed defaults and deprecated old options; TypeScript 7.0 (July 2026) is the native Go compiler with the same semantics, but no programmatic API yet, so API-based tools stay on 6.0 for now.
+- TypeScript 6.0 (March 2026) changed defaults and deprecated old options; TypeScript 7.0 (July 2026) is the native Go compiler with the same semantics. Its new programmatic API arrived only in 7.1 (December 2026), so check whether API-based tools such as typescript-eslint support it, and keep 6.0 for those that do not.

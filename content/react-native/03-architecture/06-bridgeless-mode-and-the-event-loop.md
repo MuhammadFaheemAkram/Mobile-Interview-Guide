@@ -18,7 +18,7 @@ The timeline matters in interviews:
 - 0.82 made the New Architecture the only architecture; the old opt-out flags are ignored.
 - 0.89 removed the remaining bridgeless switches on Android (`bridgelessEnabled` and friends in `DefaultNewArchitectureEntryPoint`) and many `RCTBridge` initialisers and accessors on iOS. Bridgeless is simply how React Native runs.
 
-Interviewers use this topic to separate people who know React Native's API from people who can predict its behaviour: what prints first, why a tooltip flickers, why two `setState` calls in two `setTimeout`s render twice, why an infinite promise chain freezes the UI, and what `setImmediate` actually does today. This topic covers the model; the JavaScript-level event loop (call stack, task queue, promise mechanics) is in the Event Loop, Microtasks and Timers topic, and thread-level concerns are in the Threading Model topic.
+Interviewers use this topic to separate people who know React Native's API from people who can predict its behaviour: what prints first, why a tooltip flickers, whether two `setState` calls in two `setTimeout`s render once or twice, why an infinite promise chain freezes the UI, and what `setImmediate` actually does today. This topic covers the model; the JavaScript-level event loop (call stack, task queue, promise mechanics) is in the Event Loop, Microtasks and Timers topic, and thread-level concerns are in the Threading Model topic.
 
 > [!NOTE]
 > **Coming from Flutter or iOS:** Flutter's Dart isolate has the same shape: an event queue and a microtask queue that is drained completely before the next event, followed by frame callbacks when the engine asks for a frame. On iOS, think of the main run loop: one source handled per turn, with `CATransaction` committing UI changes at the end of the turn. React Native's JS thread now behaves like that: one task, all microtasks, then one atomic UI update.
@@ -34,7 +34,7 @@ Interviewers use this topic to separate people who know React Native's API from 
 | UI updates | `UIManager` module, batched JSON commands | Fabric: C++ shadow tree, render, commit and mount (see the Fabric topic) |
 | Timers | A native `Timing` module called over the bridge | Timers implemented in C++ and bound directly into the runtime |
 | Microtasks | Polyfilled with timers or `setImmediate` | Native microtask queue in Hermes, drained by the runtime scheduler |
-| Ordering of JS work | "Whatever arrives over the bridge next", plus `batchDidComplete` hooks | `RuntimeScheduler`: a priority queue of tasks with a defined loop |
+| Ordering of JS work | "Whatever arrives over the bridge next", plus `batchDidComplete` hooks | `RuntimeScheduler`: a queue of tasks ordered by priority-based deadlines, with a defined loop |
 | Events from native | Serialised messages | Fabric event dispatch scheduled as tasks; W3C-style propagation by default since 0.88 |
 | Errors | Bridge-level red box plumbing | C++ JS error handler, reported to native and to LogBox |
 
@@ -86,12 +86,12 @@ flowchart TD
   E --> A
 ```
 
-1. **Select a task.** Expired tasks first; otherwise by priority, then in the order scheduled. Priorities are React's scheduler priorities: immediate, user-blocking, normal, low and idle.
+1. **Select a task.** The task with the earliest expiration time, which is the time it was scheduled plus a timeout set by its priority; ties run in the order scheduled. Priorities are React's scheduler priorities: immediate (0 ms), user-blocking (250 ms), normal (5 s), low (10 s) and idle (5 min). So urgent work normally goes first, but old low-priority work cannot starve forever.
 2. **Run it** to completion. JavaScript is never preempted mid-task.
 3. **Drain microtasks.** Promise reactions, `queueMicrotask` callbacks and anything they enqueue, until the queue is empty. A microtask that enqueues another microtask runs in the same drain, so an infinite microtask chain never lets the loop continue.
 4. **Update the rendering.** If the task or its microtasks produced React commits, Fabric now tells the host platform to apply the mutations, all together.
 
-The consequence for UI is the key sentence to remember: **one loop iteration is one atomic UI update.** Everything a task and its microtasks change is painted together. Work in a separate task (a timer, a later native callback, a later event) becomes a separate UI update.
+The consequence for UI is the key sentence to remember: **one loop iteration is one atomic UI update.** Everything a task and its microtasks change is painted together. Work in a separate task (a timer, a later native callback, a later event) can become a separate UI update. The render that React schedules for an ordinary (default-priority) update is itself a separate task, so it may also combine updates from several earlier tasks.
 
 ### Where each API puts its callback
 
@@ -125,7 +125,7 @@ The render pipeline is render, commit, mount (covered in the Fabric Renderer and
 2. React runs **layout effects** (`useLayoutEffect`, ref callbacks) right after the commit. Layout is already computed, so `ref.current.getBoundingClientRect()` or `measure` return the new values synchronously.
 3. If a layout effect calls `setState`, React re-renders and re-commits **synchronously, inside the same task**.
 4. Only then, in the **update the rendering** step, Fabric mounts the latest committed tree on the UI thread. The intermediate tree from step 1 is never painted.
-5. **Passive effects** (`useEffect`) run after that, typically in a later task. A `setState` there produces another render and another mount: the user can see one frame of the earlier state.
+5. **Passive effects** (`useEffect`) run after that, typically in a later task. A `setState` there produces another render and another mount: the user can see one frame of the earlier state. (When the render came from a discrete event such as a tap, React flushes passive effects at the end of the commit instead, but do not rely on that for layout.)
 
 ```mermaid
 sequenceDiagram
@@ -207,7 +207,9 @@ export function BatchingDemo() {
   };
 
   const separateTasks = () => {
-    // Two tasks: two renders, two commits, two UI updates.
+    // Two tasks: React may render once or twice. Each callback only schedules a
+    // default-priority render, which is a task of its own. If both timers fire
+    // before that task runs, the updates are combined into one render.
     setTimeout(() => setA((x) => x + 1), 0);
     setTimeout(() => setB((x) => x + 1), 0);
   };
@@ -238,12 +240,12 @@ export function BatchingDemo() {
 
 ```tsx
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions, type ViewInstance } from 'react-native';
 
 type Props = { label: string; children: ReactNode };
 
 export function TooltipAnchor({ label, children }: Props) {
-  const anchorRef = useRef<View>(null);
+  const anchorRef = useRef<ViewInstance>(null);
   const [top, setTop] = useState<number | null>(null);
   const { height: windowHeight } = useWindowDimensions();
 
@@ -276,7 +278,7 @@ const styles = StyleSheet.create({
 });
 ```
 
-With `useEffect` instead of `useLayoutEffect`, the first mount would show the anchor without the tooltip (or the tooltip at a default position), and the corrected position would arrive in a later update.
+With `useEffect` instead of `useLayoutEffect`, the first mount would show the anchor without the tooltip (or the tooltip at a default position), and the corrected position could arrive in a later, visible update.
 
 ### Chunking that yields, and chunking that does not
 
@@ -309,7 +311,7 @@ export function indexRowsYielding(rows: Row[], index: Map<string, Row>): Promise
 export function indexRowsWhenIdle(rows: Row[], index: Map<string, Row>): Promise<void> {
   return new Promise((resolve) => {
     let i = 0;
-    const step = (deadline: IdleDeadline) => {
+    const step = (deadline: { timeRemaining: () => number }) => {
       while (i < rows.length && deadline.timeRemaining() > 2) {
         index.set(rows[i].id, rows[i]);
         i++;
@@ -359,7 +361,7 @@ For "after the screen transition finished" specifically, the navigation library'
 > "`useLayoutEffect` is the same as `useEffect` in React Native." It was close to true on the legacy architecture, where layout was async and React's layout effects ran before layout existed. With the New Architecture, layout effects run after Fabric computed layout and before mount, so they can measure synchronously and correct the UI before paint.
 
 > [!TRAP]
-> "Two `setState` calls always render once." Only within the same task (and its microtasks) are they batched into one visible update. Two separate `setTimeout` callbacks, or two separate native events, are two tasks and two UI updates.
+> "Two `setState` calls always render once." That is guaranteed only within the same synchronous handler. Across separate tasks (two `setTimeout` callbacks, two native events) React may render once or twice, depending on whether its render task runs in between, so do not rely on either.
 
 > [!WARNING]
 > Heavy work in `useLayoutEffect` blocks paint. It runs before mount by design, so a 50 ms calculation there delays the frame by 50 ms. Use it only for measurement and small corrections.
@@ -383,9 +385,9 @@ Removing it did three things. It shortened startup by deleting a whole initialis
 
 ### Q3. Describe React Native's event loop processing model.
 
-All JavaScript runs as tasks on the JS thread, scheduled by a C++ runtime scheduler with priorities. Each iteration of the loop selects the next task (expired first, then by priority, then in order), runs it to completion, drains the microtask queue completely, and then, if any React commits are pending, performs the "update the rendering" step, where Fabric mounts all pending changes on the UI thread together.
+All JavaScript runs as tasks on the JS thread, scheduled by a C++ runtime scheduler with priorities. Each iteration of the loop selects the next task (earliest expiration time, which depends on its priority), runs it to completion, drains the microtask queue completely, and then, if any React commits are pending, performs the "update the rendering" step, where Fabric mounts all pending changes on the UI thread together.
 
-It follows the HTML standard's event loop processing model, which is why React DOM and React Native now behave alike. The main consequence: one iteration is one atomic UI update. Everything a task and its microtasks change appears together; work in a separate task appears as a separate update.
+It follows the HTML standard's event loop processing model, which is why React DOM and React Native now behave alike. The main consequence: one iteration is one atomic UI update. Everything a task and its microtasks change appears together; work in a separate task can appear as a separate update.
 
 ### Q4. What does this print in a current React Native app?
 
@@ -415,7 +417,9 @@ Use `useEffect` for everything else: data fetching, subscriptions, analytics, ti
 
 ### Q7. Two `setState` calls in two separate `setTimeout` callbacks: how many renders and how many UI updates?
 
-Two of each. Each timer callback is its own task. React batches all updates that happen within one task and its microtasks, so the first timer produces one render, a commit and a mount in that iteration's rendering step; the second timer produces another. The user can see the intermediate state for a frame.
+Up to two of each, but not guaranteed. Each timer callback is its own task, so nothing forces the two updates together. However, a `setState` in a timer has default priority: the callback does not render, it only schedules a render as a separate, normal-priority task. If that task runs before the second timer, you get two renders and two UI updates. If both timers fire first, React finds two pending updates of the same priority and renders once.
+
+In React Native two zero-delay timers usually fire back to back in the same frame, as immediate-priority tasks that go ahead of React's render, so a single render is the likely result there. With clearly different delays you get two. The senior answer is "do not depend on either".
 
 If both `setState` calls are in the same synchronous part of the handler, they are batched into one render and mounted in one rendering step. Be careful with `await` in handlers: code after an `await` is no longer running inside the event, so React gives its updates default priority and schedules the render as a separate scheduler task, which usually means a separate visible update. If you need two values to change together, put them in one state object or one reducer action, or update them in the same synchronous block.
 
@@ -519,9 +523,9 @@ const onPress = () => {
 Walk the loop:
 
 - **Task 1 (the press).** `setN(1)` and `setN(2)` only queue updates; nothing renders yet. The timer is scheduled as a future task, the microtask is queued, and `handler end` is logged. Then microtasks drain: React's own microtask (queued at the first `setN`, so before yours) renders once with `render 2`; the value 1 is never rendered. Your microtask logs `microtask, n in closure is 0`, because the closure captured the `n` of the render that created the handler. At the end of the iteration, the rendering step mounts `n = 2`.
-- **Task 2 (the timer).** `setN(3)` renders (`render 3`) and is mounted in that iteration's rendering step: a **second UI update**.
+- **Task 2 (the timer).** `setN(3)` is a default-priority update, so React schedules its render as one more task. That task logs `render 3`, and its rendering step mounts it: a **second UI update**. The first render was not delayed this way because a press is a discrete event, which React renders in a microtask.
 
-Logs: `handler end`, `render 2`, `microtask, n in closure is 0`, `render 3`. Two visible updates, final value 3. The interview points: updates in one task are batched; a microtask does not see new state because closures capture a render's snapshot; and a timer puts its update in a separate task, so it lands after, and visibly replaces, the first update. If the two values were meant to appear together, the timer is a bug.
+Logs: `handler end`, `render 2`, `microtask, n in closure is 0`, `render 3`. Two visible updates, final value 3. The interview points: updates in one task are batched; a microtask does not see new state because closures capture a render's snapshot; and a timer puts its update in a separate task, so here it lands after, and visibly replaces, the first update. If the two values were meant to appear together, the timer is a bug.
 
 ### Problem 2: Remove the flicker
 
@@ -531,10 +535,10 @@ A badge shows the number of unread messages and should shrink its font when the 
 
 ```tsx
 import { useLayoutEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, type TextInstance } from 'react-native';
 
 export function UnreadBadge({ count }: { count: number }) {
-  const textRef = useRef<Text>(null);
+  const textRef = useRef<TextInstance>(null);
   const [fontSize, setFontSize] = useState(14);
 
   // Reset when the content changes, then measure before paint.
@@ -604,8 +608,8 @@ declare function parseAndStore(row: string): void;
 ## Recap
 
 - Bridgeless mode removes the bridge object entirely: a React host initialises the runtime, TurboModules replace the registry, Fabric handles UI, and timers, microtasks and the scheduler are native C++ bindings. It is mandatory and no longer configurable as of 0.89.
-- The JS thread runs a web-aligned loop: select a task by priority, run it, drain all microtasks, then update the rendering by mounting pending Fabric commits.
-- One loop iteration is one atomic UI update; separate tasks (timers, native callbacks, events) are separate updates.
+- The JS thread runs a web-aligned loop: select a task by its priority-based deadline, run it, drain all microtasks, then update the rendering by mounting pending Fabric commits.
+- One loop iteration is one atomic UI update; separate tasks (timers, native callbacks, events) can be separate updates, unless React combines them in one later render.
 - Promises, `queueMicrotask` and, in bridgeless mode, `setImmediate` share one FIFO microtask queue; `setTimeout` and `requestIdleCallback` are tasks and actually yield.
 - React uses the native runtime scheduler; discrete updates are processed in microtasks, transitions as interruptible lower-priority tasks; automatic batching makes `unstable_batchedUpdates` a no-op.
 - Layout effects run after synchronous Fabric layout and before mount, so they can measure and correct the UI with no visible wrong frame; `useEffect` updates show up as a later update.

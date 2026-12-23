@@ -165,7 +165,7 @@ loose.secondary;             // allowed, type `#${string}`: the annotation widen
 The single most valuable advanced pattern in React code is modelling state as a union of variants rather than a bag of booleans:
 
 ```typescript
-// Before: 16 combinations of flags, most of them impossible
+// Before: 32 combinations of flags and optional fields, most of them impossible
 type BadState<T> = { isLoading: boolean; isError: boolean; error?: Error; data?: T; isEmpty: boolean };
 
 // After: exactly the states that can exist
@@ -620,7 +620,7 @@ A second trap: wrapping a generic component in `memo` loses the generic signatur
 
 ### Q9. How do you type context so that consumers never deal with `null`?
 
-`createContext` needs a default value. For contexts that have no sensible default (a session, a theme provider, a repository), create it as `createContext<T | null>(null)` and never export the context's raw consumer. Instead, export a hook that reads it with `use(Context)` or `useContext`, throws a descriptive error if the value is `null`, and returns `T`. Consumers then get the precise type, and a missing provider fails immediately in development with a clear message rather than as `undefined is not an object` deep in a component.
+`createContext` needs a default value. For contexts that have no sensible default (a session, a theme provider, a repository), create it as `createContext<T | null>(null)` and never export the context's raw consumer. Instead, export a hook that reads it with `use(Context)` or `useContext`, throws a descriptive error if the value is `null`, and returns `T`. Consumers then get the precise type, and a missing provider fails immediately in development with a clear message rather than as `Cannot read property 'userId' of null` deep in a component.
 
 In React 19 the provider can be written `<SessionContext value={session}>`, without `.Provider`. I usually wrap this in a `createStrictContext<T>(name)` helper that returns the context and the hook as a tuple with `as const`. For performance-sensitive values, split the context so frequently changing values do not re-render everything; that is covered in the Context topic.
 
@@ -636,7 +636,7 @@ What the types do not protect: params from **deep links**, which are parsed from
 
 `ReactElement` is an element object, what JSX creates: `{ type, props, key }`. In React 19 its `props` default to `unknown` instead of `any`. `React.JSX.Element` is what a JSX expression evaluates to; React 19 types removed the global `JSX` namespace in favour of `React.JSX`.
 
-In practice: type `children` as `ReactNode`; type slots that must be an element (for example to clone it) as `ReactElement`; and let component return types be inferred. One React Native-specific point: the type `ReactNode` allows strings, but in React Native a string must be inside `<Text>`. If a component renders `children` inside a `View`, type them more narrowly or wrap strings, otherwise a caller passing text gets a runtime error the type allowed.
+In practice: type `children` as `ReactNode`; type slots that must be an element (for example to clone it) as `ReactElement`; and let component return types be inferred. One React Native-specific point: the type `ReactNode` allows strings, but in React Native a string must be inside `<Text>`. If a component renders `children` inside a `View`, type them more narrowly or wrap strings, otherwise a caller passing text gets a "Text strings must be rendered within a `<Text>` component" error at runtime that the type allowed.
 
 ### Q12. How do you type a custom hook that returns a tuple?
 
@@ -840,7 +840,7 @@ function useSignUpFields() {
 }
 ```
 
-`StringKeys` is the mapped-type filter pattern: map each key to itself when its value is a string, otherwise to `never`, then index with `keyof T` to collect the union. The `-?` removes optionality so optional keys do not contribute `undefined` to the result. `NonNullable` lets optional strings count. The `as string` is safe because `K` is restricted to string-valued keys and we default with `?? ''`. In production, react-hook-form with a zod resolver gives this and validation, covered in the Forms, Text Input & Keyboard topic; the exercise shows you understand what such libraries do with types.
+`StringKeys` is the mapped-type filter pattern: map each key to itself when its value is a string, otherwise to `never`, then index with `keyof T` to collect the union. The `-?` removes optionality so optional keys do not contribute `undefined` to the result. `NonNullable` lets optional strings count. One gap to mention: a literal union such as `'light' | 'dark'` also extends `string`, so `field` would accept it and could write free text into it; add a `string extends NonNullable<T[K]>` check to exclude those. The `as string` is safe because `K` is restricted to string-valued keys and we default with `?? ''`. In production, react-hook-form with a zod resolver gives this and validation, covered in the Forms, Text Input & Keyboard topic; the exercise shows you understand what such libraries do with types.
 
 ### Problem 3: Make impossible states unrepresentable in a payment flow
 
@@ -893,7 +893,8 @@ export function transition(state: Payment, event: PaymentEvent): Payment {
       }
       return state;                               // ignore double taps while processing
     case 'failed':
-      if (event.type === 'retry' && state.attempts < MAX_ATTEMPTS) {
+      if (state.attempts >= MAX_ATTEMPTS) return state; // applies to a new card too
+      if (event.type === 'retry') {
         return { step: 'processing', cardToken: state.cardToken, attempts: state.attempts + 1 };
       }
       return event.type === 'submitCard'
@@ -931,7 +932,7 @@ export function PaymentStatus({ payment }: { payment: Payment }) {
 }
 ```
 
-What the redesign buys: a receipt cannot exist without success, an error cannot coexist with a receipt, processing always has a card token, and the terminal state cannot be left. The transition function is a pure state machine, trivially unit-testable, and it ignores events that are invalid for the current step (a second tap on Pay while processing). Branded `CardToken` and `ReceiptId` stop an order ID or raw card data from being passed where a token is expected. For complex flows, the same model maps directly onto XState, covered in the Design Patterns in TypeScript & React topic. Senior follow-up: persist this state across app restarts and make the server call idempotent, so a crash during `processing` does not charge twice.
+What the redesign buys: a receipt cannot exist without success, an error cannot coexist with a receipt, processing always has a card token, and the terminal state cannot be left. The transition function is a pure state machine, trivially unit-testable, and it ignores events that are invalid for the current step (a second tap on Pay while processing). Branded `CardToken` and `ReceiptId` stop an order ID or raw card data from being passed where a token is expected. For complex flows, the same model maps directly onto XState, covered in the Design Patterns in TypeScript & React topic. Senior follow-up: a timeout or lost connection is not `declined`. The outcome is unknown, so stay in `processing` and check the payment's status, or resend with the same idempotency key. Save that key with the state before the first send, so a crash during `processing` does not charge twice; only a new attempt after a definite decline gets a new key.
 
 ## Recap
 

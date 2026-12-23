@@ -87,7 +87,7 @@ In the default setup the commit runs on the JS thread right after React's render
 
 ### Mount phase
 
-On the main thread, at the next frame:
+Mounting runs on the main thread, at the next frame. (One current detail: on Android the diff in step 1 is computed earlier, on the thread that committed, and only the resulting mutations are handed to the main thread.)
 
 1. **Diff**: compute mutations between the previously mounted tree and the next tree. Mutation types are `Create`, `Delete`, `Insert`, `Remove` and `Update`. Because nodes are immutable, the differ can skip whole subtrees by comparing pointers: if a child is the same object in both trees, nothing below it changed.
 2. **View flattening** happens inside the differ: nodes that only affect layout are left out of the host hierarchy, and their offsets are folded into their children's positions.
@@ -157,7 +157,7 @@ The React Native threading model documentation describes the main cases:
 | Discrete event interrupting a render | Render runs synchronously on the UI thread |
 | C++ state update | Starts on the UI thread and skips the render phase |
 
-You do not control these choices from application code, but knowing they exist explains why Fabric needed immutable trees: the same pipeline must be safe on several threads.
+These are capabilities of the renderer: an ordinary tap or scroll event is still queued to the JS thread and rendered there. You do not control these choices from application code, but knowing they exist explains why Fabric needed immutable trees: the same pipeline must be safe on several threads.
 
 ### Synchronous layout access
 
@@ -275,7 +275,7 @@ export function YogaDefaults() {
   return (
     // flexDirection defaults to 'column': children stack vertically.
     <View style={{ flex: 1, padding: 16, gap: 8 }}>
-      {/* flexShrink defaults to 0: this wide box overflows instead of shrinking. */}
+      {/* flexShrink defaults to 0: these wide boxes overflow instead of shrinking. */}
       <View style={{ flexDirection: 'row' }}>
         <View style={{ width: 300, height: 40, backgroundColor: 'teal' }} />
         <View style={{ width: 300, height: 40, backgroundColor: 'coral' }} />
@@ -381,7 +381,7 @@ The old root is never modified. If the transaction loses a race, it runs again w
 > Huge flat screens (thousands of nodes, typical on iPad dashboards) make commits and mounts expensive: Yoga, text measurement and the diff all scale with node count. Virtualise long content, avoid rendering offscreen content, and keep rarely changing parts memoised so React does not clone them.
 
 > [!TRAP]
-> "`setNativeProps` is the fast path in Fabric." In Fabric it updates the native view outside React's tree, so the next React commit can overwrite it, and it does not update the shadow tree's view of the world. Prefer state, or animation libraries that integrate with the renderer (the shared animation backend, Reanimated).
+> "`setNativeProps` is the fast path in Fabric." In Fabric it clones the node with the new props and commits the shadow tree again, layout included, so it only saves React's render. React does not know about the value, and Fabric keeps applying it over later commits until React sends a new value for that same prop. Prefer state, or animation libraries that integrate with the renderer (the shared animation backend, Reanimated).
 
 > [!TRAP]
 > "Events bubble the way React web does, so it was always like this." Before 0.88 React Native emulated propagation with a plugin system. Since 0.88 the W3C `EventTarget` path is the default. The props and event objects look the same, but code that reached into the old plugin internals can break.
@@ -404,7 +404,7 @@ The differences matter: Flutter's RenderObjects are mutable and marked dirty, wh
 
 **Render** runs on the JS thread: React calls components, and for host components it creates or clones shadow nodes through JSI, sharing every unchanged subtree. **Commit** follows `completeRoot`: Yoga computes layout for the new tree, cloning nodes whose layout changed, and the tree is promoted as the next tree with a new revision. By default this also happens on the JS thread, though the renderer allows commits from other threads. **Mount** runs on the main thread at the next frame: the differ compares the rendered tree with the next tree, applies view flattening, emits `Create`, `Insert`, `Update`, `Remove` and `Delete` mutations, promotes the next tree to rendered, and the platform layer applies the mutations to real views.
 
-Two exceptions are worth naming: C++ state updates, like a scroll offset, start on the UI thread and skip render; and urgent discrete events can run the pipeline synchronously on the UI thread.
+Two exceptions are worth naming: C++ state updates, like a scroll offset, start on the UI thread and skip render; and the renderer is able to run the whole pipeline synchronously on the UI thread for an urgent event, although ordinary taps still go through the JS thread.
 
 ### Q4. Why are shadow trees immutable? What does it buy?
 
@@ -458,7 +458,7 @@ Running layout in C++ gives identical layout on both platforms, keeps it off the
 
 `flexDirection` defaults to `column` instead of `row`; `flexShrink` defaults to 0 instead of 1; `alignContent` to `flex-start`; `position` to `relative`; and sizing is border-box. Units are unitless density-independent points.
 
-The one that bites most is `flexShrink: 0`: a row with a long text and an icon overflows the screen instead of shrinking the text, because nothing is allowed to shrink unless you say so. The fix is `flexShrink: 1` (or `flex: 1`) on the child that should give up space, plus `numberOfLines` on text if it should truncate.
+The one that bites most is `flexShrink: 0`: in a row with a long text and an icon, the text takes the row's full width and pushes the icon off the edge, because nothing is allowed to shrink unless you say so. The fix is `flexShrink: 1` (or `flex: 1`) on the child that should give up space, plus `numberOfLines` on text if it should truncate.
 
 ### Q13. What renders here, and why?
 
@@ -469,7 +469,7 @@ The one that bites most is `flexShrink: 0`: a row with a long text and an icon o
 </View>
 ```
 
-The text measures to its natural width, which is wider than 200 points, and because `flexShrink` defaults to 0 it does not shrink. The row's content overflows: the red square is pushed outside the 200-point container and may be clipped or drawn past the edge. Adding `flexShrink: 1` to the `Text` lets Yoga ask the text to measure within the remaining width, so it wraps onto several lines and the square stays visible; adding `numberOfLines={1}` truncates instead.
+Yoga measures the text with the container's 200 points as the maximum, so it wraps and takes the full 200 points. Because `flexShrink` defaults to 0, it does not give any of that back for its sibling: the red square is placed at x = 200, completely outside the container, where it is drawn past the edge or clipped. Adding `flexShrink: 1` to the `Text` lets Yoga shrink it to the remaining 176 points, so it wraps there and the square stays inside; adding `numberOfLines={1}` truncates instead.
 
 ### Q14. How are touch events delivered in Fabric, and what changed in 0.88?
 
@@ -485,7 +485,7 @@ Virtualisation fixes the structure: `FlatList` or FlashList render only rows nea
 
 ### Q16. What does `setNativeProps` do in Fabric, and why is it discouraged?
 
-It sets properties directly on the native view without going through React's render. In Fabric that creates two sources of truth: the shadow tree still holds the old props, so the next React commit that touches the node can overwrite the change, and layout or measurement based on the shadow tree does not see it. Behaviour also differs subtly from the legacy renderer, where it was the documented fast path.
+It changes a view's props without going through React's render. In the legacy renderer it wrote to the native view directly and was the documented fast path. In Fabric it clones the shadow node with the new props and makes a normal commit, with layout, so measurements do see it, but the saving is smaller. It also creates two sources of truth: React does not know the value, and Fabric keeps merging it over later commits until React itself sends a different value for that prop. A view can therefore stay stuck on a value that no component renders.
 
 For frequent visual updates use Animated with the native driver or Reanimated, both of which integrate with the renderer (since 0.85 through the shared animation backend, on by default in 0.89, which can even animate layout props natively). For ordinary updates use state; with structural sharing, a state change that touches one view is cheap.
 
@@ -511,7 +511,7 @@ Fabric owns description and layout, then delegates drawing to platform views. Th
 
 ```tsx
 function Header({ title }: { title: string }) {
-  const ref = useRef<View>(null);
+  const ref = useRef<ViewInstance>(null);
   const [lines, setLines] = useState(1);
 
   useEffect(() => {
@@ -595,7 +595,7 @@ Design a `Popover` component that appears below an anchor element, flips above i
 
 ```tsx
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { useWindowDimensions, View } from 'react-native';
+import { useWindowDimensions, View, type ViewInstance } from 'react-native';
 
 type Placement = { top: number; left: number; visible: boolean };
 
@@ -603,10 +603,10 @@ export function Popover({
   anchorRef,
   children,
 }: {
-  anchorRef: RefObject<View | null>;
+  anchorRef: RefObject<ViewInstance | null>;
   children: ReactNode;
 }) {
-  const popoverRef = useRef<View>(null);
+  const popoverRef = useRef<ViewInstance>(null);
   const { height: screenHeight } = useWindowDimensions();
   // Start hidden: the first commit lays the popover out but does not show it.
   const [placement, setPlacement] = useState<Placement>({ top: 0, left: 0, visible: false });

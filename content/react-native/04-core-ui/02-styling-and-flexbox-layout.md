@@ -9,7 +9,7 @@ tags: [react-native, styling, flexbox, yoga, stylesheet, shadows, theming, dark-
 
 React Native has no CSS engine. Styles are plain JavaScript objects passed to a `style` prop, written in camelCase (`backgroundColor`, not `background-color`), with unitless numbers that mean density-independent points. There are no selectors, no cascade, no classes and no media queries in the core. What you do get is a large, CSS-inspired subset of properties and a real Flexbox implementation, **Yoga**, written in C++ and shared by iOS and Android.
 
-Layout is where engineers from the web and from native platforms both get caught. Web developers expect `flexDirection: 'row'` and shrinking items; React Native defaults to a column and does not shrink. Native developers expect constraints or explicit frames; React Native expects every view to be a Flexbox container. Interviews probe exactly these defaults ("why does my text overflow instead of wrapping in a row?"), the difference between `flex: 1` and `flexGrow: 1`, absolute positioning, shadows that look different on each platform, theming and dark mode, and at senior level how you would pick a styling approach for a large team.
+Layout is where engineers from the web and from native platforms both get caught. Web developers expect `flexDirection: 'row'` and shrinking items; React Native defaults to a column and does not shrink. Native developers expect constraints or explicit frames; React Native expects every view to be a Flexbox container. Interviews probe exactly these defaults ("why does my text push the price off screen in a row?"), the difference between `flex: 1` and `flexGrow: 1`, absolute positioning, shadows that look different on each platform, theming and dark mode, and at senior level how you would pick a styling approach for a large team.
 
 This topic covers styles and layout. Platform differences, screen sizes and RTL are in the Platform-Specific Code and Responsive Design topic. How Yoga runs inside Fabric's commit is in the Fabric Renderer and Yoga topic.
 
@@ -39,7 +39,7 @@ The `style` prop also accepts **arrays**, resolved left to right with later entr
 <View style={[styles.card, isSelected && styles.selected, { width }]} />
 ```
 
-`StyleSheet.flatten(style)` merges an array into one object (useful when a component must read a resolved value), `StyleSheet.compose(a, b)` combines two style props, `StyleSheet.hairlineWidth` is the thinnest line the screen can draw, and `StyleSheet.absoluteFill` is shorthand for a view that covers its parent.
+`StyleSheet.flatten(style)` merges an array into one object (useful when a component must read a resolved value), `StyleSheet.compose(a, b)` combines two style props, `StyleSheet.hairlineWidth` is a thin line in whole physical pixels (one pixel on most phones), and `StyleSheet.absoluteFill` is shorthand for a view that covers its parent.
 
 ### Units: points, percentages, nothing else
 
@@ -54,7 +54,7 @@ The defaults differ from the web in ways you must know by heart:
 | Property | React Native default | Web default | What it means in practice |
 | --- | --- | --- | --- |
 | `flexDirection` | `'column'` | `row` | Children stack vertically unless you say `'row'` |
-| `flexShrink` | `0` | `1` | Children do not shrink: long text in a row overflows instead of wrapping |
+| `flexShrink` | `0` | `1` | Children do not shrink: long text in a row takes the whole row width and pushes its siblings out |
 | `alignContent` | `'flex-start'` | `normal` (behaves like `stretch`) | Wrapped lines pack at the start |
 | `alignItems` | `'stretch'` | `normal` (stretch) | Children fill the cross axis unless they have a size |
 | `flex` | A single number | A shorthand of three values | `flex: 1` means grow 1, shrink 1, basis 0 |
@@ -151,7 +151,7 @@ The core gives you two primitives:
 
 Everything else is your design. The standard architecture is **design tokens** (colour roles like `background`, `surface`, `text`, `primary`; spacing and radius scales; typography variants), two or more **themes** that map roles to values, and a provider that exposes the active theme. Components read roles, never raw hex values.
 
-Platform configuration matters too. On iOS, Info.plist's `UIUserInterfaceStyle` can lock the app to light. In Expo, `userInterfaceStyle` in app config must be `'automatic'` for dark mode to follow the system (the default locks to light). On Android, the activity must declare `uiMode` in `configChanges` (the template does) so a theme change updates the app instead of recreating the activity.
+Platform configuration matters too. On iOS, Info.plist's `UIUserInterfaceStyle` can lock the app to light. In Expo, `userInterfaceStyle` in app config must be `'automatic'` for dark mode to follow the system (the default locks to light), and Android also needs `expo-system-ui` installed for it to work. On Android, the activity must declare `uiMode` in `configChanges` (the template does) so a theme change updates the app instead of recreating the activity.
 
 > [!NOTE]
 > **Coming from Flutter or iOS:** tokens plus a theme context is Flutter's `ThemeData` with `ColorScheme` and `Theme.of(context)`, or SwiftUI's environment with asset-catalog colours. The difference is that React Native has no built-in theme object at all: the core only tells you the scheme. Styling libraries exist largely to fill that gap.
@@ -161,7 +161,7 @@ Platform configuration matters too. On iOS, Info.plist's `UIUserInterfaceStyle` 
 | Approach | How it works | Strengths | Costs |
 | --- | --- | --- | --- |
 | `StyleSheet` plus a theme context | Plain objects; theme through context or a hook | No dependency, fully typed, easy to debug | Theme switches re-render every consumer; you build variants and breakpoints yourself |
-| **NativeWind** | Tailwind classes in `className`, compiled to style objects | Familiar to web teams, fast to write, shared with web | Another build step; v4 is the stable line on Tailwind 3; v5, rebuilt on Tailwind 4 and the `react-native-css` engine, was still a release candidate in December 2026 |
+| **NativeWind** | Tailwind classes in `className`, compiled to style objects | Familiar to web teams, fast to write, shared with web | Another build step; v4 is the stable line on Tailwind 3; v5, rebuilt on Tailwind 4 and the `react-native-css` engine, was still a release candidate in early December 2026 |
 | **Unistyles 3** | `StyleSheet.create` replacement whose styles are functions of theme and runtime (insets, breakpoints); a C++ core built on Nitro Modules | Theme and breakpoint changes update the native views from C++ without re-rendering React components; close to the core API | New Architecture only; native dependency; Babel plugin required |
 | **Tamagui** | Design-system primitives plus an optimising compiler that flattens styled components to plain `View`s at build time | Tokens, themes, variants, media queries, and web output from the same code | Large surface area, compiler setup, steeper learning curve |
 | **Restyle** (Shopify) | Typed theme and primitive components (`Box`, `Text`) driven by props | Strong typing, simple mental model | Prop-heavy JSX; runtime style resolution |
@@ -319,7 +319,7 @@ const styles = StyleSheet.create({
 
 ```tsx
 // theme.tsx
-import { createContext, use, useCallback, useMemo, useState, type ReactNode } from 'react';
+import { createContext, use, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Appearance, useColorScheme } from 'react-native';
 
 const palette = {
@@ -360,20 +360,19 @@ type ThemeContextValue = { theme: Theme; preference: Preference; setPreference: 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children, initial = 'system' }: { children: ReactNode; initial?: Preference }) {
-  const [preference, setPreferenceState] = useState<Preference>(initial);
+  const [preference, setPreference] = useState<Preference>(initial); // persist it with your storage layer
   const system = useColorScheme(); // re-renders when the OS appearance changes
 
-  const setPreference = useCallback((p: Preference) => {
-    setPreferenceState(p);
-    // Keep native UI (alerts, pickers, keyboard) in sync with the app.
-    Appearance.setColorScheme(p === 'system' ? 'auto' : p);
-    // Persist p with your storage layer here.
-  }, []);
+  // Keep native UI (alerts, pickers, keyboard) in sync with the app,
+  // also on the first render when a stored preference is passed in.
+  useEffect(() => {
+    Appearance.setColorScheme(preference === 'system' ? 'auto' : preference);
+  }, [preference]);
 
   const scheme = preference === 'system' ? system ?? 'light' : preference;
   const value = useMemo(
     () => ({ theme: scheme === 'dark' ? dark : light, preference, setPreference }),
-    [scheme, preference, setPreference],
+    [scheme, preference],
   );
 
   // React 19: the context itself is the provider.
@@ -457,7 +456,7 @@ export function SettingsCard({ title }: { title: string }) {
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **Text overflows instead of wrapping in a row.** `flexShrink` defaults to `0`, so a `Text` (or its container) in a `flexDirection: 'row'` keeps its full content width and pushes siblings off screen. Give the text container `flex: 1` or `flexShrink: 1`, and use `numberOfLines` if it must stay on one line.
+> **Long text in a row pushes its siblings off screen.** `flexShrink` defaults to `0`. Yoga measures a `Text` in a `flexDirection: 'row'` against the full row width, so long text wraps at the width of the **whole row**, not at the space left beside its siblings, and then does not shrink. Give the text container `flex: 1` or `flexShrink: 1`, and use `numberOfLines` if it must stay on one line.
 
 > [!TRAP]
 > **"`flex: 1` and `flexGrow: 1` are the same."** `flex: 1` sets basis 0, so siblings split space by weight regardless of content. `flexGrow: 1` keeps the content size as the basis and only shares leftover space. Two columns with `flex: 1` are equal widths; with `flexGrow: 1` the one with more text is wider.
@@ -498,7 +497,7 @@ The practical benefits are a **stable reference** (created once at module load, 
 
 `flexDirection` defaults to `'column'`, not `row`. `flexShrink` defaults to `0`, not 1, so items do not shrink to fit. `alignContent` defaults to `'flex-start'`. `flex` takes one number with React Native semantics (positive means grow n, shrink 1, basis 0; 0 means inflexible; -1 means shrink to min size only). `position` defaults to `'relative'`, so every view is a containing block for absolute children. `boxSizing` defaults to `'border-box'`. There is no automatic minimum size for flex items and no margin collapsing. And `display` supports only `flex`, `none` and `contents`.
 
-The one that causes the most bugs is `flexShrink: 0`: in a row, long text does not wrap, it overflows and pushes siblings off screen. The fix is `flex: 1` or `flexShrink: 1` on the text's container.
+The one that causes the most bugs is `flexShrink: 0`: in a row, long text wraps only at the full width of the row, ignoring its siblings, and pushes them off screen. The fix is `flex: 1` or `flexShrink: 1` on the text's container.
 
 > [!NOTE]
 > **Coming from Flutter or iOS:** in Flutter, a `Text` in a `Row` that is too long throws a visible overflow error, and the fix is wrapping it in `Expanded` or `Flexible`. React Native's fix is the same idea (`flex: 1` is `Expanded`, `flexShrink: 1` is `Flexible`), but there is no stripe telling you about it.
@@ -550,7 +549,7 @@ Absolute children are still sized by their own `width`, `height`, or by insets o
 </View>
 ```
 
-With a long product name the first `Text` keeps its full single-line content width (`flexShrink` is 0), so it overflows the row and pushes the price off screen. On the web, the default `flex-shrink: 1` would have hidden this.
+With a long product name the first `Text` takes the full inner width of the row (it wraps there, because Yoga measures it against the whole row) and does not shrink (`flexShrink` is 0), so the price starts where the row ends and lands off screen. On the web, the default `flex-shrink: 1` would have hidden this.
 
 Fix: let the name take the remaining space and wrap or truncate, and keep the price fixed.
 
@@ -601,9 +600,9 @@ Then I protect the decision: the design system is the only layer that knows abou
 
 ### Q14. What is `display: 'contents'` useful for?
 
-A view with `display: 'contents'` (0.77, New Architecture) generates no layout box: its children are laid out as if they were direct children of its parent. It still exists in the React tree and can carry event handlers and context, but it does not take space, padding or a background.
+A view with `display: 'contents'` (0.77, New Architecture) generates no layout box: its children are laid out as if they were direct children of its parent. It still exists in the React tree, but Fabric always flattens it, so there is no native view behind it.
 
-Uses: wrapper components that add behaviour (a pressable or pointer handler, an accessibility grouping, an error boundary host) without breaking the parent's Flexbox layout, for example inside a row with `gap` where an extra wrapper would otherwise become one flex item. Because a box-less view has no frame, styles like background, border and padding do nothing on it, and it should not be used where native code expects a real view.
+Uses: wrapper components that need an element but no box (a wrapper a library or a shared component insists on) without breaking the parent's Flexbox layout, for example inside a row with `gap` where an extra wrapper would otherwise become one flex item. Because a box-less view has no frame, styles like background, border and padding do nothing on it. Do not use it for a pressable (nothing to measure), for an accessibility group (no native element for the screen reader) or where native code expects a real view.
 
 ### Q15. What does `aspectRatio` do, and where do you use it?
 
@@ -635,7 +634,7 @@ const styles = StyleSheet.create({
 });
 ```
 
-Functionally it works, but three things are off. `selected ? styles.selected : {}` allocates an empty object every render; `selected && styles.selected` is idiomatic because `false` is ignored in style arrays. The inline `{ margin: 4 }` is a new object every render and puts spacing into the tag; the parent should use `gap`. And the unselected text has no colour or font style, so it uses the platform default text colour, which does not follow your theme in dark mode. The tag should also expose `role="button"` and `aria-selected` if it is interactive. Corrected:
+Functionally it works, but three things are off. `selected ? styles.selected : {}` allocates an empty object every render; `selected && styles.selected` is idiomatic because `false` is ignored in style arrays. The inline `{ margin: 4 }` is a new object every render and puts spacing into the tag; the parent should use `gap`. And the unselected text has no colour or font style, so it uses the platform default text colour, which does not follow your theme in dark mode. The tag should also expose `role="button"` and `aria-selected` if it is interactive. Corrected, with a new `text` style that holds the theme's text colour:
 
 ```tsx
 <View style={[styles.tag, selected && styles.selected]}>
@@ -657,7 +656,7 @@ Libraries make this declarative: Unistyles has breakpoints as style values (`{ x
 
 ### Q20. A designer asks for a 1-pixel divider. What do you use, and why can it look blurry?
 
-`StyleSheet.hairlineWidth`, which is the thinnest line the screen can draw: one physical pixel, so `1 / PixelRatio.get()` points (about 0.33 points on a 3x screen). Using `height: 1` gives a line three physical pixels thick on a 3x device, which looks heavy.
+`StyleSheet.hairlineWidth`, a thin line that is always a whole number of physical pixels: 0.4 points rounded to the pixel grid, which is one pixel on most phones (about 0.33 points on a 3x screen) and two on a 4x one. Using `height: 1` gives a line three physical pixels thick on a 3x device, which looks heavy.
 
 Blurriness comes from fractional positions: if a line or a view edge lands between physical pixels, the platform anti-aliases it across two pixels. That happens with computed sizes such as `width / 3`. Round computed sizes with `PixelRatio.roundToNearestPixel()` so edges align to the pixel grid.
 
@@ -703,7 +702,7 @@ const styles = StyleSheet.create({
   rowIn: { justifyContent: 'flex-start' },
   bubble: {
     maxWidth: '75%',           // percentage of the row's width
-    flexShrink: 1,             // allow the bubble to shrink so text wraps
+    flexShrink: 1,             // safety net if you add a sibling such as an avatar
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 18,
@@ -716,7 +715,7 @@ const styles = StyleSheet.create({
 });
 ```
 
-Why it works: in a row, the bubble's width is its content width (basis `auto`), so short messages stay short. `maxWidth: '75%'` caps it, and `flexShrink: 1` is what lets the text inside wrap at that cap rather than overflow, because without shrink the bubble would insist on its single-line content width. `alignSelf: 'flex-end'` on the time overrides the default stretch for that one child. Using `justifyContent` on the row rather than `alignSelf` on the bubble keeps RTL behaviour correct automatically, because `flex-start` and `flex-end` flip with layout direction.
+Why it works: in a row, the bubble's width is its content width (basis `auto`), so short messages stay short. `maxWidth: '75%'` caps it, and the text inside wraps at that cap because it is stretched to the bubble's width. `flexShrink: 1` changes nothing while the bubble is alone in the row, but as soon as an avatar or a status icon sits beside it, it lets the bubble give up space instead of pushing them out. `alignSelf: 'flex-end'` on the time overrides the default stretch for that one child. Using `justifyContent` on the row rather than `alignSelf` on the bubble keeps RTL behaviour correct automatically, because `flex-start` and `flex-end` flip with layout direction.
 
 ### Problem 2: An exact three-column photo grid
 
@@ -821,7 +820,7 @@ Design decisions to explain: a small set of levels that designers name, not arbi
 - Styles are camelCase JS objects with unitless points and percentages; no cascade, no selectors, no `calc()`. Compose with arrays: later wins, falsy ignored.
 - `StyleSheet.create` today mainly gives stable references and type checking; the "IDs over the bridge" explanation is outdated.
 - Yoga defaults: column direction, `flexShrink: 0`, `alignItems: 'stretch'`, `alignContent: 'flex-start'`, `position: 'relative'`, `boxSizing: 'border-box'`, no margin collapsing, no automatic min size.
-- `flex: n` means grow n, shrink 1, basis 0; `flexGrow` keeps content size as the basis. Text in a row needs `flex: 1` or `flexShrink: 1` to wrap.
+- `flex: n` means grow n, shrink 1, basis 0; `flexGrow` keeps content size as the basis. Text in a row needs `flex: 1` or `flexShrink: 1` to wrap beside its siblings.
 - Use `gap` for spacing between children, `aspectRatio` for media, `StyleSheet.hairlineWidth` and `PixelRatio.roundToNearestPixel` for crisp lines.
 - Shadows: `boxShadow` on both platforms since 0.76 (New Architecture); legacy iOS `shadow*` and Android `elevation` still in old code; give shadowed views an opaque background.
 - `filter` is mostly Android-only (iOS: brightness and opacity); `backgroundImage` gradients lost the `experimental_` prefix in 0.87; `display: 'contents'`, `boxSizing`, `mixBlendMode` and outlines arrived in 0.77.

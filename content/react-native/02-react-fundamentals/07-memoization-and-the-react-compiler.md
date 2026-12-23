@@ -120,7 +120,7 @@ Things the compiler can do that manual hooks cannot:
 
 The compiler assumes your code follows the **Rules of React**: components and hooks are pure during render (same inputs, same output, no side effects), props and state are treated as immutable, values passed to JSX or hooks are not mutated afterwards, refs are not read or written during render (except lazy initialisation), and hooks follow the rules of hooks.
 
-When it detects code that breaks those rules, it **skips that component or hook** and leaves it uncompiled, rather than produce wrong code. Code it cannot see as breaking the rules (for example, mutating an object that a library hands you) is the real risk, because the compiler may cache something that later changes in place.
+When it detects code that breaks those rules, it **skips that component or hook** and leaves it uncompiled, rather than produce wrong code. Code it cannot see as breaking the rules is the real risk (a mutating method call on a prop, such as `items.sort()`, or an object that a library changes in place), because the compiler may cache something that later changes in place.
 
 ```mermaid
 flowchart LR
@@ -218,7 +218,9 @@ const ContactRow = memo(function ContactRow({ contact, onToggleFavourite }: RowP
 
 export function ContactsScreen({ contacts }: { contacts: Contact[] }) {
   const [query, setQuery] = useState('');
-  const [favourites, setFavourites] = useState<ReadonlySet<string>>(new Set());
+  const [favourites, setFavourites] = useState<ReadonlySet<string>>(
+    () => new Set(contacts.filter((c) => c.favourite).map((c) => c.id)),
+  );
 
   // useMemo: filtering 5,000 contacts on every keystroke is real work,
   // and the result must keep its identity when nothing relevant changed.
@@ -266,7 +268,7 @@ const styles = StyleSheet.create({
 declare function SearchField(props: { value: string; onChange: (v: string) => void }): ReactNode;
 ```
 
-Note the `map` that returns the **same contact object** when its favourite flag did not change. Without that, every row would get a new `contact` object after any toggle and every memo would miss.
+Note the `map` that returns the **same contact object** when its favourite flag did not change. Without that, every row would get a new `contact` object after any toggle and every memo would miss. (Rows whose flag differs from the prop are still copied on each recalculation, so those few re-render.)
 
 ### The same screen with the React Compiler
 
@@ -278,7 +280,9 @@ import { FlatList, Pressable, Text } from 'react-native';
 
 export function ContactsScreen({ contacts }: { contacts: Contact[] }) {
   const [query, setQuery] = useState('');
-  const [favourites, setFavourites] = useState<ReadonlySet<string>>(new Set());
+  const [favourites, setFavourites] = useState<ReadonlySet<string>>(
+    () => new Set(contacts.filter((c) => c.favourite).map((c) => c.id)),
+  );
 
   const q = query.trim().toLowerCase();
   // Cached by the compiler: recomputed only when contacts, q or favourites change.
@@ -366,22 +370,23 @@ declare function SummaryView(props: { subtotal: number; currency: string }): Rea
 declare function NativeMapView(props: { markers: Marker[] }): ReactNode;
 ```
 
-### Code the compiler skips, and the fix
+### Code that breaks the rules, and the fix
 
 ```tsx
-// Skipped: mutates a prop during render (breaks immutability).
+// Bad: mutates a prop during render. Compiler 1.0 does not notice: it reports direct writes
+// such as tags[0] = 'x', but compiles a mutating method call without a warning.
 function TagListBad({ tags }: { tags: string[] }) {
   tags.sort();                                  // mutates the parent's array
   return <Text>{tags.join(', ')}</Text>;
 }
 
-// Compiled: derive a new array instead.
+// Good: derive a new array instead.
 function TagList({ tags }: { tags: string[] }) {
   const sorted = tags.toSorted();               // ES2023 copy-then-sort; returns a new array
   return <Text>{sorted.join(', ')}</Text>;
 }
 
-// Skipped or flagged: reading ref.current during render.
+// Skipped by the compiler and flagged by the refs lint rule: ref access during render.
 function RenderCounterBad() {
   const renders = useRef(0);
   renders.current += 1;                         // side effect during render
@@ -392,7 +397,7 @@ function RenderCounterBad() {
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "`useCallback` makes the function faster." It does not. The function body runs exactly as before. `useCallback` only keeps the same function **identity** across renders, which matters only if something compares it: a `memo` child, a dependency array, or a `FlatList` prop. A `useCallback` whose result is passed to a non-memoised `Pressable` adds cost and buys nothing.
+> "`useCallback` makes the function faster." It does not. The function body runs exactly as before. `useCallback` only keeps the same function **identity** across renders, which matters only if something compares it: a `memo` child, a dependency array, or a `FlatList` prop. A `useCallback` whose result is passed to a non-memoised component adds cost and buys nothing.
 
 > [!TRAP]
 > `memo` on a component that receives `children`. JSX children are new element objects every time the parent renders, so `children` is never equal and `memo` never hits. Either memoise the children element in the parent (`useMemo(() => <Rows />, [])`), restructure so the child receives data instead of elements, or rely on the compiler, which caches JSX.
@@ -407,7 +412,7 @@ function RenderCounterBad() {
 > "The compiler means I never think about performance again." It removes **unnecessary** re-renders. It does not make a necessary re-render cheap, fix an O(n squared) filter, virtualise a list, stop context from re-rendering all consumers, or move work off the JS thread. Profile after enabling it.
 
 > [!WARNING]
-> Mutation that the compiler cannot see. If a library hands you an object and mutates it in place later (some observable or form libraries, a native SDK wrapper), the compiler may keep a cached result computed from the old contents, and the UI shows stale data. The `incompatible-library` lint rule warns about known cases. Reanimated shared values are the React Native example: reading `.value` in render is not tracked, which is why Reanimated added `get()` and `set()` methods for compiler-friendly code.
+> Mutation that the compiler cannot see. If a library hands you an object and mutates it in place later (some observable or form libraries, a native SDK wrapper), the compiler may keep a cached result computed from the old contents, and the UI shows stale data. The `incompatible-library` lint rule warns about known cases. Reanimated shared values are the React Native example: reading `.value` in render is not tracked, and assigning `.value` looks to the compiler like mutating a value returned by a hook, which is why Reanimated added `get()` and `set()` methods for compiler-friendly code.
 
 > [!TRAP]
 > Removing all existing `useMemo` and `useCallback` the day you enable the compiler. The compiler preserves existing manual memoisation and may rely on it for effect dependencies. The React team's guidance is to leave existing memoisation in place, or remove it carefully with tests, especially where a memoised value is an effect dependency.
@@ -486,7 +491,7 @@ In a Community CLI app, React Native compiles through Babel in Metro, so I insta
 
 The compiler assumes components and hooks are pure functions of props, state and context during render: no side effects in render, no mutating props, state or values already passed to JSX or hooks, no reading or writing refs during render except lazy initialisation, and hooks called unconditionally at the top level.
 
-When the compiler detects a violation it bails out for that function and leaves it uncompiled; with the default `panicThreshold: 'none'` the build continues. So detected violations cost you only the optimisation. The dangerous case is a violation the compiler cannot detect, such as a library mutating an object in place: the compiled code may reuse a cached value computed from the old contents and show stale UI. That is why I run the compiler-powered ESLint rules first and test the app thoroughly before rolling out.
+When the compiler detects a violation it bails out for that function and leaves it uncompiled; with the default `panicThreshold: 'none'` the build continues. So detected violations cost you only the optimisation. The dangerous case is a violation the compiler cannot detect, such as `props.items.sort()` or a library mutating an object in place: the compiled code may reuse a cached value computed from the old contents and show stale UI. That is why I run the compiler-powered ESLint rules first and test the app thoroughly before rolling out.
 
 ### Q10. What is wrong with this code under the React Compiler?
 
@@ -498,7 +503,7 @@ function Cart({ items }: { items: Item[] }) {
 }
 ```
 
-`items.sort` sorts the array **in place**, mutating a prop owned by the parent. That breaks the Rules of React: it changes the parent's data during render, can change what siblings see, and runs twice in Strict Mode. The compiler sees the mutation of a prop and skips this component, so it is not optimised, and the `immutability` lint rule reports it.
+`items.sort` sorts the array **in place**, mutating a prop owned by the parent. That breaks the Rules of React: it changes the parent's data during render, can change what siblings see, and runs twice in Strict Mode. The compiler does not save you here: version 1.0 and the `immutability` lint rule report direct writes such as `items[0] = x` or `user.name = 'x'`, but they cannot tell that a method call like `items.sort()` mutates a prop. So the component compiles without a warning, and `total` and the element are cached by the identity of an array that is being changed in place, which can leave stale UI.
 
 The fix is `const sorted = items.toSorted((a, b) => a.price - b.price);` (or `[...items].sort(...)`), then use `sorted`. Now the component is pure and the compiler caches `sorted`, `total` and the element until `items` changes.
 
@@ -528,7 +533,7 @@ It does not add selectors. When the value really changes, every component that r
 
 ### Q15. A `FlatList` scrolls smoothly in development but stutters when rows update. How does memoisation fit into fixing it?
 
-First I measure in a release build on a low-end Android device with the React DevTools Profiler, because development builds are much slower and misleading. If the profile shows all visible rows re-rendering when one row changes, memoisation is the fix: make the row component memoised (or rely on the compiler), keep `renderItem` and callbacks stable, and make sure the data transformation preserves the identity of unchanged items, so only the changed row gets a new object.
+First I confirm the stutter in a release build on a low-end Android device, because development builds are much slower and misleading. Then I use the React DevTools Profiler on a development build, the only kind React Native DevTools connects to, to see which components render and why. If the profile shows all visible rows re-rendering when one row changes, memoisation is the fix: make the row component memoised (or rely on the compiler), keep `renderItem` and callbacks stable, and make sure the data transformation preserves the identity of unchanged items, so only the changed row gets a new object.
 
 If rows re-render rarely but each render is expensive, memoisation will not help: I simplify the row, avoid heavy inline computations, use `expo-image` or a cached image component, and consider FlashList, which recycles views. And if the stutter is on the UI thread rather than the JS thread, the cause is native (large images, overdraw, layout), not React rendering at all. The list and performance topics go deeper.
 
@@ -542,7 +547,7 @@ So naming is semantics in modern React. A plain utility named `useFormatPrice` t
 
 Whether library code is compiled depends on each app's Babel setup, and many apps limit the compiler to their own sources, so a library author cannot count on it. A library that wants the benefit everywhere can ship output that is already compiled, which ties it to the React versions the compiler targets, or keep manual memoisation so it performs well for consumers without the compiler.
 
-The bigger concern is compatibility: APIs that rely on mutation of stable objects read during render break the compiler's assumptions. Reanimated is the known React Native example: reading a shared value's `.value` during render is invisible to the compiler, and Reanimated added `get()` and `set()` methods so code works cleanly under it. When I evaluate a library now, "is it compatible with the React Compiler and the Rules of React" is part of the checklist, alongside New Architecture support.
+The bigger concern is compatibility: APIs that rely on mutation of stable objects read during render break the compiler's assumptions. Reanimated is the known React Native example: reading a shared value's `.value` during render is invisible to the compiler, assigning it looks like a forbidden mutation, and Reanimated added `get()` and `set()` methods so code works cleanly under it. When I evaluate a library now, "is it compatible with the React Compiler and the Rules of React" is part of the checklist, alongside New Architecture support.
 
 ### Q18. Your team is split: half want to keep writing `useMemo` everywhere "to be safe", half want the compiler. How do you decide?
 
@@ -600,7 +605,7 @@ export function ChatList({ messages }: { messages: Message[] }) {
 }
 ```
 
-The important idea is **structural sharing**: unchanged items keep their identity, so `memo` hits for every row except the one whose status changed. Writing to a ref during render breaks the "no ref access in render" rule, so this hook would be skipped by the compiler and flagged by its lint rules; in a compiled codebase, do the same reconciliation outside render: in the WebSocket handler before storing the array (for example in a store with Immer, which preserves unchanged references automatically), which is also the better architecture.
+The important idea is **structural sharing**: unchanged items keep their identity, so `memo` hits for every row except the one whose status changed. Writing to a ref during render breaks the "no ref access in render" rule, so this hook would be skipped by the compiler and flagged by its lint rules; in a compiled codebase, do the same reconciliation outside render: in the WebSocket handler before storing the array (compare by id there and keep the old object when no field changed, or assign the fields onto an Immer draft, which keeps an object whose fields end up equal), which is also the better architecture.
 
 ### Problem 2: Predict the renders
 

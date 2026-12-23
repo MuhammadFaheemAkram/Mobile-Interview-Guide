@@ -46,7 +46,7 @@ Before running a scope, the engine creates all of its bindings. This is **hoisti
 
 - `var` bindings are created and initialised to `undefined`, so reading one before its line returns `undefined`.
 - Function **declarations** are created and initialised with the whole function, so you can call them before the line where they appear.
-- `let`, `const` and `class` bindings are created but **not initialised**. From the start of the scope until the declaration line runs, the binding is in the **temporal dead zone (TDZ)**, and any read or write throws `ReferenceError: Cannot access 'x' before initialization`.
+- `let`, `const` and `class` bindings are created but **not initialised**. From the start of the scope until the declaration line runs, the binding is in the **temporal dead zone (TDZ)**, and any read or write throws a `ReferenceError` (V8 words it `Cannot access 'x' before initialization`).
 - Function **expressions** and arrow functions assigned to variables follow the rules of the variable: `const f = () => {}` is in the TDZ until its line.
 
 The TDZ is "temporal" because it is about execution time, not position in the text. A function declared above `const config` can mention `config`, as long as it is **called** after the declaration has run.
@@ -111,7 +111,7 @@ Every non-arrow function call receives a hidden `this` value. It is determined b
 | 3. Implicit binding | `obj.fn()` | `obj`, the object before the dot at the moment of the call |
 | 4. Default binding | `fn()` | `undefined` in strict mode, `globalThis` in sloppy mode |
 
-ES modules and class bodies are always strict, and Metro-bundled app code comes from modules, so in practice the default binding is `undefined`, and calling a method that uses `this` without a receiver throws `TypeError: Cannot read property 'x' of undefined`.
+ES modules and class bodies are always strict, and Metro-bundled app code comes from modules, so in practice the default binding is `undefined`, and calling a method that uses `this` without a receiver throws `TypeError: Cannot read property 'x' of undefined` (Hermes' wording).
 
 Implicit binding is **lost** whenever the function is separated from the object before being called:
 
@@ -194,7 +194,7 @@ otpLimiter.tryAcquire(); // true
 ### `once` and `memoize`: closures as caches
 
 ```typescript
-// Runs fn at most once; later calls return the first result.
+// Runs fn at most once; later calls return the first result (undefined if that call threw).
 export function once<Args extends unknown[], R>(fn: (...args: Args) => R): (...args: Args) => R {
   let called = false;
   let result: R;
@@ -250,7 +250,9 @@ export function Ticker() {
 
   // Fix 2: when a callback must read the latest value of something, keep it in a ref.
   const latest = useRef(count);
-  latest.current = count; // updated every render; the box is shared, its contents change
+  useEffect(() => {
+    latest.current = count; // written after each commit, not during render; the box is shared
+  });
   useEffect(() => {
     const id = setInterval(() => console.log('latest', latest.current), 5000);
     return () => clearInterval(id);
@@ -284,7 +286,7 @@ class Uploader {
 const uploader = new Uploader();
 const emit = (listener: (bytes: number) => void) => listener(100);
 
-// emit(uploader.onProgress); // TypeError: Cannot read properties of undefined (this is undefined)
+// emit(uploader.onProgress); // TypeError: Cannot read property 'uploaded' of undefined (this is undefined)
 
 emit(uploader.onProgressBound); // 1. arrow function field
 emit((b) => uploader.onProgress(b)); // 2. wrap in an arrow at the call site
@@ -368,7 +370,7 @@ console.log(hello('!')); // "Hello, Faheem!"
 > "`bind` can rebind an arrow function" or "binding twice changes `this`". Neither is true. An arrow's `this` is lexical and `bind` ignores the argument. A bound function's `this` is permanent; binding it again only adds pre-filled arguments.
 
 > [!WARNING]
-> Passing a class method as a callback (`emitter.on("data", this.handle)`, `onPress={this.save}`) loses `this`. It fails only when the callback fires, often in production, as `undefined is not an object (evaluating 'this.state')`. Use arrow function fields or wrap the call.
+> Passing a class method as a callback (`emitter.on("data", this.handle)`, `onPress={this.save}`) loses `this`. It fails only when the callback fires, often in production, as `Cannot read property 'state' of undefined`. Use arrow function fields or wrap the call.
 
 > [!TRAP]
 > "Closures capture the value at creation." They capture the binding. If the variable is reassigned later, the closure sees the new value. React's stale closures happen not because closures copy, but because each render creates **new** `const` bindings and an old closure still points at the old ones.
@@ -377,7 +379,7 @@ console.log(hello('!')); // "Hello, Faheem!"
 > Long-lived subscriptions keep screens alive. A closure registered on a global event emitter, `AppState`, a WebSocket or a native module event retains everything it references, including state and props of an unmounted screen. Always return the unsubscribe function from `useEffect`.
 
 > [!TRAP]
-> Depending on a TDZ error in production. Your Babel transform profile decides whether `let` and `const` reach Hermes as written or are lowered to `var`, and lowered code may read `undefined` where the specification says it should throw. Code must be correct by the specification; never rely on the error being thrown, or on it not being thrown.
+> Depending on a TDZ error in production. In 0.89 the default React Native and Expo Babel presets still lower `let` and `const` to `var`, so in an app reading one early usually gives `undefined` where the specification says it should throw. Code must be correct by the specification; never rely on the error being thrown, or on it not being thrown.
 
 ## Interview questions
 
@@ -399,7 +401,7 @@ Practically, hoisting of function declarations is useful: you can put the main l
 
 It is the period between entering a scope and executing a `let`, `const` or `class` declaration, during which the binding exists but cannot be read or written. Access throws `ReferenceError: Cannot access 'x' before initialization`.
 
-It exists to make `const` meaningful and to catch use-before-initialisation bugs. If `const` behaved like `var`, a `const` could be observed as `undefined` and then as its real value, which would make it not constant. It is temporal, not positional: a function written above a `const` can use it, as long as the function is called after the declaration has run. That matters for modules with circular imports, where one module can see another's `const` exports in the TDZ during initialisation, and in React Native that shows up as a confusing "cannot access before initialization" at app start.
+It exists to make `const` meaningful and to catch use-before-initialisation bugs. If `const` behaved like `var`, a `const` could be observed as `undefined` and then as its real value, which would make it not constant. It is temporal, not positional: a function written above a `const` can use it, as long as the function is called after the declaration has run. That matters for modules with circular imports: with native ES modules, one module can hit another's `const` export in the TDZ. In a React Native app you do not get that error: Metro's module transform reads a property that is not set yet, and the default Babel presets lower `const` to `var`, so you see `undefined`, often as "undefined is not a function" at app start.
 
 ### Q4. What is a closure? Give a practical example.
 
@@ -429,7 +431,7 @@ If you want the value at a moment in time, copy it into a new binding that never
 
 It is a callback that reads props or state from an older render because it was created during that render and is still being used. The classic case is `useEffect(() => { const id = setInterval(() => setCount(count + 1), 1000); ... }, [])`: the effect runs once, the interval closes over `count` from the first render, and the counter gets stuck at 1.
 
-There are three fixes depending on the need. If you are computing new state from old state, use the updater form, `setCount((c) => c + 1)`, which does not read the captured value at all. If the closure should be recreated when its inputs change, list them in the dependency array and let the effect re-subscribe. If a long-lived callback must always read the latest value without resubscribing, keep the value in a ref updated on every render, or use React 19.2's `useEffectEvent`, which gives you an event function that always sees the latest props and state. The exhaustive-deps lint rule catches most of these at compile time, and the React Compiler does not change closure semantics, so the rule still applies.
+There are three fixes depending on the need. If you are computing new state from old state, use the updater form, `setCount((c) => c + 1)`, which does not read the captured value at all. If the closure should be recreated when its inputs change, list them in the dependency array and let the effect re-subscribe. If a long-lived callback must always read the latest value without resubscribing, keep the value in a ref updated in an effect after every render, or use React 19.2's `useEffectEvent`, which gives you an event function that always sees the latest props and state. The exhaustive-deps lint rule catches most of these before you run the code, and the React Compiler does not change closure semantics, so the rule still applies.
 
 ### Q8. Can closures cause memory leaks? How is this different from Swift?
 
@@ -597,8 +599,8 @@ export function createEmitter<Events extends Record<string, unknown>>() {
     }
     set.add(handler);
     return () => {
-      set!.delete(handler);
-      if (set!.size === 0) handlers.delete(event); // let the Set be collected
+      // Act only the first time: a second call must not drop a newer Set for the same event.
+      if (set!.delete(handler) && set!.size === 0) handlers.delete(event); // let the Set be collected
     };
   }
 
@@ -669,10 +671,14 @@ export function Search({ api }: { api: { search: (q: string) => Promise<string[]
   const onChange = (text: string) => {
     setQuery(text);
     clearTimeout(timer.current);
+    const requestId = ++latestRequest.current; // typing makes any request in flight outdated
     timer.current = setTimeout(async () => {
-      const requestId = ++latestRequest.current;
-      const found = await api.search(text); // use the argument, not the captured state
-      if (requestId === latestRequest.current) setResults(found); // ignore out-of-order responses
+      try {
+        const found = await api.search(text); // use the argument, not the captured state
+        if (requestId === latestRequest.current) setResults(found); // ignore out-of-order responses
+      } catch {
+        if (requestId === latestRequest.current) setResults([]); // a real screen shows an error state
+      }
     }, 300);
   };
 

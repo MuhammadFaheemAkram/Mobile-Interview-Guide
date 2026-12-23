@@ -105,7 +105,7 @@ flowchart TD
   D --> H["Global JS error handler, or unhandled promise rejection"]
 ```
 
-What boundaries **catch**: errors thrown while rendering components below them, in class constructors and lifecycle methods, and in effects (`useEffect`, `useLayoutEffect`) of descendants. Since React 19, also errors thrown by an Action inside a transition and a rejected promise read with `use`.
+What boundaries **catch**: errors thrown while rendering components below them, in class constructors and lifecycle methods, and in effects (`useEffect`, `useLayoutEffect`) of descendants. Since React 19, also errors thrown by an Action started with `useTransition` or `useActionState`, and a rejected promise read with `use`. (An error thrown inside the standalone `startTransition` has no component to belong to, so it is only reported globally.)
 
 What they **do not catch**: errors in event handlers (`onPress`), in timers and promise callbacks that are not read through `use`, in the boundary itself (only boundaries above it can catch those), in native code (a native crash is a native crash), and in a different React root.
 
@@ -119,7 +119,7 @@ React 19 also cleaned up error reporting: an error caught by a boundary is logge
 
 | Option | How it works | Context | Notes |
 | --- | --- | --- | --- |
-| `Modal` (core) | A native modal window or dialog above the app | Kept, it is in the same React tree | Covers the whole screen; separate native window on both platforms |
+| `Modal` (core) | A native modal window or dialog above the app | Kept, it is in the same React tree | Usually covers the whole screen; a presented view controller on iOS, a dialog with its own window on Android |
 | JS portal libraries such as `@gorhom/portal` | A provider at the root keeps a registry; a `Portal` sends its children to a `PortalHost`, which renders them | Children render under the host, so they see the host's providers, not the caller's | Pure JS; place the host inside all providers |
 | Native reparenting such as `react-native-teleport` | The element stays in its original React position; its native view is moved under a `PortalHost` | Kept, React position unchanged | Can move a live view without remounting it |
 | `FullWindowOverlay` from `react-native-screens` | A native overlay window on iOS above native navigation and modals | Kept | iOS only |
@@ -149,6 +149,9 @@ export function ListItem({ title, subtitle, leading, trailing, onPress }: ListIt
     <Pressable
       onPress={onPress}
       disabled={!onPress}
+      // A plain row must not be one accessible element, or screen readers cannot reach
+      // a Switch in the trailing slot.
+      accessible={onPress !== undefined}
       accessibilityRole={onPress ? 'button' : undefined}
       style={({ pressed }) => [styles.row, pressed && styles.pressed]}
     >
@@ -273,7 +276,7 @@ export function PagedList<T>({ items, keyOf, renderItem, renderEmpty, refreshing
       keyExtractor={keyOf}
       // FlatList's own renderItem is a render prop; we adapt ours to it.
       renderItem={({ item, index }) => <>{renderItem(item, index)}</>}
-      ListEmptyComponent={renderEmpty ? renderEmpty() : <Text>No results</Text>}
+      ListEmptyComponent={renderEmpty ? <>{renderEmpty()}</> : <Text>No results</Text>}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       onEndReached={onEndReached}
       onEndReachedThreshold={0.5}
@@ -341,9 +344,10 @@ export class ErrorBoundary extends Component<Props, State> {
     this.props.onError?.(error, info);
   }
 
-  componentDidUpdate(prevProps: Props) {
+  componentDidUpdate(prevProps: Props, prevState: State) {
     // e.g. resetKeys={[route.params.orderId]}: navigating to another order clears the error.
-    if (this.state.error && keysChanged(prevProps.resetKeys, this.props.resetKeys)) {
+    // prevState check: an error thrown by the very update that changed the keys must stay.
+    if (this.state.error && prevState.error && keysChanged(prevProps.resetKeys, this.props.resetKeys)) {
       this.reset();
     }
   }
@@ -404,10 +408,10 @@ export function useThrowToBoundary() {
 }
 
 // const throwToBoundary = useThrowToBoundary();
-// onPress={async () => { try { await api.pay(cart); } catch (e) { throwToBoundary(e); } }}
+// onPress={async () => { try { await openDocument(id); } catch (e) { throwToBoundary(e); } }}
 ```
 
-Only escalate errors the screen cannot handle locally. A failed payment usually deserves an inline message and a retry, not a whole-screen fallback.
+Only escalate errors the screen cannot handle locally. A failed save or payment usually deserves an inline message, not a whole-screen fallback.
 
 ### A portal for toasts with a JS portal library
 
@@ -515,7 +519,7 @@ Details that make it production quality: decide the mode on first render and war
 
 ### Q8. What does an error boundary catch, and what does it not catch?
 
-It catches errors thrown while React renders the components below it: in function component bodies, class constructors, class lifecycle methods, and in effects such as `useEffect` and `useLayoutEffect`. In React 19 it also catches the error of an Action that throws inside a transition and the rejection of a promise read with `use`.
+It catches errors thrown while React renders the components below it: in function component bodies, class constructors, class lifecycle methods, and in effects such as `useEffect` and `useLayoutEffect`. In React 19 it also catches the error of an Action started with `useTransition` or `useActionState`, and the rejection of a promise read with `use`.
 
 It does not catch errors in event handlers like `onPress`, in timers, in promise callbacks that are not read through `use`, in the boundary's own render (a parent boundary must catch those), in native code, or in another React root. The reason is that boundaries work by intercepting the render process; an event handler runs outside rendering, and React has no rendering to replace when it throws. Those errors must be handled where they happen, or forwarded into rendering with something like `showBoundary`.
 
@@ -557,7 +561,7 @@ Recovery is resetting the boundary state so it renders children again, and it on
 
 Boundaries only see errors thrown during rendering, so the trick is to re-throw the error **during a render**. `react-error-boundary`'s `useErrorBoundary` returns `showBoundary(error)`, which stores the error in state; the next render throws it, and the nearest boundary catches it. The home-made version calls a state setter with an updater function that throws, because updaters run during the next render.
 
-React 19 adds built-in paths: if a function passed to `startTransition` throws, including an async Action, the error goes to the nearest boundary, and a rejected promise read with `use` does too. But I only escalate errors that leave the screen unusable. A failed save should normally show an inline error and keep the user's input; replacing the whole screen with a fallback for that is a worse experience.
+React 19 adds built-in paths: if a function passed to the `startTransition` from `useTransition` throws, including an async Action, the error goes to the nearest boundary (the standalone `startTransition` only reports it globally), and a rejected promise read with `use` does too. But I only escalate errors that leave the screen unusable. A failed save should normally show an inline error and keep the user's input; replacing the whole screen with a fallback for that is a worse experience.
 
 ### Q14. Does React Native have portals? What are the options?
 
@@ -585,7 +589,7 @@ function SearchScreen() {
 
 On every keystroke, `SearchScreen` re-renders and creates a new `Header` function, which is a new component type. React sees a different type at that position, so it unmounts the old `TextInput` and mounts a new one. The input loses focus and the keyboard may dismiss after each character, or `autoFocus` refocuses it with a flicker; any internal state is lost.
 
-The fix is to never define components inside render. Pass an element instead of a component, `ListHeaderComponent={<TextInput value={query} onChangeText={setQuery} />}`, which React reconciles as the same type, or define `SearchHeader` at module level and pass it props. The compiler-powered `static-components` lint rule catches this.
+The fix is to never define components inside render. Pass an element instead of a component, `ListHeaderComponent={<TextInput value={query} onChangeText={setQuery} />}`, which React reconciles as the same type, or define `SearchHeader` at module level and pass it props. The compiler-powered `static-components` lint rule reports this when the component is rendered as `<Header />`, but it misses this case, where the component is passed as a prop.
 
 ### Q17. How would you design the API of a shared `Card` component for a design system used by ten teams?
 
@@ -736,12 +740,12 @@ function Bomb({ when }: { when: 'render' | 'effect' | 'press' | 'timeout' }) {
 
 #### Solution
 
-- `render`: the boundary catches it; the user sees "Fallback". No crash. (Also note the component calls `useEffect` after a conditional throw; that is acceptable only because throwing aborts the render, but it is a smell the lint rules will flag.)
+- `render`: the boundary catches it; the user sees "Fallback". No crash. (Also note the component calls `useEffect` after a conditional throw; that is acceptable only because throwing aborts the render, and `rules-of-hooks` does not flag it for that reason, but it is still a smell.)
 - `effect`: errors thrown in effects of descendants are caught too; after the commit runs the effect, React renders the boundary's fallback. The user briefly has the button committed, then sees "Fallback". No crash.
 - `press`: the button renders normally. Pressing it throws inside an event handler, which boundaries do not catch. The error reaches React Native's global error handler: LogBox in development, and with the default handler in a release build the app terminates. Catch it in the handler.
 - `timeout`: the error is thrown from a timer callback, outside React. Not caught by the boundary; it goes to the global handler, with the same result as `press`.
 
-A related trap: a **rejected promise** that nobody handles (an `async` press handler whose `await` throws) is not an uncaught exception. It is reported as an unhandled promise rejection, a warning in development, and is easy to miss in production unless your crash reporter captures rejections. It does not reach boundaries either.
+A related trap: a **rejected promise** that nobody handles (an `async` press handler whose `await` throws) is not an uncaught exception. It is reported as an unhandled promise rejection: an "Uncaught (in promise)" error in LogBox in development, and nothing at all in a release build unless your crash reporter captures rejections. It does not reach boundaries either.
 
 The takeaway: boundaries protect rendering and effects; everything asynchronous or event-driven needs local `try`/`catch` (or a `.catch` on promises), plus forwarding to a boundary or a reporter when the screen cannot continue.
 
@@ -753,6 +757,6 @@ The takeaway: boundaries protect rendering and effects; everything asynchronous 
 - Render props let a component call the caller's rendering function; `FlatList`'s `renderItem` is the canonical React Native example.
 - HOCs wrap component types; hooks replaced most of them. Never create components or HOC results during render.
 - Controlled components take `value` from the parent; uncontrolled keep their own state. Support both via `value` versus `defaultValue`, never switch modes, reset with `key`.
-- Error boundaries are classes (`getDerivedStateFromError`, `componentDidCatch`); they catch render, lifecycle and effect errors, plus Actions and `use` rejections in React 19, but not handlers, timers, promises or native errors.
+- Error boundaries are classes (`getDerivedStateFromError`, `componentDidCatch`); they catch render, lifecycle and effect errors, plus `useTransition` and `useActionState` Actions and `use` rejections in React 19, but not handlers, timers, promises or native errors.
 - In a React Native release build an uncaught render error usually terminates the app; place boundaries at root, screen and risky widget level, with logging and reset.
 - React Native has no public `createPortal`: use `Modal`, a JS portal library (host inside providers) or native reparenting.

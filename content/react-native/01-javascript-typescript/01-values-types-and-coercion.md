@@ -1,6 +1,6 @@
 ---
 title: Values, Types & Coercion
-summary: The seven primitives versus objects, references and copying, the three kinds of equality, how coercion really works, truthiness, NaN and floating-point precision, BigInt and safe IDs, and structuredClone in React Native 0.89.
+summary: The seven primitives versus objects, references and copying, the four kinds of equality, how coercion really works, truthiness, NaN and floating-point precision, BigInt and safe IDs, and structuredClone in React Native 0.89.
 level: core
 tags: [javascript, types, coercion, equality, numbers, bigint, immutability, structuredclone]
 ---
@@ -9,7 +9,7 @@ tags: [javascript, types, coercion, equality, numbers, bigint, immutability, str
 
 JavaScript has a small, dynamic type system: seven **primitive** types and one **object** type, and the language converts between them silently in many places. Engineers who come from Swift or Dart are used to the compiler rejecting `1 + "2"`. JavaScript accepts it and returns `"12"`. TypeScript catches much of this at compile time, but TypeScript types are erased: at runtime, every React Native app is plain JavaScript running on Hermes, and data that comes from the network, storage or a native module has whatever type it actually has.
 
-Interviewers use this topic in two ways. Screening rounds ask "what does `[] == ![]` print" to see whether you know the rules or memorised a meme. Senior rounds ask the questions that cause production bugs: why a 64-bit order ID from the backend changed its last digits, why `0` appeared as text and crashed a screen, why a state update did not re-render, why a deep copy dropped every `Date`. A strong answer explains the mechanism (references, `ToPrimitive`, IEEE 754) and then the rule you apply on a team.
+Interviewers use this topic in two ways. Screening rounds ask "what does `[] == ![]` print" to see whether you know the rules or memorised a meme. Senior rounds ask the questions that cause production bugs: why a 64-bit order ID from the backend changed its last digits, why a stray `0` triggered a text error on a screen, why a state update did not re-render, why a deep copy dropped every `Date`. A strong answer explains the mechanism (references, `ToPrimitive`, IEEE 754) and then the rule you apply on a team.
 
 This topic covers values, references, equality, coercion, truthiness, numbers, `BigInt`, strings, immutability and copying. Scope and closures, prototypes and the event loop have their own topics in this section, and TypeScript's static types are covered in the TypeScript essentials topic.
 
@@ -49,9 +49,9 @@ Mutating the object through `alias` is visible through `user`. Reassigning `alia
 > [!NOTE]
 > **Coming from Swift or Dart:** JavaScript has no value types besides primitives. There is no `struct` with copy semantics, so every array and object behaves like a Swift `class` instance or a Dart object: assigning it shares it. Swift's `Array` and `Dictionary` copy on assignment (with copy-on-write); a JavaScript array never does. This single difference explains most React state bugs that native engineers write in their first week: mutating an array in place and wondering why the screen did not update.
 
-### Three kinds of equality
+### Four kinds of equality
 
-JavaScript has three equality algorithms, and each API uses one of them.
+JavaScript has four equality algorithms, and each API uses one of them.
 
 | Algorithm | Used by | `NaN` equals `NaN` | `+0` equals `-0` | Converts types |
 | --- | --- | --- | --- | --- |
@@ -136,7 +136,7 @@ Everything else is truthy, including `"0"`, `"false"`, `[]`, `{}` and `new Boole
 
 `&&` and `||` do not return booleans: they return one of their operands. `a || b` returns `a` if it is truthy, otherwise `b`. `a && b` returns `a` if it is falsy, otherwise `b`. `??` returns the right side only when the left is `null` or `undefined`, which is the operator you want for defaults where `0` or `""` are valid values.
 
-In React Native this matters more than on the web. A conditional like `{count && <Badge />}` returns `0` when `count` is `0`, and React renders that number as text. In React Native, raw text outside a `<Text>` component throws "Text strings must be rendered within a `<Text>` component", so the screen crashes instead of showing a stray zero.
+In React Native this matters more than on the web. A conditional like `{count && <Badge />}` returns `0` when `count` is `0`, and React renders that number as text. In React Native, raw text is only allowed inside `<Text>`: on the New Architecture, development builds log the error "Text strings must be rendered within a `<Text>` component" and the zero is not drawn, while the old renderer and React Native Testing Library throw. (An empty string is different: React renders nothing for it.)
 
 ### Numbers: IEEE 754 doubles
 
@@ -145,9 +145,9 @@ Every `number` is a 64-bit double: 1 sign bit, 11 exponent bits, 52 fraction bit
 - **Decimal fractions are approximations.** `0.1 + 0.2` is `0.30000000000000004`. Never compare computed fractions with `===`; compare with a tolerance (`Math.abs(a - b) < Number.EPSILON * scale`) or avoid fractions entirely.
 - **Integers are exact only up to 2^53 - 1** (`Number.MAX_SAFE_INTEGER`, 9007199254740991). Above that, not every integer is representable: `9007199254740993` silently becomes `9007199254740992`. `Number.isSafeInteger` tells you whether you are inside the safe range.
 - **`NaN`** ("not a number") is the result of failed numeric operations. It is the only value not equal to itself. Use `Number.isNaN(x)`, not the global `isNaN(x)`, which converts its argument first (`isNaN("abc")` is `true`).
-- **Two zeros.** `-0` exists: `Math.round(-0.4)` returns `-0`, `1 / -0` is `-Infinity`, and only `Object.is` tells them apart. It rarely matters, except in animation maths and when React compares state with `Object.is`.
+- **Two zeros.** `-0` exists: `Math.round(-0.4)` returns `-0`, `1 / -0` is `-Infinity`, and of the equality checks only `Object.is` tells them apart. It rarely matters, except in animation maths and when React compares state with `Object.is`.
 - **Division by zero** returns `Infinity` or `NaN`, never throws.
-- **Bitwise operators** convert to 32-bit signed integers, so `x | 0` truncates but breaks above 2^31.
+- **Bitwise operators** convert to 32-bit signed integers, so `x | 0` truncates but gives wrong results from 2^31 up.
 
 > [!NOTE]
 > **Coming from Dart or Swift:** Dart on mobile has a real 64-bit `int` and a separate `double`; Swift has `Int`, `Int64`, `Double` and `Decimal`. JavaScript has one numeric type for both, so an ID that is a perfectly safe `Int64` in your Swift or Kotlin code can lose precision the moment `JSON.parse` turns it into a JavaScript number. Dart compiled to the web has exactly the same problem, for the same reason.
@@ -187,7 +187,7 @@ Copying options, from shallowest to deepest:
 | `JSON.parse(JSON.stringify(x))` | Deep | No: `Date` becomes a string, `Map` becomes `{}` | No | Throws | Drops `undefined` and functions; `NaN` and `Infinity` become `null`; throws on `BigInt` |
 | `structuredClone(x)` | Deep | Yes | No: instances become plain objects | Yes | Global in React Native since 0.89; throws `DataCloneError` for functions |
 
-`structuredClone` arrived as a global in React Native 0.89 together with `DOMException`, which is the type it throws (with the name `DataCloneError`) when it meets something it cannot clone, such as a function. It copies getters' current values as plain data, drops symbol-keyed properties, and returns plain objects for class instances, so it is a data-copying tool, not an object-copying tool.
+`structuredClone` arrived as a global in React Native 0.89 together with `DOMException`, which is the type it throws (with the name `DataCloneError`) when it meets something it cannot clone, such as a function. It copies getters' current values as plain data, ignores symbol-keyed properties, and returns plain objects for class instances, so it is a data-copying tool, not an object-copying tool.
 
 > [!SENIOR]
 > In React code you rarely want a deep copy at all. Immutable updates copy only the path that changes ("structural sharing"): the new state shares every untouched subtree with the old one, which is both cheaper and what lets `memo` and selectors skip work for the parts that did not change. Deep-cloning the whole state on every update defeats memoisation, because every object becomes new. Reach for `structuredClone` when you need an independent snapshot (an undo stack, a draft that must not alias the original), not for state updates.
@@ -251,7 +251,7 @@ type Props = { unreadCount: number };
 export function InboxHeader({ unreadCount }: Props) {
   return (
     <View>
-      {/* Crashes when unreadCount is 0: React renders 0 as a raw text node inside View. */}
+      {/* Bug when unreadCount is 0: React creates a raw text node inside View, which is an error. */}
       {/* {unreadCount && <Text>{unreadCount} unread</Text>} */}
 
       {/* Correct: the condition is a real boolean. */}
@@ -303,7 +303,7 @@ function addMoney(a: Money, b: Money): Money {
 // Split a bill fairly: integer division plus distributing the remainder.
 function split(total: Money, parts: number): Money[] {
   const base = Math.floor(total.amountMinor / parts);
-  const remainder = total.amountMinor % parts;
+  const remainder = total.amountMinor - base * parts; // 0 to parts - 1, also for a negative total (a refund)
   return Array.from({ length: parts }, (_, i) => ({
     amountMinor: base + (i < remainder ? 1 : 0), // first `remainder` people pay one extra unit
     currency: total.currency,
@@ -369,7 +369,7 @@ console.log(kindOf(null), kindOf([]), kindOf(new Date()), kindOf(new Map()), kin
 > "`const` makes an object immutable." It only stops reassignment of the variable. The object can still be mutated. `Object.freeze` prevents mutation, but only one level deep.
 
 > [!TRAP]
-> `{items.length && <List />}` in React Native. When the array is empty this renders `0` as raw text, which throws because text must be inside `<Text>`. Use `items.length > 0 &&` or a ternary with `null`.
+> `{items.length && <List />}` in React Native. When the array is empty this renders `0` as raw text, which is an error because text must be inside `<Text>` (logged on the New Architecture, thrown by the old renderer and in component tests). Use `items.length > 0 &&` or a ternary with `null`.
 
 > [!TRAP]
 > `value || defaultValue` when `0`, `""` or `false` are valid values. A user who sets volume to `0` gets the default instead. Use `??`.
@@ -441,11 +441,11 @@ The falsy values are `false`, `0`, `-0`, `0n`, `""`, `null`, `undefined` and `Na
 
 `&&` and `||` return one of their operands, not a boolean. `a || b` returns `a` if truthy, else `b`; `a && b` returns `a` if falsy, else `b`. `??` returns the right side only when the left is `null` or `undefined`.
 
-That has two production consequences in React Native. First, `x || default` silently replaces valid zeros and empty strings, so for defaults I use `??`. Second, `{count && <Badge />}` returns `0` when the count is zero, and React Native throws because a raw string or number cannot be rendered outside `<Text>`. So conditions in JSX should be real booleans: `count > 0 &&` or a ternary that returns `null`.
+That has two production consequences in React Native. First, `x || default` silently replaces valid zeros and empty strings, so for defaults I use `??`. Second, `{count && <Badge />}` returns `0` when the count is zero, and React Native reports an error because a raw string or number cannot be rendered outside `<Text>`: the old renderer threw, the New Architecture logs it in development and draws nothing, and component tests throw. So conditions in JSX should be real booleans: `count > 0 &&` or a ternary that returns `null`.
 
 ### Q8. Why does `0.1 + 0.2 !== 0.3`, and how do you handle money in a React Native app?
 
-Every JavaScript number is an IEEE 754 64-bit double. `0.1`, `0.2` and `0.3` have no exact binary representation, so each is stored as the nearest representable double, and the rounding errors do not cancel: the sum is `0.30000000000000004`. This is not a JavaScript bug; Swift's `Double` and Dart's `double` do exactly the same thing. The difference is that in JavaScript there is no integer or decimal type to fall back on.
+Every JavaScript number is an IEEE 754 64-bit double. `0.1`, `0.2` and `0.3` have no exact binary representation, so each is stored as the nearest representable double, and the rounding errors do not cancel: the sum is `0.30000000000000004`. This is not a JavaScript bug; Swift's `Double` and Dart's `double` do exactly the same thing. The difference is that JavaScript has no decimal type and no integer type apart from `BigInt` to fall back on.
 
 For money I use integers in minor units (cents, paisa) end to end: the API sends `totalMinor: 1299` and a currency code, arithmetic is integer arithmetic, and formatting happens only at the edge with `Intl.NumberFormat` or a money library. For splitting bills I use integer division and distribute the remainder explicitly. If the domain needs real decimals, such as exchange rates or tax calculations with many decimal places, I either do the calculation on the server or use a decimal library, never raw floats. For comparisons of computed fractions elsewhere, such as animation progress, compare with a tolerance.
 
@@ -498,7 +498,7 @@ Spread and `Object.assign` are shallow: they copy own enumerable properties one 
 
 It helps, but only partly. `Object.freeze` makes an object's existing properties read-only and prevents adding or removing properties, and in strict mode (which includes every ES module) a write throws a `TypeError`. But it is shallow: `Object.freeze({ user: { name: "A" } }).user.name = "B"` succeeds. A deep freeze has to recurse.
 
-In practice teams freeze in development rather than production. Redux Toolkit's Immer, for example, auto-freezes produced state in development, so accidental mutations throw early. Freezing large objects has a cost, and TypeScript's `readonly` and `ReadonlyArray` give compile-time protection for free, so my default is `readonly` types everywhere in state plus development-time freezing from the state library, not manual `Object.freeze` calls.
+In practice the state library does it. Immer, which Redux Toolkit uses, deep-freezes the state it produces, in production too since version 8 unless you call `setAutoFreeze(false)`, so accidental mutations throw early. Freezing large objects has a cost, and TypeScript's `readonly` and `ReadonlyArray` give compile-time protection for free, so my default is `readonly` types everywhere in state plus the freezing from the state library, not manual `Object.freeze` calls.
 
 ### Q15. Why is `"😀".length` 2? How does this affect a text input limit?
 
@@ -557,19 +557,22 @@ Write `deepEqual(a, b)` for JSON-like data plus `Date`, `Map` and `Set`. It shou
 #### Solution
 
 ```typescript
-export function deepEqual(a: unknown, b: unknown, seen = new WeakMap<object, object>()): boolean {
+export function deepEqual(a: unknown, b: unknown, seen = new WeakMap<object, WeakSet<object>>()): boolean {
   // Same value or both NaN. Object.is also distinguishes +0 and -0; use === for numbers if that is unwanted.
   if (Object.is(a, b)) return true;
   if (typeof a === 'number' && typeof b === 'number') return a === b; // treats +0 and -0 as equal
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
 
-  // Cycle guard: if we are already comparing a with b higher up, assume equal for this branch.
-  if (seen.get(a) === b) return true;
-  seen.set(a, b);
+  // Cycle guard: a pair we already started comparing counts as equal here. Keep every partner of `a`,
+  // not just the last one: two cycles of different lengths would otherwise recurse forever.
+  let partners = seen.get(a);
+  if (partners?.has(b)) return true;
+  if (!partners) seen.set(a, (partners = new WeakSet()));
+  partners.add(b);
 
   if (Object.getPrototypeOf(a) !== Object.getPrototypeOf(b)) return false;
 
-  if (a instanceof Date) return a.getTime() === (b as Date).getTime();
+  if (a instanceof Date) return Object.is(a.getTime(), (b as Date).getTime()); // two invalid dates are equal
 
   if (Array.isArray(a)) {
     const arrB = b as unknown[];
@@ -646,7 +649,7 @@ The backend returns `{"items":[{"id":9007199254740993,"price":"12.99","qty":"2"}
 ```typescript
 type Item = { id: string; priceMinor: number; qty: number };
 
-// Quote every large integer value of an "id" key in the raw text before JSON.parse sees it.
+// Quote every integer value of an "id" key in the raw text before JSON.parse sees it.
 // Targeted on purpose: a general "quote every big number" regex could corrupt other fields.
 function quoteIds(raw: string): string {
   return raw.replace(/"id"\s*:\s*(-?\d+)/g, '"id":"$1"');
@@ -654,6 +657,7 @@ function quoteIds(raw: string): string {
 
 function toMinorUnits(decimal: string): number {
   // Parse "12.99" as integers to avoid floating-point rounding: 12 * 100 + 99.
+  // Assumes a currency with two decimals; JPY has none and KWD has three.
   const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(decimal.trim());
   if (!match) throw new Error(`Invalid price: ${decimal}`);
   const whole = Number(match[1]);
@@ -669,8 +673,9 @@ export function parseItems(raw: string): Item[] {
   return data.items.map((entry, index) => {
     const e = entry as Record<string, unknown>;
     if (typeof e.id !== 'string') throw new Error(`items[${index}].id missing`);
-    const qty = Number(e.qty);
-    if (!Number.isInteger(qty) || qty < 0) throw new Error(`items[${index}].qty invalid`);
+    // Number('') and Number(null) are 0, so check the text before converting.
+    const qty = /^\d+$/.test(String(e.qty)) ? Number(e.qty) : NaN;
+    if (!Number.isSafeInteger(qty)) throw new Error(`items[${index}].qty invalid`);
     return { id: e.id, priceMinor: toMinorUnits(String(e.price)), qty };
   });
 }
@@ -679,7 +684,7 @@ console.log(parseItems('{"items":[{"id":9007199254740993,"price":"12.99","qty":"
 // [{ id: "9007199254740993", priceMinor: 1299, qty: 2 }]
 ```
 
-Say clearly that the regex is a stopgap with known limits (it would also match an `"id"` key inside a string value) and that the real fix is the API contract. A senior answer also adds a contract test so the stopgap is removed when the backend ships string IDs.
+Say clearly that the regex is a stopgap with known limits (it touches every `"id"` key at any depth, not only the one you meant) and that the real fix is the API contract. A senior answer also adds a contract test so the stopgap is removed when the backend ships string IDs.
 
 ## Recap
 
@@ -688,7 +693,7 @@ Say clearly that the regex is a stopgap with known limits (it would also match a
 - `===` compares objects by identity; React uses `Object.is` for state, `memo` and dependencies, so mutate-in-place updates are invisible to it.
 - `==` is a conversion algorithm (null only equals undefined, booleans and strings to numbers, objects through `ToPrimitive`). Ban it with `eqeqeq`.
 - `+` concatenates if either side is a string; every other arithmetic operator converts to numbers.
-- Falsy: `false`, `0`, `-0`, `0n`, `""`, `null`, `undefined`, `NaN`. Use `??` for defaults and real booleans in JSX conditions, or React Native throws on a stray `0`.
+- Falsy: `false`, `0`, `-0`, `0n`, `""`, `null`, `undefined`, `NaN`. Use `??` for defaults and real booleans in JSX conditions, or React Native reports a text error on a stray `0`.
 - Numbers are IEEE 754 doubles: fractions are approximate, integers are exact only up to 2^53 - 1. Money in integer minor units; 64-bit IDs as strings.
 - `BigInt` is exact but cannot mix with `number` and cannot go through JSON.
 - Strings are UTF-16 code units: emoji have length 2, graphemes need segmentation.

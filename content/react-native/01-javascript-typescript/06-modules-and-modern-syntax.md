@@ -78,7 +78,7 @@ flowchart LR
   D --> F["Runtime: require by id, run factory once, cache exports"]
 ```
 
-Because Babel's module transform compiles each use of an imported name to a property read on the module's exports object (`_math.area(...)`, not a copied local), **live bindings survive** the conversion. What does not survive is the temporal dead zone for circular imports: you get `undefined` instead of a `ReferenceError`.
+Because Babel's module transform compiles each use of an imported name to a property read on the module's exports object (`_math.area(...)`, not a copied local), **live bindings survive** the conversion. What does not survive is the temporal dead zone for circular imports: a `const`, `let` or class that is not initialised yet reads as `undefined` instead of throwing a `ReferenceError`.
 
 **Resolution rules worth knowing:**
 
@@ -121,7 +121,7 @@ sequenceDiagram
   A-->>App: session exports
 ```
 
-When `session.ts` imports `api.ts` and `api.ts` imports `session.ts`, whichever module starts first is only partly initialised when the other one reads it. In Metro's CommonJS-style runtime, anything not yet assigned reads as `undefined`. If `api.ts` only uses `getToken` later, inside a function, it works; if it uses it at the top level (`const token = getToken()`), it crashes or silently misbehaves depending on load order. Metro prints a "Require cycle" warning in development for exactly this reason. Fixes, in order of preference: move the shared piece into a third module both import, invert the dependency (pass `getToken` into the API client), or defer the access into a function.
+When `session.ts` imports `api.ts` and `api.ts` imports `session.ts`, whichever module starts first is only partly initialised when the other one reads it. In Metro's CommonJS-style runtime, anything not yet assigned reads as `undefined`. (Exported `function` declarations are the exception: they are hoisted and assigned first, so assume `getToken` here is an arrow function in a `const`.) If `api.ts` only uses `getToken` later, inside a function, it works; if it uses it at the top level (`const token = getToken()`), it crashes or silently misbehaves depending on load order. Metro prints a "Require cycle" warning in development for exactly this reason. Fixes, in order of preference: move the shared piece into a third module both import, invert the dependency (pass `getToken` into the API client), or defer the access into a function.
 
 ### Modern syntax that React Native code relies on
 
@@ -295,10 +295,10 @@ export function AnalyticsScreen() {
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "Spread makes a copy, so I can mutate the copy." It makes a **shallow** copy. `const next = { ...state }; next.user.name = 'x'` mutates `state.user` too, because both objects share the same `user`. Copy every level you change, use Immer, or use `structuredClone` when you truly need a deep copy (it drops functions and class prototypes).
+> "Spread makes a copy, so I can mutate the copy." It makes a **shallow** copy. `const next = { ...state }; next.user.name = 'x'` mutates `state.user` too, because both objects share the same `user`. Copy every level you change, use Immer, or use `structuredClone` when you truly need a deep copy (it throws on functions and drops class prototypes).
 
 > [!TRAP]
-> `count || 10` when `count` can be `0`. `||` treats `0`, `''`, `false` and `NaN` as missing. Use `??` for "use a default only when the value is absent". In JSX the same mistake renders a stray `0`: `{items.length && <List />}` renders `0` when the list is empty, and in React Native a bare number outside `<Text>` throws an error. Use `items.length > 0 &&`.
+> `count || 10` when `count` can be `0`. `||` treats `0`, `''`, `false` and `NaN` as missing. Use `??` for "use a default only when the value is absent". In JSX the same mistake renders a stray `0`: `{items.length && <List />}` renders `0` when the list is empty, and in React Native a bare number outside `<Text>` is an error. Use `items.length > 0 &&`.
 
 > [!TRAP]
 > Destructuring defaults do not apply to `null`. APIs often send `null` for missing fields, so `const { title = 'Untitled' } = apiItem` leaves `title` as `null`. Normalise at the API boundary with `??`.
@@ -345,9 +345,9 @@ Babel's conversion keeps live bindings by compiling uses to `_featureFlags.flags
 
 ### Q3. What happens with circular imports in a React Native app?
 
-If module A imports B and B imports A, then when A starts evaluating, it first requires B; B's body runs and requires A, but A is not finished, so B receives A's partially filled exports. In Metro's CommonJS-style runtime, anything A has not yet assigned reads as `undefined`. In native ES modules it would be a `ReferenceError` from the temporal dead zone.
+If module A imports B and B imports A, then when A starts evaluating, it first requires B; B's body runs and requires A, but A is not finished, so B receives A's partially filled exports. In Metro's CommonJS-style runtime, a `const`, `let` or class that A has not yet assigned reads as `undefined` (function declarations are hoisted, so they already work). In native ES modules it would be a `ReferenceError` from the temporal dead zone.
 
-If B only uses A's exports inside functions called later, it works by luck of timing. If B uses them at its top level, for example `const client = createClient(getToken)`, you get `undefined is not a function` or a subtly wrong value, and the failure depends on which module the app imported first, so it can appear only on one screen or one platform.
+If B only uses A's exports inside functions called later, it works by luck of timing. If B uses them at its top level, for example `const client = createClient(getToken)` where `getToken` is a `const` arrow function, you get `undefined is not a function` or a subtly wrong value, and the failure depends on which module the app imported first, so it can appear only on one screen or one platform.
 
 Metro warns "Require cycle" in development. The fixes are structural: extract the shared part into a third module, invert the dependency by injecting it, or remove barrel files that create accidental cycles. In big codebases I make the cycle check fail CI with a dependency analysis tool.
 
@@ -377,7 +377,7 @@ My policy is to allow barrels at package boundaries, for example a design system
 
 ### Q7. What is the difference between `??` and `||`? What does this print?
 
-```typescript
+```javascript
 const a = 0 || 10;
 const b = 0 ?? 10;
 const c = '' || 'x';
@@ -442,7 +442,7 @@ Why it matters in practice: a type-only import that is not erased becomes a runt
 
 `import('./Module')` returns a promise for the module's namespace object. Metro supports it. In development with lazy bundling, the module can be built and fetched on demand. In a standard native release build there is still one bundle, so the code is included; what you gain is **deferred evaluation**: the module's top-level code and its dependency tree run only when the promise is requested.
 
-That is still valuable, because on a native app startup cost is dominated by parsing and evaluating JavaScript, not downloading it, and Hermes bytecode already removes most parse cost. So `React.lazy(() => import('./Settings'))` for heavy, rarely visited screens shortens the time to the first screen. Separate downloadable chunks exist mainly for web through Expo Router's async routes. For native, I pair `import()` with inline requires and measure with the startup tools in the Startup Time, Bundle Size & Memory topic.
+That is still valuable, because a native app does not download its bundle at startup and Hermes bytecode already removes most of the parse cost, so what is left is evaluating JavaScript. So `React.lazy(() => import('./Settings'))` for heavy, rarely visited screens shortens the time to the first screen. Separate downloadable chunks exist mainly for web through Expo Router's async routes. For native, I pair `import()` with inline requires and measure with the startup tools in the Startup Time, Bundle Size & Memory topic.
 
 ### Q14. What is the difference between default and named exports? Which do you prefer?
 
@@ -478,7 +478,7 @@ Typical uses: lazy initialisation (`cache[key] ??= computeExpensive()`), filling
 
 ### Q18. Why can't you write `{items.length && <List />}` in React Native?
 
-When `items` is empty, `items.length && <List />` evaluates to `0`, because `&&` returns the first falsy operand. React renders numbers as text. On the web you see a stray "0"; in React Native, rendering a raw string or number outside a `<Text>` component throws an error ("Text strings must be rendered within a `<Text>` component"), which can crash the screen.
+When `items` is empty, `items.length && <List />` evaluates to `0`, because `&&` returns the first falsy operand. React renders numbers as text. On the web you see a stray "0"; in React Native, a raw string or number outside a `<Text>` component is an error ("Text strings must be rendered within a `<Text>` component"). Current versions log it in development and draw nothing; older versions threw it, which crashed the screen, and React Native Testing Library still throws.
 
 The fix is to make the condition a real boolean: `items.length > 0 && <List />`, `!!items.length && ...`, or a ternary with `null`. It is a classic example of `&&`/`||` returning operands rather than booleans, and it is worth a lint rule (`react/jsx-no-leaked-render`) in React Native codebases.
 
@@ -506,7 +506,9 @@ export function setIn<T>(obj: T, path: Path, value: unknown): T {
   if (Object.is(current, nextChild)) return obj;       // nothing changed below: share
 
   if (Array.isArray(container)) {
-    return container.with(key as number, nextChild) as T; // copy the array (ES2023)
+    const copy = [...container];
+    copy[key as number] = nextChild;                    // also works one past the end
+    return copy as T;
   }
   return { ...container, [key]: nextChild } as T;       // copy this level only
 }
@@ -518,7 +520,7 @@ const next = setIn(state, ['users', 0, 'prefs', 'theme'], 'light');
 // setIn(state, ['version'], 1) === state (no change, same reference)
 ```
 
-What to point out: only the four containers along the path are new; everything else is shared, which keeps memoized components and selectors cheap. Returning the original reference when nothing changed is what lets React skip work. `Array.prototype.with` is ES2023; on an engine without it, use `const copy = [...container]; copy[index] = nextChild`. The precise TypeScript typing of paths (so `['users', 0, 'oops']` is a compile error) needs recursive conditional types, covered in the TypeScript Advanced Types for React topic.
+What to point out: only the four containers along the path are new; everything else is shared, which keeps memoized components and selectors cheap. Returning the original reference when nothing changed is what lets React skip work. ES2023's `container.with(index, nextChild)` looks shorter, but it throws a `RangeError` when the index is outside the array, so it cannot append or fill a missing array. The precise TypeScript typing of paths (so `['users', 0, 'oops']` is a compile error) needs recursive conditional types, covered in the TypeScript Advanced Types for React topic.
 
 ### Problem 2: Break a circular dependency
 
@@ -632,4 +634,4 @@ Details worth saying: the return type is `Partial` because a key with no items i
 - Spread is shallow. React compares by reference, so update state by copying the changed path (structural sharing). Use `toSorted`, `toReversed`, `toSpliced`, `with`; avoid `sort` on state.
 - Babel transforms syntax, not built-ins: check the Hermes version for recent methods such as `Object.groupBy`, align TypeScript's `lib` with the engine, and polyfill deliberately.
 - Use `import type` and `verbatimModuleSyntax` so type-only imports never become runtime dependencies.
-- `{count && <X />}` can render a bare `0`, which throws in React Native outside `<Text>`; use a boolean condition.
+- `{count && <X />}` can render a bare `0`, which is an error in React Native outside `<Text>`; use a boolean condition.

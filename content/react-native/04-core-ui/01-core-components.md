@@ -11,7 +11,7 @@ React Native ships a small set of **core components**: `View`, `Text`, `Image`, 
 
 Everything else you use, your own `Button`, `Card` or `Avatar`, is a **composite component** built out of these. So knowing what each core component does natively, what it cannot do, and where its sharp edges are is the foundation for every UI question that follows.
 
-Interviewers use this topic to check fundamentals quickly: why does a string outside `<Text>` crash, why is `Pressable` preferred over `TouchableOpacity`, why does a long `ScrollView` use so much memory, how do you handle the notch and the home indicator now that `SafeAreaView` is deprecated, how does a `Modal` interact with the Android back button, and why does the status bar colour no longer change on Android 15. A senior answer adds the native mapping, the version in which things changed, and what you would standardise across a team.
+Interviewers use this topic to check fundamentals quickly: why does a string outside `<Text>` fail, why is `Pressable` preferred over `TouchableOpacity`, why does a long `ScrollView` use so much memory, how do you handle the notch and the home indicator now that `SafeAreaView` is deprecated, how does a `Modal` interact with the Android back button, and why does the status bar colour no longer change on Android 15. A senior answer adds the native mapping, the version in which things changed, and what you would standardise across a team.
 
 This topic covers the components themselves. Flexbox and styling are in the Styling and Flexbox Layout topic, `Platform`, dimensions and RTL in the Platform-Specific Code and Responsive Design topic, lists in the Lists topic, `TextInput` in depth in the Forms, Text Input and Keyboard topic, and `Image` in depth in the Images, Media and Assets topic.
 
@@ -52,16 +52,16 @@ You can opt out with `collapsable={false}`, which you need when native code must
 
 ### The text rule
 
-React Native has one rule that surprises everyone coming from the web: **every string must be rendered inside a `<Text>`**. A string or number that appears as a child of a `View` throws `Text strings must be rendered within a <Text> component`.
+React Native has one rule that surprises everyone coming from the web: **every string must be rendered inside a `<Text>`**. A string or number that appears as a child of a `View` gives the error `Text strings must be rendered within a <Text> component`. In current versions a development build reports it with `console.error` (LogBox) and the text is simply not drawn, in development or in release; older React Native versions threw and crashed the screen, and component tests still throw.
 
-The reason is structural. A native `UIView` or `ViewGroup` has no concept of raw text. Text must be laid out by the platform's text engine (TextKit on iOS, `StaticLayout` on Android). So React Native only creates a **raw text** node when its host context says it is inside a `Text`. The `Text` component tells the renderer "you are now inside text"; outside that, a string has nowhere to go and the renderer throws.
+The reason is structural. A native `UIView` or `ViewGroup` has no concept of raw text. Text must be laid out by the platform's text engine (TextKit on iOS, `StaticLayout` on Android). So React Native only creates a **raw text** node when its host context says it is inside a `Text`. The `Text` component tells the renderer "you are now inside text"; outside that, a string has nowhere to go, so the renderer reports the error and no native view is created for it.
 
 Inside a `Text`, nesting works differently from everything else:
 
 - A nested `<Text>` does **not** create a native view. The outer `Text` builds one attributed string (`NSAttributedString` on iOS, `Spannable` on Android), and inner `Text` elements become styled ranges of it. That is why you can bold one word inline.
 - Styles **inherit** down a `Text` subtree (`color`, `fontSize`, `fontFamily`, `fontWeight`, `lineHeight` and so on). Styles never inherit from a `View` to a `Text`. There is no CSS cascade.
 - Yoga cannot measure text, so a `Text` node is a Yoga **leaf with a measure function**: Yoga asks the native text layout "how big are you if you get this width?" and caches the answer.
-- You can nest a `View` inside a `Text` (an inline view, for example an icon in a sentence). It must have a fixed size and it is positioned as an inline attachment, so keep it simple.
+- You can nest a `View` inside a `Text` (an inline view, for example an icon in a sentence). Give it an explicit size; it is positioned as an inline attachment, so keep it simple.
 
 ```mermaid
 flowchart TD
@@ -95,9 +95,9 @@ Key behaviour:
 - `pressRetentionOffset` enlarges the area the finger can move within **while pressed** before the press is cancelled.
 - `delayLongPress` defaults to 500 ms. If `onLongPress` fires, `onPress` does not.
 - `style` and `children` can be functions of `{ pressed }`, which is how you give press feedback without extra state.
-- `android_ripple` draws the native Material ripple, which is drawn by the platform, not JavaScript.
+- `android_ripple` draws the native Material ripple. The platform animates it, but `Pressable` starts it from JavaScript when `onPressIn` runs.
 
-Because the state machine runs in JavaScript, a JS thread that is busy for 300 ms delays `onPress` and press feedback by 300 ms. The native ripple still animates, which is one reason to prefer it on Android. For gestures that must track the finger at frame rate (swipes, drags, pinches), use React Native Gesture Handler, which recognises gestures natively; that is covered in the Gesture Handler topic.
+Because the state machine runs in JavaScript, a JS thread that is busy for 300 ms delays `onPress` and press feedback by 300 ms. That includes the start of the Android ripple, because JavaScript tells the native view that it is pressed; once started, the ripple animates natively. For gestures that must track the finger at frame rate (swipes, drags, pinches), use React Native Gesture Handler, which recognises gestures natively; that is covered in the Gesture Handler topic.
 
 The older `TouchableOpacity`, `TouchableHighlight` and `TouchableWithoutFeedback` are built on the same Pressability machinery with a baked-in animation. They are not formally deprecated, but the documentation tells you to use `Pressable` for "a more extensive and future-proof way to handle touch-based input". New code should use `Pressable` (or your design system's button built on it).
 
@@ -116,7 +116,7 @@ Two props confuse newcomers:
 
 `Modal` does not render inside your view hierarchy. On iOS it presents a new view controller; on Android it opens a `Dialog` with its own window. React keeps the content in the same React tree (context, state and props flow in as usual), but natively it is a different root. Consequences:
 
-- `onRequestClose` is required. On Android it is called for the hardware back button (and while a modal is open, `BackHandler` listeners are not called). On iOS it is called for the swipe-down gesture on `pageSheet` and `formSheet` presentations.
+- `onRequestClose` is required on Android, where it is called for the back button (and while a modal is open, `BackHandler` listeners are not called). On iOS it is called when the user swipes down a `pageSheet` or `formSheet`; the swipe dismisses the sheet only if `allowSwipeDismissal` is `true` (default `false`).
 - Providers that rely on native views at the root, such as `GestureHandlerRootView` on Android or a safe-area provider, may need to be repeated inside the modal.
 - Stacking two React Native `Modal`s at once is fragile on iOS, because UIKit presents one controller from another; the second can fail to appear while the first is still visible or dismissing.
 - `presentationStyle` (iOS) chooses `fullScreen`, `pageSheet`, `formSheet` or `overFullScreen`; `transparent` switches to `overFullScreen` so you can draw your own backdrop. `backdropColor` sets the container colour when the modal is not transparent.
@@ -138,7 +138,7 @@ The library's native `SafeAreaView` applies insets without a round trip through 
 
 `<StatusBar>` does not render a view. Each mounted instance pushes its props onto a stack, and the top entry wins; unmounting pops it. That lets nested screens set their own style. The static API (`StatusBar.setBarStyle`, `pushStackEntry`, `popStackEntry`) works without rendering anything, but mixing both for the same prop is unreliable: the component overwrites static calls on its next render.
 
-Edge-to-edge changed what you can do on Android. Since Android 15 (API 35), `backgroundColor` and `translucent` are deprecated and have **no effect** when the app is edge-to-edge: the status bar is always transparent and your content draws behind it. You colour that area by drawing your own content (a header with `paddingTop: insets.top`), and you control only the icon colour with `barStyle` (`'light-content'` or `'dark-content'`). On iOS, the component works only when Info.plist sets `UIViewControllerBasedStatusBarAppearance` to `NO` (the templates do), which is why brownfield apps that leave it at the default see `barStyle` ignored.
+Edge-to-edge changed what you can do on Android. Since Android 15 (API 35), `backgroundColor` and `translucent` have **no effect** when the app is edge-to-edge, and React Native 0.87 removed both props: the status bar is always transparent and your content draws behind it. You colour that area by drawing your own content (a header with `paddingTop: insets.top`), and you control only the icon colour with `barStyle` (`'light-content'` or `'dark-content'`). On iOS, the Info.plist key `UIViewControllerBasedStatusBarAppearance` decides whether the component works, and the rule flipped with iOS 27. Built with an older SDK, it must be `NO`. Built with the iOS 27 SDK, it must be `YES` (also the default when the key is missing), because UIKit ignores the app-level status bar API there; a custom root view controller must then return React Native's status bar values. A wrong value is the usual reason `barStyle` is ignored.
 
 In a navigation app, set the status bar per screen when the screen gains focus (for example with `useFocusEffect`), not on mount, because stack screens stay mounted underneath each other.
 
@@ -154,9 +154,9 @@ In a navigation app, set the status bar per screen when the screen gains focus (
 | Component | Status | Use instead |
 | --- | --- | --- |
 | `SafeAreaView` | Deprecated in 0.81, warns in DevTools | `react-native-safe-area-context` |
-| `ImageBackground` | Marked deprecated in the 0.87 docs | A `View` with an absolutely positioned `Image`, or `backgroundImage` gradients |
+| `ImageBackground` | Deprecated in 0.87 | A `View` with an absolutely positioned `Image`, or `backgroundImage` gradients |
 | `InputAccessoryView` | Deprecated in 0.88 | `react-native-keyboard-controller` |
-| `DrawerLayoutAndroid` | Marked deprecated in the current docs | React Navigation's drawer |
+| `DrawerLayoutAndroid` | Deprecated in 0.87 | `react-native-drawer-layout`, or React Navigation's drawer |
 | `TouchableOpacity` and friends | Not deprecated, docs recommend `Pressable` | `Pressable` |
 | `Picker`, `AsyncStorage`, `WebView`, `Slider`, `DatePickerIOS` and others | Removed from core years ago ("lean core") | Community packages such as `@react-native-picker/picker`, `react-native-webview` |
 
@@ -283,7 +283,7 @@ export function Button({
       aria-disabled={isDisabled}
       aria-busy={loading}
       accessibilityHint={accessibilityHint}
-      // Native Material ripple on Android: drawn by the platform, not JS.
+      // Native Material ripple on Android, started when JS handles the press.
       android_ripple={{ color: colors.ripple, foreground: true }}
       style={({ pressed }) => [
         styles.base,
@@ -429,7 +429,7 @@ The insets hook works inside the modal here because the modal's React content is
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **`{count && <Badge />}` crashes when `count` is 0.** `0 && x` evaluates to `0`, React renders the number `0`, and a number outside `<Text>` throws "Text strings must be rendered within a `<Text>` component". On the web this only shows a stray "0"; in React Native it is a red screen in development and a crash in production. Use `{count > 0 && ...}` or `{count ? <Badge /> : null}`. An empty string is skipped by React and does not crash, which makes the bug look random.
+> **`{count && <Badge />}` is an error when `count` is 0.** `0 && x` evaluates to `0`, React renders the number `0`, and a number outside `<Text>` gives "Text strings must be rendered within a `<Text>` component". On the web this shows a stray "0"; in React Native 0.89 it logs that error in development and draws nothing, while older versions crashed and component tests still throw. Use `{count > 0 && ...}` or `{count ? <Badge /> : null}`. An empty string is skipped by React and gives no error, which makes the bug look random.
 
 > [!TRAP]
 > **"Styles cascade like CSS."** They do not. A `color` on a `View` does nothing for the `Text` inside it. Inheritance only happens inside a `Text` subtree, from outer `Text` to nested `Text`. Typography belongs on a shared `AppText` component, not on containers.
@@ -441,10 +441,10 @@ The insets hook works inside the modal here because the modal's React content is
 > **`flex: 1` on `contentContainerStyle`.** It pins the content to the viewport height, so long content stops scrolling or gets clipped. Use `flexGrow: 1` to fill short content and still allow growth.
 
 > [!WARNING]
-> **Forgetting `onRequestClose` on Android.** Without it the hardware back button does nothing while the modal is visible, because the modal's window consumes the event and `BackHandler` is not called. Users get stuck. It is a required prop for that reason.
+> **Forgetting `onRequestClose` on Android.** Without it the hardware back button does nothing while the modal is visible, because the modal's window consumes the event and `BackHandler` is not called. Users get stuck. The docs mark it as required on Android for that reason, but the TypeScript type is optional, so the compiler will not remind you.
 
 > [!TRAP]
-> **Setting `StatusBar backgroundColor` and wondering why it is ignored.** Since Android 15 (API 35), edge-to-edge is enforced for apps targeting it, and since Android 16 there is no opt-out. `backgroundColor` and `translucent` have no effect. Paint the area behind the status bar with your own header and use `barStyle` for icon colour.
+> **Setting `StatusBar backgroundColor` and wondering why it is ignored.** Since Android 15 (API 35), edge-to-edge is enforced for apps targeting it, and for apps targeting Android 16 there is no opt-out. `backgroundColor` and `translucent` had no effect there, and React Native 0.87 removed them. Paint the area behind the status bar with your own header and use `barStyle` for icon colour.
 
 > [!TRAP]
 > **Keeping the core `SafeAreaView`.** It is deprecated since 0.81, iOS-only, ignores your padding, and does nothing for Android edge-to-edge, so content slides under the Android status and navigation bars. Use `react-native-safe-area-context`.
@@ -460,11 +460,11 @@ It looks like a `div` but it is a native view. `View` is a host component: when 
 
 Two differences from a `div` matter in interviews. First, every `View` is a Flexbox container with React Native's defaults (column direction, no shrinking by default). Second, not every `View` becomes a native view: Fabric flattens layout-only Views, so a wrapper with only padding never reaches UIKit or the Android view system. Add a background colour or an event handler and it becomes real again. `collapsable={false}` forces a native view when native code needs to find it.
 
-### Q2. Why must every string be inside `<Text>`? What exactly throws the error?
+### Q2. Why must every string be inside `<Text>`? What exactly reports the error?
 
-Because native container views have no way to display raw text. Text must be laid out by the platform's text system, which React Native exposes only through `Text`. The renderer creates a raw text node only when its host context says "we are inside a `Text`"; anywhere else, React asks the renderer to create a text instance and it throws "Text strings must be rendered within a `<Text>` component".
+Because native container views have no way to display raw text. Text must be laid out by the platform's text system, which React Native exposes only through `Text`. The renderer creates a raw text node only when its host context says "we are inside a `Text`"; anywhere else, when React asks the renderer to create a text instance, the development renderer reports "Text strings must be rendered within a `<Text>` component". In 0.89 that is a `console.error`, not an exception, and the text is not drawn; a release build drops it silently. Older versions threw, which is why many people remember it as a crash.
 
-The common real-world causes are not literal strings but values: a number from `count && <X />` when count is 0, a stray space or semicolon in JSX after a refactor, or a translation function that returns a string used as a child of a `View`. Empty strings are skipped by React, so they do not throw, which is why the bug appears only for some data. The fix is to render conditionals with explicit booleans or ternaries and to wrap all text in a shared `AppText` component.
+The common real-world causes are not literal strings but values: a number from `count && <X />` when count is 0, a stray space or semicolon in JSX after a refactor, or a translation function that returns a string used as a child of a `View`. Empty strings are skipped by React, so they give no error, which is why the bug appears only for some data. The fix is to render conditionals with explicit booleans or ternaries and to wrap all text in a shared `AppText` component.
 
 ### Q3. How does nested `Text` work, and how is it different from nested `View`?
 
@@ -489,9 +489,9 @@ Hit slop cannot extend beyond the parent's bounds in a way the parent does not r
 
 ### Q6. Walk me through what happens between a finger touching a `Pressable` and `onPress` running.
 
-The native view receives the touch on the main thread. React Native's touch handling turns it into a pointer or touch event and dispatches it to the JavaScript thread, where Pressability (a state machine in JS) moves from "not responder" to "pressed in", calls `onPressIn` and sets `pressed` to true, which re-renders the style. If the finger is held past `delayLongPress` (500 ms by default), it calls `onLongPress`. On release inside the retention area it calls `onPressOut` and then `onPress`, unless a long press already fired.
+The native view receives the touch on the main thread. React Native's touch handling turns it into a pointer or touch event and dispatches it to the JavaScript thread, where Pressability (a state machine in JS) moves from "not responder" to "pressed in", calls `onPressIn` and sets `pressed` to true, which re-renders the style. If the finger is held past `delayLongPress` (500 ms by default), it calls `onLongPress`. On release inside the retention area it calls `onPress`, unless `onLongPress` already fired, and `onPressOut`. Do not depend on the order of those two: `onPressOut` is held back so that a press lasts at least 130 ms, so on a quick tap it runs after `onPress`.
 
-Because those steps happen in JavaScript, a blocked JS thread delays both the visual feedback and the handler. That is why a list that re-renders heavily on scroll can make buttons feel unresponsive, and why `android_ripple`, which is drawn natively, still feels instant. When a press must feel immediate under load, keep the JS thread free or move the feedback to the UI thread with Reanimated and Gesture Handler. Since 0.88 the events use W3C capture and bubble dispatch, which matters when pressables are nested.
+Because those steps happen in JavaScript, a blocked JS thread delays both the visual feedback and the handler. That is why a list that re-renders heavily on scroll can make buttons feel unresponsive, and `android_ripple` does not escape it, because JavaScript starts the ripple even though the platform animates it. When a press must feel immediate under load, keep the JS thread free or move the feedback to the UI thread with Reanimated and Gesture Handler. Since 0.88 the events use W3C capture and bubble dispatch, which matters when pressables are nested.
 
 ### Q7. When would you use `ScrollView` and when a list component?
 
@@ -519,7 +519,7 @@ The standard is `react-native-safe-area-context`. You put `SafeAreaProvider` at 
 
 ### Q11. Why does `StatusBar backgroundColor` not work on my Android 15 device?
 
-Because the app is edge-to-edge. On Android 15 (API 35), apps that target it are edge-to-edge by default: the system bars are transparent and the app draws behind them. React Native's docs mark `backgroundColor` and `translucent` as deprecated on API 35+ and say setting them has no effect. On Android 16 the edge-to-edge opt-out is gone completely.
+Because the app is edge-to-edge. On Android 15 (API 35), apps that target it are edge-to-edge by default: the system bars are transparent and the app draws behind them. `backgroundColor` and `translucent` have no effect there, and React Native 0.87 removed both props together with `StatusBar.setBackgroundColor`. For apps targeting Android 16 the edge-to-edge opt-out is gone completely.
 
 The fix is a mental model change: the status bar has no colour, your content does. Draw a header that extends under the status bar (`paddingTop: insets.top` on a coloured view) and control the icon colour with `barStyle`. The same applies to the navigation bar at the bottom: pad scrollable content with `insets.bottom`.
 
@@ -533,7 +533,7 @@ In a stack navigator it goes wrong because pushing a new screen does not unmount
 
 A `Modal` is a separate native root. On iOS, React Native presents a view controller over the current one; on Android, it shows a `Dialog` with its own window. The React content stays in your React tree, so context and state work normally, but natively it lives in a different hierarchy.
 
-Limitations follow from that. `onRequestClose` is required, because on Android the dialog consumes the back button and `BackHandler` listeners do not run while it is open. Anything that needs a native root, such as Gesture Handler's root view on Android, may need to be added inside the modal. Two simultaneous modals are fragile on iOS because UIKit can only present one controller from a given presenter at a time. Native presentation styles are limited: `pageSheet` and `formSheet` are iOS-only. For full screens I use the navigator's modal presentation, which participates in deep linking and back handling; `Modal` is for small, local overlays such as a confirmation or a picker.
+Limitations follow from that. `onRequestClose` is required on Android, because there the dialog consumes the back button and `BackHandler` listeners do not run while it is open. Anything that needs a native root, such as Gesture Handler's root view on Android, may need to be added inside the modal. Two simultaneous modals are fragile on iOS because UIKit can only present one controller from a given presenter at a time. Native presentation styles are limited: `pageSheet` and `formSheet` are iOS-only. For full screens I use the navigator's modal presentation, which participates in deep linking and back handling; `Modal` is for small, local overlays such as a confirmation or a picker.
 
 ### Q14. What renders?
 
@@ -549,7 +549,7 @@ function Cart({ items }: { items: string[] }) {
 <Cart items={[]} />;
 ```
 
-It crashes. `items.length` is `0`, so `items.length && ...` evaluates to the number `0`, and React renders `0` as a child of `View`. A number outside `Text` throws "Text strings must be rendered within a `<Text>` component" (a red screen in development, an error boundary or crash in production). With one or more items it renders correctly, which is why this bug ships.
+An empty `View` and an error. `items.length` is `0`, so `items.length && ...` evaluates to the number `0`, and React renders `0` as a child of `View`. A number outside `Text` gives "Text strings must be rendered within a `<Text>` component": in 0.89 a `console.error` in development and nothing on screen, in older versions a thrown error that crashed the screen, and still a thrown error in component tests. With one or more items it renders correctly, which is why this bug ships.
 
 Fix: `{items.length > 0 && <Text>...</Text>}` or a ternary returning `null`. Many teams enable a lint rule (for example `react-native/no-raw-text`, or a rule against non-boolean `&&` in JSX) to catch it statically.
 
@@ -598,7 +598,7 @@ Details that come up: `ActivityIndicator` accepts `'small'` or `'large'`, and a 
 
 ### Q18. Which core components are deprecated, and how would you manage deprecations across a large app?
 
-Currently: `SafeAreaView` (deprecated in 0.81, replaced by react-native-safe-area-context), `ImageBackground` (marked deprecated in the 0.87 docs; use a `View` with an absolutely positioned `Image`, or the `backgroundImage` style for gradients), `InputAccessoryView` (deprecated in 0.88 in favour of react-native-keyboard-controller), and `DrawerLayoutAndroid` (use the navigation drawer). The `Touchable*` family is not deprecated, but `Pressable` is recommended. Many older components, such as `Picker`, `WebView` and `AsyncStorage`, left core years ago in the lean-core effort and live in community packages.
+Currently: `SafeAreaView` (deprecated in 0.81, replaced by react-native-safe-area-context), `ImageBackground` (deprecated in 0.87; use a `View` with an absolutely positioned `Image`, or the `backgroundImage` style for gradients), `InputAccessoryView` (deprecated in 0.88 in favour of react-native-keyboard-controller), and `DrawerLayoutAndroid` (deprecated in 0.87; use `react-native-drawer-layout` or the navigation drawer). The `Touchable*` family is not deprecated, but `Pressable` is recommended. Many older components, such as `Picker`, `WebView` and `AsyncStorage`, left core years ago in the lean-core effort and live in community packages.
 
 Managing it at scale is the senior part. I make the design system the only place that imports raw core components, so a deprecation is a change in one wrapper. I add `no-restricted-imports` rules with a message pointing to the replacement, so new usage fails CI. I read each release's changelog during the upgrade cycle (a new minor roughly every two months) and treat DevTools deprecation warnings as backlog items, because React Native has been removing legacy code release by release since the New Architecture became mandatory in 0.82.
 
@@ -627,9 +627,9 @@ Enforcement matters as much as the components: lint rules ban direct imports of 
 
 ## Problem solving
 
-### Problem 1: Fix the crash and the layout
+### Problem 1: Fix the text error and the layout
 
-A product card crashes for some products and shows the discount on a separate line. Find every problem and fix it.
+A product card reports a text error for some products (and crashed on an older React Native version), and it shows the discount on a separate line. Find every problem and fix it.
 
 ```tsx
 function ProductCard({ product }: { product: Product }) {
@@ -649,7 +649,7 @@ function ProductCard({ product }: { product: Product }) {
 
 Problems:
 
-1. `product.discount && ...` renders `0` when the discount is 0, and `product.reviews.length && ...` renders `0` for products without reviews. Both crash with the text rule.
+1. `product.discount && ...` renders `0` when the discount is 0, and `product.reviews.length && ...` renders `0` for products without reviews. Both break the text rule.
 2. `fontWeight` on a `View` is ignored: styles do not inherit from views to text.
 3. The discount should flow inline with the name, so it must be a nested `Text`, not a sibling.
 4. `TouchableOpacity` works but our design system uses `Pressable`, and the card has no accessibility role or label.
@@ -753,11 +753,11 @@ Why the hook here: the bar's own padding must combine a design gap with the inse
 
 ### Problem 3: A status bar that follows the focused screen
 
-In a stack navigator, screen A has a dark header (light icons) and screen B has a white header (dark icons). Users report that going back from B to A leaves dark icons on A's dark header. Explain the cause and write a reusable hook.
+In a stack navigator, screen A has a dark header (light icons) and screen B has a white header (dark icons). Each screen calls `StatusBar.setBarStyle(...)` in a `useEffect` with an empty dependency array. Users report that going back from B to A leaves dark icons on A's dark header. Explain the cause and write a reusable hook.
 
 #### Solution
 
-The cause is that both screens render `<StatusBar>` once on mount. Pushing B mounts B's entry on top of the stack, which is correct, but A stays mounted underneath. Going back pops B's entry only when B unmounts, which happens after the transition, and any re-render ordering between the two components can leave the wrong entry on top. The status bar should follow **focus**, not mount.
+The cause is that the effect runs once, on mount. Pushing B mounts B and sets dark icons, which is correct, but A stays mounted underneath. Going back unmounts B and only reveals A: nothing on A mounts again, so its effect does not run and B's style stays. Rendering `<StatusBar>` in both screens is better, because B's entry is popped when B unmounts, but that happens late, after the transition, and it does not help between tabs, where every visited screen stays mounted and the last mounted entry wins. The status bar should follow **focus**, not mount.
 
 ```tsx
 // useStatusBarStyle.ts
@@ -790,11 +790,11 @@ export function ScreenA() {
 ## Recap
 
 - Core components are native views: `View` becomes a `UIView` or `ViewGroup`, and Fabric flattens layout-only Views away; `collapsable={false}` keeps one.
-- Every string and number must be inside `<Text>`. `count && <X />` with 0 crashes; use explicit booleans.
+- Every string and number must be inside `<Text>`. `count && <X />` with 0 is an error (logged and not drawn in 0.89, a crash in older versions); use explicit booleans.
 - Nested `Text` becomes one attributed string with styled ranges; styles inherit only inside a `Text` subtree, never from a `View`.
 - `Pressable` is the touch primitive: a JS state machine with `hitSlop`, `pressRetentionOffset`, `delayLongPress` (500 ms), `{ pressed }` styles and native `android_ripple`. `Touchable*` still work but are not recommended.
 - `ScrollView` mounts every child: bounded content only. Use `contentContainerStyle` with `flexGrow: 1` and `keyboardShouldPersistTaps="handled"`.
-- `Modal` is a separate native root: `onRequestClose` is required for Android back, providers may need repeating inside it, prefer navigator modals for screens.
+- `Modal` is a separate native root: `onRequestClose` handles Android back, providers may need repeating inside it, prefer navigator modals for screens.
 - Core `SafeAreaView` is deprecated since 0.81; use `react-native-safe-area-context` (native `SafeAreaView` with `edges`, or `useSafeAreaInsets`).
-- Android 15+ is edge-to-edge (no opt-out from Android 16): `StatusBar backgroundColor` and `translucent` do nothing; draw behind the bars and set `barStyle` on screen focus.
-- Deprecated: `SafeAreaView` (0.81), `ImageBackground` (0.87 docs), `InputAccessoryView` (0.88), `DrawerLayoutAndroid`. Wrap core components in a design system and lint raw imports.
+- Android 15+ is edge-to-edge (no opt-out from Android 16): `StatusBar` `backgroundColor` and `translucent` were removed in 0.87; draw behind the bars and set `barStyle` on screen focus.
+- Deprecated: `SafeAreaView` (0.81), `ImageBackground` and `DrawerLayoutAndroid` (0.87), `InputAccessoryView` (0.88). Wrap core components in a design system and lint raw imports.

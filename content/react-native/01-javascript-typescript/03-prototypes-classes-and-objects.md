@@ -79,7 +79,7 @@ Fields are created with **define semantics**: a field `name = "x"` in a subclass
 
 **Private members** (`#name`) are enforced by the language. They are not properties: they do not appear in `Object.keys`, `Reflect.ownKeys`, `JSON.stringify` or the debugger's property list as ordinary keys, subclasses cannot access them, and reading `obj.#x` on an object that lacks the slot throws. `#x in obj` is the safe brand check. TypeScript's `private` keyword is different: it is erased at compile time, and the property is public at runtime.
 
-In React Native, the Babel preset has long compiled classes, class fields and private members for engines that lacked them, and Hermes V1 (the default engine since React Native 0.84) runs ES classes natively. Either way the semantics are the specification's, so write to the specification.
+In React Native, the Babel preset compiled classes, class fields and private members for the older Hermes, in a "loose" mode that assigned fields instead of defining them. Hermes V1 (the default engine since React Native 0.84) runs ES classes, fields and private members natively with the specification's semantics, so write to the specification.
 
 ### Property descriptors
 
@@ -184,7 +184,7 @@ console.log(Object.keys(p)); // ["x", "y", "z"]: methods are not own, not enumer
 ```typescript
 // Errors are one of the few places where class inheritance is the idiomatic choice.
 export class AppError extends Error {
-  // A string literal, not new.target.name: release builds minify class names.
+  // A string literal, not new.target.name: a minified bundle shortens class names.
   override name = 'AppError';
 
   constructor(message: string, options?: { cause?: unknown }) {
@@ -199,7 +199,7 @@ export class NetworkError extends AppError {
     super(status === null ? 'Network unreachable' : `HTTP ${status}`, options);
   }
   get isRetryable(): boolean {
-    return this.status === null || this.status >= 500 || this.status === 429;
+    return this.status === null || this.status >= 500 || this.status === 408 || this.status === 429;
   }
 }
 
@@ -476,7 +476,7 @@ Static fields are own properties of the class where they are declared. A subclas
 
 `preventExtensions` stops new properties from being added; existing ones can still change or be deleted. `seal` additionally makes all properties non-configurable, so they cannot be deleted or redefined, but writable values can still change. `freeze` additionally makes data properties non-writable, so nothing about the object can change. All three are shallow, and in strict mode a violating write throws a `TypeError`, while sloppy mode ignores it.
 
-In app code I use `freeze` mainly for constant configuration and lookup tables, plus the development-time auto-freezing that Immer and Redux Toolkit do for state. TypeScript's `readonly` and `as const` give the same guarantee at compile time without runtime cost, which is usually enough.
+In app code I use `freeze` mainly for constant configuration and lookup tables, and I leave the auto-freezing that Immer does for Redux Toolkit state switched on. TypeScript's `readonly` and `as const` give the same guarantee at compile time without runtime cost, which is usually enough.
 
 ### Q15. Why is `JSON.stringify(user)` missing the `fullName` getter?
 
@@ -486,7 +486,7 @@ If the serialised form needs derived values, implement `toJSON()` explicitly, or
 
 ### Q16. How do you write a good custom error class, and why bother?
 
-Extend `Error`, call `super(message, { cause })` so the original error is kept for logs, set `name` to a string literal in each class, and add typed fields such as `status`, `code` or `field`. I avoid deriving the name from `new.target.name` or `constructor.name`, because release bundles are minified and class names become single letters, which turns every error in the crash reporter into `t`. Throwing typed errors lets callers branch with `instanceof` or on `name`, lets crash reporting group them properly, and keeps the original stack through `cause`.
+Extend `Error`, call `super(message, { cause })` so the original error is kept for logs, set `name` to a string literal in each class, and add typed fields such as `status`, `code` or `field`. I avoid deriving the name from `new.target.name` or `constructor.name`, because a minified bundle shortens class names to single letters, which turns every error in the crash reporter into `t`. (React Native turns the minifier off for Hermes release builds, but a web bundle or a custom setup may still minify.) Throwing typed errors lets callers branch with `instanceof` or on `name`, lets crash reporting group them properly, and keeps the original stack through `cause`.
 
 In React Native there are two extra considerations. Errors that cross a native module boundary arrive as generic errors with a `code` and `message` from the native side, so I map them into domain errors at the module wrapper. And across package boundaries in a monorepo, `instanceof` can fail if the package is duplicated, so I also expose a discriminating `name` or a type guard. Finally, JavaScript can throw anything, including strings, so the top-level handler should normalise unknown values into `Error` objects before reporting.
 

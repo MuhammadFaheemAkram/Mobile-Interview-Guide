@@ -632,18 +632,18 @@ type Post = { id: string; updatedAt: number; liked: boolean };
 
 export function mergePages(existing: Post[], page: Post[]): Post[] {
   const byId = new Map(existing.map((p) => [p.id, p]));
-  const appended: Post[] = [];
+  const appendedIds: string[] = [];
   for (const post of page) {
     const current = byId.get(post.id);
     if (!current) {
-      appended.push(post);
+      appendedIds.push(post.id);
       byId.set(post.id, post);
     } else if (post.updatedAt > current.updatedAt) {
       byId.set(post.id, post); // newer data replaces in place, order unchanged
     }
   }
   // Keep the original order, then append new ids.
-  return [...existing.map((p) => byId.get(p.id)!), ...appended];
+  return [...existing.map((p) => p.id), ...appendedIds].map((id) => byId.get(id)!);
 }
 
 // setPosts((prev) => mergePages(prev, page));

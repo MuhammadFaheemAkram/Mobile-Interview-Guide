@@ -20,7 +20,7 @@ React Native apps lean on context everywhere, often without the developer notici
 Interviewers ask about context because it exposes whether you understand rendering. The classic questions are "why does my whole app re-render when I type?", "is context a state management library?", "how do I avoid re-rendering consumers that only need one field?" and "when would you choose context over Zustand or Redux?". A senior answer separates the two jobs context does well (dependency injection and low-frequency global values) from the job it does badly (high-frequency shared state read by many components).
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** context is the React equivalent of Flutter's `InheritedWidget` (and the `Provider` package built on it) or SwiftUI's `@Environment` and `.environment(_:)`. The difference that matters: Flutter's `InheritedWidget.updateShouldNotify` and `context.select` let a dependant skip rebuilds, and SwiftUI's Observation tracks individual properties. Plain React context has neither: every consumer re-renders when the provided value changes by identity, whichever field it reads.
+> **Coming from Flutter or iOS:** context is the React equivalent of Flutter's `InheritedWidget` (and the `Provider` package built on it) or SwiftUI's `@Environment` and `.environment(_:)`. The difference that matters: Flutter's `InheritedWidget.updateShouldNotify` and the Provider package's `context.select` let a dependant skip rebuilds, and SwiftUI's Observation tracks individual properties. Plain React context has neither: every consumer re-renders when the provided value changes by identity, whichever field it reads.
 
 ## How it works under the hood
 
@@ -135,7 +135,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
 
-  // Stable function identities: consumers that only call these do not care about user.
+  // Stable function identities, so the memoized value below changes only with user.
   const signIn = useCallback((next: User) => setUser(next), []);
   const signOut = useCallback(() => setUser(null), []);
 
@@ -253,15 +253,15 @@ export function useAnalytics(): Analytics {
 
 // In a test:
 // const fake: Analytics = { track: jest.fn() };
-// render(<AnalyticsProvider client={fake}><CheckoutScreen /></AnalyticsProvider>);
+// await render(<AnalyticsProvider client={fake}><CheckoutScreen /></AnalyticsProvider>);
 ```
 
 ### A store in context with selectors
 
-This is the pattern that Redux, Zustand's context mode and Jotai's provider all use under the hood: put a **stable store object** in context, and let each consumer subscribe to **just the slice it selects** with `useSyncExternalStore`. Context handles scoping and injection; the store handles fine-grained updates.
+This is the pattern behind React Redux and Zustand's store-in-context recipe (Jotai's `Provider` follows the same idea with atoms): put a **stable store object** in context, and let each consumer subscribe to **just the slice it selects** with `useSyncExternalStore`. Context handles scoping and injection; the store handles fine-grained updates.
 
 ```tsx
-import { createContext, use, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, use, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 type Listener = () => void;
 
@@ -295,11 +295,10 @@ const PlayerStoreContext = createContext<Store<PlayerState> | null>(null);
 
 export function PlayerProvider({ children }: { children: ReactNode }) {
   // One store per provider instance, created lazily on first render and never replaced.
-  const storeRef = useRef<Store<PlayerState> | null>(null);
-  if (storeRef.current === null) {
-    storeRef.current = createStore<PlayerState>({ trackId: null, positionMs: 0, isPlaying: false });
-  }
-  return <PlayerStoreContext value={storeRef.current}>{children}</PlayerStoreContext>;
+  const [store] = useState(() =>
+    createStore<PlayerState>({ trackId: null, positionMs: 0, isPlaying: false }),
+  );
+  return <PlayerStoreContext value={store}>{children}</PlayerStoreContext>;
 }
 
 export function usePlayer<T>(selector: (s: PlayerState) => T): T {
@@ -316,7 +315,7 @@ export function usePlayer<T>(selector: (s: PlayerState) => T): T {
 ```
 
 > [!NOTE]
-> The lazy initialisation `if (storeRef.current === null)` reads and writes a ref during render. The React docs explicitly allow this one pattern (initialise once), and the compiler's `refs` lint rule accepts it. Reading a ref during render for any other purpose is a bug.
+> Many codebases keep the store in a ref instead: `if (storeRef.current === null) storeRef.current = createStore(...)`. The React docs allow that initialise-once pattern, but passing `storeRef.current` as the provider value then reads a ref during render, which the compiler's `refs` lint rule reports, and the compiler skips the component. `useState` with an initialiser function gives the same guarantee without the violation.
 
 ### Scoped providers: one per screen or list item
 
@@ -455,7 +454,7 @@ First, split the context: by update frequency (a rarely changing `UserContext` v
 
 Second, read the context in a small parent and pass only the needed field to a memoised child. The parent re-renders, but the expensive child skips when its prop is equal.
 
-Third, put a stable store in context and subscribe with a selector through `useSyncExternalStore`. The context value never changes, so context itself causes no re-renders; the store notifies subscribers, and each subscriber re-renders only when its selected slice changes. That is exactly how React Redux, Zustand's context API and Jotai's provider work. At that point I would usually just use one of those libraries rather than maintain a hand-written store.
+Third, put a stable store in context and subscribe with a selector through `useSyncExternalStore`. The context value never changes, so context itself causes no re-renders; the store notifies subscribers, and each subscriber re-renders only when its selected slice changes. That is how React Redux and a Zustand store in context work. At that point I would usually just use one of those libraries rather than maintain a hand-written store.
 
 ### Q7. What is the difference between `useContext` and `use(Context)`?
 
@@ -525,7 +524,7 @@ The benefit is that deep children of a row, such as a reaction picker inside a m
 
 ### Q16. How does context interact with React Native's `Modal`, portals and multiple roots?
 
-Context follows the **React** tree, not the native view hierarchy. A `Modal` is rendered as a child in the React tree, so its contents read the same providers even though natively they are presented in a separate window or dialog. JS portal libraries that move elements to a host elsewhere in the React tree can lose the context of the original location, because the element is now rendered under the host; native-reparenting libraries keep the element in its original React position and keep its context. The component patterns topic covers portals.
+Context follows the **React** tree, not the native view hierarchy. A `Modal` is rendered as a child in the React tree, so its contents read the same providers even though natively they are presented separately (a presented view controller on iOS, a dialog with its own window on Android). JS portal libraries that move elements to a host elsewhere in the React tree can lose the context of the original location, because the element is now rendered under the host; native-reparenting libraries keep the element in its original React position and keep its context. The component patterns topic covers portals.
 
 A separate root is different: in a brownfield app, each React Native surface registered with `AppRegistry` is its own root with no shared providers. If two surfaces need the same auth state or query cache, the providers must be rendered in each root and backed by a shared module-level store, not by context alone.
 
@@ -589,8 +588,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   // The theme objects are module constants, so the value only changes when mode changes.
   const theme = mode === 'dark' ? dark : light;
 
-  // toggle needs the current mode; the updater form avoids depending on it,
-  // so the actions object is created once.
+  // toggle needs the current mode; the updater form avoids depending on override,
+  // so the actions object is re-created only when the system scheme changes.
   const toggle = useCallback(() => {
     setOverride((prev) => {
       const current = prev ?? system ?? 'light';
@@ -634,7 +633,7 @@ Write a `createContextStore<S>()` helper that returns a `Provider` taking `initi
 #### Solution
 
 ```tsx
-import { createContext, use, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, use, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 export function createContextStore<S>(displayName: string) {
   type Listener = () => void;
@@ -666,9 +665,8 @@ export function createContextStore<S>(displayName: string) {
   }
 
   function Provider({ initialState, children }: { initialState: S; children: ReactNode }) {
-    const ref = useRef<Store | null>(null);
-    if (ref.current === null) ref.current = makeStore(initialState);   // created once
-    return <Ctx value={ref.current}>{children}</Ctx>;
+    const [store] = useState(() => makeStore(initialState));   // created once
+    return <Ctx value={store}>{children}</Ctx>;
   }
 
   function useStoreInstance(): Store {

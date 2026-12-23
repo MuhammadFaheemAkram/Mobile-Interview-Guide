@@ -15,7 +15,7 @@ React Native gives you three tools:
 - **`SectionList`**: the same engine with grouped data and section headers.
 - **`FlashList`** (Shopify, `@shopify/flash-list`): a third-party list that **recycles** cells instead of mounting and unmounting them. Version 2 (2025) was rewritten for the New Architecture, needs no size estimates and adds masonry layout.
 
-Interviewers ask about lists because they expose whether you understand React rendering under load: why rows flash blank during a fast fling, why a checkbox state jumps to another row, why `onEndReached` fires three times, why a list re-renders every row when one item changes, and when you would pick FlashList over FlatList. A senior answer also covers measurement (how you know the list is janky), item types, pagination and chat-style lists.
+Interviewers ask about lists because they expose whether you understand React rendering under load: why rows flash blank during a fast fling, why a checkbox state jumps to another row, why `onEndReached` fires more than once, why a list re-renders every row when one item changes, and when you would pick FlashList over FlatList. A senior answer also covers measurement (how you know the list is janky), item types, pagination and chat-style lists.
 
 This topic covers the list components. Re-render mechanics are in the state and render cycle topic, memoisation in the memoisation and React Compiler topic, and server pagination in the TanStack Query topic.
 
@@ -59,7 +59,7 @@ Rendering new rows happens on the **JS thread**: React must call your `renderIte
 
 ### FlatList is a PureComponent
 
-`VirtualizedList` only re-renders when its props change shallowly. If `renderItem` reads something that is not in `data` (a selected id in parent state), the list will not re-render when it changes. Pass it through `extraData`. Conversely, if you pass a new `renderItem` arrow function every render, every visible row re-renders on every parent render.
+`VirtualizedList` only re-renders when its props change shallowly. If a **stable** `renderItem` reads something that is not in `data` (a selected id from a ref or a store), the list will not re-render when it changes. Pass it through `extraData`. If the value is captured in a memoised `renderItem`, it must be in the `useCallback` dependencies instead, because `extraData` cannot refresh a stale closure. Conversely, if you pass a new `renderItem` arrow function every render, every visible row re-renders on every parent render.
 
 ### FlashList v2: recycling instead of unmounting
 
@@ -69,11 +69,11 @@ Key mechanics of v2:
 
 - **New Architecture only.** It relies on Fabric's synchronous layout: it renders cells, measures them in a layout effect, and corrects positions **before the frame is painted**. That is why v2 needs no `estimatedItemSize` (the v1 prop is deprecated and ignored).
 - **Item types.** `getItemType` returns a type per item ("text", "image", "ad"). Each type has its own recycle pool, so an image cell is never reused for a text row. `maxItemsInRecyclePool` caps a pool when you have many types.
-- **Masonry** is a `masonry` prop on `FlashList` (the separate `MasonryFlashList` is deprecated); `optimizeItemArrangement` reorders items to balance column heights.
+- **Masonry** is a `masonry` prop on `FlashList` (the separate `MasonryFlashList` is deprecated); `optimizeItemArrangement` (on by default) places items out of order to balance column heights.
 - **`maintainVisibleContentPosition`** is on by default, so prepending items (older chat messages) does not jump the content. With `startRenderingFromBottom`, chat lists no longer need `inverted`.
 - **`onStartReached`** for loading content at the top.
 - New hooks: `useRecyclingState` (state that resets when dependencies change, for example the item id), `useLayoutState` (state whose change tells the list to re-measure), `useMappingHelper` (recycling-friendly keys for `.map()` inside a cell), and `useFlashListContext`.
-- The ref type is `FlashListRef<T>`, with methods such as `scrollToIndex`, `getVisibleIndices` and `getLayout`.
+- The ref type is `FlashListRef<T>`, with methods such as `scrollToIndex`, `computeVisibleIndices` and `getLayout`.
 
 ### Recycling means state follows the cell, not the item
 
@@ -113,6 +113,8 @@ import { FlatList, Pressable, StyleSheet, Text, View, type ListRenderItem } from
 type Contact = { id: string; name: string; phone: string };
 
 const ROW_HEIGHT = 64;
+const SEPARATOR = StyleSheet.hairlineWidth;
+const ITEM_LENGTH = ROW_HEIGHT + SEPARATOR; // the separator is part of the cell
 
 // memo: a row re-renders only when its own props change.
 const ContactRow = memo(function ContactRow({
@@ -161,7 +163,7 @@ export function ContactList({
       renderItem={renderItem}
       keyExtractor={(item) => item.id}
       // Fixed height: positions are computed, never measured.
-      getItemLayout={(_, index) => ({ length: ROW_HEIGHT, offset: ROW_HEIGHT * index, index })}
+      getItemLayout={(_, index) => ({ length: ITEM_LENGTH, offset: ITEM_LENGTH * index, index })}
       // Render about one screen first for a fast first paint.
       initialNumToRender={12}
       // Smaller window: less memory, more risk of blanks on very fast flings.
@@ -181,12 +183,12 @@ const styles = StyleSheet.create({
   selected: { backgroundColor: '#e8f0fe' },
   name: { fontSize: 16, fontWeight: '600' },
   phone: { fontSize: 13, color: '#666' },
-  separator: { height: StyleSheet.hairlineWidth, backgroundColor: '#ddd' },
+  separator: { height: SEPARATOR, backgroundColor: '#ddd' },
   empty: { padding: 24, textAlign: 'center' },
 });
 ```
 
-Note that `getItemLayout` must include separators in its arithmetic if they have height. Here the separator is a hairline and is ignored for simplicity; in production compute `offset` with the separator height added.
+Note that `getItemLayout` must include separators in its arithmetic if they have height, even a hairline: a third of a point per row is over 300 points of drift after 1,000 rows. A list header has to be added to `offset` too.
 
 ### A FlashList v2 feed with several item types
 
@@ -310,7 +312,7 @@ export function CountryPicker({
 
 ```tsx
 import { useCallback, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Text } from 'react-native';
+import { ActivityIndicator, FlatList, Pressable, Text } from 'react-native';
 
 type Page<T> = { items: T[]; nextCursor: string | null };
 type Order = { id: string; total: string };
@@ -320,31 +322,47 @@ export function OrderHistory({ fetchPage }: { fetchPage: (cursor: string | null)
   const [cursor, setCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  // A ref, not state: it must flip synchronously, before React re-renders.
+  const [failed, setFailed] = useState<'more' | 'refresh' | null>(null);
+  // Refs, not state: they must change synchronously, before React re-renders.
   const loading = useRef(false);
+  const generation = useRef(0);                  // a refresh makes older responses stale
 
   const loadMore = useCallback(async () => {
     if (loading.current || !hasMore) return;     // onEndReached can fire several times
     loading.current = true;
+    const mine = generation.current;
+    setFailed(null);
     try {
       const page = await fetchPage(cursor);
+      if (mine !== generation.current) return;     // a refresh replaced the list meanwhile
       setOrders((previous) => [...previous, ...page.items]);
       setCursor(page.nextCursor);
       setHasMore(page.nextCursor !== null);
+    } catch {
+      if (mine === generation.current) setFailed('more');
     } finally {
-      loading.current = false;
+      if (mine === generation.current) loading.current = false;
     }
   }, [cursor, hasMore, fetchPage]);
 
   const refresh = useCallback(async () => {
+    const mine = ++generation.current;
+    loading.current = true;                        // no paging while page one reloads
     setRefreshing(true);
+    setFailed(null);
     try {
       const page = await fetchPage(null);
+      if (mine !== generation.current) return;     // a newer refresh won
       setOrders(page.items);
       setCursor(page.nextCursor);
       setHasMore(page.nextCursor !== null);
+    } catch {
+      if (mine === generation.current) setFailed('refresh');   // keep the old list
     } finally {
-      setRefreshing(false);
+      if (mine === generation.current) {
+        loading.current = false;
+        setRefreshing(false);
+      }
     }
   }, [fetchPage]);
 
@@ -353,11 +371,23 @@ export function OrderHistory({ fetchPage }: { fetchPage: (cursor: string | null)
       data={orders}
       keyExtractor={(order) => order.id}
       renderItem={({ item }) => <Text style={{ padding: 16 }}>{item.total}</Text>}
-      onEndReached={loadMore}
+      // After an error only the button retries: a changed footer height would
+      // fire onEndReached again and turn the failure into a request loop.
+      onEndReached={() => {
+        if (!failed) void loadMore();
+      }}
       onEndReachedThreshold={0.5}            // half a viewport from the end
       refreshing={refreshing}                  // built-in pull to refresh
       onRefresh={refresh}
-      ListFooterComponent={hasMore ? <ActivityIndicator style={{ margin: 16 }} /> : null}
+      ListFooterComponent={
+        failed ? (
+          <Pressable role="button" onPress={failed === 'refresh' ? refresh : loadMore}>
+            <Text style={{ padding: 16 }}>Could not load orders. Tap to retry.</Text>
+          </Pressable>
+        ) : hasMore ? (
+          <ActivityIndicator style={{ margin: 16 }} />
+        ) : undefined
+      }
       onLayout={() => {
         if (orders.length === 0) void loadMore();   // first page
       }}
@@ -366,25 +396,26 @@ export function OrderHistory({ fetchPage }: { fetchPage: (cursor: string | null)
 }
 ```
 
-In production, `useInfiniteQuery` from TanStack Query handles cursors, deduplication and refetching; that is covered in the TanStack Query topic. The ref guard is still the right answer when asked to build it by hand.
+In production, `useInfiniteQuery` from TanStack Query handles cursors, caching and refetching; that is covered in the TanStack Query topic. The ref guard and the generation check are still the right answer when asked to build it by hand.
 
 ### Viewability for impressions and autoplay
 
 ```tsx
-import { useRef } from 'react';
-import { FlatList, Text, type ViewToken } from 'react-native';
+import { useState } from 'react';
+import { FlatList, Text, type ListViewToken } from 'react-native';
 
 type Story = { id: string; headline: string };
 
 export function StoryList({ stories, track }: { stories: Story[]; track: (id: string) => void }) {
-  // Both the config and the callback must keep the same identity for the list's lifetime.
-  // Changing onViewableItemsChanged on the fly throws an invariant error.
-  const viewabilityPairs = useRef([
+  // The pairs array must keep the same identity for the list's lifetime:
+  // changing viewabilityConfigCallbackPairs on the fly throws an invariant error.
+  const [viewabilityPairs] = useState(() => [
     {
       viewabilityConfig: { itemVisiblePercentThreshold: 60, minimumViewTime: 500 },
-      onViewableItemsChanged: ({ changed }: { changed: ViewToken<Story>[] }) => {
+      onViewableItemsChanged: ({ changed }: { changed: ListViewToken[] }) => {
         for (const token of changed) {
-          if (token.isViewable && token.item) track(token.item.id);
+          const story = token.item as Story | undefined;   // item is typed any
+          if (token.isViewable && story) track(story.id);
         }
       },
     },
@@ -395,13 +426,13 @@ export function StoryList({ stories, track }: { stories: Story[]; track: (id: st
       data={stories}
       keyExtractor={(story) => story.id}
       renderItem={({ item }) => <Text style={{ padding: 24 }}>{item.headline}</Text>}
-      viewabilityConfigCallbackPairs={viewabilityPairs.current}
+      viewabilityConfigCallbackPairs={viewabilityPairs}
     />
   );
 }
 ```
 
-The callback closes over the first `track`. If `track` can change, read it through a ref updated on every render, or use `useEffectEvent` (React 19.2) for the handler.
+The callback closes over the first `track`. If `track` can change, call it through a ref that an effect keeps up to date. With a single config you can skip the pairs: pass a constant `viewabilityConfig` and a plain `onViewableItemsChanged`, whose latest version the list always calls.
 
 ### A masonry grid with FlashList v2
 
@@ -417,7 +448,7 @@ export function PinGrid({ pins }: { pins: Pin[] }) {
       data={pins}
       masonry                       // replaces the deprecated MasonryFlashList
       numColumns={2}
-      optimizeItemArrangement       // balance column heights by reordering
+      optimizeItemArrangement       // the default: balance column heights by reordering
       keyExtractor={(pin) => pin.id}
       renderItem={({ item }) => (
         <Image
@@ -436,7 +467,7 @@ export function PinGrid({ pins }: { pins: Pin[] }) {
 > "FlatList recycles rows like `UITableView`." It does not. FlatList mounts and unmounts rows inside a window; FlashList recycles. The consequences differ: FlatList loses row state on scroll, FlashList keeps it on the wrong item. Saying which list does which is a quick seniority signal.
 
 > [!TRAP]
-> A selected row does not highlight when selection changes. `renderItem` reads `selectedId` from parent state, but `data` did not change, so the PureComponent list skips rendering. Pass `extraData={selectedId}` or include `selectedId` in the dependency array of a memoised `renderItem` (a new function identity also triggers a re-render).
+> A selected row does not highlight when selection changes. `renderItem` was memoised with `useCallback` but `selectedId` is missing from its dependencies, so its identity never changes, the PureComponent list skips rendering, and the closure holds the old id anyway. Add `selectedId` to the dependency array: the new function identity re-renders the list. `extraData={selectedId}` alone re-renders the rows with the stale closure, so it only helps when `renderItem` reads the value from somewhere fresh, such as a ref or a store.
 
 > [!TRAP]
 > Putting `key={item.id}` on the root element returned by a FlashList `renderItem`. Each reuse gets a new key, React unmounts and remounts the subtree, and recycling silently stops working. Use `keyExtractor` for identity and let FlashList key the cells.
@@ -445,13 +476,13 @@ export function PinGrid({ pins }: { pins: Pin[] }) {
 > Nesting a vertical `FlatList` inside a vertical `ScrollView` disables virtualisation: the outer scroll view gives the list unlimited height, so it renders every row. React Native warns "VirtualizedLists should never be nested inside plain ScrollViews with the same orientation". Use the list's `ListHeaderComponent` and `ListFooterComponent` for the surrounding content.
 
 > [!TRAP]
-> `onEndReached` firing multiple times is expected, not a bug: it can fire on layout, on each scroll event near the end and again after new data arrives. Guard with an in-flight ref and a `hasMore` flag. Guarding with state alone races, because state updates are not visible until the next render.
+> `onEndReached` firing multiple times is expected, not a bug: FlatList calls it once per content length, so it can fire on layout, again whenever the content height changes (new rows, or just a footer spinner appearing) and again when the user scrolls away from the end and back. Guard with an in-flight ref and a `hasMore` flag. Guarding with state alone races, because state updates are not visible until the next render.
 
 > [!WARNING]
 > Inline heavy work in `renderItem` (date formatting, sorting, regex) runs on the JS thread for every row in every batch. During a fling it competes with rendering the next batch and causes blank areas. Precompute derived fields when data arrives, not during render.
 
 > [!TRAP]
-> `removeClippedSubviews` is not a free win. It detaches off-screen native views, which saves memory on Android (where it is on by default) but has historically caused missing content bugs, especially with sticky headers and transforms. Measure before enabling it on iOS.
+> `removeClippedSubviews` is not a free win. It detaches off-screen native views, which saves memory on Android (where FlatList turns it on by default) but has historically caused missing content bugs, especially with sticky headers and transforms. Measure before enabling it on iOS.
 
 > [!TRAP]
 > Using `inverted` for chat and then wondering why accessibility order, `ListHeaderComponent` and scroll indicators behave upside down. `inverted` flips the list with a transform. FlashList v2 offers `maintainVisibleContentPosition` with `startRenderingFromBottom` as a non-inverted alternative.
@@ -501,15 +532,15 @@ Fixes: use `useRecyclingState(false, [post.id])`, which resets the state when th
 
 ### Q7. Why does `onEndReached` fire more than once, and how do you build reliable infinite scroll?
 
-`onEndReached` fires whenever the distance from the end crosses `onEndReachedThreshold` (measured in viewport lengths, default 2): on initial layout if the content is short, on scroll events near the end, and again after the new page renders if the content still does not fill past the threshold. It is a hint, not an event you get once.
+`onEndReached` fires whenever the distance from the end crosses `onEndReachedThreshold` (measured in viewport lengths, default 2): on initial layout if the content is short, again after every change of the content height while the end is still within the threshold (a new page, or only the footer spinner), and again after the user scrolls away and back. For one content height it fires once. It is a hint, not an event you get once per page.
 
-A reliable implementation keeps an in-flight flag in a ref (so it flips synchronously), a `hasMore` flag from the server cursor, and ignores calls while loading or when exhausted. It shows a footer spinner, handles errors with a retry button in the footer instead of retrying automatically in a loop, and deduplicates items by id when merging pages because cursors and live inserts can overlap. In production I use TanStack Query's `useInfiniteQuery`, which provides `fetchNextPage`, `hasNextPage` and `isFetchingNextPage` and already deduplicates concurrent fetches.
+A reliable implementation keeps an in-flight flag in a ref (so it flips synchronously), a `hasMore` flag from the server cursor, and ignores calls while loading or when exhausted. It shows a footer spinner, handles errors with a retry button in the footer instead of retrying automatically in a loop, and deduplicates items by id when merging pages because cursors and live inserts can overlap. In production I use TanStack Query's `useInfiniteQuery`, which provides `fetchNextPage`, `hasNextPage` and `isFetchingNextPage`. I still guard the call with `if (hasNextPage && !isFetching)`, because by default a second `fetchNextPage` cancels the one in flight and starts again.
 
 ### Q8. What is `extraData` and why does FlatList need it?
 
-`VirtualizedList` is a PureComponent: it re-renders only when its props change shallowly. If a row's rendering depends on something outside `data` (a selected id, a theme flag, a "now" timestamp), changing that value does not change any list prop, so visible rows keep stale output. `extraData` is a prop whose only job is to make the list re-render when it changes.
+`VirtualizedList` is a PureComponent: it re-renders only when its props change shallowly. If a row's rendering depends on something outside `data` (a selected id, a theme flag, a "now" timestamp) and `renderItem` is a stable function, changing that value does not change any list prop, so visible rows keep stale output. `extraData` is a prop whose only job is to make the list re-render when it changes.
 
-If you memoise `renderItem` with `useCallback` and include the dependency in its array, the new function identity also triggers a re-render, so `extraData` becomes redundant. What you must avoid is mutating `data` in place: the array reference stays the same and the list never updates. Always create a new array.
+If you memoise `renderItem` with `useCallback` and include the dependency in its array, the new function identity also triggers a re-render, so `extraData` becomes redundant. The reverse does not work: a memoised `renderItem` with a missing dependency still shows the old value even when `extraData` changes. What you must avoid is mutating `data` in place: the array reference stays the same and the list never updates. Always create a new array.
 
 ### Q9. What is wrong with this code?
 
@@ -528,9 +559,9 @@ function Messages({ messages }: { messages: Message[] }) {
 }
 ```
 
-Three problems. First, `onViewableItemsChanged` is a new function every render, and FlatList does not support changing it on the fly: it throws an invariant error after the first re-render. Keep it stable with `useRef` or `viewabilityConfigCallbackPairs` in a ref. Second, the callback reads `seen` from the closure, so even if it were stable it would read a stale set; use the updater form `setSeen((previous) => ...)`. Third, there is no `keyExtractor`, so `token.key` falls back to `item.key`, `item.id` or the index. Add `keyExtractor={(item) => item.id}`.
+Three problems. First, the callback builds the new set from `seen` in its closure, so two calls before the next render lose the first one's ids; use the updater form `setSeen((previous) => ...)`. Second, every viewability change stores a new `Set`, even when nothing is new, which re-renders the parent, and the inline `renderItem` then re-renders every mounted row while the user scrolls. Third, there is no `keyExtractor`, so `token.key` falls back to `item.key`, `item.id` or the index. Add `keyExtractor={(item) => item.id}`.
 
-There is also a performance smell: updating parent state on every viewability change re-renders the list and all visible rows. For read receipts, I would batch the ids in a ref and flush to the store on an interval or on blur.
+The answer many people give, that an inline `onViewableItemsChanged` throws "on the fly is not supported", is out of date: current versions call the latest function. What still throws is switching it between null and a function, or changing `viewabilityConfig` or the `viewabilityConfigCallbackPairs` array. For read receipts, I would batch the ids in a ref and flush to the store on an interval or on blur.
 
 ### Q10. How do you build a chat list that opens at the newest message and loads history when scrolling up?
 
@@ -590,7 +621,7 @@ function Todos() {
 }
 ```
 
-Still only "Buy milk". The handler mutates the existing array and passes the same reference to `setTodos`. React compares state with `Object.is`, sees no change and bails out of re-rendering, and even if something else re-rendered the component, FlatList would see the same `data` reference and skip. The array now has two items in memory but the UI shows one. The fix is `setTodos((previous) => [...previous, { id: String(Date.now()), title: 'New' }])`, or any new array. Immutability is not style in React; it is how change is detected.
+Still only "Buy milk". The handler mutates the existing array and passes the same reference to `setTodos`. React compares state with `Object.is`, sees no change and bails out of re-rendering. The array now has two items in memory but the UI shows one. If something unrelated re-renders `Todos` later, the inline `renderItem` is a new prop, FlatList re-renders and "New" suddenly appears, which makes the bug look random (with a stable `renderItem` the list would see no changed prop and still skip). The fix is `setTodos((previous) => [...previous, { id: String(Date.now()), title: 'New' }])`, or any new array. Immutability is not style in React; it is how change is detected.
 
 ### Q17. When would you pick FlashList, FlatList or a plain ScrollView for a new screen? How do you make that a team standard?
 
@@ -605,7 +636,7 @@ To make it a standard, I would write a short decision note in the design system 
 
 With fixed heights, provide `getItemLayout` and call `listRef.current?.scrollToIndex({ index, animated: true })`. Without it, FlatList may not know the offset of an unmeasured row and calls `onScrollToIndexFailed`; the standard recovery is to scroll to the approximate offset it gives you (`averageItemLength * index`), wait for rows to render, then retry `scrollToIndex`.
 
-FlashList v2 improved `scrollToIndex` precision because it measures synchronously and corrects layout, and its ref (`FlashListRef<T>`) exposes `scrollToItem`, `getVisibleIndices` and `getLayout`. For "scroll to message from a push notification" in chat, the robust approach is to load the window of data around that message first, render it, then scroll, and highlight the target so the user sees where they landed.
+FlashList v2 improved `scrollToIndex` precision because it measures synchronously and corrects layout, and its ref (`FlashListRef<T>`) exposes `scrollToItem`, `computeVisibleIndices` and `getLayout`. For "scroll to message from a push notification" in chat, the robust approach is to load the window of data around that message first, render it, then scroll, and highlight the target so the user sees where they landed.
 
 ## Problem solving
 
@@ -625,11 +656,11 @@ function Picker({ items }: { items: Option[] }) {
 }
 ```
 
-Selection sometimes does not update visually on some devices, and profiling shows every row re-renders on every tap. Explain and fix.
+Selection works, but profiling shows every row re-renders on every tap. Someone wrapped `renderItem` in `useCallback(..., [])` to fix that, and the highlight stopped updating. Explain and fix.
 
 #### Solution
 
-Problems: no `keyExtractor`, so identity falls back to `item.key`, `item.id` or the index (the `key` prop inside `renderItem` is ignored by FlatList for cell identity); a new inline `renderItem` and a new `onPress` closure per row on every render, so every memoised row would re-render anyway; and nothing guarantees the list re-renders when `selected` changes except the new `renderItem` identity, which is accidental.
+Problems: no `keyExtractor`, so identity falls back to `item.key`, `item.id` or the index (the `key` prop inside `renderItem` is ignored by FlatList for cell identity); a new inline `renderItem` and a new `onPress` closure per row on every render, so even a memoised row would re-render every time. The list updates on selection only because `renderItem` has a new identity; with `useCallback(..., [])` that is gone, and the frozen closure keeps comparing with the old `selected`.
 
 ```tsx
 import { memo, useCallback, useState } from 'react';
@@ -669,13 +700,13 @@ export function Picker({ items }: { items: Option[] }) {
       data={items}
       keyExtractor={(item) => item.id}
       renderItem={renderItem}
-      extraData={selected}   // explicit: rows depend on selection
+      extraData={selected}   // optional here: documents that rows depend on selection
     />
   );
 }
 ```
 
-Now a tap re-renders only the two rows whose `isSelected` changed, because `memo` compares props and `onSelect` is stable. With the React Compiler enabled, the `useCallback` calls can go, but the stable keys and `extraData` reasoning still apply.
+Now a tap re-renders only the two rows whose `isSelected` changed, because `memo` compares props and `onSelect` is stable. With the React Compiler enabled, the `useCallback` calls can go, but the reasoning about keys and dependencies still applies.
 
 ### Problem 2: Flatten sections for FlashList with sticky headers
 
@@ -749,10 +780,10 @@ Measure after each step with the Performance panel's Frames track so the team le
 
 - `ScrollView` renders everything; lists virtualise. Use a list whenever the length comes from data.
 - FlatList and SectionList (`VirtualizedList`) mount a window of rows measured in viewport lengths (`windowSize` 21 by default) and unmount the rest; blank areas appear when JS rendering falls behind UI-thread scrolling.
-- `getItemLayout` removes measurement for known heights; `extraData` re-renders a PureComponent list when rows depend on outside state; never mutate `data`.
+- `getItemLayout` removes measurement for known heights; `extraData` re-renders a PureComponent list when a stable `renderItem` depends on outside state; never mutate `data`.
 - FlashList v2 recycles cells per `getItemType`, is New Architecture only, measures synchronously before paint (no `estimatedItemSize`), supports `masonry`, `onStartReached` and `maintainVisibleContentPosition` by default.
 - Recycling keeps state in the cell: reset with `useRecyclingState(initial, [item.id])` or lift state out. Never put a changing `key` on a FlashList row root.
 - FlatList is like Flutter's `ListView.builder`; FlashList is like `UICollectionView` reuse, with `getItemType` as the reuse identifier.
-- `onEndReached` fires repeatedly by design; guard with a ref and `hasMore`, or use `useInfiniteQuery`.
-- `onViewableItemsChanged` and its config must be stable for the list's lifetime.
+- `onEndReached` fires once per content height, so repeatedly by design; guard with a ref and `hasMore`, or use `useInfiniteQuery` with `!isFetching`.
+- `viewabilityConfig` and `viewabilityConfigCallbackPairs` must not change for the list's lifetime.
 - Diagnose list jank by measuring JS versus UI frame time on a low-end Android release build before changing knobs.

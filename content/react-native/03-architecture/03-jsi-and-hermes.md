@@ -55,7 +55,7 @@ TurboModules are host objects: `get` returns a host function for each method nam
 
 ### The threading rule
 
-A `jsi::Runtime` is **not thread-safe**. Any call that touches it, creating a value, calling a function, reading a property, destroying a `jsi::Value`, must happen on the thread that owns the runtime, which for the main React Native runtime is the JS thread. So JSI makes calls synchronous **on the JS thread**; it does not make JavaScript multi-threaded.
+A `jsi::Runtime` is **not thread-safe**. Any call that touches it (creating a value, calling a function, reading a property: every JSI method that takes a `Runtime&`) must happen on the thread that owns the runtime, which for the main React Native runtime is the JS thread. So JSI makes calls synchronous **on the JS thread**; it does not make JavaScript multi-threaded.
 
 To do work elsewhere and come back:
 
@@ -83,7 +83,8 @@ sequenceDiagram
 ### Lifetimes
 
 - A `jsi::Value` or `jsi::Object` must not outlive its runtime. Runtimes are torn down on reload (Fast Refresh does not, but a full reload or a dev-menu reload does) and when a host is destroyed. Storing a `jsi::Function` in a global C++ singleton and calling it after a reload is a classic crash.
-- A `jsi::Value` must be **destroyed** on the JS thread too, because its destructor talks to the runtime. Capturing a `jsi::Function` by `shared_ptr` in a lambda that is destroyed on a background thread is a subtle bug; `AsyncCallback` exists to avoid it.
+- Merely **destroying** a `jsi::Value` is the exception to the threading rule: `jsi.h` documents destructors as safe on any thread. What is not safe is destroying it **after the runtime is gone**, which happens easily when a background lambda holds a `shared_ptr<jsi::Function>` across a reload. `AsyncCallback` avoids that by holding the function through a weak reference that React Native clears on teardown.
+- In the other direction, the destructor of a host object or of a host function's captures runs when the GC finalises it, possibly on another thread, so it must not touch the runtime and must be thread-safe.
 - A host function capturing raw `this` of a host object can outlive that object. Capture a `shared_ptr` (or `weak_ptr`) instead.
 
 ### Errors
@@ -132,9 +133,9 @@ Hermes V1 still has no JIT and no JS-to-native compilation; the 0.82 release not
 
 Hermes V1 is the next generation of the Hermes compiler and VM. It was experimental in 0.82 and became the default on iOS and Android in **0.84**; apps already using Hermes get it with no configuration change. The published numbers come from Expensify's app in the 0.82 announcement: bundle load time 3.2% faster on a low-end Android device and 9% faster on iOS, and total time to interactive 7.6% faster on Android and 2.5% on iOS. Improvements depend heavily on the app.
 
-Hermes V1 also supports modern syntax natively, including ES6 classes and `let`/`const`, which previously had to be lowered by Babel into older JavaScript. Release notes for 0.89 continue that direction: the default Babel transform profile is now `hermes-stable`, the destructuring transform is turned off, and Hermes profiles no longer lower generators, `for...of`, optional chaining, nullish coalescing or optional catch binding in development, matching release. Less lowering means smaller, faster bytecode and stack traces closer to your source.
+Hermes V1 also supports modern syntax natively, including ES6 classes and `let`/`const`, which previously had to be lowered by Babel into older JavaScript. Release notes since then continue that direction: `hermes-stable` is the default Babel transform profile, and in 0.89 the destructuring transform is turned off, and Hermes profiles no longer lower generators, `for...of`, optional chaining, nullish coalescing or optional catch binding in development, matching release. Less lowering means smaller, faster bytecode and stack traces closer to your source.
 
-To opt out (for example to bisect a regression), 0.84 documents forcing the legacy `hermes-compiler` package version through package manager overrides, and building React Native from source with `RCT_HERMES_V1_ENABLED=0` on iOS or `hermesV1Enabled=false` on Android.
+There is no way back today. 0.84 still documented an opt-out (pinning the legacy `hermes-compiler` package and building React Native from source with `RCT_HERMES_V1_ENABLED=0` on iOS or `hermesV1Enabled=false` on Android), but 0.87 removed legacy Hermes support and both flags.
 
 ### Garbage collection: Hades
 
@@ -316,7 +317,7 @@ void hashFileAsync(jsi::Runtime& rt,
 }
 ```
 
-The same shape, done by hand, would capture a `std::shared_ptr<jsi::Function>` and call `jsInvoker->invokeAsync([fn](jsi::Runtime& rt) { fn->call(rt, ...); })`. The trap is that the last reference to the `jsi::Function` might then be released on the background thread, running its destructor off the JS thread. The bridging helper handles that for you. In a TurboModule, returning a promise from an async method gives you the same guarantees with less code.
+The same shape, done by hand, would capture a `std::shared_ptr<jsi::Function>` and call `jsInvoker->invokeAsync([fn](jsi::Runtime& rt) { fn->call(rt, ...); })`. The trap is that this `shared_ptr` can outlive the runtime when the app reloads while the work is running, and destroying a `jsi::Function` after its runtime is gone is a crash. The bridging helper handles that for you: it only holds the function weakly. In a TurboModule, returning a promise from an async method gives you the same guarantees with less code.
 
 ### Checking the engine and version at runtime
 
@@ -361,7 +362,7 @@ You rarely run this yourself, but knowing it exists helps when debugging over-th
 > "JSI makes React Native multi-threaded." JSI makes calls **synchronous**, on the JS thread. A `jsi::Runtime` must only be used from its own thread. Parallelism comes from doing C++ work on other threads and posting results back through the `CallInvoker`, or from separate runtimes such as Reanimated's UI runtime.
 
 > [!WARNING]
-> Touching a `jsi::Value`, including destroying one, off the JS thread corrupts the runtime or crashes, often only under load and often far from the real cause. Copy data into plain C++ types before leaving the JS thread, and use `AsyncCallback` or the `CallInvoker` to come back.
+> Reading or creating a `jsi::Value`, or calling a `jsi::Function`, off the JS thread corrupts the runtime or crashes, often only under load and often far from the real cause. Copy data into plain C++ types before leaving the JS thread, and use `AsyncCallback` or the `CallInvoker` to come back.
 
 > [!TRAP]
 > "Hermes compiles JavaScript to native code." It compiles to **bytecode** and interprets it. There is no JIT and, in Hermes V1, no JS-to-native compilation yet. The startup win comes from shipping precompiled bytecode that is memory-mapped, not from machine code.
@@ -399,7 +400,7 @@ A host object is a C++ object derived from `jsi::HostObject` that appears to Jav
 
 A JSI call runs on whatever thread makes it, and for the main runtime that must be the JS thread, because `jsi::Runtime` is not thread-safe. When JavaScript calls a host function, the C++ code runs on the JS thread, blocking JavaScript until it returns.
 
-So no: you must not touch the runtime from a background thread, not even to destroy a value. The pattern is to copy inputs into plain C++ types, do the work on your own thread, and post the result back with the `CallInvoker`'s `invokeAsync`, which runs a lambda with the runtime on the JS thread. `react::AsyncCallback` and TurboModule promises wrap that pattern. The UI thread can run JavaScript only in a different runtime, which is what Reanimated's worklets do.
+So no: you must not use the runtime from a background thread. The only thing JSI allows there is dropping a handle, and only while the runtime is still alive. The pattern is to copy inputs into plain C++ types, do the work on your own thread, and post the result back with the `CallInvoker`'s `invokeAsync`, which runs a lambda with the runtime on the JS thread. `react::AsyncCallback` and TurboModule promises wrap that pattern. The UI thread can run JavaScript only in a different runtime, which is what Reanimated's worklets do.
 
 ### Q4. How is JSI different from the bridge?
 
@@ -424,9 +425,9 @@ void startTimer(jsi::Runtime& rt, jsi::Function callback) {
 }
 ```
 
-It calls into the runtime from a background thread: `cb->call(rt, ...)` runs JavaScript on a thread that does not own the runtime, which can corrupt the heap or crash. It also captures `rt` by reference, which dangles if the runtime is torn down (for example on reload) within that second. And the `shared_ptr<jsi::Function>` is released on the background thread, so the `jsi::Function` destructor also runs off the JS thread.
+It calls into the runtime from a background thread: `cb->call(rt, ...)` runs JavaScript on a thread that does not own the runtime, which can corrupt the heap or crash. It also captures `rt` by reference, which dangles if the runtime is torn down (for example on reload) within that second. And if a reload destroys the runtime in that second, the `jsi::Function` held by the `shared_ptr` outlives it, so even destroying it is unsafe.
 
-The fix is to schedule the call on the JS thread through the `CallInvoker`, ideally with `react::AsyncCallback`, which also ensures the function handle is destroyed on the JS thread, and to drop the captured runtime reference entirely because the invoker supplies the runtime when the lambda runs.
+The fix is to schedule the call on the JS thread through the `CallInvoker`, ideally with `react::AsyncCallback`, which holds the function weakly so that a call after teardown does nothing, and to drop the captured runtime reference entirely because the invoker supplies the runtime when the lambda runs.
 
 ### Q7. When would you use a host object and when `NativeState`?
 
@@ -436,9 +437,9 @@ A host object is right when the whole object is backed by C++: every property ac
 
 ### Q8. How do lifetimes work between JavaScript objects and C++ objects in JSI?
 
-In one direction, C++ handles like `jsi::Object` keep JavaScript objects alive: the engine treats them as roots, so while the handle exists the GC will not collect the object. Those handles must be released on the JS thread and before the runtime is destroyed.
+In one direction, C++ handles like `jsi::Object` keep JavaScript objects alive: the engine treats them as roots, so while the handle exists the GC will not collect the object. Those handles must be released before the runtime is destroyed.
 
-In the other direction, a host object or native state is held by the JavaScript object through a `shared_ptr`. When the GC collects the JavaScript object, the reference is dropped, and the C++ object is destroyed when no other `shared_ptr` holds it. Destruction timing is therefore non-deterministic, controlled by GC. If a C++ resource must be released promptly (a file handle, a camera session), expose an explicit `close()` method rather than relying on the GC, the same advice as with finalizers in any managed language.
+In the other direction, a host object or native state is held by the JavaScript object through a `shared_ptr`. When the GC collects the JavaScript object, the reference is dropped, and the C++ object is destroyed when no other `shared_ptr` holds it. Destruction timing is therefore non-deterministic, controlled by the GC, and the destructor may run on another thread, so it must not touch the runtime. If a C++ resource must be released promptly (a file handle, a camera session), expose an explicit `close()` method rather than relying on the GC, the same advice as with finalizers in any managed language.
 
 ### Q9. What is Hermes and why did Meta build it?
 
@@ -456,7 +457,7 @@ It is a problem only for CPU-heavy JavaScript: image processing, large data tran
 
 Hermes V1 is the next generation of the Hermes compiler and virtual machine. It shipped as an experimental opt-in in 0.82 and became the default on both platforms in 0.84. Apps already on Hermes got it automatically.
 
-The changes are performance and language support: better execution speed and lower memory overall, and in the Expensify measurements published with 0.82, single-digit percentage improvements in bundle load time and time to interactive on both platforms. It supports modern syntax such as ES6 classes and `let`/`const` natively, so Babel lowers less code; 0.89 continued this with the `hermes-stable` transform profile and fewer transforms in development. What it does not have yet is a JIT or Static Hermes-style compilation to native code. Opting out requires package overrides and building React Native from source, which tells you the team expects nobody to stay on the old engine.
+The changes are performance and language support: better execution speed and lower memory overall, and in the Expensify measurements published with 0.82, single-digit percentage improvements in bundle load time and time to interactive on both platforms. It supports modern syntax such as ES6 classes and `let`/`const` natively, so Babel lowers less code; 0.89 continued this with the `hermes-stable` transform profile and fewer transforms in development. What it does not have yet is a JIT or Static Hermes-style compilation to native code. 0.84 still allowed opting out with package overrides and a build from source; 0.87 removed the legacy engine, so on current versions Hermes V1 is the only Hermes.
 
 ### Q12. Explain Hermes's garbage collector.
 
@@ -568,7 +569,7 @@ class Downloader : public jsi::HostObject {
 3. **Captures raw `this`** in both the host function and the thread. If JavaScript drops the downloader and the GC collects it, the thread uses a destroyed object. Use `enable_shared_from_this` and capture a `shared_ptr` or `weak_ptr`.
 4. **No argument validation**: `args[0]` and `args[1]` are read without checking `count` or types; a wrong call crashes natively instead of throwing a JS error. Check and throw `jsi::JSError`.
 5. **Shared mutable `onProgress_`**: a second `start` call replaces it while the first thread still uses it, a data race. Keep the callback per download, captured by the work item.
-6. **JSI handle lifetime**: the `jsi::Function` lives in a member and may be destroyed off the JS thread or after the runtime is gone. Hold it through `AsyncCallback` and release it on the JS thread when the download finishes.
+6. **JSI handle lifetime**: the `jsi::Function` lives in a member that the thread can keep using after a reload, when its runtime is gone. Hold it through `AsyncCallback` and drop it when the download finishes.
 7. **Design**: a progress stream like this is better expressed as a TurboModule with typed events or a callback created through the bridging helpers, plus a cancel method.
 
 ### Problem 3: Explain a startup regression
@@ -584,7 +585,7 @@ What to measure: cold start and time to interactive on a **release** build (or A
 ## Recap
 
 - **JSI** is an engine-neutral C++ API: C++ can expose host functions, host objects and native state to JavaScript, and JavaScript calls them **synchronously** with no serialisation.
-- A `jsi::Runtime` is **single-threaded**: touch it (including destroying values) only on its thread; use the `CallInvoker` or `AsyncCallback` to return from background work.
+- A `jsi::Runtime` is **single-threaded**: touch it only on its thread; use the `CallInvoker` or `AsyncCallback` to return from background work.
 - Watch lifetimes: no JSI handles in singletons across reloads, no raw `this` captures, explicit `close()` for scarce resources.
 - JSI is to React Native what Dart FFI is to Flutter; the legacy bridge was the equivalent of platform channels; Codegen plays Pigeon's role.
 - **Hermes** ships **bytecode** compiled at build time and memory-maps it: fast startup, low memory, **no JIT**. Debug builds compile lazily on device and are not representative.

@@ -61,7 +61,7 @@ The React Native documentation describes two threads that matter to the renderer
 | --- | --- | --- |
 | **Main thread** (UI thread) | Everything UIKit or Android Views require: creating and updating views (the mount phase), touch handling, scrolling, platform animations, native-driver animations, accessibility | Heavy native work, slow synchronous TurboModule methods called from the main thread, too many view mutations in one frame |
 | **JavaScript thread** | Hermes: your components, React's render phase, event handlers, effects, timers, promises. In the default configuration it also runs the commit, including Yoga layout | Long synchronous JavaScript: big JSON parsing, sorting large arrays, expensive renders, synchronous native calls that wait |
-| **Background threads** | Network I/O, image decoding, file access, TurboModule work that dispatches itself off the JS thread, text measurement caches on some platforms | Rarely the bottleneck for UI |
+| **Background threads** | Network I/O, image decoding, file access, TurboModule work that dispatches itself off the JS thread | Rarely the bottleneck for UI |
 
 The renderer is built so that the commit can run on **any** thread. The render pipeline documentation describes layout as able to run on a background thread, and C++ state updates (for example `ScrollView` reporting its content offset) commit directly from the main thread. That is only safe because every tree in the renderer is immutable, a point that comes back in the Fabric topic.
 
@@ -88,7 +88,7 @@ function Greeting({ name }: { name: string }) {
 2. **Render phase, in JavaScript.** React calls `Greeting`, which returns **React elements**: plain objects that say "a `View` with these props, containing a `Text`". React keeps going until only **host components** remain. Host components are the ones the renderer knows how to create natively (`View`, `Text`, `Image`, `ScrollView`, your Fabric native components). `Greeting` itself never reaches native code: there is no shadow node for a composite component.
 3. **Render phase, in C++.** For each host component React calls into Fabric through JSI (`createNode`, `appendChild` on the global `nativeFabricUIManager` host object). Fabric creates an immutable **shadow node** in C++ for each one: a `ViewShadowNode` and a `ParagraphShadowNode` for the text. React's fiber for each host component keeps a pointer to its shadow node.
 4. **Commit phase.** When React finishes the render, it calls `completeRoot`. Fabric runs **Yoga** over the new shadow tree to compute every node's frame (text is measured by calling into the platform's text layout), then **promotes** the tree as the next tree to mount.
-5. **Mount phase, on the main thread.** Fabric diffs the previously mounted tree against the new one and produces a minimal list of mutations (`Create`, `Insert`, `Update`, `Remove`, `Delete`). View flattening removes views that only affect layout. The platform layer applies the mutations: it creates a `UIView` (iOS) or `ViewGroup` (Android), sets the props, and positions it at the frame Yoga computed.
+5. **Mount phase, on the main thread.** Fabric diffs the previously mounted tree against the new one and produces a minimal list of mutations (`Create`, `Insert`, `Update`, `Remove`, `Delete`). (On Android the diff itself currently runs just before this, on the thread that committed; applying the mutations is always main-thread work.) View flattening removes views that only affect layout. The platform layer applies the mutations: it creates a `UIView` (iOS) or `ViewGroup` (Android), sets the props, and positions it at the frame Yoga computed.
 6. **The OS draws.** Core Animation or Android's RenderThread composites the real views. React Native does not paint pixels itself.
 
 ```mermaid
@@ -137,7 +137,7 @@ sequenceDiagram
   participant RH as React host
   participant JS as JS thread
   participant UI as Main thread
-  OS->>N: launch process, run AppDelegate or Application
+  OS->>N: launch process, run app and scene delegate or Application
   N->>RH: create the React Native factory or host
   RH->>JS: start Hermes on the JS thread
   JS->>JS: load bundle, bytecode in release
@@ -200,7 +200,7 @@ Expo projects using Expo Router register the root for you through `expo-router/e
 
 ### The native side on iOS (simplified)
 
-React Native 0.79 and later generate a Swift `AppDelegate` that creates a `RCTReactNativeFactory`. This is an abridged sketch to show the shape; the exact template changes between versions (0.88 added `SceneDelegate` support), so take the real file from the Upgrade Helper.
+The template creates a `RCTReactNativeFactory`. Since React Native 0.88 it does so in a `SceneDelegate`, because apps built with the iOS 27 SDK (Xcode 27) fail to launch without the `UIScene` lifecycle. Templates from 0.79 to 0.87 made the same calls in `AppDelegate`, with `launchOptions` instead of `connectionOptions`. This is an abridged sketch to show the shape; take the real files from the Upgrade Helper.
 
 ```swift
 import UIKit
@@ -208,34 +208,32 @@ import React
 import React_RCTAppDelegate
 import ReactAppDependencyProvider
 
-@main
-final class AppDelegate: UIResponder, UIApplicationDelegate {
+// Listed under UIApplicationSceneManifest in Info.plist.
+final class SceneDelegate: RCTDefaultReactNativeFactoryDelegate, UIWindowSceneDelegate {
   var window: UIWindow?
-  private var reactNativeDelegate: ReactNativeDelegate?
-  private var reactNativeFactory: RCTReactNativeFactory?
+  private var reactNativeFactory: RCTReactNativeFactory?  // stored, or it is deallocated
 
-  func application(
-    _ application: UIApplication,
-    didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
-  ) -> Bool {
-    let delegate = ReactNativeDelegate()
-    let factory = RCTReactNativeFactory(delegate: delegate)
+  func scene(
+    _ scene: UIScene,
+    willConnectTo session: UISceneSession,
+    options connectionOptions: UIScene.ConnectionOptions
+  ) {
+    guard let windowScene = scene as? UIWindowScene else { return }
     // Codegen-generated provider: tells the runtime which TurboModules
     // and Fabric components exist in this app.
-    delegate.dependencyProvider = RCTAppDependencyProvider()
+    dependencyProvider = RCTAppDependencyProvider()
+    reactNativeFactory = RCTReactNativeFactory(delegate: self)
 
-    reactNativeDelegate = delegate
-    reactNativeFactory = factory
-
-    window = UIWindow(frame: UIScreen.main.bounds)
+    window = UIWindow(windowScene: windowScene)
     // Starts Hermes on the JS thread, loads the bundle and mounts the
     // component registered as "MyApp" into a root view in this window.
-    factory.startReactNative(withModuleName: "MyApp", in: window, launchOptions: launchOptions)
-    return true
+    reactNativeFactory?.startReactNative(
+      withModuleName: "MyApp",
+      in: window,
+      connectionOptions: connectionOptions
+    )
   }
-}
 
-final class ReactNativeDelegate: RCTDefaultReactNativeFactoryDelegate {
   override func bundleURL() -> URL? {
     #if DEBUG
     // Development: Metro serves the bundle over HTTP.
@@ -275,9 +273,11 @@ export function ThreadDemo() {
   // A native-driver animation: after start(), it runs on the UI side
   // without needing the JS thread for each frame.
   useEffect(() => {
-    Animated.loop(
+    const loop = Animated.loop(
       Animated.timing(spin, { toValue: 1, duration: 1000, useNativeDriver: true }),
-    ).start();
+    );
+    loop.start();
+    return () => loop.stop();
   }, [spin]);
 
   const rotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
@@ -307,10 +307,10 @@ The New Architecture lets you read layout from the committed shadow tree synchro
 
 ```tsx
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Text, View, type ViewInstance } from 'react-native';
 
 export function Tooltip({ text }: { text: string }) {
-  const anchorRef = useRef<View>(null);
+  const anchorRef = useRef<ViewInstance>(null);
   const [top, setTop] = useState<number | null>(null);
 
   useLayoutEffect(() => {
@@ -349,7 +349,7 @@ In the legacy architecture the equivalent used `onLayout` or `measure` callbacks
 > "Async code runs in the background." `async`/`await`, promises and `setTimeout` all run on the **same** JS thread. Making a CPU-heavy function `async` does not move it off the JS thread; it only delays when it starts. Real parallelism needs native code, a worklet runtime or a multithreading library.
 
 > [!TRAP]
-> "Every component becomes a native view." Composite components (your `Card`, `Screen`, `Row`) never reach native code. Only host components produce shadow nodes, and view flattening then removes many layout-only `View`s from the native hierarchy. A 900-node shadow tree commonly becomes around 200 host views.
+> "Every component becomes a native view." Composite components (your `Card`, `Screen`, `Row`) never reach native code. Only host components produce shadow nodes, and view flattening then removes many layout-only `View`s from the native hierarchy. The docs cite 600 to 1000 shadow nodes becoming around 200 host views.
 
 > [!WARNING]
 > Long work in an event handler delays everything that depends on JavaScript, including a `Pressable`'s pressed style, because `Pressable`'s visual feedback is driven by React state on the JS thread. Users perceive this as "the button didn't react". Defer heavy work with a transition or move it off the JS thread.
@@ -380,7 +380,7 @@ So the honest one-liner is "native UI, interpreted JavaScript logic, with a C++ 
 
 The **main thread** owns all views: it mounts the changes Fabric produces, handles touches and native scrolling, and runs native-driver animations and Reanimated UI worklets. The **JS thread** runs Hermes: all my components, hooks, event handlers, timers and promises, React's render phase and, in the default configuration, the commit with Yoga layout. Various **background threads** do networking, image decoding, file I/O and whatever native modules dispatch.
 
-The detail that makes it senior: the renderer is designed so that commit can happen on any thread. A C++ state update, such as a `ScrollView` reporting its offset, commits from the main thread and skips the render phase entirely, and high-priority discrete events can render synchronously on the UI thread. That flexibility is safe only because shadow trees are immutable: two threads can hold different versions of a tree without locks, and a commit that loses a race simply retries.
+The detail that makes it senior: the renderer is designed so that commit can happen on any thread. A C++ state update, such as a `ScrollView` reporting its offset, commits from the main thread and skips the render phase entirely, and the docs describe the renderer as able to run the whole pipeline synchronously on the UI thread for an urgent event (an ordinary tap is still queued to the JS thread). That flexibility is safe only because shadow trees are immutable: two threads can hold different versions of a tree without locks, and a commit that loses a race simply retries.
 
 ### Q4. What happens to the app when the JS thread is blocked for two seconds?
 
@@ -398,7 +398,7 @@ They diverge all the time. A long list can scroll at 120 UI FPS while the JS thr
 
 ### Q6. Walk me through startup, from tapping the icon to the first frame.
 
-The OS launches the process and runs the native entry point: `AppDelegate` on iOS, `Application` and `MainActivity` on Android. The template creates the React Native factory (or `ReactHost` on Android), which starts Hermes on the JS thread and loads the bundle: in release, a bytecode file that Hermes can map into memory and execute without parsing. Evaluating the bundle runs every module's top-level code, including `AppRegistry.registerComponent`.
+The OS launches the process and runs the native entry point: `AppDelegate` and, since 0.88, `SceneDelegate` on iOS, `Application` and `MainActivity` on Android. The template creates the React Native factory (or `ReactHost` on Android), which starts Hermes on the JS thread and loads the bundle: in release, a bytecode file that Hermes can map into memory and execute without parsing. Evaluating the bundle runs every module's top-level code, including `AppRegistry.registerComponent`.
 
 Native code then asks for the registered component to be run into a surface. React renders the first tree, Fabric commits it with Yoga layout, the main thread mounts all the views, and the first frame appears. TurboModules are loaded lazily the first time JavaScript touches them, so a module that the first screen does not use costs nothing here.
 
@@ -474,7 +474,7 @@ The consequences: text must be inside `<Text>` (a bare string inside a `View` is
 
 ```tsx
 function Banner() {
-  const ref = useRef<View>(null);
+  const ref = useRef<ViewInstance>(null);
   const [height, setHeight] = useState(0);
 
   useEffect(() => {
@@ -561,7 +561,7 @@ And where are the `UIActivityIndicatorView` and the text view created?
 1. JS thread: the component body runs during React's render phase.
 2. The `fetch` call starts on the JS thread; the HTTP request itself is performed by native networking code on a background thread.
 3. The `.then` callback runs on the JS thread when the response arrives. `r.json()` parses on the JS thread, so a very large payload costs JS time.
-4. `setUser` runs on the JS thread and schedules a render, which also runs on the JS thread.
+4. `setUser` runs on the JS thread and schedules a render, which also runs on the JS thread. (The snippet is trimmed to show threads: real code also aborts the request in the effect cleanup, so an old `userId` cannot overwrite a newer one, and handles errors.)
 5. Rendering the elements happens on the JS thread, and so does the creation of shadow nodes and, by default, the commit with Yoga layout.
 
 The native `UIActivityIndicatorView` and the paragraph view are created and updated on the **main thread** during the mount phase. Text measurement for the paragraph happens during the commit by calling the platform's text layout code.

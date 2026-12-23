@@ -58,7 +58,7 @@ The one accepted exception is **lazy initialisation**, which is idempotent:
 // Create an expensive object once per component instance.
 const playerRef = useRef<AudioPlayer | null>(null);
 if (playerRef.current === null) {
-  playerRef.current = new AudioPlayer(); // runs only on the first render
+  playerRef.current = new AudioPlayer(); // runs once per mounted instance
 }
 ```
 
@@ -104,12 +104,14 @@ Since React 19, a callback ref may return a **cleanup function**. If it does, Re
 <View
   ref={(node) => {
     registry.set(id, node);       // attach
-    return () => registry.delete(id); // detach: React will not call the ref with null
+    return () => {
+      registry.delete(id); // detach: React will not call the ref with null
+    };
   }}
 />
 ```
 
-This pairs setup and teardown the same way effects do. Two consequences: TypeScript now rejects callback refs that implicitly return a value (`ref={(n) => (saved = n)}` must become `ref={(n) => { saved = n; }}`), and in Strict Mode development React 19 calls ref callbacks twice on mount (attach, cleanup, attach) to verify the cleanup.
+This pairs setup and teardown the same way effects do. Two consequences: TypeScript now rejects callback refs that implicitly return a value (`ref={(n) => (saved = n)}` must become `ref={(n) => { saved = n; }}`), and the cleanup itself must not return a value either, and in Strict Mode development React 19 calls ref callbacks twice on mount (attach, cleanup, attach) to verify the cleanup.
 
 ### `ref` is a prop in React 19
 
@@ -155,7 +157,7 @@ A ref on a host component points to a **host instance**: React Native's JavaScri
 
 ### Measuring layout
 
-There are four ways to find out where a view is and how big it is:
+There are five ways to find out where a view is and how big it is:
 
 | API | When it fires | Coordinates | Notes |
 | --- | --- | --- | --- |
@@ -169,7 +171,7 @@ With the New Architecture, layout is computed synchronously by Fabric in C++, so
 
 ### `setNativeProps` and direct manipulation
 
-`setNativeProps` changes a native view's props without a React render. It used to be the performance escape hatch for animations driven from JavaScript. Today it is a legacy method: it bypasses React, so the next render overwrites whatever it set, and the values are invisible to React state, which makes bugs hard to find. For per-frame updates, use `Animated` with the native driver or Reanimated, which run on the UI thread (covered in the animations section). For everything else, use state.
+`setNativeProps` changes a native view's props without a React render. It used to be the performance escape hatch for animations driven from JavaScript. Today it is a legacy method: it bypasses React, so what it set stays until React sends a new value for that same prop, and the values are invisible to React state, which makes bugs hard to find. For per-frame updates, use `Animated` with the native driver or Reanimated, which run on the UI thread (covered in the animations section). For everything else, use state.
 
 ## Code examples
 
@@ -222,22 +224,27 @@ const styles = StyleSheet.create({ form: { gap: 12, padding: 16 } });
 ```tsx
 import { useEffect, useRef, useState } from 'react';
 
+// `save` must be stable (module-level or memoised), or every render restarts the timer.
 export function useAutosave(text: string, save: (text: string, signal: AbortSignal) => Promise<void>) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null); // shown in UI: state
+  const [saveFailed, setSaveFailed] = useState(false);
 
   useEffect(() => {
-    // Debounce and cancel the in-flight save when the text changes again.
-    if (timerRef.current) clearTimeout(timerRef.current);
+    // Debounce: save 800 ms after the last change, replacing a save still in flight.
     timerRef.current = setTimeout(() => {
       controllerRef.current?.abort();
       const controller = new AbortController();
       controllerRef.current = controller;
       save(text, controller.signal)
-        .then(() => setLastSavedAt(new Date()))
+        .then(() => {
+          if (controller.signal.aborted) return; // a newer save replaced this one
+          setLastSavedAt(new Date());
+          setSaveFailed(false);
+        })
         .catch(() => {
-          /* aborted or failed: a newer save will follow */
+          if (!controller.signal.aborted) setSaveFailed(true); // show "Not saved"
         });
     }, 800);
 
@@ -246,10 +253,9 @@ export function useAutosave(text: string, save: (text: string, signal: AbortSign
     };
   }, [text, save]);
 
-  // Abort any in-flight save when the component unmounts.
-  useEffect(() => () => controllerRef.current?.abort(), []);
-
-  return lastSavedAt;
+  // A save in flight is left to finish on unmount, but an edit from the last 800 ms is
+  // dropped: a real editor also flushes on blur or when leaving the screen.
+  return { lastSavedAt, saveFailed };
 }
 
 // The previous value of a prop or state, read in effects or handlers.
@@ -319,7 +325,7 @@ export function MeasuredBanner({ message }: { message: string }) {
 
     // React Native 0.82+: synchronous, web-style.
     const rect = node.getBoundingClientRect();
-    setTwoLines(rect.height > 40); // committed before the frame is shown
+    setTwoLines(rect.height > 50); // 24 of padding plus more than one line; committed before the frame is shown
 
     // Legacy, still supported: callback-based.
     node.measure((x, y, width, height, pageX, pageY) => {
@@ -416,7 +422,7 @@ export function Handbook({ sections }: { sections: Section[] }) {
 > Calling hooks in a loop to get one ref per list item (`items.map(() => useRef())`). It breaks the rules of hooks. Use one ref holding a `Map`, populated by callback refs.
 
 > [!WARNING]
-> Using `setNativeProps` for animation or to "avoid re-renders". It fights React: the next render overwrites it, and the state is invisible to React. Use the native driver, Reanimated, or state.
+> Using `setNativeProps` for animation or to "avoid re-renders". It fights React: the value stays until React sends that prop again, and the state is invisible to React. Use the native driver, Reanimated, or state.
 
 ## Interview questions
 
@@ -534,7 +540,7 @@ function OtpInput({ length }: { length: number }) {
 }
 ```
 
-It calls `useRef` inside `Array.from`'s callback, which is a hook call in a loop. If `length` changes between renders, the number of hooks changes, React's hook list goes out of order and it throws "Rendered more hooks than during the previous render" or silently mixes up state. The lint rule flags it.
+It calls `useRef` inside `Array.from`'s callback, which is a hook call in a loop. If `length` changes between renders, the number of hooks changes, React's hook list goes out of order and it throws "Rendered more hooks than during the previous render" or "Rendered fewer hooks than expected", or mixes up state. The lint rule flags it.
 
 The fix is one ref that holds a collection, filled by callback refs:
 
@@ -563,7 +569,7 @@ Making any of these state would cause a render every time they change, which in 
 
 It sets props on the native view directly, without going through a React render. It was used for high-frequency updates, like following a finger, when the old bridge made renders expensive. It is now a legacy method on native refs.
 
-I avoid it. It bypasses React, so the next render with different props overwrites what it set, and the actual native state no longer matches React's view of it, which creates bugs that are hard to reproduce. For animation and gesture-driven updates, `Animated` with `useNativeDriver: true` or Reanimated run on the UI thread without renders; since 0.89, with the shared animation backend enabled by default, `Animated` can even drive layout props such as width and height natively. For everything else, state is fast enough in the New Architecture. If I find `setNativeProps` in a codebase, it is usually a migration candidate.
+I avoid it. It bypasses React, so what it set stays only until React next sends a new value for that prop, and the actual native state no longer matches React's view of it, which creates bugs that are hard to reproduce. For animation and gesture-driven updates, `Animated` with `useNativeDriver: true` or Reanimated run on the UI thread without renders; since 0.89, with the shared animation backend enabled by default, `Animated` can even drive layout props such as width and height natively. For everything else, state is fast enough in the New Architecture. If I find `setNativeProps` in a codebase, it is usually a migration candidate.
 
 ### Q15. How do refs relate to stale closures, and what is the modern way to handle "latest value" problems?
 
@@ -632,10 +638,16 @@ export function OtpInput({ length = 6, onComplete, ref }: OtpInputProps) {
   );
 
   function onChange(index: number, text: string) {
-    const digit = text.replace(/\D/g, '').slice(-1); // keep the last typed digit only
-    const next = digits.map((d, i) => (i === index ? digit : d));
+    const typed = text.replace(/\D/g, '');
+    // Autofill and paste deliver the whole code in one change: spread it over the boxes.
+    // Normal typing delivers the old digit plus the new one: keep the last.
+    const isFullCode = typed.length >= length;
+    const next = isFullCode
+      ? typed.slice(0, length).split('')
+      : digits.map((d, i) => (i === index ? typed.slice(-1) : d));
     setDigits(next);
-    if (digit && index < length - 1) inputs.current[index + 1]?.focus();
+    if (isFullCode) inputs.current[length - 1]?.focus();
+    else if (typed && index < length - 1) inputs.current[index + 1]?.focus();
     if (next.every((d) => d !== '')) onComplete(next.join(''));
   }
 
@@ -662,7 +674,7 @@ export function OtpInput({ length = 6, onComplete, ref }: OtpInputProps) {
           keyboardType="number-pad"
           textContentType="oneTimeCode"
           autoComplete="sms-otp"
-          maxLength={2}
+          // No maxLength: it would cut off an autofilled code.
           style={styles.box}
           accessibilityLabel={`Digit ${index + 1} of ${length}`}
         />
@@ -677,7 +689,7 @@ const styles = StyleSheet.create({
 });
 ```
 
-Points to discuss: `useImperativeHandle` depends on `digits` so `focus` targets the first empty box; index keys are acceptable because the list is fixed; `textContentType="oneTimeCode"` and `autoComplete="sms-otp"` enable autofill on iOS and Android. A production version also handles pasting a full code into the first box.
+Points to discuss: `useImperativeHandle` depends on `digits` so `focus` targets the first empty box; index keys are acceptable because the list is fixed; `textContentType="oneTimeCode"` and `autoComplete="sms-otp"` enable autofill on iOS and Android, which arrives like a paste, as one change with the full code. Many production apps use one hidden `TextInput` behind six drawn boxes instead, which makes autofill, paste and screen readers simpler.
 
 ### Problem 2: Fix the auto-focus bug
 

@@ -165,7 +165,7 @@ Do not translate mechanically. A hook effect with dependencies combines "did mou
 
 ```tsx
 import { useEffect, useEffectEvent, useState } from 'react';
-import { AppState, Keyboard, type AppStateStatus } from 'react-native';
+import { AppState, Keyboard } from 'react-native';
 
 export function useKeyboardVisible() {
   const [visible, setVisible] = useState(false);
@@ -188,9 +188,9 @@ export function useRefreshOnForeground(refresh: () => void) {
   const onForeground = useEffectEvent(refresh);
 
   useEffect(() => {
-    let previous: AppStateStatus = AppState.currentState;
+    let previous = AppState.currentState;
     const subscription = AppState.addEventListener('change', (next) => {
-      if (previous.match(/inactive|background/) && next === 'active') onForeground();
+      if (previous?.match(/inactive|background/) && next === 'active') onForeground();
       previous = next;
     });
     return () => subscription.remove();
@@ -238,15 +238,18 @@ export function useUser(userId: string): State {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<User>;
       })
-      .then((user) => setState({ status: 'success', user }))
+      .then((user) => {
+        // React Native's fetch does not abort a body that is already being read: check again.
+        if (!controller.signal.aborted) setState({ status: 'success', user });
+      })
       .catch((error: unknown) => {
         // An aborted request is the expected result of cleanup, not an error to show.
         if (controller.signal.aborted) return;
         setState({ status: 'error', error: error instanceof Error ? error : new Error(String(error)) });
       });
 
-    // Runs when userId changes or the component unmounts: the stale request is cancelled,
-    // so a slow response for the old id can never overwrite the new one.
+    // Runs when userId changes or the component unmounts: the stale request is cancelled.
+    // Together with the check above, a slow response for the old id never overwrites the new one.
     return () => controller.abort();
   }, [userId]);
 
@@ -261,6 +264,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
 import type { ViewInstance } from 'react-native';
 
+// Render it in an overlay that fills the root view: the rects are relative to the root,
+// while top and left are relative to the tooltip's parent.
 export function Tooltip({ anchor, text }: { anchor: ViewInstance | null; text: string }) {
   const tipRef = useRef<ViewInstance>(null);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
@@ -315,7 +320,7 @@ Each tick schedules the next one from the latest `left`, so there is no stale cl
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "`useEffect(fn, [])` is `componentDidMount`." Close, but in Strict Mode development it runs setup, cleanup, setup. And for "run once per app" logic it is wrong in production too, because the component can unmount and mount again (navigation, `<Activity>`, fast refresh). Write effects whose setup and cleanup are symmetrical, and put true one-time initialisation outside components.
+> "`useEffect(fn, [])` is `componentDidMount`." Close, but in Strict Mode development it runs setup, cleanup, setup. And for "run once per app" logic it is wrong in production too, because the component can unmount and mount again (navigation) or have its effects re-run (`<Activity>`). Write effects whose setup and cleanup are symmetrical, and put true one-time initialisation outside components.
 
 > [!TRAP]
 > Objects or functions created during render as dependencies. `const options = { userId }` or `const load = () => ...` in the component body is a new reference every render, so the effect re-runs after every commit, and if it sets state, it loops forever. Move the object or function inside the effect, depend on primitives, or memoise it.
@@ -429,7 +434,7 @@ cleanup 0
 effect 1
 ```
 
-The first commit runs the layout effect, then the passive effect, which schedules `setN(1)`. That causes a second render with `n === 1`. Its commit runs the layout effect again (no dependency array). Then, because `n` changed, the passive effect re-runs: first the old cleanup, which logs `0` because the cleanup is a closure from the first render, then the new setup with `1`. It does not set state again, so it stops. If the guard were missing, it would still stop, because `setN(1)` with `n === 1` bails out; with `setN(n + 1)` it would loop forever.
+The first commit runs the layout effect, then the passive effect, which schedules `setN(1)`. That causes a second render with `n === 1`. Its commit runs the layout effect again (no dependency array). Then, because `n` changed, the passive effect re-runs: first the old cleanup, which logs `0` because the cleanup is a closure from the first render, then the new setup with `1`. It does not set state again, so it stops. If the guard were missing, it would still stop, because `setN(1)` with `n === 1` bails out (React may call the component once more, logging an extra `render 1`, but commits nothing and runs no effects); with `setN(n + 1)` it would loop forever.
 
 ### Q5. Why does my effect run twice when the component mounts?
 
@@ -461,7 +466,7 @@ In the New Architecture this is meaningful in React Native for the first time: F
 
 ### Q8. How would you fetch data in an effect correctly?
 
-Inside the effect I create an `AbortController`, start the request with its `signal`, set state when it resolves, and return a cleanup that aborts it. The dependency array contains the inputs of the request, such as `userId`. When the input changes or the component unmounts, the cleanup aborts the old request, so a slow response can never overwrite newer data. In the catch, I ignore errors caused by the abort. If the API does not support aborting, an `ignore` flag set in the cleanup has the same effect on state.
+Inside the effect I create an `AbortController`, start the request with its `signal`, set state when it resolves, and return a cleanup that aborts it. The dependency array contains the inputs of the request, such as `userId`. When the input changes or the component unmounts, the cleanup aborts the old request. I also check `signal.aborted` before setting state, because React Native's `fetch` does not cancel a response body that is already being read; with both, a slow response can never overwrite newer data. In the catch, I ignore errors caused by the abort. If the API does not support aborting, an `ignore` flag set in the cleanup has the same effect on state.
 
 I would also say that in a production app I would not hand-write this on every screen. Effects give no caching, deduplication, retries, background refetching or offline support, and they start fetching only after the first render. A server-state library like TanStack Query, or route loaders where the router supports them, solve those problems; I keep raw effects for one-off cases.
 
@@ -512,7 +517,7 @@ If the new state is computed from props or other state, the effect is unnecessar
 
 Roughly: the first render is like `initState` followed by `build`; lazy `useState` initialisers and refs are where you put what `initState` initialised. An effect with an empty dependency array is like work you would schedule after the first frame in `initState`, with its cleanup acting as `dispose`. An effect with dependencies is like `didUpdateWidget` comparing old and new widget fields, combined with the corresponding teardown. A re-render is a `build`.
 
-Two important differences. React effects pair setup and cleanup per concern and re-run both when dependencies change, so one effect handles subscribe, resubscribe on change and unsubscribe; Flutter splits that across three methods. And React's `StrictMode` deliberately runs setup and cleanup twice in development, which Flutter never does, so React effects must be idempotent in a way Flutter code is not required to be.
+Two important differences. React effects pair setup and cleanup per concern and re-run both when dependencies change, so one effect handles subscribe, resubscribe on change and unsubscribe; Flutter splits that across three methods. And React's `StrictMode` deliberately runs setup, cleanup, setup in development, which Flutter never does, so React effects must be idempotent in a way Flutter code is not required to be.
 
 ### Q15. Why can't the effect function be `async`?
 
@@ -525,7 +530,7 @@ useEffect(() => {
   const controller = new AbortController();
   async function load() {
     const data = await api.get(`/orders/${orderId}`, { signal: controller.signal });
-    setOrder(data);
+    if (!controller.signal.aborted) setOrder(data);
   }
   load().catch((e) => {
     if (!controller.signal.aborted) setError(e);
@@ -581,7 +586,7 @@ It is also the wrong tool when the value can be obtained declaratively: if a lay
 
 Effects that set state cause extra renders and extra commits, and in React Native each commit produces a new shadow tree and possibly native mount work. Effects that re-run every render because of unstable dependencies re-subscribe listeners or recreate native resources repeatedly. Heavy synchronous work in effects blocks the JavaScript thread, delaying touch handling and JavaScript-driven animations, and in layout effects it delays the frame itself.
 
-I spot them with React DevTools' Profiler, which shows commits and why components rendered, the Performance panel in React Native DevTools (in 0.89 it also shows a frames track), and simple logging of effect runs during development. The usual fixes are removing derived-state effects, stabilising dependencies, moving work to event handlers, and deferring non-urgent work until after interactions.
+I spot them with React DevTools' Profiler, which shows commits and why components rendered, the Performance panel in React Native DevTools (in 0.89 it also shows a frames track), and simple logging of effect runs during development. The usual fixes are removing derived-state effects, stabilising dependencies, moving work to event handlers, and deferring non-urgent work until the app is idle, for example with `requestIdleCallback`.
 
 ## Problem solving
 
@@ -634,7 +639,7 @@ First render: `List` renders (it logs nothing), then items `a` and `b`. Effects 
 
 Second render: by key, `b` is kept (it moves to index 0 and re-renders with the same id), `c` is new, `a` is deleted. Render logs `render b`, `render c`. In the passive effects phase all cleanups run first: `a` is being deleted, so its cleanup logs `unmount a`. `b`'s effect does not re-run because its `id` did not change. Then setups, children first: `mount c`, then the list effect, whose dependency `ids` changed, logs `list effect b,c`. The guard is now false, so the screen settles.
 
-Follow-up trap: if the guard were `ids.length === 2`, it would still be true for `['b', 'c']`, so the effect would set a new array every time, each new array is a new reference, and the last three lines would repeat until React reports a maximum update depth error. An effect that sets state it depends on needs a condition that becomes false, and usually should not exist: here the initial state could simply be `['b', 'c']`, or the change could happen in an event handler.
+Follow-up trap: if the guard were `ids.length === 2`, it would still be true for `['b', 'c']`, so the effect would set a new array every time, each new array is a new reference, and `render b`, `render c`, `list effect b,c` would repeat forever: for updates from `useEffect`, React only logs a "Maximum update depth exceeded" warning in development and keeps going (a loop in `useLayoutEffect` throws that error). An effect that sets state it depends on needs a condition that becomes false, and usually should not exist: here the initial state could simply be `['b', 'c']`, or the change could happen in an event handler.
 
 ### Problem 2: Fix the search screen
 
@@ -672,6 +677,7 @@ function Search() {
     const trimmed = query.trim();
     if (trimmed.length < 2) {
       setResults([]);
+      setError(null);
       return;
     }
     const controller = new AbortController();
@@ -680,6 +686,7 @@ function Search() {
       api
         .search(trimmed, { signal: controller.signal })
         .then((r) => {
+          if (controller.signal.aborted) return; // resolved just before the abort
           setResults(r);
           setError(null);
         })
@@ -727,12 +734,15 @@ export function useInterval(callback: () => void, delayMs: number | null) {
   }, [delayMs]);
 }
 
-// Usage: the callback can read fresh state on each tick.
+// Usage: the callback can read fresh props and state on each tick.
+// Give it key={orderId}, so another order starts from 'pending' again.
 function Poller({ orderId }: { orderId: string }) {
   const [status, setStatus] = useState<'pending' | 'delivered'>('pending');
   useInterval(
     () => {
-      api.orderStatus(orderId).then(setStatus);
+      api.orderStatus(orderId).then(setStatus).catch(() => {
+        // Offline or a server error: the next tick tries again.
+      });
     },
     status === 'delivered' ? null : 5000,
   );

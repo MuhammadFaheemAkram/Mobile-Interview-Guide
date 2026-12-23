@@ -99,8 +99,9 @@ When you save a file:
 
 Fast Refresh's rules:
 
-- If the edited module **exports only React components**, Refresh re-renders those components and **keeps their state** (hooks state is preserved as long as the order of hooks did not change).
-- If the module exports anything else (a constant, a hook, a utility), Refresh re-executes it **and the modules that import it**, up to the nearest component boundaries; components there re-mount and lose state.
+- If the edited module **exports only React components**, Refresh re-renders those components and **keeps their state** (hook state is preserved as long as the hooks' order and the arguments of `useState` and `useRef` did not change).
+- If the module exports anything else (a constant, a hook, a utility), Refresh re-executes it **and the modules that import it**, up to the nearest files that export only components. State survives this if those files only define components, but it is lost when a re-executed importer creates new component types at its top level (a navigator from `createNativeStackNavigator()`, a higher-order component).
+- If some chain of importers reaches the entry file without meeting such a components-only file, there is nothing to refresh safely and Metro does a **full reload**.
 - A **syntax or runtime error** during refresh is shown in LogBox; fixing it resumes without a full reload.
 - Adding `// @refresh reset` to a file forces remounting its components on every edit, which is useful for code with side effects at mount.
 - Class components always remount.
@@ -178,7 +179,7 @@ const config = {
 module.exports = mergeConfig(defaultConfig, config);
 ```
 
-TypeScript and ESM config files (`metro.config.mts`) are stable since Metro 0.87, so this can also be written in TypeScript.
+Metro also loads ESM and TypeScript config files (`metro.config.mjs`, `metro.config.ts`, `metro.config.mts`); the TypeScript ones need a Node version that strips types by itself, such as Node 24.
 
 ### Metro configuration in an Expo app
 
@@ -208,11 +209,11 @@ const singleCopies = ['react', 'react-native'];
 
 config.resolver.resolveRequest = (context, moduleName, platform) => {
   // Force one copy of React and React Native, resolved from the app's own node_modules.
-  if (singleCopies.includes(moduleName)) {
-    return {
-      type: 'sourceFile',
-      filePath: require.resolve(moduleName, { paths: [path.resolve(__dirname)] }),
-    };
+  // Subpaths such as react/jsx-runtime must come from the same copy.
+  if (singleCopies.includes(moduleName.split('/')[0])) {
+    // Pretend the import was written in the app's entry file, then resolve as usual.
+    const appContext = { ...context, originModulePath: path.join(__dirname, 'index.js') };
+    return appContext.resolveRequest(appContext, moduleName, platform);
   }
   // Everything else, including Metro's own "metro:" runtime specifiers, goes to the default resolver.
   return context.resolveRequest(context, moduleName, platform);
@@ -284,7 +285,8 @@ react {
     entryFile = file("../../index.js")
 
     // Variants that load JS from Metro instead of embedding a bundle.
-    debuggableVariants = ["debug", "stagingDebug"]
+    // The default is ["debug", "debugOptimized"]; setting it replaces that list.
+    debuggableVariants = ["debug", "debugOptimized", "stagingDebug"]
 
     // Flags passed to hermesc for release bundles.
     hermesFlags = ["-O", "-output-source-map"]
@@ -317,7 +319,7 @@ npx react-native spm deinit && bundle exec pod install
 > "Metro type-checks TypeScript." It does not. Babel strips types. A type error reaches the device unless `tsc --noEmit` runs in CI. Interviewers like this one because it explains why a team's "TypeScript app" crashes on a typed bug.
 
 > [!TRAP]
-> "Saving a file restarts the app." Fast Refresh re-executes only changed modules. Components keep state when the edited file exports only components. If state resets on every save, the file probably exports a non-component too (a constant, a hook), or an error forced a remount.
+> "Saving a file restarts the app." Fast Refresh re-executes only changed modules. Components keep state when the edited file exports only components. If state resets on every save, the file probably exports a non-component too (a constant, a hook), so its importers are re-run and either recreate a navigator or force a full reload; or the edit changed the hooks.
 
 > [!WARNING]
 > After changing `babel.config.js`, adding a Babel plugin (Reanimated's or worklets', the React Compiler) or changing environment-dependent transforms, the transform cache can serve stale output. Restart Metro with `--reset-cache` (or `npx expo start --clear`) once.
@@ -347,13 +349,13 @@ In development it does this incrementally in a dev server that serves bundles ov
 
 ### Q2. How does Metro pick `Button.ios.tsx` over `Button.tsx`?
 
-For each import, Metro tries platform-specific variants before the generic file: for iOS it tries `Button.ios` with each source extension, then `Button.native`, then `Button`. The platform comes from the bundle request (`platform=ios`). So you can have `Button.ios.tsx`, `Button.android.tsx` and a shared `Button.tsx` fallback, and importing code just writes `./Button`.
+For each import, Metro tries platform-specific variants before the generic file: it goes through the source extensions in order and, for each one, tries the platform file, then `.native`, then the generic file: `Button.ios.tsx`, `Button.native.tsx`, `Button.tsx`. (So a generic `Button.js` wins over `Button.ios.tsx`, because `js` comes before `tsx`.) The platform comes from the bundle request (`platform=ios`). So you can have `Button.ios.tsx`, `Button.android.tsx` and a shared `Button.tsx` fallback, and importing code just writes `./Button`.
 
 The trade-off is that TypeScript does not know about Metro's rule; it resolves `./Button` to `Button.tsx` or an index file. Keep the platform files' exports identical, ideally typed against a shared interface, or type errors will only appear on one platform at runtime. For small differences, `Platform.select` in one file is clearer than separate files.
 
 ### Q3. How does Fast Refresh decide whether to keep component state?
 
-It depends on what the edited module exports. If it exports only React components, React Refresh re-renders those components with the new code and keeps their hook state, as long as the hooks' order did not change. If the module exports anything else, the module and its importers are re-executed up to the nearest component boundaries, and the components there remount with fresh state.
+It depends on what the edited module exports. If it exports only React components, React Refresh re-renders those components with the new code and keeps their hook state, as long as the hooks' order did not change. If the module exports anything else, the module and its importers are re-executed up to the nearest components-only files. State can survive that, but it is lost if a re-executed file creates component types at its top level, such as a navigator, and if no components-only file is found on the way to the entry file, the app fully reloads.
 
 Errors during a refresh show in LogBox and do not lose the app; fixing them continues. `// @refresh reset` in a file forces remounting. Class components always remount. In practice, keeping hooks, constants and utilities in their own files makes component edits keep state much more often.
 
@@ -455,7 +457,7 @@ My usual recommendation: migrate on a branch now, measure clean and incremental 
 
 The same pieces are underneath: Metro with Expo's config (`expo/metro-config`), Babel with `babel-preset-expo`, Hermes, Xcode and Gradle. Expo adds configuration that you would otherwise maintain: automatic monorepo setup in Metro since SDK 52, tsconfig path aliases, lazy bundling in development, Expo's autolinking for Expo modules and React Native libraries, and `expo export:embed` in the native build phase.
 
-If the project uses Continuous Native Generation, the `ios` and `android` folders are generated from app config and config plugins, so build settings live in config, not in Xcode or Gradle files (covered in the Expo vs Bare topic). New SDK 59 projects default to Swift Package Manager too, with `ios.useCocoaPods` controlling the choice. EAS Build adds hosted builds and caching, and EAS Update ships the Metro output without a native build.
+If the project uses Continuous Native Generation, the `ios` and `android` folders are generated from app config and config plugins, so build settings live in config, not in Xcode or Gradle files (covered in the Expo vs Bare topic). New SDK 59 projects (in beta as of December 2026) default to Swift Package Manager too, with `ios.useCocoaPods` controlling the choice. EAS Build adds hosted builds and caching, and EAS Update ships the Metro output without a native build.
 
 ### Q19. A crash report shows `index.android.bundle:1:184392` and nothing else. What went wrong and how do you fix the process?
 
@@ -522,7 +524,7 @@ export default function ProfileScreen() {
 
 #### Solution
 
-The module exports a constant and a hook in addition to the component. Fast Refresh can only hot-swap a module in place when it exports only React components; otherwise it re-executes the module and its importers and remounts the components at the boundary, so `ProfileScreen`'s state resets on every save.
+The module exports a constant and a hook in addition to the component. Fast Refresh can only hot-swap a module in place when it exports only React components; otherwise it re-executes the module and its importers. Here the importer is the navigator file. Re-running it calls `createNativeStackNavigator()` again, which gives React a new navigator type, so the whole tree below it remounts and `ProfileScreen`'s state resets on every save. If a non-component file also imports `PROFILE_FIELDS`, the result is a full reload.
 
 Split the file:
 
@@ -545,7 +547,7 @@ export default function ProfileScreen() {
 }
 ```
 
-Now edits to `ProfileScreen.tsx` keep state. Edits to the hook file still remount (expected: the hook's code changed). Mention that the ESLint plugin `eslint-plugin-react-refresh` can enforce "only export components" in component files, and that a component whose hook order changes during an edit will also remount, which is correct behaviour.
+Now edits to `ProfileScreen.tsx` keep state. Edits to the hook file re-run `ProfileScreen.tsx`, which now is a boundary itself, so state is kept there too as long as the hooks' order and initial arguments do not change. Mention that the ESLint plugin `eslint-plugin-react-refresh` can enforce "only export components" in component files, and that a component whose hook order changes during an edit will also remount, which is correct behaviour.
 
 ### Problem 3: Design the build pipeline for a 60-engineer app
 
@@ -568,7 +570,7 @@ Hosted options (EAS Build and EAS Update) can replace much of the native build a
 - Metro builds bundles in three phases: resolution (Node algorithm plus platform extensions, `exports`, assets), transformation (Babel per file, parallel, cached) and serialisation (module factories with IDs plus a prelude, one bundle and a source map).
 - Metro 0.88 (React Native 0.89) aligned `exports` resolution with Node, requires custom resolvers to delegate unhandled specifiers, and made dev startup, lazy bundles and source map composition much faster.
 - Babel strips TypeScript without checking it; run `tsc --noEmit` in CI.
-- Fast Refresh keeps state when an edited file exports only components; mixed exports remount. Errors recover without reloading.
+- Fast Refresh keeps state when an edited file exports only components; mixed exports re-run the importers, which often resets state or reloads the app. Errors recover without reloading.
 - Release builds compile the Metro bundle to Hermes bytecode; compose Metro's and Hermes's source maps and upload them for every build and every OTA update.
 - Inline requires and lazy TurboModules keep startup work proportional to what the first screen uses; `import()` defers evaluation, not download, in native release builds.
 - iOS: Swift Package Manager is the default for new apps in 0.89 (CocoaPods still supported), prebuilt React Native core since 0.84, a build phase bundles JavaScript in release.

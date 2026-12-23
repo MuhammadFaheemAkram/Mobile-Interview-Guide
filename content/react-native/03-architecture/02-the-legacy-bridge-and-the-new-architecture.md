@@ -69,7 +69,7 @@ sequenceDiagram
   BR->>JS: invoke callback with serialised result
 ```
 
-It is often called "the JSON bridge". Strictly, values were not always turned into JSON strings; they were converted into dynamic, JSON-shaped data on the other side. The costs were the same: every value copied, no shared references, no way to pass a function or a native object, and work proportional to payload size on both threads.
+It is often called "the JSON bridge". Strictly, values were not always turned into JSON strings; they were converted into dynamic, JSON-shaped data on the other side. The costs were the same: every value copied, no shared references, functions only as one-shot callback IDs, no way to pass a native object, and work proportional to payload size on both threads.
 
 ### How rendering crossed the bridge
 
@@ -141,7 +141,7 @@ The interop layer has known limits that interviewers like:
 - APIs that depended on the bridge object itself (`RCTBridge` instance access, `bridge.uiManager`, `UIManager.dispatchViewManagerCommand` with integer tags, some `findNodeHandle` patterns) may behave differently or are gone.
 - Synchronous behaviour, threading assumptions and event names can differ.
 
-The core team has said the interop layers will stay "for the foreseeable future"; the removal of legacy code so far (0.84, 0.89) has deliberately kept the interop code in place.
+With 0.82 the core team said the interop layers would stay "for the foreseeable future", and the removal of legacy code so far (0.84, 0.89) has kept them in place. They are not permanent: since 0.88 an iOS app can opt in to compiling them out (`RCT_REMOVE_LEGACY_MODULE_INTEROP`, `RCT_REMOVE_LEGACY_COMPONENT_INTEROP`), and the changelog says that will become the default in a future release.
 
 ### Detecting the runtime from JavaScript
 
@@ -223,20 +223,19 @@ const LegacyGradient = requireNativeComponent<any>('RNGradientView');
 
 ```tsx
 // New Architecture: specs/GradientViewNativeComponent.ts, read by Codegen.
-import type { ViewProps } from 'react-native';
-import type { Float, WithDefault } from 'react-native/Libraries/Types/CodegenTypes';
-import codegenNativeComponent from 'react-native/Libraries/Utilities/codegenNativeComponent';
+import type { CodegenTypes, ViewProps } from 'react-native';
+import { codegenNativeComponent } from 'react-native';
 
 export interface NativeProps extends ViewProps {
   startColor: string;
   endColor: string;
-  angle?: WithDefault<Float, 0>;
+  angle?: CodegenTypes.WithDefault<CodegenTypes.Float, 0>;
 }
 
 export default codegenNativeComponent<NativeProps>('GradientView');
 ```
 
-Deep imports under `react-native/Libraries/...` are being phased out in favour of public exports, so check the current docs for your version; the Fabric native components topic shows the current form.
+Older specs import these from `react-native/Libraries/...`. Such deep imports are deprecated and have had no types by default since the Strict TypeScript API became the default in 0.87; use the root exports shown here. The Fabric native components topic goes further.
 
 ### The opt-out that no longer works
 
@@ -337,7 +336,7 @@ Since then legacy code has been deleted progressively: 0.84 stopped including it
 
 It is compatibility code that lets modules and components written for the legacy architecture run on the New Architecture without being rewritten. Legacy native modules are wrapped so JavaScript can call them in bridgeless mode, and legacy view managers are wrapped in a host component so Fabric can mount them.
 
-The limits: custom shadow nodes are not supported, so components with custom native measurement misbehave; wrapped legacy components cannot participate in concurrent features; code that reaches into the bridge object or `UIManager` internals may break, and much of that surface was removed in 0.84 and 0.89; and timing differences (layout, events) can expose hidden assumptions. It is a bridge for migration, not a reason to never migrate, and the core team has said it will eventually be removed.
+The limits: custom shadow nodes are not supported, so components with custom native measurement misbehave; wrapped legacy components cannot participate in concurrent features; code that reaches into the bridge object or `UIManager` internals may break, and much of that surface was removed in 0.84 and 0.89; and timing differences (layout, events) can expose hidden assumptions. It is a bridge for migration, not a reason to never migrate: it is still on by default in 0.89, but flags to compile it out already exist and are announced as a future default.
 
 ### Q7. How did `measure` and `onLayout` change between the architectures, and why does it matter?
 
@@ -395,13 +394,13 @@ Options, in order: find a maintained alternative or a maintained fork; if the li
 
 ### Q16. How do you justify a New Architecture migration to leadership when nothing looks broken?
 
-By making the cost of not migrating concrete. React Native supports the latest three minors; staying on 0.81 means losing security and platform fixes within months, and new OS SDK requirements eventually force an upgrade under time pressure. Libraries have moved on: Reanimated 4, current navigation versions and many others require the New Architecture. New hires expect current tooling.
+By making the cost of not migrating concrete. React Native supports only the latest three minors (0.87 to 0.89 today), so 0.81 already gets no fixes, and new OS SDK requirements such as the iOS 27 scene lifecycle force an upgrade under time pressure. Libraries have moved on: Reanimated 4, current navigation versions and many others require the New Architecture. New hires expect current tooling.
 
 Then the benefits: measurably better startup from lazy modules and Hermes V1, removal of layout flicker, access to concurrent React and modern animation APIs, and typed native interfaces that reduce crash classes. And the plan: staged, releasable steps with monitoring, a dependency audit with owners, and a rollback point before 0.82. Leadership responds to risk, cost and sequencing, not to architecture diagrams.
 
 ### Q17. What breaks in JavaScript code, not native code, when moving to the New Architecture?
 
-Mostly timing assumptions. Code that read layout in `useEffect` or relied on `onLayout` arriving after first paint can render differently because layout is now available earlier and `onLayout` is batched. Code using `setNativeProps` heavily may behave differently, since Fabric treats it as a mutation outside React's tree. Code relying on legacy event ordering or on `unstable_batchedUpdates` (a no-op since 0.86) may need changes. Code that measured with integer tags via `findNodeHandle` and `UIManager` should move to refs and the DOM-like node APIs.
+Mostly timing assumptions. Code that read layout in `useEffect` or relied on `onLayout` arriving after first paint can render differently because layout is now available earlier and `onLayout` is batched. Code using `setNativeProps` heavily may behave differently: Fabric commits the change to the shadow tree without React knowing, and it sticks until React sends a new value for that same prop. Code relying on legacy event ordering or on `unstable_batchedUpdates` (a no-op since 0.86) may need changes. Code that measured with integer tags via `findNodeHandle` and `UIManager` should move to refs and the DOM-like node APIs.
 
 Also, concurrent React is now real: Strict Mode double rendering, transitions and Suspense behave as on the web, so components with side effects during render show their bugs.
 
@@ -465,9 +464,9 @@ Your app has 2 million monthly users. The New Architecture build passes QA on 0.
 #### Solution
 
 - **Release 1 (0.81, New Architecture on)**: ship to internal users and beta testers for one to two weeks.
-- **Staged store rollout**: 1%, 5%, 20%, 50%, 100% over about two weeks, using App Store phased release and Play staged rollout.
+- **Staged store rollout**: on Google Play, a staged rollout at percentages you choose (1%, 5%, 20%, 50%, 100% over about two weeks); on the App Store, phased release, which follows Apple's fixed seven-day schedule and can be paused.
 - **Metrics compared with the previous release**: crash-free sessions and users (native and JS errors separately), ANRs on Android and hangs on iOS, cold start time (p50 and p90), time to interactive on the home screen, frame drops on the main feed, conversion on the critical funnel.
-- **Rollback criteria**: crash-free users dropping by more than an agreed threshold (for example 0.2 points), any new top-five crash, p90 startup regression above an agreed budget, or a funnel drop beyond normal variance. Rollback is halting the staged rollout and shipping the previous build; over-the-air updates cannot switch architecture because it is a native build setting.
+- **Rollback criteria**: crash-free users dropping by more than an agreed threshold (for example 0.2 points), any new top-five crash, p90 startup regression above an agreed budget, or a funnel drop beyond normal variance. Rollback is halting the rollout and shipping the previous code as a new build with a higher build number, because neither store lets you push an old binary back to users; over-the-air updates cannot switch architecture because it is a native build setting.
 - **Only after release 1 is at 100% and stable**: upgrade to 0.82 or later, where rollback to the legacy architecture is no longer possible.
 
 ## Recap

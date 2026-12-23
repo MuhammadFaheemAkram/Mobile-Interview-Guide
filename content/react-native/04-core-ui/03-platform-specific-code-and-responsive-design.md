@@ -114,7 +114,7 @@ Design for it rather than disabling it:
 
 System fonts differ: San Francisco on iOS, Roboto (or the manufacturer's font) on Android. Metrics differ too, so the same `fontSize` and `lineHeight` produce slightly different text heights. Custom fonts remove most of that difference but bring their own platform rules:
 
-- On iOS, `fontFamily` is the font's **PostScript name** (embedded in the font file), not the file name.
+- On iOS, `fontFamily` is a name **embedded in the font file**, never the file name: either the family name (`Inter`, and `fontWeight` picks the face) or one face's PostScript name (`Inter-Bold`).
 - On Android, `fontFamily` historically matched the **file name** in `assets/fonts`. With separate files per weight, `fontWeight: '700'` does not automatically select `Inter-Bold`; you either use the exact family name per weight (`fontFamily: 'Inter-Bold'`) or define an XML font family in `res/font` that maps weights to files.
 - `fontWeight` and `fontStyle` with custom fonts are the most common "works on iOS, wrong on Android" bug. Expo's font config plugin and well-made design systems hide it behind typography tokens.
 - Variable fonts can be tuned with `fontVariationSettings` since React Native 0.88.
@@ -490,7 +490,7 @@ Layout always uses the window (or a container's own size). Screen dimensions are
 
 `PixelRatio.get()` is the number of physical pixels per layout point: 2 on most iPads, 3 on recent iPhones, and anywhere from about 1.5 to 3.5 on Android. React Native layout is in points, so the ratio matters whenever you deal with real pixels.
 
-Real uses: requesting images at the right resolution from a CDN with `getPixelSizeForLayoutSize(width)` (a 100-point thumbnail needs 300 pixels on a 3x phone, not the 4,000-pixel original); snapping computed sizes with `roundToNearestPixel` so grid cells and dividers do not get blurry anti-aliased edges; and drawing the thinnest possible line (`StyleSheet.hairlineWidth` is `1 / ratio`). `getFontScale()` returns the user's font size multiplier, used to adapt layouts for large text.
+Real uses: requesting images at the right resolution from a CDN with `getPixelSizeForLayoutSize(width)` (a 100-point thumbnail needs 300 pixels on a 3x phone, not the 4,000-pixel original); snapping computed sizes with `roundToNearestPixel` so grid cells and dividers do not get blurry anti-aliased edges; and drawing the thinnest possible line (`StyleSheet.hairlineWidth`, one physical pixel on most phones). `getFontScale()` returns the user's font size multiplier, used to adapt layouts for large text.
 
 ### Q7. How do you support users with very large font sizes?
 
@@ -500,7 +500,7 @@ Then design for it: no fixed heights on text containers; rows that wrap; `number
 
 ### Q8. Why do custom fonts work on iOS but render the wrong weight on Android?
 
-Because the platforms look fonts up differently. iOS matches `fontFamily` against the font's PostScript name and then picks the weight and style from the family's faces, so `fontFamily: 'Inter', fontWeight: '700'` finds Inter Bold if it is registered. Android has historically matched `fontFamily` against the asset's file name, and with one file per weight it does not know that `Inter-Bold.ttf` is the bold face of `Inter`, so it uses the regular file or synthesises a faux bold.
+Because the platforms look fonts up differently. iOS looks `fontFamily` up as a family name inside the installed fonts (or as one face's PostScript name) and then picks the weight and style from the family's faces, so `fontFamily: 'Inter', fontWeight: '700'` finds Inter Bold if it is registered. Android has historically matched `fontFamily` against the asset's file name, and with one file per weight it does not know that `Inter-Bold.ttf` is the bold face of `Inter`, so it uses the regular file or synthesises a faux bold.
 
 Fixes: use per-weight family names everywhere (`Inter-Regular`, `Inter-Bold`) through typography tokens, so components never set `fontWeight` and `fontFamily` independently; or define an Android XML font family in `res/font` that maps weights to files; or use a variable font with `fontVariationSettings` (React Native 0.88+). Expo's font tooling helps with registration, but the weight mapping is still a design-system decision.
 
@@ -632,6 +632,9 @@ const PADDING = 16;
 const MAX_CONTENT = 1200;
 const MIN_CARD = 150;
 
+// Defined once: an inline arrow would be a new component type on every render.
+const RowGap = () => <View style={{ height: GAP }} />;
+
 function columnsFor(contentWidth: number) {
   const preferred = contentWidth >= 840 ? 4 : contentWidth >= 600 ? 3 : 2;
   // Reduce columns until each card is at least MIN_CARD wide.
@@ -658,10 +661,14 @@ export function ProductGrid({ products }: { products: Product[] }) {
       data={products}
       numColumns={columns}
       keyExtractor={(p) => p.id}
-      contentContainerStyle={[styles.content, { width: contentWidth + PADDING * 2 }]}
+      contentContainerStyle={[
+        styles.content,
+        // Margins, so the content is centred between the insets, not under a cutout.
+        { width: contentWidth + PADDING * 2, marginLeft: insets.left, marginRight: insets.right },
+      ]}
       style={styles.list}
       columnWrapperStyle={columns > 1 ? { gap: GAP } : undefined}
-      ItemSeparatorComponent={() => <View style={{ height: GAP }} />}
+      ItemSeparatorComponent={RowGap}
       renderItem={({ item }) => (
         <View style={{ width: cardWidth }}>
           <ProductCard product={item} />
@@ -727,6 +734,7 @@ export async function shareLink(url: string, title: string): Promise<'shared' | 
     Platform.OS === 'ios' ? { url, title } : { message: `${title}\n${url}`, title },
     { dialogTitle: title }, // Android chooser title
   );
+  // Android always reports sharedAction, so 'dismissed' is only ever seen on iOS.
   return result.action === Share.sharedAction ? 'shared' : 'dismissed';
 }
 ```
@@ -738,12 +746,17 @@ import { shareLink } from '@/platform/share';
 
 async function onSharePress(product: Product) {
   haptics.trigger('selection');
-  const outcome = await shareLink(product.url, product.name);
-  if (outcome === 'shared') analytics.track('product_shared', { id: product.id });
+  try {
+    const outcome = await shareLink(product.url, product.name);
+    // On Android this means "the sheet was opened", not "the link was sent".
+    if (outcome === 'shared') analytics.track('product_shared', { id: product.id });
+  } catch (error) {
+    analytics.track('product_share_failed', { id: product.id, reason: String(error) });
+  }
 }
 ```
 
-The design points: an interface owned by the app, not by a library, so the implementation can change (a different haptics library, a native module) without touching features; platform differences (Android's `Share` ignoring `url`) live in one place; and failures in non-essential capabilities are swallowed and logged rather than shown. If the two platforms needed completely different code, `haptics.ios.ts` and `haptics.android.ts` would implement the same interface.
+The design points: an interface owned by the app, not by a library, so the implementation can change (a different haptics library, a native module) without touching features; platform differences (Android's `Share` ignoring `url`) live in one place; and failures in non-essential capabilities such as haptics are swallowed rather than shown. If the two platforms needed completely different code, `haptics.ios.ts` and `haptics.android.ts` would implement the same interface.
 
 ### Problem 3: Audit a screen for device and platform bugs
 
@@ -778,7 +791,7 @@ Bugs:
 4. Fixed `height: 34` on a 28-point title clips it at large font sizes.
 5. `fontFamily: 'Inter', fontWeight: 'bold'` renders the wrong weight on Android with per-weight font files.
 6. `bottom: 20` places the button under the home indicator or Android navigation bar.
-7. `left: 20` and a right-pointing arrow are wrong in RTL (the arrow must mirror; prefer `end`).
+7. The right-pointing arrow does not mirror in RTL. `left: 20` is swapped to the right by default (`swapLeftAndRightInRTL`), but `start` or `end` says so explicitly and does not depend on that setting.
 8. The "Next" control is not pressable and has no role or label.
 9. The hero image's height is fixed regardless of width, so it distorts or crops badly on tablets.
 
@@ -827,7 +840,7 @@ The fixed version has no device-specific numbers, lets text grow, places the but
 - Use the **window**, not the screen or the device type. `useWindowDimensions()` re-renders on rotation, split view and folding; module-scope `Dimensions.get` is a bug.
 - `PixelRatio`: `getPixelSizeForLayoutSize` for CDN image sizes, `roundToNearestPixel` for crisp edges, `getFontScale` for large text.
 - Respect font scaling (Dynamic Type, Android 14 non-linear up to 200%); cap with `maxFontSizeMultiplier` per style, never globally.
-- Custom fonts: iOS uses PostScript names, Android file names; map weights through tokens or XML font families. Variable fonts via `fontVariationSettings` since 0.88.
+- Custom fonts: iOS uses names inside the font file (family or PostScript), Android file names; map weights through tokens or XML font families. Variable fonts via `fontVariationSettings` since 0.88.
 - Android 17 (API 37, React Native 0.89's target) ignores orientation and resizability limits on displays of 600 dp and wider, with no developer opt-out.
 - Breakpoints from window width (compact under 600, medium to 839, expanded 840+) drive structure: list-detail, rail navigation, max content width.
 - RTL mirrors `row` layouts and logical props; physical `left`/`right` swap by default; mirror directional icons; `forceRTL` needs a restart.

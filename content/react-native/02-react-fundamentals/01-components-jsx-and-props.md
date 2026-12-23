@@ -16,7 +16,7 @@ Everything else in React builds on four ideas from this topic:
 3. **Rendering must be pure.** Same props and state in, same description out, no side effects while rendering.
 4. **Composition over configuration.** Screens are built by nesting small components and passing other elements as `children` or as named props, not by inheritance.
 
-Interviewers use this topic to check that you understand what JSX is (many candidates cannot say what `<Text>Hi</Text>` turns into), the difference between an element and a component, why components must be pure, how `children` works, and React Native specifics such as the text rule (every string must live inside `<Text>`) and why `{count && <Badge />}` can crash an app.
+Interviewers use this topic to check that you understand what JSX is (many candidates cannot say what `<Text>Hi</Text>` turns into), the difference between an element and a component, why components must be pure, how `children` works, and React Native specifics such as the text rule (every string must live inside `<Text>`) and why `{count && <Badge />}` is a bug when `count` is 0.
 
 > [!NOTE]
 > **Coming from Flutter or iOS:** a React element is the closest thing to a Flutter `Widget` or a SwiftUI `View` value: an immutable, cheap configuration that is rebuilt freely. A React component function plays the role of a `StatelessWidget.build` or a SwiftUI `body`. The long-lived objects that hold state and identity (Flutter's `Element`, SwiftUI's attribute graph storage) are React's **fibers**, which you never create yourself.
@@ -149,13 +149,13 @@ Data flows one way: down through props. To send information up, the parent passe
 | Value | What React renders |
 | --- | --- |
 | Element (`<Text />`) | That element |
-| String or number | Text. **In React Native it must be inside `<Text>`**, otherwise the app throws |
+| String or number | Text. **In React Native it must be inside `<Text>`**, otherwise it is an error. An empty string renders nothing |
 | `true`, `false`, `null`, `undefined` | Nothing |
 | Array (or other iterable) | Each item, which should have a `key` |
 | Promise (React 19, with `use` or a Suspense boundary) | Covered in the concurrent React topic |
 | Plain object | An error: "Objects are not valid as a React child" |
 
-The **React Native text rule** is a direct consequence of how native platforms work. There is no "text node floating in a view" on iOS or Android: text is drawn by a text view (`RCTParagraphComponentView`, `ReactTextView`). So any raw string or number must be a child of `<Text>`. Putting one inside a `<View>` throws "Text strings must be rendered within a `<Text>` component."
+The **React Native text rule** is a direct consequence of how native platforms work. There is no "text node floating in a view" on iOS or Android: text is drawn by a text view (`RCTParagraphComponentView`, `ReactTextView`). So any raw string or number must be a child of `<Text>`. Putting one inside a `<View>` gives the error "Text strings must be rendered within a `<Text>` component." What happens next depends on the version: current React Native logs it with `console.error` in development and draws nothing, also in release; older versions threw it, which crashed the screen, and tests with React Native Testing Library still throw.
 
 ### Composition
 
@@ -316,7 +316,7 @@ export function InboxHeader({ unread, isOffline, error }: InboxHeaderProps) {
       {/* Safe: the condition is a real boolean, never the number 0. */}
       {unread > 0 && <Text>{unread} unread</Text>}
 
-      {/* Safe: a string condition still needs a boolean, because '' would be a raw string. */}
+      {/* `error &&` would work too, because React ignores an empty string. `!!` keeps the rule simple. */}
       {!!error && <Text style={{ color: 'red' }}>{error}</Text>}
     </View>
   );
@@ -357,17 +357,17 @@ function BadCounterLabel() {
 }
 
 // Pure: everything it computes comes from props and local variables.
-function GoodTotal({ items }: { items: { price: number; qty: number }[] }) {
+function GoodTotal({ items }: { items: { priceCents: number; qty: number }[] }) {
   let total = 0;
-  for (const item of items) total += item.price * item.qty; // local mutation is fine
-  return <Text>Total {total.toFixed(2)}</Text>;
+  for (const item of items) total += item.priceCents * item.qty; // local mutation is fine
+  return <Text>Total {(total / 100).toFixed(2)}</Text>;
 }
 ```
 
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> `{count && <Badge />}` when `count` is `0`. The expression evaluates to the number `0`, which React renders as text. On the web you see a stray "0"; in React Native it is a raw number inside a `View`, so the app throws "Text strings must be rendered within a `<Text>` component." Use `count > 0 && ...`, `!!count && ...` or a ternary. The same applies to an empty string.
+> `{count && <Badge />}` when `count` is `0`. The expression evaluates to the number `0`, which React renders as text. On the web you see a stray "0"; in React Native it is a raw number inside a `View`, which is the "Text strings must be rendered within a `<Text>` component" error: logged in development in current versions, a crash in older ones. Use `count > 0 && ...`, `!!count && ...` or a ternary. `NaN` does the same; an empty string does not, because React skips it.
 
 > [!TRAP]
 > Defining a component inside another component. `function Row() {...}` declared inside `Screen` is a new function on every render of `Screen`, so its element type changes every time and React unmounts and remounts the whole subtree: state resets, `TextInput` loses focus and the keyboard closes on every keystroke. Declare components at module level and pass data as props.
@@ -418,9 +418,9 @@ The pattern is one-way data flow: data goes down as props, events go up through 
 
 ### Q5. Why must every string in React Native be inside a `<Text>` component?
 
-Because native platforms have no free-floating text node. On the web a string inside a `div` becomes a DOM text node; on iOS and Android text is drawn by a text view, and React Native's text layout (font, line breaking, nested spans) is owned by the `Text` component and its native counterpart. So React Native's renderer refuses a raw string or number whose parent is not a text component and throws "Text strings must be rendered within a `<Text>` component."
+Because native platforms have no free-floating text node. On the web a string inside a `div` becomes a DOM text node; on iOS and Android text is drawn by a text view, and React Native's text layout (font, line breaking, nested spans) is owned by the `Text` component and its native counterpart. So a raw string or number whose parent is not a text component is an error: "Text strings must be rendered within a `<Text>` component." Older React Native versions threw it and crashed the screen. Current versions log it in development and draw nothing, so the text is silently missing in release.
 
-In practice this bites in conditional rendering: `{items.length && <List />}` renders `0` when the list is empty, which is a raw number inside a `View`, and the screen crashes only for empty data. I write conditions as real booleans (`items.length > 0 && ...`) or use ternaries. Nested `<Text>` inside `<Text>` is fine and is how you style spans.
+In practice this bites in conditional rendering: `{items.length && <List />}` renders `0` when the list is empty, which is a raw number inside a `View`, and the error appears only for empty data. I write conditions as real booleans (`items.length > 0 && ...`) or use ternaries. Nested `<Text>` inside `<Text>` is fine and is how you style spans.
 
 ### Q6. What is wrong with this code?
 
@@ -434,7 +434,7 @@ function Cart({ items }: { items: Item[] }) {
 }
 ```
 
-When `items` is empty, `items.length && ...` evaluates to `0`. React renders numbers, so it tries to put `0` directly inside the `View`, and React Native throws the text-outside-`Text` error. On the web this would show a stray "0"; on mobile it crashes, and only for the empty case, which is often the one nobody tested.
+When `items` is empty, `items.length && ...` evaluates to `0`. React renders numbers, so it tries to put `0` directly inside the `View`, and you get the text-outside-`Text` error. On the web this would show a stray "0"; in React Native current versions log the error in development, while older versions crashed the screen. Either way it happens only for the empty case, which is often the one nobody tested.
 
 The fix is a boolean condition, `items.length > 0 && <Text>...</Text>`, or a ternary that also renders an empty state. I usually add a lint rule for this (for example `react/jsx-no-leaked-render`), because it is an easy bug to reintroduce.
 
@@ -478,7 +478,7 @@ When many distant components need the same data, passing callbacks through every
 
 For function components, with ES default parameters in the destructuring: `function Avatar({ size = 40 }: Props)`. React 19 removed support for `defaultProps` on function components, so the old `Avatar.defaultProps = { size: 40 }` is silently ignored, and it also removed `propTypes` checking. Class components keep `defaultProps`.
 
-One subtlety: a destructuring default applies only when the value is `undefined`, not when it is `null`. If an API returns `null` for a missing value, `size = 40` does not kick in. With the strict TypeScript API that React Native enables by default since 0.87, optional props are typed as `T | undefined`, which matches this behaviour.
+One subtlety: a destructuring default applies only when the value is `undefined`, not when it is `null`. If an API returns `null` for a missing value, `size = 40` does not kick in. With TypeScript in strict mode an optional prop is typed as `T | undefined`, so passing `null` is a compile error, which matches this behaviour.
 
 ### Q14. Why do lists need keys, and what makes a good key?
 
@@ -516,7 +516,7 @@ When the whole tree has rendered, React commits. Fabric's commit produces a new 
 
 ### Problem 1: Fix the broken settings row
 
-This screen has three bugs that show up only in production. Find and fix them.
+This screen has three bugs. Find and fix them.
 
 ```tsx
 function SettingsScreen({ user }: { user: User }) {
@@ -543,7 +543,7 @@ function SettingsScreen({ user }: { user: User }) {
 #### Solution
 
 1. `SearchField` is declared inside `SettingsScreen`, so it is a new component type on every render. Each keystroke sets state, the screen re-renders, React remounts the `TextInput`, and the keyboard closes. Move it to module level and pass `value` and `onChangeText`.
-2. `visible.length && ...` renders `0` as a raw number when nothing matches, which crashes in React Native. Use `visible.length > 0`.
+2. `visible.length && ...` renders `0` as a raw number when nothing matches, which is the text-outside-`Text` error in React Native. Use `visible.length > 0`.
 3. `key={index}` on a filtered list: when the filter changes, a `SettingRow` with local state (for example a toggle animation or an expanded state) keeps its state at the same index while a different setting now sits there. Use a stable id.
 
 ```tsx
@@ -666,7 +666,7 @@ Then React processes `Parent`'s children: the same element object appears twice,
 - JSX compiles to `jsx(type, props, key)` calls from `react/jsx-runtime`; React 19 requires this automatic runtime. Capitalised tags are variables, lowercase tags are host component strings.
 - Four layers: component (your function), element (one render's object), fiber (React's node that holds state and identity), host view (Fabric shadow node and native view, only for `View`, `Text` and other host components).
 - Props are read-only and flow down; events flow up through callback props. `key` is not a prop; `ref` is a normal prop since React 19. `defaultProps` on function components is gone: use destructuring defaults.
-- In React Native every string and number must be inside `<Text>`. `{count && <X />}` with `0` crashes; use real booleans or ternaries.
+- In React Native every string and number must be inside `<Text>`. `{count && <X />}` with `0` breaks that rule (an error in development, a crash in older versions); use real booleans or ternaries.
 - Never define components inside components, and never call components as functions.
 - Render must be pure: React may call components twice (Strict Mode), restart them (concurrent rendering) or skip them. Side effects go in event handlers or effects.
 - Compose with `children`, slot props and small wrappers; share behaviour with hooks, not inheritance.

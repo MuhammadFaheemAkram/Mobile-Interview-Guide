@@ -70,7 +70,7 @@ The microtask queue is drained completely after each macrotask (a timer, an even
 | Callback does | Returned promise |
 | --- | --- |
 | Returns a plain value `v` | Fulfils with `v` |
-| Returns a promise or thenable | Adopts its state (costs extra microtask ticks) |
+| Returns a promise or thenable | Adopts its state (costs extra microtask ticks in the specification) |
 | Throws `e` | Rejects with `e` |
 | Callback missing for this outcome | Passes the outcome through unchanged |
 
@@ -88,7 +88,7 @@ An `async` function always returns a promise:
 
 `await x` converts `x` to a promise (`Promise.resolve(x)`), registers the rest of the function as a reaction, and returns control to the caller. When the promise settles, the continuation runs as a microtask: it either resumes with the value or throws the reason at the `await` line, so ordinary `try`/`catch` works.
 
-Conceptually, an async function is a **generator plus a runner**. Older toolchains literally compile it that way, and React Native's Babel preset still lists async functions among the transforms it can apply, depending on the target engine:
+Conceptually, an async function is a **generator plus a runner**. Older toolchains literally compile it that way, and React Native's default Babel preset still does in 0.89, although Hermes V1 can run async functions natively (the SDK 59 Expo preset leaves them to Hermes):
 
 ```typescript
 // What you write
@@ -141,14 +141,14 @@ A promise is **eager**. By the time you hold one, the work has already started: 
 | Starts | When created or called | When created or called | An async call runs only when awaited; `Task {}` and `async let` start immediately |
 | Cancellation | None built in; pass an `AbortSignal` | None built in; `CancelableOperation` in `package:async` | Cooperative, built in, flows to child tasks |
 | Parent and child relation | None | None | Structured: children cancelled and awaited with the scope |
-| Unobserved failure | "Unhandled rejection" warning or event | Uncaught error to the zone | Silently stored in the task |
+| Unobserved failure | "Unhandled rejection" error or event | Uncaught error to the zone | Silently stored in the task |
 | Threads | One JS thread | One isolate | Cooperative thread pool |
 
 ### Unhandled rejections
 
-A rejection is **unhandled** if no rejection handler is attached by the time the microtask queue finishes processing it. The runtime tracks rejected promises without handlers and reports them; if a handler is attached later, the runtime may report that it was "handled late".
+A rejection is **unhandled** if no rejection handler is attached by the time the runtime checks: after the microtask queue drains in browsers and Node, and after a short delay (100 ms to 2 seconds, depending on the error type) in React Native. The runtime tracks rejected promises without handlers and reports them; if a handler is attached later, the runtime may report that it was "handled late".
 
-In React Native with Hermes, the runtime installs a promise rejection tracker. In development, an unhandled rejection shows up in LogBox as a warning ("Possible unhandled promise rejection"). In a release build it does **not** crash the app and, by default, nobody hears about it unless your crash reporter hooks rejection tracking (Sentry's React Native SDK does). This is a frequent source of "the button does nothing" bugs in production: an async handler threw, the promise rejected, nobody was listening.
+React Native turns on Hermes' promise rejection tracker in development builds only. There, an unhandled rejection shows up in LogBox as an error, "Uncaught (in promise, id: 0)" followed by the message (before 0.82 it was a warning, "Possible unhandled promise rejection"). In a release build it does **not** crash the app and, by default, nobody hears about it unless your crash reporter hooks rejection tracking (Sentry's React Native SDK does). This is a frequent source of "the button does nothing" bugs in production: an async handler threw, the promise rejected, nobody was listening.
 
 ### Cancellation with `AbortController`
 
@@ -157,12 +157,12 @@ The platform answer to cancellation is `AbortController`, borrowed from the web 
 - `const controller = new AbortController()` owns the right to cancel.
 - `controller.signal` is the read-only token you pass down to anything cancellable.
 - `controller.abort(reason?)` sets `signal.aborted = true` and fires an `abort` event once.
-- Cancellable APIs check the signal and reject, by convention with an error whose `name` is `'AbortError'`. React Native's `fetch` accepts `{ signal }`.
+- Cancellable APIs check the signal and reject, by convention with an error whose `name` is `'AbortError'`. React Native's own `fetch` accepts `{ signal }` and does this. Expo (since SDK 56) replaces the global `fetch` with `expo/fetch`, which rejects with a `FetchError` whose `name` is not `'AbortError'`, so checking your own `signal.aborted` is the test that works everywhere.
 
 It is **cooperative**, exactly like Swift: aborting does nothing unless the callee listens. Your own async functions must check `signal.aborted` between steps and pass the signal to every inner call.
 
 > [!WARNING]
-> Do not assume every web addition to `AbortSignal` exists in React Native. `AbortSignal.timeout()` and `AbortSignal.any()` are standard on the web and in Node, but React Native's core polyfill has historically lacked them (recent Expo SDKs install them when missing), and older polyfill builds did not set `signal.reason`. Write a small helper or check for the method before relying on it. `DOMException` became a global in React Native 0.89; older versions need another way to build an `AbortError`.
+> `AbortSignal.timeout()`, `AbortSignal.any()`, `signal.reason` and `signal.throwIfAborted()` are in React Native core only since 0.87, which brought its own `AbortController`. Up to 0.86 the core used the older `abort-controller` package, which lacks all four, so a library or app that supports those versions needs a small helper. Even in 0.89, React Native's `fetch` always rejects with a plain `AbortError` and ignores `signal.reason`, so a timeout signal does not surface as a `TimeoutError`. `DOMException` became a global in React Native 0.89; older versions need another way to build an `AbortError`.
 
 ### The combinators
 
@@ -294,7 +294,7 @@ export function isAbortError(error: unknown): boolean {
   return error instanceof Error && error.name === 'AbortError';
 }
 
-// Older AbortSignal polyfills have no `reason`, so fall back to our own error.
+// Before React Native 0.87 signals have no `reason`, so fall back to our own error.
 function reasonOf(signal: AbortSignal): unknown {
   return (signal as AbortSignal & { reason?: unknown }).reason ?? abortError();
 }
@@ -354,13 +354,15 @@ export async function fetchWithTimeout(
   try {
     return await fetch(url, { ...init, signal: controller.signal });
   } catch (error) {
-    if (isAbortError(error) && !outer?.aborted) {
+    // Ask the signals, not the error's name: expo/fetch does not throw an 'AbortError'.
+    if (outer?.aborted) throw abortError();
+    if (controller.signal.aborted) {
       throw new Error(`Request timed out after ${ms} ms`); // distinguish timeout from cancel
     }
     throw error;
   } finally {
     clearTimeout(timer);                                  // always clean up
-    outer?.removeEventListener('abort', forward);
+    outer?.removeEventListener('abort', forward);         // the body is not covered from here on
   }
 }
 ```
@@ -383,14 +385,18 @@ export function ArticleTitle({ id }: { id: string }) {
     const controller = new AbortController();
 
     (async () => {
+      setArticle(null);                                      // never show the previous id's data
+      setError(null);
       try {
         const res = await fetchWithTimeout(`https://api.example.com/articles/${id}`, 10_000, {
           signal: controller.signal,
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);  // fetch does not reject on 4xx/5xx
-        setArticle((await res.json()) as Article);
+        const data = (await res.json()) as Article;
+        if (controller.signal.aborted) return;              // id changed while reading the body
+        setArticle(data);
       } catch (e: unknown) {
-        if (isAbortError(e)) return;                        // unmounted or id changed: ignore
+        if (controller.signal.aborted) return;              // unmounted or id changed: ignore
         setError(e instanceof Error ? e.message : String(e));
       }
     })();
@@ -425,7 +431,7 @@ The async work lives in an inner function because an effect callback must return
 > `fetch` does not reject on HTTP errors. A 404 or 500 fulfils with a `Response` whose `ok` is `false`. It rejects only on network failure, abort, or an invalid request. Every API layer must check `res.ok` or `res.status`.
 
 > [!WARNING]
-> Floating promises: calling an async function without `await`, `.catch` or `void` is how rejections vanish in production. Enable `@typescript-eslint/no-floating-promises` and `@typescript-eslint/no-misused-promises` (the latter catches `onPress={async () => ...}` patterns that return a promise where a `void` callback is expected), and route fire-and-forget work through a helper that logs.
+> Floating promises: calling an async function without `await`, `.catch` or `void` is how rejections vanish in production. Enable `@typescript-eslint/no-floating-promises` and `@typescript-eslint/no-misused-promises` (the latter catches an async callback where a `void` one is expected, such as `forEach`; it does not flag `onPress={async () => ...}` in React Native, whose types let `onPress` return `unknown`, so handle errors inside the handler), and route fire-and-forget work through a helper that logs.
 
 > [!TRAP]
 > `Promise.race([request, timeout])` "times out" the request. It only stops waiting for it. The request keeps running, and if it later rejects with nobody listening, it becomes an unhandled rejection. Abort the underlying work on timeout.
@@ -514,7 +520,7 @@ The fix depends on what you want. If order matters or the server cannot take par
 
 ### Q8. Explain the difference between `return promise` and `return await promise`.
 
-Outside a `try` block they behave the same: the async function's promise adopts the returned promise. (There are micro differences: `return await` usually gives better async stack traces, and adoption of a returned promise costs a couple of extra microtask ticks.)
+Outside a `try` block they behave the same: the async function's promise adopts the returned promise. (There are micro differences: `return await` usually gives better async stack traces, and in spec-compliant engines adoption of a returned promise costs a couple of extra microtask ticks.)
 
 Inside `try`/`catch`/`finally` they are different. With `return promise`, the function returns while the promise is still pending, so execution leaves the `try` block. If the promise later rejects, the local `catch` never sees it, and `finally` has already run, perhaps releasing a lock, clearing a timeout or hiding a spinner too early. With `return await promise`, the function waits inside the `try`, so the `catch` and `finally` behave as written.
 
@@ -536,9 +542,9 @@ a().then(console.log, (e: Error) => console.log('a rejected:', e.message));
 b().then(console.log, (e: Error) => console.log('b rejected:', e.message));
 ```
 
-It prints `b caught`, then `a rejected: boom`.
+In Node and browsers it prints `b caught`, then `a rejected: boom`. On Hermes in React Native 0.89 the same two lines come in the opposite order.
 
-`b` awaits inside the `try`, so the rejection is thrown at the `await` and caught, and `b` fulfils with `'b caught'`. `a` returns the rejected promise without awaiting it, so the `try` block has already been left when the rejection arrives; `a`'s promise adopts it and rejects with `boom`. The order is because adopting a returned promise takes extra microtask ticks (the engine has to call `then` on it first), while `b`'s path is shorter, so in a spec-compliant engine `b` settles first. The important part for an interviewer is the first half: the catch in `a` is dead code.
+`b` awaits inside the `try`, so the rejection is thrown at the `await` and caught, and `b` fulfils with `'b caught'`. `a` returns the rejected promise without awaiting it, so the `try` block has already been left when the rejection arrives; `a`'s promise adopts it and rejects with `boom`. The order is because adopting a returned promise takes extra microtask ticks (the engine has to call `then` on it first), while `b`'s path is shorter, so in a spec-compliant engine `b` settles first. Hermes adopts its own promises without those ticks, so there `a` settles first. The important part for an interviewer is the first half: the catch in `a` is dead code.
 
 ### Q10. How do errors propagate through a promise chain? Where should `.catch` go?
 
@@ -550,23 +556,23 @@ In application code I keep the catch at the boundary that knows what to do: the 
 
 ### Q11. What happens to an unhandled promise rejection in React Native?
 
-A rejection is unhandled when no rejection handler has been attached by the time the runtime processes it. React Native with Hermes enables promise rejection tracking. In development you see a LogBox warning, "Possible unhandled promise rejection", with the error and stack. In a release build the app does not crash; the error is simply lost unless your crash reporting SDK hooks the tracker, which Sentry and similar SDKs do.
+A rejection is unhandled when no rejection handler has been attached by the time the runtime checks. React Native enables Hermes' promise rejection tracking in development builds only, where you see a LogBox error, "Uncaught (in promise, id: 0)", with the message (a "Possible unhandled promise rejection" warning before 0.82). In a release build the app does not crash; the error is simply lost unless your crash reporting SDK hooks the tracker, which Sentry and similar SDKs do.
 
 That makes unhandled rejections a silent failure mode: a `Pressable` handler calls an async function, it throws, and the user sees nothing happen. My defences are: the `no-floating-promises` lint rule; a small `runSafely(promise, context)` helper for genuine fire-and-forget calls that catches and reports; error states owned by a data library like TanStack Query for fetching; and making sure the crash reporter records unhandled rejections as non-fatal events with source maps, so they show up in release health dashboards.
 
 ### Q12. How do you cancel a promise?
 
-You cannot cancel the promise itself: it is a read-only view of a result. You cancel the **operation** that produces it, and the standard tool is `AbortController`. You create a controller, pass `controller.signal` to everything cancellable, and call `controller.abort()`. `fetch` listens to the signal and rejects with an `AbortError`. Your own functions must cooperate: check `signal.aborted` between steps, pass the signal to inner calls, and register an `abort` listener to clear timers or close sockets.
+You cannot cancel the promise itself: it is a read-only view of a result. You cancel the **operation** that produces it, and the standard tool is `AbortController`. You create a controller, pass `controller.signal` to everything cancellable, and call `controller.abort()`. `fetch` listens to the signal and rejects, with an `AbortError` in React Native core and a `FetchError` in Expo. Your own functions must cooperate: check `signal.aborted` between steps, pass the signal to inner calls, and register an `abort` listener to clear timers or close sockets.
 
 Compared with Swift, it is the same cooperative idea but manual: there is no implicit current task, so the signal is an explicit parameter, and nothing propagates automatically from parent to child. Compared with Dart, it is similar to passing a cancellation token, since Dart futures are not cancellable either.
 
-Two practical points. Treat `AbortError` as a normal outcome, not a user-facing error: filter it out before showing messages or reporting. And in React, create the controller inside an effect and abort it in the cleanup, so leaving the screen or changing the query cancels the stale request.
+Two practical points. Treat a cancellation as a normal outcome, not a user-facing error: check your own `signal.aborted` and filter it out before showing messages or reporting. And in React, create the controller inside an effect and abort it in the cleanup, so leaving the screen or changing the query cancels the stale request.
 
 ### Q13. How do you implement a timeout for an async operation?
 
 The naive answer is `Promise.race([operation, timeoutPromise])`. It works for the caller, who stops waiting, but the operation keeps running, keeps using the network, and may reject later with nobody listening.
 
-A proper timeout aborts the work. For `fetch`, create an `AbortController`, `setTimeout(() => controller.abort(), ms)`, pass the signal, and clear the timer in `finally`. If the caller also passed a signal, combine them, because the request should stop on either. On the web you could use `AbortSignal.timeout` and `AbortSignal.any`, but in React Native I check they exist or write a small helper, because the core polyfill has historically lacked them.
+A proper timeout aborts the work. For `fetch`, create an `AbortController`, `setTimeout(() => controller.abort(), ms)`, pass the signal, and clear the timer in `finally`. If the caller also passed a signal, combine them, because the request should stop on either. `AbortSignal.any` and `AbortSignal.timeout` do this on the web and in React Native core since 0.87; for older versions I write a small helper.
 
 I also distinguish a timeout from a user cancel in the error I throw, because the UI handles them differently: a timeout may be retried or shown as "slow connection", a cancel is silent.
 
@@ -576,7 +582,7 @@ Retries take a **factory**, a function that creates a fresh promise for each att
 
 The details that make it production-grade:
 
-- **Only retry what is safe.** Network errors, timeouts, 429 and 5xx responses, yes. 4xx validation errors, no. Non-idempotent requests (a payment) only with an idempotency key the server honours.
+- **Only retry what is safe.** Network errors, timeouts, 408, 429 and 5xx responses, yes. Other 4xx errors, no. Non-idempotent requests (a payment) only with an idempotency key the server honours.
 - **Exponential backoff with jitter**: base delay times two to the attempt, capped, with random jitter, so thousands of phones that lost connectivity together do not retry in lockstep and hammer the backend.
 - **Respect `Retry-After`** when the server sends it.
 - **Honour cancellation**: the wait between attempts must be abortable, and an `AbortError` is never retried.
@@ -608,7 +614,7 @@ function loadConfig(): Promise<Config> {
 }
 ```
 
-Two things. First, it is the explicit construction anti-pattern: `fetch` already returns a promise, so wrapping it in `new Promise` adds nothing. Second, and worse, the executor is `async`. If `fetch` fails or `parseConfig` throws, the error rejects the **executor's** own promise, which nobody observes, and `reject` is never called. The returned promise stays pending forever: a hang, not an error, plus an unhandled rejection warning in development.
+Two things. First, it is the explicit construction anti-pattern: `fetch` already returns a promise, so wrapping it in `new Promise` adds nothing. Second, and worse, the executor is `async`. If `fetch` fails or `parseConfig` throws, the error rejects the **executor's** own promise, which nobody observes, and `reject` is never called. The returned promise stays pending forever: a hang, not an error, plus an unhandled rejection report in development.
 
 The fix is simply an async function:
 
@@ -732,7 +738,9 @@ class HttpError extends Error {
 
 const defaultShouldRetry = (error: unknown): boolean => {
   if (error instanceof Error && error.name === 'AbortError') return false; // never retry a cancel
-  if (error instanceof HttpError) return error.status === 429 || error.status >= 500;
+  if (error instanceof HttpError) {
+    return error.status === 408 || error.status === 429 || error.status >= 500;
+  }
   return true;                               // network failures and timeouts
 };
 
@@ -752,6 +760,7 @@ export async function retry<T>(
     try {
       return await factory(signal, attempt);          // `return await`: we are inside try
     } catch (error) {
+      if (signal?.aborted) throw abortError();         // a cancel, whatever error it surfaced as
       lastError = error;
       const isLast = attempt === attempts;
       if (isLast || !shouldRetry(error, attempt)) throw error;
@@ -834,6 +843,6 @@ Why it works: the map entry is written synchronously in the same turn that start
 - Promises are eager and not cancellable. Pass factories for laziness and retries, and `AbortSignal` for cancellation; aborting is cooperative.
 - `all` fails fast, `allSettled` never rejects, `race` takes the first settlement, `any` the first success. None cancels the others.
 - Classic bugs: async `forEach`, `return` instead of `return await` inside `try`, async executors, `fetch` not rejecting on 4xx/5xx, `race`-only timeouts.
-- Unhandled rejections show in LogBox in development but are silent in release unless crash reporting hooks them; lint with `no-floating-promises` and `no-misused-promises`.
-- Do not assume web additions like `AbortSignal.timeout`, `AbortSignal.any` or `signal.reason` exist in React Native; check, polyfill or write a helper.
+- Unhandled rejections show as a LogBox error in development but are silent in release unless crash reporting hooks them; lint with `no-floating-promises` and `no-misused-promises`.
+- `AbortSignal.timeout`, `AbortSignal.any` and `signal.reason` exist in React Native core since 0.87 only; older versions need a helper. Detect a cancel with your own `signal.aborted`, not the error's name.
 - Production patterns: concurrency-limited maps, retries with jittered backoff that never retry cancels or 4xx, single-flight deduplication for token refresh.
