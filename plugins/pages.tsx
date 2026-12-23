@@ -198,7 +198,7 @@ function pagesOf(content: Content, base: string): Page[] {
       // Same widths and spacing as src/pages/ComparePage.tsx.
       render(
         { path: `/compare/${page.slug}`, title: pageText.comparison(page.title).title, description: page.summary, image: picture },
-        <div className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-8 lg:pt-10">
+        <div className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-8 lg:pt-10">
           <nav className="mb-4 text-sm font-semibold text-slate-500 dark:text-slate-400">
             <a href={link('/compare')} className="inline-flex min-h-8 items-center">
               {pageText.compare.title}
@@ -206,27 +206,31 @@ function pagesOf(content: Content, base: string): Page[] {
           </nav>
           <h1 className="max-w-reading text-[1.75rem] font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-4xl sm:leading-tight">{page.question}</h1>
           <div data-article="">
-            <div className={`${article} mt-5 max-w-reading`}>{text(parts.opening)}</div>
+            <div className="mt-5 max-w-reading">
+              <div className={article}>{text(parts.opening)}</div>
+            </div>
             <h2 className={`${heading} mt-12`}>Side by side</h2>
             <CompareTable rows={parts.rows} />
-            <div className={`${article} mt-14 max-w-reading`}>
-              {COMPARED.map(([id, name]) => (
-                <section key={id}>
-                  <h2>{name}</h2>
-                  {text(parts.answers[id])}
-                  <ul>
-                    {page.from[id].map(([topic, number, question]) => (
-                      <li key={`${topic}#${number}`}>
-                        <a href={link(`/${topic}#q${number}`)}>{plain(question)}</a>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ))}
-              <h2>If you are changing platform</h2>
-              {text(parts.switching)}
-              <h2>What a lead adds</h2>
-              {text(parts.lead)}
+            <div className="mt-14 max-w-reading">
+              <div className={article}>
+                {COMPARED.map(([id, name]) => (
+                  <section key={id}>
+                    <h2>{name}</h2>
+                    {text(parts.answers[id])}
+                    <ul>
+                      {page.from[id].map(([topic, number, question]) => (
+                        <li key={`${topic}#${number}`}>
+                          <a href={link(`/${topic}#q${number}`)}>{plain(question)}</a>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
+                <h2>If you are changing platform</h2>
+                {text(parts.switching)}
+                <h2>What a lead adds</h2>
+                {text(parts.lead)}
+              </div>
             </div>
           </div>
         </div>,

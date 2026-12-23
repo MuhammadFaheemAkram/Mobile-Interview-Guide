@@ -25,7 +25,7 @@ One thread owns the screen, and it has about 8 ms per frame at 120 Hz for everyt
 | --- | --- | --- | --- | --- |
 | Who owns the UI | The main actor, on the main thread | The main thread and its Looper | The root isolate, on the platform's main thread | React on the JS thread, native views on the main thread |
 | Waiting for the network | `await` suspends, the thread stays free | A suspend call suspends, the thread stays free | `await` returns to the event loop | `await` returns to the event loop |
-| Heavy computing | An actor or a `@concurrent` function | `withContext(Dispatchers.Default)` | `Isolate.run` or `compute` | A native module or a worklet runtime |
+| Heavy computing | An actor or a `@concurrent` function | `Dispatchers.Default` | `Isolate.run` or `compute` | A native module or a worklet runtime |
 | Sharing data with it | Shared memory, checked through `Sendable` | Shared memory, you add the locks | Messages, copied unless immutable. No shared objects | Copied values, no shared memory by default |
 | When you get it wrong | A hang, or a watchdog kill at launch | Jank, then an ANR after 5 seconds without a response to input | Jank, and native UI stalls too | Taps and updates freeze while native scrolling goes on |
 

@@ -471,6 +471,12 @@ pre {
 .compare-answer > :first-child {
   @apply mt-3;
 }
+/* Two answers share the width, so the code is a little smaller and scrolls sideways less. */
+@media (min-width: 1024px) {
+  .compare-answer .code-block pre {
+    font-size: max(0.78rem, calc(var(--reading-size) * 0.76));
+  }
+}
 
 /* ---------------------------------------------------------------------------------------------
  * Diagrams

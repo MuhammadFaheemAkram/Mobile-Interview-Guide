@@ -1,6 +1,6 @@
 /** @jsxRuntime automatic */
 // The build renders this file too, outside the app: see plugins/pages.tsx.
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { Fragment, type ButtonHTMLAttributes, type ReactNode } from 'react';
 
 /** Text with `code` spans, for question titles outside the Markdown renderer. */
 export function InlineCode({ text }: { text: string }) {
@@ -9,7 +9,16 @@ export function InlineCode({ text }: { text: string }) {
     .map((part, index) =>
       part.startsWith('`') && part.length > 2 ? (
         <code key={index} className="break-words rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-[0.88em] font-medium dark:bg-slate-800">
-          {part.slice(1, -1)}
+          {/* Long names may break after a dot or a bracket, which reads better than in the middle of a word. */}
+          {part
+            .slice(1, -1)
+            .split(/(?<=[._(/])(?=\w)/)
+            .map((piece, at) => (
+              <Fragment key={at}>
+                {at > 0 && <wbr />}
+                {piece}
+              </Fragment>
+            ))}
         </code>
       ) : (
         part.replace(/\*\*?([^*]+)\*\*?/g, '$1')

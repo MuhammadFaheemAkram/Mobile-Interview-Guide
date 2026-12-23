@@ -38,7 +38,7 @@ export function ComparePage({ page }: { page: ComparisonMeta }) {
   const ready = prerenderedArticle(path);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-8 lg:pt-10">
+    <div className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-8 lg:pt-10">
       <nav className="mb-4 text-sm font-semibold text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
         <Link to="/compare" className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-white">
           <ChevronLeft width={14} height={14} /> {pageText.compare.title}
@@ -52,8 +52,11 @@ export function ComparePage({ page }: { page: ComparisonMeta }) {
       {!parts && !failed && (ready ? <div dangerouslySetInnerHTML={{ __html: ready }} /> : <div className="min-h-[70vh]" />)}
       {parts && (
         <Suspense fallback={<div className="min-h-[70vh]" />}>
-          <div className={`${article} mt-5 max-w-reading`}>
-            <Markdown source={parts.opening} />
+          {/* An article fills its box, so the reading width sits on the box. */}
+          <div className="mt-5 max-w-reading">
+            <div className={article}>
+              <Markdown source={parts.opening} />
+            </div>
           </div>
 
           <h2 className={`${heading} mt-12`}>Side by side</h2>
@@ -62,11 +65,13 @@ export function ComparePage({ page }: { page: ComparisonMeta }) {
           <h2 className={`${heading} mt-14`}>What you would say</h2>
           <Answers page={page} answers={parts.answers} />
 
-          <div className={`${article} mt-14 max-w-reading`}>
-            <h2>If you are changing platform</h2>
-            <Markdown source={parts.switching} />
-            <h2>What a lead adds</h2>
-            <Markdown source={parts.lead} />
+          <div className="mt-14 max-w-reading">
+            <div className={article}>
+              <h2>If you are changing platform</h2>
+              <Markdown source={parts.switching} />
+              <h2>What a lead adds</h2>
+              <Markdown source={parts.lead} />
+            </div>
           </div>
 
           <div className="no-print mt-14 grid gap-3 border-t border-slate-200 pt-8 dark:border-slate-800 sm:grid-cols-2">
