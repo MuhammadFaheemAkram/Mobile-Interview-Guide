@@ -32,7 +32,7 @@ Two consequences:
 
 ### Jetsam: how apps die from memory
 
-When the device runs low on memory, the kernel's **jetsam** mechanism terminates processes by priority: background and suspended apps first, then extensions, and finally the foreground app if it exceeds its own **per-process limit**. Limits depend on the device's RAM and are not documented as fixed numbers; a foreground app on a modern iPhone can usually use a good fraction of RAM, but older devices are much tighter.
+When the device runs low on memory, the kernel's **jetsam** mechanism terminates processes by priority: background and suspended apps first, then the foreground app as a last resort. Separately, every process, extensions included, has its own **per-process limit** and is killed for exceeding it. Limits depend on the device's RAM and are not documented as fixed numbers; a foreground app on a modern iPhone can usually use a good fraction of RAM, but older devices are much tighter.
 
 ```mermaid
 flowchart TD

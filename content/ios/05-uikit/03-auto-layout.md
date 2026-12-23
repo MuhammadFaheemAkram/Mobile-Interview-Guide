@@ -80,11 +80,11 @@ When your custom view's content changes in a way that changes its natural size, 
 | Problem | Meaning | Symptom | Tools |
 |---|---|---|---|
 | **Ambiguous** | Not enough constraints: more than one solution exists | Views at zero size, at the origin, or jumping between runs | `hasAmbiguousLayout`, `exerciseAmbiguityInLayout()`, view debugger purple warnings |
-| **Unsatisfiable** | Required constraints contradict each other | Console log "Unable to simultaneously satisfy constraints", one constraint broken at random | Symbolic breakpoint `UIViewAlertForUnsatisfiableConstraints`, constraint identifiers |
+| **Unsatisfiable** | Required constraints contradict each other | Console log "Unable to simultaneously satisfy constraints", one constraint broken, not one you chose | Symbolic breakpoint `UIViewAlertForUnsatisfiableConstraints`, constraint identifiers |
 
 When required constraints conflict, UIKit breaks one of them to recover and logs the full set. Which one it breaks is an implementation detail, so the layout may look fine on one device and wrong on another. Treat every such log as a bug.
 
-Reading the log: each line is `<NSLayoutConstraint:0x... UILabel:0x....leading == UIView:0x....leading + 16 (active)>`. Two habits make it readable:
+Reading the log: each line is `<NSLayoutConstraint:0x... UILabel:0x....leading == UIView:0x....leading + 16 (active)>`. Three habits make it readable:
 
 - Give constraints an `identifier` and views an `accessibilityIdentifier`; both appear in the log.
 - Look for `NSAutoresizingMaskLayoutConstraint` entries: almost always a view where you forgot `translatesAutoresizingMaskIntoConstraints = false`.
@@ -165,7 +165,7 @@ final class PriceRowView: UIView {
         titleLabel.adjustsFontForContentSizeCategory = true
         priceLabel.font = .monospacedDigitSystemFont(ofSize: 17, weight: .semibold)
 
-        // The price keeps its natural width; the title stretches into extra space and truncates first.
+        // The price keeps its natural width and the title truncates first. Extra space goes into the >= gap.
         priceLabel.setContentHuggingPriority(.required, for: .horizontal)
         priceLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
         titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -359,7 +359,7 @@ Both come from the intrinsic content size. Hugging is an optional `size <= intri
 
 ### Q4. What is the difference between an ambiguous and an unsatisfiable layout, and how do you debug each?
 
-Ambiguous means there are not enough constraints, so several solutions exist; the engine picks one, and views end up in odd places with no log. Debug it with `view.hasAmbiguousLayout`, `exerciseAmbiguityInLayout()` (which flips between valid solutions so you can see what is free), or the purple runtime warnings in Xcode's view debugger. Unsatisfiable means required constraints contradict each other; UIKit logs "Unable to simultaneously satisfy constraints" and breaks one at random. Debug with a symbolic breakpoint on `UIViewAlertForUnsatisfiableConstraints`, constraint identifiers and view accessibility identifiers in the log, and by looking for autoresizing mask and encapsulated layout constraints in the list.
+Ambiguous means there are not enough constraints, so several solutions exist; the engine picks one, and views end up in odd places with no log. Debug it with `view.hasAmbiguousLayout`, `exerciseAmbiguityInLayout()` (which flips between valid solutions so you can see what is free), or the purple runtime warnings in Xcode's view debugger. Unsatisfiable means required constraints contradict each other; UIKit logs "Unable to simultaneously satisfy constraints" and breaks one that you do not control. Debug with a symbolic breakpoint on `UIViewAlertForUnsatisfiableConstraints`, constraint identifiers and view accessibility identifiers in the log, and by looking for autoresizing mask and encapsulated layout constraints in the list.
 
 ### Q5. What does `translatesAutoresizingMaskIntoConstraints` do, and when should you not set it to `false`?
 
@@ -375,7 +375,7 @@ Rarely. Apple recommends changing constraints directly where the change happens.
 
 ### Q8. How do you animate a constraint change?
 
-Change the constraint (its `constant`, or activate one set and deactivate another) outside or at the start of the block, then call `layoutIfNeeded()` on a common ancestor of every view that will move, inside `UIView.animate`. Changing the constraint only marks layout dirty; `layoutIfNeeded()` inside the block computes the new frames while the animation context is active, so each frame change becomes an animation. Calling `layoutIfNeeded()` once before the change flushes unrelated pending layout so it does not animate by accident. On iOS 26 you can pass `.flushUpdates` instead.
+Change the constraint (its `constant`, or deactivate one set and activate another) before the block or at its start, then call `layoutIfNeeded()` on a common ancestor of every view that will move, inside `UIView.animate`. Changing the constraint only marks layout dirty; `layoutIfNeeded()` inside the block computes the new frames while the animation context is active, so each frame change becomes an animation. Calling `layoutIfNeeded()` once before the change flushes unrelated pending layout so it does not animate by accident. On iOS 26 you can pass `.flushUpdates` instead and change the constraint **inside** the block; UIKit flushes pending updates before the block without animating them, so a change made earlier would jump.
 
 ### Q9. How do self-sizing table and collection view cells work, and what usually breaks them?
 
@@ -383,7 +383,7 @@ The list asks each cell for its size by running Auto Layout on the cell's `conte
 
 ### Q10. What are layout guides, and why are they better than spacer views?
 
-A `UILayoutGuide` is a rectangle that participates in Auto Layout but is not a view: no layer, no rendering, no hit testing, no place in the responder chain. You add it with `addLayoutGuide(_:)` and constrain it like a view. Use guides to express equal spacing, centring groups of views or reserving space. Spacer views do the same job but cost a layer, are in the accessibility and hit-test trees, and clutter the view debugger. UIKit's own guides (`safeAreaLayoutGuide`, `layoutMarginsGuide`, `readableContentGuide`, `keyboardLayoutGuide`) are the main way to adapt to system chrome.
+A `UILayoutGuide` is a rectangle that participates in Auto Layout but is not a view: no layer, no rendering, no hit testing, no place in the responder chain. You add it with `addLayoutGuide(_:)` and constrain it like a view. Use guides to express equal spacing, centring groups of views or reserving space. Spacer views do the same job but cost a view and a layer, take part in hit testing, and clutter the view debugger. UIKit's own guides (`safeAreaLayoutGuide`, `layoutMarginsGuide`, `readableContentGuide`, `keyboardLayoutGuide`) are the main way to adapt to system chrome.
 
 ### Q11. What do `UIStackView`'s `distribution` modes do, and what does hiding an arranged subview do?
 
@@ -471,7 +471,7 @@ Will attempt to recover by breaking constraint
 
 #### Solution
 
-The vertical chain requires the content view to be 12 + 200 + 12 = 224 points tall, but the table temporarily sized the cell to 44 (its estimate) with `UIView-Encapsulated-Layout-Height`, which is also required. Usually the cell is measured and resized right after, but the log appears and the broken constraint is chosen at random. Fix it by making one constraint in the chain slightly optional so the temporary height can win without a conflict:
+The vertical chain requires the content view to be 12 + 200 + 12 = 224 points tall, but the table temporarily sized the cell to 44 (its estimate) with `UIView-Encapsulated-Layout-Height`, which is also required. Usually the cell is measured and resized right after, but the log appears and you do not control which constraint is broken. Fix it by making one constraint in the chain slightly optional so the temporary height can win without a conflict:
 
 ```swift
 let height = imageView.heightAnchor.constraint(equalToConstant: 200)
@@ -543,8 +543,8 @@ The expanded state must live in the controller's model (a `Set` of expanded IDs)
 - Cassowary solves required constraints exactly and optional ones by weighted error, incrementally; changing constants is cheap, churn is not.
 - Passes: update constraints (leaf up), layout (root down), display; all lazy and coalesced.
 - Hugging resists growing (default 250), compression resistance resists shrinking (default 750).
-- Ambiguous means too few constraints (no log); unsatisfiable means contradictions (log, random breakage).
+- Ambiguous means too few constraints (no log); unsatisfiable means contradictions (log, one constraint broken).
 - Set `translatesAutoresizingMaskIntoConstraints = false` on views you constrain, not on root views, content views or arranged subviews.
 - Use layout guides instead of spacer views; `keyboardLayoutGuide` (iOS 15+) replaces keyboard notifications.
 - Self-sizing needs an unbroken vertical chain; lower one constraint to 999 to avoid encapsulated height conflicts; iOS 16 `selfSizingInvalidation` resizes live cells.
-- Animate constraints with `layoutIfNeeded()` on a common ancestor inside the block, or `.flushUpdates` on iOS 26.
+- Animate constraints with `layoutIfNeeded()` on a common ancestor inside the block, or change them inside a `.flushUpdates` block on iOS 26.

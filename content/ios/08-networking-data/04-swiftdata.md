@@ -9,7 +9,7 @@ tags: [ios, swiftdata, persistence, swiftui, modelactor, migration, cloudkit, ma
 
 SwiftData (iOS 17+) is Apple's Swift-first persistence framework. You declare models as plain Swift classes with the `@Model` macro, create a `ModelContainer`, read and write through a `ModelContext`, and let SwiftUI views observe data with `@Query`. Under the hood it runs on the Core Data engine and stores data in SQLite, which is why many Core Data ideas (contexts, faults, delete rules, merge behaviour, lightweight migration) reappear with new names.
 
-Interviews about SwiftData test three things. First, whether you understand what the macros generate and how observation and persistence connect. Second, whether you can do background work correctly under Swift 6 concurrency, where models are not `Sendable` and `ModelActor` is the tool. Third, judgement: what SwiftData still does poorly, when you would choose Core Data or GRDB instead, and how features added since launch (`#Index` and `#Unique` and custom data stores in iOS 18, model inheritance in iOS 26) change that answer.
+Interviews about SwiftData test three things. First, whether you understand what the macros generate and how observation and persistence connect. Second, whether you can do background work correctly under Swift 6 concurrency, where models are not `Sendable` and `ModelActor` is the tool. Third, judgement: what SwiftData still does poorly, when you would choose Core Data or GRDB instead, and how features added since launch (`#Index` and `#Unique` and custom data stores in iOS 18, model inheritance in iOS 26, sectioned queries and `ResultsObserver` in iOS 27) change that answer.
 
 ## How it works under the hood
 
@@ -71,7 +71,7 @@ The main context has `autosaveEnabled = true`: it saves pending changes after UI
 
 - Only supported operations work: comparisons, boolean logic, arithmetic, optional handling with `??` and `flatMap`, collection operations such as `contains(where:)` and `allSatisfy`, string functions such as `localizedStandardContains`, `starts(with:)` and case-insensitive comparisons. You cannot call your own functions or computed properties, because they have no SQL translation.
 - Captured values must be simple values captured before the predicate (capture `let now = Date.now` outside, not inside).
-- Some predicates compile but fail at runtime when the store cannot translate them, so test each predicate against a real store, not only in memory.
+- Some predicates compile but fail at runtime when the store cannot translate them, so run each predicate through a real `fetch`, not only through `evaluate(_:)` on objects.
 - iOS 17.4 added composition: a predicate can call another predicate's `evaluate(_:)`, so you can build filters from parts.
 
 ### Concurrency: ModelActor and identifiers
@@ -80,7 +80,7 @@ Models and `ModelContext` are not `Sendable`. `ModelContainer` and `PersistentId
 
 1. Create a `@ModelActor` actor from the container. The macro adds `modelContainer`, `modelExecutor`, a `modelContext` bound to the actor's executor, and `init(modelContainer:)`.
 2. Pass `PersistentIdentifier`s or plain value DTOs into its methods, never model instances.
-3. Inside the actor, fetch with `modelContext.model(for:)` or a `FetchDescriptor`, mutate, and `save()`.
+3. Inside the actor, get the model with `modelContext.model(for:)` or a `FetchDescriptor` (`model(for:)` does not check that the row still exists, and reading a deleted one crashes), mutate, and `save()`.
 4. Return `PersistentIdentifier`s or `Sendable` value types to callers.
 
 ```mermaid
@@ -108,14 +108,15 @@ Start versioning from your first release: adding `VersionedSchema` after shippin
 
 ### CloudKit sync
 
-A `ModelConfiguration` with `cloudKitDatabase: .automatic` (the default when the app has the iCloud and CloudKit capability with a container) or `.private("iCloud.com.example.app")` mirrors the store to the user's private CloudKit database through `NSPersistentCloudKitContainer`. The same constraints apply as for Core Data: no unique constraints (`.unique`, `#Unique`), every property optional or with a default value, every relationship optional, no `.deny` delete rule, and additive-only schema changes once deployed. Sync is eventual, conflicts resolve as last writer wins per record, and only the private database is supported through SwiftData's configuration. Turning CloudKit on later means auditing the model for these rules, which is why it is a day-one decision.
+A `ModelConfiguration` with `cloudKitDatabase: .automatic` (the default when the app has the iCloud and CloudKit capability with a container) or `.private("iCloud.com.example.app")` mirrors the store to the user's private CloudKit database through `NSPersistentCloudKitContainer`. The same constraints apply as for Core Data: no unique constraints (`.unique`, `#Unique`), every property optional or with a default value, every relationship optional and with an inverse, no `.deny` delete rule, and additive-only schema changes once deployed. Sync is eventual, conflicts resolve as last writer wins per record, and only the private database is supported through SwiftData's configuration. Turning CloudKit on later means auditing the model for these rules, which is why it is a day-one decision.
 
-### iOS 18 and iOS 26 additions
+### iOS 18, 26 and 27 additions
 
 - **`#Unique` and `#Index`** (iOS 18) add compound uniqueness and indexes in code.
 - **History** (iOS 18): `modelContext.fetchHistory(HistoryDescriptor<DefaultHistoryTransaction>())` returns transactions with inserted, updated and deleted changes and tokens, the SwiftData face of persistent history. Use it to sync with your own server, to react to widget writes, and with `.preserveValueOnDeletion` to know which server ID a deleted row had.
 - **Custom data stores** (iOS 18): implement the `DataStore` protocol with your own `DataStoreConfiguration` to back SwiftData models with something other than the default SQLite store (a JSON file, a different database, a remote service), while views keep using `@Query` and `ModelContext`.
 - **Model inheritance** (iOS 26): a `@Model` class can subclass another `@Model` class. Queries on the base type return instances of all subclasses, and you can query a subclass directly. Use it for real "is-a" hierarchies that share most properties and are queried together (a `Trip` with `BusinessTrip` and `PersonalTrip`); prefer composition or an enum property when the types share little.
+- **iOS 27**: `@Query` accepts `sectionBy:` for sectioned results, `ResultsObserver` observes a fetch outside SwiftUI views, `HistoryObserver` tells you when new history transactions arrive, and `@Attribute(.codable)` stores `Codable` types you do not own as opaque values (not usable in predicates or sorting).
 
 ## Code examples
 
@@ -177,7 +178,7 @@ struct TripsApp: App {
     }()
 
     var body: some Scene {
-        WindowGroup { TripList() }
+        WindowGroup { NavigationStack { TripList() } }
             .modelContainer(container)
     }
 }
@@ -249,7 +250,8 @@ actor TripImporter {
         let existing = try modelContext.fetch(
             FetchDescriptor<Trip>(predicate: #Predicate<Trip> { ids.contains($0.remoteID) })
         )
-        var byRemoteID = Dictionary(uniqueKeysWithValues: existing.map { ($0.remoteID, $0) })
+        // Not uniqueKeysWithValues: it traps if the store ever holds a duplicate.
+        var byRemoteID = Dictionary(existing.map { ($0.remoteID, $0) }, uniquingKeysWith: { first, _ in first })
 
         for dto in dtos {
             if let trip = byRemoteID[dto.id] {
@@ -267,7 +269,8 @@ actor TripImporter {
     }
 
     func rename(_ id: PersistentIdentifier, to name: String) throws {
-        guard let trip = modelContext.model(for: id) as? Trip else { return }
+        let match = FetchDescriptor<Trip>(predicate: #Predicate<Trip> { $0.persistentModelID == id })
+        guard let trip = try modelContext.fetch(match).first else { return }   // deleted meanwhile
         trip.name = name
         try modelContext.save()
     }
@@ -313,7 +316,7 @@ enum SchemaV2: VersionedSchema {
 
 enum ContactsMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] { [SchemaV1.self, SchemaV2.self] }
-    // A computed property avoids a global `let` of a non-Sendable type under Swift 6.
+    // Computed: a stored `static var` is mutable global state, an error under Swift 6.
     static var stages: [MigrationStage] {
         [.custom(
             fromVersion: SchemaV1.self,
@@ -405,13 +408,13 @@ import Testing
 > "I'll pass the `Trip` into my background task." Models are not `Sendable` and belong to the context that fetched them. Pass `trip.persistentModelID` and fetch it again with `modelContext.model(for:)` inside the `ModelActor`.
 
 > [!TRAP]
-> "`@Query` works in my view model." `@Query` is a SwiftUI property wrapper that needs the view's environment. In an `@Observable` view model, use `FetchDescriptor` with a context and refetch on change, or keep the query in the view and pass results down.
+> "`@Query` works in my view model." `@Query` is a SwiftUI property wrapper that needs the view's environment. In an `@Observable` view model, use `ResultsObserver` (iOS 27), or on older versions a `FetchDescriptor` with a context that you refetch on change, or keep the query in the view and pass results down.
 
 > [!WARNING]
 > Autosave on the main context persists edits as the user types. If your UI has a Cancel button, edit a copy or use a separate context with `autosaveEnabled = false`, otherwise "Cancel" does not undo anything.
 
 > [!TRAP]
-> "This predicate compiles, so it works." Some predicates compile but cannot be translated to SQL and fail at runtime or behave differently on the store than in memory. Computed properties, custom functions and some enum comparisons are the usual culprits. Test every predicate against a real (even in-memory) store.
+> "This predicate compiles, so it works." Some predicates compile but cannot be translated to SQL and fail at runtime or behave differently in the store than when evaluated in Swift. Computed properties, custom functions and some enum comparisons are the usual culprits. Test every predicate with a real `fetch` (a container with an in-memory store is enough).
 
 > [!WARNING]
 > `@Attribute(.unique)` and `#Unique` cannot be used with CloudKit sync. Adding CloudKit to an app with unique constraints means a schema change and a deduplication strategy.
@@ -491,11 +494,11 @@ Additive changes (new models, new properties that are optional or have declared 
 
 Use it when types form a real "is-a" hierarchy, share most of their stored properties, and you want to query them together: `Expense` with `TravelExpense` and `MealExpense`, where most screens list all expenses and a few screens care about subclass details. A query on the base type returns every subclass instance, and you can query a subclass alone.
 
-Avoid it when subclasses share little (you end up with a wide base type), when the variants are better modelled as an enum property plus optional fields, or when you need to support iOS versions before 26, because the hierarchy is part of the schema and cannot be conditionally compiled away. Inheritance also deepens migration and CloudKit complexity: changing the hierarchy later is a schema change. Composition (an `Expense` with an optional `TravelDetails` relationship) is still the more flexible default.
+Avoid it when subclasses share little (you end up with a wide base type), when the variants are better modelled as an enum property plus optional fields, or when you need to support iOS versions before 26, because the hierarchy is part of the schema, so gating subclasses with `@available` leaves you with a different schema per OS version. Inheritance also deepens migration and CloudKit complexity: changing the hierarchy later is a schema change. Composition (an `Expense` with an optional `TravelDetails` relationship) is still the more flexible default.
 
 ### Q11. What constraints does CloudKit sync put on SwiftData models?
 
-No unique constraints (`@Attribute(.unique)` or `#Unique`), every attribute optional or with a default value, every relationship optional, no `.deny` delete rule, and the schema must evolve additively once it is deployed to the CloudKit production environment. The app needs the iCloud capability with CloudKit, a container identifier and background remote notifications, and the configuration's `cloudKitDatabase` must point to it (`.automatic` picks the first container).
+No unique constraints (`@Attribute(.unique)` or `#Unique`), every attribute optional or with a default value, every relationship optional and with an inverse, no `.deny` delete rule, and the schema must evolve additively once it is deployed to the CloudKit production environment. The app needs the iCloud capability with CloudKit, a container identifier and background remote notifications, and the configuration's `cloudKitDatabase` must point to it (`.automatic` picks the first container).
 
 Behaviour to explain: sync is eventual and runs in the background, conflict resolution is last writer wins per record, only the user's private database is supported through SwiftData's configuration, and the simulator and development environment behave differently from production. Because unique constraints are banned, two devices can create duplicates of "the same" object, so you need a deterministic deduplication pass, typically driven by history. CloudKit sync is a good fit for personal data, not for multi-user data with server-side rules.
 
@@ -507,7 +510,7 @@ The **history API** exposes persistent history to SwiftData: `fetchHistory` with
 
 ### Q13. How do you use SwiftData with an MVVM or layered architecture?
 
-`@Query` is SwiftUI-only, so there are two honest options. Option one, view-centric: let views own `@Query` for lists and use `@Environment(\.modelContext)` for simple mutations, with small helper types for logic. This is idiomatic and productive for small and medium apps. Option two, layered: hide SwiftData behind a repository protocol that exposes value types or models, used by `@Observable` view models. The repository fetches with `FetchDescriptor` and refetches when it is told data changed, for example from `ModelContext.didSave` notifications or the history API.
+`@Query` works only in SwiftUI views, so there are two honest options. Option one, view-centric: let views own `@Query` for lists and use `@Environment(\.modelContext)` for simple mutations, with small helper types for logic. This is idiomatic and productive for small and medium apps. Option two, layered: hide SwiftData behind a repository protocol that exposes value types or models, used by `@Observable` view models. The repository fetches with `FetchDescriptor` and refetches when it is told data changed, for example from `ModelContext.didSave` notifications or the history API; from iOS 27 it can use `ResultsObserver` instead.
 
 The trade-off: the layered approach loses `@Query`'s automatic observation and some ergonomics, but gains testability, a clear boundary for background work through a `ModelActor`, and the freedom to swap SwiftData for Core Data or GRDB later. In larger teams I prefer the layered version for domain data and keep `@Query` for simple, view-local lists.
 
@@ -535,9 +538,9 @@ My default for a new SwiftUI app on iOS 17 or later with a moderate model is Swi
 
 ### Q16. What known limitations of SwiftData would you raise in a design review?
 
-`@Query` only works in SwiftUI views, so observing data in view models or services needs notifications, history or manual refetching. There is no direct equivalent of `NSFetchedResultsController` for UIKit, and sectioned results are manual. Predicates support a subset of Swift and some fail only at runtime. Bulk operations are limited: no batch insert or update, so large imports create model objects and need chunking. Large data sets with deep relationship traversal can be slower than hand-tuned Core Data or SQL.
+`@Query` only works in SwiftUI views. Before iOS 27, observing data in view models, services or UIKit needs notifications, history or manual refetching, and sectioned results are manual; iOS 27 adds `ResultsObserver` and `sectionBy:`. Predicates support a subset of Swift and some fail only at runtime. Bulk operations are limited: no batch insert or update, so large imports create model objects and need chunking. Large data sets with deep relationship traversal can be slower than hand-tuned Core Data or SQL.
 
-Concurrency needs discipline: models are not `Sendable`, `ModelActor` has executor subtleties, and contexts in different isolation domains only see each other's changes after saves. CloudKit forbids unique constraints. Migrations have improved but must be tested against real stores. Each yearly release has added features (indexes, history, custom stores, inheritance) and fixed behaviour, so the minimum deployment target changes what you can rely on. None of these are blockers; they are the reasons to hide persistence behind repositories and prototype the hardest query early.
+Concurrency needs discipline: models are not `Sendable`, `ModelActor` has executor subtleties, and contexts in different isolation domains only see each other's changes after saves. CloudKit forbids unique constraints. Migrations have improved but must be tested against real stores. Each yearly release has added features (indexes, history, custom stores, inheritance, observers) and fixed behaviour, so the minimum deployment target changes what you can rely on. None of these are blockers; they are the reasons to hide persistence behind repositories and prototype the hardest query early.
 
 > [!SENIOR]
 > In a review I ask for one spike before committing: the biggest import the app will do and the slowest screen query, measured on the oldest supported device. If SwiftData meets the budget there, it meets it everywhere else, and the decision stops being a matter of taste.
@@ -563,22 +566,27 @@ actor TripSync {
             let existing = try modelContext.fetch(
                 FetchDescriptor<Trip>(predicate: #Predicate<Trip> { ids.contains($0.remoteID) })
             )
-            let byID = Dictionary(uniqueKeysWithValues: existing.map { ($0.remoteID, $0) })
+            var byID = Dictionary(existing.map { ($0.remoteID, $0) }, uniquingKeysWith: { first, _ in first })
             for dto in page {
                 seen.insert(dto.id)
                 if let trip = byID[dto.id] {
-                    if trip.name != dto.name { trip.name = dto.name }   // avoid no-op writes
-                    trip.startDate = dto.start
-                    trip.endDate = dto.end
+                    // Avoid no-op writes, which would mark the row as changed.
+                    if trip.name != dto.name { trip.name = dto.name }
+                    if trip.startDate != dto.start { trip.startDate = dto.start }
+                    if trip.endDate != dto.end { trip.endDate = dto.end }
                 } else {
-                    modelContext.insert(Trip(remoteID: dto.id, name: dto.name,
-                                             startDate: dto.start, endDate: dto.end))
+                    let trip = Trip(remoteID: dto.id, name: dto.name, startDate: dto.start, endDate: dto.end)
+                    modelContext.insert(trip)
+                    byID[dto.id] = trip            // the same ID may appear twice in a page
                 }
             }
             try modelContext.save()            // one save per page: one UI refresh per page
         }
 
-        // Remove local trips the server no longer has. Fetch only IDs to keep memory low.
+        // A cancelled task ends the stream loop normally, so check before deleting anything.
+        try Task.checkCancellation()
+
+        // Remove local trips the server no longer has. Ask for the IDs only.
         var descriptor = FetchDescriptor<Trip>()
         descriptor.propertiesToFetch = [\.remoteID]
         for trip in try modelContext.fetch(descriptor) where !seen.contains(trip.remoteID) {
@@ -594,7 +602,7 @@ func refreshTrips(container: ModelContainer, pages: AsyncThrowingStream<[TripDTO
 }
 ```
 
-Fetching existing rows by a page's IDs keeps lookups to one query per page. Saving per page bounds memory and lets `@Query` show progress. The delete pass only runs after the full stream completes successfully; if a page throws, nothing is deleted, so a failed sync never wipes data. The actor is created inside a `@concurrent` function so its work stays off the main thread. For very large data sets, a delta API with tombstones replaces the full scan.
+Fetching existing rows by a page's IDs keeps lookups to one query per page. Saving per page bounds memory and lets `@Query` show progress. The delete pass only runs after the full stream completes successfully; if a page throws or the task is cancelled (which ends the `for try await` loop without an error), nothing is deleted, so a partial sync never wipes data. The actor is created inside a `@concurrent` function so its work stays off the main thread. For very large data sets, a delta API with tombstones replaces the full scan.
 
 ### Problem 2: Add a unique constraint to a model that already has duplicates
 
@@ -673,10 +681,10 @@ The deduplication must run in `willMigrate`, against the old schema, because onc
 
 - `@Model` makes a class persistent and `Observable`; the Swift declaration is the schema, stored in SQLite through the Core Data engine.
 - `ModelContainer` is `Sendable` and owns storage; `ModelContext` is not `Sendable` and tracks changes; `mainContext` autosaves on the main actor.
-- `@Query` is SwiftUI-only; build dynamic queries in `init` and capture values outside predicates.
+- `@Query` is SwiftUI-only (`ResultsObserver` covers other code from iOS 27); build dynamic queries in `init` and capture values outside predicates.
 - `#Predicate` is a translatable expression tree: no custom functions or computed properties; test predicates against a real store.
-- iOS 18 added `#Unique`, `#Index`, history and custom data stores; iOS 26 added model inheritance.
+- iOS 18 added `#Unique`, `#Index`, history and custom data stores; iOS 26 added model inheritance; iOS 27 added sectioned queries and observers.
 - Background work goes through `@ModelActor`, passing `PersistentIdentifier`s and DTOs; save explicitly and create the actor off the main thread.
 - Version schemas with `VersionedSchema` and `SchemaMigrationPlan`; dedupe in `willMigrate`, backfill in `didMigrate`.
-- CloudKit sync forbids unique constraints and requires optional or defaulted properties and optional relationships.
+- CloudKit sync forbids unique constraints and requires optional or defaulted properties and optional relationships with inverses.
 - Choose SwiftData, Core Data or GRDB on OS support, query needs, bulk work and team experience, behind a repository boundary.

@@ -63,8 +63,8 @@ flowchart LR
 | Phased release | 7 days for automatic updates: 1, 2, 5, 10, 20, 50, 100 percent; can be paused |
 | App Review | Most submissions reviewed within about a day |
 | Cooperative thread pool | About one thread per CPU core |
-| Privacy manifests | Required for App Store submissions since May 2024 |
-| CocoaPods | Trunk moving to read-only (planned December 2026); use Swift Package Manager |
+| Privacy manifests | Since May 2024, App Store Connect rejects apps that use required-reason APIs without declaring the reasons |
+| CocoaPods | Trunk read-only since 2 December 2026: existing pods still install, no new versions; use Swift Package Manager |
 
 ### Five snippets to be able to write from memory
 
@@ -139,6 +139,7 @@ final class FeedViewController: UIViewController {
 
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
+        loadTask?.cancel()   // A cancelled swipe-back appears again without disappearing.
         loadTask = Task { [weak self] in
             guard let items = try? await FeedAPI.load() else { return }
             self?.render(items)
@@ -248,7 +249,7 @@ Since Swift 6.0, `throws(ParseError)` declares the exact error type, so a `catch
 
 ### Q8. Swift: What is a result builder?
 
-An attribute (`@resultBuilder`) that transforms the statements of a closure into calls such as `buildBlock` and `buildEither`. SwiftUI's `@ViewBuilder` is one, which is why `if` inside `body` produces a conditional view type.
+An attribute (`@resultBuilder`) that transforms the statements of a closure into calls such as `buildBlock` and `buildEither`. SwiftUI's `@ViewBuilder` is one, which is why `if`/`else` inside `body` produces a conditional view type, and `if` without `else` an optional one.
 
 ### Q9. Swift: Property wrappers or macros?
 
@@ -289,11 +290,11 @@ No. Two threads reading an uninitialised `lazy` property at the same time can bo
 
 ### Q16. Swift: What is an `indirect` enum?
 
-An enum case marked `indirect` stores its payload in a heap box, which allows recursive types such as a tree or a linked list. Without it, a value type cannot contain itself.
+An enum case marked `indirect` stores its payload in a heap box, which allows recursive types such as a tree or a linked list. Without it, a value type cannot directly contain itself.
 
 ### Q17. Swift: When are `Equatable` and `Hashable` synthesised?
 
-When you declare the conformance on a struct or enum whose stored properties or associated values all conform. The conformance must be declared in the type's file for synthesis; classes never get it.
+When you declare the conformance on a struct or enum whose stored properties or associated values all conform. The conformance must be declared in the type's file for synthesis; classes never get it. Enums without associated values get both without declaring anything.
 
 ### Q18. Memory: How does ARC work?
 
@@ -379,7 +380,7 @@ The runtime creates a dynamic subclass of the observed object and swaps its `isa
 
 ### Q36. Objective-C: How do Swift and Objective-C see each other in one app?
 
-Objective-C headers listed in the bridging header (or a module map for frameworks) are visible to Swift. Swift declarations marked `@objc` and visible to Objective-C appear in the generated `ProductName-Swift.h` header.
+Objective-C headers listed in the bridging header (or a module map for frameworks) are visible to Swift. Swift declarations marked `@objc` and visible to Objective-C appear in the generated `ModuleName-Swift.h` header.
 
 ### Q37. GCD: Serial or concurrent queue?
 
@@ -444,7 +445,7 @@ The global concurrent executor uses about one thread per CPU core and relies on 
 
 ### Q50. Concurrency: `Task` or `Task.detached`?
 
-`Task { }` inherits the current actor isolation, priority and task-local values. `Task.detached` inherits none of them; it is rarely needed, and a `@concurrent` function is usually the better way to leave the main actor.
+`Task { }` inherits priority, task-local values and the current actor isolation (inside an actor instance, only if the closure uses `self`). `Task.detached` inherits none of them; it is rarely needed, and a `@concurrent` function is usually the better way to leave the main actor.
 
 ### Q51. Concurrency: What is structured concurrency?
 
@@ -456,7 +457,7 @@ Child tasks created with `async let` or a task group are bound to their parent's
 
 ### Q53. Concurrency: How does cancellation work?
 
-It is cooperative: cancelling sets a flag on the task and its children, and code must check `Task.isCancelled` or call `try Task.checkCancellation()`. Many system APIs such as `Task.sleep` and `URLSession` respond to it by throwing.
+It is cooperative: cancelling sets a flag on the task and its children, and code must check `Task.isCancelled` or call `try Task.checkCancellation()`. Many system APIs respond by throwing: `Task.sleep` throws `CancellationError`, `URLSession` throws `URLError.cancelled`.
 
 ### Q54. Concurrency: What is an actor?
 
@@ -468,7 +469,7 @@ While an actor method is suspended at an `await`, other calls can run on the act
 
 ### Q56. Concurrency: What is `@MainActor`?
 
-A global actor whose executor is the main thread. Annotating a type or function with it makes the compiler guarantee it runs on the main thread, replacing manual `DispatchQueue.main.async` calls.
+A global actor whose executor is the main thread. Annotating a type or function with it makes the compiler check that callers are on the main actor or `await` it, replacing manual `DispatchQueue.main.async` calls.
 
 ### Q57. Concurrency: What does `Sendable` mean?
 
@@ -480,7 +481,7 @@ Swift 6 tracks regions of non-`Sendable` values, so a value that is never used a
 
 ### Q59. Concurrency: What is approachable concurrency in Swift 6.2?
 
-A set of settings, on by default for new Xcode 26 app targets: default `MainActor` isolation for the module, and `nonisolated(nonsending)` as the default so nonisolated async functions run on the caller's actor. You opt into parallelism explicitly with `@concurrent`.
+Two build settings, on by default for new Xcode 26 app targets: Default Actor Isolation set to `MainActor`, and Approachable Concurrency, which makes `nonisolated(nonsending)` the default so nonisolated async functions run on the caller's actor. You opt into parallelism explicitly with `@concurrent`.
 
 ### Q60. Concurrency: What does `@concurrent` do?
 
@@ -517,11 +518,11 @@ Values declared with `@TaskLocal` that are bound for the duration of a scope and
 
 ### Q66. Concurrency: What is new for cleanup in Swift 6.4?
 
-`await` is allowed inside `defer`, and `withTaskCancellationShield` lets cleanup code finish even when the task has been cancelled, such as flushing a log or closing a connection.
+`await` is allowed inside `defer`, and `withTaskCancellationShield` (iOS 27+) lets cleanup code finish even when the task has been cancelled, such as flushing a log or closing a connection.
 
 ### Q67. Concurrency: What is an isolated conformance?
 
-Since Swift 6.2 a main-actor type can conform to a protocol only when used on the main actor, as in `extension Model: @MainActor Equatable`. It removes the old need for `nonisolated` workarounds on conformances.
+A conformance that can be used only on its actor. Since Swift 6.2 a main-actor type can declare `extension Model: @MainActor Equatable`, and the compiler rejects using that conformance off the main actor. It removes the old need for `nonisolated` workarounds on conformances.
 
 ### Q68. UIKit: What is the view controller appearance order?
 
@@ -589,7 +590,7 @@ It erases the concrete type, so SwiftUI loses the structural information it uses
 
 ### Q84. SwiftUI: How should you own an `@Observable` model in a view?
 
-Store it in `@State` in the view that creates it, pass it down as a plain property, and use `@Bindable` where you need bindings. Since Xcode 27, `@State` is a macro and the object is created once per view lifetime, back-deployed to iOS 17.
+Store it in `@State` in the view that creates it, pass it down as a plain property, and use `@Bindable` where you need bindings. With Xcode 27, `@State` is a macro, and a model written as the property's default value is created once per view lifetime (back-deployed to iOS 17). A model built in the view's `init` is still constructed on every `init`, and SwiftUI keeps only the first.
 
 ### Q85. SwiftUI: `@StateObject` or `@ObservedObject`?
 
@@ -625,7 +626,7 @@ A macro introduced with Xcode 16 that declares a custom environment value in one
 
 ### Q93. SwiftUI: What did Xcode 27 change for SwiftUI performance and collections?
 
-A unified `@ContentBuilder` that reduces type-checking time, `.reorderable()` on `ForEach`, `.swipeActions` on any view in a scroll container, and `AsyncImage` that respects HTTP cache headers and accepts a `URLRequest`.
+A unified `@ContentBuilder` reduces type-checking time whatever your deployment target. Three additions need iOS 27 at runtime: `.reorderable()` on `ForEach`, `.swipeActions` on rows outside `List`, and `AsyncImage` that respects HTTP cache headers and accepts a `URLRequest`.
 
 ### Q94. Combine: What are the core pieces?
 
@@ -661,7 +662,7 @@ It is supported and common in existing codebases, but it has had no new features
 
 ### Q102. Networking: How do background sessions work?
 
-Uploads and downloads run in a system process; when they finish, the app is relaunched in the background and receives `handleEventsForBackgroundURLSession`. They require a delegate, not the async convenience methods, and file-based uploads.
+Uploads and downloads run in a system process; when they finish, the app is woken or relaunched in the background and receives `handleEventsForBackgroundURLSession`. They require a delegate, not the async convenience methods, and file-based uploads.
 
 ### Q103. Networking: How does HTTP caching work in `URLSession`?
 
@@ -717,7 +718,7 @@ The system terminating an app for memory pressure. It produces no crash report, 
 
 ### Q116. Lifecycle: What happens during launch?
 
-Before `main`: the kernel maps the binary, dyld loads and binds dynamic libraries, and static initialisers run. After `main`: the app and scene delegates run and the first frame renders. iOS can prewarm the pre-main phase before the user taps the icon, so measure from first frame, not from process start.
+Before `main`: the kernel maps the binary, dyld loads and binds dynamic libraries, and static initialisers run. After `main`: the app and scene delegates run and the first frame renders. iOS can prewarm the process long before the user taps the icon, so process start is not a valid starting point for launch time.
 
 ### Q117. Lifecycle: How do universal links work?
 
@@ -769,7 +770,7 @@ Downsample with ImageIO (`CGImageSourceCreateThumbnailAtIndex`) to the display s
 
 ### Q129. Performance: What is MetricKit?
 
-A framework that delivers aggregated daily metrics (launch, hangs, memory, disk writes, battery) and diagnostics (crashes, hangs with call stacks) from real users. It is the production counterpart to Instruments.
+A framework that delivers aggregated daily metrics (launch, hangs, memory, disk writes, battery) and diagnostics (crashes, hangs with call stacks) from real users. It is the production counterpart to Instruments. In the iOS 27 SDK the async `MetricManager` replaces `MXMetricManager`.
 
 ### Q130. Performance: How do you reduce app size?
 
@@ -789,7 +790,7 @@ Make the test `async` and `await` the code directly. For callbacks or events, us
 
 ### Q134. Testing: Why do some Swift Testing suites fail only in parallel?
 
-Tests run in parallel by default, so shared mutable state such as singletons, `UserDefaults` or files interferes between tests. Remove the shared state, or mark the suite `.serialized` as a temporary measure.
+Tests run in parallel by default, so shared mutable state such as singletons, `UserDefaults` or files interferes between tests. Remove the shared state, or mark the suite `.serialized` as a temporary measure; that orders only the tests inside it, and other suites still run alongside.
 
 ### Q135. Testing: How do you make UI tests reliable?
 
@@ -801,7 +802,7 @@ Catching visual regressions in components across light and dark mode, Dynamic Ty
 
 ### Q137. Testing: What are exit tests?
 
-A Swift Testing feature (Swift 6.2) that runs code in a child process and checks how it exits, so you can test that a `precondition` or `fatalError` actually fires.
+A Swift Testing feature (Swift 6.2) that runs code in a child process and checks how it exits, so you can test that a `precondition` or `fatalError` actually fires. They run on macOS, Linux and Windows, not on iOS devices or simulators, so use them in packages tested on the Mac.
 
 ### Q138. Delivery: What does code signing need?
 
@@ -821,7 +822,7 @@ App Store Connect releases an update to automatic updaters over seven days (1, 2
 
 ### Q142. Delivery: What is a privacy manifest?
 
-A `PrivacyInfo.xcprivacy` file declaring the data an app or SDK collects, tracking domains, and the reasons it uses required-reason APIs such as `UserDefaults` or file timestamps. It has been required for App Store submissions since May 2024.
+A `PrivacyInfo.xcprivacy` file declaring the data an app or SDK collects, tracking domains, and the reasons it uses required-reason APIs such as `UserDefaults` or file timestamps. Since May 2024, App Store Connect rejects apps that call those APIs without a declared reason.
 
 ### Q143. Delivery: What do you check on every pull request in iOS CI?
 
@@ -829,7 +830,7 @@ Build, lint and format, unit tests of changed modules, strict concurrency diagno
 
 ### Q144. Security: What does App Transport Security enforce?
 
-HTTPS with TLS 1.2 or later and strong ciphers for all connections by default. Exceptions are declared per domain in `Info.plist` and should be rare and justified.
+HTTPS with TLS 1.2 or later and strong ciphers, by default, for connections made through `URLSession` and the APIs built on it. Exceptions are declared per domain in `Info.plist` and should be rare and justified.
 
 ### Q145. Security: How do you verify the app is genuine?
 
@@ -841,7 +842,7 @@ Store the secret in the Keychain with an access control such as `.biometryCurren
 
 ### Q147. Security: What must never appear in logs?
 
-Tokens, passwords, personal data and full payment or identity numbers. `os.Logger` redacts dynamic string interpolations as private by default in release logs; keep that and mark only safe values `.public`.
+Tokens, passwords, personal data and full payment or identity numbers. `os.Logger` redacts interpolated dynamic strings by default, but numbers and booleans are public, so mark sensitive ones `.private` and only safe strings `.public`.
 
 ### Q148. System design: Offline-first in one sentence?
 

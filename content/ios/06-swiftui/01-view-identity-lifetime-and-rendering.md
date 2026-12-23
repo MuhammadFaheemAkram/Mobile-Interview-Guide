@@ -121,7 +121,7 @@ The rule to say out loud: **state is tied to identity, not to the struct**. The 
 Until Xcode 27, `@State` was a property wrapper, and the expression in `@State private var model = Model()` was evaluated **every time the struct was initialised**, even though only the first instance was kept. For `@Observable` classes with expensive or side-effecting initialisers this was a real cost and a source of bugs (duplicate subscriptions, duplicate analytics events, extra network calls).
 
 > [!NOTE]
-> In Xcode 27, `@State` is implemented as a **macro**. An `@Observable` object stored in `@State` is now created **once per view lifetime**, not on every re-initialisation of the parent. The behaviour is back-deployed to iOS 17, so it applies whenever you build with the new toolchain. It removes the main reason people kept using `@StateObject` for observable models.
+> In Xcode 27, `@State` is implemented as a **macro**. An `@Observable` object given to `@State` as a default value (`@State private var model = Model()`) is now created **once per view lifetime**, not on every re-initialisation of the parent. A model you build in the view's `init` is still constructed on every `init`. The behaviour is back-deployed to iOS 17, so it applies whenever you build with the new toolchain. It removes the main reason people kept using `@StateObject` for observable models.
 
 ### `AnyView` and why it hurts
 
@@ -495,5 +495,5 @@ Drafts live outside view identity, keyed by conversation, and loading follows th
 - State lives exactly as long as identity. Branch flips and `.id` changes destroy it.
 - Avoid `AnyView` and conditional-modifier helpers; prefer inert modifiers with parameters.
 - `onAppear` tracks appearance and can repeat; `.task` is cancelled on disappear and `.task(id:)` restarts on change.
-- Xcode 27 makes `@State` a macro: `@Observable` objects in `@State` are created once per view lifetime, back-deployed to iOS 17.
+- Xcode 27 makes `@State` a macro: an `@Observable` object that is the default value of a `@State` property is created once per view lifetime, back-deployed to iOS 17.
 - Debug with `_printChanges()` and verify with the SwiftUI instrument.

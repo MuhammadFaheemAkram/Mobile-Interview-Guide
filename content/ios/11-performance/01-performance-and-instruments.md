@@ -679,7 +679,7 @@ final class PhotoCell: UICollectionViewCell {
 
 1. The cache stores **encoded** data, so every configure creates a new `UIImage` that is decoded lazily on the main thread at first render, at full resolution. That is a commit hitch per cell appearance. Cache decoded, downsampled `UIImage`s (prepared with `preparingForDisplay()` or ImageIO thumbnails off main), keyed by URL plus target size.
 2. The shadow has no `shadowPath`, so the render server renders each cell offscreen to compute the shape: render hitches. Set `layer.shadowPath` in `layoutSubviews`.
-3. Corner radius with `masksToBounds` over an image adds a mask pass. On iOS 13+ a `cornerRadius` on the image view with `cornerCurve = .continuous` and opaque content is cheaper; or pre-render rounded images once.
+3. Corner radius with `masksToBounds` over an image adds a mask pass. On iOS 13+ a `cornerRadius` on the image view with opaque content is cheaper (`cornerCurve` changes only the shape, not the cost); or pre-render rounded images once.
 4. Missing reuse handling: no cancellation of an in-flight load and no reset of `image` in `prepareForReuse`, which can show wrong images.
 
 ## Recap

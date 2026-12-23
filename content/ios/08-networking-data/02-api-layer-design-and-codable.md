@@ -27,7 +27,7 @@ flowchart LR
   Map --> Feature
 ```
 
-- **Endpoint** describes one call as a value: method, path, query, headers, body, whether it needs auth, and the response type. Because it is generic over `Response`, the call site gets a typed result without casting.
+- **Endpoint** describes one call as a value: method, path, query, headers, body and the response type. Because it is generic over `Response`, the call site gets a typed result without casting.
 - **Client** turns an endpoint into a `URLRequest`, runs it through middleware, validates the response and decodes.
 - **Middleware** (also called interceptors) is a chain of responsibility. Each one receives the request and a `next` function, so it can modify the request, call `next` zero or more times (retries), and inspect or transform the response. Order matters: logging placed outside retry logs one line per call, placed inside it logs every attempt; auth must sit inside retry so a retried request gets a fresh token.
 - **Transport** is URLSession, hidden behind the chain so tests can replace it or use `URLProtocol`.
@@ -104,19 +104,18 @@ Then decode in a `@concurrent` function so large payloads never block the main a
 ```swift
 import Foundation
 
-enum HTTPMethod: String, Sendable { case get = "GET", post = "POST", put = "PUT", patch = "PATCH", delete = "DELETE" }
+nonisolated enum HTTPMethod: String, Sendable { case get = "GET", post = "POST", put = "PUT", patch = "PATCH", delete = "DELETE" }
 
-struct Endpoint<Response: Sendable>: Sendable {
+nonisolated struct Endpoint<Response: Sendable>: Sendable {
     var method: HTTPMethod
     var path: String
     var query: [URLQueryItem] = []
     var headers: [String: String] = [:]
     var body: Data?
-    var requiresAuth = true
     let decode: @Sendable (Data) throws -> Response
 }
 
-extension Endpoint where Response: Decodable {
+nonisolated extension Endpoint where Response: Decodable {
     init(_ method: HTTPMethod, _ path: String, query: [URLQueryItem] = [], body: Data? = nil) {
         self.init(method: method, path: path, query: query, body: body) { data in
             try JSONDecoder.api.decode(Response.self, from: data)
@@ -124,7 +123,7 @@ extension Endpoint where Response: Decodable {
     }
 }
 
-extension JSONDecoder {
+nonisolated extension JSONDecoder {
     static var api: JSONDecoder {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
@@ -177,6 +176,7 @@ struct LoggingMiddleware: Middleware {
     }
 }
 
+/// Login and token requests go through a client built without this middleware.
 struct AuthMiddleware: Middleware {
     let tokens: TokenStore
     func intercept(_ request: URLRequest, next: Next) async throws -> (Data, HTTPURLResponse) {
@@ -199,13 +199,14 @@ struct AuthMiddleware: Middleware {
 ```swift
 import Foundation
 
-struct Token: Sendable, Equatable {
+nonisolated struct Token: Sendable, Equatable {
     let access: String
     let refresh: String
     let expiresAt: Date
     var isExpired: Bool { expiresAt.addingTimeInterval(-30) < .now } // 30 s safety margin
 }
 
+/// The refresher throws `loggedOut` only when the auth server rejects the refresh token.
 enum AuthError: Error { case loggedOut }
 
 actor TokenStore {
@@ -238,10 +239,10 @@ actor TokenStore {
             let new = try await task.value     // other callers re-enter the actor here
             current = new
             return new
-        } catch {
-            current = nil                      // refresh token rejected: force login
-            throw error
-        }
+        } catch AuthError.loggedOut {
+            current = nil                      // session really over: force login
+            throw AuthError.loggedOut
+        }                                      // offline, timeout, 5xx: rethrown, session kept
     }
 }
 ```
@@ -319,8 +320,8 @@ final class APIClient: Sendable {
         var request = URLRequest(url: components.url!)
         request.httpMethod = endpoint.method.rawValue
         request.httpBody = endpoint.body
-        endpoint.headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
         if endpoint.body != nil { request.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        endpoint.headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }   // can override the default
 
         do {
             let (data, response) = try await chain(request)
@@ -341,6 +342,8 @@ final class APIClient: Sendable {
             }
         } catch is CancellationError {
             throw APIError.cancelled
+        } catch is AuthError {
+            throw APIError.unauthorized
         } catch let error as DecodingError {
             throw APIError.decoding(String(describing: error))
         } catch {
@@ -402,9 +405,9 @@ nonisolated enum RideStatus: Decodable, Sendable, Equatable {
 }
 
 // 3. Default values for missing keys, without writing init(from:) by hand.
-protocol DefaultProvider { associatedtype Value: Decodable & Sendable; static var value: Value { get } }
-enum False: DefaultProvider { static var value: Bool { false } }
-enum EmptyList<T: Decodable & Sendable>: DefaultProvider { static var value: [T] { [] } }
+nonisolated protocol DefaultProvider { associatedtype Value: Decodable & Sendable; static var value: Value { get } }
+nonisolated enum False: DefaultProvider { static var value: Bool { false } }
+nonisolated enum EmptyList<T: Decodable & Sendable>: DefaultProvider { static var value: [T] { [] } }
 
 @propertyWrapper
 nonisolated struct Default<P: DefaultProvider>: Decodable, Sendable {
@@ -416,20 +419,24 @@ nonisolated struct Default<P: DefaultProvider>: Decodable, Sendable {
     }
 }
 
-extension KeyedDecodingContainer {
+nonisolated extension KeyedDecodingContainer {
     // Synthesised code calls decode(_:forKey:); this overload makes a missing key use the default.
     func decode<P>(_ type: Default<P>.Type, forKey key: Key) throws -> Default<P> {
         try decodeIfPresent(type, forKey: key) ?? Default(wrappedValue: P.value)
     }
 }
 
-nonisolated struct Settings: Decodable, Sendable {
-    @Default<False> var marketingOptIn: Bool
-    @Default<EmptyList<String>> var tags: [String]
+// `nonisolated struct` does not compile with wrapped `var` properties,
+// so nest the DTO in a nonisolated type, which has the same effect.
+nonisolated enum SettingsAPI {
+    struct Settings: Decodable, Sendable {
+        @Default<False> var marketingOptIn: Bool
+        @Default<EmptyList<String>> var tags: [String]
+    }
 }
 
-// 4. Dates with and without fractional seconds.
-extension JSONDecoder.DateDecodingStrategy {
+// 4. Dates with and without fractional seconds (needed before iOS 26, harmless after).
+nonisolated extension JSONDecoder.DateDecodingStrategy {
     static let flexibleISO8601: JSONDecoder.DateDecodingStrategy = .custom { decoder in
         let container = try decoder.singleValueContainer()
         let string = try container.decode(String.self)
@@ -447,21 +454,22 @@ import Foundation
 import Synchronization
 import Testing
 
-final class MockURLProtocol: URLProtocol {
+nonisolated final class MockURLProtocol: URLProtocol {
     typealias Handler = @Sendable (URLRequest) throws -> (HTTPURLResponse, Data)
-    // Keyed by a per-test header so Swift Testing can run tests in parallel.
+    // Keyed by a per-test host so Swift Testing can run tests in parallel. (Headers from
+    // `httpAdditionalHeaders` may not be visible here, so do not key on those.)
     private static let handlers = Mutex<[String: Handler]>([:])
 
-    static func register(_ id: String, handler: @escaping Handler) {
-        handlers.withLock { $0[id] = handler }
+    static func register(host: String, handler: @escaping Handler) {
+        handlers.withLock { $0[host] = handler }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        let id = request.value(forHTTPHeaderField: "X-Test-ID") ?? ""
-        guard let handler = Self.handlers.withLock({ $0[id] }) else {
+        let host = request.url?.host() ?? ""
+        guard let handler = Self.handlers.withLock({ $0[host] }) else {
             client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL)); return
         }
         do {
@@ -478,23 +486,22 @@ final class MockURLProtocol: URLProtocol {
 }
 
 @Test func refreshesOnceForConcurrent401s() async throws {
-    let id = UUID().uuidString
+    let host = "\(UUID().uuidString.lowercased()).test"
     let refreshCount = Counter()
-    MockURLProtocol.register(id) { request in
+    MockURLProtocol.register(host: host) { request in
         let ok = request.value(forHTTPHeaderField: "Authorization") == "Bearer new"
         let response = HTTPURLResponse(url: request.url!, statusCode: ok ? 200 : 401, httpVersion: nil, headerFields: nil)!
         return (response, Data(#"{"items":[],"next_cursor":null}"#.utf8))
     }
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [MockURLProtocol.self]
-    config.httpAdditionalHeaders = ["X-Test-ID": id]
 
     let tokens = TokenStore(initial: Token(access: "old", refresh: "r1", expiresAt: .distantFuture)) { _ in
         await refreshCount.increment()
         try await Task.sleep(for: .milliseconds(50))
         return Token(access: "new", refresh: "r2", expiresAt: .distantFuture)
     }
-    let client = APIClient(baseURL: URL(string: "https://test.local")!,
+    let client = APIClient(baseURL: URL(string: "https://\(host)")!,
                            session: URLSession(configuration: config),
                            middleware: [AuthMiddleware(tokens: tokens)])
 
@@ -529,7 +536,7 @@ final class FeedViewModel {
 
     init(client: APIClient) { self.client = client }
 
-    /// Call from `.onAppear` of each row; loads when the user nears the end.
+    /// Call in a `Task` from each row's `.onAppear`; loads when the user nears the end.
     func loadMoreIfNeeded(current item: ArticleDTO?) async {
         if let item, items.suffix(5).contains(where: { $0.id == item.id }) == false { return }
         guard !isLoading, !reachedEnd else { return }   // main actor makes this check-then-set safe
@@ -560,7 +567,7 @@ final class FeedViewModel {
 > `convertFromSnakeCase` turns `user_id` into `userId`, not `userID`. A property named `userID` silently fails to match. Either name it `userId` or give an explicit `CodingKeys` raw value, which with this strategy must be the **converted** form (`case userID = "userId"`).
 
 > [!WARNING]
-> `.iso8601` date strategy rejects fractional seconds (`2026-03-01T10:00:00.123Z`). One backend change and every decode fails. Use a custom strategy that tries both formats.
+> Before iOS 26, the `.iso8601` date strategy rejects fractional seconds (`2026-03-01T10:00:00.123Z`): one backend change and every decode fails on those devices. iOS 26 made `ISO8601FormatStyle` parsing accept both forms. While you support older versions, use a custom strategy that tries both formats.
 
 > [!WARNING]
 > Inside `URLProtocol.startLoading`, `request.httpBody` is usually `nil`: URLSession converts the body to `httpBodyStream`. Tests that assert on the body must read the stream.
@@ -592,17 +599,17 @@ Order defines semantics. Logging outermost logs one line per logical call; loggi
 
 Hold token state in an actor with the current token and an optional in-flight `Task<Token, Error>`. When a request gets 401, it calls `refresh(replacing: theTokenItUsed)`. If a refresh is in flight, the caller awaits that task's value. If the store's current token differs from the failed one, another request has already refreshed, so return the current token. Otherwise start the refresh task, store it, await it, update the token and clear the task.
 
-Actor reentrancy is the mechanism: while the first caller is suspended awaiting the network, other callers enter the actor and find the in-flight task. Each request then retries once with the new token; a second 401 means the refresh token is invalid, so clear credentials and route to login. This matters most with rotating refresh tokens, where two parallel refreshes invalidate each other and log the user out. Add a proactive refresh a little before expiry to avoid most 401s in the first place.
+Actor reentrancy is the mechanism: while the first caller is suspended awaiting the network, other callers enter the actor and find the in-flight task. Each request then retries once with the new token; if the auth server rejects the refresh token, or the fresh token also gets a 401, clear credentials and route to login. A refresh that fails because of a 5xx or no network is not a logout: keep the tokens and report the error. This matters most with rotating refresh tokens, where two parallel refreshes invalidate each other and log the user out. Add a proactive refresh a little before expiry to avoid most 401s in the first place.
 
 ### Q5. Which requests is it safe to retry, and how?
 
 Only idempotent ones: GET, HEAD, PUT, DELETE, and POSTs that carry an `Idempotency-Key` the server deduplicates on. Retry only transient failures: timeouts, lost connections, 408, 429 and 5xx gateway errors such as 502, 503, 504. Never retry other 4xx errors, decoding errors or cancellation.
 
-Use exponential backoff with jitter (for example 0.5 s, 1 s, 2 s, each randomised to half or full), cap the number of attempts at two or three, cap total time so the user is not left waiting, and honour `Retry-After`. Check `Task.isCancelled` between attempts by using `Task.sleep`, which throws on cancellation. At scale, retries amplify outages, so mobile clients should back off further when many calls fail and the server can send a global "slow down" signal. For user-visible writes, an outbox with idempotency keys is the robust version of "retry".
+Use exponential backoff with jitter (for example 0.5 s, 1 s, 2 s, each randomised between half and full), cap the number of attempts at two or three, cap total time so the user is not left waiting, and honour `Retry-After`. Check `Task.isCancelled` between attempts by using `Task.sleep`, which throws on cancellation. At scale, retries amplify outages, so mobile clients should back off further when many calls fail and the server can send a global "slow down" signal. For user-visible writes, an outbox with idempotency keys is the robust version of "retry".
 
 ### Q6. Explain what the compiler synthesises for Codable.
 
-For a type whose stored properties are all Codable, the compiler generates a private `CodingKeys` enum with a string case per property, an `init(from:)` that opens a keyed container and decodes each property, and an `encode(to:)` that does the reverse. Non-optional properties use `decode(_:forKey:)`, optionals use `decodeIfPresent`. For enums without associated values and a raw type, the raw value is used through a single value container; for enums with associated values (Swift 5.5+), a nested keyed format is generated.
+For a type whose stored properties are all Codable, the compiler generates a private `CodingKeys` enum with a string case per property, an `init(from:)` that opens a keyed container and decodes each property, and an `encode(to:)` that does the reverse. Non-optional properties use `decode(_:forKey:)`, optionals use `decodeIfPresent`. For enums with a raw type that declare the conformance, the raw value is coded through a single value container; for enums without a raw type, including those with associated values (Swift 5.5+), a nested keyed format is generated.
 
 You customise at three levels. Rename keys with your own `CodingKeys` or a decoder-wide `keyDecodingStrategy`. Exclude properties by leaving them out of `CodingKeys` (they need defaults). Reshape entirely with a hand-written `init(from:)` using nested and unkeyed containers. Because generics conform conditionally (`Array: Decodable where Element: Decodable`), small conformances compose into big ones without extra code.
 
@@ -623,7 +630,7 @@ do {
 }
 ```
 
-It prints `failed: keyNotFound(CodingKeys(stringValue: "retries", ...))`. The default value of `retries` only affects the memberwise initialiser. Synthesised `init(from:)` decodes every non-optional stored `var` with `decode(_:forKey:)`, which throws when the key is missing.
+It prints `failed: ` followed by a `keyNotFound` error for `retries`: `keyNotFound(CodingKeys(stringValue: "retries", ...` on older systems, and the friendlier `DecodingError.keyNotFound: Key 'retries' not found in keyed decoding container...` since Swift 6.3 (SE-0489). The default value of `retries` only affects the memberwise initialiser. Synthesised `init(from:)` decodes every non-optional stored `var` with `decode(_:forKey:)`, which throws when the key is missing.
 
 Fixes, in order of preference: make it `Int?` and apply the default in the domain mapping; write `init(from:)` with `decodeIfPresent(...) ?? 3`; or use a `@Default` property wrapper plus a `KeyedDecodingContainer.decode` overload for that wrapper type, which the synthesised code picks up. Note that `let retries = 3` would compile with a warning and never be decoded at all, which is a different surprise.
 
@@ -678,13 +685,13 @@ Enums beat class hierarchies here: switches are exhaustive, values are `Sendable
 
 ### Q11. How do you handle dates in JSON?
 
-Agree on ISO 8601 in UTC with the backend and decode with a custom `dateDecodingStrategy` that accepts both with and without fractional seconds, because the built-in `.iso8601` strategy rejects fractional seconds. `Date.ISO8601FormatStyle` (iOS 15+) is a `Sendable` value, cheaper than creating `DateFormatter`s and safe to share. For Unix timestamps use `.secondsSince1970` or `.millisecondsSince1970`, and confirm which one, because getting it wrong yields dates in 1970 or the year 50,000.
+Agree on ISO 8601 in UTC with the backend and decode with a custom `dateDecodingStrategy` that accepts both with and without fractional seconds, because the built-in `.iso8601` strategy rejects fractional seconds before iOS 26. `Date.ISO8601FormatStyle` (iOS 15+) is a `Sendable` value, cheaper than creating `DateFormatter`s and safe to share. For Unix timestamps use `.secondsSince1970` or `.millisecondsSince1970`, and confirm which one, because getting it wrong yields dates in 1970 or the year 50,000.
 
 Two senior points. Dates without a time zone ("2026-12-19") are calendar dates, not instants; decode them into a dedicated type or `DateComponents`, never into a `Date` at midnight UTC, or users west of Greenwich see the previous day. And when one payload mixes formats, decode those fields as `String` in the DTO and convert in the mapping layer where you can log and recover.
 
 ### Q12. How do you make decoding of large payloads fast and keep the UI smooth?
 
-First, move it off the main actor: decode in a `@concurrent` function (Swift 6.2) or a detached or non-isolated context, with DTOs marked `nonisolated` so their conformances are not main-actor isolated. A 5 MB JSON can take tens of milliseconds on a phone, which is several dropped frames if done on the main actor.
+First, move it off the main actor: decode in a `@concurrent` function (Swift 6.2) or a detached task, with DTOs marked `nonisolated` so their conformances are not main-actor isolated. A 5 MB JSON can take tens of milliseconds on a phone, which is several dropped frames if done on the main actor.
 
 Then reduce the work. Ask the server for less (pagination, field selection). Avoid `convertFromSnakeCase` on hot paths, since it transforms every key, and use explicit `CodingKeys`. Decode only what you show: smaller DTOs skip unknown keys cheaply. Reuse decoders rather than configuring new ones per call if profiling shows it matters. For huge streams (newline-delimited JSON, exports), decode incrementally with `bytes(for:).lines`. Measure with Instruments' Time Profiler on a release build on an older device, since debug builds of Codable code are much slower than release.
 
@@ -704,7 +711,7 @@ On the client: store the cursor returned with each page, guard against concurren
 
 At two levels. Feature code depends on repository or client **protocols**, so unit tests inject fakes and never touch networking. The client itself is tested with a real `URLSession` whose configuration registers a `URLProtocol` subclass in `protocolClasses`. The protocol intercepts every request and returns canned responses, so you test request building, headers, middleware order, retries, token refresh, status mapping and decoding end to end, fast and offline.
 
-Practical details: Swift Testing runs tests in parallel, so a single static handler is a data race; key handlers by a per-test header or ID behind a `Mutex`. Read the body from `httpBodyStream`, not `httpBody`. Record real payloads (scrubbed) as JSON fixtures and decode them in tests, so a backend contract change shows up in CI. For timing-dependent code such as backoff, inject a clock or sleeping function. End-to-end tests against a staging server are worth having but stay few and are allowed to be flaky-tolerant.
+Practical details: Swift Testing runs tests in parallel, so a single static handler is a data race; key handlers by a per-test host behind a `Mutex`. Read the body from `httpBodyStream`, not `httpBody`. Record real payloads (scrubbed) as JSON fixtures and decode them in tests, so a backend contract change shows up in CI. For timing-dependent code such as backoff, inject a clock or sleeping function. End-to-end tests against a staging server are worth having, but keep them few and do not let a flaky one block every merge.
 
 ### Q16. GraphQL versus REST, from the iOS client's point of view?
 
@@ -828,7 +835,7 @@ The actor serialises access to the dictionary, and because the first caller susp
 
 - Split the layer into endpoints (typed values), a client, a middleware chain, a transport and error mapping; keep DTOs separate from domain models.
 - Middleware order is semantics: retry wraps auth, logging placement decides whether you see attempts or calls.
-- Single-flight token refresh in an actor: share one in-flight task, compare the failed token, retry once, log out on a second 401.
+- Single-flight token refresh in an actor: share one in-flight task, compare the failed token, retry once, and log out only when the session is really over, not on a failed refresh call.
 - Retry only idempotent requests on transient failures, with backoff, jitter, a cap and `Retry-After`.
 - Synthesised Codable uses `decode` for non-optionals: default values do not help when a key is missing.
 - Tolerant reading: `unknown` enum cases, lossy arrays with a skip placeholder, flexible ISO 8601 dates, defaults via wrappers or `decodeIfPresent`.

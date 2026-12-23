@@ -321,7 +321,7 @@ My default question is whether we need it at all. A dependency saves time now an
 When it is worth considering, I score it with a short checklist that lives in the repository:
 
 - **Maintenance**: recent releases, responsive maintainers, more than one person able to publish.
-- **Distribution**: Swift Package Manager support. CocoaPods trunk is moving to read-only (planned for December 2026), so a pod-only library is a liability.
+- **Distribution**: Swift Package Manager support. CocoaPods trunk became read-only in December 2026, so a pod-only library is a liability.
 - **Compliance**: a privacy manifest, a signature if it is a binary on Apple's list of commonly used SDKs, required-reason API declarations, and a licence compatible with our app.
 - **Swift 6 readiness**: does it build in Swift 6 mode, are its types `Sendable` where they should be?
 - **Footprint**: binary size added, launch cost from static initialisers, `+load` or method swizzling, transitive dependencies.

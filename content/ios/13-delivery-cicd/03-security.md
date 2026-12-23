@@ -89,7 +89,7 @@ Normal TLS trusts any certificate that chains to one of the roots in the device'
 
 Two implementations:
 
-1. **`NSPinnedDomains`** in `Info.plist` (iOS 14+): ATS enforces pins on SPKI SHA-256 hashes (`NSPinnedCAIdentities` or `NSPinnedLeafIdentities`). No code, applies to every `URLSession` and `WKWebView` request to that domain, but changing pins needs an app update.
+1. **`NSPinnedDomains`** in `Info.plist` (iOS 14+): ATS enforces pins on SPKI SHA-256 hashes (`NSPinnedCAIdentities` or `NSPinnedLeafIdentities`). No code, and it covers every `URLSession` request to that domain, but changing pins needs an app update. Test `WKWebView` separately: it has had bugs where these pins were ignored.
 2. **`URLSessionDelegate`**: handle the server trust challenge, run normal evaluation, then compare the chain's keys against pins. More code, but pins can be logged, reported, or relaxed by a signed remote config.
 
 Pinning protects users from interception. It does not stop someone from reverse engineering your API on their own jailbroken device, because they can disable pinning there.
@@ -168,7 +168,7 @@ When the app moves to the background, iOS takes a snapshot of the window for the
 
 ### Privacy manifests
 
-`PrivacyInfo.xcprivacy` is a property list included in your app and in every SDK. Since May 2024 the App Store requires it for submissions. It declares:
+`PrivacyInfo.xcprivacy` is a property list included in your app and in every SDK. Since May 2024 the App Store rejects submissions that use a required-reason API without declaring it here, or that add a listed third-party SDK without its manifest. It declares:
 
 - `NSPrivacyTracking` and `NSPrivacyTrackingDomains`: whether you track, and which domains are tracking domains (blocked until the user allows tracking).
 - `NSPrivacyCollectedDataTypes`: what you collect, whether it is linked to the user, used for tracking, and why.

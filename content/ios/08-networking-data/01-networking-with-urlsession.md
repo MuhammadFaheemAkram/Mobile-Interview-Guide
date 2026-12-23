@@ -113,7 +113,7 @@ A 304 Not Modified is handled inside `URLSession`: you receive a 200 with the ca
 
 `HTTPCookieStorage` stores and sends cookies automatically when `httpShouldSetCookies` is true. The default configuration shares the app's cookie storage; ephemeral sessions keep their own in memory; `WKWebView` uses a separate `WKHTTPCookieStore`, so syncing cookies between web views and `URLSession` is manual.
 
-Authentication challenges arrive at `urlSession(_:didReceive:)` (session level, for server trust and client certificates) or `urlSession(_:task:didReceive:)` (task level, for HTTP Basic, Digest and NTLM). The async variant returns `(URLSession.AuthChallengeDisposition, URLCredential?)`. Most apps only handle **server trust**, for certificate pinning, and send bearer tokens in a header rather than through the challenge system.
+Authentication challenges arrive at `urlSession(_:didReceive:)` (session level, for server trust, client certificates, NTLM and Negotiate) or `urlSession(_:task:didReceive:)` (task level, for HTTP Basic and Digest). The async variant returns `(URLSession.AuthChallengeDisposition, URLCredential?)`. Most apps only handle **server trust**, for certificate pinning, and send bearer tokens in a header rather than through the challenge system.
 
 **Certificate pinning**, in short: you constrain which keys can authenticate your server, either declaratively with `NSPinnedDomains` in `Info.plist` (iOS 14+, SPKI SHA-256 hashes for leaf or CA identities) or in code by evaluating `SecTrust` in the server-trust challenge. Pin the public key (SPKI), not the certificate, always ship a backup pin, and have a rotation plan. The security topic covers it in full.
 
@@ -271,8 +271,8 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
     static let shared = BackgroundTransfers()
     static let identifier = "com.example.app.background-downloads"
 
-    // Stored by the AppDelegate when the system relaunches us. Accessed on the
-    // session's serial delegate queue and the main thread only.
+    // Set by the AppDelegate when the system relaunches us, and called inside
+    // DispatchQueue.main.async below, so only the main thread touches it.
     var systemCompletion: (() -> Void)?
 
     lazy var session: URLSession = {
@@ -291,8 +291,10 @@ final class BackgroundTransfers: NSObject, URLSessionDownloadDelegate, @unchecke
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
                     didFinishDownloadingTo location: URL) {
         // The temporary file is deleted when this method returns: move it now.
-        let docs = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let target = docs.appendingPathComponent(downloadTask.originalRequest?.url?.lastPathComponent ?? UUID().uuidString)
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        // Unlike Documents, this folder may not exist yet.
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let target = folder.appendingPathComponent(downloadTask.originalRequest?.url?.lastPathComponent ?? UUID().uuidString)
         try? FileManager.default.removeItem(at: target)
         try? FileManager.default.moveItem(at: location, to: target)
     }
@@ -343,7 +345,7 @@ final class ConnectivityMonitor {
         monitor.pathUpdateHandler = { [weak self] path in
             Task { @MainActor in
                 self?.isOnline = path.status == .satisfied
-                self?.isConstrained = path.isConstrained || path.isExpensive
+                self?.isConstrained = path.isConstrained   // Low Data Mode
             }
         }
         monitor.start(queue: DispatchQueue(label: "connectivity"))
@@ -399,7 +401,7 @@ final class MetricsDelegate: NSObject, URLSessionTaskDelegate {
 > "Cancelling a Swift `Task` throws `CancellationError` from `data(for:)`." It throws `URLError(.cancelled)`. Code that only catches `CancellationError` will show a spurious error alert when a screen disappears.
 
 > [!WARNING]
-> A background session must be recreated with the same identifier on relaunch, and you must call the system's completion handler after `urlSessionDidFinishEvents`. Forget either and the app is killed in the background or the events are lost.
+> A background session must be recreated with the same identifier on relaunch, and you must call the system's completion handler after `urlSessionDidFinishEvents`. Forget the first and you never receive the events; forget the second and the system cannot tell that you have finished.
 
 > [!TRAP]
 > "The completion handler runs on the main thread." It runs on the session's delegate queue, which is a background serial queue unless you passed `.main`. Updating UIKit from it is a main-thread violation.
@@ -420,7 +422,7 @@ Delegate callbacks and completion handlers run on the delegate queue, a serial `
 
 Completion handlers and delegate methods run on the session's delegate queue. If you passed `nil`, that is a serial background `OperationQueue` the session created; it is the main queue only if you passed `OperationQueue.main`. So `dataTask(with:completionHandler:)` code that touches UIKit must hop to the main queue.
 
-With `try await session.data(for:)`, the network work happens on URLSession's own threads, and your function resumes on its own executor. In a `@MainActor` view model, the line after `await` runs on the main actor, so no hop is needed. In a nonisolated async function under Swift 6.2's `nonisolated(nonsending)` default, it resumes on the caller's actor; in a `@concurrent` function, on the global concurrent pool. That is why decoding large responses in a `@concurrent` helper keeps the main actor free.
+With `try await session.data(for:)`, the network work happens on URLSession's own threads, and your function resumes on its own executor. In a `@MainActor` view model, the line after `await` runs on the main actor, so no hop is needed. In a nonisolated async function under the `nonisolated(nonsending)` default (part of approachable concurrency, which new Xcode 26 and later projects turn on), it resumes on the caller's actor; in a `@concurrent` function, on the global concurrent pool. That is why decoding large responses in a `@concurrent` helper keeps the main actor free.
 
 ### Q4. Walk me through what happens between tapping Send and getting a response.
 
@@ -450,7 +452,7 @@ Also remember that freshness is decided by the server: without `max-age`, `Expir
 
 You create a session with `URLSessionConfiguration.background(withIdentifier:)` and a delegate, and start a download task. The transfer is owned by a system daemon. If the app is suspended or terminated by the system, the daemon continues. When the transfer completes, the system relaunches the app in the background and calls `application(_:handleEventsForBackgroundURLSession:completionHandler:)` with the identifier.
 
-You store the completion handler and recreate the session with the same identifier and a delegate. The session then delivers the queued events: `didFinishDownloadingTo` (move the file before returning), `didCompleteWithError`, progress. When all events are delivered, `urlSessionDidFinishEvents(forBackgroundURLSession:)` fires and you call the stored completion handler on the main queue, which tells the system you are done and it may snapshot and suspend you. If the user force-quits the app, the system cancels its background transfers, and they do not resume until the user launches the app again.
+You store the completion handler and recreate the session with the same identifier and a delegate. The session then delivers the queued events: `didFinishDownloadingTo` (move the file before returning), `didCompleteWithError`, progress. When all events are delivered, `urlSessionDidFinishEvents(forBackgroundURLSession:)` fires and you call the stored completion handler on the main queue, which tells the system you are done and it may snapshot and suspend you. If the user force-quits the app, the system cancels its background transfers and does not relaunch the app; nothing transfers until the user opens it again and you restart the downloads.
 
 ### Q9. How do you resume a large download that failed halfway?
 
@@ -460,7 +462,7 @@ Resume only works if the server supports HTTP range requests and returned an `ET
 
 ### Q10. How would you upload a 500 MB video reliably?
 
-Never load it into `Data`. Write the request body to a file (or use the video file directly if the endpoint takes a raw body) and use `upload(for:fromFile:)` or `uploadTask(with:fromFile:)`, which streams from disk. Use a background session so the upload survives suspension and, with system scheduling, waits for suitable conditions; set `isDiscretionary` according to urgency and respect Low Data Mode.
+Never load it into `Data`. Write the request body to a file (or use the video file directly if the endpoint takes a raw body) and upload with `uploadTask(with:fromFile:)`, which streams from disk. Use a background session with a delegate (the async `upload(for:fromFile:)` works only in a foreground session) so the upload survives suspension and, with system scheduling, waits for suitable conditions; set `isDiscretionary` according to urgency and respect Low Data Mode.
 
 For true reliability, use chunked or resumable uploads: either the iOS 17 resumable upload support with a compatible server, or an application-level protocol (create an upload session, send chunks with offsets, commit), which most video platforms use. Each chunk is idempotent, so retries are safe, and the client persists the last acknowledged offset. Add a checksum to the commit request so the server can verify integrity. Report progress through `didSendBodyData`, and on the product side make sure the user can leave the screen.
 
@@ -473,6 +475,7 @@ Two details matter in practice. First, catch `URLError.cancelled` along with `Ca
 ```swift
 .task(id: query) {
     do { results = try await api.search(query) }
+    catch is CancellationError { /* ignore */ }
     catch let error as URLError where error.code == .cancelled { /* ignore */ }
     catch { self.error = error }
 }
@@ -492,7 +495,7 @@ URLSession negotiates HTTP/2 through ALPN and switches to HTTP/3 after the serve
 
 ### Q14. How do you implement certificate pinning with URLSession, and what are the risks?
 
-Two options. Declarative: `NSPinnedDomains` under `NSAppTransportSecurity` in `Info.plist` (iOS 14+), listing SPKI SHA-256 hashes for leaf or CA identities per domain; the system enforces it for URLSession and WKWebView. Programmatic: implement the server-trust challenge, evaluate `SecTrust` with the default policy first, then compare the hash of the server's public key against your pinned set, and call `.cancelAuthenticationChallenge` on mismatch.
+Two options. Declarative: `NSPinnedDomains` under `NSAppTransportSecurity` in `Info.plist` (iOS 14+), listing SPKI SHA-256 hashes for leaf or CA identities per domain; the system enforces it for URLSession (test `WKWebView` separately, because developers have reported pins being ignored there). Programmatic: implement the server-trust challenge, evaluate `SecTrust` with the default policy first, then compare the hash of the server's public key against your pinned set, and call `.cancelAuthenticationChallenge` on mismatch.
 
 The risks are operational. If the server rotates its key and the app does not know the new pin, every installed version loses connectivity until users update. Mitigate by pinning the public key rather than the certificate, shipping at least one backup pin for a key held offline, pinning an intermediate CA when your certificate provider is stable, monitoring failures through telemetry, and having a remote kill switch that is itself not behind the pinned endpoint. Pinning also blocks debugging proxies, so teams usually disable it in debug builds only.
 
@@ -524,12 +527,20 @@ enum DownloadEvent: Sendable {
 final class StreamingDownloader: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     // Accessed only on the session's serial delegate queue.
     private var continuations: [Int: AsyncThrowingStream<DownloadEvent, Error>.Continuation] = [:]
-    private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: queue)
+    private var session: URLSession!   // set once in init, never changed afterwards
     private let queue: OperationQueue = {
         let q = OperationQueue()
         q.maxConcurrentOperationCount = 1
         return q
     }()
+
+    override init() {
+        super.init()
+        session = URLSession(configuration: .default, delegate: self, delegateQueue: queue)
+    }
+
+    /// The session retains its delegate (this object) until it is invalidated.
+    func invalidate() { session.finishTasksAndInvalidate() }
 
     func download(_ url: URL) -> AsyncThrowingStream<DownloadEvent, Error> {
         AsyncThrowingStream { continuation in
@@ -554,6 +565,10 @@ final class StreamingDownloader: NSObject, URLSessionDownloadDelegate, @unchecke
                     didFinishDownloadingTo location: URL) {
         let target = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         do {
+            // An HTTP error page also "downloads" successfully, so check the status.
+            guard let http = downloadTask.response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+                throw URLError(.badServerResponse)
+            }
             try FileManager.default.moveItem(at: location, to: target) // must happen before returning
             continuations[downloadTask.taskIdentifier]?.yield(.finished(target))
         } catch {
@@ -568,7 +583,7 @@ final class StreamingDownloader: NSObject, URLSessionDownloadDelegate, @unchecke
 }
 ```
 
-The delegate queue is serial (`maxConcurrentOperationCount = 1`), so the dictionary is only touched from one queue, which is what justifies `@unchecked Sendable`. The file is moved synchronously inside `didFinishDownloadingTo`. Consumer cancellation reaches `onTermination`, which cancels the task, and `didCompleteWithError` then cleans up the continuation.
+The delegate queue is serial (`maxConcurrentOperationCount = 1`), so the dictionary is only touched from one queue, and the session never changes after `init`, which is what justifies `@unchecked Sendable`. The session keeps the downloader alive, so its owner calls `invalidate()` when it is done. The file is moved synchronously inside `didFinishDownloadingTo`. Consumer cancellation reaches `onTermination`, which cancels the task, and `didCompleteWithError` then cleans up the continuation.
 
 ### Problem 2: WebSocket client with reconnect and backoff
 
@@ -591,6 +606,9 @@ actor LiveSocket {
         self.url = url
         (messages, continuation) = AsyncStream.makeStream(of: String.self)
     }
+
+    // Not finished in stop(), so the same stream keeps working after a restart.
+    deinit { continuation.finish() }
 
     func start() {
         guard runner == nil else { return }
@@ -630,13 +648,18 @@ actor LiveSocket {
             let delay = Double.random(in: base / 2 ... base)     // jitter avoids thundering herd
             try? await Task.sleep(for: .seconds(delay))
         }
-        continuation.finish()
     }
 
     private func pingForever(_ socket: URLSessionWebSocketTask) async {
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .seconds(20))
+        while true {
+            do { try await Task.sleep(for: .seconds(20)) } catch { return }   // cancelled
+            // On a half-open connection no pong and no error arrives, so set a deadline.
+            let deadline = Task {
+                try await Task.sleep(for: .seconds(10))
+                socket.cancel(with: .abnormalClosure, reason: nil)
+            }
             socket.sendPing { error in
+                deadline.cancel()
                 if error != nil { socket.cancel(with: .abnormalClosure, reason: nil) }
             }
         }
@@ -644,7 +667,7 @@ actor LiveSocket {
 }
 ```
 
-A failed ping cancels the socket, which makes the pending `receive()` throw, and the loop reconnects. Backoff with jitter prevents every client hammering the server at the same instant after an outage. In a real app you would also resubscribe to channels after reconnecting and fetch missed messages through a REST endpoint with a cursor, and call `stop()` when the app moves to the background.
+A failed ping, or one with no pong within 10 seconds, cancels the socket, which makes the pending `receive()` throw, and the loop reconnects. Backoff with jitter prevents every client hammering the server at the same instant after an outage. In a real app you would also resubscribe to channels after reconnecting and fetch missed messages through a REST endpoint with a cursor, and call `stop()` when the app moves to the background and `start()` when it returns.
 
 ## Recap
 

@@ -192,7 +192,7 @@ final class TrackStore {
 }
 
 final class TracksViewController: UIViewController {
-    enum Section { case main }
+    nonisolated enum Section { case main } // identifiers must be Sendable, so no main-actor `Hashable`
     private let store = TrackStore()
     private var collectionView: UICollectionView!
     private var dataSource: UICollectionViewDiffableDataSource<Section, Track.ID>!
@@ -243,6 +243,7 @@ import UIKit
 
 enum HomeSection: Int { case featured, grid }
 
+@MainActor
 func makeHomeLayout() -> UICollectionViewLayout {
     UICollectionViewCompositionalLayout { sectionIndex, environment in
         switch HomeSection(rawValue: sectionIndex) {
@@ -263,11 +264,13 @@ func makeHomeLayout() -> UICollectionViewLayout {
             let columns = environment.container.effectiveContentSize.width > 700 ? 4 : 2
             let item = NSCollectionLayoutItem(layoutSize: .init(widthDimension: .fractionalWidth(1.0 / CGFloat(columns)),
                                                                 heightDimension: .estimated(180)))
-            item.contentInsets = .init(top: 6, leading: 6, bottom: 6, trailing: 6)
+            // Insets are ignored on an axis with an estimated size, so only the horizontal ones are set here.
+            item.contentInsets = .init(top: 0, leading: 6, bottom: 0, trailing: 6)
             let group = NSCollectionLayoutGroup.horizontal(
                 layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .estimated(180)),
                 repeatingSubitem: item, count: columns)
             let section = NSCollectionLayoutSection(group: group)
+            section.interGroupSpacing = 12 // vertical spacing between rows
             let header = NSCollectionLayoutBoundarySupplementaryItem(
                 layoutSize: .init(widthDimension: .fractionalWidth(1), heightDimension: .estimated(44)),
                 elementKind: UICollectionView.elementKindSectionHeader, alignment: .top)
@@ -299,6 +302,7 @@ struct TrackRow: View {
     }
 }
 
+@MainActor
 func makeHostingRegistration(store: TrackStore) -> UICollectionView.CellRegistration<UICollectionViewCell, Track.ID> {
     UICollectionView.CellRegistration { cell, _, id in
         guard let track = store.track(id) else { return }
@@ -331,6 +335,7 @@ final class PhotoCell: UICollectionViewCell {
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(id: String, url: URL, loader: ImageLoader) {
+        loadTask?.cancel() // a reconfigure does not go through prepareForReuse
         representedID = id
         imageView.image = loader.cachedImage(for: url) // set content every time, even nil
         guard imageView.image == nil else { return }
@@ -381,7 +386,7 @@ protocol ImageLoader {
 
 ### Q1. Why do table and collection views reuse cells?
 
-Creating cells is expensive (views, layers, constraints, sometimes nibs), and scrolling must stay within a 8 to 16 ms frame budget. Reuse keeps only the visible cells plus a margin alive: cells that scroll out go into a reuse queue per identifier and are handed back by `dequeue` for new rows. Memory and creation cost then scale with the screen size, not with the data size. The price is that a cell instance displays many items over time, so any asynchronous work or state tied to an item must be cancelled or checked when the cell is reused.
+Creating cells is expensive (views, layers, constraints, sometimes nibs), and scrolling must stay within an 8 to 16 ms frame budget. Reuse keeps only the visible cells plus a margin alive: cells that scroll out go into a reuse queue per identifier and are handed back by `dequeue` for new rows. Memory and creation cost then scale with the screen size, not with the data size. The price is that a cell instance displays many items over time, so any asynchronous work or state tied to an item must be cancelled or checked when the cell is reused.
 
 ### Q2. What should and should not go in `prepareForReuse`?
 
@@ -409,7 +414,7 @@ A layout is made of sections; a section is made of a repeating group; a group ar
 
 ### Q8. How do you build a horizontally scrolling row inside a vertical list?
 
-With compositional layout, set `orthogonalScrollingBehavior` on that section (`.continuous`, `.groupPaging`, `.groupPagingCentered`, `.paging` and others). The items stay in the same collection view and the same diffable data source, so there is no nested collection view inside a cell, no second data source, no manual saving of horizontal offsets on reuse, and prefetching works across both directions. The older approach, a collection view inside a table view cell, needed all of that by hand and was a common source of bugs.
+With compositional layout, set `orthogonalScrollingBehavior` on that section (`.continuous`, `.groupPaging`, `.groupPagingCentered`, `.paging` and others). The items stay in the same collection view and the same diffable data source, so there is no nested collection view inside a cell, no second data source and no manual saving of horizontal offsets on reuse. One difference to know: the horizontal movement does not go through the collection view's own `scrollViewDidScroll`; observe it with `visibleItemsInvalidationHandler`. The older approach, a collection view inside a table view cell, needed all of that by hand and was a common source of bugs.
 
 ### Q9. What do cell registrations and content configurations give you?
 
@@ -429,7 +434,7 @@ Configure must be assignments only: build view models (formatted dates, attribut
 
 ### Q13. How do you implement pagination so it never requests the same page twice?
 
-Use a cursor from the API, not page numbers. Keep a small state machine in the view model: `idle`, `loading`, `failed(Error)`, `exhausted`. Trigger `loadNextPage()` from `prefetchItemsAt` or `willDisplay` when an item within a threshold of the end appears; the function returns immediately unless the state is `idle`. On success, de-duplicate new IDs against existing ones, append them to the snapshot and apply, store the next cursor, and move to `exhausted` if there is none. On failure show a retry footer item. The footer is a separate section or item in the same snapshot, so loading and error states animate with the data.
+Use a cursor from the API, not page numbers. Keep a small state machine in the view model: `idle`, `loading`, `failed(Error)`, `exhausted`. Trigger `loadNextPage()` from `prefetchItemsAt` or `willDisplay` when an item within a threshold of the end appears; the trigger does nothing unless the state is `idle`, and only the retry button leaves `failed`. On success, de-duplicate new IDs against existing ones, append them to the snapshot and apply, store the next cursor, and move to `exhausted` if there is none. On failure show a retry footer item. The footer is a separate section or item in the same snapshot, so loading and error states animate with the data.
 
 ### Q14. A user reports the wrong avatar briefly appears on rows while scrolling fast. Explain the cause and a complete fix.
 
@@ -437,7 +442,7 @@ The cell was reused for a new row while the previous row's image request was sti
 
 ### Q15. Would you still choose `UITableView` for a new screen? How would you plan a migration of a large table-based codebase?
 
-For new UIKit screens, a collection view with `UICollectionLayoutListConfiguration` covers what table views do (swipe actions, separators, headers, outline sections) and adds compositional layout, so mixing lists with grids and carousels needs no second component. `UITableView` is still fully supported, and diffable data sources and content configurations work with it, so rewriting stable screens has no user value. A practical migration plan: first move existing tables to diffable data sources and registration-style configuration (cheap, removes crash classes), then migrate screens to collection views only when they need new layout features, and adopt `UIHostingConfiguration` for new cell designs. Track crash-free sessions and hitch ratios per screen to show the migration is paying off.
+For new UIKit screens, a collection view with `UICollectionLayoutListConfiguration` covers what table views do (swipe actions, separators, headers, outline sections) and adds compositional layout, so mixing lists with grids and carousels needs no second component. `UITableView` is still fully supported, and diffable data sources and content configurations work with it, so rewriting stable screens has no user value. A practical migration plan: first move existing tables to diffable data sources and content configurations (cheap, removes crash classes), then migrate screens to collection views only when they need new layout features, and adopt `UIHostingConfiguration` for new cell designs. Track crash-free sessions and hitch ratios per screen to show the migration is paying off.
 
 ## Problem solving
 
@@ -482,8 +487,8 @@ protocol FeedAPI: Sendable { func page(after cursor: String?) async throws -> Pa
 @MainActor
 final class FeedViewModel {
     enum LoadState: Equatable { case idle, loading, failed, exhausted }
-    enum Section: Hashable { case posts, footer }
-    enum Item: Hashable { case post(Post.ID), loading, retry }
+    nonisolated enum Section: Hashable { case posts, footer }
+    nonisolated enum Item: Hashable { case post(Post.ID), loading, retry }
 
     private let api: FeedAPI
     private(set) var posts: [Post.ID: Post] = [:]
@@ -495,20 +500,22 @@ final class FeedViewModel {
     init(api: FeedAPI) { self.api = api }
 
     func loadNextPageIfNeeded(visibleIndex: Int) {
-        guard visibleIndex >= order.count - 5 else { return } // threshold
+        // Scrolling only triggers from idle; after a failure the user taps retry.
+        guard state == .idle, visibleIndex >= order.count - 5 else { return }
         loadNextPage()
     }
 
     func loadNextPage() {
         guard state == .idle || state == .failed else { return } // single flight
         state = .loading
-        publish()
         Task {
+            publish() // in the task, so a snapshot is never applied from inside willDisplay
             do {
                 let page = try await api.page(after: cursor)
-                let fresh = page.items.filter { posts[$0.id] == nil } // de-duplicate across pages
-                for post in fresh { posts[post.id] = post }
-                order.append(contentsOf: fresh.map(\.id))
+                for post in page.items where posts[post.id] == nil { // de-duplicate within and across pages
+                    posts[post.id] = post
+                    order.append(post.id)
+                }
                 cursor = page.nextCursor
                 state = page.nextCursor == nil ? .exhausted : .idle
             } catch {
@@ -548,6 +555,7 @@ protocol AutoplayCell: UICollectionViewCell {
     func pause()
 }
 
+@MainActor
 final class AutoplayCoordinator {
     private weak var current: AutoplayCell?
 
@@ -568,12 +576,17 @@ final class AutoplayCoordinator {
         best?.play()
         current = best
     }
+
+    func didEndDisplaying(_ cell: UICollectionViewCell) {
+        (cell as? AutoplayCell)?.pause()
+        if cell === current { current = nil } // the same cell may be reused for another video
+    }
 }
 
-// In the controller:
+// In the controller (also call update once after the first snapshot is applied):
 // func scrollViewDidScroll(_ scrollView: UIScrollView) { autoplay.update(in: collectionView) }
 // func collectionView(_ cv: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt: IndexPath) {
-//     (cell as? AutoplayCell)?.pause()
+//     autoplay.didEndDisplaying(cell)
 // }
 ```
 

@@ -33,7 +33,7 @@ Every `UIView` owns exactly one backing layer, created from the class property `
 | Implicit animation | Off by default, on inside `UIView.animate` | On by default for standalone layers |
 | Drawing hook | `draw(_:)` | `draw(in:)`, `display()`, or set `contents` |
 
-The split exists because Core Animation predates the iPhone and is shared across Apple platforms: on the Mac, layers are optional for views. On iOS they are always there, so a `UIView` is essentially a responder and layout object wrapped around a layer.
+The split exists because Core Animation is shared across Apple platforms, whose event and view systems differ: on the Mac, layers are optional for views. On iOS they are always there, so a `UIView` is essentially a responder and layout object wrapped around a layer.
 
 Use a standalone `CALayer` (or `CAShapeLayer`, `CAGradientLayer`, `CAReplicatorLayer`, `CAEmitterLayer`) when you need drawing without events or layout: a progress ring, a gradient, hundreds of particles. Use a view when you need touches, accessibility or Auto Layout. A neat middle ground is overriding `layerClass` so a view's own backing layer is a shape or gradient layer.
 
@@ -49,7 +49,7 @@ flowchart LR
     R["Render tree: what is actually drawn"]
   end
   M -->|"commit"| R
-  R -.->|"interpolated values copied back on request"| P
+  M -.->|"interpolated on request by presentation()"| P
 ```
 
 - **Model layer tree**: the layers you touch. When you set `layer.position`, the model value changes immediately, even if an animation will take 0.3 seconds to get there.
@@ -100,9 +100,9 @@ For a **standalone** layer, changing an animatable property such as `opacity` or
 
 ```swift
 CATransaction.begin()
+CATransaction.setCompletionBlock { print("done") } // set it first: it covers animations added after it
 CATransaction.setDisableActions(true)   // no implicit animation for standalone layers
 progressLayer.strokeEnd = 0.75
-CATransaction.setCompletionBlock { print("committed and done") }
 CATransaction.commit()
 ```
 
@@ -120,7 +120,7 @@ UIKit never lays out or draws immediately when you change something. It marks th
 
 `layoutIfNeeded()` is what you call inside an animation block to animate a constraint change: you change the constraint (which marks layout dirty), then force layout inside the block so the new frames are captured as animation targets.
 
-`draw(_:)` is expensive in a specific way. Overriding it makes UIKit allocate a **backing store**: a bitmap of `width x height x scale x scale x 4` bytes. A full screen view on a 3x device is around 1179 x 2556 pixels, about 12 MB. Draw code runs on the main thread on the CPU. Only override `draw(_:)` when you truly draw; an empty override still costs the bitmap. For dynamic shapes, prefer `CAShapeLayer`, which the render server rasterises on the GPU.
+`draw(_:)` is expensive in a specific way. Overriding it makes UIKit allocate a **backing store**: a bitmap of `width x height x scale x scale x 4` bytes. A full screen view on a 3x device is around 1179 x 2556 pixels, about 12 MB. Draw code runs on the main thread on the CPU. Only override `draw(_:)` when you truly draw; an empty override still costs the bitmap. For dynamic shapes, prefer `CAShapeLayer`, which the render server draws from the path without a bitmap in your process.
 
 `contentMode` decides what happens to existing content when bounds change. The default `.scaleToFill` stretches the old bitmap; `.redraw` calls `setNeedsDisplay` on every bounds change.
 
@@ -161,7 +161,7 @@ flowchart TD
 - `bounds` is the view's own coordinate space. `bounds.size` is its size; `bounds.origin` shifts what is drawn inside. A scroll view's `contentOffset` is literally its `bounds.origin`.
 - `center` is the position of the view in its superview, and maps to `layer.position`. It sits where `anchorPoint` (default `0.5, 0.5`) is.
 - `transform` (and `layer.transform` in 3D) is applied around the anchor point.
-- `frame` is **computed** from the others. When `transform` is not identity, `frame` is the bounding box of the transformed view and setting it is undefined behaviour. Animate scale and rotation with `transform` and size with `bounds`, never `frame`.
+- `frame` is **computed** from the others. When `transform` is not identity, `frame` is in practice the bounding box of the transformed view, but UIKit documents the value as undefined: do not rely on it and do not set it. Animate scale and rotation with `transform` and size with `bounds`, never `frame`.
 
 ### ProMotion and frame rates
 
@@ -185,13 +185,18 @@ final class ProgressRingView: UIView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         ring.fillColor = UIColor.clear.cgColor
-        ring.strokeColor = UIColor.tintColor.cgColor
+        ring.strokeColor = tintColor.cgColor // a CGColor is static: refreshed in tintColorDidChange
         ring.lineWidth = 6
         ring.lineCap = .round
         ring.strokeEnd = 0
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func tintColorDidChange() {
+        super.tintColorDidChange()
+        ring.strokeColor = tintColor.cgColor
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -215,7 +220,7 @@ final class ProgressRingView: UIView {
 
 Two points to say out loud: the model value is set before adding the animation, so the layer does not snap back when the animation is removed, and the `from` value comes from the presentation layer so a new animation starts where the old one visually was.
 
-### A shadowed, rounded card without offscreen rendering
+### A shadowed, rounded card without the shadow's offscreen pass
 
 ```swift
 import UIKit
@@ -257,7 +262,7 @@ final class CardView: UIView {
 import UIKit
 
 final class FloatingTargetContainer: UIView {
-    weak var target: UIView?
+    weak var target: UIView? // a direct subview, so its frame is in our coordinates
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         if let target, let shown = target.layer.presentation()?.frame,
@@ -323,11 +328,11 @@ An event (touch, timer, network callback) runs your code on the main thread. At 
 
 ### Q4. What is the difference between `setNeedsLayout` and `layoutIfNeeded`?
 
-`setNeedsLayout()` marks the view as needing layout and returns immediately. Layout happens once in the next commit, no matter how many times you call it, which keeps repeated changes cheap. `layoutIfNeeded()` runs layout right now, synchronously, for the view and its subtree, but only if something is already marked dirty. The common pattern is animating constraints: change the constraint constant (which calls `setNeedsLayout` internally), then call `layoutIfNeeded()` on the common superview inside `UIView.animate`, so new frames are computed inside the animation block and become animation targets. Calling `layoutIfNeeded()` in loops or from `layoutSubviews` causes extra passes and can cause layout loops. On iOS 26, `.flushUpdates` does this for you.
+`setNeedsLayout()` marks the view as needing layout and returns immediately. Layout happens once in the next commit, no matter how many times you call it, which keeps repeated changes cheap. `layoutIfNeeded()` runs layout right now, synchronously, for the view and its subtree, but only if something is already marked dirty. The common pattern is animating constraints: change the constraint constant (which calls `setNeedsLayout` internally), then call `layoutIfNeeded()` on the common superview inside `UIView.animate`, so new frames are computed inside the animation block and become animation targets. Calling `layoutIfNeeded()` in loops or from `layoutSubviews` causes extra passes and can cause layout loops. On iOS 26, making the change inside a `.flushUpdates` animation block does this for you.
 
 ### Q5. When is `draw(_:)` called and what does it cost?
 
-It is called during the display phase of the commit after `setNeedsDisplay()`, or the first time the view is displayed, or on bounds change when `contentMode` is `.redraw`. It runs on the main thread, on the CPU, into a backing bitmap that UIKit allocates for the view: width times height times scale squared times 4 bytes, so a full screen view on a 3x display is around 12 MB. It must be fast and must not call `setNeedsDisplay` itself. Prefer composing views and layers (`CAShapeLayer`, `CAGradientLayer`) which the GPU renders without a CPU bitmap, and use `draw(_:)` for content that is genuinely custom and changes rarely, such as a chart that redraws when data changes.
+It is called during the display phase of the commit after `setNeedsDisplay()`, or the first time the view is displayed, or on bounds change when `contentMode` is `.redraw`. It runs on the main thread, on the CPU, into a backing bitmap that UIKit allocates for the view: width times height times scale squared times 4 bytes, so a full screen view on a 3x display is around 12 MB. It must be fast and must not call `setNeedsDisplay` itself. Prefer composing views and layers (`CAShapeLayer`, `CAGradientLayer`) which the render server draws without a bitmap in your process, and use `draw(_:)` for content that is genuinely custom and changes rarely, such as a chart that redraws when data changes.
 
 ### Q6. Why does a layer shadow without `shadowPath` hurt scrolling?
 
@@ -339,7 +344,7 @@ Anything the GPU cannot draw directly into the frame buffer in one pass: masks (
 
 ### Q8. When does `shouldRasterize` help and when does it hurt?
 
-It helps when a subtree is expensive to render (many layers, shadows, blending) but its content does not change while it is moved, scaled or faded, for example a complex badge flying across the screen. Core Animation renders it once offscreen and reuses the bitmap. It hurts when the content changes often, because every change forces a new offscreen render plus caching overhead, and when the layer is large, because the cache has a size limit and drops bitmaps that are not reused quickly. Always set `rasterizationScale` to the display scale or the result is blurry. Verify with Color Hits Green and Misses Red in the Simulator: red on every frame means the cache is useless.
+It helps when a subtree is expensive to render (many layers, shadows, blending) but its content does not change while it is moved, scaled or faded, for example a complex badge flying across the screen. Core Animation renders it once offscreen and reuses the bitmap. It hurts when the content changes often, because every change forces a new offscreen render plus caching overhead, and when the layer is large, because the cache has a size limit and drops bitmaps that are not reused quickly. Always set `rasterizationScale` to the display scale or the result is blurry. Verify on a device with Color Hits Green and Misses Red (Xcode's Debug > View Debugging > Rendering menu): red on every frame means the cache is useless.
 
 ### Q9. What is blending and how do you reduce it?
 
@@ -347,7 +352,7 @@ Blending is when the GPU must combine a pixel from a non-opaque layer with the p
 
 ### Q10. Explain `frame`, `bounds` and `center`. What happens to `frame` when a view is rotated?
 
-`bounds` describes the view in its own coordinate space: its size, and an origin that shifts the content (scroll views implement `contentOffset` as `bounds.origin`). `center` is where the view's anchor point sits in the superview's coordinate space, and maps to `layer.position`. `frame` is a computed rectangle in the superview's space derived from `center`, `bounds.size`, `anchorPoint` and `transform`. When a view is rotated, `frame` becomes the axis-aligned bounding box of the rotated view, larger than the view, and setting `frame` is undefined. So with transforms you always change `bounds` and `center`, and you animate scale or rotation through `transform`.
+`bounds` describes the view in its own coordinate space: its size, and an origin that shifts the content (scroll views implement `contentOffset` as `bounds.origin`). `center` is where the view's anchor point sits in the superview's coordinate space, and maps to `layer.position`. `frame` is a computed rectangle in the superview's space derived from `center`, `bounds.size`, `anchorPoint` and `transform`. When a view is rotated, `frame` in practice becomes the axis-aligned bounding box of the rotated view, larger than the view, but the documentation calls the value undefined and says to ignore it, and you must not set it. So with transforms you always change `bounds` and `center`, and you animate scale or rotation through `transform`.
 
 ### Q11. What does this print?
 
@@ -381,7 +386,7 @@ First get data: MetricKit `MXAnimationMetric` scroll hitch ratios split by devic
 
 ### Problem 1: A rounded avatar with a border and a shadow
 
-Build a reusable `AvatarView` that shows a circular image with a 2 point white border and a soft shadow, scrolls in a list of 500 rows without offscreen rendering, and stays correct when resized.
+Build a reusable `AvatarView` that shows a circular image with a 2 point white border and a soft shadow, scrolls in a list of 500 rows without an offscreen pass for the shadow, and stays correct when resized.
 
 #### Solution
 
@@ -424,7 +429,7 @@ final class AvatarView: UIView {
 }
 ```
 
-The shadow lives on the outer layer with an explicit path, so no offscreen pass is needed to find its shape. Clipping lives on the inner image view only. If profiling still shows the clip as costly in a very dense grid, prerender the circular image once with `UIGraphicsImageRenderer` off the main thread and drop `clipsToBounds`.
+The shadow lives on the outer layer with an explicit path, so no offscreen pass is needed to find its shape. Clipping lives on the inner image view only. That clip can still need its own small offscreen pass, because the layer combines a background, an image and a border. If profiling shows it as costly in a dense list, prerender the circular image once with `UIGraphicsImageRenderer` off the main thread and drop `clipsToBounds`.
 
 ### Problem 2: Animate a constraint change correctly
 
@@ -447,9 +452,12 @@ UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseInOut]) {
 }
 
 // iOS 26+: the same effect without the explicit call.
-heightConstraint.constant = 300
-UIView.animate(withDuration: 0.3, delay: 0, options: [.flushUpdates]) {}
+UIView.animate(withDuration: 0.3, delay: 0, options: [.flushUpdates]) {
+    self.heightConstraint.constant = 300
+}
 ```
+
+With `.flushUpdates`, make the change **inside** the block: UIKit flushes pending updates before the block, without animation, and again at its end, animated. A constant changed before the call would jump.
 
 Call `layoutIfNeeded()` on the common ancestor (usually the controller's root view), not on the panel, so siblings that are pushed by the panel also animate. Some teams call `view.layoutIfNeeded()` once before changing the constant, to flush unrelated pending layout so it does not get animated too.
 
@@ -479,7 +487,7 @@ final class CountdownRing: UIView {
         super.layoutSubviews()
         let rect = bounds.insetBy(dx: 2, dy: 2)
         ring.path = UIBezierPath(arcCenter: CGPoint(x: rect.midX, y: rect.midY),
-                                 radius: rect.width / 2, startAngle: -.pi / 2,
+                                 radius: min(rect.width, rect.height) / 2, startAngle: -.pi / 2,
                                  endAngle: 1.5 * .pi, clockwise: true).cgPath
     }
 
@@ -498,7 +506,7 @@ final class CountdownRing: UIView {
 }
 ```
 
-One animation is committed once, and the render server interpolates it every frame in its own process, so main thread work cannot make it stutter. For correctness, the business deadline should come from a `Date` stored in the model, not from the animation; if the app goes to the background, Core Animation removes or pauses animations, so on return you recompute the remaining time and restart from the correct fraction.
+One animation is committed once, and the render server interpolates it every frame in its own process, so main thread work cannot make it stutter. For correctness, the business deadline should come from a `Date` stored in the model, not from the animation; if the app goes to the background, Core Animation removes or pauses animations, so on return you recompute the remaining time and restart from the correct fraction. The completion block also runs when the animation is removed early (background, or a second `start`), so check the deadline in it before you expire the checkout.
 
 ## Recap
 
@@ -509,5 +517,5 @@ One animation is committed once, and the render server interpolates it every fra
 - `setNeedsLayout` schedules, `layoutIfNeeded` runs now if dirty; `setNeedsDisplay` leads to `draw(_:)` and a CPU bitmap.
 - Offscreen triggers: masks, shadows without paths, clipped rounded corners with content, group opacity, blurs, rasterisation.
 - Shadow and clip need two layers; always set `shadowPath`.
-- `frame` is derived and undefined under a transform; use `bounds`, `center` and `transform`.
+- `frame` is derived, and undefined under a transform; use `bounds`, `center` and `transform`.
 - 120 Hz halves the budget; opt in with `CADisableMinimumFrameDurationOnPhone` and `preferredFrameRateRange`.

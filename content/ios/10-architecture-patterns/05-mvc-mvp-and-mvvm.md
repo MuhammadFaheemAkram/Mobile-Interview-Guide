@@ -150,6 +150,7 @@ final class TripHistoryViewController: UITableViewController {
     }
 
     private func load() {
+        tableView.backgroundView = spinner
         spinner.startAnimating()
         Task {
             do {
@@ -222,17 +223,20 @@ final class TripHistoryPresenter {
         loadTask?.cancel()
         view?.showLoading(true)
         loadTask = Task {
-            defer { view?.showLoading(false) }  // every path must remember the view
+            // Every path must remember the view, except a cancelled load:
+            // a newer one replaced it and now owns the spinner.
+            defer { if !Task.isCancelled { view?.showLoading(false) } }
             do {
-                trips = try await repository.trips()
+                let loaded = try await repository.trips()
+                guard !Task.isCancelled else { return }
+                trips = loaded
                 if trips.isEmpty {
                     view?.showEmpty()
                 } else {
                     view?.show(rows: trips.map { TripRowMapper.row(for: $0) })
                 }
-            } catch is CancellationError {
-                return
             } catch {
+                guard !Task.isCancelled else { return }   // URLSession throws URLError.cancelled
                 view?.showError(message: "Could not load your trips.")
             }
         }
@@ -377,6 +381,7 @@ final class TripHistoryModel {
             trips = try await repository.trips()
             state = trips.isEmpty ? .empty : .loaded(trips.map { TripRowMapper.row(for: $0) })
         } catch {
+            guard !Task.isCancelled else { return }   // .task was cancelled: not an error to show
             state = .failed("Could not load your trips.")
         }
     }
@@ -487,7 +492,8 @@ final class TripSearchViewModel {
                 loadTask = Task {
                     loading.send(true)
                     let trips = (try? await self.repository.trips()) ?? []
-                    if !Task.isCancelled { allTrips.send(trips) }
+                    guard !Task.isCancelled else { return }   // the newer load owns `loading`
+                    allTrips.send(trips)
                     loading.send(false)
                 }
             }
@@ -575,7 +581,7 @@ The tests read as specifications: given this repository result, the state is thi
 > Modelling state as separate booleans (`isLoading`, `hasError`, `items`) allows impossible states such as loading and error at once. An enum (`.loading`, `.loaded`, `.failed`) makes them unrepresentable and turns `render` into an exhaustive switch the compiler checks.
 
 > [!WARNING]
-> Holding an `@Observable` model in a SwiftUI view as a plain `let` or `var` and creating it in `init` means a new model every time the parent re-evaluates, losing state. Before iOS 27 even `@State` evaluated the initial value expression on every parent update (it kept the first instance, but still ran your initialiser). The iOS 27 `@State` macro creates it once per view lifetime and back-deploys to iOS 17; on older toolchains, create expensive models in the parent or lazily in `.task`.
+> Holding an `@Observable` model in a SwiftUI view as a plain `let` or `var` and creating it in `init` means a new model every time the parent re-evaluates, losing state. `@State` keeps the first instance, but before Xcode 27 it still ran your initialiser on every parent update. The `@State` macro in Xcode 27 creates a model written as the property's default value once per view lifetime, back-deployed to iOS 17. A model built in the view's `init` with `State(initialValue:)`, as above, is still constructed every time and discarded, so keep its initialiser cheap, or create expensive models in the parent or lazily in `.task`.
 
 > [!TRAP]
 > Navigation is an **event**, not state, in UIKit MVVM. Exposing `@Published var navigateToTrip: Trip?` and pushing in the sink fires again on re-subscription and needs manual resetting. Use a closure or a `PassthroughSubject` that the coordinator consumes. In SwiftUI, by contrast, navigation **is** state (`selectedTrip`, a path array) because the framework renders it.
@@ -666,7 +672,7 @@ It makes data flow explicit and is easy to test by feeding subjects. It shines w
 
 ### Q13. What are the most common MVVM mistakes you see in code review?
 
-One: the view model imports UIKit or SwiftUI and returns colours, images or views. Two: god view models that own a whole tab, several repositories and formatting for six sections. Three: booleans for state instead of an enum, producing impossible combinations. Four: business rules duplicated across view models instead of living in a use case. Five: view models that navigate by holding a controller reference. Six: tasks started in `init` with no cancellation, so leaving the screen leaves a request running and writing to a dead model. Seven: `[weak self]` forgotten in closures stored by the view model, creating a cycle between the controller and the model. I fix them with a review checklist and a reference feature that new screens copy.
+One: the view model imports UIKit or SwiftUI and returns colours, images or views. Two: god view models that own a whole tab, several repositories and formatting for six sections. Three: booleans for state instead of an enum, producing impossible combinations. Four: business rules duplicated across view models instead of living in a use case. Five: view models that navigate by holding a controller reference. Six: tasks started in `init` with no cancellation, so leaving the screen leaves a request running and keeps the model alive until it finishes. Seven: `[weak self]` forgotten in closures stored by the view model, creating a cycle between the controller and the model. I fix them with a review checklist and a reference feature that new screens copy.
 
 ### Q14. How do you split a large view model?
 
@@ -718,8 +724,9 @@ final class TripHistoryMVVMViewController: UITableViewController {
             tableView.backgroundView = label("No trips yet")
             rows = []
         case .failed(let message):
-            tableView.backgroundView = label(message)
+            tableView.backgroundView = nil
             rows = []
+            showRetryAlert(message)
         case .loaded(let newRows):
             tableView.backgroundView = nil
             rows = newRows
@@ -740,6 +747,14 @@ final class TripHistoryMVVMViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         viewModel.select(id: rows[indexPath.row].id)   // coordinator decides what happens
+    }
+
+    private func showRetryAlert(_ message: String) {
+        let alert = UIAlertController(title: "Error", message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "Retry", style: .default) { [weak self] _ in
+            Task { await self?.viewModel.load() }
+        })
+        present(alert, animated: true)
     }
 
     private func label(_ text: String) -> UILabel {
@@ -763,7 +778,7 @@ import Testing
 }
 ```
 
-The controller now has one responsibility: rendering state and forwarding events. Networking sits behind `TripRepository`, formatting in `TripRowMapper`, navigation behind `onTripSelected`. Every behaviour of the old controller (empty, error, loaded, selection) is now a unit test.
+The controller now has one responsibility: rendering state and forwarding events. Networking sits behind `TripRepository`, formatting in `TripRowMapper`, navigation behind `onTripSelected`. Every decision the old controller made (empty, error, loaded, selection) can now be unit tested.
 
 ### Problem 2: Debounced search view model without Combine
 

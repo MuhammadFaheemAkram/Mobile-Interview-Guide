@@ -55,7 +55,7 @@ Since iOS 6 UIKit no longer unloads views on memory warnings, so in practice `vi
 | Callback | Called | In a window? | Final size? | Traits current? | Typical use |
 |---|---|---|---|---|---|
 | `loadView` | Once | No | No | No | Assign `view = MyRootView()`. Do not call `super` if you assign. |
-| `viewDidLoad` | Once | No | No (nib size or zero) | Not reliably | Build the hierarchy, constraints, bindings, one-time setup. |
+| `viewDidLoad` | Once | No | No (nib size, screen-sized default view, or zero) | Not reliably | Build the hierarchy, constraints, bindings, one-time setup. |
 | `viewWillAppear` | Every appearance | No | No | No | Alongside animations with `transitionCoordinator`, balanced registration. |
 | `viewIsAppearing` | Every appearance | Yes | Yes | Yes | Geometry or trait dependent setup, scroll to selection. |
 | `updateProperties` (iOS 26) | When invalidated | Usually | Not needed | Yes | Text, colours, visibility from model data. |
@@ -71,14 +71,16 @@ Since iOS 6 UIKit no longer unloads views on memory warnings, so in practice `vi
 
 `viewIsAppearing(_:)` was introduced with the iOS 17 SDK and is **back-deployed to iOS 13**. UIKit calls it once per appearance, after the view has been added to the hierarchy, after the superview has laid it out and after traits were updated. Both callbacks run inside the **same `CATransaction`**, so anything you change in `viewIsAppearing` is visible in the very first frame of the transition, exactly as if you had done it in `viewWillAppear`. There is no flash.
 
-Use `viewWillAppear` only for two things: adding alongside animations to `transitionCoordinator` (it is not available later), and balanced work that does not depend on geometry or traits, such as registering for notifications that you unregister in `viewDidDisappear`.
+Use `viewWillAppear` only for two things: adding alongside animations to `transitionCoordinator` (they must be registered before the transition starts), and balanced work that does not depend on geometry or traits, such as registering for notifications that you unregister in `viewDidDisappear`.
+
+One limit: at `viewIsAppearing` the controller's **root view** has its final size, but on a first appearance its subviews have not been laid out yet (that layout pass comes next). If you need a subview's frame there, call `view.layoutIfNeeded()` first.
 
 > [!NOTE]
 > Before `viewIsAppearing` existed, the usual workaround was a "did lay out first time" flag in `viewDidLayoutSubviews`. That callback runs many times, during rotation, keyboard changes and sheet resizing, so the flag pattern was fragile. `viewIsAppearing` is called exactly once per appearance and even if no layout is needed.
 
 ### Layout callbacks run many times
 
-`viewWillLayoutSubviews` and `viewDidLayoutSubviews` are not lifecycle events. UIKit's root view calls them from its `layoutSubviews`, which runs whenever the view is marked as needing layout: on appearance, rotation, size class changes, keyboard frame changes, sheet detent changes, status bar changes, and every time any constraint inside changes. Anything you do there must be cheap and **idempotent**. Never add subviews or constraints there.
+`viewWillLayoutSubviews` and `viewDidLayoutSubviews` are not lifecycle events. UIKit calls them just before and just after the root view's `layoutSubviews`, which runs whenever the root view is marked as needing layout: on appearance, rotation, size class changes, sheet detent changes, safe area changes, keyboard changes if you use the keyboard layout guide, and when a constraint change affects its direct subviews. Anything you do there must be cheap and **idempotent**. Never add subviews or constraints there.
 
 One subtle point: the root view's `layoutSubviews` gives subviews their frames, but each subview runs its own `layoutSubviews` afterwards, during the same layout pass. So in `viewDidLayoutSubviews` your direct subviews have final frames, but their descendants may not be laid out yet.
 
@@ -96,14 +98,14 @@ iOS 26 added a step to UIKit's top-down update pass on both `UIView` and `UIView
 
 The bigger change is **automatic observation tracking**. If you read properties of an `@Observable` model inside `updateProperties()`, `layoutSubviews()`, `viewWillLayoutSubviews()`, `updateConstraints()`, `draw(_:)` or a cell's `configurationUpdateHandler`, UIKit records the dependency, the same way SwiftUI does for `body`. When one of those properties changes, UIKit invalidates the right step for you. On iOS 26 this is on by default; on iOS 18 you can enable it with the `UIObservationTrackingEnabled` Info.plist key (where `viewWillLayoutSubviews` is the tracked controller method, because `updateProperties` does not exist there).
 
-iOS 26 also added the `.flushUpdates` animation option: `UIView.animate(withDuration:delay:options: .flushUpdates)` applies pending property and layout invalidations inside the animation, so you no longer need the `layoutIfNeeded()` dance for constraint or observable-driven animations.
+iOS 26 also added the `.flushUpdates` animation option: `UIView.animate(withDuration:delay:options: .flushUpdates)` animates the property and layout updates caused by changes you make inside the block, so you no longer need the `layoutIfNeeded()` dance for constraint or observable-driven animations.
 
 > [!SENIOR]
 > This makes a unidirectional UIKit architecture much cheaper: an `@Observable` store, controllers that only *read* it in `updateProperties`, and no Combine bindings or delegate fan-out to keep views in sync. When migrating a large UIKit codebase, you can adopt it screen by screen because the tracking is scoped to the methods where you read the model.
 
 ### Disappearance and the flags that say why
 
-`viewWillDisappear` and `viewDidDisappear` fire for many reasons: a push covered the screen, the controller was popped, a full-screen modal covered it, the app moved a tab. Four flags tell you why:
+`viewWillDisappear` and `viewDidDisappear` fire for many reasons: a push covered the screen, the controller was popped, a full-screen modal covered it, the user switched tabs. Four flags tell you why:
 
 | Flag | Meaning |
 |---|---|
@@ -112,7 +114,7 @@ iOS 26 also added the `.flushUpdates` animation option: `UIView.animate(withDura
 | `isBeingPresented` | Being presented modally in this transition. |
 | `isBeingDismissed` | Being dismissed in this transition. |
 
-A common pattern: `if isMovingFromParent || isBeingDismissed { cancelWork() }` in `viewWillDisappear`. Be careful though: the transition can still be cancelled (see below).
+A common pattern: `if isMovingFromParent || isBeingDismissed { cancelWork() }` in `viewWillDisappear`. Two cautions: the transition can still be cancelled (see below), and when a whole modal navigation stack is dismissed the flag is set on the navigation controller, so also check `navigationController?.isBeingDismissed`.
 
 ### Unbalanced callbacks: interactive pop and sheets
 
@@ -121,9 +123,10 @@ An interactive back swipe starts a transition. When the user starts swiping on B
 ```swift
 override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
-    transitionCoordinator?.animate(alongsideTransition: nil) { [weak self] context in
-        guard let self, !context.isCancelled, self.isMovingFromParent else { return }
-        self.viewModel.discardDraft()
+    let isLeaving = isMovingFromParent // only reliable inside the disappear callbacks
+    transitionCoordinator?.animate(alongsideTransition: nil) { [viewModel] context in
+        guard isLeaving, !context.isCancelled else { return }
+        viewModel.discardDraft()
     }
 }
 ```
@@ -145,7 +148,7 @@ So "refresh the list in `viewWillAppear` when the edit sheet closes" silently br
 | Delegate method | When |
 |---|---|
 | `presentationControllerShouldDismiss(_:)` | Ask whether a swipe may dismiss. |
-| `presentationControllerDidAttemptToDismiss(_:)` | The user swiped while `isModalInPresentation == true`: show "discard changes?". |
+| `presentationControllerDidAttemptToDismiss(_:)` | The user swiped but dismissal is blocked (`isModalInPresentation == true`, or `ShouldDismiss` returned `false`): show "discard changes?". |
 | `presentationControllerWillDismiss(_:)` | Swipe dismissal started. Can still be cancelled. |
 | `presentationControllerDidDismiss(_:)` | Swipe dismissal finished. **Not** called for programmatic `dismiss`. |
 
@@ -166,11 +169,11 @@ sequenceDiagram
   B->>B: viewDidAppear
 ```
 
-Presenting full screen has the same shape (presenter will-disappear, presented will-appear, presenter did-disappear, presented did-appear). For containment you build yourself, the rule is: appearance forwarding is automatic only if you add the child while the container is already in the window or before it appears. If you swap children while visible and want correct callbacks, use `transition(from:to:duration:options:animations:completion:)` or call `beginAppearanceTransition(_:animated:)` / `endAppearanceTransition()` yourself.
+Presenting full screen has the same shape: both "will" callbacks before the animation, both "did" callbacks after it. Do not depend on which of the two "did" callbacks comes first. For containment you build yourself, a child added before the container appears simply gets the container's callbacks forwarded. If you add or remove a child's view while the container is visible, UIKit sends the callbacks at once, as a non-animated change. To make them bracket your own animation, use `transition(from:to:duration:options:animations:completion:)`, or turn automatic forwarding off and call `beginAppearanceTransition(_:animated:)` / `endAppearanceTransition()` yourself.
 
 ### The containment API
 
-Containment exists so UIKit can route lifecycle callbacks, trait changes, rotation, safe area, status bar and accessibility through the controller tree. Adding a child's view without adding the child controller ("view controller view stealing") leaves the child with no parent, no appearance callbacks and wrong traits.
+Containment exists so UIKit can route lifecycle callbacks, trait changes, rotation, safe area, status bar and accessibility through the controller tree. Adding a child's view without adding the child controller ("view controller view stealing") leaves the child with no parent, so appearance callbacks are unreliable, and navigation, safe area and status bar support break.
 
 The add and remove sequences are not symmetric, because `addChild` calls `willMove(toParent:)` for you and `removeFromParent` calls `didMove(toParent: nil)` for you:
 
@@ -180,11 +183,11 @@ The add and remove sequences are not symmetric, because `addChild` calls `willMo
 | 2 | `view.addSubview(child.view)` plus constraints | `child.view.removeFromSuperview()` |
 | 3 | `child.didMove(toParent: self)` | `child.removeFromParent()` (calls `child.didMove(toParent: nil)`) |
 
-Container controllers can also customise what children inherit: `setOverrideTraitCollection(_:forChild:)` (or `traitOverrides` on the child in iOS 17+), `childForStatusBarStyle`, `childForHomeIndicatorAutoHidden`, and `additionalSafeAreaInsets` on the child.
+Container controllers can also customise what children inherit: `traitOverrides` on the child (iOS 17+; it replaces the deprecated `setOverrideTraitCollection(_:forChild:)`), `childForStatusBarStyle`, `childForHomeIndicatorAutoHidden`, and `additionalSafeAreaInsets` on the child.
 
 ### Trait collections and trait change registration
 
-A `UITraitCollection` describes the environment: size classes, user interface style (dark mode), display scale, content size category (Dynamic Type), layout direction, accessibility contrast, idiom. Traits flow down the hierarchy: window scene, window, view controllers, views.
+A `UITraitCollection` describes the environment: size classes, user interface style (dark mode), display scale, content size category (Dynamic Type), layout direction, accessibility contrast, idiom. Traits flow down the hierarchy: window scene, window, then views and view controllers. Since iOS 17 a view controller inherits from its **view's superview**, not directly from its parent controller, which is why its traits are only up to date once its view is in the hierarchy.
 
 - **Before iOS 17**, you overrode `traitCollectionDidChange(_:)`, which fired for any trait change and needed manual comparisons. It is deprecated in iOS 17.
 - **iOS 17** made traits more flexible: `registerForTraitChanges(_:handler:)` (or target-action form) observes only the traits you list; `traitOverrides` lets any view or controller override traits for its subtree; and you can define **custom traits** with `UITraitDefinition`, which can also bridge to a SwiftUI environment value.
@@ -195,7 +198,7 @@ flowchart TD
   S["UIWindowScene traits"] --> W["UIWindow"]
   W --> R["root view controller"]
   R --> RV["root view"]
-  R --> C["child view controller, can receive traitOverrides"]
+  RV --> C["child view controller, can receive traitOverrides"]
   C --> CV["child view"]
   CV --> SV["subviews inherit, or override with traitOverrides"]
 ```
@@ -217,6 +220,7 @@ flowchart TD
 
 ```swift
 import UIKit
+import Observation
 
 @Observable
 final class ProfileModel {
@@ -249,8 +253,9 @@ final class ProfileViewController: UIViewController {
 
     override func viewIsAppearing(_ animated: Bool) {
         super.viewIsAppearing(animated)
-        // Geometry and traits are final here, so scrolling lands in the right place.
+        // Our size and traits are final here, so scrolling lands in the right place.
         if let index = model.selectedIndex {
+            view.layoutIfNeeded() // subviews are not laid out yet on the first appearance
             rootView.collectionView.scrollToItem(at: index, at: .centeredVertically, animated: false)
         }
     }
@@ -270,7 +275,7 @@ final class ProfileViewController: UIViewController {
 
 extension ProfileViewController: UICollectionViewDelegate {}
 
-final class ProfileView: UIView {
+final class ProfileView: UIView { // addSubview calls and constraints omitted
     let nameLabel = UILabel()
     let badge = UIImageView(image: UIImage(systemName: "star.fill"))
     let collectionView = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewFlowLayout())
@@ -289,15 +294,15 @@ class LoggingViewController: UIViewController {
     private let log = Logger(subsystem: "app", category: "lifecycle")
     private var name: String { String(describing: type(of: self)) }
 
-    override func viewDidLoad() { super.viewDidLoad(); log.debug("\(self.name) viewDidLoad") }
-    override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); log.debug("\(self.name) viewWillAppear window=\(self.view.window != nil)") }
-    override func viewIsAppearing(_ a: Bool) { super.viewIsAppearing(a); log.debug("\(self.name) viewIsAppearing size=\(self.view.bounds.size.debugDescription)") }
-    override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); log.debug("\(self.name) viewDidAppear") }
+    override func viewDidLoad() { super.viewDidLoad(); log.debug("\(self.name, privacy: .public) viewDidLoad") }
+    override func viewWillAppear(_ a: Bool) { super.viewWillAppear(a); log.debug("\(self.name, privacy: .public) viewWillAppear window=\(self.view.window != nil)") }
+    override func viewIsAppearing(_ a: Bool) { super.viewIsAppearing(a); log.debug("\(self.name, privacy: .public) viewIsAppearing size=\(self.view.bounds.size.debugDescription)") }
+    override func viewDidAppear(_ a: Bool) { super.viewDidAppear(a); log.debug("\(self.name, privacy: .public) viewDidAppear") }
     override func viewWillDisappear(_ a: Bool) {
         super.viewWillDisappear(a)
-        log.debug("\(self.name) viewWillDisappear movingFromParent=\(self.isMovingFromParent) dismissed=\(self.isBeingDismissed)")
+        log.debug("\(self.name, privacy: .public) viewWillDisappear movingFromParent=\(self.isMovingFromParent) dismissed=\(self.isBeingDismissed)")
     }
-    override func viewDidDisappear(_ a: Bool) { super.viewDidDisappear(a); log.debug("\(self.name) viewDidDisappear") }
+    override func viewDidDisappear(_ a: Bool) { super.viewDidDisappear(a); log.debug("\(self.name, privacy: .public) viewDidDisappear") }
     deinit { print("deinit \(type(of: self))") } // if this never prints after a pop, you have a leak
 }
 ```
@@ -346,9 +351,18 @@ final class ChartViewController: UIViewController {
         registerForTraitChanges(
             [UITraitUserInterfaceStyle.self, UITraitHorizontalSizeClass.self]
         ) { (self: Self, previous: UITraitCollection) in
-            self.chart.palette = self.traitCollection.userInterfaceStyle == .dark ? .dark : .light
-            self.chart.isCompact = self.traitCollection.horizontalSizeClass == .compact
+            self.applyTraits()
         }
+    }
+
+    override func viewIsAppearing(_ animated: Bool) {
+        super.viewIsAppearing(animated)
+        applyTraits() // the handler runs only on changes, so set the initial state here
+    }
+
+    private func applyTraits() {
+        chart.palette = traitCollection.userInterfaceStyle == .dark ? .dark : .light
+        chart.isCompact = traitCollection.horizontalSizeClass == .compact
     }
 }
 
@@ -387,9 +401,9 @@ final class CardContainerViewController: UIViewController {
 }
 
 final class PriceLabel: UILabel {
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        // iOS 18+: reading a trait here registers for changes automatically.
+    override func updateProperties() {
+        super.updateProperties()
+        // Reading a trait here registers for changes automatically (iOS 26; on iOS 18 register for the trait).
         font = traitCollection.isInCard ? .preferredFont(forTextStyle: .footnote) : .preferredFont(forTextStyle: .body)
     }
 }
@@ -398,13 +412,13 @@ final class PriceLabel: UILabel {
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "Reading `view.frame` in `viewDidLoad` gives the screen size." It gives the size from the nib, or zero for a programmatic view. The view is not in a window yet. Read geometry in `viewIsAppearing` or in layout callbacks.
+> "Reading `view.frame` in `viewDidLoad` gives the screen size." It gives a placeholder: the size from the nib, usually the full screen for the default view, or zero for a view you create in `loadView`. The view is not in a window yet. Read geometry in `viewIsAppearing` or in layout callbacks.
 
 > [!TRAP]
 > "Touching `vc.view` in an initialiser or a factory is harmless." It runs `loadView` and `viewDidLoad` immediately, before dependencies are injected. Crashes on implicitly unwrapped properties often come from a test or coordinator reading `view` too early.
 
 > [!TRAP]
-> "`viewWillAppear` always pairs with `viewDidAppear`." Not for cancelled interactive pops or cancelled sheet swipes. Use `viewDidAppear`/`viewDidDisappear` or the transition coordinator's completion with `isCancelled` for logic that must run exactly once.
+> "`viewWillAppear` always pairs with `viewDidAppear`." Not for cancelled interactive pops or cancelled sheet swipes. After a cancelled pop the top screen even gets a second `viewDidAppear` with no `viewDidDisappear` before it, so an analytics event there fires twice. For logic that must run once, use the transition coordinator's completion with `isCancelled`, or a flag you reset in `viewDidDisappear`.
 
 > [!TRAP]
 > "The list refreshes in `viewWillAppear` after the edit modal closes." Only for full-screen presentations. With the default page sheet the presenter never disappears, so the callback never fires. Use a delegate, a completion closure or a shared observable model.
@@ -416,7 +430,7 @@ final class PriceLabel: UILabel {
 > Forgetting `super` in lifecycle overrides breaks containers: a missing `super.viewWillAppear` in a child of a navigation controller can break appearance forwarding and bar updates. `loadView` is the one place where you skip `super` when you assign `view`.
 
 > [!TRAP]
-> "Adding `child.view` as a subview is enough." Without `addChild` the child receives no appearance or trait callbacks, its `navigationController` and `parent` are `nil`, and safe area and status bar delegation break.
+> "Adding `child.view` as a subview is enough." Without `addChild` the child does not reliably receive appearance callbacks, its `navigationController` and `parent` are `nil`, and safe area and status bar delegation break.
 
 ## Interview questions
 
@@ -430,11 +444,11 @@ final class PriceLabel: UILabel {
 
 ### Q3. Why is `viewIsAppearing` the right place for geometry or trait dependent setup?
 
-In `viewWillAppear` the view is not yet in the window, so its size, safe area and trait collection can be stale. `viewIsAppearing` runs after the view is added and laid out by its superview and after traits are updated, so `bounds`, `safeAreaInsets` and `traitCollection` are accurate. It runs exactly once per appearance, unlike `viewDidLayoutSubviews`, and it is in the same `CATransaction` as `viewWillAppear`, so there is no visible flash: the change shows in the first frame. It shipped with the iOS 17 SDK but is back-deployed to iOS 13, so almost every app can use it today. Keep `viewWillAppear` for transition coordinator alongside animations and for balanced, geometry-free registration.
+In `viewWillAppear` the view is not yet in the window, so its size, safe area and trait collection can be stale. `viewIsAppearing` runs after the view is added and laid out by its superview and after traits are updated, so the root view's `bounds`, `safeAreaInsets` and `traitCollection` are accurate (subviews are laid out just after, so call `view.layoutIfNeeded()` if you need their frames). It runs exactly once per appearance, unlike `viewDidLayoutSubviews`, and it is in the same `CATransaction` as `viewWillAppear`, so there is no visible flash: the change shows in the first frame. It shipped with the iOS 17 SDK but is back-deployed to iOS 13, so almost every app can use it today. Keep `viewWillAppear` for transition coordinator alongside animations and for balanced, geometry-free registration.
 
 ### Q4. Why might `viewDidLayoutSubviews` be called many times, and what does that mean for your code?
 
-It runs every time the root view's `layoutSubviews` runs, which happens whenever layout is invalidated: rotation, size class change, keyboard, sheet detent change, status bar change, Dynamic Type change, or any constraint change inside the hierarchy. So code there must be cheap and idempotent: set frames, update a shadow path, adjust insets. Never add subviews or constraints there, never trigger network requests, and avoid setting properties that invalidate layout again, which causes layout loops. If you need a one-time geometry setup, use `viewIsAppearing`.
+It runs every time the root view's `layoutSubviews` runs, which happens whenever the root view's layout is invalidated: rotation, size class change, sheet detent change, safe area change, keyboard (with the keyboard layout guide), or a constraint change that affects its direct subviews. So code there must be cheap and idempotent: set frames, update a shadow path, adjust insets. Never add subviews or constraints there, never trigger network requests, and avoid setting properties that invalidate layout again, which causes layout loops. If you need a one-time geometry setup, use `viewIsAppearing`.
 
 ### Q5. A screen refreshes its data in `viewWillAppear` after an edit screen is dismissed. After a redesign the edit screen is a sheet and the refresh stopped working. Why, and how do you fix it properly?
 
@@ -450,7 +464,7 @@ Add: `addChild(child)`, add `child.view` to your hierarchy with constraints, the
 
 ### Q8. When does a container need `beginAppearanceTransition` and `endAppearanceTransition`?
 
-When it swaps visible children itself without `transition(from:to:...)` and wants the children to get correct `viewWillAppear`/`viewDidAppear` callbacks. If you override `shouldAutomaticallyForwardAppearanceMethods` to return `false`, for example to control timing for a custom carousel where several children are partly visible, you must call `child.beginAppearanceTransition(true, animated:)` before and `child.endAppearanceTransition()` after for each child entering, and the same with `false` for each leaving. Otherwise children either get no callbacks or get them at the wrong time, which breaks analytics, video playback and keyboard handling.
+When it swaps visible children itself without `transition(from:to:...)` and wants the children to get correct `viewWillAppear`/`viewDidAppear` callbacks. If you override `shouldAutomaticallyForwardAppearanceMethods` to return `false`, for example to control timing for a custom carousel where several children are partly visible, you must call `child.beginAppearanceTransition(true, animated:)` before and `child.endAppearanceTransition()` after for each child entering, and the same with `false` for each leaving. You must then also forward the container's own four appearance callbacks to its visible children. Otherwise children either get no callbacks or get them at the wrong time, which breaks analytics, video playback and keyboard handling.
 
 ### Q9. How did trait handling change in iOS 17 and iOS 18?
 
@@ -485,7 +499,7 @@ Common causes: a closure stored on `self` or on a long-lived object that capture
 It must use containment (`addChild`, `didMove`) so children get lifecycle and trait callbacks. It should set `additionalSafeAreaInsets` on the content child so content is not hidden behind the drawer, and give the drawer child its own safe area. It forwards appearance correctly when the drawer opens or closes (manual `beginAppearanceTransition` if children are partially visible), overrides `childForStatusBarStyle` and `childForHomeIndicatorAutoHidden`, and passes traits down, possibly with `traitOverrides` (for example a compact width trait inside the drawer). It supports state restoration of the drawer position, accessibility (`accessibilityViewIsModal` when expanded, escape gesture to close) and keyboard avoidance via `keyboardLayoutGuide`. And it exposes a typed API (`setContent(_:)`, `setDrawer(_:)`, `setPosition(_:animated:)`) so feature teams do not reach into the view hierarchy.
 
 > [!SENIOR]
-> In interviews it helps to say why you would build a container rather than reach for a sheet: sheets own their own gesture and detent logic and cannot host a persistent map underneath with independent interaction. A container gives you that control, at the cost of reimplementing accessibility and safe area behaviour that sheets give you for free.
+> In interviews it helps to say why you would build a container rather than reach for a sheet: a sheet can leave the content behind it interactive (`largestUndimmedDetentIdentifier`), but it is still a modal presentation: it occupies the presenter's one presentation slot, covers the tab bar, and owns its gesture and detent logic. A container gives you control of all that, at the cost of reimplementing accessibility and safe area behaviour that sheets give you for free.
 
 ## Problem solving
 
@@ -537,6 +551,7 @@ import UIKit
 final class SwitcherViewController: UIViewController {
     private let pages: [UIViewController]
     private(set) var selectedIndex: Int
+    private var isTransitioning = false
 
     init(children: [UIViewController], selectedIndex: Int = 0) {
         precondition(!children.isEmpty)
@@ -554,14 +569,16 @@ final class SwitcherViewController: UIViewController {
     }
 
     func select(_ index: Int, animated: Bool = true) {
-        guard index != selectedIndex, isViewLoaded else { return }
+        guard index != selectedIndex, isViewLoaded, !isTransitioning else { return }
+        isTransitioning = true
         let old = pages[selectedIndex]
         let new = pages[index]
         selectedIndex = index
 
         old.willMove(toParent: nil)
         addChild(new)
-        new.view.frame = old.view.frame
+        new.view.translatesAutoresizingMaskIntoConstraints = true // embed() set it to false on the first page
+        new.view.frame = view.bounds
         new.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
 
         // transition(from:to:) adds new.view, removes old.view,
@@ -571,6 +588,7 @@ final class SwitcherViewController: UIViewController {
         } completion: { _ in
             old.removeFromParent()
             new.didMove(toParent: self)
+            self.isTransitioning = false
         }
     }
 
@@ -598,7 +616,7 @@ In `viewWillAppear` the view is not in the window yet and has not been sized for
 ```swift
 override func viewIsAppearing(_ animated: Bool) {
     super.viewIsAppearing(animated)
-    tableView.layoutIfNeeded() // make sure rows for the current size exist
+    view.layoutIfNeeded() // the table gets its final frame and rows before we scroll
     tableView.scrollToRow(at: selected, at: .middle, animated: false)
 }
 ```
@@ -609,7 +627,7 @@ Because `viewIsAppearing` is in the same transaction as `viewWillAppear`, the us
 
 - `view` is lazy: the first read runs `loadView` then `viewDidLoad`. Never read it in `init`.
 - `viewDidLoad` runs once; geometry and traits are not final there.
-- `viewWillAppear` is before the view joins the window; `viewIsAppearing` (back-deployed to iOS 13) has final geometry and traits and is in the same transaction.
+- `viewWillAppear` is before the view joins the window; `viewIsAppearing` (back-deployed to iOS 13) has the root view's final geometry and traits and is in the same transaction.
 - Layout callbacks run many times; keep them cheap and idempotent.
 - iOS 26: traits, then `updateProperties`, then layout, then display; `@Observable` reads in update methods are tracked automatically (iOS 18 with `UIObservationTrackingEnabled`).
 - Appearance callbacks are not balanced for cancelled interactive transitions; use the transition coordinator and `isCancelled`.

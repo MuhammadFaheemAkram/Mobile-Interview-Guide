@@ -144,7 +144,7 @@ A plain property is enough for reading because tracking does not depend on the w
 
 `@Bindable` is a lightweight property wrapper whose projected value produces `Binding`s through dynamic member lookup: `$model.title` becomes a binding that reads and writes `model.title`. It does not own the object.
 
-With Xcode 27, `@State` is a macro and an `@Observable` instance stored in it is created once per view lifetime instead of every time the parent re-creates the struct. That behaviour is back-deployed to iOS 17. With older toolchains, the initialiser expression ran on every re-creation and all but the first instance were discarded, which is why some teams wrapped observable models in `@StateObject`-like helpers.
+With Xcode 27, `@State` is a macro and an `@Observable` instance written as its default value is created once per view lifetime instead of every time the parent re-creates the struct. That behaviour is back-deployed to iOS 17. With older toolchains, the initialiser expression ran on every re-creation and all but the first instance were discarded, which is why some teams wrapped observable models in `@StateObject`-like helpers.
 
 ### `withObservationTracking` outside SwiftUI
 

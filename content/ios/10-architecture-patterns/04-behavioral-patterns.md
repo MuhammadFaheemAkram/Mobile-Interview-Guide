@@ -518,7 +518,7 @@ final class ProductCell: UICollectionViewCell {
     override init(frame: CGRect) {
         super.init(frame: frame)
         contentView.addSubview(favouriteButton)
-        // nil target: UIKit walks the responder chain from the button to find a handler.
+        // nil target: UIKit walks the responder chain from the first responder to find a handler.
         favouriteButton.addTarget(nil, action: #selector(FavouriteActions.toggleFavourite(_:)), for: .touchUpInside)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }

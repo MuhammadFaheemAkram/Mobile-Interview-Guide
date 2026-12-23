@@ -41,14 +41,14 @@ sequenceDiagram
 ```
 
 1. **Process creation.** SpringBoard asks launchd to spawn the process. The kernel maps the executable, sets up the sandbox and hands control to **dyld**, the dynamic linker.
-2. **dyld work (pre-main).** dyld loads every dynamic library and framework the app links, applies **fixups** (rebasing pointers for address space layout randomisation and binding symbols to other images), registers Objective-C classes and categories with the runtime, runs `+load` methods, and runs static initialisers (C++ constructors, `__attribute__((constructor))` functions). Modern dyld caches a launch closure so much of the symbol resolution is precomputed after the first launch, but the number of dylibs and the amount of work in `+load` and initialisers still cost time on every cold launch. This is why large apps merge frameworks or link statically.
+2. **dyld work (pre-main).** dyld loads every dynamic library and framework the app links, applies **fixups** (rebasing pointers for address space layout randomisation and binding symbols to other images), registers Objective-C classes and categories with the runtime, runs `+load` methods, and runs static initialisers (C++ constructors, `__attribute__((constructor))` functions). Modern dyld caches a precomputed launch plan (a launch closure), so much of the symbol resolution is precomputed after the first launch, but the number of dylibs and the amount of work in `+load` and initialisers still cost time on every cold launch. This is why large apps merge frameworks or link statically.
 3. **`main`.** In Swift, `@main` on your `App` struct or `UIApplicationDelegate` class generates `main`, which calls `UIApplicationMain`. It creates the `UIApplication` singleton and your app delegate, sets up the main run loop, and starts delivering lifecycle events.
 4. **App delegate launch callbacks.** `application(_:willFinishLaunchingWithOptions:)`, then `application(_:didFinishLaunchingWithOptions:)`. With scenes, the `launchOptions` no longer carry URLs or user activities for the UI; those go to the scene.
 5. **Scene connection.** UIKit asks `application(_:configurationForConnecting:options:)` for a configuration (or reads the `UIApplicationSceneManifest` in Info.plist), instantiates the scene delegate, and calls `scene(_:willConnectTo:options:)`. You create the window here. `connectionOptions` carries the URL contexts, user activities, notification response and shortcut item that caused the launch.
 6. **Foreground and active.** `sceneWillEnterForeground`, then `sceneDidBecomeActive`. The first frame is committed through Core Animation to the render server, and the system replaces the launch screen with your UI.
 
 > [!NOTE]
-> Since iOS 15 the system can **prewarm** an app: it runs the launch sequence up to, but not including, the point where `main` calls `UIApplicationMain`, then leaves the process waiting. When the user later taps the icon, launch is faster, but anything you timestamp in a static initialiser or `+load` may be minutes old. The environment variable `ActivePrewarm` is set to `1` in a prewarmed launch.
+> Since iOS 15 the system can **prewarm** an app: it runs part of the launch sequence, at most up to the point where `main` calls `UIApplicationMain`, then leaves the process waiting. When the user later taps the icon, launch is faster, but the process start time, and anything you timestamp before `UIApplicationMain`, may be minutes or hours old. The environment variable `ActivePrewarm` is `1` early in a prewarmed launch; UIKit clears it afterwards, so read it before `UIApplicationMain` runs.
 
 ### Cold launch, warm launch and resume
 
@@ -91,7 +91,7 @@ The last edge matters: the system can launch your app **directly into the backgr
 | Window creation | no (in a scene app) | `scene(_:willConnectTo:options:)` / `WindowGroup` |
 | Foreground, active, background | no (in a scene app) | `sceneWillEnterForeground`, `sceneDidBecomeActive`, `sceneWillResignActive`, `sceneDidEnterBackground` / `scenePhase` |
 | Custom URL scheme | no (in a scene app) | `scene(_:openURLContexts:)`, `connectionOptions.urlContexts` / `onOpenURL` |
-| Universal link, Handoff, Spotlight | no (in a scene app) | `scene(_:continue:)`, `connectionOptions.userActivities` / `onContinueUserActivity` |
+| Universal link, Handoff, Spotlight | no (in a scene app) | `scene(_:continue:)`, `connectionOptions.userActivities` / `onOpenURL` for universal links, `onContinueUserActivity` for the rest |
 | Home screen quick action | no (in a scene app) | `windowScene(_:performActionFor:completionHandler:)`, `connectionOptions.shortcutItem` |
 | State restoration | legacy coder APIs | `stateRestorationActivity(for:)` / `@SceneStorage` |
 | Notification taps | `UNUserNotificationCenterDelegate`, set before launch finishes | same |
@@ -101,10 +101,10 @@ The last edge matters: the system can launch your app **directly into the backgr
 
 ### Termination, jetsam and the watchdog
 
-- **`applicationWillTerminate`** runs only when the app is terminated while it is running in the foreground or background, not when it is suspended. Suspended apps are killed without any callback, which is the common case. Save state when entering the background, not at termination.
-- **Jetsam** is the kernel's memory pressure mechanism. When memory runs low, it kills processes by priority: suspended background apps first, then background apps doing work, and as a last resort the foreground app. A foreground app that exceeds its per-device memory limit is also killed, which looks like a crash with no crash log in your crash reporter, only a jetsam event report on the device.
+- **`applicationWillTerminate`** can run only when the app is terminated while its process is running, not when it is suspended. Suspended apps are killed without any callback, which is the common case. Save state when entering the background, not at termination.
+- **Jetsam** is the kernel's memory pressure mechanism. When memory runs low, it kills processes by priority: suspended background apps first, then background apps doing work, and as a last resort the foreground app. An app that exceeds its own memory limit, which depends on the device, is also killed, which looks like a crash with no crash log in your crash reporter, only a jetsam event report on the device.
 - **The watchdog** kills an app that blocks the main thread for too long during launch, resume, suspension or a background launch. Its crash reports carry the exception code `0x8badf00d`. Synchronous network calls, heavy database migrations and large file reads in `didFinishLaunching` are the usual cause.
-- **User swipe-up in the app switcher** terminates the process without callbacks and discards the scene sessions; you learn about the discarded sessions in `application(_:didDiscardSceneSessions:)` on the next launch. Background work such as background URL sessions and `BGTaskScheduler` tasks is also stopped for an app the user force-quit until they open it again.
+- **User swipe-up in the app switcher** terminates the process and discards the scene sessions. A suspended app gets no callback; one that is still running may get `sceneDidDisconnect` and `applicationWillTerminate`, so never depend on either. If the app was not running, you learn about the discarded sessions in `application(_:didDiscardSceneSessions:)` on the next launch. Background work such as background URL sessions and `BGTaskScheduler` tasks is also stopped for an app the user force-quit until they open it again.
 
 > [!SENIOR]
 > In production, terminations you never see are the real lifecycle bugs. MetricKit's `MXAppExitMetric` counts foreground and background exits by reason: normal, memory limit, memory pressure, watchdog, CPU resource limit, suspended with locked file, bad access, illegal instruction. A spike in "suspended with locked file" points straight at a shared SQLite database in an App Group being held open while the app suspends.
@@ -242,6 +242,8 @@ import SwiftUI
 
 @main
 struct ShopApp: App {
+    // Reuse the delegate above without @main and without configurationForConnecting:
+    // a SceneDelegate that creates its own window would replace the WindowGroup's.
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var appPhase   // aggregate of all scenes
     @State private var store = OrderStore()
@@ -292,9 +294,16 @@ Read at the `App` level, `scenePhase` is the aggregate: `.active` if any scene i
 import Foundation
 import os
 
+@MainActor
 enum LaunchTimer {
-    static let isPrewarmed = ProcessInfo.processInfo.environment["ActivePrewarm"] == "1"
+    private(set) static var isPrewarmed = false
     private static let log = Logger(subsystem: "com.example.app", category: "launch")
+
+    /// Call before UIApplicationMain, from main.swift. UIKit clears the variable
+    /// during launch, so a lazy static read at the first frame would miss it.
+    static func recordPrewarm() {
+        isPrewarmed = ProcessInfo.processInfo.environment["ActivePrewarm"] == "1"
+    }
 
     /// Call from the first view's onAppear or viewDidAppear.
     static func firstFrameShown(processStart: Date) {
@@ -340,7 +349,7 @@ The kernel creates the process and maps the executable, then dyld loads all link
 
 ### Q3. What is the difference between the app delegate and the scene delegate?
 
-The app delegate handles process-level events: launch, push token registration, background URL session events, scene configuration and discarded sessions. The scene delegate handles everything about one instance of the UI: creating its window, foreground and background transitions, URLs, user activities, quick actions and state restoration. The split exists because since iOS 13 one process can show several windows of the same app on iPad, in Stage Manager, on an external display or in CarPlay, and each window needs its own lifecycle. In a scene-based app, the app delegate's old UI lifecycle methods (`applicationDidBecomeActive`, `application(_:open:options:)`) are not used for UI events, which surprises people porting old code.
+The app delegate handles process-level events: launch, push token registration, background URL session events, scene configuration and discarded sessions. The scene delegate handles everything about one instance of the UI: creating its window, foreground and background transitions, URLs, user activities, quick actions and state restoration. The split exists because since iOS 13 one process can show several windows of the same app on iPad, in Stage Manager, on an external display or in CarPlay, and each window needs its own lifecycle. In a scene-based app, the app delegate's old UI lifecycle methods (`applicationDidBecomeActive`, `application(_:open:options:)`) are not called, which surprises people porting old code.
 
 ### Q4. Is adopting the scene-based lifecycle optional?
 
@@ -352,11 +361,11 @@ Both places, funnelled into one router. On a cold launch, the URL arrives in `co
 
 ### Q6. Why is `applicationWillTerminate` unreliable, and what do you do instead?
 
-It is only called if the app is terminated while it is running, in the foreground or background. Most terminations happen to suspended apps under memory pressure, during an OS update or when the user force-quits, and suspended apps get no callback. Swiping away in the app switcher also gives no termination callback in a scene-based app. So you treat entering the background as the last guaranteed moment: save drafts and state in `sceneDidEnterBackground` or on `scenePhase` changing to `.background`, wrap the save in a background task assertion so it can finish, and better still save incrementally as the user edits so there is little to save at all.
+It can only be called if the app is terminated while its process is running. Most terminations happen to suspended apps under memory pressure, during an OS update or when the user force-quits, and suspended apps get no callback. Swiping away in the app switcher calls it only if the app has not been suspended yet, so you cannot depend on it there either. So you treat entering the background as the last guaranteed moment: save drafts and state in `sceneDidEnterBackground` or on `scenePhase` changing to `.background`, wrap the save in a background task assertion so it can finish, and better still save incrementally as the user edits so there is little to save at all.
 
 ### Q7. What is jetsam, and how do you detect jetsam terminations in production?
 
-Jetsam is the kernel mechanism that terminates processes when memory is low. Each process has a priority band; suspended background apps are killed first, then background apps doing work, then extensions, and finally the foreground app if it exceeds its memory limit. A jetsam kill is a `SIGKILL`, so crash reporters that install signal handlers see nothing; the device keeps a jetsam event report instead. In production you detect it with MetricKit's `MXAppExitMetric`, which counts foreground and background exits caused by the memory limit and memory pressure, and indirectly by noticing sessions that end without a crash or a background transition. To reduce it: lower peak memory (downsample images, cap caches with `NSCache`, release resources in the background), and respond to memory warnings.
+Jetsam is the kernel mechanism that terminates processes when memory is low. Each process has a priority band; suspended background apps are killed first, then background apps doing work, and the foreground app last. Separately, each process has its own memory limit, much lower for extensions, and exceeding it gets the process killed even when the device has free memory. A jetsam kill is a `SIGKILL`, so crash reporters that install signal handlers see nothing; the device keeps a jetsam event report instead. In production you detect it with MetricKit's `MXAppExitMetric`, which counts foreground and background exits caused by the memory limit and memory pressure, and indirectly by noticing sessions that end without a crash or a background transition. To reduce it: lower peak memory (downsample images, cap caches with `NSCache`, release resources in the background), and respond to memory warnings.
 
 ### Q8. What does the watchdog do and what is `0x8badf00d`?
 
@@ -372,7 +381,7 @@ It should register things that must exist before launch completes: the `UNUserNo
 
 ### Q11. Explain cold launch, warm launch and resume, and how you measure each.
 
-A cold launch starts a process whose code and data are not in memory, so pages are read from storage: it is the slowest and is what users see after a reboot. A warm launch starts a new process for an app that ran recently, so many pages are still in the file cache; pre-main is faster, post-main is the same. A resume brings a suspended process back to the foreground and is not a launch at all, only scene foreground callbacks. Measure launches with the App Launch instrument, with `XCTApplicationLaunchMetric` in a performance test, and in the field with MetricKit's launch histograms and Xcode Organizer. Prewarming means the time from process creation to first frame is not a valid metric on its own; measure from `main` or exclude prewarmed launches. Resume time is measured separately, for example with MetricKit's resume metrics.
+A cold launch starts a process whose code and data are not in memory, so pages are read from storage: it is the slowest and is what users see after a reboot. A warm launch starts a new process for an app that ran recently, so many pages are still in the file cache; pre-main is faster, post-main is the same. A resume brings a suspended process back to the foreground and is not a launch at all, only scene foreground callbacks. Measure launches with the App Launch instrument, with `XCTApplicationLaunchMetric` in a performance test, and in the field with MetricKit's launch histograms and Xcode Organizer. Prewarming means the time from process creation to first frame is not a valid metric on its own; measure from the app delegate's launch callbacks or exclude prewarmed launches. Resume time is measured separately, for example with MetricKit's resume metrics.
 
 ### Q12. How do you implement state restoration in a scene-based app?
 

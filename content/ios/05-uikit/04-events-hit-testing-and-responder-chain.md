@@ -24,7 +24,7 @@ Interviewers like this topic because it produces concrete puzzles: "the button d
 flowchart LR
   A["Touch controller and IOKit: IOHIDEvent"] --> B["backboardd: system event routing"]
   B --> C["Target app via Mach port"]
-  C --> D["Main run loop source wakes"]
+  C --> D["UIKit event-fetch thread signals the main run loop"]
   D --> E["UIKit builds UIEvent and UITouch objects"]
   E --> F["UIApplication.sendEvent"]
   F --> G["UIWindow.sendEvent"]
@@ -33,11 +33,11 @@ flowchart LR
 
 1. The touch hardware produces an `IOHIDEvent` through IOKit.
 2. A system process (`backboardd`) receives HID events and decides which app and window context should get them.
-3. The event reaches the app's process over a Mach port. That wakes the **main run loop** through a source registered by UIKit.
+3. The event reaches the app's process over a Mach port. A private UIKit event-fetch thread receives it and signals a source on the **main run loop**, which wakes the main thread.
 4. UIKit wraps the data in `UITouch` objects grouped in a `UIEvent`, then calls `UIApplication.shared.sendEvent(_:)`, which passes it to the right `UIWindow`'s `sendEvent(_:)`.
 5. The window delivers each touch to the gesture recognizers attached to the touched view and its ancestors, and to the touched view's `touchesBegan`/`Moved`/`Ended`/`Cancelled`.
 
-Everything after step 3 happens on the main thread, which is why a blocked main thread makes the app ignore touches, and why touches are queued and delivered in a burst once it unblocks.
+Steps 4 and 5 happen on the main thread, which is why a blocked main thread makes the app ignore touches, and why touches are queued and delivered in a burst once it unblocks.
 
 ### Hit testing
 
@@ -228,7 +228,7 @@ final class CardWithFloatingBadge: UIView {
 ```swift
 import UIKit
 
-@objc protocol PlaybackActions {
+@MainActor @objc protocol PlaybackActions {
     func playEpisode(_ sender: Any?)
 }
 
@@ -259,7 +259,7 @@ extension CGRect {
 }
 ```
 
-### Single tap versus double tap, and a pan that only begins horizontally
+### Single tap versus double tap, and a pan that only begins vertically
 
 ```swift
 import UIKit
@@ -289,6 +289,7 @@ final class PhotoViewController: UIViewController, UIGestureRecognizerDelegate {
         case .began, .changed:
             view.transform = CGAffineTransform(translationX: 0, y: recognizer.translation(in: view).y)
         case .ended, .cancelled, .failed:
+            // Snap back. A real screen would dismiss here when the drag is long or fast enough.
             UIView.animate(withDuration: 0.25) { self.view.transform = .identity }
         default: break
         }
@@ -340,7 +341,7 @@ Button, the cell's `contentView`, the cell, the table view, then up through supe
 
 ### Q6. What is the first responder, and how do you dismiss the keyboard?
 
-The first responder is the responder that receives non-touch events first: keyboard input, presses, key commands, edit menu actions, motion and remote control events. A text field becomes first responder when it starts editing, which shows the keyboard. To dismiss it, call `resignFirstResponder()` on the field, or `view.endEditing(true)` to make any descendant resign. Scroll views can dismiss on drag with `keyboardDismissMode = .onDrag` or `.interactive`. A view can only become first responder if it overrides `canBecomeFirstResponder` to return `true` and is in a window.
+The first responder is the responder that receives non-touch events first: keyboard input, presses, key commands, edit menu actions, motion and remote control events. A text field becomes first responder when it starts editing, which shows the keyboard. To dismiss it, call `resignFirstResponder()` on the field, or `view.endEditing(true)` to make any descendant resign. Scroll views can dismiss on drag with `keyboardDismissMode = .onDrag` or `.interactive`. Text inputs already allow it; a custom view can only become first responder if it overrides `canBecomeFirstResponder` to return `true` and is in a window.
 
 ### Q7. How does a nil-targeted action find its handler, and when would you use it?
 
@@ -364,7 +365,7 @@ The tap recognizer is attached to an ancestor of the cells, so it sees every tou
 
 ### Q12. When would you override the touch methods instead of using a gesture recognizer?
 
-When you need raw, continuous touch data that does not fit a gesture: a drawing canvas, a signature pad, a custom multi-touch control, or Apple Pencil input that needs `coalescedTouches(for:)` for every sample and `predictedTouches(for:)` to hide latency. Everything else is better as a recognizer, because recognizers handle conflicts with scroll views and system gestures, can be coordinated, and integrate with accessibility. If you override, handle all four methods including `touchesCancelled`, set `isMultipleTouchEnabled` if you need several fingers, and avoid calling `super` for touches you fully handle so they do not travel up the chain twice.
+When you need raw, continuous touch data that does not fit a gesture: a drawing canvas, a signature pad, a custom multi-touch control, or Apple Pencil input that needs `coalescedTouches(for:)` for every sample and `predictedTouches(for:)` to hide latency. Everything else is better as a recognizer, because recognizers handle conflicts with scroll views and system gestures, can be coordinated, and integrate with accessibility. If you override, handle all four methods including `touchesCancelled`, set `isMultipleTouchEnabled` if you need several fingers, and avoid calling `super` for touches you fully handle so they do not also travel up the responder chain.
 
 ### Q13. How do `UIMenu`, context menus and edit menus relate?
 
@@ -372,7 +373,7 @@ When you need raw, continuous touch data that does not fit a gesture: a drawing 
 
 ### Q14. Users report that taps sometimes do nothing for a second, then several actions fire at once. What is happening?
 
-The main thread is blocked. Touch events arrive in the app through the main run loop; while the main thread is busy (synchronous network or disk work, a large JSON decode, a heavy layout pass, a lock wait), events queue up, and when the thread frees, UIKit delivers them in a burst, so several taps register together. Confirm with the Hangs instrument or MetricKit hang diagnostics (`MXHangDiagnostic`), and Xcode's hang reporting in the Organizer. Fix by moving the work off the main actor, and guard important buttons against double execution (disable while a request runs, or make the action idempotent).
+The main thread is blocked. Touch events are delivered by the main run loop; while the main thread is busy (synchronous network or disk work, a large JSON decode, a heavy layout pass, a lock wait), events queue up, and when the thread frees, UIKit delivers them in a burst, so several taps register together. Confirm with the Hangs instrument or MetricKit hang diagnostics (`MXHangDiagnostic`), and Xcode's hang reporting in the Organizer. Fix by moving the work off the main actor, and guard important buttons against double execution (disable while a request runs, or make the action idempotent).
 
 ### Q15. You are designing a map screen with a draggable bottom sheet, a map underneath that must stay interactive, and a scrollable list inside the sheet. How do you handle the touch routing?
 
@@ -403,6 +404,7 @@ extension UIResponder {
 
 // Usage inside a cell:
 // print(playButton.responderChainDescription())
+// Roughly this (UIKit inserts some private container classes):
 // UIButton -> UIView -> EpisodeCell -> UICollectionView -> UIView -> EpisodesViewController
 //   -> UINavigationController's view chain ... -> UIWindow -> UIWindowScene -> UIApplication -> AppDelegate
 // let controller = playButton.nearest(UIViewController.self)
@@ -443,13 +445,14 @@ final class TooltipOverlay: UIView {
     }
 
     @objc private func dismiss() {
+        guard superview != nil else { return } // hitTest can run twice for one touch
         onDismiss?()
         removeFromSuperview()
     }
 }
 ```
 
-Returning `nil` lets the window keep searching for the real target behind the overlay, so the underlying button still gets its tap. `hitTest` can be called more than once for one touch and for non-touch reasons, so the dismissal is deferred and guarded by the event type; removing views synchronously from inside `hitTest` is fragile.
+Returning `nil` lets the window keep searching for the real target behind the overlay, so the underlying button still gets its tap. `hitTest` can be called more than once for one touch and for non-touch reasons, so the dismissal is deferred, guarded by the event type and safe to run twice; removing views synchronously from inside `hitTest` is fragile.
 
 ### Problem 3: Swipe-to-reveal inside a horizontally scrolling carousel
 

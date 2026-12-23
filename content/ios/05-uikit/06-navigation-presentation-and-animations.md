@@ -35,7 +35,7 @@ flowchart LR
   N --> D["delegate: custom animator and interaction controller"]
 ```
 
-The swipe-back gesture is `interactivePopGestureRecognizer`. It is commonly broken by hiding the navigation bar or replacing the back button with a custom `leftBarButtonItem`; the fix is to keep the system back button and customise it (`backButtonTitle`, `backButtonDisplayMode`, `backAction` on iOS 16+) rather than replacing it, or to restore the gesture's delegate carefully. Pushing while a push is still animating is another classic source of corrupted stacks: guard against double taps.
+The swipe-back gesture from the screen edge is `interactivePopGestureRecognizer`; iOS 26 added `interactiveContentPopGestureRecognizer`, which pops from a swipe anywhere in the content. Swipe-back is commonly broken by hiding the navigation bar or replacing the back button with a custom `leftBarButtonItem`; the fix is to keep the system back button and customise it (`backButtonTitle`, `backButtonDisplayMode`, `backAction` on iOS 16+) rather than replacing it, or to restore the gesture's delegate carefully. Pushing while a push is still animating is another classic source of corrupted stacks: guard against double taps.
 
 ### Modal presentation
 
@@ -162,7 +162,7 @@ Rules: set the **model value** to the final value and add the animation with an 
 
 ### Moving with the keyboard
 
-The keyboard posts `keyboardWillShowNotification`, `keyboardWillHideNotification` and `keyboardWillChangeFrameNotification` with the end frame, the duration and the animation curve. The curve value (often 7) is not a public `UIView.AnimationCurve` case, so you convert it with `UIView.AnimationOptions(rawValue: UInt(curve) << 16)` to match the keyboard's motion exactly. Since iOS 15 `keyboardLayoutGuide` does all of this for constraint-based layouts, including floating and undocked keyboards on iPad, so prefer it and keep notifications for non-constraint work, such as adjusting a scroll view's insets or moving a layer.
+The keyboard posts `keyboardWillShowNotification`, `keyboardWillHideNotification` and `keyboardWillChangeFrameNotification` with the end frame, the duration and the animation curve. The curve value (often 7) is not a public `UIView.AnimationCurve` case, so you convert it with `UIView.AnimationOptions(rawValue: UInt(curve) << 16)` to match the keyboard's motion exactly. Since iOS 15 `keyboardLayoutGuide` does all of this for constraint-based layouts, including undocked and floating keyboards on iPad if you set `followsUndockedKeyboard`, so prefer it and keep notifications for non-constraint work, such as adjusting a scroll view's insets or moving a layer.
 
 ### Programmatic UI versus storyboards
 
@@ -267,28 +267,39 @@ final class CardPresentationController: UIPresentationController {
 
 final class CardAnimator: NSObject, UIViewControllerAnimatedTransitioning {
     let isPresenting: Bool
+    private var animator: UIViewPropertyAnimator?
     init(isPresenting: Bool) { self.isPresenting = isPresenting }
 
     func transitionDuration(using context: UIViewControllerContextTransitioning?) -> TimeInterval { 0.35 }
 
     func animateTransition(using context: UIViewControllerContextTransitioning) {
-        let key: UITransitionContextViewKey = isPresenting ? .to : .from
-        guard let view = context.view(forKey: key) else { return context.completeTransition(false) }
-        if isPresenting {
+        interruptibleAnimator(using: context).startAnimation()
+    }
+
+    // Lets an interaction controller scrub, finish or reverse the animation. UIKit can ask
+    // more than once, so return the same object for the whole transition.
+    func interruptibleAnimator(using context: UIViewControllerContextTransitioning) -> UIViewImplicitlyAnimating {
+        if let animator { return animator }
+        let isPresenting = isPresenting
+        let view = context.view(forKey: isPresenting ? .to : .from)
+        if isPresenting, let view, let presented = context.viewController(forKey: .to) {
             context.containerView.addSubview(view)
-            view.frame = context.finalFrame(for: context.viewController(forKey: .to)!)
+            view.frame = context.finalFrame(for: presented)
             view.transform = CGAffineTransform(scaleX: 0.9, y: 0.9)
             view.alpha = 0
         }
         let animator = UIViewPropertyAnimator(duration: transitionDuration(using: context), dampingRatio: 0.85) {
-            view.transform = self.isPresenting ? .identity : CGAffineTransform(scaleX: 0.9, y: 0.9)
-            view.alpha = self.isPresenting ? 1 : 0
+            view?.transform = isPresenting ? .identity : CGAffineTransform(scaleX: 0.9, y: 0.9)
+            view?.alpha = isPresenting ? 1 : 0
         }
         animator.addCompletion { _ in
             context.completeTransition(!context.transitionWasCancelled) // always, exactly once
         }
-        animator.startAnimation()
+        self.animator = animator
+        return animator
     }
+
+    func animationEnded(_ transitionCompleted: Bool) { animator = nil }
 }
 
 final class CardTransitioningDelegate: NSObject, UIViewControllerTransitioningDelegate {
@@ -306,7 +317,7 @@ final class CardTransitioningDelegate: NSObject, UIViewControllerTransitioningDe
 }
 
 // Usage: the delegate is held weakly by UIKit, so keep a strong reference.
-// let transition = CardTransitioningDelegate()
+// let transition = CardTransitioningDelegate() // a stored property, not a local
 // alert.modalPresentationStyle = .custom
 // alert.transitioningDelegate = transition
 // present(alert, animated: true)
@@ -413,7 +424,7 @@ func keyboardAnimation(from note: Notification) -> (duration: TimeInterval, opti
 > Replacing the back button with a custom `leftBarButtonItem`, or hiding the navigation bar, disables the interactive swipe-back for that screen. Customise the system back button instead (`backButtonTitle`, `backButtonDisplayMode`, `backAction`).
 
 > [!TRAP]
-> "Use `fillMode = .forwards` and `isRemovedOnCompletion = false` to keep the end state." It keeps the *presentation* at the end value while the *model* still has the old one; hit testing, later animations and layout use the wrong value, and the animation object leaks on the layer. Set the model value and animate from the old value.
+> "Use `fillMode = .forwards` and `isRemovedOnCompletion = false` to keep the end state." It keeps the *presentation* at the end value while the *model* still has the old one; hit testing, later animations and layout use the wrong value, and the animation object stays on the layer. Set the model value and animate from the old value.
 
 > [!WARNING]
 > Presenting from a controller that is already presenting, or presenting while a dismissal is still animating, fails with a console warning and nothing appears. Present from the top-most presented controller, or present in the completion of the dismissal.
@@ -462,7 +473,9 @@ Read the pan's velocity in points per second, compute the remaining distance to 
 ### Q10. What does this code print, and why?
 
 ```swift
+// In a view controller that is on screen:
 let box = UIView(frame: CGRect(x: 0, y: 0, width: 50, height: 50))
+view.addSubview(box)
 UIView.animate(withDuration: 1, animations: {
     box.alpha = 0
 }, completion: { finished in
@@ -546,7 +559,7 @@ final class SwipeDismissInteraction: UIPercentDrivenInteractiveTransition {
 // }
 ```
 
-Returning the interaction controller only while a drag is in progress is essential: if it were returned for a button-triggered dismissal, UIKit would wait for `update` calls that never come and the transition would hang. The animator from the earlier example already calls `completeTransition(!transitionWasCancelled)`, so cancellation restores the card.
+Returning the interaction controller only while a drag is in progress is essential: if it were returned for a button-triggered dismissal, UIKit would wait for `update` calls that never come and the transition would hang. The animator from the earlier example returns a property animator from `interruptibleAnimator(using:)`, so on cancel UIKit can reverse it back to the start, which restores the card, and its completion calls `completeTransition(!transitionWasCancelled)`.
 
 ### Problem 2: Push a detail screen without double pushes
 
@@ -560,12 +573,10 @@ import UIKit
 final class SafeNavigationController: UINavigationController, UINavigationControllerDelegate {
     private var isTransitioning = false
 
-    override init(rootViewController: UIViewController) {
-        super.init(rootViewController: rootViewController)
+    override func viewDidLoad() {
+        super.viewDidLoad()
         delegate = self
     }
-
-    required init?(coder: NSCoder) { fatalError() }
 
     override func pushViewController(_ viewController: UIViewController, animated: Bool) {
         guard !isTransitioning else { return } // drop pushes during an animation
@@ -581,7 +592,7 @@ final class SafeNavigationController: UINavigationController, UINavigationContro
 }
 ```
 
-The root cause is starting a second push while the first transition is running, which UIKit does not queue and which can leave the bar and the stack out of sync. Dropping pushes until `didShow` fixes it for the whole app. Also handle it at the source: the row's action can ignore taps while a request for the detail is loading. If the interactive pop is cancelled, `didShow` is still called for the controller that stays, so the flag resets correctly.
+The root cause is starting a second push while the first transition is running, which UIKit does not queue and which can leave the bar and the stack out of sync. Dropping pushes until `didShow` fixes it for the whole app. Also handle it at the source: the row's action can ignore taps while a request for the detail is loading. Only pushes set the flag, so a cancelled swipe-back, which ends without a `didShow` for a new controller, cannot leave it stuck.
 
 ### Problem 3: A pull-to-expand card with a scrubbable animation
 
