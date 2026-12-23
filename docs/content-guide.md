@@ -18,6 +18,7 @@ content/
   android/
   react-native/
   python/
+  ai-engineering/
 ```
 
 Each folder next to `platforms.json` is one **track**: a mobile platform, or another field such as Python. The code calls every track a "platform".
@@ -134,6 +135,6 @@ GitHub-style tables work and scroll sideways on small screens.
 
 ## Adding a new track
 
-1. Add an entry to `content/platforms.json`. `group` is the heading it appears under on the home page (`Mobile`, `Backend`, or a new one). Set `"status": "ready"` once it has content.
+1. Add an entry to `content/platforms.json`. `group` is the heading it appears under on the home page (`Mobile`, `Backend`, `AI`, or a new one). Set `"status": "ready"` once it has content.
 2. Create `content/<track-id>/NN-section/_section.md` and topic files.
 3. Run `npm run dev` and open the track.

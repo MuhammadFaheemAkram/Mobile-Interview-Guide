@@ -21,7 +21,7 @@ export function HomePage() {
         </h1>
         <p className="mt-5 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
           Concepts, internals, interview questions with full answers, design patterns, concurrency, testing, CI/CD and
-          system design, for mobile and Python backend engineers. Each topic loads on its own, works offline once opened,
+          system design, for mobile, Python backend and AI engineers. Each topic loads on its own, works offline once opened,
           and reads well on a phone, a tablet or a laptop.
         </p>
       </section>

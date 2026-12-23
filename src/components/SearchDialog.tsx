@@ -67,6 +67,7 @@ const EXAMPLES: Record<string, string[]> = {
   flutter: ['isolates', 'keys', 'riverpod', 'ride hailing'],
   ios: ['actors', 'retain cycle', 'diffable', 'ride hailing'],
   python: ['asyncio', 'GIL', 'N+1', 'dependency injection'],
+  'ai-engineering': ['tool calling', 'RAG', 'prompt injection', 'evals'],
 };
 const DEFAULT_EXAMPLES = ['concurrency', 'dependency injection', 'testing', 'system design'];
 
