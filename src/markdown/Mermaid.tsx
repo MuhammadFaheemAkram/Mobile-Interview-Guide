@@ -35,7 +35,15 @@ function smallestWidth(svg: string): number | undefined {
 /** Tighter spacing on a narrow screen, so more of a diagram fits before it has to scroll. */
 const NARROW = '(max-width: 640px)';
 const COMPACT = {
-  flowchart: { nodeSpacing: 24, rankSpacing: 36, padding: 8, wrappingWidth: 130, diagramPadding: 4 },
+  flowchart: {
+    nodeSpacing: 24,
+    rankSpacing: 36,
+    padding: 8,
+    wrappingWidth: 130,
+    diagramPadding: 4,
+    // With so little room between ranks, a group's name would sit under its first box.
+    subGraphTitleMargin: { top: 2, bottom: 10 },
+  },
   sequence: { width: 110, actorMargin: 16, diagramMarginX: 8, messageFontSize: 14, actorFontSize: 14 },
 };
 

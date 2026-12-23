@@ -101,6 +101,11 @@ pre {
 .article :not(pre) > code::after {
   content: none;
 }
+/* Quotes in the text bring their own quotation marks. */
+.article.prose blockquote p:first-of-type::before,
+.article.prose blockquote p:last-of-type::after {
+  content: none;
+}
 .article li::marker {
   @apply text-slate-400 dark:text-slate-500;
 }
