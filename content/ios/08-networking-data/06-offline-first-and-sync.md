@@ -50,7 +50,7 @@ flowchart TD
   InFlight -->|"server accepts"| Done["Deleted from outbox"]
   InFlight -->|"timeout or transient error, retry with same key"| Pending
   InFlight -->|"409 with server copy"| Conflict["Conflict"]
-  Conflict -->|"merged, new base version"| Pending
+  Conflict -->|"merged, new base version and key"| Pending
   InFlight -->|"permanent 4xx"| Rejected["Rejected"]
   Rejected -->|"revert local change, notify user"| Done
 ```
@@ -75,13 +75,13 @@ To receive remote changes the client asks "what changed since my checkpoint?".
 | `updatedAt > lastSeen` | Filter by timestamp | Clock skew, equal timestamps, long transactions commit late and are missed |
 | **Opaque delta token** | Server returns changes after a monotonic change sequence, plus a new token | Requires server support; token can expire |
 
-Prefer an opaque **delta token** (CloudKit's `CKServerChangeToken` is the same idea): the server keeps a change log ordered by a monotonic sequence, returns a page of changes and a token, and the client stores the token **in the same transaction** that applies the page, so a crash never skips or double-applies changes. If the token is too old (the server compacted its log), the server answers with something like 410 Gone, and the client falls back to a full resync, merging rather than wiping local pending changes.
+Prefer an opaque **delta token** (CloudKit's `CKServerChangeToken` is the same idea): the server keeps a change log ordered by a monotonic sequence, returns a page of changes and a token, and the client stores the token **in the same transaction** that applies the page, so a crash never skips or double-applies changes. If the token is too old (the server compacted its log), the server answers with something like 410 Gone, and the client falls back to a full resync, merging rather than wiping local pending changes. A full list has no tombstones for old deletes, so the client also removes local rows that the server no longer lists, unless they have unsent edits.
 
 Deletes must be explicit **tombstones** in the change feed, kept on the server long enough for every client to see them. Without tombstones, a deleted row never appears in a delta and lives on every device forever.
 
 ### Conflict resolution
 
-A conflict happens when the same record changed locally and on the server since the client's base version. Detect it with **optimistic concurrency**: each push carries the base version (or an `If-Match` ETag); if the server's version differs, it returns 409 with its current copy.
+A conflict happens when the same record changed locally and on the server since the client's base version. Detect it with **optimistic concurrency**: each push carries the base version (or an `If-Match` ETag); if the server's version differs, it returns 409 (412 is the standard status for a failed `If-Match`) with its current copy.
 
 | Strategy | How | Good for | Risk |
 | --- | --- | --- | --- |
@@ -98,7 +98,7 @@ A **three-way merge** needs the base: the server state the local edit started fr
 
 ### Optimistic UI and rollback
 
-The UI shows the local result immediately because the local write is real. Each record carries a sync status so the UI can show a subtle pending indicator if the product wants it. When the server **rejects** an operation permanently (validation failure, permission revoked), the engine must roll back: restore the last server state from the stored base (or delete a locally created record), remove the outbox entry, and tell the user what happened in context ("Couldn't save the change to 'Q3 plan': you no longer have access"). When the server **corrects** a value (it normalised a phone number, or a merge changed a field), the pull or the push response overwrites the local copy and the UI updates through observation.
+The UI shows the local result immediately because the local write is real. Each record carries a sync status so the UI can show a subtle pending indicator if the product wants it. When the server **rejects** an operation permanently (validation failure, permission revoked), the engine must roll back: restore the last server state from the stored base (or delete a locally created record), remove the outbox entry and any later ones built on it, and tell the user what happened in context ("Couldn't save the change to 'Q3 plan': you no longer have access"). When the server **corrects** a value (it normalised a phone number, or a merge changed a field), the pull or the push response overwrites the local copy and the UI updates through observation.
 
 ### Background sync on iOS
 
@@ -176,11 +176,11 @@ final class TodoItem {
 
 @Model
 final class OutboxEntry {
-    var key: UUID                   // idempotency key, fixed at creation
+    var key: UUID                   // idempotency key, the same on every retry of this payload
     var entityID: UUID
     var operation: String           // "upsert" or "delete"
     var payload: Data               // encoded TodoFields
-    var base: Data?                 // server state the edit started from, for three-way merge
+    var base: Data?                 // state the edit started from, for three-way merge
     var baseVersion: Int
     var sequence: Int
     var attempts: Int
@@ -233,24 +233,23 @@ actor TodoStore {
         let before = item.fields
         item.isDone = done
         item.hasPendingChanges = true
-        try enqueue(item, operation: "upsert", serverStateBeforeEdit: before)
+        try enqueue(item, operation: "upsert", stateBeforeEdit: before)
         try modelContext.save()
     }
 
-    private func enqueue(_ item: TodoItem, operation: String, serverStateBeforeEdit: TodoFields? = nil) throws {
+    private func enqueue(_ item: TodoItem, operation: String, stateBeforeEdit: TodoFields? = nil) throws {
         let payload = try encoder.encode(item.fields)
         let entityID = item.id
-        // Coalesce into an unsent entry for the same entity: never into one already attempted.
-        var descriptor = FetchDescriptor<OutboxEntry>(predicate: #Predicate<OutboxEntry> {
-            $0.entityID == entityID && $0.attempts == 0
-        })
+        // Coalesce into the newest entry for the same entity, but never into one already attempted.
+        var descriptor = FetchDescriptor<OutboxEntry>(
+            predicate: #Predicate<OutboxEntry> { $0.entityID == entityID },
+            sortBy: [SortDescriptor(\.sequence, order: .reverse)])
         descriptor.fetchLimit = 1
-        if let existing = try modelContext.fetch(descriptor).first, existing.operation == operation {
-            existing.payload = payload               // base and key stay from the first edit
+        if let last = try modelContext.fetch(descriptor).first, last.attempts == 0, last.operation == operation {
+            last.payload = payload                   // base and key stay from the first edit
             return
         }
-        var base: Data?
-        if item.serverVersion > 0, let before = serverStateBeforeEdit { base = try encoder.encode(before) }
+        let base = try stateBeforeEdit.map { try encoder.encode($0) }   // nil only for a create
         modelContext.insert(OutboxEntry(entityID: entityID, operation: operation, payload: payload,
                                         base: base, baseVersion: item.serverVersion,
                                         sequence: try nextSequence()))
@@ -270,7 +269,7 @@ actor TodoStore {
 }
 ```
 
-For brevity the base is captured from the state before the first unsynced edit; a production version keeps a "last synced" shadow copy per entity so the base is always the server's state.
+The base is the state just before the edit: the server's state, or the payload of an earlier entry that is still being sent. Many apps keep a "last synced" shadow copy per entity instead. For brevity local deletes are left out: they would mark the row as deleted (a local tombstone) and enqueue a `delete` entry, so that a pulled change cannot bring the row back before the delete is sent.
 
 ### Applying server results: acknowledge, merge, revert, pull
 
@@ -287,7 +286,7 @@ struct RemoteTodo: Codable, Sendable {
 
 /// Three-way, field-level merge. Same-field conflicts: the server wins, by agreement with the backend.
 func merge(base: TodoFields?, local: TodoFields, remote: TodoFields) -> TodoFields {
-    guard let base else { return remote }            // no base: cannot tell who changed what
+    guard let base else { return remote }            // no base: cannot tell who changed what, so never overwrite the server
     return TodoFields(
         title: local.title != base.title && remote.title == base.title ? local.title : remote.title,
         isDone: local.isDone != base.isDone && remote.isDone == base.isDone ? local.isDone : remote.isDone
@@ -296,70 +295,71 @@ func merge(base: TodoFields?, local: TodoFields, remote: TodoFields) -> TodoFiel
 
 extension TodoStore {
     func pendingOperations() throws -> [PendingOperation] {
-        try modelContext.fetch(FetchDescriptor<OutboxEntry>(sortBy: [SortDescriptor(\.sequence)])).map {
-            PendingOperation(key: $0.key, entityID: $0.entityID, operation: $0.operation,
-                             payload: $0.payload, baseVersion: $0.baseVersion, schemaVersion: $0.schemaVersion)
-        }
+        try modelContext.fetch(FetchDescriptor<OutboxEntry>(sortBy: [SortDescriptor(\.sequence)])).map(snapshot)
     }
 
-    func markAttempt(_ key: UUID) throws {
-        try entry(key)?.attempts += 1
-        try modelContext.save()                      // persisted before sending: no coalescing into it later
+    /// Marks the oldest entry as attempted and returns it, in one step: with an `await` in between,
+    /// a new edit could coalesce into an entry whose old payload is already on its way.
+    func beginNextOperation() throws -> PendingOperation? {
+        var descriptor = FetchDescriptor<OutboxEntry>(sortBy: [SortDescriptor(\.sequence)])
+        descriptor.fetchLimit = 1
+        guard let entry = try modelContext.fetch(descriptor).first else { return nil }
+        entry.attempts += 1
+        try modelContext.save()                      // persisted before sending
+        return snapshot(entry)
+    }
+
+    private func snapshot(_ entry: OutboxEntry) -> PendingOperation {
+        PendingOperation(key: entry.key, entityID: entry.entityID, operation: entry.operation,
+                         payload: entry.payload, baseVersion: entry.baseVersion, schemaVersion: entry.schemaVersion)
     }
 
     func acknowledge(_ key: UUID, version: Int) throws {
         guard let entry = try entry(key) else { return }
-        let entityID = entry.entityID
-        modelContext.delete(entry)
-        let remaining = try modelContext.fetchCount(FetchDescriptor<OutboxEntry>(
-            predicate: #Predicate<OutboxEntry> { $0.entityID == entityID }))
-        if let item = try fetchItem(entityID) {
+        let later = try entries(for: entry.entityID).filter { $0.key != key }
+        for next in later { next.baseVersion = version }   // edits made during the push build on it
+        if let item = try fetchItem(entry.entityID) {
             item.serverVersion = version
-            item.hasPendingChanges = remaining > 0
+            item.hasPendingChanges = !later.isEmpty
             item.syncError = nil
         }
+        modelContext.delete(entry)
         try modelContext.save()
     }
 
     /// Server returned 409 with its current copy: merge and requeue against the new base.
     func resolveConflict(_ key: UUID, server: RemoteTodo) throws {
-        guard let entry = try entry(key), let item = try fetchItem(server.id) else { return }
-        let decoder = JSONDecoder()
-        let base = try entry.base.map { try decoder.decode(TodoFields.self, from: $0) }
-        let merged = merge(base: base, local: item.fields, remote: server.fields)
-        item.fields = merged
-        item.serverVersion = server.version
-        entry.payload = try JSONEncoder().encode(merged)
-        entry.base = try JSONEncoder().encode(server.fields)
-        entry.baseVersion = server.version
-        try modelContext.save()                      // same key: the server never applied the rejected attempt
+        if let item = try fetchItem(server.id), !server.isDeleted {
+            try rebase(item, onto: server)
+        } else {
+            try removeRecord(server.id)              // delete wins, the same rule as in apply
+        }
+        try modelContext.save()
     }
 
     /// Permanent rejection: restore the last server state, or remove a record the server never accepted.
     func rejectAndRevert(_ key: UUID, reason: String) throws {
-        guard let entry = try entry(key), let item = try fetchItem(entry.entityID) else { return }
-        if entry.baseVersion == 0 {
-            modelContext.delete(item)
-        } else if let base = entry.base {
+        guard let entry = try entry(key) else { return }
+        if let item = try fetchItem(entry.entityID), item.serverVersion > 0, let base = entry.base {
             item.fields = try JSONDecoder().decode(TodoFields.self, from: base)
             item.syncError = reason
             item.hasPendingChanges = false
+            // Later edits of this record were built on the rejected one, so they go too.
+            for entry in try entries(for: item.id) { modelContext.delete(entry) }
+        } else {
+            try removeRecord(entry.entityID)
         }
-        modelContext.delete(entry)
         try modelContext.save()
     }
 
     /// Applies one pulled page. Records with pending local edits are merged, not overwritten.
     func apply(_ changes: [RemoteTodo]) throws {
         for remote in changes {
-            let local = try fetchItem(remote.id)
             if remote.isDeleted {
-                if let local { modelContext.delete(local) }   // delete wins; drop pending edits for it
-                let id = remote.id
-                try modelContext.delete(model: OutboxEntry.self, where: #Predicate { $0.entityID == id })
+                try removeRecord(remote.id)          // delete wins; drop pending edits for it
                 continue
             }
-            guard let local else {
+            guard let local = try fetchItem(remote.id) else {
                 let item = TodoItem(id: remote.id, title: remote.fields.title)
                 item.fields = remote.fields
                 item.serverVersion = remote.version
@@ -369,13 +369,40 @@ extension TodoStore {
             }
             guard remote.version > local.serverVersion else { continue }   // already have it
             if local.hasPendingChanges {
-                // Keep the local edit; the push will conflict and merge against this version.
+                try rebase(local, onto: remote)      // skipping it would lose it: the token moves on
                 continue
             }
             local.fields = remote.fields
             local.serverVersion = remote.version
         }
         try modelContext.save()
+    }
+
+    /// Merges a newer server copy into a record with unsent edits, as one new push against that copy.
+    private func rebase(_ item: TodoItem, onto server: RemoteTodo) throws {
+        let pending = try entries(for: item.id)
+        guard let first = pending.first, let last = pending.last else { return }
+        let base = try first.base.map { try JSONDecoder().decode(TodoFields.self, from: $0) }
+        let merged = merge(base: base, local: item.fields, remote: server.fields)
+        item.fields = merged
+        item.serverVersion = server.version
+        first.operation = last.operation             // an edit followed by a delete is still a delete
+        first.payload = try JSONEncoder().encode(merged)
+        first.base = try JSONEncoder().encode(server.fields)
+        first.baseVersion = server.version
+        first.key = UUID()                           // new payload, so a new request with a new key
+        first.attempts = 0
+        for entry in pending.dropFirst() { modelContext.delete(entry) }   // item.fields already has their edits
+    }
+
+    private func removeRecord(_ id: UUID) throws {
+        for entry in try entries(for: id) { modelContext.delete(entry) }
+        if let item = try fetchItem(id) { modelContext.delete(item) }
+    }
+
+    private func entries(for id: UUID) throws -> [OutboxEntry] {
+        try modelContext.fetch(FetchDescriptor<OutboxEntry>(
+            predicate: #Predicate<OutboxEntry> { $0.entityID == id }, sortBy: [SortDescriptor(\.sequence)]))
     }
 
     private func entry(_ key: UUID) throws -> OutboxEntry? {
@@ -432,22 +459,25 @@ actor SyncEngine {
         }
         let task = Task { try await self.runPasses() }
         running = task
-        defer { running = nil }
         try await task.value
     }
 
+    func cancel() { running?.cancel() }              // when background time runs out
+
     private func runPasses() async throws {
+        // Cleared here, with no await after the last check of the flag, so no request is lost.
+        defer { running = nil }
         repeat {
             needsAnotherPass = false
             try await push()
             try await pull()
-        } while needsAnotherPass
+        } while needsAnotherPass && !Task.isCancelled
     }
 
     private func push() async throws {
-        for op in try await store.pendingOperations() {
+        // Read the next entry each time: an acknowledgement or a merge changes the ones behind it.
+        while let op = try await store.beginNextOperation() {
             try Task.checkCancellation()
-            try await store.markAttempt(op.key)
             // A thrown transport error stops the loop: later operations must not overtake this one.
             switch try await api.push(op) {
             case .accepted(let version): try await store.acknowledge(op.key, version: version)
@@ -471,13 +501,13 @@ actor SyncEngine {
             }
         } catch SyncAPIError.tokenExpired {
             defaults.removeObject(forKey: "todo.deltaToken")
-            needsAnotherPass = true                  // full resync; pending local edits are kept
+            needsAnotherPass = true                  // full resync; also drop clean rows the server no longer lists
         }
     }
 }
 ```
 
-Storing the token in `UserDefaults` after the page is applied means a crash in between re-applies the page on the next run, which is harmless because `apply` skips versions it already has. Storing the token in the database inside the same save makes the guarantee exact; that is the version to describe in an interview.
+Storing the token in `UserDefaults` after the page is applied means a crash in between re-applies the page on the next run, which is harmless because `apply` skips versions it already has. Storing the token in the database inside the same save makes the guarantee exact; that is the version to describe in an interview. A merged conflict stays first in the outbox and is pushed again at once; in production, cap the attempts per entry so that one record cannot loop.
 
 ### Triggers: foreground, connectivity, background refresh and silent push
 
@@ -500,10 +530,15 @@ struct TodoApp: App {
                 if phase == .active { Task { try? await AppEnvironment.shared.engine.sync() } }
                 if phase == .background { scheduleAppRefresh() }
             }
-            // Requires "com.example.todo.refresh" in BGTaskSchedulerPermittedIdentifiers.
+            // Requires the Background fetch mode and the identifier in BGTaskSchedulerPermittedIdentifiers.
             .backgroundTask(.appRefresh("com.example.todo.refresh")) {
                 scheduleAppRefresh()                 // keep the chain going
-                try? await AppEnvironment.shared.engine.sync()
+                let engine = AppEnvironment.shared.engine
+                await withTaskCancellationHandler {
+                    try? await engine.sync()
+                } onCancel: {                        // out of time: stop cleanly
+                    Task { await engine.cancel() }
+                }
             }
     }
 }
@@ -536,6 +571,7 @@ final class AppEnvironment: @unchecked Sendable {
 
     private init() {
         container = try! ModelContainer(for: TodoItem.self, OutboxEntry.self)
+        // A model actor created on the main thread can end up working there: in production, create it off the main thread.
         engine = SyncEngine(store: TodoStore(modelContainer: container), api: LiveSyncAPI())
         let engine = self.engine
         monitor.pathUpdateHandler = { path in
@@ -613,7 +649,7 @@ actor FakeServer: SyncAPI {
 > "I call the API and, on success, save to the database." That is online-first with a cache. Offline, the user's action fails; on a crash between the two steps, data is lost or duplicated. Write locally with an outbox entry first.
 
 > [!TRAP]
-> "I generate the idempotency key when sending." A retry after an app restart generates a new key and the server applies the operation twice. The key is created with the outbox entry and never changes.
+> "I generate the idempotency key when sending." A retry after an app restart generates a new key and the server applies the operation twice. The key is created with the outbox entry, saved with it, and reused on every retry.
 
 > [!WARNING]
 > Pulling with `updatedAt > lastSync` misses rows written by long transactions and suffers clock skew between servers. Use a server-issued delta token over a monotonic change sequence, with tombstones for deletes.
@@ -654,19 +690,19 @@ Client-generated IDs make most operations idempotent by design. If the client cr
 
 The client stores an opaque delta token and asks the server for changes after it. The server keeps a change log ordered by a monotonic sequence and returns pages of changed records (including tombstones for deletes), each page with a new token and a has-more flag. The client applies a page and stores the new token in the same local transaction, so a crash can only re-apply a page, which is safe because applying checks versions.
 
-Edge cases: records with pending local edits are merged rather than overwritten; tombstones delete locally and drop pending edits according to the agreed rule; a 410 for an expired token triggers a full resync that merges with local pending work instead of wiping; very large initial syncs are paged and resumable, with the UI usable as soon as the first page lands. Avoid `updatedAt` filters: clock skew and long-running transactions make them miss rows. Silent pushes can carry "something changed" hints so pulls happen sooner, but never the data itself.
+Edge cases: records with pending local edits are merged rather than overwritten; tombstones delete locally and drop pending edits according to the agreed rule; a 410 for an expired token triggers a full resync that merges with local pending work instead of wiping, and removes clean local rows the server no longer lists; very large initial syncs are paged and resumable, with the UI usable as soon as the first page lands. Avoid `updatedAt` filters: clock skew and long-running transactions make them miss rows. Silent pushes can carry "something changed" hints so pulls happen sooner, but never the data itself.
 
 ### Q5. Compare conflict resolution strategies.
 
 **Last-write-wins** keeps the record with the latest timestamp or arrival: trivial, but silently drops the other edit, so it suits single-user settings. **Server authority** always keeps the server copy and discards or re-applies client edits: right for data with business rules (stock levels, prices, booking slots). **Field-level three-way merge** compares local and remote against the common base and keeps non-overlapping edits from both, with a rule for same-field conflicts: a good default for records edited by several people or devices. **Domain-specific rules** per field (sum counters, union tags, earliest timestamp wins) capture business meaning. **CRDTs** converge mathematically without coordination and suit collaborative editing. **Asking the user** is a last resort for high-value documents.
 
-Conflicts are detected with optimistic concurrency: each push carries the base version or an `If-Match` ETag, and the server returns 409 with its copy on mismatch. The senior point is that the strategy is a product decision expressed in code, chosen per entity and often per field, and agreed with the backend so both sides implement the same rule.
+Conflicts are detected with optimistic concurrency: each push carries the base version or an `If-Match` ETag, and the server returns 409 (or 412 for a failed `If-Match`) with its copy on mismatch. The senior point is that the strategy is a product decision expressed in code, chosen per entity and often per field, and agreed with the backend so both sides implement the same rule.
 
 ### Q6. How does a field-level merge know which side changed which field?
 
 It needs the **base**: the version both sides started from. When the user first edits a record locally, store the server state it was based on, either in the outbox entry or as a "last synced" shadow copy of the record. When a conflict arrives with the server's current copy, compare per field: if local differs from base and remote equals base, the user changed it, take local; if remote differs and local equals base, the server changed it, take remote; if both differ from base and from each other, both changed it, apply the tie-break (server wins, latest wins, or a domain rule); if both made the same change, there is nothing to resolve.
 
-Without a base you can only do whole-record last-write-wins, because "different" does not tell you who changed what. After merging, send the merged result as a new push against the server's version, with the same idempotency key since the rejected attempt was never applied. Per-field merges suit forms; collections inside a record (a list of checklist items) need element-level identity and their own rules, which is where CRDT-style sets help.
+Without a base you can only do whole-record last-write-wins, because "different" does not tell you who changed what. After merging, send the merged result as a new push against the server's version, with a new idempotency key, because the payload changed and the server may replay the stored 409 for the old one. Per-field merges suit forms; collections inside a record (a list of checklist items) need element-level identity and their own rules, which is where CRDT-style sets help.
 
 ### Q7. What are CRDTs, and when are they worth it on mobile?
 
@@ -702,7 +738,7 @@ On the client, outbox entries record the payload schema version. After an update
 
 It depends on the agreed rule, and the interview answer is to name the options and choose per entity. **Delete wins**: the pull delivers a tombstone, the client deletes the local record and drops its pending edits, and optionally tells the user ("This task was deleted by Alex"). Simple and predictable; risks losing a meaningful edit. **Edit resurrects**: the push of the edit recreates the record on the server, which suits personal data where an accidental delete on another device should be recoverable. **Ask or archive**: move the edited record to a "conflicts" or "recovered" area.
 
-Mechanically, the client sees it in one of two ways: the pull's tombstone arrives first, or the push gets a 404 or 410 for that entity. Both paths must lead to the same rule, or behaviour depends on timing. Tombstones on the server must be retained long enough for offline clients to see them, otherwise a client returning after months can resurrect deleted data by accident.
+Mechanically, the client sees it in one of two ways: the pull's tombstone arrives first, or the push fails for that entity (a 404 or 410, or a conflict whose server copy is a tombstone). Both paths must lead to the same rule, or behaviour depends on timing. Tombstones on the server must be retained long enough for offline clients to see them, otherwise a client returning after months can resurrect deleted data by accident.
 
 ### Q13. How do you test offline behaviour?
 
@@ -714,7 +750,7 @@ At several levels. **Unit tests** of the sync engine against a fake transport wi
 
 Clarify first: how many records per technician, attachments (photos), how long offline (hours or days), who else edits the same job, and what must never happen (two technicians closing the same job, losing photos).
 
-Design: the app downloads the day's jobs, checklists and reference data in the morning (on Wi-Fi, with a `BGProcessingTask` overnight as a fallback). All data lives in a local database: SwiftData or GRDB, with Data Protection that allows background access. Each inspection answer writes the entity and an outbox entry in one transaction; photos are written to Application Support immediately, excluded from backup, referenced by outbox entries and uploaded with a background `URLSession` from files, resumable. The sync engine pushes in order with idempotency keys, then pulls job changes with a delta token. Conflicts: checklist answers merge field-level, job status is server authority (a job reassigned by dispatch wins, and the technician is told), signatures and photos are append-only so they never conflict. The UI shows per-job sync status and a global "3 items waiting to upload" indicator. Observability: outbox depth and age per device, so support can see a technician whose data has not synced for a day.
+Design: the app downloads the day's jobs, checklists and reference data in the morning (on Wi-Fi, with a `BGProcessingTask` overnight as a fallback). All data lives in a local database: SwiftData or GRDB, with Data Protection that allows background access. Each inspection answer writes the entity and an outbox entry in one transaction; photos are written to Application Support immediately, excluded from backup only once uploaded (until then they are the only copy), referenced by outbox entries and uploaded with a background `URLSession` from files, resumable. The sync engine pushes in order with idempotency keys, then pulls job changes with a delta token. Conflicts: checklist answers merge field-level, job status is server authority (a job reassigned by dispatch wins, and the technician is told), signatures and photos are append-only so they never conflict. The UI shows per-job sync status and a global "3 items waiting to upload" indicator. Observability: outbox depth and age per device, so support can see a technician whose data has not synced for a day.
 
 > [!SENIOR]
 > Call out the human side: technicians will force-quit the app, run out of storage and change phones. Show storage warnings before photos fail, block sign-out while the outbox is not empty, and give support a way to export the outbox for recovery. Those decisions prevent more data loss than any merge algorithm.
@@ -787,8 +823,10 @@ actor SyncScheduler {
     /// Call after every local write. Restarts the timer; only the last call in a burst fires.
     func schedule() {
         pending?.cancel()
-        pending = Task { [delay, action] in
+        pending = Task {
             do { try await Task.sleep(for: delay) } catch { return }   // cancelled by a newer call
+            guard !Task.isCancelled else { return }                    // replaced just as it woke up
+            pending = nil                                              // a newer call must not cancel a running sync
             await action()
         }
     }
@@ -811,7 +849,7 @@ Debouncing lives here; single-flight lives in `SyncEngine.sync()`, which folds c
 
 - Offline-first: the local database is the UI's source of truth; the network is reconciled in the background by a sync engine.
 - The outbox pattern solves the dual write problem: entity change and outbox entry in one local transaction, sent in order, deleted on acknowledgement.
-- Idempotency keys are generated at edit time and never change; client-generated UUIDs make creates naturally idempotent.
+- Idempotency keys are generated at edit time and reused on every retry; client-generated UUIDs make creates naturally idempotent.
 - Pull with an opaque delta token over a monotonic change log, store the token with the applied page, use tombstones, and fall back to a merging full resync on expiry.
 - Detect conflicts with base versions or ETags; resolve per entity and field: last-write-wins, server authority, three-way merge, domain rules or CRDTs.
 - Optimistic UI is free with a local source of truth; rollback only on permanent rejection, using the stored base.

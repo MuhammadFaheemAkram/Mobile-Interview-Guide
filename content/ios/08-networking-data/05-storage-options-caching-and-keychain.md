@@ -60,7 +60,7 @@ The Keychain is an encrypted database managed by the `securityd` daemon. Your ap
 
 Items are encrypted with keys derived from the device's hardware key and, for most accessibility classes, the user's passcode, inside the Secure Enclave-protected key hierarchy. Each item's **accessibility** decides when it can be decrypted:
 
-| `kSecAttrAccessible` | Readable | Migrates to a new device via backup |
+| `kSecAttrAccessible` | Readable | Migrates to a new device via an encrypted backup |
 | --- | --- | --- |
 | `WhenUnlocked` (default) | Only while the device is unlocked | Yes |
 | `AfterFirstUnlock` | After the first unlock since boot, including while locked later | Yes |
@@ -74,7 +74,7 @@ Choose by when the secret is needed. A refresh token used by background refresh 
 
 **Access groups** (`kSecAttrAccessGroup`, with the keychain-access-groups or app group entitlement) let apps and extensions from the same team share items. **`kSecAttrSynchronizable`** syncs an item through iCloud Keychain to the user's other devices.
 
-Keychain items are not deleted when the app is uninstalled. A reinstalled app can find a token from the previous install; many apps clear the Keychain on first launch by checking a flag in `UserDefaults`, which is deleted on uninstall.
+Keychain items are not deleted when the app is uninstalled. A reinstalled app can find a token from the previous install; many apps clear the Keychain on first launch by checking a flag in `UserDefaults`, which is deleted on uninstall. Check it only when protected data is available: before the first unlock after a reboot (a push or a prewarmed launch), `UserDefaults` can read as empty, and the check would log the user out.
 
 ### Data Protection
 
@@ -87,7 +87,7 @@ Every file is encrypted with a per-file key, wrapped by a **class key** that dep
 | `.completeUntilFirstUserAuthentication` | After the first unlock since boot | The default for app files |
 | `.none` | Always | Protected only by the hardware key |
 
-You set it with `Data.write(to:options: .completeFileProtection)`, `FileManager.setAttributes`, or as a default for the app with the Data Protection entitlement. The trade-off is availability versus protection: making your database `.complete` means a background refresh, silent push handler or background URLSession completion cannot open it while the device is locked, and you get errors such as `SQLITE_AUTH` or "file is encrypted" in production only. `UIApplication.isProtectedDataAvailable` and `protectedDataWillBecomeUnavailable` notifications tell you the current state.
+You set it with `Data.write(to:options: .completeFileProtection)`, `FileManager.setAttributes`, or as a default for the app with the Data Protection entitlement. The trade-off is availability versus protection: making your database `.complete` means a background refresh, silent push handler or background URLSession completion cannot open it while the device is locked, and you get errors such as `SQLITE_AUTH` ("authorization denied") or `SQLITE_IOERR` in production only. `UIApplication.isProtectedDataAvailable` and `protectedDataWillBecomeUnavailable` notifications tell you the current state.
 
 ### NSCache versus a dictionary
 
@@ -103,7 +103,7 @@ A Swift `Dictionary` used as a cache has none of this: you must lock it, bound i
 
 ### Decoded image cost
 
-An image's memory cost is its **decoded** bitmap, not its file size: width × height × 4 bytes in sRGB. A 4000 × 3000 photo is about 48 MB decoded, even if the JPEG is 3 MB. Displaying it in a 100 × 100 point thumbnail on a 3x screen needs a 300 × 300 bitmap, about 360 KB. Downsampling with ImageIO (`CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceThumbnailMaxPixelSize`) decodes straight to the target size without ever allocating the full bitmap. `UIImage.preparingThumbnail(of:)` and `byPreparingForDisplay()` (iOS 15+) do similar work and also decode ahead of time, off the main thread, so the first render does not decode on the main thread.
+An image's memory cost is its **decoded** bitmap, not its file size: width × height × 4 bytes in sRGB. A 4000 × 3000 photo is about 48 MB decoded, even if the JPEG is 3 MB. Displaying it in a 100 × 100 point thumbnail on a 3x screen needs a 300 × 300 bitmap, about 360 KB. Downsampling with ImageIO (`CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceThumbnailMaxPixelSize`) decodes straight to the target size without ever allocating the full bitmap. `UIImage.preparingThumbnail(of:)` (iOS 15+) also returns a decoded image at a smaller size. `byPreparingForDisplay()` only decodes ahead of time, at full size: it avoids decoding on the main thread at first render, not the memory cost.
 
 ### Two-tier image cache
 
@@ -204,6 +204,7 @@ struct Keychain: Sendable {
 }
 
 // Clear secrets left over from a previous install (UserDefaults is wiped on uninstall, the Keychain is not).
+// Call it only when UIApplication.shared.isProtectedDataAvailable: before first unlock the flag can read as false.
 func clearKeychainOnFreshInstall(_ keychain: Keychain) {
     let defaults = UserDefaults.standard
     guard !defaults.bool(forKey: "hasLaunchedBefore") else { return }
@@ -243,10 +244,17 @@ enum BiometricVault {
         guard status == errSecSuccess else { throw Keychain.KeychainError.status(status) }
     }
 
-    /// Shows the Face ID prompt. SecItemCopyMatching blocks until the user responds,
-    /// so this runs on the concurrent pool, never on the main actor.
-    @concurrent
+    /// Shows the Face ID prompt. SecItemCopyMatching blocks its thread until the user responds, so it runs
+    /// on a dispatch queue: never on the main actor, and not on Swift concurrency's small thread pool.
     static func read(account: String) async throws -> Data? {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(with: Result { try readBlocking(account: account) })
+            }
+        }
+    }
+
+    private nonisolated static func readBlocking(account: String) throws -> Data? {
         let context = LAContext()
         context.localizedReason = "Unlock your saved card"
         let query: [String: Any] = [
@@ -313,7 +321,8 @@ import ImageIO
 import UIKit
 
 /// Decodes straight to the display size: memory is proportional to the target, not the source.
-func downsample(_ data: Data, to pointSize: CGSize, scale: CGFloat) -> UIImage? {
+/// The limit applies to the longer side, so an image that fills a cell by cropping needs a larger pointSize.
+nonisolated func downsample(_ data: Data, to pointSize: CGSize, scale: CGFloat) -> UIImage? {
     let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary   // do not decode the full image
     guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
     let maxPixels = max(pointSize.width, pointSize.height) * scale
@@ -335,7 +344,7 @@ import CryptoKit
 import UIKit
 
 /// NSCache is documented as thread-safe, so this wrapper can be used without an actor hop.
-final class MemoryImageCache: @unchecked Sendable {
+nonisolated final class MemoryImageCache: @unchecked Sendable {
     private let cache = NSCache<NSString, UIImage>()
     init(megabytes: Int) { cache.totalCostLimit = megabytes * 1024 * 1024 }
 
@@ -379,10 +388,13 @@ actor ImagePipeline {
                 // Touch the file so trimming keeps recently used images (manual LRU).
                 try? FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: file.path)
             } else {
-                data = try await session.data(from: url).0
+                let (body, response) = try await session.data(from: url)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                data = body                             // never cache an error page as an image
                 try? data.write(to: file, options: .atomic)
             }
             guard let image = await Self.decode(data, size: size, scale: scale) else {
+                try? FileManager.default.removeItem(at: file)   // corrupt file: download again next time
                 throw URLError(.cannotDecodeContentData)
             }
             return image
@@ -409,7 +421,7 @@ actor ImagePipeline {
 }
 ```
 
-The shared download task is unstructured, so a reused cell cancelling its own `Task` stops waiting without cancelling the download other cells need. Disk trimming is Problem 2 below.
+The shared download task is unstructured, so a reused cell that cancels its own `Task` does not cancel the download other cells need. Awaiting `task.value` does not return early on cancellation, though, so the cell must check `Task.isCancelled` (or the URL it now shows) before it sets the image. Disk trimming is Problem 2 below.
 
 ## Pitfalls and interview traps
 
@@ -446,13 +458,13 @@ It is the wrong place for secrets (not separately encrypted, included in backups
 
 Each domain (the app's bundle ID, or an app group suite) is a property list in `Library/Preferences`, owned by the `cfprefsd` daemon. When your process first reads a domain, it gets the contents and keeps them in memory. Reads come from that cache. Writes update the cache synchronously and are sent to `cfprefsd`, which persists them asynchronously, which is why `synchronize()` has been unnecessary for years.
 
-Consequences: reads are cheap after the first; a huge plist costs memory and launch time in every process that opens it; values written by another process (a widget writing to a shared suite) are delivered through `cfprefsd`, and KVO or `UserDefaults.didChangeNotification` lets you observe them. Because values are plist types, custom types must be encoded, usually as `Data` via `Codable` or as raw values, and that encoding is another reason to keep stored values small.
+Consequences: reads are cheap after the first; a huge plist costs memory and launch time in every process that opens it; values written by another process (a widget writing to a shared suite) are delivered through `cfprefsd`, and KVO on the key lets you observe them (`UserDefaults.didChangeNotification` is posted only for changes made in your own process). Because values are plist types, custom types must be encoded, usually as `Data` via `Codable` or as raw values, and that encoding is another reason to keep stored values small.
 
 ### Q3. How do you share data between an app and its widget or extensions?
 
 Enable the same **App Group** on both targets. Then use the shared container: `UserDefaults(suiteName: "group.com.example.app")` for small values, `FileManager.containerURL(forSecurityApplicationGroupIdentifier:)` for files and databases (Core Data, SwiftData with `groupContainer`, SQLite), and a shared **Keychain access group** for secrets.
 
-Two processes now write the same data, so coordinate. For databases, use WAL mode (default for SQLite stores) and observe cross-process changes: persistent history for Core Data and SwiftData, or file-level observation for GRDB. Let the app do heavy writes and keep the widget mostly reading, because widgets have tight memory and time limits. After writing data a widget shows, call `WidgetCenter.shared.reloadTimelines(ofKind:)`. And be careful with Data Protection: a widget timeline reload while the device is locked cannot read `.complete` files.
+Two processes now write the same data, so coordinate. For databases, use WAL mode (default for SQLite stores) and observe cross-process changes: persistent history for Core Data and SwiftData; for GRDB, whose observation only sees writes made through its own connection in the same process, post a Darwin notification and refetch. Let the app do heavy writes and keep the widget mostly reading, because widgets have tight memory and time limits. After writing data a widget shows, call `WidgetCenter.shared.reloadTimelines(ofKind:)`. And be careful with Data Protection: a widget timeline reload while the device is locked cannot read `.complete` files.
 
 ### Q4. Documents, Application Support, Caches or tmp: how do you decide?
 
@@ -470,7 +482,7 @@ Set the resource value: build a `URLResourceValues` with `isExcludedFromBackup =
 
 The Keychain is an encrypted database managed by `securityd`, outside your app's container. You add, query, update and delete items with the `SecItem` functions, identifying generic password items by service and account. Each item is encrypted with keys derived from the device's hardware key and, depending on the accessibility class, the user's passcode, so the secret is only decryptable under the conditions you chose. It can be shared within your team through access groups, synced through iCloud Keychain, and bound to biometry with access control.
 
-Tokens belong there because the protection is enforced by the system rather than by your code, items are not readable from plain backups when marked `ThisDeviceOnly` and are encrypted in encrypted backups otherwise, and extensions can share them safely. The costs: an awkward C-style API (so wrap it), synchronous IPC calls (cache values in memory after the first read), items that survive app deletion, and the need to pick accessibility carefully for background use.
+Tokens belong there because the protection is enforced by the system rather than by your code, items are never readable in a backup (in an unencrypted one they stay locked to the device's hardware key, and `ThisDeviceOnly` items never move to another device), and extensions can share them safely. The costs: an awkward C-style API (so wrap it), synchronous IPC calls (cache values in memory after the first read), items that survive app deletion, and the need to pick accessibility carefully for background use.
 
 ### Q7. Which kSecAttrAccessible value would you use for a refresh token, and why?
 
@@ -482,13 +494,13 @@ For secrets only used in the foreground and of high value, such as a key that de
 
 Store the item with a `SecAccessControl` created by `SecAccessControlCreateWithFlags`, using an accessibility like `kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly` and a flag such as `.biometryCurrentSet` (or `.userPresence` to allow passcode fallback). When you read it with `SecItemCopyMatching`, the system shows the Face ID prompt, and the Secure Enclave releases the item's key only after a successful match. You pass an `LAContext` with `kSecUseAuthenticationContext` to set the reason text and to reuse a recent authentication.
 
-The weak alternative, calling `LAContext.evaluatePolicy` and then reading an unprotected item, only protects against honest users: on a compromised device the check can be skipped. `.biometryCurrentSet` invalidates the item when biometric enrolment changes, so someone who adds their face cannot read it; handle that by asking the user to sign in again. For private keys, go further: generate the key in the Secure Enclave (`kSecAttrTokenIDSecureEnclave`) so it never leaves the hardware, and sign or decrypt through it. Since the read blocks while the prompt is shown, never do it on the main actor.
+The weak alternative, calling `LAContext.evaluatePolicy` and then reading an unprotected item, only protects against honest users: on a compromised device the check can be skipped. `.biometryCurrentSet` invalidates the item when biometric enrolment changes, so someone who adds their face cannot read it; handle that by asking the user to sign in again. For private keys, go further: generate the key in the Secure Enclave (`kSecAttrTokenIDSecureEnclave`) so it never leaves the hardware, and sign or decrypt through it. Since the read blocks its thread while the prompt is shown, run it on a dispatch queue, never on the main actor.
 
 ### Q9. Do Keychain items survive app deletion? What are the consequences?
 
 Yes. Keychain items belong to the access group, not to the app container, and are not removed when the app is deleted. A user who deletes and reinstalls the app may find themselves still logged in, or, worse, the app may read a token for an account that was since closed or a different user's session on a shared device.
 
-The standard pattern is to store a "has launched before" flag in UserDefaults, which is deleted with the app. On launch, if the flag is missing, clear your Keychain items (or at least session tokens) and set the flag. Do not rely on this persistence as a feature either, such as "remembering the device across reinstalls" for fraud detection; Apple has changed related behaviour in the past and may again. For that use case, DeviceCheck and App Attest are the supported tools.
+The standard pattern is to store a "has launched before" flag in UserDefaults, which is deleted with the app. On launch, once protected data is available, if the flag is missing, clear your Keychain items (or at least session tokens) and set the flag. If you add this to an app that is already live, first tell updates apart from new installs, or every existing user is signed out. Do not rely on this persistence as a feature either, such as "remembering the device across reinstalls" for fraud detection; Apple has changed related behaviour in the past and may again. For that use case, DeviceCheck and App Attest are the supported tools.
 
 ### Q10. What are Data Protection classes, and how can they break background features?
 
@@ -515,7 +527,7 @@ The **pipeline**: check memory synchronously when configuring a cell; on a miss,
 
 File size is the compressed size. To display an image, Core Graphics decodes it into a bitmap of width × height × bytes per pixel, usually 4 bytes in sRGB. A 4000 × 3000 photo becomes 12 million pixels × 4 bytes, about 48 MB, regardless of how small the JPEG was. Show ten of those in a feed and the app is terminated for memory.
 
-Fix it by decoding at the size you display. With ImageIO, create an image source without caching, then `CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceThumbnailMaxPixelSize` set to the view's size in pixels and `kCGImageSourceShouldCacheImmediately` to decode right away on a background thread. Alternatively use `UIImage.preparingThumbnail(of:)` or `byPreparingForDisplay()`. Cache the downsampled result, not the original. Also avoid decoding on the main thread: assigning an undecoded `UIImage` to an image view decodes lazily at render time on the main thread, which shows up as scroll hitches.
+Fix it by decoding at the size you display. With ImageIO, create an image source without caching, then `CGImageSourceCreateThumbnailAtIndex` with `kCGImageSourceThumbnailMaxPixelSize` set to the view's size in pixels and `kCGImageSourceShouldCacheImmediately` to decode right away on a background thread. Alternatively use `UIImage.preparingThumbnail(of:)` or its async form `byPreparingThumbnail(ofSize:)`; `byPreparingForDisplay()` decodes at full size, so it does not save memory. Cache the downsampled result, not the original. Also avoid decoding on the main thread: assigning an undecoded `UIImage` to an image view decodes lazily at render time on the main thread, which shows up as scroll hitches.
 
 ### Q14. When would you use SQLite or GRDB instead of Core Data or SwiftData?
 
@@ -552,8 +564,8 @@ final class LRUCache<Key: Hashable & Sendable, Value: Sendable>: @unchecked Send
     private final class Node {
         let key: Key
         var value: Value
-        var prev: Node?
-        var next: Node?
+        weak var prev: Node?   // the map owns the nodes: strong links both ways would leak them
+        weak var next: Node?
         init(key: Key, value: Value) { self.key = key; self.value = value }
     }
 
@@ -640,8 +652,8 @@ func trimCache(at directory: URL, toBytes limit: Int) async throws -> (deleted: 
     var entries: [Entry] = []
     var total = 0
     for url in urls {
-        let values = try url.resourceValues(forKeys: keys)
-        guard values.isRegularFile == true else { continue }
+        guard let values = try? url.resourceValues(forKeys: keys),   // the file may be gone already
+              values.isRegularFile == true else { continue }
         let size = values.totalFileAllocatedSize ?? 0   // real disk usage, including block rounding
         total += size
         entries.append(Entry(url: url, date: values.contentModificationDate ?? .distantPast, size: size))
@@ -659,7 +671,7 @@ func trimCache(at directory: URL, toBytes limit: Int) async throws -> (deleted: 
             total -= entry.size
             deleted += 1
         } catch CocoaError.fileNoSuchFile {
-            continue                                   // another trim or the OS removed it
+            total -= entry.size                        // another trim or the OS removed it
         }
     }
     return (deleted, total)

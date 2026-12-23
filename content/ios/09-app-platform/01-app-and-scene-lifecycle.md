@@ -48,7 +48,7 @@ sequenceDiagram
 6. **Foreground and active.** `sceneWillEnterForeground`, then `sceneDidBecomeActive`. The first frame is committed through Core Animation to the render server, and the system replaces the launch screen with your UI.
 
 > [!NOTE]
-> Since iOS 15 the system can **prewarm** an app: it runs part of the launch sequence, at most up to the point where `main` calls `UIApplicationMain`, then leaves the process waiting. When the user later taps the icon, launch is faster, but the process start time, and anything you timestamp before `UIApplicationMain`, may be minutes or hours old. The environment variable `ActivePrewarm` is `1` early in a prewarmed launch; UIKit clears it afterwards, so read it before `UIApplicationMain` runs.
+> Since iOS 15 the system can **prewarm** an app: it runs part of the launch sequence, then leaves the process waiting. When the user later taps the icon, launch is faster, but the process start time, and possibly anything you timestamp before `UIApplicationMain` (older Apple docs allowed prewarming to run up to that call; current ones say it stops before any app code), may be minutes or hours old. The environment variable `ActivePrewarm` is `1` early in a prewarmed launch; UIKit clears it afterwards, so read it before `UIApplicationMain` runs.
 
 ### Cold launch, warm launch and resume
 

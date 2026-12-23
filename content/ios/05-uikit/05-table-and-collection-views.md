@@ -151,7 +151,7 @@ Cell prefetching has a consequence: **`cellForItemAt` does not mean visible**. A
 | Layers | `shadowPath` on shadows, no masks, opaque backgrounds, no blur per cell |
 | Updates | Apply snapshots only when data changed; `reconfigureItems` over `reloadItems` over `reloadData` |
 | Main thread | No synchronous I/O, Core Data faults or JSON decoding while scrolling |
-| Measurement | Animation Hitches instrument, `XCTOSSignpostMetric.scrollDecelerationMetric`, MetricKit `MXAnimationMetric` |
+| Measurement | Animation Hitches instrument, `XCTOSSignpostMetric.scrollingAndDecelerationMetric`, MetricKit `MXAnimationMetric` |
 
 ### Pagination
 

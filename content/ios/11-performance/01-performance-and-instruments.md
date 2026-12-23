@@ -82,7 +82,7 @@ Hang rate in the Organizer is **seconds of hang per hour of foreground use**.
 
 Hangs are rarely "the CPU was busy". In practice they are:
 
-- **Synchronous waits**: `DispatchQueue.main.sync` from the wrong place, `semaphore.wait()` on main, a lock held by a background thread, `Data(contentsOf:)` on a network URL, a synchronous XPC call into a system framework (Keychain, file coordination, `UserDefaults` with a large plist).
+- **Synchronous waits**: `queue.sync` from main onto a busy queue, `semaphore.wait()` on main, a lock held by a background thread, `Data(contentsOf:)` on a network URL, a synchronous XPC call into a system framework (Keychain, file coordination, `UserDefaults` with a large plist).
 - **Priority inversion**: main thread waits on work running at a lower QoS.
 - **Unbounded work**: decoding a large JSON array, building a huge attributed string, a diff over thousands of items.
 
@@ -106,13 +106,13 @@ flowchart LR
 **Pre-main** (before `main` runs):
 
 - **dyld loads every dynamic library** your binary links, recursively. System frameworks come from the shared cache and are cheap. Your own embedded dynamic frameworks are not; each costs time to open, map, verify the code signature and bind.
-- **Fixups**: rebasing pointers (because of ASLR) and binding symbols to other images. Since iOS 15, **chained fixups** and dyld4 make this much cheaper, and dyld caches launch closures, but the number of images still matters.
+- **Fixups**: rebasing pointers (because of ASLR) and binding symbols to other images. **Chained fixups** (deployment target iOS 13.4+) and page-in linking (iOS 16+) make this much cheaper, but the number of images still matters.
 - **Objective-C runtime setup**: registering classes, categories and selectors.
 - **Initialisers**: `+load` methods, C++ static constructors and `__attribute__((constructor))` functions run here, on the main thread, before your first line of `main`. Swift globals and `static let` are **lazy** and do not run here.
 
 **Post-main**: `UIApplicationMain`, `application(_:didFinishLaunchingWithOptions:)`, scene connection, the root view controller or SwiftUI `App` body, and layout and render of the first frame. This is usually where most time goes in a mature app: SDK initialisation, dependency container setup, synchronous disk reads, feature flag fetches, database migrations.
 
-**Prewarming** (iOS 15+): the system may run your launch sequence up to, but not including, `UIApplicationMain`, ahead of the user tapping the icon. Code in pre-main and static initialisers can therefore run minutes before the user launches. Never measure launch from a timestamp taken in a static initialiser, and never assume pre-main code has a UI or protected data available.
+**Prewarming** (iOS 15+): the system may create your process ahead of the user tapping the icon, then suspend it. Apple's current documentation says it stops after loading your libraries, before any app code runs; earlier versions said it ran up to, but not including, `UIApplicationMain`. So process start, and possibly pre-main code, can come long before the user launches. Never measure launch from the process start time or a timestamp taken in a static initialiser, and never assume pre-main code has a UI or protected data available.
 
 ### Reducing dynamic library cost: mergeable libraries
 
@@ -135,7 +135,7 @@ Modular codebases often end up with dozens of dynamic frameworks because they ar
 | **VM Tracker** | Dirty, compressed and clean memory by region | See the memory topic for footprint |
 | **Network** (HTTP Traffic) | What requests ran, when, how long, with what payload? | Useful for N+1 request bugs and waterfalls at launch |
 | **Core Data** | Fetches, saves, faults, cache misses | Faults firing in `cellForRowAt` are a classic hitch source |
-| **Swift Concurrency** (Swift Tasks, Swift Actors) | How many tasks exist, their states, which actor queues are backed up | Tasks stuck in "suspended" or a long actor queue point to contention or a missing `await` boundary |
+| **Swift Concurrency** (Swift Tasks, Swift Actors; Swift Executors in Xcode 27) | How many tasks exist, their states, which actor queues are backed up | Tasks stuck in "suspended" or a long actor queue point to contention or a missing `await` boundary |
 | **System Trace** | Thread states, syscalls, context switches, priority | The tool for "main thread blocked waiting on something" |
 | **App Launch** | Launch phases with a Time Profiler and thread states | Profiles a cold launch from process creation to first frame |
 | **Power Profiler** (Xcode 26+) | CPU, GPU, display and networking power impact | See the energy topic |
@@ -160,7 +160,7 @@ Instruments knows nothing about your business logic. **Signposts** mark your own
 Instruments shows what happens on your device. Real users have older devices, full disks, bad networks and Low Power Mode.
 
 - The **Xcode Organizer** shows aggregated metrics from users who share analytics: launch time, hang rate, scrolling hitch rate, memory, disk writes, battery usage and terminations, split by device and version, with **regression** flags and **Hangs** and **Disk Writes** reports grouped by stack.
-- **MetricKit** delivers the same kind of data to your app: `MXMetricPayload` about once a day (launch histograms in `MXAppLaunchMetric`, hang time histogram in `MXAppResponsivenessMetric`, hitch ratio in `MXAnimationMetric`, peak memory, exits by reason in `MXAppExitMetric`) and `MXDiagnosticPayload` (hang, crash, CPU exception and disk write exception diagnostics with call stacks; delivered promptly since iOS 15). You upload them to your own backend and slice them by app version, feature flag and cohort, which the Organizer cannot do.
+- **MetricKit** delivers the same kind of data to your app: `MXMetricPayload` about once a day (launch histograms in `MXAppLaunchMetric`, hang time histogram in `MXAppResponsivenessMetric`, hitch ratio in `MXAnimationMetric`, peak memory, exits by reason in `MXAppExitMetric`) and `MXDiagnosticPayload` (hang, crash, CPU exception and disk write exception diagnostics with call stacks; delivered promptly since iOS 15). You upload them to your own backend and slice them by app version, feature flag and cohort, which the Organizer cannot do. These `MX` types are the older API: in the iOS 27 SDK, `MetricManager` replaces `MXMetricManager` and delivers `MetricReport` and `DiagnosticReport` values as async sequences.
 
 ## Code examples
 
@@ -268,6 +268,8 @@ protocol MetricsUploader {
 }
 ```
 
+This is the API for iOS 26 and earlier. On iOS 27, create one `MetricManager`, keep it for the app's lifetime, and iterate it in long-lived tasks: `for await report in manager.metricReports` and `for await report in manager.diagnosticReports`. Reports are `Codable`, so `JSONEncoder` replaces `jsonRepresentation()`.
+
 ### Making a shadow cheap for the render server
 
 ```swift
@@ -298,7 +300,7 @@ Use this as a checklist in code review for any list or grid:
 1. Cells are reused, and configuration does no I/O, no parsing and no date formatter creation.
 2. Images are decoded and downsampled off the main thread to the cell's pixel size, and cached decoded (see the memory topic).
 3. Self-sizing cells have cheap, unambiguous constraints, or heights are cached per item.
-4. Prefetching (`UICollectionViewDataSourcePrefetching` or `prefetchItemsAt`) starts image and data work before cells appear; prefetch is cancelled in `cancelPrefetchingForItemsAt`.
+4. Prefetching (`prefetchItemsAt` in `UICollectionViewDataSourcePrefetching`) starts image and data work before cells appear; prefetch is cancelled in `cancelPrefetchingForItemsAt`.
 5. Diffable data source snapshots are applied with `animatingDifferences` only when needed, and reconfigure (`reconfigureItems`) instead of reload where identity is unchanged.
 6. Shadows have a `shadowPath`; no `masksToBounds` plus shadow on the same layer; no stacked blur views.
 7. Text is not measured twice per pass; attributed strings are built once per model, not per configure.
@@ -349,7 +351,7 @@ Hitch time ratio is total hitch time divided by the duration of the motion, in m
 
 Apple's guidance: **under 5 ms/s** is good and hard to notice; **5 to 10 ms/s** is noticeable; **over 10 ms/s** is critical and the scroll feels broken.
 
-It is better than frame counting because it is independent of refresh rate and duration, and it weighs one long hitch more than several tiny ones, which matches perception. You see it in Instruments (Animation Hitches), in XCTest performance tests with `XCTOSSignpostMetric.scrollingAndDecelerationMetric` and, on iOS 26+, `XCTHitchMetric`, and in production in the Organizer's Scrolling metric and MetricKit's `MXAnimationMetric`.
+It is better than frame counting because it is independent of refresh rate and duration, and because it counts milliseconds late, not frames, a long hitch weighs more than a tiny one. You see it in Instruments (Animation Hitches), in XCTest performance tests with `XCTOSSignpostMetric.scrollingAndDecelerationMetric` and, on iOS 26+, `XCTHitchMetric`, and in production in the Organizer's Scrolling metric and MetricKit's `MXAnimationMetric`.
 
 > [!SENIOR]
 > Put the ratio on a dashboard per screen and per device class. A team that tracks "home feed hitch ratio on the oldest supported iPhone" catches regressions from a new card design before users do.
@@ -391,7 +393,7 @@ They are designed to be cheap: when no tool is recording, a signpost call checks
 The kernel creates the process and maps the executable, then **dyld** takes over:
 
 1. Loads every dynamic library the app links, recursively. System frameworks come from the dyld shared cache and are cheap; embedded frameworks must be opened, mapped and signature-checked.
-2. Applies **fixups**: rebases internal pointers for ASLR and binds symbols to other images. iOS 15+ uses chained fixups and dyld4, which made this cheaper, but the cost still scales with images and symbols.
+2. Applies **fixups**: rebases internal pointers for ASLR and binds symbols to other images. Chained fixups and page-in linking (iOS 16+) made this cheaper, but the cost still scales with images and symbols.
 3. Sets up the **Objective-C runtime**: registers classes, categories and selectors.
 4. Runs **initialisers**: Objective-C `+load`, C++ static constructors and `__attribute__((constructor))` functions.
 
@@ -463,7 +465,7 @@ Common causes and fixes:
 
 ### Q11. What does the Swift Concurrency instrument show you?
 
-The Swift Concurrency template has two instruments. **Swift Tasks** shows how many tasks are alive, running, suspended or waiting over time, and a task forest that links child tasks to parents, with the creation backtrace of each task. **Swift Actors** shows each actor's queue: how many jobs are waiting to run on it and how long they waited.
+The Swift Concurrency template has two main instruments. **Swift Tasks** shows how many tasks are alive, running, suspended or waiting over time, and a task forest that links child tasks to parents, with the creation backtrace of each task. **Swift Actors** shows each actor's queue: how many jobs are waiting to run on it and how long they waited. Xcode 27 adds **Swift Executors**, which shows work on the main actor, the global concurrent executor and custom executors.
 
 What I use it for:
 
@@ -554,8 +556,11 @@ final class MainThreadWatchdog: @unchecked Sendable {
     }
 
     func start() {
-        state.withLock { $0.running = true }
-        tick()
+        let alreadyRunning = state.withLock { state in
+            defer { state.running = true }
+            return state.running
+        }
+        if !alreadyRunning { tick() }   // a second start() must not create a second loop
     }
 
     func stop() {
@@ -596,7 +601,7 @@ final class MainThreadWatchdog: @unchecked Sendable {
 }
 ```
 
-The watchdog thread sends one tiny block to the main queue and checks after the threshold whether it ran. If not, it reports once per hang and waits for recovery. In a real tool `onHang` would capture the main thread's stack (with a crash reporting SDK or `thread_get_state` tooling); in production, prefer MetricKit's `MXHangDiagnostic`, which the system collects without any polling cost. `OSAllocatedUnfairLock` needs iOS 16+; on iOS 18+ you can use `Mutex` from the Synchronization module.
+The watchdog thread sends one tiny block to the main queue and checks after the threshold whether it ran. If not, it reports once per hang, with the time blocked so far, and waits for recovery. A hang shorter than two thresholds can fall between pings and be missed. Call `stop()` when the app enters the background, because time spent suspended would look like a hang. In a real tool `onHang` would capture the main thread's stack (with a crash reporting SDK or `thread_get_state` tooling); in production, prefer MetricKit's `MXHangDiagnostic`, which the system collects without any polling cost. `OSAllocatedUnfairLock` needs iOS 16+; on iOS 18+ you can use `Mutex` from the Synchronization module.
 
 ### Problem 2: Defer non-critical launch work until after the first frame
 
@@ -624,13 +629,14 @@ final class LaunchScheduler {
         run(.critical)
     }
 
-    /// Call from the root screen's viewDidAppear (or SwiftUI onAppear):
-    /// by then the first frame has been committed to the render server.
+    /// Call from the root screen's viewDidAppear. SwiftUI's onAppear also works,
+    /// but it runs before the first frame appears, so the yield below matters more.
     func scheduleDeferred() {
-        // Yield one main-queue turn so the appearance transaction finishes first.
+        // Yield the main queue so the first frame can be committed. This is not a
+        // hard guarantee: confirm the order in an App Launch trace.
         DispatchQueue.main.async { [weak self] in
             self?.run(.afterFirstFrame)
-            // Idle work runs at background priority, off the main actor.
+            // Idle work is queued at low priority, but still runs on the main actor.
             Task(priority: .background) { @MainActor [weak self] in
                 self?.run(.idle)
             }
@@ -679,7 +685,7 @@ final class PhotoCell: UICollectionViewCell {
 
 1. The cache stores **encoded** data, so every configure creates a new `UIImage` that is decoded lazily on the main thread at first render, at full resolution. That is a commit hitch per cell appearance. Cache decoded, downsampled `UIImage`s (prepared with `preparingForDisplay()` or ImageIO thumbnails off main), keyed by URL plus target size.
 2. The shadow has no `shadowPath`, so the render server renders each cell offscreen to compute the shape: render hitches. Set `layer.shadowPath` in `layoutSubviews`.
-3. Corner radius with `masksToBounds` over an image adds a mask pass. On iOS 13+ a `cornerRadius` on the image view with opaque content is cheaper (`cornerCurve` changes only the shape, not the cost); or pre-render rounded images once.
+3. Corner radius with `masksToBounds` on `contentView` clips a whole subtree, which can need an offscreen pass per cell. Rounding only the image view (one layer with its own contents) is usually cheaper; or pre-render rounded images once.
 4. Missing reuse handling: no cancellation of an in-flight load and no reset of `image` in `prepareForReuse`, which can show wrong images.
 
 ## Recap
@@ -688,7 +694,7 @@ final class PhotoCell: UICollectionViewCell {
 - Commit hitch: main thread too slow (layout, drawing, decoding). Render hitch: render server or GPU too slow (offscreen passes, shadows without paths, masks).
 - Hitch ratio under 5 ms/s is good, over 10 ms/s is critical. Hangs are 250 ms or more of unresponsive main thread; check busy (Time Profiler) versus blocked (System Trace).
 - Launch: pre-main is dyld, fixups, ObjC setup and initialisers; reduce dynamic frameworks (mergeable libraries) and `+load` work. Post-main is usually the bigger cost: defer everything not needed for the first screen.
-- Prewarming can run pre-main early, so measure with App Launch, `XCTApplicationLaunchMetric` and MetricKit.
+- Prewarming can create the process early, so measure with App Launch, `XCTApplicationLaunchMetric` and MetricKit.
 - Pick the instrument by question: Time Profiler, Animation Hitches, SwiftUI, Allocations with generations, Leaks, Network, Core Data, Swift Concurrency, System Trace.
 - Signposts in Points of Interest connect traces to your code and feed performance tests.
 - Production truth comes from the Organizer and MetricKit; keep it with budgets, device-based CI tests and dashboards.

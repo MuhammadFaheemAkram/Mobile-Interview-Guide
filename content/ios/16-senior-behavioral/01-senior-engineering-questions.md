@@ -159,7 +159,7 @@ final class LaunchBudgetTests: XCTestCase {
         let app = XCUIApplication()
         app.launch()
         let feed = app.collectionViews["feed"]
-        measure(metrics: [XCTMemoryMetric(application: app), XCTOSSignpostMetric.scrollDecelerationMetric]) {
+        measure(metrics: [XCTMemoryMetric(application: app), XCTOSSignpostMetric.scrollingAndDecelerationMetric]) {
             feed.swipeUp(velocity: .fast)
         }
     }

@@ -60,7 +60,7 @@ Use it for short, user-initiated completion: saving a document, finishing a smal
 | --- | --- | --- |
 | `audio` | Keep running while playing or recording audio | Needs an active `AVAudioSession` in a playback or record category |
 | `location` | Receive location updates in the background | Shows a location indicator; needs the right authorisation |
-| `voip` | Receive PushKit VoIP pushes | Every VoIP push must be reported to CallKit as an incoming call |
+| `voip` | Receive PushKit VoIP pushes | Every VoIP push must be reported to CallKit as an incoming call, unless its metadata says otherwise (`mustReport` is `false`, iOS 26.4+) |
 | `remote-notification` | Be woken by background (silent) pushes | Delivery is throttled |
 | `fetch` | Run `BGAppRefreshTask` | The old `setMinimumBackgroundFetchInterval` API is deprecated |
 | `processing` | Run `BGProcessingTask` | |
@@ -79,8 +79,8 @@ Introduced in iOS 13, `BGTaskScheduler` replaced background fetch with two reque
 The rules for refresh and processing tasks:
 
 - List each identifier in `BGTaskSchedulerPermittedIdentifiers` in Info.plist and enable the matching background mode (`fetch` or `processing`).
-- **Register every handler before the app finishes launching** (in `didFinishLaunching` or the SwiftUI `App` initialiser). A launch handler registered later is not found when the system launches the app to run the task.
-- `submit(_:)` a request with an `earliestBeginDate`. That date is a lower bound, never a schedule. Submitting again with the same identifier replaces the pending request.
+- **Register every handler before the app finishes launching** (in `didFinishLaunching` or the SwiftUI `App` initialiser), and only once: a second registration of the same identifier kills the app. A launch handler registered later is not found when the system launches the app to run the task.
+- `submit(_:)` a request with an `earliestBeginDate`. That date is a lower bound, never a schedule. Submitting again with the same identifier replaces the pending request. iOS 27 deprecates `submit(_:)` in favour of `submitTaskRequest(_:)`, which has `async` and completion-handler forms.
 - Requests are one-shot. To keep refreshing, submit the next request inside the handler.
 - Set an `expirationHandler` that cancels your work, and always call `setTaskCompleted(success:)`. Not completing tasks makes the scheduler give you fewer opportunities.
 
@@ -91,7 +91,7 @@ SwiftUI wraps this with the `.backgroundTask(.appRefresh("identifier")) { await 
 Continued processing covers a gap that was always awkward on iOS: work the user explicitly starts, that takes minutes, and that should keep going if they switch apps. Examples are exporting a video, applying filters to a batch of photos, or uploading a large project.
 
 - The task **starts in the foreground**, in response to a user action such as tapping Export. You cannot schedule it for later.
-- You create a `BGContinuedProcessingTaskRequest(identifier:title:subtitle:)` whose identifier is prefixed with your bundle ID and unique for the job. Info.plist's permitted identifiers can use a wildcard such as `com.example.app.export.*`, so each job gets its own identifier.
+- You create a `BGContinuedProcessingTaskRequest(identifier:title:subtitle:)` whose identifier is prefixed with your bundle ID and unique for the job. Info.plist's permitted identifiers can use a wildcard such as `com.example.app.export.*`, so each job gets its own identifier. Register a handler for that exact identifier just before submitting; a wildcard handler is not supported.
 - The system shows the task's title, subtitle and progress in a system Live Activity, where the user can cancel it.
 - You **must report progress** through the task's `progress` property (`ProgressReporting`). Under resource pressure the system terminates tasks that show little or no progress first.
 - `strategy` is `.queue` by default (start as soon as possible if the system is busy) or `.fail` (fail immediately if it cannot start now).
@@ -140,7 +140,11 @@ func withBackgroundTime<T: Sendable>(
         assertion.end()      // end now, even if the work ignores cancellation
     }
     defer { assertion.end() }
-    return try await task.value
+    return try await withTaskCancellationHandler {
+        try await task.value
+    } onCancel: {
+        task.cancel()        // the caller was cancelled: pass it on
+    }
 }
 
 /// Ends the assertion exactly once, from whichever path gets there first.
@@ -181,6 +185,7 @@ enum FeedRefresh {
         let request = BGAppRefreshTaskRequest(identifier: identifier)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)   // a lower bound
         do {
+            // iOS 27 replacement: try await submitTaskRequest(request)
             try BGTaskScheduler.shared.submit(request)
         } catch {
             // e.g. Background App Refresh disabled, or too many pending requests.
@@ -215,7 +220,7 @@ final class FeedStore: Sendable {
 ```
 
 > [!NOTE]
-> `BGTask` is not `Sendable`, so Swift 6 rejects capturing it directly in a `Task`. Keep the exception in one small, reviewed wrapper like `TaskHandle`, or use the SwiftUI `.backgroundTask(.appRefresh(...))` modifier, which gives you an `async` closure and handles completion for you.
+> `BGTask` is not `Sendable`, so Swift 6 rejects capturing it directly in a `Task`. Keep the exception in one small, reviewed wrapper like `TaskHandle`, or use the SwiftUI `.backgroundTask(.appRefresh(...))` modifier, which gives you an `async` closure and handles completion for you. The launch handler runs on a background queue (`using: nil`), so if this code is main-actor isolated (for example through MainActor default isolation), mark the closure `@Sendable` and the code it calls `nonisolated`, or it traps at runtime.
 
 ### Continued processing for a user-initiated export (iOS 26+)
 
@@ -236,8 +241,10 @@ final class ExportController {
     private let prefix = "com.example.app.export."   // Info.plist: com.example.app.export.*
 
     func userTappedExport(projectID: String, frames: Int) {
-        let identifier = prefix + projectID
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
+        // Unique per run: registering the same identifier twice kills the app.
+        let identifier = "\(prefix)\(projectID)-\(UUID().uuidString)"
+        // @Sendable: the handler runs on a background queue, not on the main actor.
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { @Sendable task in
             guard let task = task as? BGContinuedProcessingTask else { return }
             Self.run(task, frames: frames)
         }
@@ -286,13 +293,13 @@ import Foundation
 import UIKit
 
 final class BackgroundDownloads: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
-    // @unchecked: the session is created once on the main thread before any
-    // delegate callback, and the stored completion is main-actor isolated.
+    // @unchecked: the only mutable state, the lazy session and the stored
+    // completion, is main-actor isolated.
     static let shared = BackgroundDownloads()
     static let identifier = "com.example.app.downloads"
 
     @MainActor private var systemCompletion: (() -> Void)?
-    private lazy var session: URLSession = {
+    @MainActor private lazy var session: URLSession = {
         let config = URLSessionConfiguration.background(withIdentifier: Self.identifier)
         config.isDiscretionary = false
         config.sessionSendsLaunchEvents = true
@@ -301,6 +308,7 @@ final class BackgroundDownloads: NSObject, URLSessionDownloadDelegate, @unchecke
         return URLSession(configuration: config, delegate: self, delegateQueue: queue)
     }()
 
+    @MainActor
     func download(_ url: URL) {
         session.downloadTask(with: url).resume()
     }
@@ -316,6 +324,7 @@ final class BackgroundDownloads: NSObject, URLSessionDownloadDelegate, @unchecke
                     didFinishDownloadingTo location: URL) {
         // Move the file now: `location` is deleted when this method returns.
         let destination = URL.documentsDirectory.appending(path: downloadTask.response?.suggestedFilename ?? UUID().uuidString)
+        try? FileManager.default.removeItem(at: destination)   // moveItem fails if a file exists
         try? FileManager.default.moveItem(at: location, to: destination)
     }
 
@@ -338,7 +347,7 @@ final class BackgroundDownloads: NSObject, URLSessionDownloadDelegate, @unchecke
 
 ### Testing background tasks in the debugger
 
-Pause the app in Xcode after it has submitted a request, then run these in the LLDB console (they are documented by Apple for development and only work under the debugger):
+Run on a real device, because the Simulator does not schedule background tasks. Pause the app in Xcode after it has submitted a request, then run these in the LLDB console (they are documented by Apple for development and only work under the debugger):
 
 ```bash
 # Launch the registered handler for a pending request.
@@ -401,7 +410,7 @@ A silent push is a background notification with `content-available: 1`, no alert
 
 ### Q7. Which background modes exist, and how does App Review treat them?
 
-The main ones are audio (playing or recording), location (continuous updates), voip (PushKit pushes for calls), remote-notification (silent pushes), fetch and processing (BGTaskScheduler), and the Bluetooth and external accessory modes. Each is declared in `UIBackgroundModes`. App Review rejects apps that declare a mode they do not use for its intended purpose, for example playing silent audio to stay alive or using location to keep a sync loop running. Since iOS 13, a VoIP push must be reported to CallKit as an incoming call immediately, otherwise the system terminates the app and eventually stops delivering VoIP pushes to it, which ended the old trick of using VoIP pushes as a general wake-up channel.
+The main ones are audio (playing or recording), location (continuous updates), voip (PushKit pushes for calls), remote-notification (silent pushes), fetch and processing (BGTaskScheduler), and the Bluetooth and external accessory modes. Each is declared in `UIBackgroundModes`. App Review rejects apps that declare a mode they do not use for its intended purpose, for example playing silent audio to stay alive or using location to keep a sync loop running. Since iOS 13, a VoIP push must be reported to CallKit as an incoming call immediately, otherwise the system terminates the app and eventually stops delivering VoIP pushes to it, which ended the old trick of using VoIP pushes as a general wake-up channel. iOS 26.4 added one exception: the new PushKit delegate method passes metadata whose `mustReport` property says whether this push has to be reported.
 
 ### Q8. How do you track location in the background with modern APIs?
 
@@ -409,7 +418,7 @@ On iOS 17+, iterate `CLLocationUpdate.liveUpdates()` for an async sequence of up
 
 ### Q9. Why do background tasks not run when you expect?
 
-Because the scheduler, not your app, decides. The common causes: the user rarely opens the app, so the system predicts no need to refresh it; Background App Refresh is off globally or for the app; Low Power Mode is on; the device is hot or the battery is low; the user force-quit the app, which suppresses background launches until the next manual launch; the handler was registered too late; the app never calls `setTaskCompleted` or overruns its time and is given fewer opportunities; or there is a pending request with the same identifier. On a development device, the debugger simulation command proves the handler works, and the device log for the scheduler daemon shows the scheduling decisions.
+Because the scheduler, not your app, decides. The common causes: the user rarely opens the app, so the system predicts no need to refresh it; Background App Refresh is off globally or for the app; Low Power Mode is on; the device is hot or the battery is low; the user force-quit the app, which stops refresh tasks and silent pushes until the next manual launch (processing tasks may still run, which Apple does not document); the handler was registered too late; the app never calls `setTaskCompleted` or overruns its time and is given fewer opportunities; or the app submits the request again on every launch, which replaces the pending one and pushes its earliest date back. On a development device, the debugger simulation command proves the handler works, and the device log for the scheduler daemon shows the scheduling decisions.
 
 ### Q10. How do you test background execution?
 
@@ -476,7 +485,8 @@ import UIKit
 @MainActor
 final class DraftStore {
     private var pendingText: String?
-    private var saveTask: Task<Void, Never>?
+    private var saveTask: Task<Void, Never>?      // the debounce
+    private var writeTask: Task<Void, Never>?     // the latest disk write
     private var backgroundSaveID: UIBackgroundTaskIdentifier = .invalid
     private let fileURL = URL.documentsDirectory.appending(path: "draft.txt")
 
@@ -493,11 +503,13 @@ final class DraftStore {
     /// Call from sceneDidEnterBackground or scenePhase == .background.
     func appDidEnterBackground() {
         saveTask?.cancel()
+        // A save already running here also picks up the new text (see the loop).
+        guard backgroundSaveID == .invalid else { return }
         backgroundSaveID = UIApplication.shared.beginBackgroundTask(withName: "draft-save") { [weak self] in
             self?.endBackgroundSave()            // expired: never hold the assertion
         }
         Task {
-            await flush()
+            repeat { await flush() } while pendingText != nil
             endBackgroundSave()
         }
     }
@@ -509,18 +521,22 @@ final class DraftStore {
     }
 
     private func flush() async {
-        guard let text = pendingText else { return }
-        pendingText = nil
-        let url = fileURL
-        // Write off the main actor; atomic write avoids a half-written file.
-        await Task.detached(priority: .userInitiated) {
-            try? Data(text.utf8).write(to: url, options: .atomic)
-        }.value
+        if let text = pendingText {
+            pendingText = nil
+            let url = fileURL
+            let previous = writeTask
+            // Write off the main actor; atomic write avoids a half-written file.
+            writeTask = Task.detached(priority: .userInitiated) {
+                await previous?.value                // an older text never lands last
+                try? Data(text.utf8).write(to: url, options: .atomic)
+            }
+        }
+        await writeTask?.value                       // also waits for a write in progress
     }
 }
 ```
 
-Typing restarts a two-second debounce. Backgrounding cancels the debounce and saves at once inside a background task assertion, so suspension cannot cut the write short. The atomic write goes to a temporary file and renames it, so a termination mid-write never leaves a corrupt draft. `pendingText` is cleared before writing, so a second flush does not repeat the work.
+Typing restarts a two-second debounce. Backgrounding cancels the debounce and saves at once inside a background task assertion, so suspension cannot cut the write short. The atomic write goes to a temporary file and renames it, so a termination mid-write never leaves a corrupt draft. `pendingText` is cleared before writing, so a second flush does not repeat the work, but it still waits for a write already in progress; otherwise the assertion could end while the debounced write is running. In production, also log a failed write and keep the text for a retry.
 
 ## Recap
 
@@ -529,7 +545,7 @@ Typing restarts a two-second debounce. Backgrounding cancels the debounce and sa
 - `BGAppRefreshTask` for short freshness work, `BGProcessingTask` for heavy idle work, `BGContinuedProcessingTask` (iOS 26+) for long user-started jobs with progress.
 - Register task handlers before launch completes, list identifiers in Info.plist, re-submit refresh requests, call `setTaskCompleted`.
 - Background `URLSession` transfers run out of process and relaunch the app when done; delegate API only, files for uploads.
-- Silent push is a throttled hint, not delivery. Force-quit stops silent pushes, background tasks and background transfers.
+- Silent push is a throttled hint, not delivery. Force-quit stops silent pushes, refresh tasks and background transfers.
 - Location: `CLLocationUpdate` and `CLBackgroundActivitySession` (iOS 17+) for continuous updates, monitors and significant changes for low-power triggers.
 - Live Activities show state, they do not run code; update them by push.
 - The scheduler weighs usage, battery, network, Low Power Mode and good behaviour. Test with the LLDB simulation commands and measure in production.

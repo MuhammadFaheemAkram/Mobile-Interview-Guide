@@ -374,7 +374,7 @@ The most common concurrency bug in feeds is the **reused cell race**: cell A sta
 
 - **Cold start**: decode the snapshot on a background task, render cells with blurhash placeholders, then images from the disk cache. No network before the first frame.
 - **Cell configuration** under a millisecond: precomputed sizes from aspect ratios, cached attributed captions, no synchronous image decode, no Auto Layout ambiguity. Self-sizing cells are fine if constraints are simple; for very complex cells, compute heights once and cache them by post version.
-- **Hitches**: measure with the Hitches instrument and with `XCTOSSignpostMetric.scrollDecelerationMetric` in XCTest performance tests; track hitch rate per release in MetricKit (`MXAnimationMetric`).
+- **Hitches**: measure with the Hitches instrument and with `XCTOSSignpostMetric.scrollingAndDecelerationMetric` in XCTest performance tests; track hitch rate per release in MetricKit (`MXAnimationMetric`).
 - **SwiftUI parts**: keep `body` cheap; let each cell observe only its own `PostState`.
 - **Network**: HTTP/2 or HTTP/3 to the image CDN for multiplexing; priorities on visible requests; batch impressions.
 
@@ -925,7 +925,7 @@ On iOS 17 either works, and I would choose by control needed. `UICollectionView`
 
 ### Q13. How would you detect and fix scroll hitches?
 
-Measure first: the Hitches instrument locally, `XCTOSSignpostMetric.scrollDecelerationMetric` in XCTest performance tests on a fixed data set, and `MXAnimationMetric` hitch ratios from MetricKit in the field, segmented by device class and release. Typical causes are synchronous image decoding, expensive Auto Layout in self-sizing cells, attributed string creation during configuration, and main-actor work triggered by observation. Fixes are downsampling off the main actor, precomputed sizes from aspect ratios, cached captions, and limiting what each cell observes. The hitch rate becomes a release gate in the phased rollout.
+Measure first: the Hitches instrument locally, `XCTOSSignpostMetric.scrollingAndDecelerationMetric` in XCTest performance tests on a fixed data set, and `MXAnimationMetric` hitch ratios from MetricKit in the field, segmented by device class and release. Typical causes are synchronous image decoding, expensive Auto Layout in self-sizing cells, attributed string creation during configuration, and main-actor work triggered by observation. Fixes are downsampling off the main actor, precomputed sizes from aspect ratios, cached captions, and limiting what each cell observes. The hitch rate becomes a release gate in the phased rollout.
 
 ### Q14. What would you monitor after shipping a new feed?
 

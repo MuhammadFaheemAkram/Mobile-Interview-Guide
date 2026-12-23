@@ -61,7 +61,7 @@ XCTest waits for idle before actions, but not for your data to arrive. For async
 
 - `element.waitForExistence(timeout: 5)` returns a Bool.
 - `element.waitForNonExistence(timeout: 5)` (Xcode 16+) for spinners and dismissed sheets.
-- `element.wait(for: \.isHittable, toEqual: true, timeout: 5)` (Xcode 15+) for any key path.
+- `element.wait(for: \.isHittable, toEqual: true, timeout: 5)` (Xcode 16+) for any key path.
 - `XCTNSPredicateExpectation` with `XCTWaiter` for complex conditions.
 
 Timeouts are upper bounds: on success, the wait returns as soon as the condition holds, so a generous timeout costs nothing on a fast run and saves the slow one.
@@ -87,7 +87,7 @@ UI tests fail intermittently for a short list of reasons:
 | Real network or backend data | Stub every request; fixtures per scenario |
 | Fixed sleeps | Wait for conditions |
 | Animations and transitions | Disable in UI test mode (`UIView.setAnimationsEnabled(false)`, SwiftUI `Transaction` with animations disabled) |
-| System alerts (permissions, notifications) | Pre-grant with `xcrun simctl privacy grant`, or handle with `addUIInterruptionMonitor`, or tap through `XCUIApplication(bundleIdentifier: "com.apple.springboard")` |
+| System alerts (permissions, notifications) | Pre-grant with `xcrun simctl privacy` (photos, location, contacts and similar, but not notifications), or handle with `addUIInterruptionMonitor`, or tap through `XCUIApplication(bundleIdentifier: "com.apple.springboard")` |
 | State leaking between tests (Keychain, defaults, files) | `-resetState` argument that clears everything at launch |
 | Element off screen or covered | Scroll to it, check `isHittable`, dismiss the keyboard |
 | Ambiguous queries | Unique identifiers |
@@ -96,7 +96,7 @@ UI tests fail intermittently for a short list of reasons:
 
 ### Snapshot testing
 
-A snapshot test renders a view in a known state and compares the result with a **reference** stored in the repository. The first run **records** the reference; later runs fail if the output differs. The widely used library is the open-source **swift-snapshot-testing**:
+A snapshot test renders a view in a known state and compares the result with a **reference** stored in the repository. The first run **records** the reference (and fails, to tell you that it recorded); later runs fail if the output differs. The widely used library is the open-source **swift-snapshot-testing**:
 
 - **Strategies** decide what is captured: `.image` (a rendered PNG), `.recursiveDescription` (the UIKit view hierarchy as text), `.dump` (a textual dump of any value), `.json` for encodable values. Text snapshots are fast and diffable; images catch visual regressions.
 - `assertSnapshot(of: view, as: .image(on: .iPhone13))` renders a view controller with a device configuration (size, safe areas, traits). For SwiftUI views, `.image(layout: .device(config: .iPhone13))` or a fixed size.
@@ -126,10 +126,10 @@ Previews are not tests, because nothing asserts. But they are the fastest feedba
 | `XCTMemoryMetric` | Physical memory change and peak |
 | `XCTStorageMetric` | Bytes written to disk |
 | `XCTApplicationLaunchMetric` | App launch duration; `waitUntilResponsive: true` measures until the app accepts input |
-| `XCTOSSignpostMetric` | Duration of signpost intervals: your own, or built-ins such as `scrollDecelerationMetric`, `scrollingAndDecelerationMetric` and `navigationTransitionMetric` |
+| `XCTOSSignpostMetric` | Duration of signpost intervals: your own, or built-ins such as `scrollingAndDecelerationMetric` and `navigationTransitionMetric` (`scrollDecelerationMetric` is deprecated) |
 | `XCTHitchMetric` (iOS 26+) | Hitches in an app driven by a UI test |
 
-A performance test only **fails** when it has a **baseline**: a reference average and an allowed standard deviation (10% by default), stored per device model in the project's shared data. Without a baseline, `measure` just reports numbers. Set baselines on the dedicated device that runs the tests, never on a laptop.
+A performance test only **fails** when it has a **baseline**: a reference average and an allowed deviation from it (10% by default), stored per device model in the project's shared data. Without a baseline, `measure` just reports numbers. Set baselines on the dedicated device that runs the tests, never on a laptop.
 
 `XCTMeasureOptions` controls iterations, and `invocationOptions: [.manuallyStart, .manuallyStop]` with `startMeasuring()` and `stopMeasuring()` excludes setup from the measured region.
 
@@ -167,7 +167,12 @@ struct ShopApp: App {
         WindowGroup {
             RootView()
                 .environment(dependencies)
-                .transaction { if LaunchConfiguration.isUITesting { $0.disablesAnimations = true } }
+                .transaction {
+                    if LaunchConfiguration.isUITesting {
+                        $0.animation = nil             // explicit withAnimation
+                        $0.disablesAnimations = true   // implicit .animation(_:value:)
+                    }
+                }
         }
     }
 }
@@ -180,6 +185,7 @@ struct ShopApp: App {
 ```swift
 import XCTest
 
+@MainActor   // XCUIElement APIs are main-actor isolated
 struct LoginScreen {
     let app: XCUIApplication
 
@@ -199,6 +205,7 @@ struct LoginScreen {
     }
 }
 
+@MainActor
 struct HomeScreen {
     let app: XCUIApplication
     var greeting: XCUIElement { app.staticTexts["home.greeting"] }
@@ -299,7 +306,7 @@ final class PerformanceTests: XCTestCase {
         }
     }
 
-    // UI-level: cold launch until the app responds to input.
+    // UI-level: launch of a terminated app until the app responds to input.
     @MainActor
     func test_launchTime() {
         measure(metrics: [XCTApplicationLaunchMetric(waitUntilResponsive: true)]) {
@@ -335,13 +342,13 @@ The launch and scroll tests run in a UI test target. Results become meaningful o
 # 1. Build once.
 xcodebuild build-for-testing \
   -workspace Shop.xcworkspace -scheme Shop \
-  -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
   -derivedDataPath build
 
 # 2. Unit tests on every pull request: parallel, fast, retry once to surface flakes.
 xcodebuild test-without-building \
   -xctestrun build/Build/Products/Shop_Unit_iphonesimulator.xctestrun \
-  -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
   -parallel-testing-enabled YES -parallel-testing-worker-count 4 \
   -retry-tests-on-failure -test-iterations 2 \
   -resultBundlePath results/unit.xcresult
@@ -349,7 +356,7 @@ xcodebuild test-without-building \
 # 3. UI tests sharded across machines: each shard runs a subset of classes.
 xcodebuild test-without-building \
   -xctestrun build/Build/Products/Shop_UISmoke_iphonesimulator.xctestrun \
-  -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+  -destination 'platform=iOS Simulator,name=iPhone 17,OS=latest' \
   -only-testing:ShopUITests/LoginUITests \
   -only-testing:ShopUITests/CheckoutUITests \
   -resultBundlePath results/ui-shard-1.xcresult
@@ -414,7 +421,7 @@ Wait for **conditions**, not time:
 
 - `waitForExistence(timeout:)` for an element to appear.
 - `waitForNonExistence(timeout:)` (Xcode 16+) for spinners or dismissed sheets.
-- `wait(for: \.isHittable, toEqual: true, timeout:)` (Xcode 15+) for any key path, such as a button becoming enabled.
+- `wait(for: \.isHittable, toEqual: true, timeout:)` (Xcode 16+) for any key path, such as a button becoming enabled.
 - `XCTNSPredicateExpectation` for compound conditions.
 
 A wait returns as soon as the condition holds, so generous timeouts cost nothing on fast runs. `sleep(2)` always costs two seconds and still fails when CI needs three. If waits regularly approach their timeouts, the real fix is in the app: stubbed responses that return immediately, and no endless animations in test mode.
@@ -436,7 +443,7 @@ The usual causes, roughly in order of frequency:
 1. **Real network or shared backend data**: stub every request.
 2. **Timing**: fixed sleeps, or no wait for asynchronous updates. Wait for conditions.
 3. **Animations**: transitions that are still running when the next action happens, or endless animations that stop the app from becoming idle. Disable them in test mode.
-4. **System alerts**: permission and notification prompts covering the UI. Pre-grant with `xcrun simctl privacy grant`, handle with `addUIInterruptionMonitor`, or tap through the springboard application.
+4. **System alerts**: permission and notification prompts covering the UI. Pre-grant what `xcrun simctl privacy` supports (not notifications), handle with `addUIInterruptionMonitor`, or tap through the springboard application.
 5. **Leaked state**: Keychain, defaults or files from a previous test. Reset at launch.
 6. **Hit-testing**: the element exists but is off screen, behind the keyboard or covered. Scroll to it and check `isHittable`.
 7. **Environment**: locale, time zone, hardware keyboard settings or simulator load differing on CI. Set them explicitly and limit parallel workers.
@@ -510,7 +517,7 @@ A preview that cannot render without the network or a real database is a design 
 
 A test **fails only against a baseline**: a stored average with an allowed deviation (10% by default), saved per device model in the project's shared data. Without one, it only reports. Baselines must come from the hardware that runs the test, because a value from an M-series Mac simulator means nothing for an iPhone.
 
-Make them reliable: exclude setup with `.manuallyStart` and `startMeasuring()`, measure Release-like builds, run on a dedicated device with nothing else running, and treat a single slow run as noise and a trend as a signal. In practice teams run performance tests nightly and alert on sustained regressions rather than blocking pull requests on them.
+Make them reliable: exclude setup with `.manuallyStart` and `startMeasuring()`, measure Release-like builds (a separate configuration that still compiles the UI test hooks), run on a dedicated device with nothing else running, and treat a single slow run as noise and a trend as a signal. In practice teams run performance tests nightly and alert on sustained regressions rather than blocking pull requests on them.
 
 ### Q13. Design a test strategy for a 20-engineer iOS team.
 
@@ -593,8 +600,8 @@ final class CheckoutUITests: XCTestCase {
         XCTAssertTrue(addToCart.waitForExistence(timeout: 5))
         addToCart.tap()
 
-        let cartBadge = app.staticTexts["tab.cart.badge"]
-        XCTAssertTrue(cartBadge.wait(for: \.label, toEqual: "1", timeout: 5))
+        let cartCount = app.staticTexts["product.cartCount"]
+        XCTAssertTrue(cartCount.wait(for: \.label, toEqual: "1", timeout: 5))
 
         app.tabBars.buttons["tab.cart"].tap()
 
@@ -682,7 +689,11 @@ struct ShardPlan {
 /// always give the next class to the currently lightest shard.
 func makeShards(durations: [String: Double], shardCount: Int, target: String) -> [[String]] {
     var shards = Array(repeating: ShardPlan(), count: shardCount)
-    let sorted = durations.sorted { $0.value > $1.value }
+    // Break ties by name: dictionary order differs between processes, and every
+    // CI machine must compute the same plan or classes are skipped or run twice.
+    let sorted = durations.sorted {
+        $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key
+    }
     for (name, seconds) in sorted {
         let lightest = shards.indices.min { shards[$0].total < shards[$1].total }!
         shards[lightest].classes.append(name)

@@ -15,13 +15,13 @@ Interviewers use this topic to test whether you understand how iOS manages memor
 
 ### Clean, dirty and compressed memory
 
-iOS has virtual memory but **no swap file** for apps. Every page your process uses is in one of three states:
+iOS has virtual memory but **no swap file** for apps (M-series iPads have been the exception since iPadOS 16). Every page your process uses is in one of three states:
 
 | Kind | What it is | Examples | Can the system reclaim it? |
 | --- | --- | --- | --- |
 | **Clean** | Pages that can be re-read from disk, so the kernel can drop them at any time | Your executable's code (`__TEXT`), memory-mapped read-only files, framework code | Yes, for free |
 | **Dirty** | Pages your process has written to | Heap allocations, decoded images, `__DATA` of frameworks you touched, globals and singletons | No, only by terminating you |
-| **Compressed** | Dirty pages the **memory compressor** has squeezed because they were not used recently | Old heap objects, cached data not touched for a while | Only by decompressing on access |
+| **Compressed** | Dirty pages the **memory compressor** has squeezed because they were not used recently | Old heap objects, cached data not touched for a while | No, it still counts towards your footprint |
 
 Your **memory footprint** is dirty plus compressed memory. This is the number the Xcode memory gauge shows (`phys_footprint`) and the number the system compares with your limit. Clean memory does not count.
 
@@ -41,14 +41,14 @@ flowchart TD
   S --> E["Extensions terminated"]
   E --> F{"Foreground app over its limit?"}
   F -- "Yes" --> K["Foreground app terminated: no crash dialog"]
-  F -- "No" --> C["App keeps running"]
+  F -- "No" --> C["App usually keeps running"]
 ```
 
 What you get when jetsam kills you:
 
 - No `NSException`, no signal handler call, so most crash SDKs see nothing, or record an "out of memory" heuristically on the next launch.
 - A **JetsamEvent** report in the device's Analytics data (Settings > Privacy & Security > Analytics & Improvements > Analytics Data).
-- In MetricKit, `MXAppExitMetric` counts foreground exits with `cumulativeMemoryResourceLimitExitCount` and background exits from memory pressure with `cumulativeMemoryPressureExitCount`. The Xcode Organizer's **Terminations** report shows the same.
+- In MetricKit, `MXAppExitMetric` counts foreground exits with `cumulativeMemoryResourceLimitExitCount` and background exits from memory pressure with `cumulativeMemoryPressureExitCount`. In the iOS 27 API these are `memoryLimitTerminationCount` and `systemPressureTerminationCount`, on `ForegroundTerminationMetric` and `BackgroundTerminationMetric`, and a new `MemoryExceptionDiagnostic` carries the call stack of a memory-limit kill. The Xcode Organizer's **Terminations** report shows the same trend.
 
 Useful APIs:
 
@@ -62,8 +62,8 @@ The size of an image file says nothing about its memory cost once displayed. To 
 
 ```swift
 // bytes = width × height × bytesPerPixel
-// 8-bit sRGB:            4 bytes per pixel (RGBA)
-// Wide colour or HDR:    8 bytes per pixel (16 bits per channel)
+// 8 bits per channel:    4 bytes per pixel (RGBA; sRGB or Display P3)
+// 16 bits per channel:   8 bytes per pixel (HDR, extended range)
 let photo = 4032 * 3024 * 4      // 48,771,072 bytes ≈ 46.5 MiB for one 12 MP photo
 ```
 
@@ -91,7 +91,7 @@ Two sizes matter: **download size** (compressed, what the App Store sends) and *
 
 - **Slicing**: the App Store builds a variant per device type, with only the matching image scales and asset catalog variants (`@2x` or `@3x`, GPU-specific Metal assets, memory-class variants). Assets must be in **asset catalogs** for this to work; loose PNGs in the bundle ship to every device.
 - **Bitcode** is gone (deprecated in Xcode 14), so there is no server-side recompilation anymore.
-- **On-demand resources** let you host tagged assets on the App Store and download them later. Apple now calls ODR a legacy technology; the replacement is **Apple-hosted Background Assets** (iOS 26+), which downloads asset packs managed by the App Store.
+- **On-demand resources** let you host tagged assets on the App Store and download them later. ODR is deprecated in the iOS 27 SDK; the replacement is **Apple-hosted Background Assets** (iOS 26+), which downloads asset packs managed by the App Store.
 
 Measure before optimising. Export an archive for Ad Hoc or Development distribution with **App Thinning: All compatible device variants**; Xcode writes an **App Thinning Size Report.txt** with compressed and uncompressed size per variant. For the binary itself, set `LD_GENERATE_MAP_FILE = YES` and read the linker map to see which modules and symbols take space.
 
@@ -102,7 +102,7 @@ Where size usually comes from: third-party SDKs, unused or duplicated assets, la
 Energy cost is dominated by a few subsystems: **CPU**, **networking radios**, **location**, **GPU and display**. The principle for all of them: do work in fewer, larger batches, then let the hardware return to idle.
 
 - **CPU wake-ups**: every timer or polling loop wakes the CPU and keeps it from deep idle. Use push or system events instead of polling, add `tolerance` to timers so the system can coalesce them, and stop timers when not visible.
-- **Radio tail**: after a transfer, the cellular radio stays in a high-power state for several seconds before stepping down. Ten small requests spread over a minute keep it awake far longer than one batched request. Batch analytics, prefetch together, and use `URLSessionConfiguration.isDiscretionary` or background sessions for non-urgent transfers so the system can schedule them on Wi-Fi and power.
+- **Radio tail**: after a transfer, the cellular radio stays in a high-power state for several seconds before stepping down. Ten small requests spread over a minute keep it awake far longer than one batched request. Batch analytics, prefetch together, and use background sessions with `isDiscretionary = true` for non-urgent transfers so the system can schedule them on Wi-Fi and power.
 - **Low Data Mode and expensive networks**: respect `allowsConstrainedNetworkAccess` and `allowsExpensiveNetworkAccess`.
 - **Location**: GPS is expensive. Ask for the accuracy you need (`kCLLocationAccuracyHundredMeters` instead of best), use `distanceFilter`, significant-change monitoring, or `CLMonitor` conditions (iOS 17+), and stop updates when done. `CLLocationUpdate.liveUpdates()` (iOS 17+) pauses automatically when the user is stationary.
 - **Background work**: use `BGAppRefreshTask` for short refreshes and `BGProcessingTask` (with `requiresExternalPower` and `requiresNetworkConnectivity`) for heavy maintenance; the system runs them when it is cheap. `BGContinuedProcessingTask` (iOS 26+) covers user-started work that continues in the background with visible progress.
@@ -129,7 +129,7 @@ import UIKit
 
 enum ImageDownsampler {
     /// Decodes `data` directly to at most `pointSize` × `scale` pixels.
-    /// Peak memory is roughly the thumbnail size, never the full image.
+    /// Peak memory stays far below a full decode of a large photo.
     @concurrent
     nonisolated static func downsample(data: Data, to pointSize: CGSize, scale: CGFloat) async -> UIImage? {
         let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
@@ -151,7 +151,7 @@ enum ImageDownsampler {
 }
 ```
 
-For local files, use `CGImageSourceCreateWithURL` instead, so the compressed file is memory-mapped rather than read into dirty memory.
+For local files, use `CGImageSourceCreateWithURL` instead, so you do not read the whole compressed file into dirty memory first.
 
 ### A decoded image cache with a byte budget
 
@@ -163,6 +163,7 @@ final class DecodedImageCache: @unchecked Sendable {   // NSCache is thread-safe
 
     init(budgetBytes: Int = 50 * 1024 * 1024) {
         cache.totalCostLimit = budgetBytes
+        // The cache lives as long as the app, so this observer is never removed.
         NotificationCenter.default.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification,
             object: nil, queue: nil
@@ -213,6 +214,8 @@ func summarise(exits payload: MXMetricPayload) -> String? {
     """
 }
 ```
+
+`MXMetricPayload` is the older API. On iOS 27, iterate `MetricManager().metricReports` and switch over the entry's values: `.foregroundTermination(metric)` gives `metric.memoryLimitTerminationCount`, and `.backgroundTermination(metric)` gives that plus `metric.systemPressureTerminationCount`.
 
 ### Energy-friendly networking and timers
 
@@ -269,7 +272,7 @@ xcodebuild -exportArchive \
 > "No crash reports, so we have no memory problem." Jetsam terminations do not produce normal crash reports. Check `MXAppExitMetric`, the Organizer's Terminations report and JetsamEvent logs.
 
 > [!WARNING]
-> A memory warning handler that loops through a big cache and calls a cleanup method on each entry touches compressed pages and may push you over the limit. Drop references in one step (`removeAllObjects()`).
+> A memory warning handler that loops through a big cache and calls a cleanup method on each entry touches compressed pages, which must be decompressed, and uses more memory at the worst moment. Drop references in one step (`removeAllObjects()`).
 
 > [!TRAP]
 > "App Thinning will shrink my PNGs." Slicing only works on assets in asset catalogs. Images loaded with `Bundle.main.path(forResource:)` from loose files ship to every device in every scale you included.
@@ -285,7 +288,7 @@ xcodebuild -exportArchive \
 
 Your **footprint** is dirty plus compressed. That is what the Xcode memory gauge shows and what jetsam compares against your per-process limit. Clean memory does not count, because the system can always reclaim it.
 
-Practical consequences: memory-map large read-only files (`.mappedIfSafe`) so they stay clean; remember that decoded images are dirty and big; and know that compressed memory still counts. Releasing compressed memory can briefly increase footprint, because the pages must be decompressed when touched.
+Practical consequences: memory-map large read-only files (`.mappedIfSafe`) so they stay clean; remember that decoded images are dirty and big; and know that compressed memory still counts. Releasing compressed memory can briefly increase memory use, because the pages must be decompressed when touched.
 
 ### Q2. What is jetsam, and how do you know your app was killed by it?
 
@@ -295,7 +298,7 @@ A jetsam termination is a `SIGKILL` from the kernel, so there is no exception, n
 
 To detect it:
 
-- **MetricKit** `MXAppExitMetric`: `cumulativeMemoryResourceLimitExitCount` for foreground exits over the limit, and `cumulativeMemoryPressureExitCount` for background exits under system pressure.
+- **MetricKit** `MXAppExitMetric`: `cumulativeMemoryResourceLimitExitCount` for foreground exits over the limit, and `cumulativeMemoryPressureExitCount` for background exits under system pressure (`memoryLimitTerminationCount` and `systemPressureTerminationCount` in the iOS 27 API).
 - The Organizer's **Terminations** report per version.
 - **JetsamEvent** logs in the device's Analytics data during testing.
 - Many crash SDKs infer "out of memory" when the previous session ended without a crash, a clean exit, an upgrade or a background termination.
@@ -308,7 +311,7 @@ Release everything you can rebuild: image caches, precomputed layouts, offscreen
 
 Rules:
 
-- Drop references in one operation (`removeAllObjects()`, assign an empty dictionary). Do not iterate over large structures, because touching compressed pages decompresses them and can raise footprint at the worst time.
+- Drop references in one operation (`removeAllObjects()`, assign an empty dictionary). Do not iterate over large structures, because touching compressed pages decompresses them and can raise memory use at the worst time.
 - Do not write to disk heavily or start new allocations in the handler.
 - Do not rely on warnings arriving at all. A fast allocation spike, such as decoding several large images at once, can hit the limit before any warning is delivered.
 
@@ -322,9 +325,9 @@ let image = UIImage(contentsOfFile: path)
 imageView.image = image
 ```
 
-When it is drawn, the JPEG is decoded into a 4032 x 3024 bitmap at 4 bytes per pixel: 4032 x 3024 x 4 = 48,771,072 bytes, about **46.5 MiB**. The 1.8 MB file size is irrelevant. If the image has a wide-colour or HDR profile and the system decodes to 16 bits per channel, double it.
+When it is drawn, the JPEG is decoded into a 4032 x 3024 bitmap at 4 bytes per pixel: 4032 x 3024 x 4 = 48,771,072 bytes, about **46.5 MiB**. The 1.8 MB file size is irrelevant. If the system decodes it to 16 bits per channel, as for HDR, double it.
 
-The cell only needs 120 x 3 = 360 pixels square: 360 x 360 x 4 = 518,400 bytes, about **0.5 MB**. Downsampling with ImageIO to `kCGImageSourceThumbnailMaxPixelSize = 360` reduces memory by about 99%, and decoding it off the main thread removes the commit hitch that lazy decoding at first draw would cause.
+The cell only needs 120 x 3 = 360 pixels square: 360 x 360 x 4 = 518,400 bytes, about **0.5 MB**. Downsampling with ImageIO to `kCGImageSourceThumbnailMaxPixelSize = 360` reduces memory by about 99% (that value caps the **longest** side, so for an aspect-fill cell ask for 480 to keep the short side at 360), and decoding it off the main thread removes the commit hitch that lazy decoding at first draw would cause.
 
 ### Q5. How does ImageIO downsampling work and why is it better than resizing?
 
@@ -372,9 +375,9 @@ For a notification service extension that attaches an image, download to a file,
 
 ### Q9. What does App Thinning do, and what is the status of on-demand resources?
 
-App Thinning means each device downloads only what it needs. Today it is mainly **slicing**: the App Store creates a variant per device type containing only matching resources, such as `@3x` images for a 3x device, Metal shaders for its GPU family, and asset catalog variants for its memory class. It only applies to resources in **asset catalogs**. Bitcode, the old third part, was removed in Xcode 14.
+App Thinning means each device downloads only what it needs. Today it is mainly **slicing**: the App Store creates a variant per device type containing only matching resources, such as `@3x` images for a 3x device, Metal shaders for its GPU family, and asset catalog variants for its memory class. Resources are only sliced if they are in **asset catalogs**. Bitcode, the old third part, was deprecated in Xcode 14 and is no longer used.
 
-**On-demand resources** let you tag assets that the App Store hosts and your app downloads when needed. Apple now lists ODR as a legacy technology, and the replacement is **Apple-hosted Background Assets** (iOS 26+), where asset packs are hosted by the App Store and the system can download them before first launch or in the background. For a new app, I would use Background Assets for large optional content, or my own CDN when I need full control.
+**On-demand resources** let you tag assets that the App Store hosts and your app downloads when needed. ODR is deprecated in the iOS 27 SDK, and the replacement is **Apple-hosted Background Assets** (iOS 26+), where asset packs are hosted by the App Store and the system can download them before first launch or in the background. For a new app, I would use Background Assets for large optional content, or my own CDN when I need full control.
 
 ### Q10. How do you measure and reduce app size?
 
@@ -390,7 +393,7 @@ App Thinning means each device downloads only what it needs. Today it is mainly 
 2. Move all images into asset catalogs, remove unused ones, prefer vectors (SF Symbols, PDF or SVG) and HEIF compression for photos.
 3. Move large optional content (videos, ML models, level data) to a later download.
 4. Build settings: `-Osize`, dead code stripping, strip symbols in the installed product.
-5. Look for duplicated resources across the app and extensions, and use mergeable libraries or static linking where a framework is duplicated.
+5. Look for duplication across the app and extensions. A module linked statically into each of them is stored once per binary; a shared dynamic framework stores it once, at some launch cost.
 
 Then guard it: a CI step that produces the size report on each merge and fails or warns on a budget increase.
 
@@ -410,7 +413,7 @@ Then guard it: a CI step that produces the size report on each merge and fails o
 The biggest consumers are **CPU**, **networking radios**, **location**, and **GPU and display**. The principle is to do work in **fewer, larger batches** so hardware can return to low-power states.
 
 - **CPU**: avoid polling and frequent timers; add `tolerance` so the system coalesces wake-ups; stop work when off screen; move heavy work to background tasks the system schedules.
-- **Network**: batch requests. After each transfer the cellular radio stays powered for several seconds (the "tail"), so twenty small analytics calls cost far more than one batch. Use `isDiscretionary` and background sessions for non-urgent transfers, and respect Low Data Mode.
+- **Network**: batch requests. After each transfer the cellular radio stays powered for several seconds (the "tail"), so twenty small analytics calls cost far more than one batch. Use discretionary background sessions for non-urgent transfers, and respect Low Data Mode.
 - **Location**: request the lowest accuracy that works, use `distanceFilter`, significant-change or `CLMonitor`, and stop updates when finished.
 - **GPU**: no animations on hidden views, reasonable frame rates for simple effects.
 
@@ -427,7 +430,7 @@ Choose the cheapest API that meets the product need:
 | Track big moves in the background | Significant-change location service | Low, cell-tower based |
 | Turn-by-turn or ride tracking | Continuous updates with `CLLocationUpdate.liveUpdates()` (iOS 17+) or `startUpdatingLocation()` | High, GPS |
 
-For continuous tracking: set `activityType` (for example `.automotiveNavigation`) so the system can optimise, use a `distanceFilter`, allow automatic pausing (`liveUpdates` pauses when the user is stationary), drop accuracy when high precision is not needed (for example between trips), and stop updates the moment the session ends. In the background, use `CLBackgroundActivitySession` (iOS 17+) for the live session so the user sees the location indicator and the system knows why you are running.
+For continuous tracking: tell the system the activity (`liveUpdates(.automotiveNavigation)`, or `activityType` on `CLLocationManager`) so it can optimise, use a `distanceFilter` with `CLLocationManager`, allow automatic pausing (`liveUpdates` pauses when the user is stationary), drop accuracy when high precision is not needed (for example between trips), and stop updates the moment the session ends. In the background, use `CLBackgroundActivitySession` (iOS 17+) for the live session so the user sees the location indicator and the system knows why you are running.
 
 ### Q14. How do you schedule background work in an energy-friendly way?
 
@@ -470,8 +473,8 @@ final class LRUByteCache<Key: Hashable & Sendable, Value: Sendable>: Sendable {
         let key: Key
         var value: Value
         var cost: Int
-        var prev: Node?
-        var next: Node?
+        weak var prev: Node?   // weak links: the map owns the nodes,
+        weak var next: Node?   // so removeAll() leaves no retain cycles
         init(key: Key, value: Value, cost: Int) {
             self.key = key; self.value = value; self.cost = cost
         }
@@ -499,6 +502,13 @@ final class LRUByteCache<Key: Hashable & Sendable, Value: Sendable>: Sendable {
 
     func set(_ value: Value, for key: Key, cost: Int) {
         storage.withLock { s in
+            if cost > budget {   // would evict everything else and still not fit
+                if let old = s.map.removeValue(forKey: key) {
+                    Self.unlink(old, in: &s)
+                    s.totalCost -= old.cost
+                }
+                return
+            }
             if let node = s.map[key] {
                 s.totalCost += cost - node.cost
                 node.value = value; node.cost = cost
@@ -544,7 +554,7 @@ final class LRUByteCache<Key: Hashable & Sendable, Value: Sendable>: Sendable {
 }
 ```
 
-A dictionary gives O(1) lookup and a doubly linked list gives O(1) reordering and eviction from the tail. The `Mutex` protects all state, so the class is `Sendable` without `@unchecked`; the non-Sendable `Node` class never escapes the lock. Hook `removeAll()` to the memory warning notification, and pass the decoded byte count as `cost`.
+A dictionary gives O(1) lookup and a doubly linked list gives O(1) reordering and eviction from the tail. The links are `weak` because strong links in both directions would be retain cycles and leak every node. The `Mutex` protects all state, so the class is `Sendable` without `@unchecked`; the non-Sendable `Node` class never escapes the lock. Hook `removeAll()` to the memory warning notification, and pass the decoded byte count as `cost`.
 
 ### Problem 2: Batch analytics to save energy
 
@@ -563,6 +573,7 @@ struct AnalyticsEvent: Codable, Sendable {
 actor AnalyticsBatcher {
     private var buffer: [AnalyticsEvent] = []
     private var flushTask: Task<Void, Never>?
+    private var lastSendFailed = false
     private let maxBatch: Int
     private let interval: Duration
     private let send: @Sendable ([AnalyticsEvent]) async throws -> Void
@@ -577,22 +588,29 @@ actor AnalyticsBatcher {
 
     func track(_ event: AnalyticsEvent) async {
         buffer.append(event)
-        if buffer.count >= maxBatch {
+        // After a failure wait for the timer, or every new event would trigger a retry.
+        if buffer.count >= maxBatch && !lastSendFailed {
             await flush()
-        } else if flushTask == nil {
-            // One timer per batch, not per event: a single wake-up later.
-            flushTask = Task { [interval] in
-                do {
-                    try await Task.sleep(for: interval, tolerance: .seconds(10))
-                } catch {
-                    return   // cancelled because a size-triggered flush already ran
-                }
-                await self.timerFired()
-            }
+        } else {
+            startTimerIfNeeded()
         }
     }
 
-    /// Also call from the scene's background transition.
+    private func startTimerIfNeeded() {
+        guard flushTask == nil else { return }
+        // One timer per batch, not per event: a single wake-up later.
+        flushTask = Task { [interval] in
+            do {
+                try await Task.sleep(for: interval, tolerance: .seconds(10))
+            } catch {
+                return   // cancelled because a size-triggered flush already ran
+            }
+            await self.timerFired()
+        }
+    }
+
+    /// Also call from the scene's background transition, inside a
+    /// `beginBackgroundTask` assertion so the request has time to finish.
     func flush() async {
         flushTask?.cancel()
         flushTask = nil
@@ -610,23 +628,26 @@ actor AnalyticsBatcher {
         buffer.removeAll()
         do {
             try await send(batch)
+            lastSendFailed = false
         } catch {
             // Put events back at the front, capped so a dead network cannot grow memory forever.
             buffer = Array((batch + buffer).suffix(1_000))
+            lastSendFailed = true
+            startTimerIfNeeded()   // retry even if no new event arrives
         }
     }
 }
 ```
 
-Batching means one radio wake-up per minute at most instead of one per event. The sleep has a tolerance so the system can coalesce it with other work. The timer path does not cancel its own task, otherwise the network call inside it would see cancellation and fail. Note the actor re-entrancy: `sendBuffer()` copies and clears the buffer **before** the `await`, so events tracked during the send go into a fresh buffer and are not lost or duplicated. For uploads that can wait longer, write batches to disk and send them with a discretionary background `URLSession`.
+Batching means one radio wake-up per batch instead of one per event. The sleep has a tolerance so the system can coalesce it with other work. The timer path does not cancel its own task, otherwise the network call inside it would see cancellation and fail. Note the actor re-entrancy: `sendBuffer()` copies and clears the buffer **before** the `await`, so events tracked during the send go into a fresh buffer and are not lost. A send that fails after the server received it will be repeated, so give events an ID the server can deduplicate on. For uploads that can wait longer, write batches to disk and send them with a discretionary background `URLSession`.
 
 ## Recap
 
 - Footprint is dirty plus compressed memory; clean memory (code, mapped files) does not count. iOS has no swap for apps.
 - Jetsam kills without a crash report. Track `MXAppExitMetric` memory exits and the Organizer's Terminations; use `os_proc_available_memory()` for headroom.
-- Decoded image memory is width x height x 4 bytes (8 for wide colour). Downsample from compressed data with ImageIO and decode off the main thread.
+- Decoded image memory is width x height x 4 bytes (8 at 16 bits per channel, as for HDR). Downsample from compressed data with ImageIO and decode off the main thread.
 - Cache decoded, downsampled images in an `NSCache` or a byte-budgeted LRU, and clear it in one step on memory warnings.
 - Leaks finds unreachable memory; Allocations with generations finds abandoned memory; memgraph tools go deeper.
 - Extensions have much smaller memory limits: small images, minimal linking, precomputed shared data.
-- App Thinning slices asset catalog resources per device; ODR is legacy, Background Assets is the replacement. Measure with the App Thinning Size Report and a linker map, and guard size in CI.
+- App Thinning slices asset catalog resources per device; ODR is deprecated, Background Assets is the replacement. Measure with the App Thinning Size Report and a linker map, and guard size in CI.
 - Energy: batch work, avoid polling, use timer tolerance, cheapest location API, system-scheduled background tasks, and adapt to Low Power Mode and thermal state.

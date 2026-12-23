@@ -106,7 +106,7 @@ C APIs that take a callback usually take a `void *` context, and a C function po
 
 ### Memory warnings, NSCache and jetsam
 
-iOS has no swap for app memory. When the system is under pressure it first asks apps to shrink (memory warnings), then terminates processes, starting with background ones and ending with the foreground app if it exceeds its own limit. This mechanism is called **jetsam**. Termination for memory leaves no crash report from your code; it shows up as a jetsam event in device logs and in MetricKit exit metrics. The detail belongs in the performance section; the essentials:
+iOS has no swap for app memory on iPhone (M-series iPads have had some since iPadOS 16). When the system is under pressure it first asks apps to shrink (memory warnings), then terminates processes, starting with background ones and ending with the foreground app if it exceeds its own limit. This mechanism is called **jetsam**. Termination for memory leaves no crash report from your code; it shows up as a jetsam event in device logs and in MetricKit exit metrics. The detail belongs in the performance section; the essentials:
 
 - Your limit depends on the device. `os_proc_available_memory()` (iOS 13+) tells you how much headroom you have right now.
 - The number that counts is the **footprint**: dirty and compressed memory, not virtual size. Decoded images are the usual culprit.
@@ -451,7 +451,7 @@ Memory warnings arrive through `UIApplication.didReceiveMemoryWarningNotificatio
 
 ### Q11. What is jetsam, and how does it relate to the topics above?
 
-Jetsam is the kernel mechanism that terminates processes when the device is low on memory, or when a single app exceeds its per-device memory limit. iOS does not swap app memory to disk; it compresses it, then kills processes. Your app gets no exception and no crash report from your code. You see it as a jetsam event in device logs, and in production through MetricKit's exit metrics (memory-limit terminations in foreground and background).
+Jetsam is the kernel mechanism that terminates processes when the device is low on memory, or when a single app exceeds its per-device memory limit. iPhones do not swap app memory to disk; iOS compresses it, then kills processes. Your app gets no exception and no crash report from your code. You see it as a jetsam event in device logs, and in production through MetricKit's exit metrics (memory-limit terminations in foreground and background).
 
 What counts is the footprint: dirty plus compressed memory. Autoreleased temporaries piling up in a loop, a decoded image cache without limits, and leaked screens all add to it. That is why autorelease pools in import loops, `NSCache` with real costs, and leak fixing are really jetsam prevention. `os_proc_available_memory()` lets you check headroom before a big operation. Detailed footprint analysis belongs in the performance topics.
 

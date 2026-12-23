@@ -110,6 +110,7 @@ Do not mock Core Data or SwiftData. Use the real framework with a store that liv
 
 ```swift
 import Foundation
+import Observation
 
 protocol ProfileService: Sendable {
     func profile(id: String) async throws -> Profile
@@ -140,6 +141,7 @@ final class ProfileViewModel {
             let profile = try await service.profile(id: id)
             state = .loaded(profile, fetchedAt: now())
         } catch {
+            guard !Task.isCancelled else { return }   // cancelled is not failed
             state = .failed
         }
     }
@@ -218,9 +220,8 @@ final class StubURLProtocol: URLProtocol {
         handlers.withLock { $0[token] = nil }
     }
 
-    override class func canInit(with request: URLRequest) -> Bool {
-        request.value(forHTTPHeaderField: tokenHeader) != nil
-    }
+    // Claim every request of the stubbed session, so nothing can reach the network.
+    override class func canInit(with request: URLRequest) -> Bool { true }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
@@ -303,6 +304,7 @@ For pipelines with `debounce` or `receive(on:)`, inject the scheduler (a type-er
 import CoreData
 import SwiftData
 
+@MainActor
 enum TestStores {
     // Load the model once: several models for the same classes confuse Core Data.
     static let model: NSManagedObjectModel = {
@@ -320,7 +322,6 @@ enum TestStores {
         return container
     }
 
-    @MainActor
     static func swiftDataContainer() throws -> ModelContainer {
         let config = ModelConfiguration(isStoredInMemoryOnly: true)
         return try ModelContainer(for: TodoItem.self, configurations: config)
@@ -380,7 +381,7 @@ Both are good; choose by shape.
 
 **Closures** fit single operations: `now: () -> Date`, `makeID: () -> UUID`, `isEnabled: (Flag) -> Bool`. A **struct of closures** (`struct APIClient { var fetchUser: (ID) async throws -> User }`) scales the idea to a service: tests override just the endpoint they need, no mock class required, and preview or "unimplemented" values are easy to provide.
 
-Trade-offs of closures: no compiler help to implement all members consistently, and capture semantics need care for `Sendable`. I usually use protocols at module boundaries and closures for small environmental dependencies.
+Trade-offs of closures: closure properties lose argument labels, cannot be generic or overloaded, and their captures need care for `Sendable`. I usually use protocols at module boundaries and closures for small environmental dependencies.
 
 ### Q3. What is the difference between a stub, a spy, a mock and a fake?
 
@@ -435,7 +436,7 @@ For cancellation, start the work in a task, cancel it, and check the outcome. To
 }
 ```
 
-The stub implements "never responds" with `try await Task.sleep(for: .seconds(3600))`, which throws `CancellationError` promptly when cancelled. No real waiting happens.
+The stub implements "never responds" with `try await Task.sleep(for: .seconds(3600))`, which throws `CancellationError` promptly when cancelled. No real waiting happens. A real `URLSession` call throws `URLError(.cancelled)` instead, so handle both in production code and, if the repository promises `CancellationError`, test that mapping too.
 
 ### Q7. How do you test an actor, including reentrancy?
 
@@ -460,7 +461,7 @@ Reentrancy is the interesting part. While an actor method is suspended at an `aw
 }
 ```
 
-Controlling the suspension point is what makes the test deterministic.
+Holding the first call at its suspension point is what keeps the refresh in flight without sleeping. One gap remains: the test cannot see whether the second caller has reached the actor before the gate opens. Correct code passes either way, but broken code can pass now and then, so start several callers or repeat the test.
 
 ### Q8. How do you test `@MainActor` view models?
 
@@ -495,7 +496,7 @@ It is **flaky and slow**. It races a 300 ms sleep against an unstructured task a
 
 Fixes, best first:
 
-1. **Inject a clock** for the debounce (`any Clock<Duration>`) and use an immediate or controlled clock in the test.
+1. **Inject a clock** for the debounce (`any Clock<Duration>`) and use an immediate or controlled clock in the test. That removes the real delay; the test still has to await the work, as in 2 or 3.
 2. **Expose the work**: store the task in the view model (`private(set) var searchTask: Task<Void, Never>?`) and `await sut.searchTask?.value` in the test. That waits for exactly the work started, no longer.
 3. Or make the API async: `func queryChanged(_:) async`, with the view starting it via `.task(id: query)`.
 
@@ -507,7 +508,12 @@ By never using real time in them. Production code sleeps through an injected `Cl
 
 ```swift
 final class Debouncer<C: Clock<Duration>> {
-    init(clock: C, interval: Duration) { ... }
+    private let clock: C
+    private let interval: Duration
+    init(clock: C, interval: Duration) { self.clock = clock; self.interval = interval }
+
+    // Callers cancel the previous task, so only the last call gets past the wait.
+    func settle() async throws { try await clock.sleep(for: interval) }
 }
 ```
 
@@ -569,7 +575,7 @@ What to test: repository methods (fetch predicates, sorting, uniqueness), migrat
 
 Check that the system under test is deallocated when the test drops its references.
 
-In **XCTest**, register a teardown block with a weak reference:
+In **XCTest**, add a helper in an `XCTestCase` extension that registers a teardown block with a weak reference:
 
 ```swift
 func trackForMemoryLeaks(_ instance: AnyObject, file: StaticString = #filePath, line: UInt = #line) {
@@ -579,7 +585,7 @@ func trackForMemoryLeaks(_ instance: AnyObject, file: StaticString = #filePath, 
 }
 ```
 
-Call it for the SUT and its doubles right after creating them.
+Call it for the SUT and its doubles right after creating them, and keep them in local variables: the test case instance itself outlives the test.
 
 In **Swift Testing**, there is no teardown block, so scope the object:
 
@@ -708,6 +714,7 @@ final class OrdersViewModel: ObservableObject {
 #### Solution
 
 ```swift
+import Observation
 import Testing
 
 struct Order: Equatable, Sendable { let id: Int }
@@ -728,7 +735,9 @@ final class OrdersViewModel {
     /// Preferred entry point: SwiftUI calls it from `.task { await vm.load() }`,
     /// which also cancels it when the view disappears.
     func load() async {
-        orders = (try? await api.orders()) ?? []
+        let loaded = (try? await api.orders()) ?? []
+        guard !Task.isCancelled else { return }   // must not wipe a newer load's orders
+        orders = loaded
     }
 
     /// For UIKit callers that cannot await: keeps the handle so it can be
@@ -810,7 +819,7 @@ final class CheckoutService: Sendable {
 }
 ```
 
-Make the singletons conform to two narrow protocols that contain only what `CheckoutService` uses (`extension APIClient: CheckoutAPI {}`), add initialiser parameters with the singletons as defaults, and inject `now`. No call site changes, no behaviour change. Then write characterisation tests that pin today's behaviour (Sunday gets 10% off, analytics fires once on success, nothing fires on failure) using a stub API, a spy tracker and a fixed date. Only then change the discount logic, with the tests as a safety net. Extracting `discounted(_:at:)` as a pure function also lets you test the rule with parameterized tests and no doubles at all.
+Make the singletons conform to two narrow protocols that contain only what `CheckoutService` uses (`extension APIClient: CheckoutAPI {}`), add initialiser parameters with the singletons as defaults, and inject `now`. No call site changes, no behaviour change. Then write characterisation tests that pin today's behaviour (Sunday gets 10% off, analytics fires once on success, nothing fires on failure) using a stub API, a spy tracker and a fixed date (around midday UTC, because this calendar still uses the machine's time zone). Only then change the discount logic, with the tests as a safety net. Extracting `discounted(_:at:)` as a pure function also lets you test the rule with parameterized tests and no doubles at all.
 
 ## Recap
 

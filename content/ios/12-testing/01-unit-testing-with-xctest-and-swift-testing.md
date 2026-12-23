@@ -18,7 +18,7 @@ Both run in the same test target and the same `xcodebuild test` command. Intervi
 
 ### How XCTest finds and runs tests
 
-On Apple platforms XCTest uses the **Objective-C runtime**: it enumerates subclasses of `XCTestCase` and their instance methods whose names start with `test` and take no arguments. For each test method it creates a **new instance** of the class, so instance properties never leak between tests.
+On Apple platforms XCTest uses the **Objective-C runtime**: it enumerates subclasses of `XCTestCase` and their instance methods whose names start with `test` and take no arguments. For each test method it creates a **new instance** of the class, so instance properties never leak between tests. All these instances are created before the first test runs and are kept while the suite runs, which is why tests set large objects to `nil` in `tearDown`.
 
 The lifecycle for one class:
 
@@ -27,9 +27,9 @@ sequenceDiagram
   participant Runner as "XCTest runner"
   participant Class as "Test class"
   participant Inst as "New instance per test"
+  Runner->>Inst: "init with selector, one per test method"
   Runner->>Class: "class setUp, once"
   loop "for each test method"
-    Runner->>Inst: "init with selector"
     Runner->>Inst: "setUp async throws, then setUp"
     Runner->>Inst: "test method"
     Runner->>Inst: "teardown blocks, last added first"
@@ -105,9 +105,9 @@ Tags are declared as static members: `extension Tag { @Tag static var networking
 
 ### Recent additions
 
-- **Swift 6.2** (Xcode 26): **exit tests**, `#expect(processExitsWith: .failure) { ... }`, which run code in a child process to test `precondition` and `fatalError` paths. They are supported on macOS, Linux, FreeBSD and Windows, not on iOS devices or simulators, so you use them in packages tested on the Mac. **Attachments**, `Attachment.record(value, named:)`, save `Attachable` values (strings, `Data`, `Encodable` values with Foundation) to the test report.
+- **Swift 6.2** (Xcode 26): **exit tests**, `await #expect(processExitsWith: .failure) { ... }`, which run code in a child process to test `precondition` and `fatalError` paths. They are supported on macOS, Linux, FreeBSD and Windows, not on iOS devices or simulators, so you use them in packages tested on the Mac. **Attachments**, `Attachment.record(value, named:)`, save `Attachable` values (strings, `Data`, and your own types that are `Encodable` and declare `Attachable`) to the test report.
 - **Swift 6.3** (Xcode 26.4): image attachments for `UIImage`, `CGImage` and friends.
-- **Swift 6.4** (Xcode 27): **interoperability** between the frameworks. An XCTest assertion called from a Swift Testing test (for example inside a shared helper) is reported as a cross-framework issue instead of being silently ignored, and `#expect`, `#require` and `Issue.record` work inside XCTest tests. A test plan setting chooses how strictly XCTest issues inside Swift Testing are treated: **limited** (warnings; the default for older test plans), **complete** (errors; the default for new Xcode 27 projects), **strict** (stops the test, to help you find XCTest calls to replace) or **none**.
+- **Swift 6.4** (Xcode 27): **interoperability** between the frameworks. An XCTest assertion called from a Swift Testing test (for example inside a shared helper) is reported as a cross-framework issue instead of being silently ignored, and `#expect`, `#require` and `Issue.record` work inside XCTest tests. A test plan setting chooses how strictly XCTest issues inside Swift Testing are treated: **limited** (warnings; the default for older test plans), **complete** (errors; the default for new Xcode 27 projects), **strict** (a `fatalError`, to help you find XCTest calls to replace) or **none**.
 
 ### XCTest compared with Swift Testing
 
@@ -289,7 +289,7 @@ struct EventTests {
 > "100% coverage means the code is tested." Coverage only says a line ran. A test with no assertions gives full coverage of the code it calls.
 
 > [!WARNING]
-> `wait(for:timeout:)` inside an `async` test deadlocks or is rejected by the compiler, because it blocks the thread the awaited work needs. Use `await fulfillment(of:timeout:)`.
+> `wait(for:timeout:)` inside an `async` test can deadlock, and the compiler warns about it or rejects it, because it blocks the thread the awaited work needs. Use `await fulfillment(of:timeout:)`.
 
 ## Interview questions
 
@@ -298,7 +298,7 @@ struct EventTests {
 ```swift
 final class CounterTests: XCTestCase {
     var count = 0
-    static var staticCount = 0
+    nonisolated(unsafe) static var staticCount = 0   // needed in Swift 6 mode
 
     func testA() { count += 1; Self.staticCount += 1; print("A", count, Self.staticCount) }
     func testB() { count += 1; Self.staticCount += 1; print("B", count, Self.staticCount) }
@@ -313,7 +313,7 @@ The lesson: instance state is safe per test, static state is shared and order-de
 
 ### Q2. What do `XCTUnwrap` and `continueAfterFailure` solve?
 
-By default an XCTest assertion failure is recorded and the test **keeps running**. That is useful for seeing several failures at once, but dangerous when later lines depend on an earlier condition: if an optional is `nil`, a force unwrap crashes the whole test process and every remaining test in the run is lost.
+By default an XCTest assertion failure is recorded and the test **keeps running**. That is useful for seeing several failures at once, but dangerous when later lines depend on an earlier condition: if an optional is `nil`, a force unwrap crashes the whole test process. Xcode has to relaunch it to run the remaining tests, and `swift test` simply stops.
 
 `XCTUnwrap(optional)` returns the value or throws a failure, so the test stops cleanly at that line with a clear message. It requires the test method to be `throws`.
 
@@ -359,7 +359,7 @@ XCTest is still needed for UI tests with `XCUIApplication` and for performance t
 }
 ```
 
-Both have throwing variants: `#expect(throws: SomeError.self) { ... }` and `#require(throws:)`, which also returns the error for further checks.
+Both have throwing variants: `#expect(throws: SomeError.self) { ... }` and `try #require(throws:)`. Since Swift 6.1 both return the error for further checks: `#expect` as an optional, `#require` as a non-optional value.
 
 ### Q6. How do setup and teardown work in Swift Testing?
 
@@ -392,7 +392,7 @@ Pitfalls:
 - Too many cases (thousands generated at runtime) slow the run and bloat reports; property-style exploration belongs in a dedicated test.
 - Logic in the test that recomputes the expected value with the same algorithm as production tests nothing. Expected values should be literal.
 
-Compared with a `for` loop inside one XCTest method, the big wins are that all failing inputs are reported, not just the first, and you can re-run one failing case.
+Compared with a `for` loop inside one XCTest method, the big wins are that each failing input is reported as its own case, a thrown error in one input does not stop the others, and you can re-run one failing case.
 
 ### Q9. Swift Testing runs tests in parallel. What breaks, and how do you design for it?
 
@@ -403,7 +403,7 @@ Design for it:
 - **Inject everything** the code under test reads: a `UserDefaults(suiteName: UUID().uuidString)`, a temporary directory per test, a mock client per instance.
 - Make stubs **per instance**, not static. For `URLProtocol`, route requests to a handler keyed by an ID in a header or by the session.
 - Use **task-local values** (through a `TestScoping` trait) for dependencies that must be ambient.
-- Mark tests that need `@MainActor` explicitly; parallel tests isolated to the main actor run one at a time on it, which is correct but slower.
+- Mark tests that need `@MainActor` explicitly; tests isolated to the main actor take turns on it, which is slower, and they can still interleave at every `await`, so shared state is not safe there either.
 
 As a stopgap, `.serialized` on a suite keeps its tests sequential, and you can disable parallelism in the test plan, but both hide the real coupling.
 
@@ -434,7 +434,7 @@ For a callback-based API you therefore bridge it first:
 
 **Exit tests** (Swift 6.2) let you test code paths that terminate the process, such as `precondition`, `fatalError` or a deliberate `exit`. `await #expect(processExitsWith: .failure) { ... }` runs the closure in a **child process** and checks how it exited, so a crash does not take down the test run. Because they spawn processes, they are available on macOS, Linux, FreeBSD and Windows, not on iOS. In an iOS codebase you use them for logic in Swift packages that you test on the Mac.
 
-**Attachments** (Swift 6.2) save extra data with a test result: `Attachment.record(value, named:)` for any `Attachable` value, such as a string, `Data`, or an `Encodable` model encoded as JSON. Swift 6.3 added image attachments. They appear in Xcode's test report and in the result bundle on CI, which makes a failing test far easier to diagnose: attach the server response that failed to decode, or the rendered image that did not match.
+**Attachments** (Swift 6.2) save extra data with a test result: `Attachment.record(value, named:)` for any `Attachable` value, such as a string, `Data`, or an `Encodable` model that you also declare `Attachable` (saved as JSON by default). Swift 6.3 added image attachments. They appear in Xcode's test report and in the result bundle on CI, which makes a failing test far easier to diagnose: attach the server response that failed to decode, or the rendered image that did not match.
 
 ### Q12. How would you migrate a large XCTest suite to Swift Testing?
 
@@ -546,7 +546,7 @@ Each valid password and each rule is its own test case, so a regression in one r
 
 ### Problem 2: A scoping trait that injects a dependency per test
 
-Your code reads the current date through a task-local `Clock.now`. Write a trait so that tests can declare `@Test(.fixedDate(...))` and run with that date, safely in parallel.
+Your code reads the current date through a task-local `Environment.now`. Write a trait so that tests can declare `@Test(.fixedDate(...))` and run with that date, safely in parallel.
 
 #### Solution
 

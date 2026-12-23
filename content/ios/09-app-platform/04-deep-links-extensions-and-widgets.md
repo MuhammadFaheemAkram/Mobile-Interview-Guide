@@ -169,7 +169,8 @@ struct RouteParser: Sendable {
             segments = components.path.split(separator: "/").map(String.init)
         case scheme:
             // In myapp://orders/42 the first segment is parsed as the host.
-            segments = [components.host].compactMap { $0 }
+            // An empty host (myapp:// or myapp:///orders/42) is not a segment.
+            segments = [components.host].compactMap { $0 }.filter { !$0.isEmpty }
                 + components.path.split(separator: "/").map(String.init)
         default:
             return nil
@@ -281,7 +282,8 @@ struct SharedStore: Sendable {
         let url = containerURL.appending(path: "widget-snapshot.json")
         var coordinationError: NSError?
         var writeError: (any Error)?
-        // Coordinate with readers in other processes.
+        // Coordination orders writers in different processes; the atomic write
+        // means a reader that does not coordinate never sees half a file.
         NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing,
                                        error: &coordinationError) { target in
             do { try data.write(to: target, options: .atomic) } catch { writeError = error }
@@ -323,6 +325,8 @@ final class ShareViewController: UIViewController {
 }
 
 enum SharedQueue {
+    // Simplified: this read-modify-write is not atomic across processes. One file
+    // per share is safer if the app can drain the queue at the same time.
     static func enqueue(_ url: URL) {
         let defaults = UserDefaults(suiteName: "group.com.example.app")
         var urls = defaults?.stringArray(forKey: "pendingShares") ?? []
@@ -433,7 +437,7 @@ import UniformTypeIdentifiers
 
 struct StartWorkoutIntent: AppIntent {
     static let title: LocalizedStringResource = "Start Workout"
-    static let openAppWhenRun = true
+    static let openAppWhenRun = true      // iOS 26+: use supportedModes = .foreground instead
 
     @Parameter(title: "Minutes", default: 30)
     var minutes: Int
@@ -636,13 +640,14 @@ struct DeliveryProvider: AppIntentTimelineProvider {
     func timeline(for configuration: DeliveryConfiguration, in context: Context) async -> Timeline<DeliveryEntry> {
         // Try the network with a short timeout; fall back to the cached snapshot.
         let fresh = try? await Self.fetch()
-        let deliveries = fresh ?? Self.cached()
         let now = Date.now
+        // Drop past deliveries: the cache can be a day old.
+        let deliveries = (fresh ?? Self.cached()).filter { $0.eta > now }
         let stale = fresh == nil
 
         // One entry per upcoming ETA, so the list advances without reloads.
         var entries = [DeliveryEntry(date: now, upcoming: Array(deliveries.prefix(3)), isStale: stale)]
-        for delivery in deliveries where delivery.eta > now {
+        for delivery in deliveries {
             let remaining = deliveries.filter { $0.eta > delivery.eta }
             entries.append(DeliveryEntry(date: delivery.eta, upcoming: Array(remaining.prefix(3)), isStale: stale))
         }
@@ -665,7 +670,7 @@ struct DeliveryProvider: AppIntentTimelineProvider {
 }
 ```
 
-The design: the app writes a JSON snapshot to the App Group whenever it loads deliveries and calls `reloadTimelines(ofKind:)` while in the foreground (free reloads). The widget fetches on its own with a short timeout, using the auth token from the shared Keychain, so it stays fresh even if the app is not opened, and falls back to the snapshot offline, marking the entry stale so the view can show "Updated 2 h ago". Future entries at each ETA advance the list without spending reloads, and the `.after(30 minutes)` policy keeps the request rate within the budget. On iOS 26, the server can additionally send a WidgetKit push when a delivery changes.
+The design: the app writes a JSON snapshot to the App Group whenever it loads deliveries and calls `reloadTimelines(ofKind:)` while in the foreground (free reloads). The widget fetches on its own with a short timeout, using the auth token from the shared Keychain, so it stays fresh even if the app is not opened, and falls back to the snapshot offline, marking the entry stale so the view can say that it may be out of date. Future entries at each ETA advance the list without spending reloads, and the `.after(30 minutes)` policy keeps the request rate within the budget. On iOS 26, the server can additionally send a WidgetKit push when a delivery changes.
 
 ## Recap
 
