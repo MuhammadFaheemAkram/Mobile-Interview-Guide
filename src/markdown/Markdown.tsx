@@ -5,6 +5,7 @@ import type { Element, ElementContent } from 'hast';
 import { CodeBlock } from './CodeBlock';
 import { Mermaid } from './Mermaid';
 import { remarkCallouts, remarkCollapsibles, remarkHeadingIds, remarkShortVersion, type TopicMarks } from './remark';
+import { QuestionFollowUps } from '../components/FollowUps';
 import { Link } from '../lib/router';
 import { usePractice } from '../lib/storage';
 
@@ -30,7 +31,7 @@ function classes(node: Element | undefined): string[] {
   return typeof value === 'string' ? value.split(' ') : [];
 }
 
-function QuestionCard({ critical, children }: { critical: boolean; children: ReactNode }) {
+function QuestionCard({ number, critical, children }: { number: number; critical: boolean; children: ReactNode }) {
   const practice = usePractice();
   const [heading, ...body] = Children.toArray(children);
   const title = isValidElement<{ children?: ReactNode; id?: string }>(heading) ? heading.props.children : heading;
@@ -46,6 +47,7 @@ function QuestionCard({ critical, children }: { critical: boolean; children: Rea
         <span className="qa__toggle" aria-hidden="true" />
       </summary>
       {body}
+      {critical && <QuestionFollowUps number={number} />}
     </details>
   );
 }
@@ -87,7 +89,13 @@ const components: Components = {
   },
   section({ node, children, ...rest }) {
     const names = classes(node);
-    if (names.includes('qa')) return <QuestionCard critical={names.includes('qa--critical')}>{children}</QuestionCard>;
+    if (names.includes('qa')) {
+      return (
+        <QuestionCard number={Number(node?.properties?.dataQuestion)} critical={names.includes('qa--critical')}>
+          {children}
+        </QuestionCard>
+      );
+    }
     return <section {...rest}>{children}</section>;
   },
   div({ node, children, ...rest }) {

@@ -4,6 +4,8 @@
 declare module 'virtual:content-manifest' {
   const platforms: unknown;
   export default platforms;
+  /** Pages that answer one question for four platforms. */
+  export const comparisons: unknown;
 }
 
 declare module 'virtual:drill' {
@@ -11,6 +13,8 @@ declare module 'virtual:drill' {
   export const critical: Record<string, () => Promise<{ default: unknown }>>;
   /** Every question without its answer, one lazy loader per platform. */
   export const all: Record<string, () => Promise<{ default: unknown }>>;
+  /** What an interviewer asks after each critical question, one lazy loader per platform. */
+  export const followUps: Record<string, () => Promise<{ default: unknown }>>;
 }
 
 declare module 'virtual:search-index' {

@@ -150,6 +150,34 @@ cases:                  # the two design cases asked most often, the likelier on
 - Copy the question word for word, without its `Q` number. If you reword a question in a topic, change it here too: `npm run check:content` fails and names the line.
 - A critical question appears on its own in the drill, so it must make sense without the page around it, and its answer should be something a person can say in 90 seconds.
 
+## Follow-up questions
+
+`_follow-ups.yaml`, next to `_must-know.yaml`, says what an interviewer asks after each critical question. The reader opens them under the question on its page, and one after the other in the drill.
+
+```yaml
+- memory-management/arc-and-reference-counting: "Explain strong, weak and unowned. When do you use each?"
+  then:                 # two or three, in the order an interviewer would ask them
+    - memory-management/arc-and-reference-counting: "How does a weak reference become nil in Swift, and how is that different from Objective-C?"
+    - memory-management/arc-and-reference-counting: "What is the difference between `unowned` and `unowned(unsafe)`?"
+```
+
+- Follow-ups are questions that already exist in the same track, copied word for word. Their answers come from their own pages.
+- Each one grows out of the answer just given: first the natural "why", then something deeper, last a trade-off or a failure in production.
+- Don't pick a question that needs the code or table of its own page to make sense.
+- `npm run check:content` names every line that no longer matches.
+
+## One question, four platforms
+
+Each file in `content/_compare/` is one page under `/compare`. It answers one interview question for iOS, Android, Flutter and React Native.
+
+- Frontmatter: `title` (short, for menus), `question` (as an interviewer says it), `summary`, and `from`, which names the questions each answer is built from, written like the critical questions above. They become the links under each answer.
+- Before the first heading: what to say first, whatever the platform.
+- `## Side by side`: a table with one row per aspect and one column per platform. Keep each cell to about 14 words, and don't use a `|` inside one. On a phone each row becomes a card.
+- `## iOS`, `## Android`, `## Flutter`, `## React Native`: the answer as you would say it, with one code block. All four do the same small task.
+- `## Changing platform` and `## What a lead adds`.
+
+An answer here must agree with the topic it comes from. When one changes, read the other.
+
 ## Short versions
 
 The short version of a topic is cut from the page itself: Overview, Pitfalls and interview traps, its critical questions, and Recap. System design cases also keep their requirements and architecture. So keep those headings, and write the overview and recap so they stand alone. Pages with 100 questions or more are revision pages and have no short version.
@@ -158,6 +186,6 @@ The short version of a topic is cut from the page itself: Overview, Pitfalls and
 
 1. Add an entry to `content/platforms.json`. `group` is the heading it appears under on the home page (`Mobile`, `Backend`, `AI`, or a new one). Set `"status": "ready"` once it has content.
 2. Create `content/<track-id>/NN-section/_section.md` and topic files.
-3. Add `_must-know.yaml` for the plan, the must-know page and the drill.
+3. Add `_must-know.yaml` for the plan, the must-know page and the drill, and `_follow-ups.yaml` for what comes after each critical question.
 4. Add a 1200 by 630 preview picture as `public/previews/<track-id>.png`.
 5. Run `npm run dev` and open the track.

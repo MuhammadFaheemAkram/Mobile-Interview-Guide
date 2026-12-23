@@ -4,7 +4,8 @@
  * Checks every topic and `_section.md` for frontmatter the site can read, with a title and a summary.
  * Checks every topic for: closed code fences with a language, question numbering without gaps,
  * and no level-1 headings.
- * Checks every `_must-know.yaml`: each topic and question it names must exist, word for word.
+ * Checks every `_must-know.yaml` and `_follow-ups.yaml`: each topic and question they name must exist, word for word.
+ * Checks every page in `_compare`: its parts, its table and the questions it is built from.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,7 +19,9 @@ let questions = 0;
 function walk(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) walk(full);
+    if (entry.isDirectory()) {
+      if (!entry.name.startsWith('_')) walk(full);
+    }
     else if (entry.name === '_section.md') checkFrontmatter(full);
     else if (entry.name.endsWith('.md') && !entry.name.startsWith('_')) check(full);
   }
@@ -90,7 +93,7 @@ function checkMustKnow(track) {
   const files = new Map();
   for (const folder of fs.readdirSync(path.join(root, track), { withFileTypes: true })) {
     if (!folder.isDirectory()) continue;
-    if (['drill', 'must-know'].includes(plain(folder.name))) problems.push(`${track}/${folder.name}: this address belongs to a page of the site, rename the folder`);
+    if (['drill', 'must-know', 'shared'].includes(plain(folder.name))) problems.push(`${track}/${folder.name}: this address belongs to a page of the site, rename the folder`);
     for (const name of fs.readdirSync(path.join(root, track, folder.name))) {
       files.set(`${plain(folder.name)}/${plain(name)}`, path.join(root, track, folder.name, name));
     }
@@ -109,8 +112,86 @@ function checkMustKnow(track) {
   }
 }
 
+/** Questions of a track by topic, and the words of each. */
+const wordings = new Map();
+function questionsOf(track, id) {
+  const key = `${track}/${id}`;
+  if (!wordings.has(key)) {
+    const [section, topic] = id.split('/');
+    const inside = (dir, name) => (fs.existsSync(dir) ? fs.readdirSync(dir).find((entry) => entry.replace(/^\d+-/, '').replace(/\.md$/, '') === name) : undefined);
+    const folder = inside(path.join(root, track), section);
+    const file = folder && inside(path.join(root, track, folder), topic);
+    const text = file ? fs.readFileSync(path.join(root, track, folder, file), 'utf8') : null;
+    wordings.set(key, text === null ? null : new Set([...text.matchAll(/^### Q\d+[.:)]\s*(.*?)\s*$/gm)].map((match) => match[1])));
+  }
+  return wordings.get(key);
+}
+
+/** Reports a `section/topic: "Question"` entry that names nothing. Returns a key for finding repeats. */
+function checkQuestion(track, entry, report) {
+  const [id, text] = Object.entries(entry ?? {})[0] ?? [];
+  const known = id && questionsOf(track, id);
+  if (!known) report(`no topic "${id}" in ${track}`);
+  else if (!known.has(text)) report(`"${id}" has no question "${text}". Copy its current wording from the topic file.`);
+  return `${id} ${text}`;
+}
+
+function checkFollowUps(track) {
+  const file = path.join(root, track, '_follow-ups.yaml');
+  if (!fs.existsSync(file)) return;
+  const report = (message) => problems.push(`${track}/_follow-ups.yaml: ${message}`);
+  const marks = parseYaml(fs.readFileSync(path.join(root, track, '_must-know.yaml'), 'utf8')) ?? {};
+  const critical = new Set((marks.questions ?? []).map((entry) => Object.entries(entry)[0].join(' ')));
+  const asked = new Set();
+  for (const entry of parseYaml(fs.readFileSync(file, 'utf8')) ?? []) {
+    const key = checkQuestion(track, entry, report);
+    if (!critical.has(key)) report(`"${key}" is not a critical question in _must-know.yaml, so its follow-ups never show`);
+    if (asked.has(key)) report(`"${key}" is listed twice`);
+    asked.add(key);
+    const next = (entry.then ?? []).map((item) => checkQuestion(track, item, report));
+    if (next.length < 1 || next.length > 3) report(`"${key}" has ${next.length} follow-ups, use two or three`);
+    if (new Set([key, ...next]).size !== next.length + 1) report(`"${key}" repeats a question in its follow-ups`);
+  }
+}
+
+const COMPARED = { ios: 'iOS', android: 'Android', flutter: 'Flutter', 'react-native': 'React Native' };
+
+function checkComparison(file) {
+  const report = (message) => problems.push(`${path.relative(root, file)}: ${message}`);
+  checkFrontmatter(file);
+  const [, front, body] = fs.readFileSync(file, 'utf8').match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/) ?? [];
+  if (!front) return;
+  let data;
+  try {
+    data = parseYaml(front) ?? {};
+  } catch {
+    return; // named by checkFrontmatter
+  }
+  if (!data.question) report('frontmatter has no question text');
+  const names = Object.values(COMPARED);
+  const expected = ['Side by side', ...names, 'Changing platform', 'What a lead adds'];
+  const headings = [...body.replace(/^```[\s\S]*?^```/gm, '').matchAll(/^## (.+?)\s*$/gm)].map((match) => match[1]);
+  if (headings.join() !== expected.join()) report(`the parts must be: ${expected.join(', ')}`);
+  const rows = (body.split(/^## /m).find((part) => part.startsWith('Side by side')) ?? '').split('\n').filter((line) => line.startsWith('|'));
+  const cells = rows.map((line) => line.trim().replace(/^\||\|$/g, '').split('|').map((cell) => cell.trim()));
+  if (cells[0]?.slice(1).join() !== names.join()) report(`the table's columns must be: ${names.join(', ')}`);
+  cells.forEach((row) => {
+    if (row.length !== 5 || row.slice(1).some((cell) => !cell)) report(`the table row "${row[0]}" needs a text for each platform`);
+  });
+  for (const track of Object.keys(COMPARED)) {
+    if (!data.from?.[track]?.length) report(`"from" names no question for ${track}`);
+    for (const entry of data.from?.[track] ?? []) checkQuestion(track, entry, report);
+  }
+}
+
 walk(root);
-for (const entry of fs.readdirSync(root, { withFileTypes: true })) if (entry.isDirectory()) checkMustKnow(entry.name);
+for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+  if (!entry.isDirectory()) continue;
+  checkMustKnow(entry.name);
+  checkFollowUps(entry.name);
+}
+const compared = path.join(root, '_compare');
+if (fs.existsSync(compared)) for (const name of fs.readdirSync(compared)) if (name.endsWith('.md')) checkComparison(path.join(compared, name));
 if (problems.length) {
   console.error(problems.join('\n'));
   console.error(`\n${problems.length} problem(s) in ${topics} topics.`);

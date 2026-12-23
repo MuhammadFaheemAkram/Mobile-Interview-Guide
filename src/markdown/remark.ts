@@ -111,7 +111,7 @@ export function remarkCollapsibles({ critical = [] }: TopicMarks = {}) {
           body.push(withReveals[++i]);
         }
         result.push(
-          block('section', { className: critical.includes(number) ? ['qa', 'qa--critical'] : ['qa'] }, [node, block('div', { className: ['qa-body'] }, body)]),
+          block('section', { className: critical.includes(number) ? ['qa', 'qa--critical'] : ['qa'], dataQuestion: number }, [node, block('div', { className: ['qa-body'] }, body)]),
         );
       } else {
         result.push(node);

@@ -5,8 +5,10 @@ import { useSyncExternalStore, type ComponentPropsWithRef, type MouseEvent } fro
  * only add weight:
  *   /                              home
  *   /plan, /progress               the reader's plan, and progress backup
+ *   /compare, /compare/:page       one question answered for four platforms
  *   /:platform                     platform overview
  *   /:platform/drill               quick drill
+ *   /:platform/shared?q=           a set of questions someone shared
  *   /:platform/must-know           must-know topics and critical questions
  *   /:platform/:section            section overview
  *   /:platform/:section/:topic     topic

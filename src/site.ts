@@ -14,6 +14,15 @@ export const pageText = {
     title: 'Save and restore your progress',
     description: 'Save your finished topics, drill answers and plan to a file, and restore them on another phone or computer.',
   },
+  compare: {
+    title: 'One question, four platforms',
+    description: 'Interview questions answered side by side for iOS, Android, Flutter and React Native. For lead roles, and for anyone changing platform.',
+  },
+  comparison: (title: string) => ({ title: `${title}: iOS, Android, Flutter and React Native` }),
+  shared: (track: string) => ({
+    title: `Ten ${track} interview questions`,
+    description: `Someone sent you ten ${track} interview questions. Answer each one out loud in 90 seconds, then check yourself. No account needed.`,
+  }),
   drill: (track: string) => ({
     title: `${track} quick drill`,
     description: `Ten ${track} interview questions, one at a time, with a 90-second timer. The questions you miss come back.`,

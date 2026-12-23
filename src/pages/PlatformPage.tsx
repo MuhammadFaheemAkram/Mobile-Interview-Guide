@@ -1,4 +1,5 @@
-import { platformStats, findTopic } from '../content';
+import { comparisons, platformStats, findTopic } from '../content';
+import { COMPARED } from '../content/compare';
 import type { Platform } from '../content/types';
 import { Link } from '../lib/router';
 import { usePageMeta } from '../lib/meta';
@@ -74,6 +75,15 @@ export function PlatformPage({ platform }: { platform: Platform }) {
           </Link>
         ))}
       </div>
+
+      {comparisons.length > 0 && COMPARED.some(([id]) => id === platform.id) && (
+        <p className="mt-5 leading-relaxed text-slate-600 dark:text-slate-400">
+          Going for a lead role, or changing platform?{' '}
+          <Link to="/compare" className="font-bold text-brand-700 underline decoration-2 underline-offset-4 dark:text-brand-300">
+            See {comparisons.length} questions answered for all four platforms
+          </Link>
+        </p>
+      )}
 
       <div className="mt-14 flex flex-wrap items-center gap-x-6 gap-y-2">
         <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">The whole track</h2>

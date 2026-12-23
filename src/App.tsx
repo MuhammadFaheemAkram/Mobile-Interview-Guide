@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState } from 'react';
-import { findPlatform, findSection, findTopic } from './content';
+import { comparisons, findComparison, findPlatform, findSection, findTopic } from './content';
 import { useRoute } from './lib/router';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -10,7 +10,7 @@ import { PlatformPage } from './pages/PlatformPage';
 import { SectionPage } from './pages/SectionPage';
 import { TopicPage } from './pages/TopicPage';
 import { NotFound } from './pages/NotFound';
-import { DrillPage, MustKnowPage, PlanPage, ProgressPage } from './pages/split';
+import { CompareIndexPage, ComparePage, DrillPage, MustKnowPage, PlanPage, ProgressPage } from './pages/split';
 
 export default function App() {
   const route = useRoute();
@@ -20,6 +20,7 @@ export default function App() {
 
   const platform = findPlatform(platformId);
   const section = platform ? findSection(platform, sectionSlug) : undefined;
+  const comparison = platformId === 'compare' ? findComparison(sectionSlug) : undefined;
   const topic = topicSlug ? findTopic(`${platformId}/${sectionSlug}/${topicSlug}`) : undefined;
 
   useEffect(() => setDrawer(false), [route.path]);
@@ -42,9 +43,12 @@ export default function App() {
   if (route.segments.length === 0) page = <HomePage />;
   else if (route.path === '/plan') page = <PlanPage />;
   else if (route.path === '/progress') page = <ProgressPage />;
+  else if (route.path === '/compare' && comparisons.length > 0) page = <CompareIndexPage />;
+  else if (route.segments.length === 2 && comparison) page = <ComparePage key={comparison.slug} page={comparison} />;
   else if (!platform) notFound = true;
   else if (route.segments.length === 1) page = <PlatformPage platform={platform} />;
   else if (route.segments.length === 2 && sectionSlug === 'drill' && platform.sections.length > 0) page = <DrillPage key={platform.id} platform={platform} />;
+  else if (route.segments.length === 2 && sectionSlug === 'shared' && platform.sections.length > 0) page = <DrillPage key={`${platform.id}-shared`} platform={platform} shared />;
   else if (route.segments.length === 2 && sectionSlug === 'must-know' && platform.critical.length > 0) page = <MustKnowPage key={platform.id} platform={platform} />;
   else if (route.segments.length === 2 && section) page = <SectionPage platform={platform} section={section} />;
   else if (route.segments.length === 3 && topic) page = <TopicPage key={topic.topic.id} refInfo={topic} />;
@@ -52,7 +56,7 @@ export default function App() {
   if (notFound) page = <NotFound />;
 
   // The drill is one question on a quiet page.
-  const hasSidebar = Boolean(platform && platform.sections.length > 0 && !notFound && sectionSlug !== 'drill');
+  const hasSidebar = Boolean(platform && platform.sections.length > 0 && !notFound && sectionSlug !== 'drill' && sectionSlug !== 'shared');
 
   return (
     <div className="min-h-screen">

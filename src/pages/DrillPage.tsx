@@ -2,12 +2,16 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { findTopic } from '../content';
 import type { Platform } from '../content/types';
 import { ChevronLeft, ChevronRight, ClockIcon } from '../components/Icons';
+import { FollowUps } from '../components/FollowUps';
+import { ShareSet } from '../components/ShareSet';
+import { WeakSpots } from '../components/WeakSpots';
 import { InlineCode, primaryButton, ProgressBar, quietButton, secondaryButton } from '../components/ui';
 import { plural, relativeDayInline, today } from '../lib/day';
-import { loadCritical, pickRound, ROUND, type DrillQuestion, type DrillSet } from '../lib/drill';
+import { loadCritical, loadFollowUps, pickRound, pickSharedSet, ROUND, type DrillQuestion, type DrillSet, type FollowUp } from '../lib/drill';
 import { drillDay, drillProgress, type Plan } from '../lib/plan';
 import { usePageMeta } from '../lib/meta';
 import { Link, navigate, useRoute } from '../lib/router';
+import { readSharedSet, sharedSetPath } from '../lib/share';
 import { pageText } from '../site';
 import { dueCards, getDrill, recordAnswer, useDrill, usePlan, type DrillResult } from '../lib/storage';
 import { Markdown } from '../markdown/lazy';
@@ -18,7 +22,7 @@ const SECONDS = 90;
 function readSet(search: string, platform: Platform, plan: Plan | null): DrillSet | null {
   const params = new URLSearchParams(search);
   const kind = params.get('set');
-  if (kind === 'critical' || kind === 'all' || kind === 'due') return { kind };
+  if (kind === 'critical' || kind === 'all' || kind === 'due' || kind === 'weak') return { kind };
   const slug = params.get('of');
   if (kind === 'section' && platform.sections.some((section) => section.slug === slug)) return { kind, slug: slug! };
   if (kind === 'plan' && plan?.track === platform.id) {
@@ -28,15 +32,16 @@ function readSet(search: string, platform: Platform, plan: Plan | null): DrillSe
   return null;
 }
 
-export function DrillPage({ platform }: { platform: Platform }) {
-  const text = pageText.drill(platform.name);
+export function DrillPage({ platform, shared = false }: { platform: Platform; shared?: boolean }) {
+  const text = shared ? pageText.shared(platform.name) : pageText.drill(platform.name);
   usePageMeta(`/${platform.id}/drill`, text.title, text.description);
   const route = useRoute();
   const plan = usePlan();
   const planRef = useRef(plan);
   planRef.current = plan;
   // The set follows the address only: answering a question must not restart the round.
-  const set = useMemo(() => readSet(route.search, platform, planRef.current), [route.search, platform]);
+  const set = useMemo(() => (shared ? null : readSet(route.search, platform, planRef.current)), [route.search, platform, shared]);
+  if (shared) return <SharedSet key={route.search} platform={platform} search={route.search} />;
   if (!set) return <DrillStart platform={platform} />;
   return <DrillRound key={route.search} platform={platform} set={set} />;
 }
@@ -44,6 +49,7 @@ export function DrillPage({ platform }: { platform: Platform }) {
 function DrillStart({ platform }: { platform: Platform }) {
   const drill = useDrill();
   const plan = usePlan();
+  const [link, setLink] = useState<string[] | null>(null);
   const [section, setSection] = useState(platform.sections.find((item) => item.topics.some((topic) => topic.mustKnow))?.slug ?? platform.sections[0].slug);
   const due = dueCards(drill, platform.id).length;
   const seen = platform.critical.filter(([id]) => drill.cards[id]).length;
@@ -112,6 +118,94 @@ function DrillStart({ platform }: { platform: Platform }) {
           </div>
         </li>
       </ul>
+      <WeakSpots platform={platform} className="mt-3" />
+
+      <section className="mt-10 border-t border-slate-200 pt-8 dark:border-slate-800">
+        <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Drill with a friend</h2>
+        <p className="mt-1 leading-relaxed text-slate-600 dark:text-slate-400">
+          Get a link that opens the same ten critical questions for both of you. No account needed.
+        </p>
+        <div className="mt-4">
+          {link ? (
+            <>
+              <ShareSet platform={platform} ids={link} />
+              <Link to={sharedSetPath(platform.id, link)} className="mt-2 inline-flex min-h-11 items-center gap-1 font-bold text-brand-700 hover:underline dark:text-brand-300">
+                Answer them yourself <ChevronRight width={16} height={16} />
+              </Link>
+            </>
+          ) : (
+            <button type="button" className={secondaryButton} onClick={() => void pickSharedSet(platform.id).then(setLink, () => undefined)}>
+              Make a link
+            </button>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+const NUMBERS = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+
+/** What a friend sees first. It says how it works before any clock runs. */
+function SharedSet({ platform, search }: { platform: Platform; search: string }) {
+  const { ids, asked } = useMemo(() => readSharedSet(search), [search]);
+  const set = useMemo<DrillSet>(() => ({ kind: 'shared', ids }), [ids]);
+  const [found, setFound] = useState<number | null>(ids.length ? null : 0);
+  const [failed, setFailed] = useState(false);
+  const [started, setStarted] = useState(false);
+
+  useEffect(() => {
+    if (!ids.length) return;
+    let cancelled = false;
+    pickRound(platform.id, set).then(
+      (questions) => !cancelled && setFound(questions.length),
+      () => !cancelled && setFailed(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [platform.id, ids, set]);
+
+  if (started) return <DrillRound platform={platform} set={set} />;
+  if (failed) {
+    return (
+      <Message title="The questions could not load">
+        <p>Check your connection, then open the link again.</p>
+      </Message>
+    );
+  }
+  if (found === null) return <Message title="Opening the questions…" />;
+  if (found === 0) {
+    return (
+      <Message title="This link has no questions we can open">
+        <p>It was probably cut off when it was copied. Ask for it again, or start with the questions an interviewer is most likely to ask.</p>
+        <Link to={`/${platform.id}/drill?set=critical`} className={`${primaryButton} mt-6`}>
+          Drill ten critical {platform.name} questions
+        </Link>
+      </Message>
+    );
+  }
+  const missing = asked - found;
+  return (
+    <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-14">
+      <p className="font-bold text-slate-600 dark:text-slate-400">Someone sent you these</p>
+      <h1 className="mt-2 text-4xl font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white">
+        {NUMBERS[found]} {platform.name} interview {found === 1 ? 'question' : 'questions'}
+      </h1>
+      <p className="mt-4 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+        Answer each one out loud within 90 seconds, then open the answer and say how close you were. It's the same set your friend has, in the same order.
+      </p>
+      {missing > 0 && (
+        <p className="mt-4 rounded-xl bg-amber-50 px-4 py-3 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+          {plural(missing, 'question')} from this link could not be found. The guide may have changed since, or the link was cut off.
+        </p>
+      )}
+      <button type="button" className={`${primaryButton} mt-8 w-full text-lg sm:w-auto sm:px-10`} onClick={() => setStarted(true)}>
+        Start
+      </button>
+      <p className="mt-6 text-slate-600 dark:text-slate-400">
+        No account needed. Your answers stay on this device. <Link to="/" className="font-semibold underline underline-offset-4">What is this guide?</Link>
+      </p>
     </div>
   );
 }
@@ -139,6 +233,7 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
   const [open, setOpen] = useState(false);
   const [answers, setAnswers] = useState<Answer[]>([]);
   const [size, setSize] = useState(0);
+  const [followUps, setFollowUps] = useState<ReadonlyMap<string, FollowUp[]>>(new Map());
   const title = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
@@ -164,7 +259,9 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
   // Fetch the renderer while the reader thinks, so the first answer opens at once.
   useEffect(() => {
     Markdown.preload().catch(() => undefined);
-  }, []);
+    // A round works without its follow-ups, so a failed download is not worth a message.
+    loadFollowUps(platform.id).then((list) => setFollowUps(new Map(list.map((item) => [item.id, item.next]))), () => undefined);
+  }, [platform.id]);
 
   const question = queue?.[position];
   const returning = position >= size;
@@ -221,6 +318,16 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
     );
   }
   if (!queue) return <Message title="Picking your questions…" />;
+  if (!queue.length && set.kind === 'weak') {
+    return (
+      <Message title="No weak spots yet">
+        <p>They show up once you have answered a few drill questions. Start with the ones an interviewer is most likely to ask.</p>
+        <Link to={`/${platform.id}/drill?set=critical`} className={`${primaryButton} mt-6`}>
+          Drill the critical list
+        </Link>
+      </Message>
+    );
+  }
   if (!queue.length) {
     return (
       <Message title="Nothing is waiting here">
@@ -234,6 +341,7 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
   if (!question) return <Summary platform={platform} set={set} answers={answers} onAgain={() => setRound((value) => value + 1)} />;
 
   const ref = findTopic(question.topic);
+  const next = followUps.get(question.id);
   return (
     <div className="mx-auto flex min-h-[calc(100dvh-var(--header-h))] max-w-3xl flex-col px-4 pt-5 sm:px-8 sm:pt-8">
       <div className="flex items-center gap-4">
@@ -264,6 +372,11 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
               <Link to={`/${question.topic}#q${question.number}`} className="mt-6 inline-flex min-h-11 items-center gap-1 font-bold text-brand-700 hover:underline dark:text-brand-300">
                 Read it in {ref.topic.title} <ChevronRight width={16} height={16} />
               </Link>
+            )}
+            {next && (
+              <div className="article prose prose-slate mt-6 dark:prose-invert [&_.follow-ups]:pt-5">
+                <FollowUps key={question.id} items={next} inTurn />
+              </div>
             )}
           </div>
         ) : (
@@ -383,6 +496,7 @@ function Summary({ platform, set, answers, onAgain }: { platform: Platform; set:
   const got = first.filter((item) => item.result === 'got').length;
   const weak = first.filter((item) => item.result !== 'got');
   const planLeft = set.kind === 'plan' && plan ? (set.item.count ?? 0) - drillProgress(plan, set.item, drill) : 0;
+  const ids = first.map((item) => item.question.id);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
 
@@ -424,7 +538,11 @@ function Summary({ platform, set, answers, onAgain }: { platform: Platform; set:
       )}
 
       <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-        {set.kind === 'plan' && planLeft <= 0 ? (
+        {set.kind === 'shared' ? (
+          <Link to={plan ? `/${platform.id}/drill?set=critical` : `/plan?track=${platform.id}`} className={primaryButton}>
+            {plan ? 'Ten critical questions' : 'Make a plan for your interview'}
+          </Link>
+        ) : set.kind === 'plan' && planLeft <= 0 ? (
           <Link to="/plan" className={primaryButton}>
             Back to today's plan
           </Link>
@@ -443,6 +561,14 @@ function Summary({ platform, set, answers, onAgain }: { platform: Platform; set:
           </button>
         )}
       </div>
+
+      {set.kind !== 'weak' && <WeakSpots platform={platform} className="mt-10" />}
+
+      <section className="mt-10 border-t border-slate-200 pt-8 dark:border-slate-800">
+        <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">{first.length === 1 ? 'Send this question' : `Send these ${first.length}`} to a friend</h2>
+        <p className="mb-4 mt-1 leading-relaxed text-slate-600 dark:text-slate-400">They get the same questions in the same order, and none of your answers.</p>
+        <ShareSet platform={platform} ids={ids} />
+      </section>
     </div>
   );
 }

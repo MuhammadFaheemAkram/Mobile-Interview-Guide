@@ -10,6 +10,10 @@ Say when your interview is and how many hours you have, and it gives you a list 
 - **Must-know topics and critical questions:** about 25 topics and 100 questions for each track, ranked, with a ★ wherever they appear.
 - **Short and full versions:** every topic has a short version of a few minutes, cut from the same page: overview, traps, critical questions and recap.
 - **Quick drill:** ten questions, one at a time, with a 90-second timer. Missed questions return at the end of the round and again the next day.
+- **Follow-up questions:** after a critical question, on its page or in the drill, open the two or three an interviewer would ask next.
+- **Weak spots:** the drill shows which sections you keep missing, with one button to drill them.
+- **Share ten questions:** a link opens the same ten questions for a friend, with no account.
+- **One question, four platforms:** 12 questions answered side by side for iOS, Android, Flutter and React Native, for lead roles and for anyone changing platform.
 - **Save and restore:** progress moves to another phone or computer in one small file.
 
 ### Mobile
@@ -80,7 +84,7 @@ To start a new track, add its entry to `content/platforms.json` and its folders 
 
 ### Must-know marks
 
-`content/<track>/_must-know.yaml` holds each track's ranked topics, ranked critical questions and two design cases. See [docs/content-guide.md](docs/content-guide.md#must-know-marks).
+`content/<track>/_must-know.yaml` holds each track's ranked topics, ranked critical questions and two design cases. `_follow-ups.yaml` next to it holds what an interviewer asks after each critical question, and `content/_compare/` the pages that compare four platforms. See [docs/content-guide.md](docs/content-guide.md#must-know-marks).
 
 ## Deploy
 

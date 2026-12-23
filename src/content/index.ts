@@ -1,4 +1,5 @@
-import manifest from 'virtual:content-manifest';
+import manifest, { comparisons as comparisonList } from 'virtual:content-manifest';
+import type { ComparisonMeta } from './compare';
 import type { Platform, Section, Topic, TopicRef } from './types';
 
 export const platforms = manifest as Platform[];
@@ -19,9 +20,10 @@ const loaders = import.meta.glob<string>(['/content/**/*.md', '!/content/**/_*.m
 
 const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n?/;
 
-export async function loadTopicBody(topic: Topic): Promise<string> {
-  const load = loaders[topic.file];
-  if (!load) throw new Error(`Missing content file: ${topic.file}`);
+/** The Markdown of a topic, or of a comparison page. */
+export async function loadTopicBody({ file }: Pick<Topic, 'file'>): Promise<string> {
+  const load = loaders[file];
+  if (!load) throw new Error(`Missing content file: ${file}`);
   const raw = await load();
   return raw.replace(FRONTMATTER, '');
 }
@@ -54,6 +56,18 @@ export function neighbours(id: string): { prev?: TopicRef; next?: TopicRef } {
   const list = topicsOf(ref.platform);
   const index = list.findIndex((item) => item.topic.id === id);
   return { prev: list[index - 1], next: list[index + 1] };
+}
+
+/** Pages that answer one question for four platforms. */
+export const comparisons = comparisonList as ComparisonMeta[];
+
+export function findComparison(slug: string | undefined): ComparisonMeta | undefined {
+  return comparisons.find((page) => page.slug === slug);
+}
+
+/** Comparison pages with an answer built from this topic. */
+export function comparisonsOf(topicId: string): ComparisonMeta[] {
+  return comparisons.filter((page) => Object.values(page.from).some((sources) => sources.some(([topic]) => topic === topicId)));
 }
 
 export function topicPath(topic: Topic): string {

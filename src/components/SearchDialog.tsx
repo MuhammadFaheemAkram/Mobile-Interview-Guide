@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type MiniSearch from 'minisearch';
 import type { SearchResult } from 'minisearch';
-import { findPlatform, findTopic, platforms } from '../content';
+import { comparisons, findComparison, findPlatform, findTopic, platforms } from '../content';
+import { COMPARED } from '../content/compare';
 import type { SearchDoc } from '../content/types';
 import { navigate, useRoute } from '../lib/router';
 import { CloseIcon, SearchIcon } from './Icons';
@@ -10,6 +11,10 @@ interface PlatformIndex {
   platform: string;
   index: MiniSearch<SearchDoc>;
 }
+
+/** Pages of `/compare` have an index of their own, searched with every platform they cover. */
+const COMPARE = 'compare';
+const comparisonOf = (topic: string) => (topic.startsWith(`${COMPARE}/`) ? findComparison(topic.slice(COMPARE.length + 1)) : undefined);
 
 const indexPromises = new Map<string, Promise<PlatformIndex>>();
 
@@ -28,7 +33,7 @@ function loadIndex(platform: string): Promise<PlatformIndex> {
           fields: ['heading', 'text', 'topicTitle'],
           storeFields: ['topic', 'heading', 'anchor', 'text'],
           extractField: (doc, field) => {
-            if (field === 'topicTitle') return findTopic(doc.topic)?.topic.title ?? '';
+            if (field === 'topicTitle') return findTopic(doc.topic)?.topic.title ?? comparisonOf(doc.topic)?.title ?? '';
             return (doc as unknown as Record<string, string>)[field];
           },
           searchOptions: {
@@ -115,6 +120,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
   // Search the platform you are reading by default. Elsewhere, or when asked, search all of them.
   const [everywhere, setEverywhere] = useState(false);
   const scope = current && !everywhere ? [current.id] : searchable.map((platform) => platform.id);
+  if (comparisons.length && scope.some((id) => COMPARED.some(([other]) => other === id))) scope.push(COMPARE);
   const scopeKey = scope.join(',');
   const [loaded, setLoaded] = useState<{ key: string; indexes: PlatformIndex[] } | null>(null);
   const index = loaded?.key === scopeKey ? loaded.indexes : null;
@@ -284,7 +290,9 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
           )}
           {hits.map((hit, position) => {
             const ref = findTopic(hit.topic);
-            const isTitle = !hit.anchor && hit.heading === ref?.topic.title;
+            const compared = comparisonOf(hit.topic);
+            const title = ref?.topic.title ?? compared?.title ?? '';
+            const isTitle = !hit.anchor && (hit.heading === title || hit.heading === compared?.question);
             return (
               <li key={hit.id} data-index={position}>
                 <button
@@ -296,10 +304,10 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
                   }`}
                 >
                   <div className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    {ref ? `${ref.platform.name} · ${ref.section.title}` : hit.topic}
+                    {ref ? `${ref.platform.name} · ${ref.section.title}` : compared ? 'One question, four platforms' : hit.topic}
                   </div>
                   <div className="mt-0.5 font-bold text-slate-900 dark:text-white">
-                    <Highlight text={isTitle ? hit.heading : `${ref?.topic.title ?? ''}${hit.heading ? ` › ${hit.heading}` : ''}`} terms={terms} />
+                    <Highlight text={isTitle ? hit.heading : `${title}${hit.heading ? ` › ${hit.heading}` : ''}`} terms={terms} />
                   </div>
                   {hit.snippet && (
                     <div className="mt-1 line-clamp-2 text-sm leading-relaxed text-slate-600 dark:text-slate-300">

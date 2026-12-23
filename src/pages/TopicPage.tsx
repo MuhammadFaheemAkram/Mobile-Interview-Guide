@@ -1,11 +1,13 @@
-import { Suspense, useEffect, useRef, useState, type RefObject } from 'react';
-import { levelLabel, loadTopicBody, neighbours } from '../content';
+import { Suspense, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { comparisonsOf, levelLabel, loadTopicBody, neighbours } from '../content';
 import type { TopicRef } from '../content/types';
+import { loadFollowUps, type FollowUp } from '../lib/drill';
 import { Link, useRoute } from '../lib/router';
 import { usePageMeta } from '../lib/meta';
 import { planStatus } from '../lib/plan';
 import { prerenderedArticle } from '../lib/prerendered';
 import { rememberTopic, setPractice, setView, toggleDone, useDone, useDrill, usePlan, usePractice, useView, type TopicView } from '../lib/storage';
+import { FollowUpContext } from '../components/FollowUps';
 import { itemPath, itemTitle } from '../components/PlanItems';
 import { MustKnowChip, primaryButton, secondaryButton } from '../components/ui';
 import { plural } from '../lib/day';
@@ -55,15 +57,25 @@ function useTableOfContents(container: RefObject<HTMLElement | null>, ready: boo
     const headings = Array.from(container.current.querySelectorAll<HTMLHeadingElement>('h2[id]'));
     setItems(headings.map((heading) => ({ id: heading.id, text: heading.textContent ?? '' })));
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries.filter((entry) => entry.isIntersecting);
-        if (visible.length) setActive(visible[0].target.id);
-      },
-      { rootMargin: '-15% 0px -70% 0px' },
-    );
-    headings.forEach((heading) => observer.observe(heading));
-    return () => observer.disconnect();
+    // The part being read is the last one whose heading has passed the top quarter of the screen. A link
+    // can land in the middle of a part, far from any heading, so watching the headings alone isn't enough.
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const line = window.innerHeight * 0.25;
+      setActive(headings.filter((heading) => heading.getBoundingClientRect().top <= line).at(-1)?.id ?? '');
+    };
+    const onScroll = () => {
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    update();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, [container, ready, view]);
 
   return { items, active };
@@ -205,6 +217,8 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
   const done = useDone();
   const practice = usePractice();
   const [body, setBody] = useState<string | null>(null);
+  const [followUps, setFollowUps] = useState<ReadonlyMap<number, FollowUp[]>>(new Map());
+  const compared = useMemo(() => comparisonsOf(topic.id), [topic.id]);
   const [error, setError] = useState(false);
   const [rendered, setRendered] = useState(false);
   const [tocOpen, setTocOpen] = useState(false);
@@ -223,8 +237,14 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
     setRendered(false);
     setTocOpen(false);
     rememberTopic(platform.id, topic.id);
-    loadTopicBody(topic).then(
-      (text) => !cancelled && setBody(text),
+    // Follow-ups arrive with the text, so nothing moves later. Without them the page still opens.
+    const next = topic.critical ? loadFollowUps(platform.id).catch(() => []) : [];
+    Promise.all([loadTopicBody(topic), next]).then(
+      ([text, list]) => {
+        if (cancelled) return;
+        setFollowUps(new Map(list.filter((item) => item.topic === topic.id).map((item) => [item.number, item.next])));
+        setBody(text);
+      },
       () => !cancelled && setError(true),
     );
     return () => {
@@ -342,7 +362,9 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
             {!error && body === null && waiting}
             {body !== null && (
               <Suspense fallback={waiting}>
-                <Markdown key={view} source={body} short={view === 'short'} critical={topic.critical} />
+                <FollowUpContext value={followUps}>
+                  <Markdown key={view} source={body} short={view === 'short'} critical={topic.critical} />
+                </FollowUpContext>
               </Suspense>
             )}
           </div>
@@ -374,6 +396,21 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
                 {isDone ? 'Marked as done' : 'Mark as done'}
               </button>
               <PlanNext topicId={topic.id} />
+
+              {compared.length > 0 && (
+                <div className="mt-8">
+                  <h2 className="text-sm font-bold text-slate-600 dark:text-slate-400">The same subject on four platforms</h2>
+                  <ul className="mt-1">
+                    {compared.map((page) => (
+                      <li key={page.slug}>
+                        <Link to={`/compare/${page.slug}`} className="inline-flex min-h-11 items-center gap-1 font-bold text-brand-700 hover:underline dark:text-brand-300">
+                          {page.question} <ChevronRight width={16} height={16} className="shrink-0" />
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               <div className="mt-8 grid gap-3 sm:grid-cols-2">
                 {prev ? (

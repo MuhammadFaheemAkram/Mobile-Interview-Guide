@@ -1,3 +1,5 @@
+/** @jsxRuntime automatic */
+// The build renders this file too, outside the app: see plugins/pages.tsx.
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 
 /** Text with `code` spans, for question titles outside the Markdown renderer. */

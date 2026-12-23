@@ -4,15 +4,16 @@
  * Reads every Markdown file under `content/` and exposes three virtual modules:
  *
  * - `virtual:content-manifest`: platforms, sections and topic metadata, with the must-know marks from
- *   each track's `_must-know.yaml`. Small, loaded up front, drives navigation, progress and plans.
+ *   each track's `_must-know.yaml`, and the list of pages in `content/_compare`. Small, loaded up front, drives navigation, progress and plans.
  * - `virtual:search-index`: a tiny module with one loader per platform. Each loader imports
  *   `virtual:search-index/search-<platform>`, which holds one entry per heading of that platform with a
  *   short plain-text excerpt. A platform's index loads only when search needs it, so it never
  *   weighs on the first page load and adding a platform does not slow down search on the others.
  *
- * - `virtual:drill`: two loaders per platform for the quick drill. `critical` holds the critical
+ * - `virtual:drill`: three loaders per platform for the quick drill. `critical` holds the critical
  *   questions with their answers, so that list works offline after one download. `all` lists every
- *   question without its answer; the drill reads those answers from the topic files.
+ *   question without its answer; the drill reads those answers from the topic files. `followUps` holds
+ *   what an interviewer asks after each critical question, from each track's `_follow-ups.yaml`.
  *
  * Topic bodies are not part of any module. The app imports them one by one with
  * `import.meta.glob`, so each topic is its own small chunk.
@@ -28,6 +29,7 @@ import { toString } from 'mdast-util-to-string';
 import { visit } from 'unist-util-visit';
 import GithubSlugger from 'github-slugger';
 import type { Root, RootContent, Heading } from 'mdast';
+import { COMPARED, splitComparison, type ComparedId, type ComparisonMeta, type SourceQuestion } from '../src/content/compare';
 import { questionId, questionNumber, REVISION_PAGE_QUESTIONS, shortNodes, splitQuestions } from '../src/content/parts';
 
 const MANIFEST_ID = 'virtual:content-manifest';
@@ -103,6 +105,12 @@ interface MustKnow {
   questions?: Record<string, string>[];
   cases?: string[];
 }
+
+/** One follow-up: the question's id, its topic without the track, its number there and its words. */
+export type FollowUpRow = [id: string, topic: string, number: number, text: string];
+
+/** A critical question and what an interviewer asks next, in order. */
+export type FollowUpEntry = [id: string, topic: string, number: number, next: FollowUpRow[]];
 
 interface SearchDoc {
   id: string;
@@ -222,6 +230,53 @@ function readMustKnow(platformDir: string): MustKnow {
   return fs.existsSync(file) ? ((parseYaml(fs.readFileSync(file, 'utf8')) as MustKnow | null) ?? {}) : {};
 }
 
+/** Entries like `section/topic: "Question text"`, as every list of questions writes them. */
+const firstEntry = (entry: Record<string, unknown>) => Object.entries(entry)[0] as [topic: string, text: string];
+
+/** `_follow-ups.yaml`. `npm run check:content` names a line that no longer matches; the build leaves it out. */
+function readFollowUps(platformDir: string, find: (topic: string, text: string) => FollowUpRow | undefined): FollowUpEntry[] {
+  const file = path.join(platformDir, '_follow-ups.yaml');
+  if (!fs.existsSync(file)) return [];
+  const entries = (parseYaml(fs.readFileSync(file, 'utf8')) as Record<string, unknown>[] | null) ?? [];
+  return entries.flatMap((entry): FollowUpEntry[] => {
+    const asked = find(...firstEntry(entry));
+    const next = ((entry.then as Record<string, string>[] | undefined) ?? []).map((item) => find(...firstEntry(item))).filter((row) => row !== undefined);
+    return asked && next.length ? [[asked[0], asked[1], asked[2], next]] : [];
+  });
+}
+
+/** The pages in `content/_compare`: one question, answered for four platforms. */
+function readComparisons(contentDir: string, find: (track: string, topic: string, text: string) => FollowUpRow | undefined) {
+  const dir = path.join(contentDir, '_compare');
+  const bodies = new Map<string, string>();
+  const list = (fs.existsSync(dir) ? listTopics(dir) : []).map((name): ComparisonMeta => {
+    const { data, body } = splitFrontmatter(fs.readFileSync(path.join(dir, name), 'utf8'));
+    const page = data as Frontmatter & { question?: string; from?: Partial<Record<ComparedId, Record<string, string>[]>> };
+    const slug = stripOrder(name);
+    bodies.set(slug, body);
+    const from = COMPARED.map(([track]) => [
+      track,
+      (page.from?.[track] ?? []).flatMap((entry): SourceQuestion[] => {
+        const row = find(track, ...firstEntry(entry));
+        return row ? [[`${track}/${row[1]}`, row[2], row[3]]] : [];
+      }),
+    ]);
+    // A reader takes in the table, one or two of the answers and the last two parts.
+    const parts = splitComparison(body);
+    const reading = [parts.opening, parts.answers.ios, parts.answers.android, parts.switching, parts.lead].join('\n\n');
+    return {
+      slug,
+      file: `/content/_compare/${name}`,
+      title: page.title ?? slug,
+      question: page.question ?? page.title ?? slug,
+      summary: page.summary ?? '',
+      minutes: readingMinutes((processor.parse(reading) as Root).children) + 1,
+      from: Object.fromEntries(from) as ComparisonMeta['from'],
+    };
+  });
+  return { list, bodies };
+}
+
 export type Content = ReturnType<typeof scan>;
 
 export function scan(root: string) {
@@ -234,6 +289,15 @@ export function scan(root: string) {
   const docs: SearchDoc[] = [];
   const bodies = new Map<string, string>();
   const critical = new Map<string, CriticalQuestion[]>();
+  const followUps = new Map<string, FollowUpEntry[]>();
+  // Finds a question by its topic and its words. Splitting a page is done once, and only for pages that are named.
+  const pages = new Map<string, ReturnType<typeof splitQuestions>>();
+  const find = (track: string, topic: string, text: string): FollowUpRow | undefined => {
+    const id = `${track}/${topic}`;
+    if (!pages.has(id)) pages.set(id, splitQuestions(bodies.get(id) ?? ''));
+    const question = pages.get(id)!.find((item) => item.text === text);
+    return question && [questionId(id, text), topic, question.number, text];
+  };
   const platforms: PlatformMeta[] = declared.map((platform) => {
     const platformDir = path.join(contentDir, platform.id);
     const marks = readMustKnow(platformDir);
@@ -302,6 +366,7 @@ export function scan(root: string) {
     // `npm run check:content` names a mark that no longer matches; the build just leaves it out.
     const list = found.filter((question) => question !== undefined);
     critical.set(platform.id, list);
+    followUps.set(platform.id, readFollowUps(platformDir, (topic, text) => find(platform.id, topic, text)));
     const page = (pattern: RegExp) => sections.flatMap((section) => section.topics).find((topic) => pattern.test(topic.slug))?.id;
     return {
       ...platform,
@@ -316,7 +381,16 @@ export function scan(root: string) {
     };
   });
 
-  return { platforms, docs, bodies, critical };
+  const comparisons = readComparisons(contentDir, find);
+  for (const page of comparisons.list) {
+    const id = `compare/${page.slug}`;
+    const parts = splitComparison(comparisons.bodies.get(page.slug)!);
+    const text = (markdown: string) => plainText((processor.parse(markdown) as Root).children).slice(0, EXCERPT_LENGTH);
+    docs.push({ id: `${id}#title`, topic: id, heading: page.question, anchor: '', text: `${page.summary} ${text(parts.opening)}` });
+    for (const [track, name] of COMPARED) docs.push({ id: `${id}#${track}`, topic: id, heading: name, anchor: '', text: text(parts.answers[track]) });
+  }
+
+  return { platforms, docs, bodies, critical, followUps, comparisons };
 }
 
 export function contentPlugin(): Plugin {
@@ -345,11 +419,12 @@ export function contentPlugin(): Plugin {
     },
     load(id) {
       if (id === resolved(MANIFEST_ID)) {
-        return `export default ${JSON.stringify(data().platforms)};`;
+        return `export default ${JSON.stringify(data().platforms)};\nexport const comparisons = ${JSON.stringify(data().comparisons.list)};`;
       }
       if (id === resolved(SEARCH_ID)) {
         // One lazy loader per platform that has content, so search downloads only what it needs.
-        const entries = readyIds().map((platformId) => `  ${JSON.stringify(platformId)}: () => import(${JSON.stringify(`${SEARCH_ID}/search-${platformId}`)})`);
+        const ids = data().comparisons.list.length ? [...readyIds(), 'compare'] : readyIds();
+        const entries = ids.map((platformId) => `  ${JSON.stringify(platformId)}: () => import(${JSON.stringify(`${SEARCH_ID}/search-${platformId}`)})`);
         return `export const loaders = {\n${entries.join(',\n')}\n};`;
       }
       if (id.startsWith(resolved(`${SEARCH_ID}/`))) {
@@ -373,7 +448,11 @@ export function contentPlugin(): Plugin {
           readyIds()
             .map((platformId) => `  ${JSON.stringify(platformId)}: () => import(${JSON.stringify(`${DRILL_ID}/${name}-${platformId}`)})`)
             .join(',\n');
-        return `export const critical = {\n${loaders('critical')}\n};\nexport const all = {\n${loaders('questions')}\n};`;
+        return `export const critical = {\n${loaders('critical')}\n};\nexport const all = {\n${loaders('questions')}\n};\nexport const followUps = {\n${loaders('follow-ups')}\n};`;
+      }
+      if (id.startsWith(resolved(`${DRILL_ID}/follow-ups-`))) {
+        const platformId = id.slice(resolved(`${DRILL_ID}/follow-ups-`).length);
+        return `export default ${JSON.stringify(data().followUps.get(platformId) ?? [])};`;
       }
       if (id.startsWith(resolved(`${DRILL_ID}/critical-`))) {
         const platformId = id.slice(resolved(`${DRILL_ID}/critical-`).length);

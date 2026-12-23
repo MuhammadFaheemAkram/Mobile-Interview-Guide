@@ -1,4 +1,5 @@
-import { findPlatform, findTopic, platformGroups, platformStats } from '../content';
+import { comparisons, findPlatform, findTopic, platformGroups, platformStats } from '../content';
+import { COMPARED } from '../content/compare';
 import type { Platform } from '../content/types';
 import { PlanForm } from '../components/PlanForm';
 import { itemPath, itemTitle, PlanItemList } from '../components/PlanItems';
@@ -58,6 +59,19 @@ export function HomePage() {
                 <TrackCard key={platform.id} platform={platform} done={done} />
               ))}
             </div>
+            {comparisons.length > 0 && group.platforms.some((platform) => COMPARED.some(([id]) => id === platform.id)) && (
+              <Link to="/compare" className="card group mt-4 flex items-center gap-4 p-5 hover:border-brand-300 dark:hover:border-brand-700 sm:p-6">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xl font-extrabold tracking-tight text-slate-900 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300">
+                    One question, four platforms
+                  </span>
+                  <span className="mt-1.5 block leading-relaxed text-slate-600 dark:text-slate-300">
+                    {comparisons.length} questions answered side by side for iOS, Android, Flutter and React Native. For lead roles, and for anyone changing platform.
+                  </span>
+                </span>
+                <ChevronRight className="shrink-0 text-slate-400" />
+              </Link>
+            )}
           </div>
         ))}
       </section>

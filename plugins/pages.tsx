@@ -16,7 +16,9 @@ import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
 import { DEFAULT_DESCRIPTION, pageText, SITE_NAME, SITE_URL } from '../src/site';
 import { remarkCallouts, remarkCollapsibles, remarkHeadingIds } from '../src/markdown/remark';
-import type { Content, PlatformMeta } from './content';
+import { CompareTable } from '../src/components/CompareTable';
+import { COMPARED, splitComparison } from '../src/content/compare';
+import type { Content, FollowUpRow, PlatformMeta } from './content';
 
 interface Page {
   path: string;
@@ -25,6 +27,8 @@ interface Page {
   image: string;
   body: string;
   sidebar?: boolean;
+  /** Keeps the page out of search. Its address carries a query, so it names no address of its own either: a chat app could open that one instead. */
+  unlisted?: boolean;
 }
 
 const classes = (node: Element | undefined): string[] => {
@@ -39,8 +43,29 @@ function textOf(nodes: ElementContent[]): string {
 const CALLOUT_LABELS: Record<string, string> = { tip: 'Tip', warning: 'Watch out', caution: 'Watch out', important: 'Important', trap: 'Interview trap', senior: 'Senior insight' };
 
 /** The same markup as src/markdown/Markdown.tsx, without anything that needs JavaScript. */
-function components(base: string): Components {
+function components(base: string, track = '', followUps?: ReadonlyMap<number, FollowUpRow[]>): Components {
+  const link = (to: string) => base.replace(/\/$/, '') + to;
   return {
+    section({ node, children }) {
+      const next = followUps?.get(Number(node?.properties?.dataQuestion));
+      return (
+        <section className={classes(node).join(' ') || undefined}>
+          {children}
+          {next && (
+            <div className="follow-ups">
+              <p className="follow-ups__label">Follow-up questions</p>
+              <ul>
+                {next.map(([id, topic, number, text]) => (
+                  <li key={id}>
+                    <a href={link(`/${track}/${topic}#q${number}`)}>{plain(text)}</a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </section>
+      );
+    },
     pre({ node }) {
       const code = node?.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code');
       const language = classes(code).find((name) => name.startsWith('language-'))?.slice(9);
@@ -79,7 +104,7 @@ function components(base: string): Components {
       );
     },
     a({ href = '', children }) {
-      return <a href={href.startsWith('/') ? base.replace(/\/$/, '') + href : href}>{children}</a>;
+      return <a href={href.startsWith('/') ? link(href) : href}>{children}</a>;
     },
   };
 }
@@ -150,7 +175,70 @@ function pagesOf(content: Content, base: string): Page[] {
   render({ path: '/progress', ...pageText.progress, image: image() }, <Listing title={pageText.progress.title} text={pageText.progress.description} />);
 
   const markdown = components(base);
+  const comparisons = content.comparisons.list;
+  if (comparisons.length) {
+    const picture = '/previews/compare.png';
+    render(
+      { path: '/compare', ...pageText.compare, image: picture },
+      <Listing title={pageText.compare.title} text={pageText.compare.description}>
+        <ol>
+          {comparisons.map((page) => (
+            <li key={page.slug}>
+              <a href={link(`/compare/${page.slug}`)}>{page.question}</a> {page.summary}
+            </li>
+          ))}
+        </ol>
+      </Listing>,
+    );
+    for (const page of comparisons) {
+      const parts = splitComparison(content.comparisons.bodies.get(page.slug)!);
+      const text = (source: string) => <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdown}>{source}</ReactMarkdown>;
+      const heading = 'text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white';
+      const article = 'article prose prose-slate dark:prose-invert';
+      // Same widths and spacing as src/pages/ComparePage.tsx.
+      render(
+        { path: `/compare/${page.slug}`, title: pageText.comparison(page.title).title, description: page.summary, image: picture },
+        <div className="mx-auto max-w-6xl px-4 pb-24 pt-6 sm:px-8 lg:pt-10">
+          <nav className="mb-4 text-sm font-semibold text-slate-500 dark:text-slate-400">
+            <a href={link('/compare')} className="inline-flex min-h-8 items-center">
+              {pageText.compare.title}
+            </a>
+          </nav>
+          <h1 className="max-w-reading text-[1.75rem] font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-4xl sm:leading-tight">{page.question}</h1>
+          <div data-article="">
+            <div className={`${article} mt-5 max-w-reading`}>{text(parts.opening)}</div>
+            <h2 className={`${heading} mt-12`}>Side by side</h2>
+            <CompareTable rows={parts.rows} />
+            <div className={`${article} mt-14 max-w-reading`}>
+              {COMPARED.map(([id, name]) => (
+                <section key={id}>
+                  <h2>{name}</h2>
+                  {text(parts.answers[id])}
+                  <ul>
+                    {page.from[id].map(([topic, number, question]) => (
+                      <li key={`${topic}#${number}`}>
+                        <a href={link(`/${topic}#q${number}`)}>{plain(question)}</a>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ))}
+              <h2>If you are changing platform</h2>
+              {text(parts.switching)}
+              <h2>What a lead adds</h2>
+              {text(parts.lead)}
+            </div>
+          </div>
+        </div>,
+      );
+    }
+  }
   for (const platform of ready) {
+    const followUps = new Map<string, Map<number, FollowUpRow[]>>();
+    for (const [, topic, number, next] of content.followUps.get(platform.id) ?? []) {
+      const id = `${platform.id}/${topic}`;
+      followUps.set(id, (followUps.get(id) ?? new Map<number, FollowUpRow[]>()).set(number, next));
+    }
     const topics = platform.sections.flatMap((section) => section.topics);
     const questions = topics.reduce((sum, topic) => sum + topic.questions, 0);
     const common = { image: image(platform), sidebar: true };
@@ -189,6 +277,12 @@ function pagesOf(content: Content, base: string): Page[] {
 
     const drill = pageText.drill(platform.name);
     render({ path: `/${platform.id}/drill`, ...drill, image: common.image }, <Listing title={drill.title} text={drill.description} />);
+
+    const shared = pageText.shared(platform.name);
+    render(
+      { path: `/${platform.id}/shared`, ...shared, image: common.image, unlisted: true },
+      <Listing title={shared.title} text={shared.description} />,
+    );
 
     const critical = content.critical.get(platform.id) ?? [];
     const must = topics.filter((topic) => topic.mustKnow).sort((a, b) => a.mustKnow! - b.mustKnow!);
@@ -244,7 +338,7 @@ function pagesOf(content: Content, base: string): Page[] {
               <div className="article prose prose-slate mt-8 dark:prose-invert" data-article="">
                 <ReactMarkdown
                   remarkPlugins={[remarkGfm, remarkHeadingIds, remarkCallouts, [remarkCollapsibles, { critical: topic.critical }]]}
-                  components={markdown}
+                  components={followUps.has(topic.id) ? components(base, platform.id, followUps.get(topic.id)) : markdown}
                 >
                   {content.bodies.get(topic.id) ?? ''}
                 </ReactMarkdown>
@@ -265,17 +359,19 @@ function headTags(page: Page): string {
   return [
     `<title>${escapeHtml(title)}</title>`,
     meta('name', 'description', page.description),
-    `<link rel="canonical" href="${url}" />`,
+    page.unlisted ? '<meta name="robots" content="noindex" />' : `<link rel="canonical" href="${url}" />`,
     meta('property', 'og:type', page.path.split('/').length === 4 ? 'article' : 'website'),
     meta('property', 'og:site_name', SITE_NAME),
     meta('property', 'og:title', page.title ?? SITE_NAME),
     meta('property', 'og:description', page.description),
-    meta('property', 'og:url', url),
+    page.unlisted ? '' : meta('property', 'og:url', url),
     meta('property', 'og:image', SITE_URL + page.image),
     meta('property', 'og:image:width', '1200'),
     meta('property', 'og:image:height', '630'),
     meta('name', 'twitter:card', 'summary_large_image'),
-  ].join('\n    ');
+  ]
+    .filter(Boolean)
+    .join('\n    ');
 }
 
 const TITLE = /<title>[\s\S]*?<\/title>\s*<meta\s+name="description"[\s\S]*?\/>/;
@@ -301,8 +397,8 @@ export function writePages(outDir: string, base: string, content: Content): numb
     fs.writeFileSync(path.join(dir, 'index.html'), html);
   }
 
-  // The reader's own pages hold nothing to find by search.
-  const listed = pages.filter((page) => page.path !== '/progress');
+  // The reader's own pages and shared sets hold nothing to find by search.
+  const listed = pages.filter((page) => page.path !== '/progress' && !page.unlisted);
   const urls = listed.map((page) => `  <url><loc>${SITE_URL}${page.path}</loc></url>`).join('\n');
   fs.writeFileSync(path.join(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
   fs.writeFileSync(path.join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);

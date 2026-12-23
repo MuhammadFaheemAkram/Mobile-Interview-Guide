@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { dayOf, today } from './day';
 import { buildPlan, respread, type Plan, type PlanInput } from './plan';
+import { firstTry, missedDays } from './weak';
 
 /**
  * Small localStorage-backed stores. Everything stays on the reader's device: no account, no server.
@@ -150,6 +151,17 @@ export function setView(next: TopicView) {
   view.set(next);
 }
 
+/** The two platforms a comparison page shows side by side. A narrow screen shows the first. */
+const compared = createStore<[string, string]>('mig.compare', ['ios', 'android']);
+
+export function useCompared() {
+  return compared.use();
+}
+
+export function setCompared(next: [string, string]) {
+  compared.set(next);
+}
+
 // ---- Quick drill ----------------------------------------------------------------------------
 
 export type DrillResult = 'missed' | 'almost' | 'got';
@@ -164,6 +176,10 @@ export interface DrillCard {
   due: number;
   /** Correct answers in a row, on different days. */
   streak: number;
+  /** First answer on that day, before the question came back in the same round. Missing on older cards. */
+  first?: DrillResult;
+  /** Days on which the first answer was a miss. Missing on older cards. */
+  misses?: number;
 }
 
 export interface DrillState {
@@ -201,9 +217,11 @@ export function recordAnswer(id: string, topic: string, result: DrillResult) {
       // Nothing is scheduled for the interview day or later. A weak answer moves to the day before.
       due = result !== 'got' && interview - 1 > now ? interview - 1 : 0;
     }
+    const first = sameDay ? firstTry(old) : result;
+    const misses = (old ? missedDays(old) : 0) + (!sameDay && result === 'missed' ? 1 : 0);
     const log = Object.fromEntries(Object.entries(previous.log).filter(([day]) => Number(day) > now - 60));
     log[now] = (log[now] ?? 0) + 1;
-    return { cards: { ...previous.cards, [id]: { topic, result, at: Date.now(), due, streak } }, log };
+    return { cards: { ...previous.cards, [id]: { topic, result, at: Date.now(), due, streak, first, misses } }, log };
   });
 }
 
@@ -295,10 +313,14 @@ function pick<T>(value: unknown, valid: (entry: unknown) => entry is T): Record<
   return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, T] => valid(entry[1])));
 }
 
+const isResult = (value: unknown): value is DrillResult => ['missed', 'almost', 'got'].includes(String(value));
+
 const isCard = (value: unknown): value is DrillCard =>
   isRecord(value) &&
   typeof value.topic === 'string' &&
-  ['missed', 'almost', 'got'].includes(String(value.result)) &&
+  isResult(value.result) &&
+  (value.first === undefined || isResult(value.first)) &&
+  (value.misses === undefined || isNumber(value.misses)) &&
   isNumber(value.at) &&
   isNumber(value.due) &&
   isNumber(value.streak);
