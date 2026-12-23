@@ -109,6 +109,24 @@ function scrollToHash(hash: string): boolean {
   return true;
 }
 
+/**
+ * Diagrams above the target load late and push it down, and not every browser corrects for that.
+ * Keeps the target in place for a few seconds, or until the reader does anything.
+ */
+function holdHash(hash: string, container: HTMLElement): () => void {
+  const observer = new ResizeObserver(() => scrollToHash(hash));
+  const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+  const stop = () => {
+    observer.disconnect();
+    window.clearTimeout(timer);
+    events.forEach((name) => window.removeEventListener(name, stop));
+  };
+  const timer = window.setTimeout(stop, 4000);
+  events.forEach((name) => window.addEventListener(name, stop, { passive: true }));
+  observer.observe(container);
+  return stop;
+}
+
 function viewFrom(search: string): TopicView | null {
   const value = new URLSearchParams(search).get('view');
   return value === 'short' || value === 'full' ? value : null;
@@ -219,7 +237,8 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
   useEffect(() => {
     if (body === null) return;
     let frame = requestAnimationFrame(function check() {
-      if (article.current?.querySelector('h2, p')) setRendered(true);
+      // The placeholder can hold the same headings, so its going away is what counts.
+      if (article.current?.querySelector('h2, p') && !article.current.querySelector('[data-placeholder]')) setRendered(true);
       else frame = requestAnimationFrame(check);
     });
     return () => cancelAnimationFrame(frame);
@@ -229,7 +248,9 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
 
   // A link to something the short version leaves out opens the full version.
   useEffect(() => {
-    if (rendered && !scrollToHash(route.hash) && view === 'short') setWantedView('full');
+    if (!rendered || !route.hash) return;
+    if (scrollToHash(route.hash)) return article.current ? holdHash(route.hash, article.current) : undefined;
+    if (view === 'short') setWantedView('full');
   }, [rendered, route.hash, view]);
 
   const { items, active } = useTableOfContents(article, rendered, view);
@@ -397,7 +418,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
 }
 
 function ArticlePlaceholder({ html }: { html: string | null }) {
-  return html ? <div dangerouslySetInnerHTML={{ __html: html }} /> : <ArticleSkeleton />;
+  return html ? <div data-placeholder dangerouslySetInnerHTML={{ __html: html }} /> : <ArticleSkeleton />;
 }
 
 function ArticleSkeleton() {

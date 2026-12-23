@@ -66,7 +66,7 @@ export function ProgressPage() {
         </section>
         <section className="card flex flex-col p-5">
           <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Restore a copy</h2>
-          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Adds a saved file to what is here. Nothing on this device is lost: the newer answer wins.</p>
+          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Adds a saved file to what is here. Finished topics and answers from both are kept. There is one plan at a time, so the newer one stays.</p>
           <input ref={input} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(event) => {
             void choose(event.target.files?.[0]);
             // So picking the same file again still counts as a change.
@@ -85,6 +85,11 @@ export function ProgressPage() {
               {found.savedAt && !Number.isNaN(Date.parse(found.savedAt)) ? `Saved on ${dayLabel(dayOf(Date.parse(found.savedAt)))}: ` : 'This file holds '}
               {describe(found)}.
             </p>
+            {plan && found.plan && found.plan.created > plan.created && (
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                Its plan is newer, so it takes the place of your plan for {findPlatform(plan.track)?.name ?? plan.track}.
+              </p>
+            )}
             <div className="mt-4 flex flex-wrap gap-3">
               <button
                 type="button"
