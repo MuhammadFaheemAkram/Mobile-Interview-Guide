@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { findPlatform, findSection, findTopic } from './content';
 import { useRoute } from './lib/router';
 import { Header } from './components/Header';
@@ -10,12 +10,7 @@ import { PlatformPage } from './pages/PlatformPage';
 import { SectionPage } from './pages/SectionPage';
 import { TopicPage } from './pages/TopicPage';
 import { NotFound } from './pages/NotFound';
-
-// Each of these loads when it is first opened, so the first page stays light.
-const PlanPage = lazy(() => import('./pages/PlanPage').then((module) => ({ default: module.PlanPage })));
-const DrillPage = lazy(() => import('./pages/DrillPage').then((module) => ({ default: module.DrillPage })));
-const MustKnowPage = lazy(() => import('./pages/MustKnowPage').then((module) => ({ default: module.MustKnowPage })));
-const ProgressPage = lazy(() => import('./pages/ProgressPage').then((module) => ({ default: module.ProgressPage })));
+import { DrillPage, MustKnowPage, PlanPage, ProgressPage } from './pages/split';
 
 export default function App() {
   const route = useRoute();

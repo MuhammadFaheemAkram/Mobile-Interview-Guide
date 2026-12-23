@@ -1,0 +1,17 @@
+import { splitPage } from '../lib/splitPage';
+
+// Each of these loads when it is first opened, so the first page stays light.
+export const PlanPage = splitPage(() => import('./PlanPage').then((module) => module.PlanPage));
+export const DrillPage = splitPage(() => import('./DrillPage').then((module) => module.DrillPage));
+export const MustKnowPage = splitPage(() => import('./MustKnowPage').then((module) => module.MustKnowPage));
+export const ProgressPage = splitPage(() => import('./ProgressPage').then((module) => module.ProgressPage));
+
+/** Fetches the file of the page at this address, if it has one of its own. */
+export function preloadPage(segments: string[]): Promise<unknown> {
+  const [first, second] = segments;
+  if (segments.length === 1 && first === 'plan') return PlanPage.preload();
+  if (segments.length === 1 && first === 'progress') return ProgressPage.preload();
+  if (segments.length === 2 && second === 'drill') return DrillPage.preload();
+  if (segments.length === 2 && second === 'must-know') return MustKnowPage.preload();
+  return Promise.resolve();
+}

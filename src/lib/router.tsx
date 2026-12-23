@@ -56,6 +56,11 @@ export function useRoute(): Route {
   return useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
 }
 
+/** The address the site was opened at, before React runs. */
+export function currentRoute(): Route {
+  return snapshot;
+}
+
 export function href(path: string): string {
   return BASE + (path.startsWith('/') ? path : '/' + path);
 }
