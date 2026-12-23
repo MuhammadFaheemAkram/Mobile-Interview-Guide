@@ -1,10 +1,10 @@
-import { Children, isValidElement, memo, type ReactNode } from 'react';
+import { Children, isValidElement, memo, useMemo, type ComponentProps, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
 import { CodeBlock } from './CodeBlock';
 import { Mermaid } from './Mermaid';
-import { remarkCallouts, remarkCollapsibles, remarkHeadingIds } from './remark';
+import { remarkCallouts, remarkCollapsibles, remarkHeadingIds, remarkShortVersion, type TopicMarks } from './remark';
 import { Link } from '../lib/router';
 import { usePractice } from '../lib/storage';
 
@@ -30,7 +30,7 @@ function classes(node: Element | undefined): string[] {
   return typeof value === 'string' ? value.split(' ') : [];
 }
 
-function QuestionCard({ children }: { children: ReactNode }) {
+function QuestionCard({ critical, children }: { critical: boolean; children: ReactNode }) {
   const practice = usePractice();
   const [heading, ...body] = Children.toArray(children);
   const title = isValidElement<{ children?: ReactNode; id?: string }>(heading) ? heading.props.children : heading;
@@ -39,7 +39,10 @@ function QuestionCard({ children }: { children: ReactNode }) {
     // Re-mount when Practice mode changes so every card follows the new default.
     <details key={String(practice)} className="qa" open={!practice} id={id}>
       <summary>
-        <span className="qa__title">{title}</span>
+        <span className="qa__title">
+          {title}
+          {critical && <span className="qa__mark">★ Critical</span>}
+        </span>
         <span className="qa__toggle" aria-hidden="true" />
       </summary>
       {body}
@@ -83,7 +86,8 @@ const components: Components = {
     );
   },
   section({ node, children, ...rest }) {
-    if (classes(node).includes('qa')) return <QuestionCard>{children}</QuestionCard>;
+    const names = classes(node);
+    if (names.includes('qa')) return <QuestionCard critical={names.includes('qa--critical')}>{children}</QuestionCard>;
     return <section {...rest}>{children}</section>;
   },
   div({ node, children, ...rest }) {
@@ -114,11 +118,15 @@ const components: Components = {
   },
 };
 
-const remarkPlugins = [remarkGfm, remarkHeadingIds, remarkCallouts, remarkCollapsibles];
+type Plugins = ComponentProps<typeof ReactMarkdown>['remarkPlugins'];
 
-export const Markdown = memo(function Markdown({ source }: { source: string }) {
+export const Markdown = memo(function Markdown({ source, short, critical }: { source: string } & TopicMarks) {
+  const plugins = useMemo<Plugins>(
+    () => [remarkGfm, remarkHeadingIds, [remarkShortVersion, { short, critical }], remarkCallouts, [remarkCollapsibles, { critical }]],
+    [short, critical],
+  );
   return (
-    <ReactMarkdown remarkPlugins={remarkPlugins} components={components}>
+    <ReactMarkdown remarkPlugins={plugins} components={components}>
       {source}
     </ReactMarkdown>
   );

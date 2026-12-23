@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { findPlatform, findSection, findTopic } from './content';
 import { useRoute } from './lib/router';
 import { Header } from './components/Header';
@@ -10,6 +10,12 @@ import { PlatformPage } from './pages/PlatformPage';
 import { SectionPage } from './pages/SectionPage';
 import { TopicPage } from './pages/TopicPage';
 import { NotFound } from './pages/NotFound';
+
+// Each of these loads when it is first opened, so the first page stays light.
+const PlanPage = lazy(() => import('./pages/PlanPage').then((module) => ({ default: module.PlanPage })));
+const DrillPage = lazy(() => import('./pages/DrillPage').then((module) => ({ default: module.DrillPage })));
+const MustKnowPage = lazy(() => import('./pages/MustKnowPage').then((module) => ({ default: module.MustKnowPage })));
+const ProgressPage = lazy(() => import('./pages/ProgressPage').then((module) => ({ default: module.ProgressPage })));
 
 export default function App() {
   const route = useRoute();
@@ -36,22 +42,22 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  useEffect(() => {
-    if (!platform) document.title = 'Interview Guide';
-    else if (!sectionSlug) document.title = `${platform.name} · Interview Guide`;
-  }, [platform, sectionSlug]);
-
   let page;
   let notFound = false;
   if (route.segments.length === 0) page = <HomePage />;
+  else if (route.path === '/plan') page = <PlanPage />;
+  else if (route.path === '/progress') page = <ProgressPage />;
   else if (!platform) notFound = true;
   else if (route.segments.length === 1) page = <PlatformPage platform={platform} />;
+  else if (route.segments.length === 2 && sectionSlug === 'drill' && platform.sections.length > 0) page = <DrillPage key={platform.id} platform={platform} />;
+  else if (route.segments.length === 2 && sectionSlug === 'must-know' && platform.critical.length > 0) page = <MustKnowPage key={platform.id} platform={platform} />;
   else if (route.segments.length === 2 && section) page = <SectionPage platform={platform} section={section} />;
   else if (route.segments.length === 3 && topic) page = <TopicPage key={topic.topic.id} refInfo={topic} />;
   else notFound = true;
   if (notFound) page = <NotFound />;
 
-  const hasSidebar = Boolean(platform && platform.sections.length > 0 && !notFound);
+  // The drill is one question on a quiet page.
+  const hasSidebar = Boolean(platform && platform.sections.length > 0 && !notFound && sectionSlug !== 'drill');
 
   return (
     <div className="min-h-screen">
@@ -67,7 +73,7 @@ export default function App() {
           </aside>
         )}
         <main id="main" className="min-w-0 flex-1">
-          {page}
+          <Suspense fallback={<div className="min-h-[70vh]" />}>{page}</Suspense>
         </main>
       </div>
 

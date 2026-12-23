@@ -1,0 +1,132 @@
+# Most important first. The first 40 questions are the one-day list.
+topics:
+  - flutter-internals/widget-element-renderobject-trees
+  - flutter-internals/stateful-lifecycle-and-setstate
+  - async-concurrency/event-loop-and-microtasks
+  - async-concurrency/isolates
+  - performance/performance-optimization
+  - state-management/bloc-and-cubit
+  - flutter-internals/buildcontext-and-inheritedwidget
+  - architecture-patterns/clean-architecture
+  - system-design/system-design-framework
+  - async-concurrency/futures-and-async-await
+  - state-management/choosing-state-management
+  - flutter-internals/keys
+  - data-networking/networking
+  - flutter-internals/build-layout-paint-pipeline
+  - async-concurrency/streams
+  - state-management/riverpod
+  - architecture-patterns/dependency-injection-and-modularization
+  - platform-integration/platform-channels-and-native-interop
+  - dart-language/memory-and-garbage-collection
+  - testing/testing-strategy-and-unit-tests
+  - dart-language/dart-fundamentals
+  - flutter-internals/architecture-overview
+  - navigation/navigation-and-routing
+  - delivery-cicd/security
+  - data-networking/offline-first-and-sync
+  - delivery-cicd/ci-cd-pipelines
+questions:
+  - flutter-internals/widget-element-renderobject-trees: "What are the three main trees in Flutter and why are there three?"
+  - flutter-internals/stateful-lifecycle-and-setstate: "List the StatefulWidget lifecycle methods in order."
+  - async-concurrency/event-loop-and-microtasks: "What is the difference between the event queue and the microtask queue?"
+  - async-concurrency/isolates: "What is an isolate and how is it different from a thread?"
+  - performance/performance-optimization: "A screen is janky. Walk me through how you diagnose it."
+  - state-management/choosing-state-management: "Which state management do you use and why?"
+  - state-management/bloc-and-cubit: "Cubit vs Bloc: when do you use each?"
+  - flutter-internals/keys: "Why do keys exist in Flutter?"
+  - system-design/system-design-framework: "Walk me through how you structure a 45-minute design round."
+  - flutter-internals/stateful-lifecycle-and-setstate: "What does setState actually do?"
+  - data-networking/networking: "How do you handle token refresh when several requests fail with 401 at once?"
+  - architecture-patterns/clean-architecture: "What is the dependency rule?"
+  - flutter-internals/build-layout-paint-pipeline: "Explain \"constraints go down, sizes go up, parent sets position\"."
+  - flutter-internals/buildcontext-and-inheritedwidget: "How does an InheritedWidget change cause dependents to rebuild?"
+  - dart-language/dart-fundamentals: "What is the difference between `const` and `final`?"
+  - async-concurrency/streams: "When would you use a single-subscription stream versus a broadcast stream?"
+  - platform-integration/platform-channels-and-native-interop: "What are the three kinds of platform channel and when do you use each?"
+  - dart-language/null-safety: "What is sound null safety?"
+  - dart-language/memory-and-garbage-collection: "What are the most common memory leaks in Flutter apps?"
+  - testing/testing-strategy-and-unit-tests: "Describe your testing pyramid for a Flutter app."
+  - async-concurrency/isolates: "`Isolate.run`, `compute` or `Isolate.spawn`: which do you choose?"
+  - delivery-cicd/security: "Where do you store tokens and other secrets on the device?"
+  - state-management/riverpod: "Explain ref.watch, ref.read and ref.listen."
+  - architecture-patterns/dependency-injection-and-modularization: "What is dependency injection and why does it matter in Flutter?"
+  - performance/performance-optimization: "What techniques reduce rebuild scope?"
+  - flutter-internals/widget-element-renderobject-trees: "What exactly is a BuildContext?"
+  - async-concurrency/futures-and-async-await: "How does `await` work?"
+  - system-design/system-design-framework: "Which clarifying questions do you always ask?"
+  - navigation/navigation-and-routing: "When do you use context.go versus context.push in go_router?"
+  - performance/performance-optimization: "How do images cause jank and memory pressure, and how do you fix it?"
+  - dart-language/dart-fundamentals: "Why does Flutter use Dart, and what do JIT and AOT each give you?"
+  - data-networking/offline-first-and-sync: "Explain the outbox pattern."
+  - async-concurrency/concurrency-patterns: "How do you prevent a slow, old search response from overwriting a newer one?"
+  - delivery-cicd/ci-cd-pipelines: "Walk me through a CI/CD pipeline for a Flutter app."
+  - senior-behavioral/senior-engineering-questions: "How do you handle tech debt?"
+  - flutter-internals/architecture-overview: "Walk me through how a single frame is produced."
+  - dart-language/mixins-extensions-extension-types: "What is a mixin and how is it different from inheritance?"
+  - dart-language/records-patterns-sealed: "How does exhaustiveness checking work with sealed classes?"
+  - senior-behavioral/behavioral-star: "Tell me about a time you disagreed with a teammate on a technical decision."
+  - async-concurrency/futures-and-async-await: "How do you run several futures in parallel and collect their results?"
+  - flutter-internals/widget-element-renderobject-trees: "How does Flutter decide whether to reuse an element when a parent rebuilds?"
+  - flutter-internals/widget-element-renderobject-trees: "Why is rebuilding widgets cheap if it happens so often?"
+  - flutter-internals/stateful-lifecycle-and-setstate: "When is didUpdateWidget called, and what is a common bug around it?"
+  - flutter-internals/stateful-lifecycle-and-setstate: "When is didChangeDependencies called, and what belongs there?"
+  - flutter-internals/buildcontext-and-inheritedwidget: "How do you safely use a context after an await?"
+  - async-concurrency/event-loop-and-microtasks: "Dart is single-threaded. How can it do several things at once?"
+  - async-concurrency/futures-and-async-await: "What happens to an error in a future nobody listens to?"
+  - flutter-internals/rendering-engine-impeller: "What is Impeller and why did Flutter build it?"
+  - async-concurrency/streams: "Explain the StreamSubscription lifecycle and how leaks happen."
+  - state-management/bloc-and-cubit: "How do event transformers work? Give a real example of each."
+  - state-management/bloc-and-cubit: "Explain buildWhen, listenWhen and BlocSelector."
+  - state-management/bloc-and-cubit: "How should two blocs communicate?"
+  - state-management/riverpod: "What is AsyncValue and why is it better than a status enum plus nullable fields?"
+  - state-management/riverpod: "Why does Riverpod exist if Provider works?"
+  - state-management/choosing-state-management: "How would you pick state management for a new app with a team of 20?"
+  - performance/performance-optimization: "What is the frame budget and how do the UI and raster threads share it?"
+  - performance/performance-optimization: "How do you make long lists fast?"
+  - flutter-internals/build-layout-paint-pipeline: "Why does a ListView inside a Column throw, and how do you fix it?"
+  - flutter-internals/keys: "What is the difference between ValueKey, ObjectKey and UniqueKey?"
+  - flutter-internals/keys: "What can a GlobalKey do that a local key cannot?"
+  - data-networking/local-storage-and-caching: "How do you choose a local storage solution?"
+  - flutter-internals/buildcontext-and-inheritedwidget: "How does Provider use InheritedWidget, and what is the difference between `watch`, `read` and `select`?"
+  - flutter-internals/buildcontext-and-inheritedwidget: "Why should you use `MediaQuery.sizeOf(context)` rather than `MediaQuery.of(context).size`?"
+  - data-networking/networking: "How do errors travel from the network to the UI?"
+  - data-networking/networking: "How do you implement retries safely?"
+  - data-networking/networking: "How would you parse a 10 MB JSON response without jank?"
+  - architecture-patterns/clean-architecture: "What is the difference between an entity, a DTO and a UI model?"
+  - architecture-patterns/clean-architecture: "Why use a Result type instead of exceptions?"
+  - architecture-patterns/clean-architecture: "When are use cases worth it and when are they ceremony?"
+  - system-design/system-design-framework: "Why do mobile APIs need cursor pagination rather than offset?"
+  - system-design/system-design-framework: "How do you keep the API compatible with app versions that are a year old?"
+  - async-concurrency/isolates: "When should you NOT use an isolate?"
+  - async-concurrency/isolates: "What happens to the data you send between isolates?"
+  - flutter-internals/architecture-overview: "What threads does Flutter use, and what runs on each?"
+  - flutter-internals/architecture-overview: "What is fundamentally different about how Flutter renders UI compared with native and React Native?"
+  - performance/performance-optimization: "What does `RepaintBoundary` do and when do you use it?"
+  - dart-language/memory-and-garbage-collection: "How do you find a leak in practice?"
+  - flutter-internals/build-layout-paint-pipeline: "What is a relayout boundary and when is a render object one?"
+  - platform-integration/platform-channels-and-native-interop: "What is Pigeon and why use it over hand-written channels?"
+  - platform-integration/platform-channels-and-native-interop: "On which thread do channel handlers run, and how do you move work off it?"
+  - architecture-patterns/dependency-injection-and-modularization: "get_it or Riverpod for DI?"
+  - architecture-patterns/dependency-injection-and-modularization: "How would you structure a 50-engineer Flutter codebase?"
+  - architecture-patterns/dependency-injection-and-modularization: "How do features navigate to each other without depending on each other?"
+  - testing/testing-strategy-and-unit-tests: "What is the difference between a mock, a stub and a fake?"
+  - testing/widget-and-golden-tests: "Explain pump, pump with a duration, and pumpAndSettle."
+  - testing/testing-strategy-and-unit-tests: "Your test suite takes 25 minutes and is flaky. What do you do?"
+  - state-management/bloc-and-cubit: "How do you test blocs?"
+  - delivery-cicd/security: "How do you protect a third-party API key used by the app?"
+  - delivery-cicd/security: "Should you implement certificate pinning?"
+  - data-networking/offline-first-and-sync: "Compare conflict resolution strategies."
+  - data-networking/offline-first-and-sync: "How do idempotency keys work and why are they needed?"
+  - navigation/navigation-and-routing: "How do you implement an auth guard with go_router?"
+  - navigation/navigation-and-routing: "How do deep links reach your Flutter router?"
+  - senior-behavioral/senior-engineering-questions: "How would you migrate a large native app to Flutter?"
+  - delivery-cicd/ci-cd-pipelines: "What do you do when a bad release reaches production?"
+  - delivery-cicd/observability-and-release-quality: "How do you capture all errors in a Flutter app?"
+  - senior-behavioral/behavioral-star: "Tell me about a production incident you were involved in."
+  - dart-language/classes-constructors-modifiers: "How do you correctly override `==` and `hashCode`?"
+  - flutter-internals/startup-bindings-and-hot-reload: "How does hot reload work?"
+  - dart-language/dart-fundamentals: "Explain `late`. When does it help and when does it hurt?"
+cases:
+  - system-design/design-chat-app
+  - system-design/design-news-feed

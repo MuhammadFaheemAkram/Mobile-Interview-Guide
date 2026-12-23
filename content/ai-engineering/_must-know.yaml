@@ -1,0 +1,132 @@
+# Most important first. The first 40 questions are the one-day list.
+topics:
+  - rag/rag-fundamentals
+  - agents/workflows-or-agents
+  - evals/why-evals-and-how-to-start
+  - tool-calling/tool-calling-fundamentals
+  - system-design/ai-system-design-framework
+  - safety-and-security/prompt-injection
+  - how-models-work/hallucinations-and-other-limits
+  - how-models-work/tokens-and-context-windows
+  - embeddings-and-search/embeddings-explained
+  - rag/evaluating-and-debugging-rag
+  - agents/building-an-agent-loop
+  - how-models-work/what-a-language-model-does
+  - production/architecture-of-an-ai-feature
+  - prompting/prompt-fundamentals
+  - prompting/context-engineering
+  - evals/llm-as-a-judge
+  - production/latency
+  - production/cost-control
+  - structured-output/structured-output-with-pydantic
+  - open-models-and-fine-tuning/when-to-fine-tune
+  - rag/loading-and-chunking-documents
+  - embeddings-and-search/keyword-and-hybrid-search
+  - calling-models/choosing-a-model
+  - calling-models/errors-retries-timeouts-and-rate-limits
+  - production/observability
+  - tool-calling/model-context-protocol
+questions:
+  - rag/rag-fundamentals: "What is RAG, and which problem does it solve?"
+  - agents/workflows-or-agents: "What is the difference between a workflow and an agent?"
+  - tool-calling/tool-calling-fundamentals: "What is tool calling, and who runs the tool?"
+  - how-models-work/hallucinations-and-other-limits: "How do you reduce hallucinations in a production assistant?"
+  - evals/why-evals-and-how-to-start: "How is an eval different from a unit test?"
+  - safety-and-security/prompt-injection: "What is prompt injection?"
+  - rag/rag-fundamentals: "Walk me through what happens from a question to an answer."
+  - system-design/ai-system-design-framework: "How do you start an AI system design question?"
+  - rag/rag-fundamentals: "When would you choose RAG over fine-tuning?"
+  - agents/building-an-agent-loop: "Describe an agent loop in one minute."
+  - embeddings-and-search/embeddings-explained: "What is an embedding?"
+  - how-models-work/what-a-language-model-does: "In simple words, what does a large language model do?"
+  - rag/evaluating-and-debugging-rag: "A user reports a wrong answer. Walk me through your debugging."
+  - how-models-work/tokens-and-context-windows: "The model has a window of a million tokens. Why not send everything?"
+  - agents/workflows-or-agents: "When would you choose an agent?"
+  - how-models-work/what-a-language-model-does: "Explain temperature, top-k and top-p."
+  - evals/llm-as-a-judge: "What is an LLM judge, and when do you use one?"
+  - production/latency: "How do you make a slow AI feature faster?"
+  - rag/loading-and-chunking-documents: "How do you choose the chunk size?"
+  - evals/why-evals-and-how-to-start: "A feature has no evals at all. What do you do in the first week?"
+  - production/architecture-of-an-ai-feature: "Walk me through what happens when a user asks your assistant a question."
+  - production/cost-control: "In which order do you reduce costs?"
+  - embeddings-and-search/keyword-and-hybrid-search: "What is hybrid search, and why use it?"
+  - rag/evaluating-and-debugging-rag: "Why do you evaluate retrieval and generation separately?"
+  - structured-output/structured-output-with-pydantic: "What is the difference between JSON mode and schema-constrained output?"
+  - safety-and-security/prompt-injection: "Explain the lethal trifecta and how you use it."
+  - prompting/context-engineering: "What is context engineering?"
+  - calling-models/choosing-a-model: "How do you choose a model for a new feature?"
+  - open-models-and-fine-tuning/when-to-fine-tune: "What do you try before fine-tuning?"
+  - system-design/ai-system-design-framework: "How do you know that the system works?"
+  - agents/building-an-agent-loop: "Which stop conditions do you build in?"
+  - how-models-work/inside-a-transformer: "Explain a transformer to a developer who has never seen one."
+  - prompting/prompt-fundamentals: "What makes a good prompt?"
+  - senior-and-career/behavioural-questions-with-star: "Tell me about an AI project you are proud of."
+  - calling-models/errors-retries-timeouts-and-rate-limits: "Which errors from a model API do you retry?"
+  - embeddings-and-search/reranking-and-query-rewriting: "What is reranking, and why not use the better model for the whole search?"
+  - production/observability: "How do you notice that quality is getting worse?"
+  - tool-calling/model-context-protocol: "What is MCP, in simple words?"
+  - rag/rag-in-production: "How do you handle permissions in RAG?"
+  - agents/workflows-or-agents: "A single step is 95% reliable. What about ten steps?"
+  - how-models-work/hallucinations-and-other-limits: "What is a hallucination, and why does it happen?"
+  - rag/grounding-citations-and-abstaining: "How do you make a model say \"I don't know\"?"
+  - evals/llm-as-a-judge: "How do you know that your judge is right?"
+  - safety-and-security/prompt-injection: "What is the difference between direct and indirect injection?"
+  - system-design/ai-system-design-framework: "How do you estimate cost before there is any traffic?"
+  - how-models-work/tokens-and-context-windows: "What is a token?"
+  - how-models-work/tokens-and-context-windows: "What is a context window, and what counts towards it?"
+  - production/caching: "What is prompt caching?"
+  - evals/evaluating-agents: "How is evaluating an agent different from evaluating a single model answer?"
+  - evals/building-a-test-set: "How do you build a test set from nothing?"
+  - production/latency: "What is time to first token, and why does it matter?"
+  - embeddings-and-search/vector-indexes: "Explain HNSW without a whiteboard."
+  - tool-calling/designing-good-tools: "What makes a good tool for a model?"
+  - tool-calling/tool-calling-fundamentals: "A tool fails. What do you send back to the model?"
+  - production/architecture-of-an-ai-feature: "How do you design for the day the provider is down?"
+  - agents/multi-agent-systems: "What is a multi-agent system, and when do you use one?"
+  - embeddings-and-search/embeddings-explained: "Cosine similarity, dot product or Euclidean distance: which one do you use?"
+  - prompting/context-engineering: "How do you handle a conversation that gets too long?"
+  - evals/why-evals-and-how-to-start: "What is error analysis, and why before metrics?"
+  - structured-output/structured-output-with-pydantic: "What can go wrong even with a schema?"
+  - rag/evaluating-and-debugging-rag: "Recall@k or precision@k: which matters more for RAG?"
+  - embeddings-and-search/choosing-a-vector-database: "Do you need a vector database to build RAG or semantic search?"
+  - open-models-and-fine-tuning/when-to-fine-tune: "Explain SFT, DPO and RFT."
+  - senior-and-career/senior-ai-engineering-questions: "How do you prove that an AI feature brings value?"
+  - production/observability: "How is observability for an AI feature different from a normal service?"
+  - safety-and-security/securing-agents-and-tools: "What does least privilege mean for an agent?"
+  - agents/memory-and-long-conversations: "What kinds of memory does an AI assistant have?"
+  - production/cost-control: "The model bill doubled this month. What do you do?"
+  - how-models-work/inside-a-transformer: "What is the KV cache, and what does it explain about latency?"
+  - calling-models/streaming-responses: "Why do we stream answers from a language model?"
+  - rag/loading-and-chunking-documents: "How do you know that your chunking is bad?"
+  - how-models-work/what-a-language-model-does: "Why can the same prompt give two different answers?"
+  - safety-and-security/prompt-injection: "Why can't we solve it like SQL injection?"
+  - calling-models/errors-retries-timeouts-and-rate-limits: "What are backoff and jitter, and why do you need both?"
+  - production/releasing-and-changing-models: "A provider announces the retirement of your model in 60 days. What is your plan?"
+  - rag/rag-fundamentals: "How many chunks do you send?"
+  - embeddings-and-search/keyword-and-hybrid-search: "Why merge by rank and not by score?"
+  - evals/evals-in-ci-and-production: "How do you put evals into a CI pipeline?"
+  - agents/building-an-agent-loop: "The agent repeats the same search again and again. What do you do?"
+  - calling-models/choosing-a-model: "When is a small model the right choice?"
+  - senior-and-career/behavioural-questions-with-star: "Tell me about a time when an automated system gave users a wrong answer."
+  - rag/rag-fundamentals: "(Senior) Your RAG demo impressed everyone, but users are unhappy after launch. Why does that happen so often?"
+  - tool-calling/tool-calling-fundamentals: "The assistant told a user \"Your book is reserved\", but nothing was reserved. How can that happen?"
+  - rag/evaluating-and-debugging-rag: "What is faithfulness, and what does it not tell you?"
+  - tool-calling/model-context-protocol: "When would you use MCP, and when a plain function?"
+  - safety-and-security/privacy-and-data-handling: "How do you reduce the personal data in prompts?"
+  - evals/llm-as-a-judge: "What biases do LLM judges have, and what do you do about them?"
+  - production/latency: "p50 is fine at 2 seconds, but p95 is 19 seconds. What do you do?"
+  - prompting/prompt-fundamentals: "When do you stop improving the prompt and do something else?"
+  - system-design/ai-system-design-framework: "What do you do differently from a normal system design round?"
+  - embeddings-and-search/embeddings-explained: "How do you choose an embedding model?"
+  - tool-calling/running-tools-in-production: "Which tools need a confirmation?"
+  - calling-models/choosing-a-model: "(Senior) When would you recommend self-hosting an open-weight model to a client?"
+  - rag/grounding-citations-and-abstaining: "How do you get reliable citations?"
+  - open-models-and-fine-tuning/when-to-fine-tune: "How much data do you need?"
+  - agents/workflows-or-agents: "A client says \"I want an AI agent\". What do you do?"
+  - senior-and-career/senior-ai-engineering-questions: "Models change every few months. How do you make technical decisions that last?"
+  - structured-output/structured-output-with-pydantic: "Structured output or tool calling: which one?"
+  - rag/loading-and-chunking-documents: "How do you handle tables?"
+  - how-models-work/hallucinations-and-other-limits: "(Senior) A client asks for a guarantee that the bot never gives a wrong answer. What do you say?"
+cases:
+  - system-design/design-enterprise-document-search
+  - system-design/design-a-customer-support-assistant

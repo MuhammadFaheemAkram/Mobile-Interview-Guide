@@ -1,9 +1,13 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
+import { savePrerendered } from './lib/prerendered';
 import './styles.css';
 
-createRoot(document.getElementById('root')!).render(
+const root = document.getElementById('root')!;
+savePrerendered(root);
+
+createRoot(root).render(
   <StrictMode>
     <App />
   </StrictMode>,

@@ -1,6 +1,16 @@
-# Interview Guide
+# Tech Interview Guide
 
-A senior-level interview preparation guide for mobile, backend and AI engineers, built as a fast static site. It covers concepts, internals, interview questions with full answers, design patterns, concurrency, testing, CI/CD and system design.
+A coach for senior interviews, built as a fast static site: https://tech-interview-guide.vercel.app
+
+Say when your interview is and how many hours you have, and it gives you a list for each day, with the most important work first. Behind it is a full library for mobile, backend and AI engineers: concepts, internals, interview questions with full answers, design patterns, concurrency, testing, CI/CD and system design.
+
+## Short on time
+
+- **Plan by days left:** from one day to a month or more. If the hours don't fit, the least important work is dropped, and the plan says what.
+- **Must-know topics and critical questions:** about 25 topics and 100 questions for each track, ranked, with a ★ wherever they appear.
+- **Short and full versions:** every topic has a short version of a few minutes, cut from the same page: overview, traps, critical questions and recap.
+- **Quick drill:** ten questions, one at a time, with a 90-second timer. Missed questions return at the end of the round and again the next day.
+- **Save and restore:** progress moves to another phone or computer in one small file.
 
 ### Mobile
 
@@ -68,6 +78,10 @@ The full format, including callouts (`> [!TRAP]`, `> [!SENIOR]`, ...), diagrams 
 
 To start a new track, add its entry to `content/platforms.json` and its folders under `content/<track-id>/`.
 
+### Must-know marks
+
+`content/<track>/_must-know.yaml` holds each track's ranked topics, ranked critical questions and two design cases. See [docs/content-guide.md](docs/content-guide.md#must-know-marks).
+
 ## Deploy
 
 ### Vercel (recommended)
@@ -75,6 +89,8 @@ To start a new track, add its entry to `content/platforms.json` and its folders 
 1. Import the repository in Vercel.
 2. Framework preset: **Vite**. Build command `npm run build`, output directory `dist`.
 3. Deploy. `vercel.json` already handles page routing and caching.
+
+The site's name and address are in `src/site.ts`. Titles, link previews and the sitemap are built from them, so change them there if the site moves.
 
 Netlify and Cloudflare Pages work the same way: build with `npm run build` and publish `dist`.
 
@@ -92,17 +108,20 @@ The workflow builds with `BASE_PATH=/<repository-name>/` so links work under the
 - Topic files are loaded with `import.meta.glob`, so each topic becomes its own chunk.
 - Markdown is rendered with `react-markdown` and `remark-gfm`, plus small plugins in `src/markdown/remark.ts` for callouts, question cards and collapsible solutions.
 - Code is highlighted with Prism; Mermaid loads only on pages that contain a diagram.
+- `plugins/pages.tsx` writes a ready-made HTML file for every address after the build, with its own title, description, link preview and text, plus `sitemap.xml` and `robots.txt`.
+- Plans and drill scheduling are plain functions in `src/lib/plan.ts` and `src/lib/storage.ts`. Everything a reader does stays in their browser.
 - A small service worker, generated at build time from `plugins/sw.template.js`, caches pages as they are opened.
 
 ```
 src/
   App.tsx                 routes and layout
-  content/                manifest types and topic loading
+  site.ts                 name and address of the site
+  content/                manifest types, topic loading, short versions
   markdown/               renderer, remark plugins, code blocks, diagrams
-  components/             header, sidebar, search
-  pages/                  home, track, section and topic pages
-  lib/                    router and local storage
-plugins/                  content scanner and service worker template
+  components/             header, sidebar, search, plan form and lists
+  pages/                  home, plan, drill, must-know, progress, track, section and topic pages
+  lib/                    router, local storage, plan and drill logic
+plugins/                  content scanner, ready-made pages and service worker template
 content/                  all guide content
 docs/content-guide.md     how to write content
 ```

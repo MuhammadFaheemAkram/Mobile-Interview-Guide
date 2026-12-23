@@ -6,6 +6,13 @@ declare module 'virtual:content-manifest' {
   export default platforms;
 }
 
+declare module 'virtual:drill' {
+  /** Critical questions with their answers, one lazy loader per platform. */
+  export const critical: Record<string, () => Promise<{ default: unknown }>>;
+  /** Every question without its answer, one lazy loader per platform. */
+  export const all: Record<string, () => Promise<{ default: unknown }>>;
+}
+
 declare module 'virtual:search-index' {
   /** One lazy loader per platform with content, keyed by platform id. */
   export const loaders: Record<string, () => Promise<{ default: unknown }>>;

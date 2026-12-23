@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react';
+import { dayOf, today } from './day';
+import { buildPlan, respread, type Plan, type PlanInput } from './plan';
 
 /**
  * Small localStorage-backed stores. Everything stays on the reader's device: no account, no server.
@@ -53,11 +55,25 @@ export function useDone() {
   return done.use();
 }
 
+export function getDone() {
+  return done.get();
+}
+
 export function toggleDone(topicId: string) {
   done.set((previous) => {
     const next = { ...previous };
     if (next[topicId]) delete next[topicId];
     else next[topicId] = Date.now();
+    return next;
+  });
+}
+
+/** Marks a topic done now, or not done. Unlike the toggle, it refreshes the date on a topic done long ago. */
+export function setDone(topicId: string, on: boolean) {
+  done.set((previous) => {
+    const next = { ...previous };
+    if (on) next[topicId] = Date.now();
+    else delete next[topicId];
     return next;
   });
 }
@@ -119,4 +135,263 @@ export function usePractice() {
 
 export function setPractice(on: boolean) {
   practice.set(on);
+}
+
+/** Short or full version of a topic. The reader's last choice holds for every topic. */
+export type TopicView = 'short' | 'full';
+
+const view = createStore<TopicView>('mig.view', 'full', { raw: true });
+
+export function useView() {
+  return view.use();
+}
+
+export function setView(next: TopicView) {
+  view.set(next);
+}
+
+// ---- Quick drill ----------------------------------------------------------------------------
+
+export type DrillResult = 'missed' | 'almost' | 'got';
+
+export interface DrillCard {
+  /** Topic the question belongs to. */
+  topic: string;
+  result: DrillResult;
+  /** When it was last answered, in ms. */
+  at: number;
+  /** Day it should come back, or 0 when nothing is scheduled. */
+  due: number;
+  /** Correct answers in a row, on different days. */
+  streak: number;
+}
+
+export interface DrillState {
+  /** By question id, see `questionId` in src/content/parts.ts. */
+  cards: Record<string, DrillCard>;
+  /** Answers per day. */
+  log: Record<string, number>;
+}
+
+const drill = createStore<DrillState>('mig.drill', { cards: {}, log: {} });
+
+export function useDrill() {
+  return drill.use();
+}
+
+export function getDrill() {
+  return drill.get();
+}
+
+const GOT_IT_GAPS = [4, 10, 21, 45];
+
+/** Missed comes back tomorrow, almost in two days, and correct answers after longer and longer gaps. */
+export function recordAnswer(id: string, topic: string, result: DrillResult) {
+  const now = today();
+  const active = plan.get();
+  const interview = active && topic.startsWith(`${active.track}/`) && active.interview > now ? active.interview : undefined;
+  drill.set((previous) => {
+    const old = previous.cards[id];
+    const sameDay = old !== undefined && now === dayOf(old.at);
+    const streak = result !== 'got' ? 0 : sameDay ? Math.max(1, old.streak) : (old?.streak ?? 0) + 1;
+    let due = now + (result === 'missed' ? 1 : result === 'almost' ? 2 : GOT_IT_GAPS[Math.min(streak, GOT_IT_GAPS.length) - 1]);
+    // Missed earlier today and right at the end of the round: still worth one look tomorrow.
+    if (result === 'got' && sameDay && old.result !== 'got') due = now + 1;
+    if (interview !== undefined && due >= interview) {
+      // Nothing is scheduled for the interview day or later. A weak answer moves to the day before.
+      due = result !== 'got' && interview - 1 > now ? interview - 1 : 0;
+    }
+    const log = Object.fromEntries(Object.entries(previous.log).filter(([day]) => Number(day) > now - 60));
+    log[now] = (log[now] ?? 0) + 1;
+    return { cards: { ...previous.cards, [id]: { topic, result, at: Date.now(), due, streak } }, log };
+  });
+}
+
+/** Drops history of questions that no longer exist. */
+export function forgetCards(ids: string[]) {
+  drill.set((previous) => {
+    const cards = { ...previous.cards };
+    ids.forEach((id) => delete cards[id]);
+    return { ...previous, cards };
+  });
+}
+
+/** Questions of a track that should come back today, the oldest first. */
+export function dueCards(state: DrillState, track: string): [id: string, card: DrillCard][] {
+  const now = today();
+  return Object.entries(state.cards)
+    .filter(([, card]) => card.due > 0 && card.due <= now && card.topic.startsWith(`${track}/`))
+    .sort((a, b) => a[1].due - b[1].due || a[1].at - b[1].at);
+}
+
+// ---- Plan -----------------------------------------------------------------------------------
+
+const plan = createStore<Plan | null>('mig.plan', null);
+
+export function usePlan() {
+  return plan.use();
+}
+
+export function startPlan(input: PlanInput) {
+  const next = buildPlan(input);
+  if (next) plan.set(next);
+  // Ask the browser not to clear this site's storage on its own. It may say no; nothing depends on it.
+  void navigator.storage?.persist?.().catch(() => false);
+}
+
+/** Moves unfinished work into the days left, with a new date or new hours if given. */
+export function updatePlan(change: Partial<Pick<Plan, 'interview' | 'hours'>> = {}) {
+  const current = plan.get();
+  if (!current) return;
+  const next = respread(current, done.get(), drill.get(), change);
+  if (next) plan.set(next);
+}
+
+export function tickPlanItem(id: string, on: boolean) {
+  plan.set((previous) => {
+    if (!previous) return previous;
+    const ticks = { ...previous.ticks };
+    if (on) ticks[id] = Date.now();
+    else delete ticks[id];
+    return { ...previous, ticks };
+  });
+}
+
+export function deletePlan() {
+  plan.set(null);
+}
+
+// ---- Save and restore -----------------------------------------------------------------------
+
+export interface Backup {
+  app: 'interview-guide';
+  version: 1;
+  savedAt: string;
+  done: Record<string, number>;
+  lastRead: Record<string, string>;
+  drill: DrillState;
+  plan: Plan | null;
+  settings: { fontSize?: string; theme?: string; view?: string; practice?: boolean };
+}
+
+export function createBackup(): Backup {
+  return {
+    app: 'interview-guide',
+    version: 1,
+    savedAt: new Date().toISOString(),
+    done: done.get(),
+    lastRead: lastRead.get(),
+    drill: drill.get(),
+    plan: plan.get(),
+    settings: { fontSize: fontSize.get(), theme: theme.get() ?? undefined, view: view.get(), practice: practice.get() },
+  };
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+
+function pick<T>(value: unknown, valid: (entry: unknown) => entry is T): Record<string, T> {
+  if (!isRecord(value)) return {};
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, T] => valid(entry[1])));
+}
+
+const isCard = (value: unknown): value is DrillCard =>
+  isRecord(value) &&
+  typeof value.topic === 'string' &&
+  ['missed', 'almost', 'got'].includes(String(value.result)) &&
+  isNumber(value.at) &&
+  isNumber(value.due) &&
+  isNumber(value.streak);
+
+function isPlan(value: unknown): value is Plan {
+  return (
+    isRecord(value) &&
+    value.version === 1 &&
+    typeof value.track === 'string' &&
+    isNumber(value.created) &&
+    isNumber(value.interview) &&
+    isNumber(value.hours) &&
+    isNumber(value.finished) &&
+    isRecord(value.ticks) &&
+    isRecord(value.left) &&
+    Array.isArray(value.left.topics) &&
+    Array.isArray(value.left.shortOnly) &&
+    Array.isArray(value.left.items) &&
+    isNumber(value.left.questions) &&
+    Array.isArray(value.days) &&
+    value.days.every(
+      (day) =>
+        isRecord(day) &&
+        isNumber(day.day) &&
+        isNumber(day.minutes) &&
+        Array.isArray(day.items) &&
+        day.items.every(
+          (item) =>
+            isRecord(item) &&
+            typeof item.id === 'string' &&
+            isNumber(item.minutes) &&
+            (item.kind === 'drill' ? Array.isArray(item.questions) : typeof item.topic === 'string'),
+        ),
+    )
+  );
+}
+
+/** Reads a saved file. Returns null when it isn't one of ours; drops any part that is damaged. */
+export function readBackup(text: string): Backup | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(data) || data.app !== 'interview-guide' || data.version !== 1) return null;
+  const state = isRecord(data.drill) ? data.drill : {};
+  const settings = isRecord(data.settings) ? data.settings : {};
+  return {
+    app: 'interview-guide',
+    version: 1,
+    savedAt: typeof data.savedAt === 'string' ? data.savedAt : '',
+    done: pick(data.done, isNumber),
+    lastRead: pick(data.lastRead, (value): value is string => typeof value === 'string'),
+    drill: { cards: pick(state.cards, isCard), log: pick(state.log, isNumber) },
+    plan: isPlan(data.plan) ? data.plan : null,
+    settings: {
+      fontSize: ['sm', 'md', 'lg', 'xl'].includes(String(settings.fontSize)) ? String(settings.fontSize) : undefined,
+      theme: ['light', 'dark'].includes(String(settings.theme)) ? String(settings.theme) : undefined,
+      view: ['short', 'full'].includes(String(settings.view)) ? String(settings.view) : undefined,
+      practice: typeof settings.practice === 'boolean' ? settings.practice : undefined,
+    },
+  };
+}
+
+/** Adds a saved file to what is here. The newer of two entries wins, so nothing on this device is lost. */
+export function restoreBackup(backup: Backup) {
+  done.set((here) => {
+    const next = { ...here };
+    for (const [id, at] of Object.entries(backup.done)) next[id] = Math.max(at, next[id] ?? 0);
+    return next;
+  });
+  lastRead.set((here) => ({ ...backup.lastRead, ...here }));
+  drill.set((here) => {
+    const cards = { ...here.cards };
+    for (const [id, card] of Object.entries(backup.drill.cards)) if (!cards[id] || card.at > cards[id].at) cards[id] = card;
+    const log = { ...here.log };
+    for (const [day, count] of Object.entries(backup.drill.log)) log[day] = Math.max(count, log[day] ?? 0);
+    return { cards, log };
+  });
+  const current = plan.get();
+  if (backup.plan && (!current || backup.plan.created > current.created)) plan.set(backup.plan);
+  // Settings only fill gaps: the reader may have set this screen up already.
+  const { settings } = backup;
+  const unset = (key: string) => {
+    try {
+      return localStorage.getItem(key) === null;
+    } catch {
+      return false;
+    }
+  };
+  if (settings.fontSize && unset('mig.fontSize')) setFontSize(settings.fontSize as FontSize);
+  if (settings.theme && unset('mig.theme')) setTheme(settings.theme as 'light' | 'dark');
+  if (settings.view && unset('mig.view')) setView(settings.view as TopicView);
+  if (settings.practice !== undefined && unset('mig.practice')) setPractice(settings.practice);
 }

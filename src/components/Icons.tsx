@@ -90,6 +90,11 @@ export const EyeOffIcon = (p: IconProps) => (
     <path d="M3 3l18 18M10.6 6.1A9.9 9.9 0 0112 6c5 0 9 6 9 6a17 17 0 01-2.6 3.2M6.6 6.6A16.7 16.7 0 003 12s4 6 9 6a9.6 9.6 0 004.4-1.1M9.9 9.9a3 3 0 004.2 4.2" />
   </Icon>
 );
+export const ChecklistIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <path d="M4 6.5l1.5 1.5L8 5M4 16.5l1.5 1.5L8 15M12 7h8M12 17h8" />
+  </Icon>
+);
 export const BookIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2V5z" />

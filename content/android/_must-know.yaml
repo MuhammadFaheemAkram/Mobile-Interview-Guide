@@ -1,0 +1,132 @@
+# Most important first. The first 40 questions are the one-day list.
+topics:
+  - concurrency/builders-scopes-and-structured-concurrency
+  - jetpack-compose/recomposition-stability-and-skipping
+  - jetpack-libraries/viewmodel-and-savedstatehandle
+  - android-fundamentals/configuration-changes-and-process-death
+  - architecture-patterns/clean-architecture-and-modern-app-architecture
+  - concurrency/stateflow-sharedflow-and-hot-flows
+  - concurrency/exception-handling-and-supervision
+  - android-fundamentals/activity-lifecycle-tasks-and-back-stack
+  - jetpack-compose/state-snapshots-and-state-hoisting
+  - jetpack-compose/side-effects-and-effect-handlers
+  - architecture-patterns/mvi-and-unidirectional-data-flow
+  - system-design/system-design-framework
+  - runtime-and-memory/memory-leaks-and-leakcanary
+  - concurrency/dispatchers-and-thread-switching
+  - concurrency/jobs-cancellation-and-timeouts
+  - performance/jank-rendering-and-anrs
+  - networking-data/offline-first-and-sync
+  - dependency-injection/dagger-and-hilt
+  - testing/testing-strategy-junit-and-mockk
+  - jetpack-libraries/workmanager-and-background-work
+  - concurrency/flow-fundamentals-and-operators
+  - networking-data/retrofit-and-okhttp
+  - build-and-modularization/modularization-strategies
+  - delivery-and-security/android-security
+  - performance/startup-performance-and-baseline-profiles
+  - kotlin-language/classes-objects-data-sealed-and-value-classes
+questions:
+  - concurrency/builders-scopes-and-structured-concurrency: "What is structured concurrency?"
+  - jetpack-libraries/viewmodel-and-savedstatehandle: "How does a ViewModel survive a configuration change?"
+  - jetpack-compose/recomposition-stability-and-skipping: "What is recomposition, and what triggers it?"
+  - android-fundamentals/configuration-changes-and-process-death: "What is process death, when does it happen, and what does the user see?"
+  - architecture-patterns/clean-architecture-and-modern-app-architecture: "Describe Google's recommended app architecture."
+  - concurrency/exception-handling-and-supervision: "How do exceptions propagate in coroutines?"
+  - concurrency/stateflow-sharedflow-and-hot-flows: "What is the difference between a hot and a cold flow?"
+  - android-fundamentals/activity-lifecycle-tasks-and-back-stack: "Walk me through the activity lifecycle and what you would put in each callback."
+  - jetpack-compose/state-snapshots-and-state-hoisting: "What is the difference between `remember`, `rememberSaveable`, `retain` and a ViewModel?"
+  - system-design/system-design-framework: "Which clarifying questions change an Android architecture the most?"
+  - concurrency/builders-scopes-and-structured-concurrency: "What is the difference between `launch` and `async`?"
+  - runtime-and-memory/memory-leaks-and-leakcanary: "What is a memory leak on Android?"
+  - jetpack-compose/side-effects-and-effect-handlers: "What is the difference between `LaunchedEffect` and `rememberCoroutineScope`?"
+  - concurrency/dispatchers-and-thread-switching: "Describe the built-in dispatchers and when you use each."
+  - concurrency/jobs-cancellation-and-timeouts: "What does \"cancellation is cooperative\" mean?"
+  - jetpack-compose/recomposition-stability-and-skipping: "What does \"stable\" mean for a type?"
+  - android-fundamentals/configuration-changes-and-process-death: "Compare `ViewModel`, saved instance state and persistent storage."
+  - performance/jank-rendering-and-anrs: "What ANR types exist, and what are their thresholds?"
+  - architecture-patterns/mvi-and-unidirectional-data-flow: "What is unidirectional data flow, and what problem does it solve?"
+  - dependency-injection/dagger-and-hilt: "What does a scope annotation actually do?"
+  - networking-data/offline-first-and-sync: "Walk me through the read path of an offline-first screen."
+  - concurrency/stateflow-sharedflow-and-hot-flows: "How should a ViewModel send one-off events such as navigation or a snackbar?"
+  - concurrency/exception-handling-and-supervision: "What is the difference between `coroutineScope` and `supervisorScope`?"
+  - jetpack-libraries/workmanager-and-background-work: "How do you choose between a coroutine, WorkManager, a foreground service and an alarm?"
+  - testing/testing-strategy-junit-and-mockk: "How do you test a ViewModel?"
+  - networking-data/retrofit-and-okhttp: "How do you implement token refresh when many requests fail with 401 at the same time?"
+  - build-and-modularization/modularization-strategies: "Why modularize an Android app? What do you actually gain?"
+  - jetpack-compose/state-snapshots-and-state-hoisting: "What is state hoisting, and where should you hoist to?"
+  - delivery-and-security/android-security: "Where would you store an OAuth refresh token on Android in 2026, and why?"
+  - concurrency/flow-fundamentals-and-operators: "Explain `flatMapConcat`, `flatMapMerge` and `flatMapLatest`, with a use case for each."
+  - senior-behavioral/behavioral-star: "Failure: Tell me about a production incident you were involved in."
+  - concurrency/stateflow-sharedflow-and-hot-flows: "Explain the `SharingStarted` policies and why `WhileSubscribed(5000)` is the common choice."
+  - runtime-and-memory/memory-leaks-and-leakcanary: "Why must a ViewModel never hold an Activity, View or Fragment?"
+  - performance/startup-performance-and-baseline-profiles: "Walk me through how you would find where cold start time goes."
+  - kotlin-language/classes-objects-data-sealed-and-value-classes: "Sealed class, sealed interface or enum?"
+  - jetpack-libraries/room-database: "Walk me through Room migrations. What happens on open when the version changes?"
+  - senior-behavioral/senior-engineering-questions: "Compose or Views for a team in 2026, and what is your migration policy?"
+  - concurrency/threads-looper-handler-and-the-main-thread: "Explain Looper, MessageQueue, Handler and Message, and how they work together."
+  - system-design/system-design-framework: "Draw the client architecture you would start from."
+  - architecture-patterns/clean-architecture-and-modern-app-architecture: "What does \"single source of truth\" mean in the data layer?"
+  - jetpack-compose/recomposition-stability-and-skipping: "Why is `List<T>` treated as unstable, and what should you do about it?"
+  - jetpack-compose/compose-mental-model-and-runtime: "What are the three phases of a Compose frame, and why does it matter which phase reads state?"
+  - jetpack-libraries/viewmodel-and-savedstatehandle: "When exactly is a ViewModel cleared?"
+  - jetpack-libraries/viewmodel-and-savedstatehandle: "How do you scope ViewModels, and how do you share one between screens?"
+  - android-fundamentals/activity-lifecycle-tasks-and-back-stack: "Activity A starts activity B. What is the exact order of callbacks, and then when the user presses back?"
+  - android-fundamentals/activity-lifecycle-tasks-and-back-stack: "Compare the launch modes."
+  - android-fundamentals/fragments-lifecycle-and-transactions: "Why does a fragment have a `viewLifecycleOwner`, and when do you use it?"
+  - jetpack-compose/side-effects-and-effect-handlers: "What do the keys of an effect do, and how do you choose them?"
+  - jetpack-compose/side-effects-and-effect-handlers: "When do you use `rememberUpdatedState`?"
+  - jetpack-compose/side-effects-and-effect-handlers: "Explain `DisposableEffect` and when it is the right choice."
+  - concurrency/coroutines-under-the-hood: "What does the `suspend` keyword actually do?"
+  - concurrency/jobs-cancellation-and-timeouts: "Why must you never swallow `CancellationException`? What happens if you do?"
+  - concurrency/exception-handling-and-supervision: "Why doesn't a try/catch around `launch` catch its exception?"
+  - concurrency/exception-handling-and-supervision: "What happens when a coroutine launched in `viewModelScope` throws an unhandled exception?"
+  - concurrency/builders-scopes-and-structured-concurrency: "Why is `GlobalScope` discouraged, and what do you use instead?"
+  - concurrency/dispatchers-and-thread-switching: "Should you wrap Retrofit or Room suspend calls in `withContext(Dispatchers.IO)`?"
+  - concurrency/dispatchers-and-thread-switching: "What is main-safety, and who owns the dispatcher switch?"
+  - jetpack-compose/state-snapshots-and-state-hoisting: "What does `derivedStateOf` do, and when is it the wrong tool?"
+  - jetpack-compose/lazy-lists-and-scrolling-performance: "Why do keys matter in lazy lists, and what makes a good key?"
+  - jetpack-compose/layout-phases-modifiers-and-custom-layouts: "Why does modifier order matter? Give concrete examples."
+  - build-and-modularization/r8-shrinking-and-app-size: "Your app crashes only in release after enabling R8. How do you debug it?"
+  - performance/jank-rendering-and-anrs: "Walk me through reading an ANR trace."
+  - view-system/recyclerview-diffutil-and-lists: "How does DiffUtil work, and what is its complexity?"
+  - android-fundamentals/intents-deep-links-and-app-links: "What is a PendingIntent and why is it dangerous to get wrong?"
+  - concurrency/coroutines-on-android: "A user taps \"Save\" and immediately presses back. The save sometimes does not happen. Why, and how do you fix it?"
+  - concurrency/stateflow-sharedflow-and-hot-flows: "What are the defining properties of StateFlow?"
+  - concurrency/stateflow-sharedflow-and-hot-flows: "How does `MutableStateFlow.update {}` work, and why use it?"
+  - concurrency/flow-fundamentals-and-operators: "Where does `flowOn` apply, and how does it work internally?"
+  - concurrency/flow-fundamentals-and-operators: "What do `buffer`, `conflate` and `collectLatest` do, and when do you use each?"
+  - concurrency/flow-fundamentals-and-operators: "What is the difference between `combine`, `zip` and `merge`?"
+  - architecture-patterns/mvc-mvp-and-mvvm: "How do you collect ViewModel state safely in Views and in Compose?"
+  - architecture-patterns/mvi-and-unidirectional-data-flow: "How does MVI differ from MVVM in practice?"
+  - architecture-patterns/clean-architecture-and-modern-app-architecture: "What is a use case, and when do you create one?"
+  - architecture-patterns/clean-architecture-and-modern-app-architecture: "How do you handle errors across layers?"
+  - senior-behavioral/behavioral-star: "Conflict: Tell me about a time you disagreed with your manager."
+  - senior-behavioral/senior-engineering-questions: "How do you prioritise technical debt?"
+  - networking-data/offline-first-and-sync: "Two devices edit the same note offline. How do you resolve the conflict?"
+  - networking-data/offline-first-and-sync: "Explain the outbox pattern and why it must be transactional."
+  - networking-data/retrofit-and-okhttp: "Explain the OkHttp interceptor chain in order."
+  - networking-data/retrofit-and-okhttp: "How would you add retries, and what makes a retry safe?"
+  - dependency-injection/dagger-and-hilt: "What is the difference between `@Provides` and `@Binds`?"
+  - dependency-injection/dagger-and-hilt: "Describe Hilt's component hierarchy and explain why a ViewModel cannot inject an `@ActivityScoped` object."
+  - testing/testing-strategy-junit-and-mockk: "Why do many teams prefer fakes over mocks?"
+  - testing/testing-coroutines-and-flow: "What is the difference between `StandardTestDispatcher` and `UnconfinedTestDispatcher`?"
+  - kotlin-language/classes-objects-data-sealed-and-value-classes: "How do sealed types help when modelling UI state, and what are the trade-offs against a single data class with flags?"
+  - kotlin-language/functions-lambdas-and-inline-functions: "What does `inline` do, and when should you not use it?"
+  - android-fundamentals/services-and-foreground-services: "What is a foreground service, and what does Android 14 require?"
+  - system-design/system-design-framework: "How do you roll out a risky change when you cannot roll back the APK?"
+  - architecture-patterns/mvi-and-unidirectional-data-flow: "Why must a reducer be pure?"
+  - concurrency/jobs-cancellation-and-timeouts: "How do you run suspending cleanup after a coroutine was cancelled?"
+  - android-fundamentals/fragments-lifecycle-and-transactions: "Explain \"IllegalStateException: Can not perform this action after onSaveInstanceState\". Why does it exist, and how do you fix it properly?"
+  - jetpack-compose/compose-performance-and-debugging: "A composable recomposes far more often than you expect. How do you find out why?"
+  - runtime-and-memory/memory-leaks-and-leakcanary: "How does LeakCanary detect that an object leaked?"
+  - build-and-modularization/modularization-strategies: "What is the api/impl split and when do you need it?"
+  - jetpack-libraries/workmanager-and-background-work: "What is unique work, and how do the policies differ?"
+  - delivery-and-security/android-security: "What vulnerabilities come from exported components, and how do you audit for them?"
+  - performance/startup-performance-and-baseline-profiles: "Why is the first launch after an install or update usually the slowest?"
+  - build-and-modularization/gradle-kts-and-version-catalogs: "What is the difference between `implementation` and `api`?"
+  - kotlin-language/kotlin-fundamentals-and-null-safety: "`lateinit` or `lazy`: how do you choose?"
+  - jetpack-libraries/room-database: "How does Room know when to re-emit a `Flow` query?"
+cases:
+  - system-design/design-chat-messaging-app
+  - system-design/design-news-feed-app

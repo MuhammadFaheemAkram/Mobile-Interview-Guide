@@ -4,6 +4,7 @@
  * Checks every topic and `_section.md` for frontmatter the site can read, with a title and a summary.
  * Checks every topic for: closed code fences with a language, question numbering without gaps,
  * and no level-1 headings.
+ * Checks every `_must-know.yaml`: each topic and question it names must exist, word for word.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -80,7 +81,36 @@ function check(file) {
   });
 }
 
+/** A reworded question or renamed topic would silently lose its mark, so name it here. */
+function checkMustKnow(track) {
+  const file = path.join(root, track, '_must-know.yaml');
+  if (!fs.existsSync(file)) return;
+  const report = (message) => problems.push(`${track}/_must-know.yaml: ${message}`);
+  const plain = (name) => name.replace(/^\d+-/, '').replace(/\.md$/, '');
+  const files = new Map();
+  for (const folder of fs.readdirSync(path.join(root, track), { withFileTypes: true })) {
+    if (!folder.isDirectory()) continue;
+    if (['drill', 'must-know'].includes(plain(folder.name))) problems.push(`${track}/${folder.name}: this address belongs to a page of the site, rename the folder`);
+    for (const name of fs.readdirSync(path.join(root, track, folder.name))) {
+      files.set(`${plain(folder.name)}/${plain(name)}`, path.join(root, track, folder.name, name));
+    }
+  }
+  const marks = parseYaml(fs.readFileSync(file, 'utf8')) ?? {};
+  for (const id of [...(marks.topics ?? []), ...(marks.cases ?? [])]) if (!files.has(id)) report(`no topic "${id}"`);
+  const seen = new Set();
+  for (const entry of marks.questions ?? []) {
+    const [id, text] = Object.entries(entry)[0];
+    if (!files.has(id)) report(`no topic "${id}"`);
+    else if (!new RegExp(`^### Q\\d+[.:)]\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'm').test(fs.readFileSync(files.get(id), 'utf8'))) {
+      report(`"${id}" has no question "${text}". Copy its current wording from the topic file.`);
+    }
+    if (seen.has(`${id} ${text}`)) report(`"${text}" is listed twice`);
+    seen.add(`${id} ${text}`);
+  }
+}
+
 walk(root);
+for (const entry of fs.readdirSync(root, { withFileTypes: true })) if (entry.isDirectory()) checkMustKnow(entry.name);
 if (problems.length) {
   console.error(problems.join('\n'));
   console.error(`\n${problems.length} problem(s) in ${topics} topics.`);

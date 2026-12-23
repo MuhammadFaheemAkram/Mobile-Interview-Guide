@@ -60,6 +60,13 @@ export function topicPath(topic: Topic): string {
   return `/${topic.id}`;
 }
 
+/** Must-know topics of a track, most important first. */
+export function mustKnowTopics(platform: Platform): TopicRef[] {
+  return topicsOf(platform)
+    .filter((ref) => ref.topic.mustKnow !== undefined)
+    .sort((a, b) => a.topic.mustKnow! - b.topic.mustKnow!);
+}
+
 export function sectionPath(section: Section): string {
   return `/${section.id}`;
 }

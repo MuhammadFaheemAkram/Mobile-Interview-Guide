@@ -1,8 +1,11 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense } from 'react';
 import { levelLabel } from '../content';
 import type { Platform, Section } from '../content/types';
 import { Link } from '../lib/router';
-import { useDone } from '../lib/storage';
+import { usePageMeta } from '../lib/meta';
+import { setView, useDone, useView } from '../lib/storage';
+import { MustKnowChip, secondaryButton } from '../components/ui';
+import { duration } from '../lib/day';
 import { CheckIcon, ChevronRight, ClockIcon, QuestionIcon } from '../components/Icons';
 
 const Markdown = lazy(() => import('../markdown/Markdown'));
@@ -12,9 +15,10 @@ export function SectionPage({ platform, section }: { platform: Platform; section
   const index = platform.sections.indexOf(section);
   const next = platform.sections[index + 1];
 
-  useEffect(() => {
-    document.title = `${section.title} · ${platform.name} · Interview Guide`;
-  }, [platform, section]);
+  const view = useView();
+  const full = section.topics.reduce((sum, topic) => sum + topic.minutes, 0);
+  const short = section.topics.reduce((sum, topic) => sum + (topic.short ?? topic.minutes), 0);
+  usePageMeta(`/${section.id}`, `${section.title} · ${platform.name}`, section.summary);
 
   return (
     <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
@@ -35,7 +39,30 @@ export function SectionPage({ platform, section }: { platform: Platform; section
         </div>
       )}
 
-      <ol className="mt-8 space-y-3">
+      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800 sm:min-w-[22rem]" role="group" aria-label="Open topics in">
+          {(['short', 'full'] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={view === value}
+              onClick={() => setView(value)}
+              className={`min-h-11 rounded-xl px-3 py-2 text-sm font-bold transition-colors ${
+                view === value ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white' : 'text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {value === 'short' ? 'Short' : 'Full'} <span className="font-semibold opacity-75">· {duration(value === 'short' ? short : full)}</span>
+            </button>
+          ))}
+        </div>
+        {section.topics.some((topic) => topic.questions > 0) && (
+          <Link to={`/${platform.id}/drill?set=section&of=${section.slug}`} className={secondaryButton}>
+            Drill this section
+          </Link>
+        )}
+      </div>
+
+      <ol className="mt-6 space-y-3">
         {section.topics.map((topic, position) => (
           <li key={topic.id}>
             <Link to={`/${topic.id}`} className="card group flex gap-4 p-5 hover:border-brand-300 dark:hover:border-brand-700">
@@ -48,9 +75,10 @@ export function SectionPage({ platform, section }: { platform: Platform; section
                 </span>
                 {topic.summary && <span className="mt-1 block text-sm leading-relaxed text-slate-600 dark:text-slate-400">{topic.summary}</span>}
                 <span className="mt-2.5 flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-500 dark:text-slate-400">
+                  {topic.mustKnow && <MustKnowChip />}
                   <span className={`chip chip-${topic.level}`}>{levelLabel[topic.level] ?? topic.level}</span>
                   <span className="inline-flex items-center gap-1">
-                    <ClockIcon width={14} height={14} /> {topic.minutes} min
+                    <ClockIcon width={14} height={14} /> {topic.short !== undefined ? `${topic.short} min short, ${topic.minutes} min full` : `${topic.minutes} min`}
                   </span>
                   {topic.questions > 0 && (
                     <span className="inline-flex items-center gap-1">

@@ -338,7 +338,7 @@ An isolate group is a set of isolates running the same program. Isolates spawned
 
 ### Q6. When should you NOT use an isolate?
 
-When the work is I/O-bound (network, async disk and database calls) because it is already asynchronous. When the input or output is small, because spawn and copy overhead exceed the work: decoding a 5 KB JSON response on the UI isolate takes well under a millisecond. When the work needs plugins, `BuildContext`, or `dart:ui` rendering. When you would need to send huge mutable state back and forth on every step. The rule is to profile first: if a single operation takes more than a few milliseconds on a mid-range device, or shows up as a UI-thread spike in DevTools, it is a candidate.
+When the work is I/O-bound (network, async disk and database calls) because it is already asynchronous. When the input or output is small, because spawn and copy overhead exceed the work: decoding a 5 KB JSON response on the UI isolate takes well under a millisecond. When the work needs `BuildContext`, `dart:ui` rendering, or a plugin that sends events back to Dart. When you would need to send huge mutable state back and forth on every step. The rule is to profile first: if a single operation takes more than a few milliseconds on a mid-range device, or shows up as a UI-thread spike in DevTools, it is a candidate.
 
 > [!SENIOR]
 > Frame it as a budget: at 120 Hz the UI thread has about 8 ms per frame for everything, so a 6 ms parse is not "small". Combine that with the cost model (spawn, copy in, copy out) and you can justify the decision with numbers. That is what interviewers want, rather than "isolates for heavy work".

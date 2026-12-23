@@ -133,8 +133,31 @@ Keep labels in double quotes and avoid parentheses inside unquoted labels. If a 
 
 GitHub-style tables work and scroll sideways on small screens.
 
+## Must-know marks
+
+Each track has a `_must-know.yaml` next to its sections. The test for a mark: a senior interviewer is likely to ask it, and a weak answer costs the round.
+
+```yaml
+topics:                 # about 25, most important first
+  - memory-management/arc-and-reference-counting
+questions:              # 100, most important first; the first 40 make the one-day plan
+  - memory-management/arc-and-reference-counting: "Explain strong, weak and unowned. When do you use each?"
+cases:                  # the two design cases asked most often, the likelier one first
+  - system-design/design-chat-messaging-app
+```
+
+- Topics are written as `section/topic` without the number prefixes.
+- Copy the question word for word, without its `Q` number. If you reword a question in a topic, change it here too: `npm run check:content` fails and names the line.
+- A critical question appears on its own in the drill, so it must make sense without the page around it, and its answer should be something a person can say in 90 seconds.
+
+## Short versions
+
+The short version of a topic is cut from the page itself: Overview, Pitfalls and interview traps, its critical questions, and Recap. System design cases also keep their requirements and architecture. So keep those headings, and write the overview and recap so they stand alone. Pages with 100 questions or more are revision pages and have no short version.
+
 ## Adding a new track
 
 1. Add an entry to `content/platforms.json`. `group` is the heading it appears under on the home page (`Mobile`, `Backend`, `AI`, or a new one). Set `"status": "ready"` once it has content.
 2. Create `content/<track-id>/NN-section/_section.md` and topic files.
-3. Run `npm run dev` and open the track.
+3. Add `_must-know.yaml` for the plan, the must-know page and the drill.
+4. Add a 1200 by 630 preview picture as `public/previews/<track-id>.png`.
+5. Run `npm run dev` and open the track.

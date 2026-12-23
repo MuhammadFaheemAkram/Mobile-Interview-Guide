@@ -2,7 +2,13 @@ import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from 'rea
 import { levelLabel, loadTopicBody, neighbours } from '../content';
 import type { TopicRef } from '../content/types';
 import { Link, useRoute } from '../lib/router';
-import { rememberTopic, setPractice, toggleDone, useDone, usePractice } from '../lib/storage';
+import { usePageMeta } from '../lib/meta';
+import { planStatus } from '../lib/plan';
+import { prerenderedArticle } from '../lib/prerendered';
+import { rememberTopic, setPractice, setView, toggleDone, useDone, useDrill, usePlan, usePractice, useView, type TopicView } from '../lib/storage';
+import { itemPath, itemTitle } from '../components/PlanItems';
+import { MustKnowChip, primaryButton, secondaryButton } from '../components/ui';
+import { plural } from '../lib/day';
 import { CheckIcon, ChevronDown, ChevronLeft, ChevronRight, ClockIcon, EyeOffIcon, QuestionIcon } from '../components/Icons';
 
 const Markdown = lazy(() => import('../markdown/Markdown'));
@@ -41,7 +47,7 @@ function ReadingProgress() {
   );
 }
 
-function useTableOfContents(container: RefObject<HTMLElement | null>, ready: boolean) {
+function useTableOfContents(container: RefObject<HTMLElement | null>, ready: boolean, view: TopicView) {
   const [items, setItems] = useState<TocItem[]>([]);
   const [active, setActive] = useState<string>('');
 
@@ -59,7 +65,7 @@ function useTableOfContents(container: RefObject<HTMLElement | null>, ready: boo
     );
     headings.forEach((heading) => observer.observe(heading));
     return () => observer.disconnect();
-  }, [container, ready]);
+  }, [container, ready, view]);
 
   return { items, active };
 }
@@ -85,13 +91,95 @@ function Toc({ items, active }: { items: TocItem[]; active: string }) {
   );
 }
 
-function scrollToHash(hash: string) {
-  if (!hash) return;
-  const target = document.getElementById(hash);
-  if (!target) return;
+/** Finds the element of a link such as `#how-it-works`, or `#q12` for a question card. */
+function findHashTarget(hash: string): HTMLElement | null {
+  const exact = document.getElementById(hash);
+  if (exact || !/^q\d+$/.test(hash)) return exact;
+  return document.querySelector<HTMLElement>(`.qa[id^="${hash}-"]`);
+}
+
+/** Returns false when the page doesn't show what the link points to. */
+function scrollToHash(hash: string): boolean {
+  if (!hash) return true;
+  const target = findHashTarget(hash);
+  if (!target) return false;
   if (target instanceof HTMLDetailsElement) target.open = true;
   target.closest('details')?.setAttribute('open', '');
   target.scrollIntoView({ block: 'start' });
+  return true;
+}
+
+function viewFrom(search: string): TopicView | null {
+  const value = new URLSearchParams(search).get('view');
+  return value === 'short' || value === 'full' ? value : null;
+}
+
+/** Short or full, with the time each one takes. */
+function ViewSwitch({ topic, view, onChange }: { topic: TopicRef['topic']; view: TopicView; onChange: (view: TopicView) => void }) {
+  const critical = topic.critical?.length ?? 0;
+  const options: [TopicView, string, number][] = [
+    ['short', 'Short', topic.short ?? topic.minutes],
+    ['full', 'Full', topic.minutes],
+  ];
+  return (
+    <div className="no-print mt-6">
+      <div className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800 sm:inline-grid sm:min-w-[22rem]" role="group" aria-label="Version of this topic">
+        {options.map(([value, label, minutes]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={view === value}
+            onClick={() => onChange(value)}
+            className={`min-h-11 rounded-xl px-4 py-2 text-sm font-bold transition-colors ${
+              view === value
+                ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-950 dark:text-white'
+                : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white'
+            }`}
+          >
+            {label} <span className="font-semibold opacity-75">· {minutes} min</span>
+          </button>
+        ))}
+      </div>
+      {view === 'short' && (
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          Overview, traps{critical > 0 ? `, ${plural(critical, 'critical question')}` : ''} and recap.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** For readers with a plan: what comes next, so they never have to go back and look. */
+function PlanNext({ topicId }: { topicId: string }) {
+  const plan = usePlan();
+  const done = useDone();
+  const drill = useDrill();
+  if (!plan) return null;
+  const { current, open, daysLeft } = planStatus(plan, done, drill);
+  const here = current?.items.some((item) => item.topic === topicId) || current?.carry === `read:${topicId}`;
+  if (!here || daysLeft < 1) return null;
+  const next = open.find((item) => item.topic !== topicId);
+  return (
+    <div className="mt-6 flex flex-col gap-3 rounded-2xl bg-slate-100 p-5 dark:bg-slate-900 sm:flex-row sm:items-center">
+      <p className="min-w-0 flex-1 font-semibold text-slate-700 dark:text-slate-300">
+        {next ? (
+          <>
+            Next in today's plan: <span className="font-bold text-slate-900 dark:text-white">{itemTitle(next)}</span>
+          </>
+        ) : (
+          "That was the last open item on today's list."
+        )}
+      </p>
+      {next && (
+        <Link to={itemPath(plan, next)} className={primaryButton}>
+          Go on <ChevronRight width={18} height={18} />
+        </Link>
+      )}
+      <Link to="/plan" className={secondaryButton}>
+        See the plan
+      </Link>
+    </div>
+  );
 }
 
 export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
@@ -103,6 +191,10 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
   const [error, setError] = useState(false);
   const [rendered, setRendered] = useState(false);
   const [tocOpen, setTocOpen] = useState(false);
+  // The address can ask for a version, as links from a plan do. Otherwise the reader's last choice holds.
+  const savedView = useView();
+  const [wantedView, setWantedView] = useState<TopicView | null>(() => viewFrom(route.search));
+  const view: TopicView = topic.short === undefined ? 'full' : (wantedView ?? savedView);
   const article = useRef<HTMLDivElement>(null);
   const { prev, next } = neighbours(topic.id);
   const isDone = Boolean(done[topic.id]);
@@ -113,7 +205,6 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
     setError(false);
     setRendered(false);
     setTocOpen(false);
-    document.title = `${topic.title} · ${platform.name} · Interview Guide`;
     rememberTopic(platform.id, topic.id);
     loadTopicBody(topic).then(
       (text) => !cancelled && setBody(text),
@@ -134,11 +225,21 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
     return () => cancelAnimationFrame(frame);
   }, [body]);
 
-  useEffect(() => {
-    if (rendered) scrollToHash(route.hash);
-  }, [rendered, route.hash]);
+  useEffect(() => setWantedView(viewFrom(route.search)), [route.search]);
 
-  const { items, active } = useTableOfContents(article, rendered);
+  // A link to something the short version leaves out opens the full version.
+  useEffect(() => {
+    if (rendered && !scrollToHash(route.hash) && view === 'short') setWantedView('full');
+  }, [rendered, route.hash, view]);
+
+  const { items, active } = useTableOfContents(article, rendered, view);
+  usePageMeta(`/${topic.id}`, `${topic.title} · ${platform.name}`, topic.summary);
+
+  const chooseView = (next: TopicView) => {
+    setWantedView(next);
+    setView(next);
+  };
+  const waiting = <ArticlePlaceholder html={view === 'full' && !practice ? prerenderedArticle(`/${topic.id}`) : null} />;
 
   return (
     <>
@@ -161,10 +262,13 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
           {topic.summary && <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">{topic.summary}</p>}
 
           <div className="mt-5 flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-500 dark:text-slate-400">
+            {topic.mustKnow && <MustKnowChip />}
             <span className={`chip chip-${topic.level}`}>{levelLabel[topic.level] ?? topic.level}</span>
-            <span className="inline-flex items-center gap-1">
-              <ClockIcon width={16} height={16} /> {topic.minutes} min
-            </span>
+            {topic.short === undefined && (
+              <span className="inline-flex items-center gap-1">
+                <ClockIcon width={16} height={16} /> {topic.minutes} min
+              </span>
+            )}
             {topic.questions > 0 && (
               <span className="inline-flex items-center gap-1">
                 <QuestionIcon width={16} height={16} /> {topic.questions} questions
@@ -186,6 +290,8 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
               </button>
             )}
           </div>
+
+          {topic.short !== undefined && <ViewSwitch topic={topic} view={view} onChange={chooseView} />}
 
           {items.length > 1 && (
             <div className="mt-6 rounded-xl border border-slate-200 dark:border-slate-800 xl:hidden">
@@ -213,20 +319,32 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
                 available offline after that.
               </p>
             )}
-            {!error && body === null && <ArticleSkeleton />}
+            {!error && body === null && waiting}
             {body !== null && (
-              <Suspense fallback={<ArticleSkeleton />}>
-                <Markdown source={body} />
+              <Suspense fallback={waiting}>
+                <Markdown key={view} source={body} short={view === 'short'} critical={topic.critical} />
               </Suspense>
             )}
           </div>
 
           {body !== null && (
             <div className="no-print mt-14 border-t border-slate-200 pt-8 dark:border-slate-800">
+              {view === 'short' && (
+                <button
+                  type="button"
+                  className={`${secondaryButton} mb-3 w-full sm:mb-0 sm:mr-3 sm:w-auto`}
+                  onClick={() => {
+                    chooseView('full');
+                    window.scrollTo({ top: 0 });
+                  }}
+                >
+                  Read the full topic, {topic.minutes} min
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => toggleDone(topic.id)}
-                className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 font-bold transition-colors sm:w-auto ${
+                className={`inline-flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3 min-h-12 font-bold transition-colors sm:w-auto ${
                   isDone
                     ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200 hover:bg-emerald-100 dark:bg-emerald-900/30 dark:text-emerald-300 dark:ring-emerald-800'
                     : 'bg-slate-900 text-white hover:bg-slate-700 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200'
@@ -235,6 +353,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
                 <CheckIcon width={18} height={18} />
                 {isDone ? 'Marked as done' : 'Mark as done'}
               </button>
+              <PlanNext topicId={topic.id} />
 
               <div className="mt-8 grid gap-3 sm:grid-cols-2">
                 {prev ? (
@@ -275,6 +394,10 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
       </div>
     </>
   );
+}
+
+function ArticlePlaceholder({ html }: { html: string | null }) {
+  return html ? <div dangerouslySetInnerHTML={{ __html: html }} /> : <ArticleSkeleton />;
 }
 
 function ArticleSkeleton() {

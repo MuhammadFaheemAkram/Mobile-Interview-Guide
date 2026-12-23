@@ -1,0 +1,118 @@
+import { useRef, useState } from 'react';
+import { findPlatform } from '../content';
+import { primaryButton, secondaryButton } from '../components/ui';
+import { dayLabel, dayOf, isoDay, plural, today } from '../lib/day';
+import { usePageMeta } from '../lib/meta';
+import { pageText } from '../site';
+import { createBackup, readBackup, restoreBackup, useDone, useDrill, usePlan, type Backup } from '../lib/storage';
+
+function describe(backup: Pick<Backup, 'done' | 'drill' | 'plan'>): string {
+  const parts = [plural(Object.keys(backup.done).length, 'topic') + ' done', plural(Object.keys(backup.drill.cards).length, 'drill answer')];
+  const track = backup.plan ? findPlatform(backup.plan.track)?.name : undefined;
+  if (backup.plan && track) parts.push(`a plan for ${track} on ${dayLabel(backup.plan.interview)}`);
+  return parts.length === 3 ? `${parts[0]}, ${parts[1]} and ${parts[2]}` : parts.join(' and ');
+}
+
+/** Progress lives in this browser only, so this page moves it: to a new phone, a new address, or a safe place. */
+export function ProgressPage() {
+  usePageMeta('/progress', pageText.progress.title, pageText.progress.description);
+  const done = useDone();
+  const drill = useDrill();
+  const plan = usePlan();
+  const input = useRef<HTMLInputElement>(null);
+  const [found, setFound] = useState<Backup | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const empty = Object.keys(done).length === 0 && Object.keys(drill.cards).length === 0 && !plan;
+
+  const save = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(createBackup())], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `interview-guide-progress-${isoDay(today())}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    setMessage({ ok: true, text: `Saved as ${link.download}. Look in your downloads.` });
+  };
+
+  const choose = async (file: File | undefined) => {
+    setMessage(null);
+    setFound(null);
+    if (!file) return;
+    // A backup is a few hundred kilobytes at most.
+    const backup = file.size < 20_000_000 ? readBackup(await file.text()) : null;
+    if (backup) setFound(backup);
+    else setMessage({ ok: false, text: "This file doesn't hold saved progress. Pick the file whose name starts with interview-guide-progress." });
+  };
+
+  return (
+    <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+      <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">Your progress</h1>
+      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+        There is no account. Your progress stays in this browser, so a new phone or a cleared browser starts empty. Save a copy now and then, and restore it anywhere.
+      </p>
+      <p className="mt-6 font-bold text-slate-900 dark:text-white">
+        {empty ? 'Nothing to save on this device yet.' : `On this device: ${describe({ done, drill, plan })}.`}
+      </p>
+
+      <div className="mt-6 grid gap-4 sm:grid-cols-2">
+        <section className="card flex flex-col p-5">
+          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Save a copy</h2>
+          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Downloads one small file with your finished topics, drill answers, plan and reading settings.</p>
+          <button type="button" className={`${primaryButton} mt-auto`} disabled={empty} onClick={save}>
+            Save progress
+          </button>
+        </section>
+        <section className="card flex flex-col p-5">
+          <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Restore a copy</h2>
+          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Adds a saved file to what is here. Nothing on this device is lost: the newer answer wins.</p>
+          <input ref={input} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(event) => {
+            void choose(event.target.files?.[0]);
+            // So picking the same file again still counts as a change.
+            event.target.value = '';
+          }} />
+          <button type="button" className={`${secondaryButton} mt-auto`} onClick={() => input.current?.click()}>
+            Choose a file
+          </button>
+        </section>
+      </div>
+
+      <div aria-live="polite">
+        {found && (
+          <div className="card mt-4 border-brand-400 p-5 dark:border-brand-500">
+            <p className="font-bold text-slate-900 dark:text-white">
+              {found.savedAt && !Number.isNaN(Date.parse(found.savedAt)) ? `Saved on ${dayLabel(dayOf(Date.parse(found.savedAt)))}: ` : 'This file holds '}
+              {describe(found)}.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <button
+                type="button"
+                className={primaryButton}
+                onClick={() => {
+                  restoreBackup(found);
+                  setFound(null);
+                  setMessage({ ok: true, text: 'Restored. Your progress is on this device now.' });
+                }}
+              >
+                Restore it
+              </button>
+              <button type="button" className={secondaryButton} onClick={() => setFound(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+        {message && (
+          <p
+            className={`mt-4 rounded-xl px-4 py-3 font-semibold ${
+              message.ok ? 'bg-emerald-50 text-emerald-900 dark:bg-emerald-900/30 dark:text-emerald-100' : 'bg-rose-50 text-rose-900 dark:bg-rose-900/30 dark:text-rose-100'
+            }`}
+          >
+            {message.text}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

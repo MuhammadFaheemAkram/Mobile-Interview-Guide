@@ -1,0 +1,132 @@
+# Most important first. The first 40 questions are the one-day list.
+topics:
+  - memory-management/arc-and-reference-counting
+  - concurrency/async-await-and-tasks
+  - memory-management/retain-cycles-and-leak-debugging
+  - concurrency/actors-and-isolation
+  - swift-language/value-and-reference-types
+  - concurrency/gcd-queues-and-qos
+  - swiftui/state-and-data-flow
+  - architecture-patterns/mvc-mvp-and-mvvm
+  - system-design/system-design-framework
+  - swift-language/closures-and-functions
+  - concurrency/thread-safety-and-synchronization
+  - uikit/view-controller-lifecycle-and-containment
+  - swiftui/view-identity-lifetime-and-rendering
+  - concurrency/sendable-and-swift-6-data-race-safety
+  - swift-language/protocols-and-protocol-oriented-programming
+  - architecture-patterns/dependency-injection-and-modularization
+  - networking-data/api-layer-design-and-codable
+  - concurrency/structured-concurrency-and-task-groups
+  - performance/performance-and-instruments
+  - uikit/table-and-collection-views
+  - networking-data/networking-with-urlsession
+  - testing/mocking-dependency-injection-and-async-tests
+  - networking-data/storage-options-caching-and-keychain
+  - networking-data/offline-first-and-sync
+  - swift-language/generics-opaque-and-existential-types
+  - swift-language/method-dispatch-and-compiler-performance
+questions:
+  - memory-management/arc-and-reference-counting: "Explain strong, weak and unowned. When do you use each?"
+  - swift-language/value-and-reference-types: "What is the difference between a struct and a class in Swift?"
+  - memory-management/retain-cycles-and-leak-debugging: "What is a retain cycle and why doesn't ARC clean it up?"
+  - concurrency/async-await-and-tasks: "What happens at runtime when an async function reaches an `await`?"
+  - concurrency/actors-and-isolation: "What problem do actors solve, and how is an actor different from a class protected by a lock?"
+  - swiftui/state-and-data-flow: "Explain the `@StateObject` versus `@ObservedObject` bug."
+  - concurrency/gcd-queues-and-qos: "Explain sync versus async and the four combinations with serial and concurrent queues."
+  - swift-language/closures-and-functions: "What is the difference between escaping and non-escaping closures, and why is non-escaping the default?"
+  - uikit/view-controller-lifecycle-and-containment: "List the view controller lifecycle callbacks in order for a controller that is pushed and later popped."
+  - senior-behavioral/behavioral-star: "Opening: Tell me about yourself."
+  - architecture-patterns/mvc-mvp-and-mvvm: "What belongs in a view model and what does not?"
+  - system-design/system-design-framework: "Which clarifying questions change an iOS architecture the most?"
+  - concurrency/actors-and-isolation: "What is actor reentrancy, why did Swift choose it, and what bug does it cause?"
+  - swift-language/closures-and-functions: "When do you need `[weak self]`, and when is `[unowned self]` acceptable?"
+  - swift-language/value-and-reference-types: "How does copy-on-write work, and how would you implement it for your own type?"
+  - swiftui/view-identity-lifetime-and-rendering: "Explain structural identity versus explicit identity."
+  - concurrency/gcd-queues-and-qos: "Why does `DispatchQueue.main.sync` from the main thread fail, and what does it do today?"
+  - memory-management/arc-and-reference-counting: "What is ARC, and how is it different from garbage collection?"
+  - architecture-patterns/dependency-injection-and-modularization: "What is dependency injection and why does it matter on iOS?"
+  - concurrency/thread-safety-and-synchronization: "What is the difference between a race condition and a data race?"
+  - concurrency/sendable-and-swift-6-data-race-safety: "What is `Sendable`, and why is it a marker protocol?"
+  - networking-data/api-layer-design-and-codable: "Ten requests get a 401 at the same time. How do you refresh the token only once?"
+  - testing/mocking-dependency-injection-and-async-tests: "What makes code testable, and how do you introduce seams into legacy code?"
+  - memory-management/retain-cycles-and-leak-debugging: "A view controller never deinitialises. Walk me through how you debug it."
+  - uikit/table-and-collection-views: "Why do table and collection views reuse cells?"
+  - swift-language/generics-opaque-and-existential-types: "Explain `some` versus `any`."
+  - swiftui/view-identity-lifetime-and-rendering: "When does a view's `body` run?"
+  - concurrency/async-await-and-tasks: "How does task cancellation work? What does cancelling a parent do to an unstructured task it created?"
+  - swift-language/protocols-and-protocol-oriented-programming: "What is the difference between a default implementation and an extension-only method?"
+  - performance/performance-and-instruments: "What is the difference between a hitch and a hang? How do you find each?"
+  - senior-behavioral/senior-engineering-questions: "How do you choose between UIKit and SwiftUI for a team in 2026?"
+  - concurrency/structured-concurrency-and-task-groups: "When do you use `async let` and when a task group?"
+  - networking-data/storage-options-caching-and-keychain: "How does the Keychain work, and why is it the right place for tokens?"
+  - networking-data/offline-first-and-sync: "What does offline-first mean, and how is it different from caching?"
+  - swiftui/observation-framework: "Why is per-property tracking better than `objectWillChange`?"
+  - concurrency/thread-safety-and-synchronization: "When do you choose a lock, a serial queue or an actor?"
+  - networking-data/networking-with-urlsession: "When would you use shared, default, ephemeral and background configurations?"
+  - system-design/system-design-framework: "Draw the client architecture you would start from."
+  - swift-language/method-dispatch-and-compiler-performance: "What kinds of method dispatch does Swift use?"
+  - app-platform/background-execution: "What happens to your app when the user goes to the home screen?"
+  - senior-behavioral/senior-engineering-questions: "Crash-free sessions dropped from 99.8 to 98.9 percent the day after a release. Walk me through the first 24 hours."
+  - concurrency/async-await-and-tasks: "What is the difference between `Task {}` and `Task.detached {}`?"
+  - swiftui/state-and-data-flow: "What is the difference between `@State` and `@Binding`?"
+  - uikit/table-and-collection-views: "A user reports the wrong avatar briefly appears on rows while scrolling fast. Explain the cause and a complete fix."
+  - concurrency/thread-safety-and-synchronization: "What is a deadlock? Give three ways to cause one in an iOS app and how to avoid each."
+  - networking-data/api-layer-design-and-codable: "How would you design the networking layer of a new app?"
+  - architecture-patterns/mvc-mvp-and-mvvm: "How does MVVM differ from MVP in one sentence, and why does it matter?"
+  - uikit/views-layers-and-rendering: "What is the difference between `setNeedsLayout` and `layoutIfNeeded`?"
+  - concurrency/structured-concurrency-and-task-groups: "What is structured concurrency and what guarantees does it give?"
+  - concurrency/sendable-and-swift-6-data-race-safety: "Which types are `Sendable` implicitly, and which need you to write it?"
+  - concurrency/async-await-and-tasks: "What is the cooperative thread pool and why must you never block in it?"
+  - networking-data/offline-first-and-sync: "Explain the outbox pattern and the problem it solves."
+  - architecture-patterns/mvc-mvp-and-mvvm: "Why do view controllers become massive, and what do you move out first?"
+  - memory-management/retain-cycles-and-leak-debugging: "When does a `Task` cause a leak, and why don't most tasks need `[weak self]`?"
+  - app-platform/app-and-scene-lifecycle: "Describe the app states and the transitions between them."
+  - uikit/view-controller-lifecycle-and-containment: "Walk through adding and removing a child view controller. Why the asymmetry?"
+  - networking-data/api-layer-design-and-codable: "Which requests is it safe to retry, and how?"
+  - swiftui/state-and-data-flow: "When would you use `@EnvironmentObject` (or `@Environment` with an `@Observable` type) instead of passing a model down?"
+  - swiftui/view-identity-lifetime-and-rendering: "How does SwiftUI keep `@State` when the struct is re-created?"
+  - networking-data/networking-with-urlsession: "How do you implement certificate pinning with URLSession, and what are the risks?"
+  - swiftui/observation-framework: "What does `@Observable` do, in one minute?"
+  - architecture-patterns/coordinators-viper-and-clean-architecture: "What problem does the coordinator pattern solve?"
+  - concurrency/actors-and-isolation: "What is the difference between `MainActor.run`, a `@MainActor` closure and annotating the function `@MainActor`?"
+  - swift-language/optionals-enums-and-pattern-matching: "What are the ways to unwrap an optional, and when do you use each?"
+  - networking-data/storage-options-caching-and-keychain: "Design an image cache for a feed with thousands of images."
+  - testing/mocking-dependency-injection-and-async-tests: "How do you stub networking in unit tests?"
+  - swift-language/generics-opaque-and-existential-types: "What is the difference between a generic constraint and a protocol used as a type?"
+  - networking-data/offline-first-and-sync: "Compare conflict resolution strategies."
+  - system-design/system-design-framework: "Core Data, SwiftData or SQLite: how do you choose?"
+  - concurrency/gcd-queues-and-qos: "What is priority inversion, and how does GCD handle it?"
+  - swift-language/closures-and-functions: "Explain `map`, `compactMap`, `flatMap` and `reduce(into:)` with their costs."
+  - architecture-patterns/dependency-injection-and-modularization: "Why modularise an iOS app, and what are the costs?"
+  - performance/memory-app-size-and-energy: "How does ImageIO downsampling work and why is it better than resizing?"
+  - testing/unit-testing-with-xctest-and-swift-testing: "What makes a good unit test, and how do you name it?"
+  - app-platform/background-execution: "Compare `BGAppRefreshTask` and `BGProcessingTask`."
+  - uikit/table-and-collection-views: "Give your checklist for a smooth-scrolling feed."
+  - performance/performance-and-instruments: "How do you reduce post-main launch time in a large app?"
+  - networking-data/core-data: "How do Core Data contexts relate to threads? When do you use perform versus performAndWait?"
+  - swift-language/protocols-and-protocol-oriented-programming: "What is protocol-oriented programming, and how does it differ from object-oriented programming?"
+  - swiftui/view-identity-lifetime-and-rendering: "What is the difference between `onAppear` and `.task`?"
+  - memory-management/retain-cycles-and-leak-debugging: "Why must delegates be `weak`, and why does the protocol need `AnyObject`?"
+  - networking-data/api-layer-design-and-codable: "Cursor-based or offset-based pagination: which do you prefer and why?"
+  - swift-language/value-and-reference-types: "What is the difference between value types and value semantics?"
+  - architecture-patterns/creational-patterns: "Why do singletons hurt testability, concretely?"
+  - testing/mocking-dependency-injection-and-async-tests: "How do you test `@MainActor` view models?"
+  - concurrency/sendable-and-swift-6-data-race-safety: "When is `@unchecked Sendable` honest, and when is it a lie?"
+  - senior-behavioral/senior-engineering-questions: "How do you prioritise technical debt?"
+  - uikit/views-layers-and-rendering: "Walk through the render loop. Where can a frame be late?"
+  - reactive-programming/combine-fundamentals: "Explain `receive(on:)` versus `subscribe(on:)`."
+  - swiftui/uikit-and-swiftui-interop: "How do you show a SwiftUI view inside a UIKit app?"
+  - networking-data/storage-options-caching-and-keychain: "What belongs in UserDefaults, and what does not?"
+  - swift-language/method-dispatch-and-compiler-performance: "What effect do `final`, `private` and whole-module optimisation have on dispatch?"
+  - app-platform/deep-links-extensions-and-widgets: "What is the difference between a custom URL scheme and a universal link?"
+  - system-design/system-design-framework: "How do you roll out a risky change when you cannot roll back the binary?"
+  - uikit/events-hit-testing-and-responder-chain: "What is the difference between hit testing and the responder chain?"
+  - concurrency/thread-safety-and-synchronization: "Why is `count += 1` not thread-safe, and what are the correct fixes?"
+  - senior-behavioral/behavioral-star: "Conflict: Tell me about working with someone you found difficult."
+  - swiftui/lists-animations-and-performance: "Why do IDs matter so much in `ForEach`?"
+  - concurrency/asyncsequence-asyncstream-and-continuations: "What happens if you resume a continuation twice, or never?"
+  - app-platform/push-notifications: "Explain how a push notification gets from your server to the device."
+cases:
+  - system-design/design-chat-messaging-app
+  - system-design/design-photo-feed-app

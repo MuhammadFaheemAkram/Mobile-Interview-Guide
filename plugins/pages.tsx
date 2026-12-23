@@ -1,0 +1,310 @@
+/** @jsxRuntime automatic */
+/**
+ * Ready-made HTML for every address, written after the site is built.
+ *
+ * The site itself runs in the browser, so without this every address would share one empty page with
+ * one title. Search engines and link previews read these files; readers see the text at once, and the
+ * app takes over when it has loaded. Also writes sitemap.xml, robots.txt, 404.html and app.html, an
+ * empty shell the service worker keeps for offline use.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import type { ReactNode } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import ReactMarkdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import type { Element, ElementContent } from 'hast';
+import { DEFAULT_DESCRIPTION, pageText, SITE_NAME, SITE_URL } from '../src/site';
+import { remarkCallouts, remarkCollapsibles, remarkHeadingIds } from '../src/markdown/remark';
+import type { Content, PlatformMeta } from './content';
+
+interface Page {
+  path: string;
+  title?: string;
+  description: string;
+  image: string;
+  body: string;
+  sidebar?: boolean;
+}
+
+const classes = (node: Element | undefined): string[] => {
+  const value: unknown = node?.properties?.className;
+  return Array.isArray(value) ? value.map(String) : [];
+};
+
+function textOf(nodes: ElementContent[]): string {
+  return nodes.map((node) => (node.type === 'text' ? node.value : node.type === 'element' ? textOf(node.children) : '')).join('');
+}
+
+const CALLOUT_LABELS: Record<string, string> = { tip: 'Tip', warning: 'Watch out', caution: 'Watch out', important: 'Important', trap: 'Interview trap', senior: 'Senior insight' };
+
+/** The same markup as src/markdown/Markdown.tsx, without anything that needs JavaScript. */
+function components(base: string): Components {
+  return {
+    pre({ node }) {
+      const code = node?.children.find((child): child is Element => child.type === 'element' && child.tagName === 'code');
+      const language = classes(code).find((name) => name.startsWith('language-'))?.slice(9);
+      // The app draws diagrams; their source would only confuse a reader.
+      if (language === 'mermaid') return null;
+      return (
+        <div className="code-block not-prose">
+          <pre>
+            <code>{textOf(code?.children ?? [])}</code>
+          </pre>
+        </div>
+      );
+    },
+    table: ({ children }) => (
+      <div className="table-wrap">
+        <table>{children}</table>
+      </div>
+    ),
+    aside({ node, children }) {
+      const kind = String(node?.properties?.dataCallout ?? 'note');
+      return (
+        <aside className={`callout callout-${kind}`}>
+          <p className="callout__label">{CALLOUT_LABELS[kind] ?? 'Note'}</p>
+          {children}
+        </aside>
+      );
+    },
+    div({ node, children }) {
+      const names = classes(node);
+      if (!names.includes('reveal')) return <div className={names.join(' ') || undefined}>{children}</div>;
+      return (
+        <details className="reveal">
+          <summary>Show {String(node?.properties?.dataLabel ?? 'solution').toLowerCase()}</summary>
+          <div className="reveal__body">{children}</div>
+        </details>
+      );
+    },
+    a({ href = '', children }) {
+      return <a href={href.startsWith('/') ? base.replace(/\/$/, '') + href : href}>{children}</a>;
+    },
+  };
+}
+
+const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+/** Titles from Markdown without its marks. */
+const plain = (text: string) => text.replace(/[`*]/g, '');
+
+function Frame({ base, sidebar, children }: { base: string; sidebar?: boolean; children: ReactNode }) {
+  return (
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-40 h-[var(--header-h)] border-b border-slate-200/80 dark:border-slate-800/80">
+        <div className="mx-auto flex h-full max-w-[90rem] items-center gap-2 px-3 sm:px-5">
+          <a href={base} className="font-extrabold tracking-tight text-slate-900 dark:text-white">
+            {SITE_NAME}
+          </a>
+        </div>
+      </header>
+      <div className="mx-auto flex max-w-[90rem]">
+        {sidebar && <div className="hidden w-72 shrink-0 border-r border-slate-200 dark:border-slate-800 lg:block" />}
+        <main className="min-w-0 flex-1">{children}</main>
+      </div>
+    </div>
+  );
+}
+
+const h1 = 'text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl';
+const lead = 'mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300';
+
+function Listing({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
+  return (
+    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+      <h1 className={h1}>{title}</h1>
+      <p className={lead}>{text}</p>
+      {children && <div className="article prose prose-slate mt-8 dark:prose-invert">{children}</div>}
+    </div>
+  );
+}
+
+function pagesOf(content: Content, base: string): Page[] {
+  const pages: Page[] = [];
+  const link = (to: string) => base.replace(/\/$/, '') + to;
+  const render = (page: Omit<Page, 'body'>, body: ReactNode) =>
+    pages.push({
+      ...page,
+      body: renderToStaticMarkup(
+        <Frame base={base} sidebar={page.sidebar}>
+          {body}
+        </Frame>,
+      ),
+    });
+  const ready = content.platforms.filter((platform) => platform.sections.some((section) => section.topics.length));
+  const image = (platform?: PlatformMeta) => (platform ? `/previews/${platform.id}.png` : '/previews/site.png');
+
+  render(
+    { path: '/', description: DEFAULT_DESCRIPTION, image: image() },
+    <Listing title="Interview coming up? Start with what matters." text={DEFAULT_DESCRIPTION}>
+      <ul>
+        {ready.map((platform) => (
+          <li key={platform.id}>
+            <a href={link(`/${platform.id}`)}>{platform.name}</a>: {platform.tagline}
+          </li>
+        ))}
+      </ul>
+    </Listing>,
+  );
+  render({ path: '/plan', ...pageText.plan, image: image() }, <Listing title={pageText.plan.title} text={pageText.plan.description} />);
+  render({ path: '/progress', ...pageText.progress, image: image() }, <Listing title={pageText.progress.title} text={pageText.progress.description} />);
+
+  const markdown = components(base);
+  for (const platform of ready) {
+    const topics = platform.sections.flatMap((section) => section.topics);
+    const questions = topics.reduce((sum, topic) => sum + topic.questions, 0);
+    const common = { image: image(platform), sidebar: true };
+    render(
+      {
+        path: `/${platform.id}`,
+        title: `${platform.name} interview guide`,
+        description: `${platform.tagline}. ${topics.length} topics and ${questions.toLocaleString('en')} interview questions with answers.`,
+        ...common,
+      },
+      <Listing title={platform.name} text={platform.tagline}>
+        <ul>
+          <li>
+            <a href={link(`/${platform.id}/must-know`)}>Must-know topics and critical questions</a>
+          </li>
+          <li>
+            <a href={link(`/${platform.id}/drill`)}>Quick drill</a>
+          </li>
+        </ul>
+        {platform.sections.map((section) => (
+          <section key={section.id}>
+            <h2>
+              <a href={link(`/${section.id}`)}>{section.title}</a>
+            </h2>
+            <ul>
+              {section.topics.map((topic) => (
+                <li key={topic.id}>
+                  <a href={link(`/${topic.id}`)}>{topic.title}</a>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </Listing>,
+    );
+
+    const drill = pageText.drill(platform.name);
+    render({ path: `/${platform.id}/drill`, ...drill, image: common.image }, <Listing title={drill.title} text={drill.description} />);
+
+    const critical = content.critical.get(platform.id) ?? [];
+    const must = topics.filter((topic) => topic.mustKnow).sort((a, b) => a.mustKnow! - b.mustKnow!);
+    if (critical.length) {
+      const text = pageText.mustKnow(platform.name, must.length, critical.length);
+      render(
+        { path: `/${platform.id}/must-know`, ...text, ...common },
+        <Listing title={text.title} text={text.description}>
+          <h2>Must-know topics</h2>
+          <ol>
+            {must.map((topic) => (
+              <li key={topic.id}>
+                <a href={link(`/${topic.id}`)}>{topic.title}</a>
+              </li>
+            ))}
+          </ol>
+          <h2>Critical questions</h2>
+          <ol>
+            {critical.map((question) => (
+              <li key={question.id}>
+                <a href={link(`/${question.topic}#q${question.number}`)}>{plain(question.text)}</a>
+              </li>
+            ))}
+          </ol>
+        </Listing>,
+      );
+    }
+
+    for (const section of platform.sections) {
+      render(
+        { path: `/${section.id}`, title: `${section.title} · ${platform.name}`, description: section.summary, ...common },
+        <Listing title={section.title} text={section.summary}>
+          <ul>
+            {section.topics.map((topic) => (
+              <li key={topic.id}>
+                <a href={link(`/${topic.id}`)}>{topic.title}</a>: {topic.summary}
+              </li>
+            ))}
+          </ul>
+        </Listing>,
+      );
+      for (const topic of section.topics) {
+        render(
+          { path: `/${topic.id}`, title: `${topic.title} · ${platform.name}`, description: topic.summary, ...common },
+          // Same widths and spacing as src/pages/TopicPage.tsx, so nothing jumps when the app takes over.
+          <div className="mx-auto flex w-full max-w-[72rem] gap-10 px-4 pb-24 pt-6 sm:px-8 lg:pt-10">
+            <article className="min-w-0 max-w-reading flex-1">
+              <nav className="mb-4 text-sm font-semibold text-slate-500 dark:text-slate-400">
+                <a href={link(`/${platform.id}`)}>{platform.name}</a> › <a href={link(`/${section.id}`)}>{section.title}</a>
+              </nav>
+              <h1 className="text-[2rem] font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-[2.5rem]">{topic.title}</h1>
+              <p className={lead}>{topic.summary}</p>
+              <div className="article prose prose-slate mt-8 dark:prose-invert" data-article="">
+                <ReactMarkdown
+                  remarkPlugins={[remarkGfm, remarkHeadingIds, remarkCallouts, [remarkCollapsibles, { critical: topic.critical }]]}
+                  components={markdown}
+                >
+                  {content.bodies.get(topic.id) ?? ''}
+                </ReactMarkdown>
+              </div>
+            </article>
+          </div>,
+        );
+      }
+    }
+  }
+  return pages;
+}
+
+function headTags(page: Page): string {
+  const title = page.title ? `${page.title} · ${SITE_NAME}` : SITE_NAME;
+  const url = SITE_URL + page.path;
+  const meta = (key: 'name' | 'property', name: string, content: string) => `<meta ${key}="${name}" content="${escapeHtml(content)}" />`;
+  return [
+    `<title>${escapeHtml(title)}</title>`,
+    meta('name', 'description', page.description),
+    `<link rel="canonical" href="${url}" />`,
+    meta('property', 'og:type', page.path.split('/').length === 4 ? 'article' : 'website'),
+    meta('property', 'og:site_name', SITE_NAME),
+    meta('property', 'og:title', page.title ?? SITE_NAME),
+    meta('property', 'og:description', page.description),
+    meta('property', 'og:url', url),
+    meta('property', 'og:image', SITE_URL + page.image),
+    meta('property', 'og:image:width', '1200'),
+    meta('property', 'og:image:height', '630'),
+    meta('name', 'twitter:card', 'summary_large_image'),
+  ].join('\n    ');
+}
+
+const TITLE = /<title>[\s\S]*?<\/title>\s*<meta\s+name="description"[\s\S]*?\/>/;
+const ROOT = '<div id="root"></div>';
+
+/** Writes every page into the output folder. `base` is where the site is served from. */
+export function writePages(outDir: string, base: string, content: Content): number {
+  const shell = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
+  if (!TITLE.test(shell) || !shell.includes(ROOT)) throw new Error('index.html no longer has the title, description or root element that plugins/pages.tsx replaces');
+
+  // Unknown addresses and offline visits start from the empty shell. Search engines should skip it.
+  const empty = shell.replace('</title>', '</title>\n    <meta name="robots" content="noindex" />');
+  fs.writeFileSync(path.join(outDir, 'app.html'), empty);
+  fs.writeFileSync(path.join(outDir, '404.html'), empty);
+
+  const pages = pagesOf(content, base);
+  for (const page of pages) {
+    const html = shell
+      .replace(TITLE, () => headTags(page))
+      .replace(ROOT, () => `<div id="root" data-path="${page.path}">${page.body}</div>`);
+    const dir = path.join(outDir, page.path);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'index.html'), html);
+  }
+
+  // The reader's own pages hold nothing to find by search.
+  const listed = pages.filter((page) => page.path !== '/progress');
+  const urls = listed.map((page) => `  <url><loc>${SITE_URL}${page.path}</loc></url>`).join('\n');
+  fs.writeFileSync(path.join(outDir, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls}\n</urlset>\n`);
+  fs.writeFileSync(path.join(outDir, 'robots.txt'), `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`);
+  return pages.length;
+}

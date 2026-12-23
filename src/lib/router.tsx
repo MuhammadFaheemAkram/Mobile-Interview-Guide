@@ -1,10 +1,13 @@
 import { useSyncExternalStore, type ComponentPropsWithRef, type MouseEvent } from 'react';
 
 /**
- * A tiny History API router. The site has four route shapes, so a full router library would only
- * add weight:
+ * A tiny History API router. The site has a handful of route shapes, so a full router library would
+ * only add weight:
  *   /                              home
+ *   /plan, /progress               the reader's plan, and progress backup
  *   /:platform                     platform overview
+ *   /:platform/drill               quick drill
+ *   /:platform/must-know           must-know topics and critical questions
  *   /:platform/:section            section overview
  *   /:platform/:section/:topic     topic
  */
@@ -14,6 +17,8 @@ export interface Route {
   path: string;
   segments: string[];
   hash: string;
+  /** Query string without the question mark, e.g. `view=short`. */
+  search: string;
 }
 
 const listeners = new Set<() => void>();
@@ -27,12 +32,13 @@ function read(): Route {
     path,
     segments: path.split('/').filter(Boolean).map(decodeURIComponent),
     hash: decodeURIComponent(window.location.hash.replace(/^#/, '')),
+    search: window.location.search.replace(/^\?/, ''),
   };
 }
 
 function emit() {
   const next = read();
-  if (next.path !== snapshot.path || next.hash !== snapshot.hash) {
+  if (next.path !== snapshot.path || next.hash !== snapshot.hash || next.search !== snapshot.search) {
     snapshot = next;
     listeners.forEach((listener) => listener());
   }

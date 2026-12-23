@@ -1,0 +1,132 @@
+# Most important first. The first 40 questions are the one-day list.
+topics:
+  - architecture/how-react-native-works
+  - architecture/the-legacy-bridge-and-the-new-architecture
+  - react-fundamentals/state-and-the-render-cycle
+  - react-fundamentals/useeffect-and-the-component-lifecycle
+  - performance-debugging/rendering-performance-and-re-renders
+  - core-ui/lists-flatlist-sectionlist-and-flashlist
+  - javascript-typescript/event-loop-microtasks-and-timers
+  - state-management/state-management-landscape-and-choosing
+  - system-design/system-design-framework
+  - architecture/jsi-and-hermes
+  - react-fundamentals/memoization-and-the-react-compiler
+  - architecture/turbomodules-and-codegen
+  - javascript-typescript/scope-closures-and-this
+  - performance-debugging/startup-time-bundle-size-and-memory
+  - state-management/tanstack-query-and-server-state
+  - networking-data/networking-and-api-layer
+  - javascript-typescript/promises-and-async-await
+  - animations-gestures/reanimated-and-worklets
+  - navigation/deep-links-auth-flows-and-navigation-state
+  - networking-data/storage-asyncstorage-mmkv-and-secure-storage
+  - delivery-security/ota-updates-and-release-strategy
+  - delivery-security/security
+  - testing/test-strategy-mocking-and-ci
+  - react-fundamentals/reconciliation-keys-and-fiber
+  - javascript-typescript/typescript-essentials
+  - architecture-patterns/app-architecture-mvvm-and-clean-architecture
+questions:
+  - architecture/how-react-native-works: "Explain, end to end, how React Native puts a component on the screen."
+  - architecture/the-legacy-bridge-and-the-new-architecture: "Name the parts of the New Architecture and what each replaces."
+  - performance-debugging/rendering-performance-and-re-renders: "When does a React component re-render?"
+  - architecture/how-react-native-works: "Which threads does a React Native app use, and what runs on each?"
+  - react-fundamentals/memoization-and-the-react-compiler: "What is the difference between `memo`, `useMemo` and `useCallback`?"
+  - state-management/state-management-landscape-and-choosing: "What kinds of state exist in a typical React Native app, and where does each belong?"
+  - architecture/the-legacy-bridge-and-the-new-architecture: "What were the concrete problems with the bridge?"
+  - core-ui/lists-flatlist-sectionlist-and-flashlist: "How does FlatList decide which rows to render?"
+  - react-fundamentals/useeffect-and-the-component-lifecycle: "When do you not need an effect?"
+  - javascript-typescript/event-loop-microtasks-and-timers: "What is the difference between a task and a microtask?"
+  - architecture/how-react-native-works: "What happens to the app when the JS thread is blocked for two seconds?"
+  - state-management/state-management-landscape-and-choosing: "How do you decide between Redux Toolkit and Zustand?"
+  - system-design/system-design-framework: "Which clarifying questions change a React Native architecture the most?"
+  - architecture/jsi-and-hermes: "What is JSI?"
+  - javascript-typescript/scope-closures-and-this: "What is a stale closure in React, and how do you avoid it?"
+  - react-fundamentals/reconciliation-keys-and-fiber: "Why do lists need keys, and why is the index a bad key?"
+  - architecture/turbomodules-and-codegen: "What is a TurboModule, and how does it differ from a legacy native module?"
+  - performance-debugging/rendering-performance-and-re-renders: "How do you find which components re-render and why?"
+  - react-fundamentals/useeffect-and-the-component-lifecycle: "How would you fetch data in an effect correctly?"
+  - state-management/tanstack-query-and-server-state: "Explain `staleTime` and `gcTime` and give production values."
+  - performance-debugging/startup-time-bundle-size-and-memory: "A cold start takes 3.5 seconds on a mid-range Android phone. How do you bring it down?"
+  - networking-data/networking-and-api-layer: "How do you handle access token refresh when many requests fail with 401 at the same time?"
+  - networking-data/storage-asyncstorage-mmkv-and-secure-storage: "Where would you store a refresh token, user settings, a cached feed and downloaded images, and why?"
+  - senior-behavioral/senior-engineering-questions: "We are starting a new consumer app. Should we use React Native, Flutter or native?"
+  - react-fundamentals/state-and-the-render-cycle: "What happens when you call a state setter?"
+  - delivery-security/ota-updates-and-release-strategy: "What is an OTA update in React Native and what can it change?"
+  - animations-gestures/reanimated-and-worklets: "Why does Reanimated exist when React Native has Animated?"
+  - javascript-typescript/promises-and-async-await: "Compare `Promise.all`, `allSettled`, `race` and `any`."
+  - javascript-typescript/typescript-essentials: "What is the difference between `any` and `unknown`?"
+  - system-design/system-design-framework: "How do you decide whether something should be JavaScript or native?"
+  - core-ui/lists-flatlist-sectionlist-and-flashlist: "Explain FlashList's recycling. How is it different from FlatList?"
+  - architecture/jsi-and-hermes: "What is Hermes and why did Meta build it?"
+  - delivery-security/security: "Our app needs a third-party API that requires a secret key. How do you call it from the app?"
+  - navigation/deep-links-auth-flows-and-navigation-state: "What is the difference between a custom URL scheme and a universal link or App Link?"
+  - testing/test-strategy-mocking-and-ci: "How would you structure the test suite for a React Native app?"
+  - expo-tooling/expo-vs-bare-cng-and-config-plugins: "What is Expo in 2026, and how is it different from \"bare React Native\"?"
+  - architecture-patterns/app-architecture-mvvm-and-clean-architecture: "React Native has no official architecture. How do you structure a new production app?"
+  - senior-behavioral/behavioral-star: "Opening: Tell me about yourself."
+  - react-fundamentals/component-patterns-and-error-boundaries: "What does an error boundary catch, and what does it not catch?"
+  - native-integration/turbo-native-modules-in-practice: "Walk me through creating a Turbo Native Module from scratch."
+  - react-fundamentals/state-and-the-render-cycle: "What does \"state is a snapshot\" mean?"
+  - react-fundamentals/state-and-the-render-cycle: "What is batching, and how did React 18 change it for React Native?"
+  - javascript-typescript/scope-closures-and-this: "What is a closure? Give a practical example."
+  - javascript-typescript/event-loop-microtasks-and-timers: "What is the event loop, and why does JavaScript need one?"
+  - performance-debugging/rendering-performance-and-re-renders: "What is the difference between the JS frame rate and the UI frame rate, and what does each tell you?"
+  - core-ui/lists-flatlist-sectionlist-and-flashlist: "What causes blank areas during fast scrolling, and how do you reduce them?"
+  - react-fundamentals/useeffect-and-the-component-lifecycle: "What is the difference between `useEffect` and `useLayoutEffect` in React Native?"
+  - architecture/fabric-renderer-and-yoga: "What is Fabric?"
+  - delivery-security/ota-updates-and-release-strategy: "What is a runtime version and why does it matter?"
+  - state-management/state-management-landscape-and-choosing: "What is server state, and why should it not live in Redux or Zustand?"
+  - react-fundamentals/context: "When a provider's value changes, which components re-render?"
+  - performance-debugging/startup-time-bundle-size-and-memory: "Walk me through what happens during a React Native cold start."
+  - system-design/system-design-framework: "How do you roll out a risky change?"
+  - navigation/deep-links-auth-flows-and-navigation-state: "A signed-out user opens a link to their order. What should happen, and how do you implement it?"
+  - state-management/tanstack-query-and-server-state: "How do you handle mutations, and when do you use `setQueryData` versus `invalidateQueries`?"
+  - networking-data/networking-and-api-layer: "How do you implement timeouts and cancellation with `fetch`?"
+  - react-fundamentals/custom-hooks-and-rules-of-hooks: "What are the rules of hooks, and why do they exist?"
+  - state-management/state-management-landscape-and-choosing: "What is derived state, and why should you avoid storing it?"
+  - state-management/redux-toolkit-and-rtk-query: "How can reducers in `createSlice` \"mutate\" state and still be pure?"
+  - animations-gestures/reanimated-and-worklets: "What exactly is a worklet?"
+  - react-fundamentals/state-and-the-render-cycle: "When should you use an updater function instead of a value?"
+  - delivery-security/observability-and-release-quality: "A new release shows a crash spike two hours after reaching 5 percent of users. What do you do?"
+  - javascript-typescript/event-loop-microtasks-and-timers: "How does React Native's event loop work in the New Architecture?"
+  - react-fundamentals/refs-and-imperative-apis: "What is a ref, and how is it different from state?"
+  - performance-debugging/debugging-and-profiling-tools: "What debugging tools does a React Native developer use today, and for what?"
+  - core-ui/lists-flatlist-sectionlist-and-flashlist: "Why does `onEndReached` fire more than once, and how do you build reliable infinite scroll?"
+  - performance-debugging/startup-time-bundle-size-and-memory: "How do you find a memory leak in the JavaScript heap?"
+  - javascript-typescript/promises-and-async-await: "How do errors propagate through a promise chain? Where should `.catch` go?"
+  - react-fundamentals/memoization-and-the-react-compiler: "What is the React Compiler and what does it emit?"
+  - react-fundamentals/memoization-and-the-react-compiler: "When does memoisation hurt performance?"
+  - navigation/react-navigation-fundamentals: "You push screen B from screen A. What happens to A?"
+  - concurrency-threading/async-patterns-cancellation-and-races: "If JavaScript is single-threaded, how can a React Native app have race conditions?"
+  - architecture/the-legacy-bridge-and-the-new-architecture: "What is the interop layer, and what are its limits?"
+  - architecture/turbomodules-and-codegen: "What is Codegen, and what does it generate?"
+  - core-ui/forms-text-input-and-keyboard: "What is the difference between a controlled and an uncontrolled `TextInput`?"
+  - delivery-security/ota-updates-and-release-strategy: "How do you roll out an update gradually, and how do you roll it back?"
+  - delivery-security/security: "Is a React Native app less secure than a native app?"
+  - delivery-security/security: "Should our app use certificate pinning?"
+  - testing/test-strategy-mocking-and-ci: "What do you mock, and what do you keep real?"
+  - testing/component-testing-with-react-native-testing-library: "What is the difference between `getBy`, `queryBy` and `findBy`?"
+  - concurrency-threading/offloading-work-worklets-and-background-tasks: "How does `expo-background-task` work, and what are its limits?"
+  - javascript-typescript/typescript-essentials: "What is structural typing? How does it differ from Swift and Dart?"
+  - javascript-typescript/typescript-essentials: "`interface` or `type`? What are the real differences?"
+  - react-fundamentals/reconciliation-keys-and-fiber: "What is reconciliation?"
+  - senior-behavioral/behavioral-star: "Failure: Tell me about a decision that turned out to be wrong."
+  - architecture-patterns/app-architecture-mvvm-and-clean-architecture: "Why validate API responses at runtime in a TypeScript app?"
+  - architecture-patterns/app-architecture-mvvm-and-clean-architecture: "Feature-based or layer-based folders? Justify your choice."
+  - networking-data/networking-and-api-layer: "How do you design the error model for an API layer?"
+  - networking-data/networking-and-api-layer: "Which requests are safe to retry automatically, and how do you retry them?"
+  - networking-data/storage-asyncstorage-mmkv-and-secure-storage: "Why is MMKV so much faster than AsyncStorage?"
+  - networking-data/databases-and-offline-first-sync: "What is the outbox pattern and what makes it reliable?"
+  - networking-data/databases-and-offline-first-sync: "Two technicians edit the same job offline and both sync later. What happens?"
+  - navigation/deep-links-auth-flows-and-navigation-state: "How do you restore a session at startup without flashing the sign-in screen?"
+  - navigation/react-navigation-fundamentals: "What is the difference between `navigate`, `push`, `popTo` and `replace` in React Navigation 7?"
+  - state-management/tanstack-query-and-server-state: "Write and explain an optimistic update with rollback."
+  - react-fundamentals/concurrent-react-suspense-and-react-19: "What is the difference between `useTransition` and `useDeferredValue`?"
+  - animations-gestures/animated-api-and-layout-animation: "What does `useNativeDriver: true` actually do?"
+  - delivery-security/ci-cd-with-eas-fastlane-and-github-actions: "Walk me through a CI/CD pipeline for a React Native app."
+  - senior-behavioral/senior-engineering-questions: "React Native ships a minor every two months. How do you keep a large app current?"
+  - state-management/state-management-landscape-and-choosing: "When is Context the right choice, and when is it not?"
+cases:
+  - system-design/design-chat-messaging-app
+  - system-design/design-social-feed-app

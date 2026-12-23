@@ -1,7 +1,8 @@
 /*
  * Service worker for offline reading.
  *
- * - Pages (navigations): network first, fall back to the cached app shell when offline.
+ * - Pages (navigations): network first. Offline, the empty app shell opens any address and the app
+ *   draws it from the cached files.
  * - Everything else from this site (JS chunks, CSS, fonts, topic chunks): served from cache when
  *   present and refreshed in the background, so any topic opened once stays readable offline.
  *
@@ -9,7 +10,7 @@
  */
 const VERSION = '__VERSION__';
 const BASE = '__BASE__';
-const CACHE = `mobile-guide-${VERSION}`;
+const CACHE = `interview-guide-${VERSION}`;
 const CORE = "__CORE__";
 
 self.addEventListener('install', (event) => {
@@ -38,13 +39,7 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put(BASE, copy));
-          return response;
-        })
-        .catch(() => caches.match(BASE).then((cached) => cached || Response.error())),
+      fetch(request).catch(() => caches.match(`${BASE}app.html`).then((cached) => cached || Response.error())),
     );
     return;
   }

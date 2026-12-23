@@ -445,7 +445,7 @@ The practical consequence: thread affinity is not a property of the coroutine. I
 | `Main.immediate` | Scopes tied to UI: `viewModelScope`, `lifecycleScope` | Nothing special, but know it runs inline |
 | `Unconfined` | Tests and special operators | Application code that touches UI or thread-confined state |
 
-`Default` has as many slots as cores (at least two). `IO` allows 64 parallel blocking tasks or the number of cores if that is larger. Both run on the same worker threads, which is the point of the next question.
+`Default` has as many slots as cores (at least two). `IO` allows 64 parallel blocking tasks or the number of cores if that is larger. Both run on the same worker threads.
 
 ### Q3. Do Default and IO use different thread pools? What happens on `withContext(Dispatchers.IO)` from Default?
 

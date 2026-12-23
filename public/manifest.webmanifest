@@ -1,7 +1,7 @@
 {
-  "name": "Interview Guide",
+  "name": "Tech Interview Guide",
   "short_name": "Interview Guide",
-  "description": "Senior-level interview preparation for iOS, Android, Flutter, React Native, Python and AI engineering.",
+  "description": "Prepare for a senior interview in the days you have: plans, must-know topics, critical questions and a quick drill.",
   "start_url": ".",
   "scope": ".",
   "display": "standalone",

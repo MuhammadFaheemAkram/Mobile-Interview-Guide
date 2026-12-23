@@ -12,6 +12,12 @@ export interface Topic {
   tags: string[];
   minutes: number;
   questions: number;
+  /** Minutes for the short version. Missing on revision pages, which are short already. */
+  short?: number;
+  /** Place in the track's must-know list, 1 being the most important. */
+  mustKnow?: number;
+  /** Numbers of the critical questions on this page. */
+  critical?: number[];
 }
 
 export interface Section {
@@ -34,6 +40,10 @@ export interface Platform {
   accent: string;
   status: 'ready' | 'planned';
   sections: Section[];
+  /** Critical questions, most important first: the question's id and its topic's id without the track. */
+  critical: [id: string, topic: string][];
+  /** Pages with a job of their own in a plan. */
+  pages: { cases: string[]; rapid?: string; puzzles?: string; stories?: string };
 }
 
 export interface SearchDoc {

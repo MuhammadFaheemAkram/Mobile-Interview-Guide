@@ -1,0 +1,443 @@
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { findTopic } from '../content';
+import type { Platform } from '../content/types';
+import { ChevronLeft, ChevronRight, ClockIcon } from '../components/Icons';
+import { InlineCode, primaryButton, ProgressBar, quietButton, secondaryButton } from '../components/ui';
+import { plural, relativeDay, today } from '../lib/day';
+import { loadCritical, pickRound, ROUND, type DrillQuestion, type DrillSet } from '../lib/drill';
+import { drillDay, drillProgress, type Plan } from '../lib/plan';
+import { usePageMeta } from '../lib/meta';
+import { Link, navigate, useRoute } from '../lib/router';
+import { pageText } from '../site';
+import { dueCards, getDrill, recordAnswer, useDrill, usePlan, type DrillResult } from '../lib/storage';
+
+const Markdown = lazy(() => import('../markdown/Markdown'));
+const SECONDS = 90;
+
+/** Reads the set from the address, e.g. `?set=section&of=concurrency`. */
+function readSet(search: string, platform: Platform, plan: Plan | null): DrillSet | null {
+  const params = new URLSearchParams(search);
+  const kind = params.get('set');
+  if (kind === 'critical' || kind === 'all' || kind === 'due') return { kind };
+  const slug = params.get('of');
+  if (kind === 'section' && platform.sections.some((section) => section.slug === slug)) return { kind, slug: slug! };
+  if (kind === 'plan' && plan?.track === platform.id) {
+    const item = plan.days.flatMap((day) => day.items).find((entry) => entry.kind === 'drill' && drillDay(entry) === Number(params.get('day')));
+    if (item) return { kind, item };
+  }
+  return null;
+}
+
+export function DrillPage({ platform }: { platform: Platform }) {
+  const text = pageText.drill(platform.name);
+  usePageMeta(`/${platform.id}/drill`, text.title, text.description);
+  const route = useRoute();
+  const plan = usePlan();
+  const planRef = useRef(plan);
+  planRef.current = plan;
+  // The set follows the address only: answering a question must not restart the round.
+  const set = useMemo(() => readSet(route.search, platform, planRef.current), [route.search, platform]);
+  if (!set) return <DrillStart platform={platform} />;
+  return <DrillRound key={route.search} platform={platform} set={set} />;
+}
+
+function DrillStart({ platform }: { platform: Platform }) {
+  const drill = useDrill();
+  const plan = usePlan();
+  const [section, setSection] = useState(platform.sections.find((item) => item.topics.some((topic) => topic.mustKnow))?.slug ?? platform.sections[0].slug);
+  const due = dueCards(drill, platform.id).length;
+  const seen = platform.critical.filter(([id]) => drill.cards[id]).length;
+  const planItem = plan?.track === platform.id ? plan.days.find((day) => day.day === today())?.items.find((item) => item.kind === 'drill') : undefined;
+  const planLeft = planItem && plan ? (planItem.count ?? 0) - drillProgress(plan, planItem, drill) : 0;
+
+  // Fetch the critical list ahead, so the first round starts at once and works offline.
+  useEffect(() => {
+    loadCritical(platform.id).catch(() => undefined);
+  }, [platform.id]);
+
+  const options: [to: string, title: string, text: string][] = [];
+  if (planItem && planLeft > 0) options.push([`set=plan&day=${drillDay(planItem)}`, "Today's questions from your plan", `${plural(planLeft, 'question')} left today`]);
+  if (due > 0) options.push(['set=due', 'What you missed', `${plural(due, 'question is', 'questions are')} back today`]);
+  options.push(['set=critical', 'Critical questions', `The ${platform.critical.length} most likely to decide the round. ${seen ? `You have answered ${seen}.` : 'Most important first.'}`]);
+  options.push(['set=all', 'The whole track', 'Ten questions from anywhere, to find gaps you don’t know about']);
+
+  return (
+    <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+      <Breadcrumb platform={platform} />
+      <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">Quick drill</h1>
+      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+        Ten questions, one at a time. Answer out loud within 90 seconds, then check yourself. What you miss comes back at the end, and again tomorrow.
+      </p>
+      <ul className="mt-8 space-y-3">
+        {options.map(([to, title, text], index) => (
+          <li key={to}>
+            <Link
+              to={`/${platform.id}/drill?${to}`}
+              className={`flex items-center gap-4 rounded-2xl border p-5 transition-colors ${
+                index === 0
+                  ? 'border-brand-600 bg-brand-600 text-white hover:bg-brand-700 dark:border-brand-500 dark:bg-brand-500 dark:hover:bg-brand-400'
+                  : 'border-slate-200 bg-white text-slate-900 hover:border-brand-400 dark:border-slate-800 dark:bg-panel-dark dark:text-white dark:hover:border-brand-500'
+              }`}
+            >
+              <span className="flex-1">
+                <span className="block text-lg font-extrabold">{title}</span>
+                <span className={`mt-0.5 block text-sm ${index === 0 ? 'text-white/90' : 'text-slate-600 dark:text-slate-400'}`}>{text}</span>
+              </span>
+              <ChevronRight className="shrink-0" />
+            </Link>
+          </li>
+        ))}
+        <li className="card p-5">
+          <label htmlFor="drill-section" className="block text-lg font-extrabold text-slate-900 dark:text-white">
+            One section
+          </label>
+          <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+            <select
+              id="drill-section"
+              value={section}
+              onChange={(event) => setSection(event.target.value)}
+              className="min-h-12 min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 text-base font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+            >
+              {platform.sections
+                .filter((item) => item.topics.some((topic) => topic.questions > 0))
+                .map((item) => (
+                  <option key={item.slug} value={item.slug}>
+                    {item.title}
+                  </option>
+                ))}
+            </select>
+            <Link to={`/${platform.id}/drill?set=section&of=${section}`} className={secondaryButton}>
+              Drill it
+            </Link>
+          </div>
+        </li>
+      </ul>
+    </div>
+  );
+}
+
+function Breadcrumb({ platform }: { platform: Platform }) {
+  return (
+    <nav className="text-sm font-semibold text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
+      <Link to={`/${platform.id}`} className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-white">
+        <ChevronLeft width={14} height={14} /> {platform.name}
+      </Link>
+    </nav>
+  );
+}
+
+interface Answer {
+  question: DrillQuestion;
+  result: DrillResult;
+}
+
+function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
+  const [round, setRound] = useState(0);
+  const [queue, setQueue] = useState<DrillQuestion[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [position, setPosition] = useState(0);
+  const [open, setOpen] = useState(false);
+  const [answers, setAnswers] = useState<Answer[]>([]);
+  const [size, setSize] = useState(0);
+  const title = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setQueue(null);
+    setFailed(false);
+    setPosition(0);
+    setOpen(false);
+    setAnswers([]);
+    pickRound(platform.id, set).then(
+      (questions) => {
+        if (cancelled) return;
+        setQueue(questions);
+        setSize(questions.length);
+      },
+      () => !cancelled && setFailed(true),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [platform.id, set, round]);
+
+  const question = queue?.[position];
+  const returning = position >= size;
+
+  const answer = useCallback(
+    (result: DrillResult) => {
+      if (!question) return;
+      recordAnswer(question.id, question.topic, result);
+      setAnswers((previous) => [...previous, { question, result }]);
+      // A miss goes to the end of the line, but nobody should be stuck on one question: twice is enough.
+      const misses = answers.filter((item) => item.question.id === question.id && item.result === 'missed').length;
+      if (result === 'missed' && misses < 2) setQueue((previous) => [...previous!, question]);
+      setPosition((previous) => previous + 1);
+      setOpen(false);
+      window.scrollTo({ top: 0 });
+    },
+    [question, answers],
+  );
+
+  // Screen readers and keyboards start each question at its title.
+  useEffect(() => {
+    if (position > 0) title.current?.focus({ preventScroll: true });
+  }, [position]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey || !question) return;
+      const target = event.target as HTMLElement;
+      if (/^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName) || document.querySelector('[role="dialog"]')) return;
+      if (!open && event.key === ' ' && !/^(BUTTON|A|SUMMARY)$/.test(target.tagName)) {
+        event.preventDefault();
+        setOpen(true);
+      } else if (open && ['1', '2', '3'].includes(event.key)) {
+        answer((['missed', 'almost', 'got'] as const)[Number(event.key) - 1]);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [question, open, answer]);
+
+  if (failed) {
+    return (
+      <Message title="The questions could not load">
+        <p>If you are offline, open the drill once with a connection. The critical list then works without one.</p>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <button type="button" className={primaryButton} onClick={() => setRound((value) => value + 1)}>
+            Try again
+          </button>
+          <Link to={`/${platform.id}`} className={secondaryButton}>
+            Back to {platform.name}
+          </Link>
+        </div>
+      </Message>
+    );
+  }
+  if (!queue) return <Message title="Picking your questions…" />;
+  if (!queue.length) {
+    return (
+      <Message title="Nothing is waiting here">
+        <p>There are no questions to bring back right now.</p>
+        <Link to={`/${platform.id}/drill?set=critical`} className={`${primaryButton} mt-6`}>
+          Drill the critical list
+        </Link>
+      </Message>
+    );
+  }
+  if (!question) return <Summary platform={platform} set={set} answers={answers} onAgain={() => setRound((value) => value + 1)} />;
+
+  const ref = findTopic(question.topic);
+  return (
+    <div className="mx-auto flex min-h-[calc(100dvh-var(--header-h))] max-w-3xl flex-col px-4 pt-5 sm:px-8 sm:pt-8">
+      <div className="flex items-center gap-4">
+        <div className="flex-1">
+          <ProgressBar value={position} max={queue.length} label="Questions answered" />
+        </div>
+        <Link to={`/${platform.id}/drill`} className="text-sm font-semibold text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
+          Stop
+        </Link>
+      </div>
+      <p className="mt-3 text-sm font-semibold text-slate-600 dark:text-slate-400">
+        {returning ? 'Back again: you missed this one' : `Question ${position + 1} of ${size}`}
+        {ref && ` · ${ref.topic.title}`}
+      </p>
+
+      <div className="flex-1 pb-6">
+        <h1 ref={title} tabIndex={-1} className="mt-5 text-2xl font-extrabold leading-snug tracking-tight text-slate-900 !outline-none !ring-0 dark:text-white sm:text-3xl sm:leading-snug">
+          <InlineCode text={question.text} />
+        </h1>
+        {open ? (
+          <div className="mt-6">
+            <div className="article prose prose-slate dark:prose-invert">
+              <Suspense fallback={null}>
+                <Markdown source={question.answer} />
+              </Suspense>
+            </div>
+            {ref && (
+              <Link to={`/${question.topic}#q${question.number}`} className="mt-6 inline-flex min-h-11 items-center gap-1 font-bold text-brand-700 hover:underline dark:text-brand-300">
+                Read it in {ref.topic.title} <ChevronRight width={16} height={16} />
+              </Link>
+            )}
+          </div>
+        ) : (
+          <Timer key={position} />
+        )}
+      </div>
+
+      <div className="sticky bottom-0 -mx-4 border-t border-slate-200 bg-paper/95 px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur dark:border-slate-800 dark:bg-paper-dark/95 sm:-mx-8 sm:px-8">
+        {open ? (
+          <div role="group" aria-label="How did you do?">
+            <p className="mb-2 text-center text-sm font-semibold text-slate-600 dark:text-slate-400">How close was your answer?</p>
+            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+              <RateButton tone="missed" shortcut="1" onClick={() => answer('missed')}>
+                Missed
+              </RateButton>
+              <RateButton tone="almost" shortcut="2" onClick={() => answer('almost')}>
+                Almost
+              </RateButton>
+              <RateButton tone="got" shortcut="3" onClick={() => answer('got')}>
+                Got it
+              </RateButton>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className={`${primaryButton} w-full text-lg`} onClick={() => setOpen(true)}>
+            Show the answer
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+const TONES: Record<DrillResult, string> = {
+  missed: 'bg-rose-100 text-rose-900 hover:bg-rose-200 dark:bg-rose-900/60 dark:text-rose-50 dark:hover:bg-rose-900',
+  almost: 'bg-amber-100 text-amber-900 hover:bg-amber-200 dark:bg-amber-900/60 dark:text-amber-50 dark:hover:bg-amber-900',
+  got: 'bg-emerald-100 text-emerald-900 hover:bg-emerald-200 dark:bg-emerald-900/60 dark:text-emerald-50 dark:hover:bg-emerald-900',
+};
+
+function RateButton({ tone, shortcut, onClick, children }: { tone: DrillResult; shortcut: string; onClick: () => void; children: string }) {
+  return (
+    <button type="button" onClick={onClick} aria-keyshortcuts={shortcut} className={`min-h-14 rounded-xl px-2 text-base font-extrabold transition-colors ${TONES[tone]}`}>
+      {children}
+    </button>
+  );
+}
+
+function Timer() {
+  const [left, setLeft] = useState(SECONDS);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (paused) return;
+    // Count from the clock, not from ticks: a phone slows timers down when the screen dims.
+    const end = Date.now() + left * 1000;
+    const timer = window.setInterval(() => {
+      const rest = Math.max(0, Math.ceil((end - Date.now()) / 1000));
+      setLeft(rest);
+      if (rest === 0) window.clearInterval(timer);
+    }, 250);
+    return () => window.clearInterval(timer);
+    // `left` is read once per start, on purpose.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paused]);
+
+  const length = 2 * Math.PI * 20;
+  return (
+    <div className="mt-8 flex items-center gap-4">
+      <svg viewBox="0 0 48 48" width="56" height="56" className="-rotate-90" aria-hidden="true">
+        <circle cx="24" cy="24" r="20" fill="none" strokeWidth="5" className="stroke-slate-200 dark:stroke-slate-800" />
+        <circle
+          cx="24"
+          cy="24"
+          r="20"
+          fill="none"
+          strokeWidth="5"
+          strokeLinecap="round"
+          strokeDasharray={length}
+          strokeDashoffset={length * (1 - left / SECONDS)}
+          className={left > 15 ? 'stroke-brand-500' : 'stroke-amber-500'}
+        />
+      </svg>
+      <div>
+        <p className="font-bold text-slate-900 dark:text-white">
+          {left > 0 ? (
+            <>
+              Say your answer out loud. <span className="tabular-nums">{left} s</span>
+            </>
+          ) : (
+            <span role="status">Time is up. Finish your sentence, then check.</span>
+          )}
+        </p>
+        {left > 0 && (
+          <button type="button" className="-ml-1 inline-flex min-h-9 items-center gap-1 rounded-lg px-1 text-sm font-semibold text-slate-600 hover:underline dark:text-slate-400" onClick={() => setPaused((value) => !value)}>
+            <ClockIcon width={15} height={15} /> {paused ? 'Start the timer again' : 'Pause'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Message({ title, children }: { title: string; children?: React.ReactNode }) {
+  return (
+    <div className="mx-auto max-w-2xl px-4 pb-24 pt-16 sm:px-8">
+      <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">{title}</h1>
+      <div className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">{children}</div>
+    </div>
+  );
+}
+
+function Summary({ platform, set, answers, onAgain }: { platform: Platform; set: DrillSet; answers: Answer[]; onAgain: () => void }) {
+  const plan = usePlan();
+  const drill = useDrill();
+  // The first try counts as the score: getting it right a minute later is practice, not knowledge.
+  const first = answers.filter((item, index) => answers.findIndex((other) => other.question.id === item.question.id) === index);
+  const got = first.filter((item) => item.result === 'got').length;
+  const weak = first.filter((item) => item.result !== 'got');
+  const planLeft = set.kind === 'plan' && plan ? (set.item.count ?? 0) - drillProgress(plan, set.item, drill) : 0;
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+
+  return (
+    <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-14">
+      <p className="text-sm font-bold text-slate-600 dark:text-slate-400">{platform.name} drill</p>
+      <h1 ref={heading} tabIndex={-1} className="mt-2 text-4xl font-extrabold tracking-tight text-slate-900 !outline-none !ring-0 dark:text-white">
+        {got} of {first.length} at the first try
+      </h1>
+      <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
+        {weak.length === 0
+          ? 'All of them, out loud and in time. These come back after a longer gap.'
+          : `${plural(weak.length, 'answer needs', 'answers need')} another look. Read the topic, not only the answer.`}
+      </p>
+
+      {weak.length > 0 && (
+        <ul className="card mt-6 divide-y divide-slate-100 dark:divide-slate-800">
+          {weak.map(({ question, result }) => {
+            const due = getDrill().cards[question.id]?.due ?? 0;
+            const ref = findTopic(question.topic);
+            return (
+              <li key={question.id}>
+                <Link to={`/${question.topic}?view=short`} className="group flex items-start gap-3 px-5 py-4">
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-bold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300">
+                      <InlineCode text={question.text} />
+                    </span>
+                    <span className="mt-1 block text-sm text-slate-600 dark:text-slate-400">
+                      {ref?.topic.title}
+                      {due > 0 && ` · back ${relativeDay(due).toLowerCase()}`}
+                    </span>
+                  </span>
+                  <span className={`chip shrink-0 ${TONES[result]}`}>{result === 'missed' ? 'Missed' : 'Almost'}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+        {set.kind === 'plan' && planLeft <= 0 ? (
+          <Link to="/plan" className={primaryButton}>
+            Back to today's plan
+          </Link>
+        ) : (
+          <button type="button" className={primaryButton} onClick={onAgain}>
+            {set.kind === 'plan' ? `Next ${Math.min(ROUND, planLeft)} of today's ${planLeft} left` : 'Another ten'}
+          </button>
+        )}
+        {set.kind === 'plan' && planLeft > 0 ? (
+          <Link to="/plan" className={secondaryButton}>
+            Back to the plan
+          </Link>
+        ) : (
+          <button type="button" className={set.kind === 'plan' ? quietButton : secondaryButton} onClick={() => navigate(`/${platform.id}/drill`)}>
+            Choose other questions
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

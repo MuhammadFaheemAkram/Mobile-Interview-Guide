@@ -8,6 +8,7 @@ import type { Properties } from 'hast';
 import { visit } from 'unist-util-visit';
 import { toString } from 'mdast-util-to-string';
 import GithubSlugger from 'github-slugger';
+import { questionNumber, shortNodes } from '../content/parts';
 
 type HData = Data & { hName?: string; hProperties?: Properties };
 
@@ -50,7 +51,20 @@ export function remarkCallouts() {
   };
 }
 
-const QUESTION = /^Q\d+[.:)]/;
+export interface TopicMarks {
+  /** Show only the short version. */
+  short?: boolean;
+  /** Numbers of the critical questions on the page. */
+  critical?: readonly number[];
+}
+
+/** Cuts a topic down to its short version. Runs after the heading ids, so links keep working. */
+export function remarkShortVersion({ short, critical = [] }: TopicMarks = {}) {
+  return (tree: Root) => {
+    if (short) tree.children = shortNodes(tree.children, critical);
+  };
+}
+
 const REVEAL = /^(Solution|Answer|Hint|Explanation|Model answer)\b/i;
 
 function isHeading(node: RootContent, maxDepth: number): node is Heading {
@@ -69,7 +83,7 @@ function block(name: string, props: Properties, children: RootContent[]): RootCo
  * - `#### Solution` / `#### Answer` blocks start collapsed so the reader can try first.
  * - `### Q1. ...` headings become question cards that Practice mode can hide.
  */
-export function remarkCollapsibles() {
+export function remarkCollapsibles({ critical = [] }: TopicMarks = {}) {
   return (tree: Root) => {
     // Pass 1: reveal blocks.
     const withReveals: RootContent[] = [];
@@ -90,13 +104,14 @@ export function remarkCollapsibles() {
     const result: RootContent[] = [];
     for (let i = 0; i < withReveals.length; i++) {
       const node = withReveals[i];
-      if (node.type === 'heading' && node.depth === 3 && QUESTION.test(toString(node))) {
+      const number = node.type === 'heading' && node.depth === 3 ? questionNumber(toString(node)) : undefined;
+      if (number !== undefined) {
         const body: RootContent[] = [];
         while (i + 1 < withReveals.length && !isHeading(withReveals[i + 1], 3)) {
           body.push(withReveals[++i]);
         }
         result.push(
-          block('section', { className: ['qa'] }, [node, block('div', { className: ['qa-body'] }, body)]),
+          block('section', { className: critical.includes(number) ? ['qa', 'qa--critical'] : ['qa'] }, [node, block('div', { className: ['qa-body'] }, body)]),
         );
       } else {
         result.push(node);

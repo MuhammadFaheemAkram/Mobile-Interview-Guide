@@ -11,6 +11,9 @@ interface SidebarProps {
   onNavigate?: () => void;
 }
 
+const shortcut =
+  'flex min-h-10 items-center justify-center rounded-lg bg-slate-100 px-2 text-sm font-bold text-slate-800 hover:bg-slate-200 aria-[current=page]:bg-brand-600 aria-[current=page]:text-white dark:bg-slate-800 dark:text-slate-100 dark:hover:bg-slate-700';
+
 export function Sidebar({ platform, activeSection, activeTopic, onNavigate }: SidebarProps) {
   const done = useDone();
   const [open, setOpen] = useState<Record<string, boolean>>(() =>
@@ -62,6 +65,17 @@ export function Sidebar({ platform, activeSection, activeTopic, onNavigate }: Si
         )}
       </div>
 
+      <div className="grid grid-cols-2 gap-2 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+        {platform.critical.length > 0 && (
+          <Link to={`/${platform.id}/must-know`} onClick={onNavigate} aria-current={activeSection === 'must-know' ? 'page' : undefined} className={shortcut}>
+            Must know
+          </Link>
+        )}
+        <Link to={`/${platform.id}/drill`} onClick={onNavigate} className={shortcut}>
+          Quick drill
+        </Link>
+      </div>
+
       <div className="scrollbar-thin flex-1 overflow-y-auto overscroll-contain px-2 py-3">
         {platform.sections.map((section, index) => {
           const isOpen = open[section.slug] ?? false;
@@ -110,7 +124,15 @@ export function Sidebar({ platform, activeSection, activeTopic, onNavigate }: Si
                               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800/60 dark:hover:text-slate-100'
                           }`}
                         >
-                          <span className="flex-1">{topic.title}</span>
+                          <span className="flex-1">
+                            {topic.title}
+                            {topic.mustKnow && (
+                              <span className="ml-1 text-amber-600 dark:text-amber-400" title="Must know">
+                                <span aria-hidden="true">★</span>
+                                <span className="sr-only"> (must know)</span>
+                              </span>
+                            )}
+                          </span>
                           {done[topic.id] && (
                             <CheckIcon width={16} height={16} className="mt-0.5 shrink-0 text-emerald-500" aria-label="Done" />
                           )}

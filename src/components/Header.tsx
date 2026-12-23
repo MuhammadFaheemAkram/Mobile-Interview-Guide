@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { platforms } from '../content';
 import { Link } from '../lib/router';
-import { setFontSize, setTheme, useFontSize, useTheme, type FontSize } from '../lib/storage';
-import { LogoMark, MenuIcon, MoonIcon, SearchIcon, SunIcon, TextSizeIcon } from './Icons';
+import { setFontSize, setTheme, useFontSize, usePlan, useTheme, type FontSize } from '../lib/storage';
+import { SITE_NAME } from '../site';
+import { ChecklistIcon, LogoMark, MenuIcon, MoonIcon, SearchIcon, SunIcon, TextSizeIcon } from './Icons';
 
 interface HeaderProps {
   platformId?: string;
@@ -77,6 +78,7 @@ function TextSizeMenu() {
 
 export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
   const theme = useTheme();
+  const plan = usePlan();
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
   return (
@@ -89,7 +91,7 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
         )}
         <Link to="/" className="flex min-w-0 items-center gap-2.5 rounded-lg pr-2 font-extrabold tracking-tight text-slate-900 dark:text-white">
           <LogoMark />
-          <span className="hidden truncate sm:inline md:hidden lg:inline">Interview Guide</span>
+          <span className="hidden truncate sm:inline md:hidden lg:inline">{SITE_NAME}</span>
         </Link>
 
         <nav className="hidden items-center gap-0.5 md:flex lg:ml-4 lg:gap-1" aria-label="Tracks">
@@ -109,6 +111,13 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
         </nav>
 
         <div className="ml-auto flex items-center gap-1">
+          <Link
+            to="/plan"
+            className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-sm font-bold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-900/40"
+          >
+            <ChecklistIcon width={18} height={18} />
+            <span className="max-[359px]:sr-only">{plan ? 'My plan' : 'Plan'}</span>
+          </Link>
           <button
             type="button"
             onClick={onSearch}

@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
-import { contentPlugin } from './plugins/content';
+import { contentPlugin, scan } from './plugins/content';
+import { writePages } from './plugins/pages';
 
 /**
  * Deploy target.
@@ -12,14 +13,14 @@ import { contentPlugin } from './plugins/content';
 const base = process.env.BASE_PATH ?? '/';
 
 /**
- * Writes the service worker (offline reading once a page has been opened) and a 404.html copy of
- * index.html so deep links work on static hosts like GitHub Pages.
+ * Writes the service worker (offline reading once a page has been opened) and a ready-made HTML file
+ * for every address, see plugins/pages.tsx.
  */
 function staticHostingPlugin(): Plugin {
   let outDir = 'dist';
   let root = process.cwd();
   return {
-    name: 'mobile-guide-static-hosting',
+    name: 'guide-static-hosting',
     apply: 'build',
     configResolved(config) {
       root = config.root;
@@ -45,12 +46,13 @@ function staticHostingPlugin(): Plugin {
         source: template
           .replace('__VERSION__', version)
           .replace('__BASE__', base)
-          .replace('"__CORE__"', JSON.stringify([base, ...[...core].map((file) => base + file)])),
+          .replace('"__CORE__"', JSON.stringify([`${base}app.html`, ...[...core].map((file) => base + file)])),
       });
     },
     closeBundle() {
-      const index = path.join(outDir, 'index.html');
-      if (fs.existsSync(index)) fs.copyFileSync(index, path.join(outDir, '404.html'));
+      if (!fs.existsSync(path.join(outDir, 'index.html'))) return;
+      const count = writePages(outDir, base, scan(root));
+      console.log(`Wrote ${count} pages.`);
     },
   };
 }

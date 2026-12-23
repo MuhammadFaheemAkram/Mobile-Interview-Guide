@@ -1,13 +1,18 @@
 import { platformStats, findTopic } from '../content';
 import type { Platform } from '../content/types';
 import { Link } from '../lib/router';
-import { resetProgress, useDone, useLastRead } from '../lib/storage';
+import { usePageMeta } from '../lib/meta';
+import { dueCards, resetProgress, useDone, useDrill, useLastRead, usePlan } from '../lib/storage';
+import { plural } from '../lib/day';
 import { CheckIcon, ChevronRight } from '../components/Icons';
 
 export function PlatformPage({ platform }: { platform: Platform }) {
   const done = useDone();
   const lastRead = useLastRead();
+  const drill = useDrill();
+  const plan = usePlan();
   const stats = platformStats(platform);
+  usePageMeta(`/${platform.id}`, `${platform.name} interview guide`, `${platform.tagline}. ${stats.topics} topics and ${stats.questions.toLocaleString('en')} interview questions with answers.`);
   const resume = lastRead[platform.id] ? findTopic(lastRead[platform.id]) : undefined;
   const first = platform.sections[0]?.topics[0];
   const allIds = platform.sections.flatMap((section) => section.topics.map((topic) => topic.id));
@@ -31,6 +36,16 @@ export function PlatformPage({ platform }: { platform: Platform }) {
     );
   }
 
+  const due = dueCards(drill, platform.id).length;
+  const mustKnow = platform.sections.flatMap((section) => section.topics).filter((topic) => topic.mustKnow);
+  const coach: [to: string, title: string, text: string][] = [
+    plan?.track === platform.id
+      ? ['/plan', "Today's plan", 'Your list for the days left before the interview.']
+      : [`/plan?track=${platform.id}`, 'Make a plan', 'Say how many days you have and get a list for each one.'],
+    [`/${platform.id}/must-know`, 'What you must know', `${mustKnow.length} topics and ${platform.critical.length} questions, most important first.`],
+    [`/${platform.id}/drill`, 'Quick drill', due > 0 ? `${plural(due, 'question is', 'questions are')} back today.` : 'Ten questions out loud, 90 seconds each. Misses come back.'],
+  ];
+
   return (
     <div className="mx-auto max-w-5xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <div className="h-1 w-16 rounded-full" style={{ background: platform.accent }} />
@@ -41,15 +56,35 @@ export function PlatformPage({ platform }: { platform: Platform }) {
         {Math.round(stats.minutes / 60)} hours of reading
       </p>
 
-      <div className="mt-6 flex flex-wrap gap-3">
+      <div className="mt-8 grid gap-3 md:grid-cols-3">
+        {coach.map(([to, title, text], index) => (
+          <Link
+            key={to}
+            to={to}
+            className={`flex flex-col rounded-2xl border p-5 transition-colors ${
+              index === 0
+                ? 'border-brand-600 bg-brand-600 text-white hover:bg-brand-700 dark:border-brand-500 dark:bg-brand-500 dark:hover:bg-brand-400'
+                : 'border-slate-200 bg-white text-slate-900 hover:border-brand-400 dark:border-slate-800 dark:bg-panel-dark dark:text-white dark:hover:border-brand-500'
+            }`}
+          >
+            <span className="flex items-center justify-between gap-2 text-lg font-extrabold">
+              {title} <ChevronRight className="shrink-0" />
+            </span>
+            <span className={`mt-1 text-sm leading-relaxed ${index === 0 ? 'text-white/90' : 'text-slate-600 dark:text-slate-400'}`}>{text}</span>
+          </Link>
+        ))}
+      </div>
+
+      <div className="mt-14 flex flex-wrap items-center gap-x-6 gap-y-2">
+        <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white">The whole track</h2>
         {resume ? (
-          <Link to={`/${resume.topic.id}`} className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-5 py-3 font-bold text-white hover:bg-slate-700 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200">
-            Continue: {resume.topic.title} <ChevronRight width={18} height={18} />
+          <Link to={`/${resume.topic.id}`} className="inline-flex min-h-11 items-center gap-1 font-bold text-brand-700 hover:underline dark:text-brand-300">
+            Continue: {resume.topic.title} <ChevronRight width={18} height={18} className="shrink-0" />
           </Link>
         ) : (
           first && (
-            <Link to={`/${first.id}`} className="inline-flex items-center gap-1 rounded-xl bg-slate-900 px-5 py-3 font-bold text-white hover:bg-slate-700 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200">
-              Start with {first.title} <ChevronRight width={18} height={18} />
+            <Link to={`/${first.id}`} className="inline-flex min-h-11 items-center gap-1 font-bold text-brand-700 hover:underline dark:text-brand-300">
+              Start with {first.title} <ChevronRight width={18} height={18} className="shrink-0" />
             </Link>
           )
         )}
@@ -57,16 +92,16 @@ export function PlatformPage({ platform }: { platform: Platform }) {
           <button
             type="button"
             onClick={() => {
-              if (window.confirm(`Clear your progress for ${platform.name}? This only affects this device.`)) resetProgress(allIds);
+              if (window.confirm(`Clear your finished topics for ${platform.name}? This only affects this device.`)) resetProgress(allIds);
             }}
-            className="rounded-xl px-4 py-3 text-sm font-semibold text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+            className="min-h-11 rounded-xl px-3 text-sm font-semibold text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
           >
             Reset progress ({completed} done)
           </button>
         )}
       </div>
 
-      <div className="mt-10 grid gap-4 md:grid-cols-2">
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
         {platform.sections.map((section, index) => {
           const sectionDone = section.topics.filter((topic) => done[topic.id]).length;
           const questions = section.topics.reduce((sum, topic) => sum + topic.questions, 0);
@@ -74,9 +109,9 @@ export function PlatformPage({ platform }: { platform: Platform }) {
             <div key={section.id} className="card flex flex-col p-5">
               <Link to={`/${section.id}`} className="group">
                 <span className="text-xs font-bold tabular-nums text-slate-400">{String(index).padStart(2, '0')}</span>
-                <h2 className="text-xl font-extrabold tracking-tight text-slate-900 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300">
+                <h3 className="text-xl font-extrabold tracking-tight text-slate-900 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300">
                   {section.title}
-                </h2>
+                </h3>
               </Link>
               {section.summary && <p className="mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">{section.summary}</p>}
               <ul className="mt-4 space-y-1">
@@ -86,7 +121,15 @@ export function PlatformPage({ platform }: { platform: Platform }) {
                       <span className={`mt-1.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full ${done[topic.id] ? 'bg-emerald-500 text-white' : 'border-2 border-slate-300 dark:border-slate-600'}`}>
                         {done[topic.id] && <CheckIcon width={10} height={10} strokeWidth={4} />}
                       </span>
-                      <span className="flex-1">{topic.title}</span>
+                      <span className="flex-1">
+                        {topic.title}
+                        {topic.mustKnow && (
+                          <span className="ml-1.5 text-amber-600 dark:text-amber-400" title="Must know">
+                            <span aria-hidden="true">★</span>
+                            <span className="sr-only"> (must know)</span>
+                          </span>
+                        )}
+                      </span>
                     </Link>
                   </li>
                 ))}
