@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
-import { platformGroups, platformStats } from '../content';
+import { findPlatform, platformGroups, platformStats } from '../content';
 import { dayLabel, isoDay, parseIsoDay, today } from '../lib/day';
-import { DAY_CHOICES, HOUR_CHOICES, SHAPE_TEXT, shapeOf } from '../lib/plan';
+import { DAY_CHOICES, designFor, HOUR_CHOICES, SHAPE_TEXT, shapeOf } from '../lib/plan';
 import { ChevronRight } from './Icons';
 import { Choice, primaryButton } from './ui';
 
@@ -26,6 +26,8 @@ export function PlanForm({ initial = {}, fixedTrack = false, submitLabel, onSubm
   const [days, setDays] = useState<number | undefined>(initial.interview !== undefined ? Math.max(1, initial.interview - today()) : undefined);
   const [picking, setPicking] = useState(initial.interview !== undefined && !DAY_CHOICES.some(([value]) => value === initial.interview! - today()));
   const [hours, setHours] = useState(initial.hours ?? 2);
+  const platform = findPlatform(track);
+  const withDesign = platform !== undefined && designFor(platform) !== undefined;
   const ready = track !== undefined && days !== undefined;
   const legend = 'mb-2.5 text-base font-extrabold text-slate-900 dark:text-white';
 
@@ -112,6 +114,7 @@ export function PlanForm({ initial = {}, fixedTrack = false, submitLabel, onSubm
           {days === undefined
             ? 'Pick your interview and the day it is on. You get a list for today straight away.'
             : `Interview on ${dayLabel(today() + days)}. ${SHAPE_TEXT[shapeOf(days)]}`}
+          {days !== undefined && withDesign && ' System design, for the app and its server together, is part of it as far as the hours allow.'}
         </p>
       </div>
     </form>

@@ -1,17 +1,21 @@
 import { findTopic } from '../content';
 import { duration, plural } from '../lib/day';
-import { drillProgress, itemDone, type Plan, type PlanItem } from '../lib/plan';
+import { drillProgress, itemDone, ROUND_MINUTES, type Plan, type PlanItem } from '../lib/plan';
 import { Link } from '../lib/router';
 import { setDone, tickPlanItem, useDone, useDrill } from '../lib/storage';
 import { CheckIcon } from './Icons';
 
-const roundOf = (item: PlanItem) => (item.kind === 'case' && item.view === 'full' && item.topic ? findTopic(item.topic)?.topic.round : undefined);
+/** A case with less time than a round needs is worked through on its own page. */
+const roundOf = (item: PlanItem) => (item.kind === 'case' && item.minutes >= ROUND_MINUTES && item.topic ? findTopic(item.topic)?.topic.round : undefined);
 
 /** Where an item of the plan is done. */
 export function itemPath(plan: Plan, item: PlanItem): string {
   if (item.kind === 'drill') return `/${plan.track}/drill?set=plan&day=${item.id.split(':')[1]}`;
   // With time to practise, a design case starts as a timed round and not as a page to read.
-  if (roundOf(item)) return `/${plan.track}/round?case=${item.topic!.split('/')[2]}`;
+  if (roundOf(item)) {
+    const [track, , slug] = item.topic!.split('/');
+    return `/${track}/round?case=${slug}`;
+  }
   return `/${item.topic}?view=${item.view ?? 'full'}`;
 }
 

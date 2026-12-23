@@ -6,7 +6,7 @@ Say when your interview is and how many hours you have, and it gives you a list 
 
 ## Short on time
 
-- **Plan by days left:** from one day to a month or more. If the hours don't fit, the least important work is dropped, and the plan says what.
+- **Plan by days left:** from one day to a month or more. If the hours don't fit, the least important work is dropped, and the plan says what. Mobile plans include system design, for the app and its server together.
 - **Must-know topics and critical questions:** about 25 topics and 100 questions for most tracks (13 and 60 for system design), ranked, with a ★ wherever they appear.
 - **Short and full versions:** every topic has a short version of a few minutes, cut from the same page: overview, traps, critical questions and recap.
 - **Quick drill:** ten questions, one at a time, with a 90-second timer. Missed questions return at the end of the round and again the next day.

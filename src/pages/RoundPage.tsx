@@ -604,7 +604,7 @@ function RoundSummary({ platform, refInfo }: { platform: Platform; refInfo: Topi
   const open = missed?.topic === refInfo.topic.id ? missed.checks : [];
   // The gaps that hold the answer back come first: the lowest level that is not complete.
   const next = LEVELS.map(({ id, name }) => ({ id, name, checks: open.filter((check) => check.level === id) })).filter((item) => item.checks.length);
-  const inPlan = plan?.track === platform.id && plan.days.some((day) => day.items.some((item) => item.kind === 'case' && item.topic === refInfo.topic.id));
+  const inPlan = plan?.days.some((day) => day.items.some((item) => item.kind === 'case' && item.topic === refInfo.topic.id));
   const earlier = before ? levelName(levelOf(before.got, before.of)) : undefined;
 
   return (
