@@ -21,7 +21,7 @@ A senior-level interview preparation guide for mobile, backend and AI engineers,
 
 | Track | Status |
 | --- | --- |
-| AI Engineering (LLM APIs, agents, MCP, RAG, evals, production, safety) | Ready: 18 sections, 111 topics, about 1,490 interview questions |
+| AI Engineering (LLM APIs, agents, MCP, RAG, evals, production, safety) | Ready: 18 sections, 111 topics, about 1,480 interview questions |
 
 ## Reading features
 

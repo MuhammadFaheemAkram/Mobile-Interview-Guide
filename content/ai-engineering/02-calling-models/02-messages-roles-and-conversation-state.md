@@ -339,7 +339,7 @@ async def take_turn(sessions, model, conv_id, user_id, client_id, question):
     return state, reply
 ```
 
-The history starts after the summarised part. Real code also adds the summary to the rules. Now run it on a real database, with a fake model that only counts what it was given:
+The history starts after the summarised part. Real code also adds the summary to the rules and marks an empty answer as failed. Now run it on a real database, with a fake model that only counts what it was given:
 
 ```python
 async def fake_model(history):

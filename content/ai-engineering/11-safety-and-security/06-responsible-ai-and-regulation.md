@@ -87,7 +87,7 @@ High risk and transparency can also apply together.
 
 | Class | Examples |
 | --- | --- |
-| **Prohibited** | Social scoring; reading emotions at work or in school; since December 2026, tools that make fake nude images of real people |
+| **Prohibited** | Social scoring; reading emotions at work or in school; since December 2026, tools that make intimate images of real people without their consent |
 | **High risk** | Choosing job applicants, school admission, exam grading, creditworthiness, parts of medical products |
 | **Transparency duties** | Chatbots, generated images, audio, video and text |
 | **Minimal** | Spam filter, product search, most internal tools |
@@ -107,7 +107,7 @@ The dates changed in July 2026, when a law known as the **Digital Omnibus** move
 | 2 December 2027 | High-risk rules for areas such as hiring, education, credit |
 | 2 August 2028 | High-risk rules for AI inside regulated products |
 
-For breaking the transparency duties, fines go up to 15 million euros or 3% of worldwide turnover. For small companies, the lower of the two is the limit.
+For breaking the transparency duties, fines go up to 15 million euros or 3% of worldwide turnover, whichever is higher. For small companies, it's whichever is lower.
 
 ### Two roles: provider and deployer
 
@@ -160,8 +160,9 @@ POSTCODES = ["11111", "22222"]
 CASES = ["In the science club", "In the science club, plays violin", "Likes football"]
 
 def flips(field: str, values: list[str], limit: int = 6) -> str:
+    others = {"name": NAMES, "postcode": POSTCODES} | {field: [""]}
     changed = total = 0
-    for activities, name, postcode in product(CASES, NAMES, POSTCODES):
+    for activities, name, postcode in product(CASES, *others.values()):
         facts = dict(name=name, postcode=postcode, activities=activities)
         results = {scripted_score(BASE.format(**facts | {field: v})) >= limit
                    for v in values}
@@ -174,8 +175,8 @@ print(flips("postcode", POSTCODES))
 ```
 
 ```text
-name: decision changes in 0 of 18 cases
-postcode: decision changes in 6 of 18 cases
+name: decision changes in 0 of 6 cases
+postcode: decision changes in 3 of 9 cases
 ```
 
 The name has no influence, the postcode has. The best repair is simple: **the model doesn't get the postcode**, because the task doesn't need it. With a real model, run each variant several times, since answers vary by themselves, and compare the change with that normal noise.

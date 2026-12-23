@@ -186,7 +186,9 @@ from collections.abc import AsyncIterator
 import redis.asyncio as redis
 
 log = logging.getLogger("chat")
-cache = redis.from_url(os.environ["REDIS_URL"], decode_responses=True)
+# longer than the 10 s blocking read below: the default is only 5 s
+cache = redis.from_url(os.environ["REDIS_URL"], decode_responses=True,
+                       socket_timeout=15)
 
 
 async def write_answer(answer_id: uuid.UUID, pieces: AsyncIterator[str]) -> None:
@@ -271,8 +273,9 @@ async def stop(answer: Annotated[Message, Depends(own_answer)]):
 async def events(answer: Annotated[Message, Depends(own_answer)],
                  after: Annotated[str, Query(pattern=r"^\d+(-\d+)?$")] = "0"):
     key = f"answer:{answer.id}"
+    wait = 10_000 if answer.status == "writing" else 1  # milliseconds
     while True:
-        batch = await cache.xread({key: after}, block=10_000)
+        batch = await cache.xread({key: after}, block=wait)
         if not batch:  # silence: is the worker still writing?
             async with Db() as db:
                 row = await db.get(Message, answer.id)
@@ -367,6 +370,7 @@ class ChatController extends ChangeNotifier {
   final messages = <ChatMessage>[]; // id, text, status, lastEvent
   StreamSubscription<ChatEvent>? _events;
   Timer? _paint;
+  bool _closed = false;
 
   Future<void> send(String text) async {
     final mine = ChatMessage.mine(id: const Uuid().v4(), text: text);
@@ -395,6 +399,7 @@ class ChatController extends ChangeNotifier {
 
 ```dart
   void _follow(ChatMessage answer) {
+    if (_closed) return; // the user left while we were sending
     _events?.cancel();
     _events = api.events(answer.id, after: answer.lastEvent).listen((event) {
       switch (event) {
@@ -423,7 +428,13 @@ class ChatController extends ChangeNotifier {
   }
 
   @override
+  void notifyListeners() {
+    if (!_closed) super.notifyListeners();
+  }
+
+  @override
   void dispose() {
+    _closed = true;
     _life.dispose();
     _events?.cancel();
     _paint?.cancel();
@@ -597,7 +608,7 @@ I ask which kind of "twice". The same text repeated inside one bubble points to 
 
 For the second kind I check the database: two answers with near times and two different question ids mean that the app creates a new id on each retry. I'd look at the release diff for exactly that, and at networks with timeouts, because there it happens most.
 
-The quick fix is on the server, since an app update takes days: ignore a question with the same text in the same chat within a few seconds. Then comes the real fix in the app, with a test that loses the response on purpose.
+The quick fix is on the server, since an app update takes days: for the same text in the same chat within a minute or two, return the id of the first answer. Then comes the real fix in the app, with a test that loses the response on purpose.
 
 > [!SENIOR]
 > In this topic you have an advantage over most backend engineers: say what the phone really does. Suspension, network change, killed app, expired token, push that never comes. Then show which part of the server design answers each one.

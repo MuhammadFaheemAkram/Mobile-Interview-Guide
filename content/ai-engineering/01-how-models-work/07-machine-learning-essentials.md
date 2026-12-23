@@ -233,11 +233,11 @@ threshold  alarms  precision  recall   F1
       0.8      56        98%     55%  71%
 ```
 
-The model is the same in every row. Only the threshold moved. 0.5 is a default, not a law: here 0.3 finds more fraud and also has the best F1. Choose the threshold on validation data. This short example uses one held-out set for both, which is fine for learning but not for a release.
+The model is the same in every row. Only the threshold moved. 0.5 is a default, not a law: here 0.3 finds more fraud than 0.5 and has the best F1. (If a threshold raises no alarm at all, `tp + fp` is zero, so real code must handle that case.) Choose the threshold on validation data. This short example uses one held-out set for both, which is fine for learning but not for a release.
 
 ### A text classifier, and a leak
 
-Now the delivery messages. `TfidfVectorizer` turns text into numbers: each word becomes a feature, and rare words weigh more than common ones. We build 90 messages from 18 wordings and 5 nouns.
+Now the delivery messages. `TfidfVectorizer` turns text into numbers: each word becomes a feature, and rare words weigh more than common ones. We build 90 messages from 18 wordings and 5 nouns. `alpha` sets how strongly large weights are punished. It needs scikit-learn 1.10. Older versions use `C`, which is 1 divided by `alpha`.
 
 ```python
 import random

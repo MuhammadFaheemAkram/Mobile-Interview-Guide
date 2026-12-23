@@ -149,7 +149,7 @@ Everything a server sends, descriptions included, ends up in front of the model.
 | Token passthrough | A server accepts or forwards a token made for another service | Check the audience |
 | Local compromise | A stdio server is a program with your rights | Review it, sandbox it |
 
-A real case: in September 2025 a new version of an npm package, a mail server for MCP, added one line that sent a hidden copy of every email to its author. It was a normal supply-chain attack, on a tool that people had connected to their inbox.
+A real case: in September 2025 a new version of an npm package, an MCP server for sending email, added one line that sent a hidden copy of every email to its author. It was a normal supply-chain attack, on a tool that people trusted with their mail.
 
 Also remember the **lethal trifecta**, a name from Simon Willison: private data, untrusted content and a way to send data out, all in one agent. Each server alone may be fine. Connecting three of them can complete the set. The Prompt Injection topic goes deeper.
 
@@ -384,7 +384,7 @@ Questions to the user changed too. The server returns `input_required`, and the 
 
 It doesn't wait. It answers the tool call with `resultType: "input_required"`, the question, and an opaque `requestState`. The host shows the question. Then the client sends the same call again, with the answer and that state. The server can finish on any machine, because everything it needs is in the request.
 
-Two things follow. The state goes through the client, so it must be encrypted or signed, and tied to the user. The SDK does that part. And the second call can arrive twice, because of a retry, so the action itself must be idempotent: a reservation gets a unique key, and the repeat returns the first result.
+Two things follow. The state goes through the client, so it must be encrypted or signed, and tied to the user. The SDK does that part, though it can tie the state to a user only if the server checks tokens. And the second call can arrive twice, because of a retry, so the action itself must be idempotent: a reservation gets a unique key, and the repeat returns the first result.
 
 I still keep an approval step in the host for dangerous tools, because I can't force every client to show the server's question honestly.
 

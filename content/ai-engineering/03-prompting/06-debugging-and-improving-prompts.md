@@ -202,7 +202,8 @@ Only group A is a wording problem. The first change to the prompt:
 - Accept returns within 30 days.
 + Returns are possible within 30 days of delivery.
 + Sale items can't be returned for a change of mind, because they are sold
-+ at a final price. Damaged or wrong items can always be returned, sale or not.
++ at a final price. Damaged items, and items that we sent by mistake, can
++ always be returned, sale or not.
 ```
 
 The reason ("because they are sold at a final price") helps the model with cases that the rule doesn't name. The last sentence prevents the bug from the comparison above.

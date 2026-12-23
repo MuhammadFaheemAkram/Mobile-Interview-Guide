@@ -18,14 +18,14 @@ It looks like a simple proxy, and the first version is one. The interview is abo
 - The cost of a call is known only **after** the call.
 - It sees every prompt and holds every key. It's the most interesting target in the company.
 
+We use the nine steps of the AI System Design Framework topic.
+
 > [!NOTE]
 > **Coming from mobile or backend:** it's an API gateway, plus a prepaid card. Authentication, rate limits and routing are the same as always. New are the long streams, a price per word, and the fact that switching to another supplier changes the *content* of the answer.
 
 The One Interface, Several Providers topic covers adapters inside one app. Here the question is a shared service for a company.
 
-## Requirements and quality target
-
-### Questions I would ask first
+## Step 1: Clarify and scope
 
 | Question | Assumption here |
 | --- | --- |
@@ -40,7 +40,7 @@ The One Interface, Several Providers topic covers adapters inside one app. Here 
 
 **Out of scope:** prompt editing, an agent framework, a chat app for employees. A gateway that also becomes a framework is hard to leave and hard to change.
 
-### Targets
+## Step 2: Quality target
 
 | Kind | Target |
 | --- | --- |
@@ -52,7 +52,7 @@ The One Interface, Several Providers topic covers adapters inside one app. Here 
 
 The last line is the **quality target** of this design. The gateway doesn't write answers. Its quality means that it changes nothing by accident: no lost field, no cut stream, no missing stop reason.
 
-## Estimates
+## Step 3: Estimates
 
 The prices are round examples: $0.50 per million input tokens and $2.50 per million output tokens, as an average over all models.
 
@@ -91,9 +91,33 @@ What follows from these numbers:
 3. **Storing all texts is almost 40 times more data than the usage rows,** and it's the dangerous part. So texts aren't stored by default.
 4. **A gateway makes uptime worse,** unless it brings a second provider with it. That is the strongest argument for fallback.
 
-## API
+## Step 4: Shape and architecture
 
-### Two doors
+```mermaid
+flowchart TD
+  A["120 apps"] --> G["Gateway: 3 or more copies"]
+  G --> P["Model providers"]
+  G <--> R["Redis: budgets, limits"]
+  G --> Q["Usage events"]
+  Q --> D["Postgres: usage, teams, aliases"]
+  D -->|config, refreshed| G
+```
+
+One call, step by step:
+
+1. Check the key, the data rules and the **alias**, which is our own name for a model.
+2. Reserve money and tokens.
+3. Choose a healthy target from the alias.
+4. Send the call with the real key, and pass every piece on as it arrives.
+5. Read the token counts at the end, correct the reservation, and send a usage event.
+
+**The hot path needs only memory and one or two Redis calls.** Postgres is behind a queue. If it's down for ten minutes, calls continue and the events wait.
+
+## Step 5: API and data model
+
+### API
+
+#### Two doors
 
 **Door 1: pass-through.** The gateway offers each provider's own API under its own address. The app keeps the official SDK and changes only the address and the key:
 
@@ -119,13 +143,13 @@ reply = chat.responses.create(model="support-small", input="Hello")
 
 Most calls take door 1. A gateway that forces everything through one common format is always some months behind the providers. Teams then go around it.
 
-### Names that we own
+#### Names that we own
 
 `support-small` isn't a real model. It's an **alias**: a name that points to a model, its settings and its backup. When a provider retires a model, one entry changes and not 120 apps.
 
 But an alias must not change silently, since a new model answers differently. The alias has an owner and versions. More on that in the evals part.
 
-## Data model
+### Data model
 
 ```python
 import hashlib, os, secrets
@@ -162,7 +186,7 @@ class AliasVersion(Base):
     __tablename__ = "alias_versions"
     alias: Mapped[str] = mapped_column(primary_key=True)
     version: Mapped[int] = mapped_column(primary_key=True)
-    targets: Mapped[dict] = mapped_column(JSONB)   # ordered models and settings
+    targets: Mapped[list] = mapped_column(JSONB)   # models and settings, in order
     live: Mapped[bool] = mapped_column(default=False)
     approved_by: Mapped[str | None]
 
@@ -228,33 +252,13 @@ itinerary-bot
 401 unknown key
 ```
 
-In production each gateway process keeps these rows in memory for about 30 seconds. So a revoked key stops working within half a minute, and a short database outage isn't noticed.
+In production each gateway process keeps these rows in memory and refreshes them every 30 seconds. So a revoked key stops working within half a minute. If Postgres doesn't answer, the process goes on with the rows it has.
 
-## High-level architecture
+## Step 6: Deep dives
 
-```mermaid
-flowchart TD
-  A["120 apps"] --> G["Gateway: 3 or more copies"]
-  G --> P["Model providers"]
-  G <--> R["Redis: budgets, limits"]
-  G --> Q["Usage events"]
-  Q --> D["Postgres: usage, teams, aliases"]
-  D -->|config, refreshed| G
-```
+### Deep dive 1: a budget that holds
 
-One call, step by step:
-
-1. Check the key, the alias and the data rules.
-2. Reserve money and tokens.
-3. Choose a healthy target from the alias.
-4. Send the call with the real key, and pass every piece on as it arrives.
-5. Read the token counts at the end, correct the reservation, and send a usage event.
-
-**The hot path needs only memory and one or two Redis calls.** Postgres is behind a queue. If it's down for ten minutes, calls continue and the events wait.
-
-## Deep dive 1: a budget that holds
-
-### Why counting afterwards fails
+#### Why counting afterwards fails
 
 Suppose a team has $1 left, and 200 large calls of 15 cents each arrive at once. Each checks "is there money left?", sees yes, and starts. Together they cost $30. You need the same pattern as a hotel deposit: **reserve the highest possible cost first, correct it at the end.**
 
@@ -323,7 +327,7 @@ Read it line by line. Two calls fit, the third doesn't. The first call ends chea
 
 **Redis is the fast copy, the usage table is the truth.** A job compares both every few minutes and once a day against the provider's cost report.
 
-### What a team sees at the limit
+#### What a team sees at the limit
 
 A hard stop at 100% on a Friday evening makes enemies. So: a message to the team at 50% and 80%, a choice per app at 100% (stop, or continue with a cheaper alias), and a button for the platform team that raises the limit for 24 hours.
 
@@ -341,9 +345,9 @@ The error must be clear, so nobody retries it:
 
 The popular SDKs retry a 429 by themselves. Use another status for this case (402 fits), or send the header `x-should-retry: false`, which the OpenAI and Claude SDKs respect.
 
-## Deep dive 2: streams and fallback
+### Deep dive 2: streams and fallback
 
-### Switch only before the first word
+#### Switch only before the first word
 
 When a provider fails before it has sent anything, the gateway can try the next one, and the app notices only a small delay. After the first word has reached the user, it's too late. A second model would start a different sentence.
 
@@ -414,10 +418,10 @@ The error in the middle is a visible event, not a silent end. Otherwise the app 
 Three details for the real version:
 
 - **Large reasoning models may think for minutes** before the first text. The first-byte limit belongs to the alias, not to the gateway.
-- **If the app disconnects, cancel the provider call.** Otherwise you pay for text that nobody reads. Then settle with the tokens produced so far.
+- **If the app disconnects, cancel the provider call.** Otherwise you pay for text that nobody reads. Then settle with the tokens produced so far. The short code above needs `contextlib.aclosing` around each stream for this.
 - **Turn off response buffering** in every proxy on the way, and allow long idle times. The Deploying AI Services topic has the settings.
 
-### Skip what is broken
+#### Skip what is broken
 
 When a provider has been failing for a minute, new calls shouldn't wait for its timeout. A **circuit breaker** remembers recent failures and skips the target for a while:
 
@@ -452,11 +456,11 @@ Only provider problems count as failures: timeouts, overload, 5xx. A 400 comes f
 
 After the pause, let only a few test calls through, not the whole crowd at once.
 
-### Who retries?
+#### Who retries?
 
 The app's SDK retries twice, the gateway tries again, and the gateway's own SDK too. Three layers with three attempts each make 27 calls during an outage. Decide on **one** layer. Here it's the gateway: it knows the health of all targets. It sends `x-should-retry: false` after its own attempts.
 
-### Sharing the provider's limit
+#### Sharing the provider's limit
 
 All apps share one token limit per minute at the provider. A nightly job can eat it and slow down the customer chat.
 
@@ -468,9 +472,9 @@ All apps share one token limit per minute at the provider. A nightly job can eat
 
 Each key has a class and a guaranteed share. Bulk work also gets a push towards the providers' batch APIs, which cost half.
 
-## Deep dive 3: data rules and logs
+### Deep dive 3: data rules and logs
 
-### Where may this text go?
+#### Where may this text go?
 
 Each alias target has a list of data classes that it's approved for. The key says what kind of data the app handles. A small function compares them, and it's applied to **fallback targets too**:
 
@@ -498,7 +502,7 @@ print(allowed(["hosted-b"], "personal", None))
 
 The second result is empty, so the call fails with a clear message. That is correct. A fallback that quietly sends patient data to a provider without a contract is worse than an outage.
 
-### What to log
+#### What to log
 
 | Data | Default | Why |
 | --- | --- | --- |
@@ -509,13 +513,13 @@ The second result is empty, so the call fails with a clear message. That is corr
 
 "Can we just keep everything for later?" is the question to be ready for. A central copy of all prompts holds contracts, health questions and pasted passwords from the whole company. Its value for debugging is real, so let each team store its own traces under its own rules.
 
-### Caching
+#### Caching
 
 Keep it modest. Provider-side prompt caching works through door 1 without help, as long as the gateway doesn't change the start of the prompt.
 
 A cache for complete answers is optional per alias. Its key contains the team, the alias version and the exact request. Without the team in the key, one department can read the answers of another.
 
-## Evals plan
+## Step 7: Evals
 
 The gateway's own quality is checked by **conformance tests**. They send the same request directly and through the gateway to a recorded provider, and compare: text, tool calls, stop reason, token counts, errors, stream order. They run for each provider and SDK version, on every change.
 
@@ -529,7 +533,7 @@ The quality of the *answers* belongs to the teams. The gateway offers a process:
 
 Small teams have no test set at first. Then the rule is: no automatic fallback to another provider. They get a clear error, and that is honest.
 
-## Failure modes
+## Step 8: Failures, safety and privacy
 
 | Failure | Behaviour |
 | --- | --- |
@@ -545,9 +549,21 @@ Small teams have no test set at first. Then the rule is: no automatic fallback t
 > [!WARNING]
 > Test the total failure of the gateway itself. Important apps need a plan for that day, for example a sealed direct key that they can switch on. If nobody has practised it, it doesn't exist.
 
-## Safety, build or buy
+### Safety
 
 **Security basics:** private network only, admin access with single sign-on, provider keys from a secret store, and separate provider projects per environment. Revoking one virtual key takes a minute and disturbs one app.
+
+## Step 9: Operate, roll out, wrap up
+
+**Watch:** added delay (total minus provider time), errors per provider and per app, open breakers, share of fallback answers, token use against the provider limit, the difference between our cost and the invoice, and calls without an output limit.
+
+**Rollout:**
+
+1. **Report first.** Import the provider invoices and tag them by key. Teams see their cost before any rule exists.
+2. **One friendly team** moves to pass-through. It changes an address and a key.
+3. **New apps** start on the gateway. Old ones move, the biggest spenders first.
+4. **Budgets as warnings** for one month, then as limits.
+5. **Old direct keys are deleted,** with a date that was announced early.
 
 ### Build or buy?
 
@@ -564,18 +580,6 @@ The year 2026 also showed the risk. In March, two versions of the LiteLLM packag
 
 > [!SENIOR]
 > The hard part is not technical. If the gateway is slower, stricter or older than calling the provider directly, teams will avoid it. Make it the *easier* way: a key in two minutes, a cost page that team leads really use, and new provider features on day one. Then block the direct way.
-
-## Observability and rollout
-
-**Watch:** added delay (total minus provider time), errors per provider and per app, open breakers, share of fallback answers, token use against the provider limit, the difference between our cost and the invoice, and calls without an output limit.
-
-**Rollout:**
-
-1. **Report first.** Import the provider invoices and tag them by key. Teams see their cost before any rule exists.
-2. **One friendly team** moves to pass-through. It changes an address and a key.
-3. **New apps** start on the gateway. Old ones move, the biggest spenders first.
-4. **Budgets as warnings** for one month, then as limits.
-5. **Old direct keys are deleted,** with a date that was announced early.
 
 ## Pitfalls and interview traps
 
@@ -694,7 +698,7 @@ I'd split the difference by provider, model and day, because one number hides th
 
 The usual suspects: calls that go around the gateway with old keys, so I compare the list of active keys at the provider. Cancelled streams, where we recorded nothing but the provider counted tokens. Retries inside an SDK that we don't see. Cache writes or thinking tokens that our price table ignores. Fees for tools such as web search. And a price that changed while our table didn't.
 
-I'd fix the biggest one first and add a daily comparison with an alert at 2%.
+I'd fix the biggest one first and add a daily comparison with an alert at 1%, which is our target.
 
 Until then, I tell the teams that the numbers are 12% too low. A cost report that people don't believe is worthless, and hiding the gap makes that worse.
 

@@ -275,7 +275,7 @@ from sqlalchemy.dialects.postgresql import insert
 async def sync_vectors(session: AsyncSession, article: Article) -> int:
     stmt = select(ArticleVector.part, ArticleVector.content_hash).where(
         ArticleVector.article_id == article.id, ArticleVector.model == MODEL)
-    known = dict((await session.execute(stmt)).tuples().all())
+    known = dict((await session.execute(stmt)).all())
     changed = 0
     for part, content in {"title": article.title, "body": article.body}.items():
         if known.get(part) == digest(content):
@@ -298,7 +298,7 @@ async def main():
 asyncio.run(main())
 ```
 
-The unique constraint is what makes two parallel imports safe: the second one updates the row and doesn't add a duplicate.
+The unique constraint is what makes two parallel imports safe: the second one updates the row and doesn't add a duplicate. With a real model, find the changed parts first, call the API, and only then open the transaction that writes.
 
 ### Related articles without a model call
 
@@ -316,7 +316,7 @@ async def related(session: AsyncSession, article_id: int, k: int = 1):
         select(Article.title)
         .join(ArticleVector, Article.id == ArticleVector.article_id)
         .where(ArticleVector.part == "title", ArticleVector.model == MODEL)
-        .where(Article.id != article_id)
+        .where(Article.id != article_id, Article.published)
         .order_by(ArticleVector.embedding.cosine_distance(source))
         .limit(k)
     )

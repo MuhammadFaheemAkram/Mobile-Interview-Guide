@@ -146,9 +146,9 @@ DAYS = ["monday", "tuesday", "wednesday", "thursday", "friday",
 
 def resolve(text: str, sent: date) -> date | None:
     words = text.lower().split()
-    if "today" in words:
+    if words == ["today"]:            # not "the day after tomorrow"
         return sent
-    if "tomorrow" in words:
+    if words == ["tomorrow"]:
         return sent + timedelta(days=1)
     if len(words) == 2 and words[0] in ("this", "next") and words[1] in DAYS:
         ahead = (DAYS.index(words[1]) - sent.weekday()) % 7 or 7
@@ -185,7 +185,8 @@ The bigger danger is reading: "1.250" is more than a thousand in Berlin and a bi
 ```python
 class InvoiceTotal(BaseModel):
     as_written: str = Field(description="Total exactly as printed, e.g. '1.250,50 €'")
-    amount: str = Field(description="Same total with a dot for decimals: '1250.50'")
+    amount: str = Field(pattern=r"^-?\d+(\.\d+)?$",
+                        description="Same total with a dot for decimals: '1250.50'")
     currency: Literal["EUR", "USD", "GBP", "other", "not_stated"]
 
 def to_decimal(total: InvoiceTotal) -> Decimal | None:
@@ -214,7 +215,8 @@ import re
 
 def quote_exists(quote: str | None, source: str) -> bool:
     clean = lambda s: re.sub(r"\s+", " ", s).strip().casefold()
-    return bool(quote) and clean(quote) in clean(source)
+    wanted = clean(quote or "")          # an empty quote proves nothing
+    return bool(wanted) and wanted in clean(source)
 
 message = "Hi! 2 or 3 of us want to go to\nLisboa next Friday"
 print(quote_exists("go to Lisboa", message))        # -> True

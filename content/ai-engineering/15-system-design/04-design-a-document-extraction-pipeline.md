@@ -247,12 +247,16 @@ def clean(number: str) -> str:
 
 def book(db: Session, doc: Document, supplier: Supplier, draft: dict,
          accepted_by: str) -> str:
-    if draft["iban"].replace(" ", "") != supplier.iban:
+    number = clean(draft["number"] or "")
+    if not number:                               # else all of these look the same
+        doc.state = "review"
+        return "review: no invoice number"
+    if (draft["iban"] or "").replace(" ", "") != supplier.iban:
         doc.state = "review"
         return "review: bank account is not the confirmed one"
     new_id = db.scalar(insert(Invoice).values(
         customer_id=doc.customer_id, supplier_id=supplier.id,
-        number=clean(draft["number"]), total_cents=draft["total_cents"],
+        number=number, total_cents=draft["total_cents"],
         document_id=doc.id, accepted_by=accepted_by,
     ).on_conflict_do_nothing().returning(Invoice.id))
     if new_id:
@@ -260,8 +264,7 @@ def book(db: Session, doc: Document, supplier: Supplier, draft: dict,
         return "booked"
     old = db.scalar(select(Invoice).where(
         Invoice.customer_id == doc.customer_id,
-        Invoice.supplier_id == supplier.id,
-        Invoice.number == clean(draft["number"])))
+        Invoice.supplier_id == supplier.id, Invoice.number == number))
     if old is None or old.document_id == doc.id:
         return "already booked"                  # the same job ran twice
     same = old.total_cents == draft["total_cents"]
@@ -304,7 +307,7 @@ A changed account is never accepted by comparing the letterhead. Someone calls t
 
 ### Deep dive 3: the end of the month
 
-On normal days 60,000 documents arrive. At the end of the month, 200,000 a day. There are three ways to deal with it: build for the peak, let people wait, or sort the work.
+On a normal working day 80,000 documents arrive. On the last two days of the month, 200,000 a day. There are three ways to deal with it: build for the peak, let people wait, or sort the work.
 
 We sort. Two **lanes** (queues) share the same workers. The urgent lane always goes first. How long does the normal lane wait?
 
@@ -505,7 +508,7 @@ Afterwards I ask why our gates missed it. Probably the fixed set had no invoices
 
 ### Q12. Would you run your own model instead of paying a provider?
 
-I'd calculate before I have an opinion. We pay about $12,000 a month at most. Our own servers with enough power for the month-end peak, plus an engineer who cares for them, cost more than that in most cases. So price alone isn't a reason.
+I'd calculate before I have an opinion. We pay about $12,000 a month for each reading of all documents, and half of that as batch. Our own servers with enough power for the month-end peak, plus an engineer who cares for them, cost more than that in most cases. So price alone isn't a reason.
 
 Good reasons would be customers who don't allow documents to leave our environment, or a narrow, stable task where a smaller tuned model is clearly better. After a year we'd have millions of corrected invoices, and that is excellent training data.
 
@@ -549,7 +552,7 @@ two readers                23,600   240,000    68,400   332,000
 second one when useful     20,650   240,000    68,400   329,050
 ```
 
-The second reader costs $11,800 and saves about $85,000 a month. The repair cost is larger than the whole model bill, although only 1 in 400 accepted invoices was wrong.
+The second reader costs $11,800 a month. After that cost, the total still falls by about $85,000. The repair cost is larger than the whole model bill, although only 1 in 400 accepted invoices was wrong.
 
 The cheaper version: if a check has already failed, the invoice goes to a person anyway, so the second reading is useless. In this example that is a quarter of the documents. It saves another $3,000. That is nice, but not important, so do it second.
 

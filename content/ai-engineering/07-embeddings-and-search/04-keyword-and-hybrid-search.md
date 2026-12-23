@@ -266,6 +266,8 @@ hinge WX-4470
 
 Exactly the two failures from the overview. Keyword search finds nothing for "fridge", and vector search returns the wrong hinge, with full confidence.
 
+In `by_vector`, `Note.id` as second sort key keeps this small demo stable. Remove it when you add a vector index: with it, Postgres sorts the whole table and ignores the index.
+
 ### RRF in Python
 
 ```python
@@ -496,7 +498,7 @@ I measure the parts separately: the embedding call for the question, the vector 
 
 In the database I use `EXPLAIN ANALYZE` on each half. A typical problem is the keyword half with common words: "washing machine" matches 100,000 rows, and `ts_rank` must read the tsvector of every one of them to sort. I limit it, for example by dropping very common words, adding a filter, or requiring two matching words.
 
-For the vector half I check that the index is used. Running the halves in parallel also helps, but then each request takes two connections from the pool, so I do that last.
+For the vector half I check that the index is used, and that `hnsw.ef_search` is at least the pool size of 50. Running the halves in parallel also helps, but then each request takes two connections from the pool, so I do that last.
 
 > [!SENIOR]
 > Plan the degraded mode too. If the embedding provider is slow or down, return keyword results alone after the timeout. A slightly worse list in 100 ms is better than an error page, and hybrid gives you this fallback for free.

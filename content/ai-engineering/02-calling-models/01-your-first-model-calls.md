@@ -328,7 +328,7 @@ One summary costs less than a tenth of a cent. A clinic with 200 messages a day 
 | 404 | Typo in the model id, or a retired model | Check the provider's model list |
 | 400 on `max_tokens` | Claude needs it | Add it |
 | 400 on `temperature` | Current model rejects it | Remove it |
-| 429 on the first call | No credit on the account | Add credit, don't retry |
+| 429 or 402 on the first call | No credit on the account | Add credit, don't retry |
 | 200 with empty text | Limit used up by thinking | Raise the limit or lower the effort |
 
 The 400 on `temperature` is common, because old tutorials set it in every example. **Temperature** is a setting for how random the choice of words is. Many current models no longer accept it.
@@ -554,7 +554,7 @@ Changes, in this order:
 3. A hard monthly limit at the provider for this project, for example $200.
 4. Shorter input, and a cheaper model if the quality holds.
 
-The total limit comes first, because it is the only one that a clever script can't walk around.
+The total limit comes first, because a clever script can't walk around it, and it acts on the same day.
 
 ## Recap
 

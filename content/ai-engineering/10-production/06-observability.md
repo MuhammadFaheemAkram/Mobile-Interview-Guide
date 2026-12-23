@@ -217,7 +217,7 @@ It should arrive on Tuesday.
 Start from what the customer gives you, the conversation, and print its trace as a tree.
 
 ```python
-def trace_of(chat_id: str) -> list:
+def trace_of(chat_id: str) -> list:             # here: one run per chat
     spans = memory.get_finished_spans()
     root = next(s for s in spans
                 if s.attributes.get("gen_ai.conversation.id") == chat_id)

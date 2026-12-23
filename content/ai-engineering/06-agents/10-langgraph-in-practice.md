@@ -141,7 +141,7 @@ paused = graph.invoke({"report": "broken TV", "value": 900}, config)
 print(paused["__interrupt__"][0].value["question"])
 print("waiting at", graph.get_state(config).next)
 
-done = graph.invoke(Command(resume=True), config)      # hours later, any server
+done = graph.invoke(Command(resume=True), config)      # maybe hours later
 print(done["log"])
 ```
 
@@ -202,7 +202,7 @@ The pickup was booked once, because that step was already saved. The input `None
 
 For short problems you don't need this. Give the node its own retry: `add_node(notify, retry_policy=RetryPolicy(max_attempts=3))`, with `RetryPolicy` from `langgraph.types`. Pass `retry_on` as well. By default some errors are never retried, and Python's own `TimeoutError` is one of them.
 
-But be exact in an interview: this isn't "exactly once". If the process dies **inside** `book_pickup`, after the booking and before the save, the node runs again. So each node with a side effect still needs an idempotency key, for example the thread id plus the node name.
+But be exact in an interview: this isn't "exactly once". If the process dies **inside** `book_pickup`, after the booking and before the save, the node runs again. So each node with a side effect still needs an idempotency key, for example the thread id plus the node name, and a counter if the node is in a loop.
 
 ### Step 4: Parallel work with `Send`
 
@@ -281,7 +281,7 @@ agent = create_agent(
     checkpointer=InMemorySaver())
 ```
 
-The approval works like the pause from Step 2, because it is the same mechanism:
+A real `refund` also checks in code that the parcel belongs to this customer and that the amount is allowed. The approval works like the pause from Step 2, because it is the same mechanism:
 
 ```python
 config = {"configurable": {"thread_id": "chat-5"}}

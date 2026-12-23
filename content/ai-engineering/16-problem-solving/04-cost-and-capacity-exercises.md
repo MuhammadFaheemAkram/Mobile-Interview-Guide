@@ -116,7 +116,7 @@ In your head: the average turn carries half of the final history. So 30 turns x 
 
 A window almost halves the price, but the tutor forgets the pupil's name after six exchanges. A summary of 200 tokens in the prompt repairs most of that and costs about 6,000 input tokens for the whole chat.
 
-Also mention the alternative. With prompt caching, the full history costs a tenth on each new turn, and nothing is forgotten. A window that moves on every turn **breaks** that cache. So decide for one of the two, or cut rarely and in large steps.
+Also mention the alternative. With prompt caching, the repeated history costs about a tenth of the input price on each new turn, and nothing is forgotten. A window that moves on every turn **breaks** that cache. So decide for one of the two, or cut rarely and in large steps.
 
 ### Q3. Which cache lifetime?
 
@@ -178,7 +178,9 @@ break-even: 90% sent on
 
 The same quality for about a third of the price. On cost alone, the cascade wins until 90% of the tasks go to the large model.
 
-But look at the three failures that slip through. The quality of a cascade depends on the **check**, not on the small model. If the check caught only 5 of the 18 failures, quality would fall far below the large model.
+One assumption is hidden in the 96: that the large model is as good on these 25 tasks as on all tasks. They are the harder ones, so measure it on them.
+
+Also look at the three failures that slip through. The quality of a cascade depends on the **check**, not on the small model. If the check caught only 5 of the 18 failures, quality would fall far below the large model.
 
 And 25% of the users wait for two calls. If speed matters, that may decide against it.
 

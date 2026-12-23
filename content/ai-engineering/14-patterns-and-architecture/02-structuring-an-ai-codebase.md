@@ -155,8 +155,8 @@ HOURLY = 40
 async def make_quote(report: str, drafter: QuoteDrafter) -> dict:   # service.py
     draft = await drafter.draft(report)
     unknown = [p for p in draft.parts if p not in PRICES]
-    if unknown:
-        raise NeedsPerson(f"unknown parts: {unknown}")
+    if unknown or not draft.parts:                # no parts: not a quote
+        raise NeedsPerson(f"no parts, or unknown ones: {unknown}")
     total = sum(PRICES[p] for p in draft.parts) + draft.hours * HOURLY
     return {"device": draft.device, "total": total, "version": drafter.version}
 ```
@@ -250,7 +250,7 @@ async def create_quote(
         return {"total": None, "note": "A colleague will send you the quote."}
 ```
 
-In `main.py`, the lifespan function creates one `AsyncOpenAI` client, loads the prompts and sets `app.state.drafter`. One client for the whole process, so connections are reused.
+In `main.py`, the lifespan function calls a small factory in `ai/`. It creates one `AsyncOpenAI` client, loads the prompts and returns the drafter for `app.state.drafter`. So `main.py` needs no SDK import. One client for the whole process, so connections are reused.
 
 ### The test
 
@@ -488,7 +488,8 @@ This script answers questions about repair status. List what goes where, and in 
 ```python
 import openai, sqlite3
 from fastapi import FastAPI
-app, db = FastAPI(), sqlite3.connect("shop.db")
+app = FastAPI()
+db = sqlite3.connect("shop.db", check_same_thread=False)
 
 @app.get("/ask")
 def ask(q: str, customer: int):
@@ -508,7 +509,7 @@ def ask(q: str, customer: int):
 | "Over 14 days: 10% off" | `status/service.py`, as code |
 | "You are nice", facts, format | `status/prompts/answer.md` |
 | SDK call, timeout, output limit | `ai/` adapter |
-| Client creation | `main.py`, once |
+| Client creation | A factory in `ai/`, called once by `main.py` |
 
 **Before anything moves, two things are urgent.** `customer` comes from the URL, so anyone can read anyone's repairs. It must come from the login. And the SQL is built from text. Here the type `int` prevents an injection, but use a parameter anyway, because the next field will be a string.
 

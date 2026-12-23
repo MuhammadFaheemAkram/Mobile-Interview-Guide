@@ -37,7 +37,7 @@ Interviewers use patterns to see two skills. Can you name the problem before the
 flowchart TD
   A["Feature code"] --> B["Guards: chain of responsibility"]
   B --> C["Choice of model: strategy"]
-  C --> D["Trace, cache, retry, breaker: decorators"]
+  C --> D["Trace, cache, breaker, retry: decorators"]
   D --> E["Provider: adapter"]
   A --> F["Prompts: repository"]
   A --> G["Actions: commands"]
@@ -193,7 +193,7 @@ print(run_guards(Ask("", "Call me: +44 20 7946 0958, ok?"), GUARDS).text)
 # -> Call me: [phone], ok?
 ```
 
-Each guard is a function with its own test. The **order** is visible in one list: free checks first, a paid moderation call last.
+The phone pattern is short on purpose and misses numbers with hyphens or brackets. The Privacy and Data Handling topic has a better one. Each guard is a function with its own test. The **order** is visible in one list: free checks first, a paid moderation call last.
 
 ### 4. Decorator: behaviour around a call
 
@@ -601,7 +601,7 @@ Six wishes arrive from the library's staff. For each one, name the pattern that 
 
 Points to say out loud:
 
-- For number 1, each model gets its own breaker and retry: `Fallback(Breaker(Retry(a)), Breaker(Retry(b)))`. When `a` is down, the switch takes no time. The One Interface, Several Providers topic has the code.
+- For number 1, each model gets its own breaker and retry: `Fallback(Breaker(Retry(a)), Breaker(Retry(b)))`. Once the breaker of `a` is open, the switch takes no time. The One Interface, Several Providers topic has the code.
 - For number 4, undo is a **new** action with its own check. A renewal can't be undone if another member has reserved the book since then.
 - Number 6 is the real test. A strong candidate notices that a cache, a chain or a better prompt would only hide a missing data source.
 

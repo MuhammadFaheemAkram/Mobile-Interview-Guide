@@ -143,7 +143,9 @@ class Desk:
                 p = Proposal.model_validate_json(reply.text)
             except ValidationError:
                 continue
-            if p.action == "ask":
+            if p.action == "handover":
+                break
+            if p.action == "ask" and p.text.strip():
                 return p.text
             if p.action == "book" and p.slot in self.free:   # the rule is in code
                 self.free.remove(p.slot)
@@ -196,14 +198,14 @@ def test_cut_json_gets_one_more_try():
     model = ScriptedModel(Reply('{"action": "bo', "cut"), says("book", "Fri 11:00"))
     assert Desk(model, list(FREE)).handle("Friday 11") == "Booked: Fri 11:00"
 
-def test_timeout_and_refusal_go_to_a_person():
-    for bad in (TimeoutError(), Reply("", "refused")):
-        model = ScriptedModel(bad)
+def test_these_go_to_a_person_at_once():
+    for step in (TimeoutError(), Reply("", "refused"), says("handover")):
+        model = ScriptedModel(step)
         assert Desk(model, list(FREE)).handle("Hello") == HANDOVER
         assert len(model.prompts) == 1          # no expensive second try
 
 for test in (test_books_a_free_slot, test_never_books_an_invented_slot,
-             test_cut_json_gets_one_more_try, test_timeout_and_refusal_go_to_a_person):
+             test_cut_json_gets_one_more_try, test_these_go_to_a_person_at_once):
     test()
     print("ok", test.__name__)
 ```
@@ -212,7 +214,7 @@ for test in (test_books_a_free_slot, test_never_books_an_invented_slot,
 ok test_books_a_free_slot
 ok test_never_books_an_invented_slot
 ok test_cut_json_gets_one_more_try
-ok test_timeout_and_refusal_go_to_a_person
+ok test_these_go_to_a_person_at_once
 ```
 
 Look at what the second test does **not** say. It doesn't claim that the model never invents a slot. It proves that nothing bad happens *when* it does. That's the kind of guarantee you can give a client.
@@ -279,7 +281,7 @@ print(seen[0])
 {'model': 'gpt-6-luna', 'input': 'Friday?', 'max_output_tokens': 300}
 ```
 
-The last line is the request that would have gone to the provider. Check it once per adapter, especially the output limit and the tools.
+The last line is the request that would have gone to the provider. Check it once per adapter, especially the output limit and the tools. This adapter is shortened: a complete one also reports a refusal and the status `failed`, each with its own test.
 
 The other two SDKs accept the same kind of client:
 

@@ -20,12 +20,12 @@ It sounds like one table and one query. The interview is about the rest:
 
 One surprise is worth saying early: **there may be no chat model in the main path at all.** An embedding model and a good ranking do most of the work.
 
+We use the nine steps of the AI System Design Framework topic.
+
 > [!NOTE]
 > **Coming from mobile or backend:** you know the front half: debounce, cancel the old request, keep the scroll position, show a skeleton. You also know list endpoints with filters. New here is that "matches" becomes "how close", so there is always a result, also when there shouldn't be one.
 
-## Requirements and quality target
-
-### Questions I would ask first
+## Step 1: Clarify and scope
 
 | Question | Assumption here |
 | --- | --- |
@@ -40,7 +40,7 @@ One surprise is worth saying early: **there may be no chat model in the main pat
 
 **Out of scope:** a shopping chat, ads, spelling suggestions while typing.
 
-### Targets with numbers
+## Step 2: Quality target
 
 A normal design stops at speed and uptime. An AI design also needs a **quality target**, because the system can be fast, green and wrong.
 
@@ -51,13 +51,13 @@ A normal design stops at speed and uptime. An AI design also needs a **quality t
 | Finding | recall@100 of at least 0.90 on the test set |
 | Order | nDCG@10 clearly better than today's search |
 | Hard limits | 0 results that break a filter |
-| Cost | Under $0.0005 per search |
+| Cost | Under $0.0001 per search |
 
 **Recall@100** asks: of all products that fit, how many are among the first 100 candidates? **nDCG@10** asks: are the best ones at the top of the first page? The Evaluating and Debugging RAG topic builds both in code.
 
 p95 means that 95 of 100 requests are faster than this.
 
-## Estimates
+## Step 3: Estimates
 
 Prices are from December 2026 for the embedding model ($0.02 per million tokens). The reranker price ($0.02 per million) and the small chat model ($0.10 in, $0.50 out) are also real examples from that month. Check them again before you use them.
 
@@ -96,11 +96,58 @@ halfvec(512): 2.1 GB
 What I conclude from this, out loud:
 
 1. **Embedding is nearly free.** So I can re-embed the catalogue when I change the text or the model.
-2. **A hosted reranker on every search is the biggest line.** It has to earn its place, or run only where it helps.
+2. **A hosted reranker on every search is the biggest line.** It uses up the whole cost target alone, so it has to earn its place or run only where it helps.
 3. **A chat model per search** costs the same order of money and, worse, adds hundreds of milliseconds. Only the difficult 5% should see one.
 4. **Memory decides the hardware.** With 512 half-precision dimensions, the vectors fit easily into the RAM of one machine. The index comes on top.
 
-## API
+## Step 4: Shape and architecture
+
+```mermaid
+flowchart TD
+  A["App"] --> S["Search API"]
+  S --> U["Understand the query"]
+  U --> K["Keyword search"]
+  U --> V["Vector search"]
+  K --> R["Merge and rank"]
+  V --> R
+  R --> A
+  A -->|events| L["Search log"]
+```
+
+And the slow side, which nobody waits for:
+
+```mermaid
+flowchart LR
+  P["Product changed"] --> O["Outbox"]
+  O --> W["Embedding worker"]
+  W --> D["Vectors in Postgres"]
+```
+
+One search has five steps:
+
+1. **Understand:** clean the text, find hard limits, make the query vector.
+2. **Retrieve:** keyword and vector search run at the same time, each returns about 100 candidates.
+3. **Merge** the two lists by rank.
+4. **Rank** with more signals: popularity, price, stock.
+5. **Log** what was shown.
+
+This is the **funnel**. Two million products become 200 candidates with cheap methods, and only these see the more expensive steps.
+
+### The time budget
+
+| Step | Budget (p95) |
+| --- | --- |
+| Network and API | 40 ms |
+| Query vector (cache hit 1 ms) | 90 ms |
+| Both searches, in parallel | 80 ms |
+| Rank and load product data | 50 ms |
+| Reserve | 40 ms |
+
+The query vector is the biggest part when it comes from a hosted API. People type the same things again and again, so a cache keyed by model name and cleaned query text helps a lot. If it isn't enough, a small open embedding model on your own server removes the network call.
+
+## Step 5: API and data model
+
+### API
 
 ```http
 GET /v1/search?q=keep+drinks+cold+at+picnic&max_price=50&limit=24 HTTP/1.1
@@ -125,7 +172,7 @@ Two details matter more than they look:
 | `GET /v1/home` | Personal suggestions |
 | `POST /v1/events` | Seen, clicked, added to basket, ordered |
 
-## Data model
+### Data model
 
 The product row is the truth. The vector is a **copy made from it**, so it lives in its own table and remembers what it was made from.
 
@@ -171,6 +218,7 @@ class ProductVector(Base):
 class SearchLog(Base):
     __tablename__ = "search_logs"
     id: Mapped[str] = mapped_column(primary_key=True)     # the search_id
+    user_id: Mapped[int | None]           # set to NULL after a few weeks
     query: Mapped[str]
     applied: Mapped[dict] = mapped_column(JSONB)
     shown: Mapped[list[int]] = mapped_column(ARRAY(Integer))
@@ -188,54 +236,11 @@ Base.metadata.create_all(engine)
 - `ranker` in the log says which version made the list. Without it, an A/B test can't be analysed.
 - With one table for two models, each model needs its own partial index in production. The Vector Indexes topic covers those.
 
-## High-level architecture
+## Step 6: Deep dives
 
-```mermaid
-flowchart TD
-  A["App"] --> S["Search API"]
-  S --> U["Understand the query"]
-  U --> K["Keyword search"]
-  U --> V["Vector search"]
-  K --> R["Merge and rank"]
-  V --> R
-  R --> A
-  A -->|events| L["Search log"]
-```
+### Deep dive 1: keeping the index right
 
-And the slow side, which nobody waits for:
-
-```mermaid
-flowchart LR
-  P["Product changed"] --> O["Outbox"]
-  O --> W["Embedding worker"]
-  W --> D["Vectors in Postgres"]
-```
-
-One search has five steps:
-
-1. **Understand:** clean the text, find hard limits, make the query vector.
-2. **Retrieve:** keyword and vector search run at the same time, each returns about 100 candidates.
-3. **Merge** the two lists by rank.
-4. **Rank** with more signals: popularity, price, stock.
-5. **Log** what was shown.
-
-This is the **funnel**. Two million products become 200 candidates with cheap methods, and only these see the more expensive steps.
-
-### The time budget
-
-| Step | Budget (p95) |
-| --- | --- |
-| Network and API | 40 ms |
-| Query vector (cache hit 1 ms) | 90 ms |
-| Both searches, in parallel | 80 ms |
-| Rank and load product data | 50 ms |
-| Reserve | 40 ms |
-
-The query vector is the biggest part when it comes from a hosted API. People type the same things again and again, so a cache keyed by model name and cleaned query text helps a lot. If it isn't enough, a small open embedding model on your own server removes the network call.
-
-## Deep dive 1: keeping the index right
-
-### What text do you embed?
+#### What text do you embed?
 
 Not the whole row. Price and stock change every hour and have no meaning. A useful text has the title, the category path, the important attributes and the start of the description.
 
@@ -262,7 +267,7 @@ def embed(text: str) -> list[float]:       # stand-in for a real model
 
 The small `MEANING` table plays the role of a real model here, so the example runs without a key. A real model has learned such relations from huge amounts of text.
 
-### Update only what changed
+#### Update only what changed
 
 A price update must not pay for a new embedding. The worker compares the hash first:
 
@@ -313,13 +318,13 @@ with Session.begin() as session:
 
 The job gets only a product id and reads the current row. Jobs can still overlap or get lost, so a nightly job compares hashes and repairs every vector that doesn't match its product.
 
-### Price and stock stay in the main table
+#### Price and stock stay in the main table
 
 If you copy price and stock into a separate search engine, you get a second truth. Then a sold-out product still appears for some minutes. With pgvector (vectors inside Postgres), the filter reads the live row. That is a strong reason to start there. The Choosing a Vector Database topic covers when to move.
 
-## Deep dive 2: from words to candidates
+### Deep dive 2: from words to candidates
 
-### Hard limits are filters
+#### Hard limits are filters
 
 "Under 50 euros" in an embedding is only a flavour. The nearest products may cost 60 or 600. So limits leave the text and become a `WHERE` condition.
 
@@ -331,26 +336,30 @@ class Plan:
     text: str
     max_cents: int | None = None
 
-LIMIT = re.compile(r"\b(?:under|below|max)\s*€?\s*(\d+)\b"
-                   r"(?!\s*(?:mm|cm|m|kg|g|l)\b)\s*(?:euros?\b|eur\b|€)?", re.I)
+LIMIT = re.compile(r"\b(?:under|below|max)\s*€?\s*(\d+(?:[.,]\d{3})*)(?:[.,](\d\d))?"
+                   r"(?![\d.,]*\d|\s*(?:mm|cm|m|kg|g|l)\b)\s*(?:euros?\b|eur\b|€)?",
+                   re.I)
 
 def understand(q: str) -> Plan:
     q = " ".join(q.split())[:200]
     if m := LIMIT.search(q):
         rest = " ".join((q[:m.start()] + q[m.end():]).split())
-        return Plan(rest, int(m[1]) * 100)
+        whole = int(re.sub(r"[.,]", "", m[1]))              # 1,500 is 1500
+        return Plan(rest, whole * 100 + int(m[2] or 0))
     return Plan(q)
 
 print(understand("cold drinks picnic under 50 euros"))
+print(understand("sofa under 1,499.50"))
 print(understand("shelf under 90 cm"))
 ```
 
 ```text
 Plan(text='cold drinks picnic', max_cents=5000)
+Plan(text='sofa', max_cents=149950)
 Plan(text='shelf under 90 cm', max_cents=None)
 ```
 
-The second example shows why such rules need tests: 90 cm is a size, not a price. And if only a limit remains ("under 20 euros"), show bestsellers below that price instead of searching for an empty text.
+The last example shows why such rules need tests: 90 cm is a size, not a price. And if only a limit remains ("under 20 euros"), show bestsellers below that price instead of searching for an empty text.
 
 Rules cover the common patterns for free. Long and unclear queries ("gift for my dad who likes fishing, not too expensive") can go to a small model with a schema. It runs only for that small part, **beside** the normal search and not before it:
 
@@ -377,7 +386,7 @@ print(result)
 
 The plain results appear at once, within the normal 300 ms. If the model answers in time, the app updates the list and shows the limits as chips. If it times out, nothing happens. So the user never waits for the clever part. With Claude the same call is `messages.parse(output_format=...)`, with Gemini a `response_format` schema.
 
-### Two searches, merged by rank
+#### Two searches, merged by rank
 
 Vector search finds meaning, keyword search finds codes and names. Both apply the same filters. **RRF** (reciprocal rank fusion) merges the lists: each product gets `1 / (60 + rank)` from each list. The Keyword and Hybrid Search topic explains it fully.
 
@@ -419,9 +428,9 @@ The `0.8` limit on the distance removes far products, so nonsense queries can re
 > [!WARNING]
 > **Strict filters and an approximate index don't mix by themselves.** An HNSW index (a graph that finds *almost* all nearest neighbours quickly) finds its neighbours first and filters afterwards. If 1% of the products pass the filter, few or none remain. pgvector 0.8 added iterative scans that keep looking, and 1.0 switches them on by default. For a very narrow filter, exact search over the few matching rows is both simpler and better.
 
-## Deep dive 3: ranking and variety
+### Deep dive 3: ranking and variety
 
-### More than similarity
+#### More than similarity
 
 Similarity says "fits the words". The shop also cares whether people buy it. So the final score mixes both, and the mix is small on purpose:
 
@@ -451,7 +460,7 @@ Later, a **learned ranker** replaces the hand-made formula. It is a small classi
 
 Clicks are a biased teacher, though. People click what is on top, because it's on top. This is **position bias**. Give a small share of traffic a slightly shuffled order, or weight clicks by position, or the ranker only learns to repeat itself.
 
-### Variety
+#### Variety
 
 Ten sizes of the same cool box are correct and useless. **MMR** (maximal marginal relevance) picks step by step: the next item should fit the query *and* differ from what was already picked.
 
@@ -482,7 +491,7 @@ print(mmr(items, 3))
 
 With `mix=1.0` only relevance counts, and the first two are twins. Grouping variants of one product in the data model is even better where you have that information. MMR is for the rest.
 
-## Deep dive 4: recommendations from the same vectors
+### Deep dive 4: recommendations from the same vectors
 
 Three places, three methods, from simple to personal:
 
@@ -509,11 +518,12 @@ def taste(session, viewed: list[int], half_life: float = 3.0) -> list[float]:
     return total
 
 def for_you(session, viewed: list[int], k: int = 2) -> list[str]:
-    if not viewed:                                       # cold start
+    point = taste(session, viewed)
+    if not any(point):                                   # cold start
         stmt = select(Product.title).where(Product.stock > 0).order_by(
             Product.orders_30d.desc())
     else:
-        distance = ProductVector.embedding.cosine_distance(taste(session, viewed))
+        distance = ProductVector.embedding.cosine_distance(point)
         stmt = select(Product.title).join(ProductVector).where(
             Product.stock > 0, Product.id.not_in(viewed)).order_by(distance)
     return list(session.scalars(stmt.limit(k)))
@@ -534,7 +544,7 @@ An average has a known weakness. A person who looks at lamps *and* fishing gear 
 
 Compute the lists for the home screen in the background and store them for some hours. Remove bought and sold-out items when you read the list, not when you write it.
 
-## Evals plan
+## Step 7: Evals
 
 ### Before the release
 
@@ -565,7 +575,7 @@ for lift in (0.01, 0.03, 0.10):              # relative change to detect
 
 A 1% improvement needs millions of users per group. So test big changes first. For small ranking changes, use **interleaving**: mix the results of both versions in one list and count whose products get chosen. Each person compares both versions, so it needs far fewer users.
 
-## Failure modes and fallbacks
+## Step 8: Failures, safety and privacy
 
 | Failure | Fallback |
 | --- | --- |
@@ -580,7 +590,7 @@ Because each step has an answer without the next one, search gets *worse* during
 > [!SENIOR]
 > A semantic search never says "I found nothing" by itself. There's always a nearest product. For "spare part for a 1987 washing machine" the honest page is "We don't have this" with a few related items, clearly separated. Test this with queries for things you don't sell.
 
-## Safety and privacy
+### Safety and privacy
 
 - **Sellers game the text.** If a description lists every popular word, the product appears everywhere. Embed limited fields, cap their length, and watch products that appear for very many different queries with few clicks.
 - **Seller text is untrusted.** If a model reads descriptions, for example to extract attributes, it gets no tools and a strict schema. A sentence in a product text must not change anything except that product.
@@ -588,7 +598,7 @@ Because each step has an answer without the next one, search gets *worse* during
 - **Sensitive categories** stay out of personal suggestions. Nobody wants last week's searches about an illness, or the surprise gift, on the shared family tablet.
 - Delete a user: remove the search log, the stored lists and the event rows. The product vectors hold nothing about people.
 
-## Observability and rollout
+## Step 9: Operate, roll out, wrap up
 
 **Watch per version:** p50 and p95 per step, zero-result rate, share of searches with a click in the first five, share of fallbacks, age of the oldest product without a vector, and embedding cache hit rate.
 

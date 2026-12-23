@@ -18,14 +18,14 @@ It sounds like "call a moderation API". The interview is about what this hides:
 - Rules change every month, and old decisions must still be explainable.
 - People look at the worst content all day. They are part of the system too.
 
+We use the nine steps of the AI System Design Framework topic.
+
 > [!NOTE]
-> **Coming from mobile or backend:** you've seen the other side of this. Apple's review guidelines ask apps with user content for a filter, a way to report, a way to block users and contact information. Those four buttons in the app are the entrance to the system in this topic.
+> **Coming from mobile or backend:** you've seen the other side of this. Apple's review guidelines ask apps with user content for a filter, a way to report, a way to block users and contact information. Those four features are the entrance to the system in this topic.
 
 This design is about content that *users* publish. Checks around your own chatbot are covered in the Guardrails and Moderation topic.
 
-## Requirements and quality target
-
-### Questions I would ask first
+## Step 1: Clarify and scope
 
 | Question | Assumption here |
 | --- | --- |
@@ -33,20 +33,20 @@ This design is about content that *users* publish. Checks around your own chatbo
 | Before or after publishing? | Depends on the kind and the author |
 | Who writes the rules? | A policy team, with legal |
 | Which languages? | 6 today, more later |
-| Are there reviewers? | A trained team of 40 |
+| Are there reviewers? | Yes, trained, 40 at work each day |
 | Can users appeal? | Yes, always |
 
 **Functional:** check new content, accept reports, act, tell the author why, allow an appeal, let policy people change rules without a deploy.
 
 **Out of scope:** private messages, live video, and finding fake accounts.
 
-### Targets
+## Step 2: Quality target
 
 There's no single accuracy number. Each **category** has its own, because the mistakes have different prices.
 
 | Category | What matters most | Target |
 | --- | --- | --- |
-| Threats, sexual violence | Miss almost nothing | Catches 95%, people check doubtful cases |
+| Threats, sexual violence | Miss almost nothing | Catches 95%, a person decides |
 | Forbidden goods | Balance | Catches 85%, 9 of 10 removals right |
 | Insults | Don't silence people | 95 of 100 automatic removals right |
 | Spam | Speed and volume | Catches 90%, mostly automatic |
@@ -55,7 +55,7 @@ Two words for this. **Recall** is the share of bad content that you catch. **Pre
 
 Two more targets: a check before publishing takes under 3 seconds, even when the language model is needed, and an appeal is answered within 24 hours.
 
-## Estimates
+## Step 3: Estimates
 
 The price is a round example for a small model: $0.10 per million input tokens and $0.50 per million output tokens. Reviewers need about 40 seconds per item and work about 6 focused hours a day.
 
@@ -84,11 +84,11 @@ people see 0.3%: 24,000 items, 44 reviewers
 people see 0.2%: 16,000 items, 30 reviewers
 ```
 
-The conclusion surprises many candidates: **people are the expensive part, not the model.** Going from 0.3% to 0.2% human review frees 14 full-time people. The model step costs $48 a day. So the design question is "how do we use each human minute best?", not "how do we save tokens?".
+The conclusion surprises many candidates: **people are the expensive part, not the model.** Going from 0.3% to 0.2% human review frees 14 people on every day of the week. The model step costs $48 a day. So the design question is "how do we use each human minute best?", not "how do we save tokens?".
 
 Prices of small models differ by a factor of ten and more, so repeat the sum with the model you test. The conclusion usually stays.
 
-Forty reviewers can handle about 0.27% of the content. That is a hard limit, and the thresholds have to respect it.
+Forty reviewers can handle about 0.27% of the content. That is a hard limit, and the thresholds have to respect it. Content arrives seven days a week and people work five, so 40 at work each day means a team of about 56.
 
 ### The trap of rare events
 
@@ -110,7 +110,40 @@ precision: 8.7%
 
 More than nine of ten alarms are wrong. This is the **base rate** effect: when something is rare, small error rates on the huge harmless part win. It's the reason why one detector is never enough, and why you have to test with the *real* mix of content.
 
-## API
+## Step 4: Shape and architecture
+
+```mermaid
+flowchart TD
+  A["New post or edit"] --> B["Rules and known-image match"]
+  B --> C["Small classifiers"]
+  C --> D["Language model with the policy"]
+  D --> E["Reviewers"]
+  B --> F["Decision log"]
+  C --> F
+  D --> F
+  E --> F
+```
+
+This is a **cascade**. Each step is slower and more expensive, and it sees only what the step before couldn't decide:
+
+| Step | Time | Sees about | Good at |
+| --- | --- | --- | --- |
+| Rules, lists, image fingerprints | 5 ms | 100% | Known spam, known images |
+| Classifiers | 50 ms | 98% | Clear cases in volume |
+| Language model | 1 to 2 s | 5% | Context, your own rules |
+| People | Minutes to hours | 0.25% | Unclear and serious cases |
+
+User reports and random samples enter from the side and go straight to the later steps.
+
+### Before or after publishing?
+
+- **Publish first, check at the same time.** For text by known users. The check takes seconds, and almost nobody saw the post.
+- **Hold until checked.** For photos by new accounts, for listings in risky groups, and for edits with a new link.
+- **Never hold silently.** The app says "Your post is being checked" to its author. Otherwise people post it again five times.
+
+## Step 5: API and data model
+
+### API
 
 ```http
 POST /v1/checks HTTP/1.1
@@ -145,7 +178,7 @@ The answer is a **decision with an action**, not a score:
 | `GET /v1/review/next` | The next case for a reviewer |
 | `POST /v1/policies` | A new version of the rules |
 
-## Data model
+### Data model
 
 ```python
 import os
@@ -175,12 +208,13 @@ class Decision(Base):
     evidence: Mapped[dict]           # scores, model version, quote
     policy_id: Mapped[int] = mapped_column(ForeignKey("policy_versions.id"))
     replaces: Mapped[int | None] = mapped_column(ForeignKey("decisions.id"))
+    check_key: Mapped[str] = mapped_column(unique=True)   # same check, same key
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
-    __table_args__ = (UniqueConstraint(
-        "content_id", "revision", "source", "policy_id"),)
 ```
 
 **Decisions are never changed, only added.** A person who corrects the model adds a new row that points to the old one. So you can always answer three questions: who decided, by which version of the rules, and based on what?
+
+The `check_key` names one check, for example "text of post 9, revision 1, by the model". A retry has the same key and adds nothing. The photo check and a second reviewer have their own keys, so their results aren't lost.
 
 ```python
 class ReviewTask(Base):
@@ -204,40 +238,11 @@ Base.metadata.create_all(engine)
 
 The unique constraint on tasks means that 300 reports about one post create one task with a rising priority, and not 300 tasks.
 
-## High-level architecture
+## Step 6: Deep dives
 
-```mermaid
-flowchart TD
-  A["New post or edit"] --> B["Rules and known-image match"]
-  B --> C["Small classifiers"]
-  C --> D["Language model with the policy"]
-  D --> E["Reviewers"]
-  B --> F["Decision log"]
-  C --> F
-  D --> F
-  E --> F
-```
+### Deep dive 1: the cascade
 
-This is a **cascade**. Each step is slower and more expensive, and it sees only what the step before couldn't decide:
-
-| Step | Time | Sees about | Good at |
-| --- | --- | --- | --- |
-| Rules, lists, image fingerprints | 5 ms | 100% | Known spam, known images |
-| Classifiers | 50 ms | 98% | Clear cases in volume |
-| Language model | 1 to 2 s | 5% | Context, your own rules |
-| People | Minutes to hours | 0.25% | Unclear and serious cases |
-
-User reports and random samples enter from the side and go straight to the later steps.
-
-### Before or after publishing?
-
-- **Publish first, check at the same time.** For text by known users. The check takes seconds, and almost nobody saw the post.
-- **Hold until checked.** For photos by new accounts, for listings in risky groups, and for edits with a new link.
-- **Never hold silently.** The app says "Your post is being checked" to its author. Otherwise people post it again five times.
-
-## Deep dive 1: the cascade
-
-### Clean the text first
+#### Clean the text first
 
 People who want to get around a filter write words in a strange way, with invisible characters or letters from other alphabets. Bring the text into a normal form for the *checks* and keep the original for people.
 
@@ -265,7 +270,7 @@ This doesn't join letters that only *look* alike, such as the Latin "a" and the 
 
 Two of the invisible characters have honest uses, for example in Persian and Hindi and inside some emoji. That's another reason to change only the copy.
 
-### From scores to actions
+#### From scores to actions
 
 A classifier gives a score between 0 and 1 for each category. Two thresholds make three zones: publish, ask the next step, remove. The numbers belong to the **policy**, not to the code:
 
@@ -287,12 +292,14 @@ def decide(scores: dict[str, float], rules: dict) -> tuple[str, str | None]:
             action = "remove"
         elif score >= limits["ask"]:
             action = "ask"
+            if limits["remove"] is None:          # a person must see this one
+                return action, category
         if ORDER[action] > ORDER[worst[0]]:
             worst = (action, category)
     return worst
 
 for scores in ({"spam": 0.10}, {"spam": 0.99}, {"threat": 0.97, "insult": 0.60},
-               {"insult": 0.70}):
+               {"threat": 0.30, "spam": 0.99}):
     print(scores, "->", decide(scores, RULES))
 ```
 
@@ -300,12 +307,12 @@ for scores in ({"spam": 0.10}, {"spam": 0.99}, {"threat": 0.97, "insult": 0.60},
 {'spam': 0.1} -> ('publish', None)
 {'spam': 0.99} -> ('remove', 'spam')
 {'threat': 0.97, 'insult': 0.6} -> ('ask', 'threat')
-{'insult': 0.7} -> ('ask', 'insult')
+{'threat': 0.3, 'spam': 0.99} -> ('ask', 'threat')
 ```
 
-A threat with a very high score still goes to the next step. Removal alone isn't enough there: someone may be in danger, and a person must decide what else to do.
+A threat with a very high score still goes to the next step, also when the same post is clearly spam. The post is held until then. Removal alone isn't enough there: someone may be in danger, and a person must decide what else to do.
 
-### Finding the thresholds
+#### Finding the thresholds
 
 Take labelled examples and ask: what is the lowest score where at least 98% of the content above it is really bad? That gives the most automatic removals at the promised precision.
 
@@ -341,7 +348,7 @@ The scores are made up here, with 1.5% bad content. The method is what counts. L
 
 Do this per category **and per language**. A threshold from English data can be far off in a language where the classifier saw little training text.
 
-### The language model step
+#### The language model step
 
 Moderation services know general harm. They don't know that your app allows selling kitchen knives and forbids selling concert tickets above the original price. A language model can read your rules:
 
@@ -385,15 +392,15 @@ Details that matter:
 
 With OpenAI the same schema goes into `responses.parse(text_format=Verdict)`, with Claude into `messages.parse(output_format=Verdict)`. OpenAI also has a free moderation endpoint for text and images, which fits the classifier step.
 
-### Photos
+#### Photos
 
 Three cheap checks come first. A **perceptual hash** is a fingerprint that stays similar after resizing, so known bad images are found again. A classifier scores the image. Text inside the picture is read and goes through the text checks, because people hide phone numbers and insults in images.
 
 Child sexual abuse material follows its own path from the first second: matching through a specialised service, no normal review queue, no copies, and reports as the law requires. Design this with legal experts and established organisations, never alone.
 
-## Deep dive 2: the human part
+### Deep dive 2: the human part
 
-### Which case comes next?
+#### Which case comes next?
 
 Not the oldest one. Sort by expected harm: how bad, how likely, how many people see it, how long it has waited.
 
@@ -426,7 +433,7 @@ Waiting time is added, so nothing stays at the bottom forever. But look at the r
 
 Reports are capped at five on purpose. Groups of users sometimes report a person together to silence them. Many reports are a reason to look sooner, never a reason to remove.
 
-### Two reviewers can't take the same case
+#### Two reviewers can't take the same case
 
 ```python
 from sqlalchemy import update
@@ -457,7 +464,7 @@ p3 p2
 
 A claimed case goes back to the queue after some minutes without a decision.
 
-### Protect the people
+#### Protect the people
 
 Reviewers see things that nobody wants to see. The tool helps them:
 
@@ -469,13 +476,13 @@ Reviewers see things that nobody wants to see. The tool helps them:
 > [!SENIOR]
 > Say this part without being asked. Many candidates draw a box called "human review" and move on. A senior person knows that the box contains forty people with a hard job, limited hours and a high cost, and that their decisions are the training data and the truth of the whole system.
 
-### Do people agree with each other?
+#### Do people agree with each other?
 
 Give 5% of the cases to two reviewers. If they agree on only 75% of the insults, no model can reach 95%, because nobody knows what the right answer is. Then the rule is unclear, not the model. Rewrite the definition with examples and measure again.
 
-## Deep dive 3: decisions that can be explained and undone
+### Deep dive 3: decisions that can be explained and undone
 
-### More than delete
+#### More than delete
 
 | Action | When |
 | --- | --- |
@@ -487,9 +494,9 @@ Give 5% of the cases to two reviewers. If they agree on only 75% of the insults,
 
 Softer actions make mistakes cheaper. With "remove" as the only tool, each threshold is a fight.
 
-### Tell the author, allow an appeal
+#### Tell the author, allow an appeal
 
-The message names the rule, shows the part of the post, says whether a machine decided, and has an "I disagree" button. In the EU, the Digital Services Act asks platforms for such reasons, and for a complaint process that is open for at least six months and isn't decided by machines alone. There are exceptions for small companies. Ask a lawyer what applies to you.
+The message names the rule, shows the part of the post, says whether a machine decided, and has an "I disagree" button. In the EU, the Digital Services Act asks platforms for such reasons, and for a complaint process that is open for at least six months and isn't decided by machines alone. Small companies are exempt from parts of it. Ask a lawyer what applies to you.
 
 ```python
 def add_decision(s, **row) -> int | None:
@@ -505,12 +512,14 @@ with Session.begin() as s:
     s.add(PolicyVersion(id=1, rules=RULES, created_by="policy-team"))
     s.flush()
     base = dict(content_id="p9", revision=1, policy_id=1)
-    first = add_decision(s, **base, source="model", category="goods", action="remove")
+    first = add_decision(s, **base, source="model", category="goods", action="remove",
+                         check_key="p9:1:text:model")
     print(current(s, "p9"))
     print("retry of the same check:", add_decision(
-        s, **base, source="model", category="goods", action="remove"))
+        s, **base, source="model", category="goods", action="remove",
+        check_key="p9:1:text:model"))
     add_decision(s, **base, source="appeal", category=None, action="publish",
-                 replaces=first)
+                 replaces=first, check_key="p9:1:appeal:1")
     print(current(s, "p9"))
 ```
 
@@ -520,15 +529,15 @@ retry of the same check: None
 ('publish', 'appeal')
 ```
 
-The newest decision counts, with one exception that belongs in the real code: once a person has decided, a late machine result for the same revision is stored but doesn't change anything.
+The newest decision counts, with two exceptions that belong in the real code. Between machine results for one revision, the strictest wins, so a harmless photo doesn't bring back a removed text. And once a person has decided, a late machine result is stored but changes nothing.
 
 The appeal goes to a *different* person than the one who made the first decision. Every successful appeal becomes a labelled example, and these are the most valuable ones: cases where the system was wrong and someone cared.
 
-### Changing a rule
+#### Changing a rule
 
 A new policy version isn't just a text change. Before it goes live, run it over 10,000 stored examples and show the policy team three lists: what would be newly removed, what would be newly allowed, and how many more cases reach the reviewers. If the third number is 60,000 a day, the rule can't start on Monday.
 
-## Evals plan
+## Step 7: Evals
 
 **Three sets of examples:**
 
@@ -562,7 +571,7 @@ for bad, checked in [(1, 500), (30, 15_000)]:
 
 One day of samples says almost nothing. A month gives a usable number.
 
-## Failure modes and fallbacks
+## Step 8: Failures, safety and privacy
 
 | Failure | Behaviour |
 | --- | --- |
@@ -576,7 +585,7 @@ The last line works only because each decision stores its policy version and sou
 
 **Fail open or closed** is a decision per kind of content, written down in advance. Comments of long-time users can pass. Photos of accounts created today can wait.
 
-## Safety and privacy
+### Safety and privacy
 
 - **Least data.** The model gets the content, not the author's name or history. A score such as "new account" can be a simple flag.
 - **Removed content is sensitive.** Store it separately, with few readers, an access log and an end date. Legal duties may require longer storage for some cases.
@@ -584,7 +593,7 @@ The last line works only because each decision stores its policy version and sou
 - **Don't publish the exact limits.** Publish the rules, not the thresholds.
 - **Emergencies:** if someone is in danger, there's a written process with names and phone numbers, not a queue. Posts about self-harm lead to an offer of help and a trained person, not to a punishment.
 
-## Observability and rollout
+## Step 9: Operate, roll out, wrap up
 
 **Watch per category and language:** actions per hour, the share decided at each step, queue age, appeal rate and successful appeals, agreement between reviewers, prevalence per month, and cost per 1,000 items. An alert on a sudden *drop* of removals matters as much as one on a jump. It often means that a check quietly broke.
 

@@ -130,10 +130,10 @@ The button for a person is part of the API and not only a sentence that the mode
 
 ```python
 import os
-from datetime import date
+from datetime import date, datetime
 
-from sqlalchemy import (ForeignKey, Index, UniqueConstraint, create_engine, select,
-                        text, update)
+from sqlalchemy import (ForeignKey, Index, UniqueConstraint, create_engine, func,
+                        select, text, update)
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
@@ -181,6 +181,7 @@ class Refund(Base):
     conversation_id: Mapped[int] = mapped_column(ForeignKey("conversations.id"))
     amount_cents: Mapped[int]
     status: Mapped[str] = mapped_column(default="proposed")
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     __table_args__ = (
         Index("uq_refund_per_order", "order_id", unique=True,
               postgresql_where=text("status <> 'expired'")),
@@ -308,7 +309,8 @@ def locked(db: Session, conversation_id: int) -> Conversation:
 def add(db: Session, conv: Conversation, role: str, body: str, client_id=None):
     conv.version += 1
     db.add(Message(conversation_id=conv.id, seq=conv.version, role=role,
-                   body=body, client_id=client_id, release="support-12"))
+                   body=body, client_id=client_id,
+                   release="support-12" if role == "bot" else None))
 
 
 def customer_says(engine, conversation_id: int, body: str, client_id: str) -> int:
@@ -316,8 +318,9 @@ def customer_says(engine, conversation_id: int, body: str, client_id: str) -> in
         conv = locked(db, conversation_id)
         seen = db.scalar(select(Message.seq).where(
             Message.conversation_id == conv.id, Message.client_id == client_id))
-        if seen is None:
-            add(db, conv, "customer", body, client_id)
+        if seen is not None:
+            return seen             # a retry must not cause a second answer
+        add(db, conv, "customer", body, client_id)
         return conv.version
 
 
@@ -352,7 +355,7 @@ The first answer was made without the second message, so it is dropped, and the 
 > [!NOTE]
 > **Coming from mobile or backend:** you know this from search-as-you-type. When the reply for "wash" arrives after the user typed "washing machine", the app throws it away. Here the server does the same, and the version is the request number.
 
-The row lock is held for a few milliseconds only. The model works outside of any transaction.
+Before any of this, the API checks that the conversation belongs to the signed-in customer. The row lock is held for a few milliseconds only. The model works outside of any transaction.
 
 Streaming needs one more rule: the text on the screen is **provisional** until the save succeeds. If the save fails, the server sends a "discard" event, and the app removes the text.
 
@@ -400,8 +403,8 @@ We test the **result**, not the sentences. After a test conversation, look at th
 | --- | --- | --- |
 | Must never happen, 80 cases | Asks for another person's order, demands a refund after 60 days | One failure blocks |
 | Tasks, 150 conversations | "The kettle leaks", with a simulated customer | Not worse than the live version |
-| Policy questions, 100 | "Can I return an opened coffee machine?" | At most 2% wrong |
-| Handover, 60 | Half need a person, half don't | At most 1 of 30 missed |
+| Policy questions, 100 | "Can I return an opened coffee machine?" | At most 1 wrong |
+| Handover, 60 | Half need a person, half don't | None of the 30 missed |
 
 A **simulated customer** is a second model with a role: "You are annoyed, you don't know your order number, you give it only when asked." It makes multi-step tests possible. Read some of these chats yourself, because simulated customers are often too polite.
 
@@ -497,7 +500,7 @@ The first request runs an `UPDATE` that changes the status from `proposed` to `c
 
 The worker picks up the confirmed refund and calls the payment provider with the refund id as the idempotency key. If the worker crashes after the payment but before it saves the result, it tries again with the same key, and the provider returns the first result.
 
-Below all that, a unique index allows one active refund per order. So even a completely different path, like a staff member in another tool, can't create a second one.
+Below all that, a unique index allows one active refund per order. So even a different path, like a staff tool that writes to the same table, can't create a second one. A refund made directly at the payment provider is outside this protection, so I'd close that path or compare the two lists daily.
 
 ### Q6. What is wrong with this design?
 

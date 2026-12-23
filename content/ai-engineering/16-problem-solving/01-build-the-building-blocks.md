@@ -391,7 +391,8 @@ def chunk(text: str, limit: int, overlap: int = 1) -> list[Chunk]:
             last += 1
             words += size[last]
         a, b = spans[first][0], spans[last][1]
-        chunks.append(Chunk(a, b, text[a:b]))
+        if not chunks or b > chunks[-1].end:   # skip a pure repeat
+            chunks.append(Chunk(a, b, text[a:b]))
         if last + 1 == len(spans):
             break
         first = max(first + 1, last + 1 - overlap)     # always move forward
@@ -419,6 +420,8 @@ assert chunk("", 10) == []
 ```
 
 **What to say.** The `max(first + 1, ...)` is the important part. Without it, a long sentence plus an overlap can start the next chunk at the same place forever. An endless loop in the chunker is a classic.
+
+The `if` above it handles a quieter case. When the overlap sentence and the next one don't fit together, the new chunk would hold only the overlap, which is already stored.
 
 The pattern also splits after "Dr." in "Dr. Lind". For real documents, use a proper sentence splitter. One sentence longer than the limit becomes a chunk that is too large. That's a decision, so say it. The alternative is to cut inside the sentence.
 
@@ -742,7 +745,7 @@ whole customers: 0.46 to 0.96
 
 **What to say.** Both lines use the same 24 grades. The first treats them as 24 independent facts and looks more certain than it should. One unhappy customer with an unusual contract gives three bad answers at once, and that is closer to **one** fact.
 
-So "we tested 24 answers" is a weak statement. "We tested 8 customers" is the honest one, and the cure is more customers, not more answers per customer.
+So "we tested 24 answers" is a weak statement. "We tested 8 customers" is the honest one, and the cure is more customers, not more answers per customer. With so few of them, even the second interval is probably a little too narrow.
 
 **Cost.** Rounds × cases. 10,000 rounds are plenty for two digits.
 

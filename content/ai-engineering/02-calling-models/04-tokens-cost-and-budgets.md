@@ -116,7 +116,8 @@ What you see when the wall is reached (December 2026):
 | Provider | Limit | Error |
 | --- | --- | --- |
 | OpenAI | Prepaid credit, monthly cap by usage tier | 429 with a credit or spend code |
-| Claude | Monthly spend cap, limits per workspace | 429 with `enforced_spend_limit_reached` |
+| Claude | Monthly cap of your usage tier | 429 with `enforced_spend_limit_reached` |
+| Claude | Limit you set, organisation or workspace | 400 |
 | Gemini | Monthly cap by tier, prepaid balance | 402 when the balance is empty |
 
 > [!WARNING]
@@ -203,7 +204,7 @@ claude_usage = NS(input_tokens=200, output_tokens=300,
 print(from_openai(openai_usage) == from_claude(claude_usage))   # -> True
 ```
 
-The same request, two reports, one normal form. For Gemini's `generate_content`, also add `thoughts_token_count` to the visible output, because it is reported separately.
+The same request, two reports, one normal form. Gemini reports thinking separately, so add it to the visible output: `total_thought_tokens` in Interactions, `thoughts_token_count` in `generate_content`.
 
 A real call gives you these numbers in `usage`. With Gemini:
 
@@ -352,7 +353,7 @@ I state my assumptions: 6 turns, a system prompt of 1,500 tokens, 60 tokens per 
 
 Input per chat: six times the system prompt is 9,000. The questions and earlier answers add about 4,300. Together 13,300 tokens, so 1.3 cents. Output: six times 350 is 2,100 tokens, about 1 cent. That is 2.4 cents per chat, $7 per day and a little over $200 per month. I add 30% for retries and long chats.
 
-Then I say what would change it: a small model could cut it by ten, caching removes much of the input part, and longer documents in the prompt would raise it.
+Then I say what would change it: a model at a tenth of the price would cut it by ten, caching removes much of the input part, and longer documents in the prompt would raise it.
 
 ### Q5. What is wrong with this cost control?
 

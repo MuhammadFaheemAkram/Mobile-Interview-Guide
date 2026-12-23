@@ -496,9 +496,9 @@ middle   560 $4,776
 1.9 per second at peak
 ```
 
-- The model size matters ten times more than the photo resolution. So first find out if the small model is good enough.
+- The middle model costs ten times as much. The lower resolution saves only about 30%. So first find out if the small model is good enough.
 - The seller sees and edits the text, so the errors are cheap. That speaks for the small model.
-- The seller waits, so the target is a few seconds. Start the upload and the call after the first photo, while the seller types the price.
+- The seller waits, so the target is a few seconds. Upload each photo as soon as it is taken, and start the call after the third one, while the seller types the price.
 - Measure "published without changes" per category. If shoes are fine and jackets are not, send only jackets to the middle model.
 
 Also mention that prices, sizes and brands on a photo can be misread. Show them as suggestions that the seller confirms.

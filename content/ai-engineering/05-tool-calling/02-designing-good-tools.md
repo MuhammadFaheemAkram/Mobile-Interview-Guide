@@ -160,7 +160,8 @@ def find_parcels(session: Session, args: FindParcels) -> dict:
     hits.sort(key=lambda p: p["due"], reverse=True)
     return {"parcels": [{"code": p["code"], "from": p["from"],
                          "due": f"{p['due']:%a %d %b}", "status": p["status"]}
-                        for p in hits[:5]]}
+                        for p in hits[:5]],
+            "note": f"{min(len(hits), 5)} of {len(hits)} shown"}
 
 me = Session(customer_id=7)
 print(find_parcels(me, FindParcels(status="on_the_way"))["parcels"][0])
@@ -196,8 +197,9 @@ def change_date(session: Session, args: ChangeDate, today: date) -> dict:
     days = [today + timedelta(days=n) for n in range(1, 8)]
     allowed = [d for d in days if d.weekday() != 6]             # no Sundays
     if args.new_date not in allowed:
+        near = sorted(allowed, key=lambda d: abs(d - args.new_date))[:2]
         return {"error": f"{args.new_date:%a %d %b} is not possible.",
-                "possible": [d.isoformat() for d in allowed[:2]]}
+                "nearest": [d.isoformat() for d in near]}
     parcel["due"] = args.new_date
     return {"changed": args.code, "due": f"{args.new_date:%a %d %b}"}
 
@@ -209,7 +211,7 @@ print(change_date(me, ChangeDate(code="KX41", new_date="2026-12-24"), today))
 
 ```text
 {'error': 'No parcel PM03. Get valid codes from find_parcels.'}
-{'error': 'Sun 27 Dec is not possible.', 'possible': ['2026-12-24', '2026-12-25']}
+{'error': 'Sun 27 Dec is not possible.', 'nearest': ['2026-12-26', '2026-12-28']}
 {'changed': 'KX41', 'due': 'Thu 24 Dec'}
 ```
 
@@ -270,11 +272,13 @@ The helper builds a strict schema and takes the docstring as the description. Cl
 You can catch many design mistakes without a model, in a normal unit test.
 
 ```python
+import re
+
 def review(model: type[BaseModel]) -> list[str]:
     notes, text = [], model.__doc__ or ""
     if len(text) < 80:
         notes.append("description too short")
-    if "use" not in text.lower() and "only for" not in text.lower():
+    if not re.search(r"\b(use|only for)\b", text.lower()):
         notes.append("does not say when to use it")
     fields = model.model_json_schema()["properties"]
     for field, schema in fields.items():
@@ -466,7 +470,7 @@ When a user asks "what if I stay one more night?", the model calls the tool agai
 
 I'd ask which questions they want answered, and collect 20 real ones. Usually about five tools cover most of them, for example "orders by period" or "customers without a visit in six months". These are fast, tested and safe.
 
-Direct SQL has real problems: the model doesn't know that `st = 7` means cancelled, a heavy query can slow down the shop, and any user could reach any row. Wrong numbers are the worst part, because they look right.
+Direct SQL has real problems: the model doesn't know that `st = 4` means cancelled, a heavy query can slow down the shop, and any user could reach any row. Wrong numbers are the worst part, because they look right.
 
 If they need open analysis for a few trusted employees, I'd offer a limited version: a read replica, a read-only role, views with clear names and no personal data, a timeout, a row limit, and the SQL shown with the answer. I'd start with the five tools, and use the log of unanswered questions to choose the next ones.
 

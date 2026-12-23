@@ -49,7 +49,7 @@ So a reply of 100 visible tokens can bill 2,100 output tokens. The usage report 
 | Gemini, Interactions API | `usage.total_thought_tokens` |
 | Gemini, `generate_content` | `usage_metadata.thoughts_token_count` |
 
-For OpenAI and Claude, `output_tokens` already includes thinking. In Gemini's `generate_content`, thoughts are a separate number that you must **add** to the visible output when you calculate cost. For the Interactions API, check your sum against `total_tokens`.
+For OpenAI and Claude, `output_tokens` already includes thinking. In both Gemini APIs, thoughts are a separate number that you must **add** to the visible output when you calculate cost. As a check, input, output and thoughts together should give the reported total, unless built-in tools added tokens.
 
 > [!NOTE]
 > **Coming from mobile or backend:** think of thinking tokens as background CPU work done on your behalf. The response body is small, but the meter ran the whole time. Log the thinking count beside the visible count, as you log query time beside response size.
@@ -62,7 +62,7 @@ Settings as of December 2026:
 
 | Provider | Setting | Levels |
 | --- | --- | --- |
-| OpenAI GPT-6 | `reasoning={"effort": ...}` | `none` (not on the largest), `low`, `medium`, `high`, `xhigh`, `max` |
+| OpenAI GPT-6 | `reasoning={"effort": ...}` | `none` (smaller models only), `low`, `medium`, `high`, `xhigh`, `max` |
 | Claude | `output_config={"effort": ...}` | `low`, `medium`, `high`, `xhigh`, `max` |
 | Gemini | `thinking_level` in `generation_config` | `minimal` to `xhigh`, depends on the model |
 
@@ -282,6 +282,8 @@ for _ in range(5):                                     # never loop without a li
     messages.append({"role": "user", "content": [
         {"type": "tool_result", "tool_use_id": c.id, "content": "Starts 3 March, 09:00"}
         for c in calls]})
+else:
+    raise RuntimeError("no final answer after 5 steps")
 
 print("".join(b.text for b in response.content if b.type == "text"))
 ```

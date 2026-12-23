@@ -193,8 +193,7 @@ An incremental decoder keeps the incomplete rest until the next piece arrives:
 import codecs
 
 def read_stream(chunks: list[bytes]) -> str:
-    decoder = codecs.getincrementaldecoder("utf-8")()
-    return "".join(decoder.decode(chunk) for chunk in chunks)
+    return "".join(codecs.iterdecode(chunks, "utf-8"))    # raises if the end is cut
 
 data = "Café ouvert à 9 h".encode()
 print(read_stream([data[:4], data[4:]]))         # -> Café ouvert à 9 h
@@ -360,10 +359,12 @@ print(chunks(text)[-1])        # -> ['weeks', 'renew', 'it', 'online']
 
 #### Answer
 
-`range` stops at `len(words) - size`, and `range` never includes its end. So the last piece is **dropped**. A document shorter than one chunk disappears completely: `range(0, negative)` is empty.
+`range` stops at `len(words) - size`, and `range` never includes its end. So the last piece is **dropped**. A document that fits into one chunk disappears completely, because `range(0, 0)` and `range(0, -2)` are empty.
 
 ```python
 def chunks(words: list[str], size: int = 4, overlap: int = 1) -> list[list[str]]:
+    if not words:
+        return []
     step = size - overlap
     last = max(len(words) - overlap, 1)
     return [words[i:i + size] for i in range(0, last, step)]
@@ -528,6 +529,9 @@ Cases with an error are **left out of the total**. The score is "correct of thos
 For the user, a timeout is a wrong answer. Count it as one, and report it separately:
 
 ```diff
+-    results = []
++    results, errors = [], []
+...
          except Exception as error:
 -            print("skipped:", error)
 +            errors.append((case["question"], error))
@@ -618,7 +622,7 @@ A follow-up that interviewers like: this works for one process. With four worker
 
 ### Q19. The cache works on my laptop
 
-Answers to public questions are cached in Redis. On the laptop, the hit rate is 60%. In production, with several workers and a deployment every day, it is close to zero.
+Answers to public questions are cached in Redis. On the laptop, the hit rate is 60%. In production, with several workers and a few restarts per day, it stays far below that.
 
 ```python
 def cache_key(prompt_version: str, question: str) -> str:
@@ -628,7 +632,7 @@ def cache_key(prompt_version: str, question: str) -> str:
 
 #### Answer
 
-Python's `hash()` for text is **different in every process**. It gets a random start value, as a protection against attacks on dictionaries. So worker 1 writes a key that worker 2 never finds, and after a restart all old keys are useless. On a laptop, one process runs all day, and it works.
+Python's `hash()` for text is **different each time Python starts**. It gets a random start value, as a protection against attacks on dictionaries. So worker 1 writes a key that a separately started worker 2 never finds, and after a restart all old keys are useless. On a laptop, one process runs all day, and it works.
 
 Use a hash that is the same everywhere:
 
@@ -642,7 +646,7 @@ def cache_key(prompt_version: str, question: str) -> str:
 print(cache_key("v3", " Open today? ") == cache_key("v3", "open today?"))   # -> True
 ```
 
-The same mistake breaks A/B tests: `hash(user_id) % 100` puts the same person into another group after each restart. The test must start **two processes** and compare their keys.
+The same mistake breaks A/B tests: with a text id, `hash(user_id) % 100` puts the same person into another group after each restart. The test must start **two processes** and compare their keys.
 
 ### Q20. The invoice is higher than our report
 

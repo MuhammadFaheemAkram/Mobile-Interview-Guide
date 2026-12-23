@@ -171,7 +171,8 @@ def prepare(ctx: Context, name: str, raw: dict) -> tuple[Tool, BaseModel]:
     try:
         return tool, tool.args.model_validate(raw)
     except ValidationError as error:
-        problems = [f"{e['loc'][0]}: {e['msg']}" for e in error.errors()]
+        problems = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}"
+                    for e in error.errors()]
         raise ToolError("Invalid arguments. " + "; ".join(problems)) from error
 
 patient = Context(run_id="run-1", user_id=1, role="patient")
@@ -221,13 +222,13 @@ async def run_guarded(ctx: Context, tool: Tool, args: BaseModel, breaker: Breake
             await asyncio.sleep(0.05 * attempt)
 ```
 
-This breaker lives in the memory of one process, which is enough for a small service. With many workers, keep the counter in Redis. With a limit of 3 and two attempts per read, it opens in the middle of the second call: every attempt counts.
+This breaker lives in the memory of one process, which is enough for a small service. With many workers, keep the counter in Redis. The executor below has one breaker per tool. If several tools use the same service, let them share one. With a limit of 3 and two attempts per read, it opens in the middle of the second call: every attempt counts.
 
 ### One table for log, confirmation and idempotency
 
 ```python
 from datetime import datetime, timedelta
-from sqlalchemy import func, select, update
+from sqlalchemy import DateTime, func, select, update
 from sqlalchemy.dialects.postgresql import JSONB, insert
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -242,9 +243,10 @@ class ToolCall(Base):
     user_id: Mapped[int]
     tool: Mapped[str]
     args: Mapped[dict] = mapped_column(JSONB)
-    status: Mapped[str]         # waiting, running, done, failed or unknown
+    status: Mapped[str]    # waiting, running, done, failed, unknown or expired
     result: Mapped[dict | None] = mapped_column(JSONB)
-    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now())
 
 def write_key(ctx: Context, tool: Tool, args: BaseModel) -> str:
     text = json.dumps([ctx.run_id, tool.name, args.model_dump(mode="json")])
@@ -269,12 +271,14 @@ class Executor:
                 await self._insert(key, ctx, tool, args, "running")
                 return await self._run(key, ctx, tool, args)
             card, key = tool.preview(ctx, args), write_key(ctx, tool, args)
-            await self._insert(key, ctx, tool, args, "waiting")
+            row = await self._insert(key, ctx, tool, args, "waiting")
+            if row.status != "waiting":          # the model asked again
+                return row.result or {"status": row.status}
             return {"status": "waiting for the user", "card": card, "key": key}
         except ToolError as error:
             return {"error": str(error)}
 
-    async def _insert(self, key, ctx, tool, args, status) -> None:
+    async def _insert(self, key, ctx, tool, args, status) -> ToolCall:
         in_run = select(func.count()).where(ToolCall.run_id == ctx.run_id)
         async with self.sessions.begin() as db:
             if await db.scalar(in_run) >= self.max_calls:
@@ -283,9 +287,10 @@ class Executor:
                 key=key, run_id=ctx.run_id, user_id=ctx.user_id, tool=tool.name,
                 args=args.model_dump(mode="json"), status=status,
             ).on_conflict_do_nothing())
+            return await db.get(ToolCall, key)     # the new row or the first one
 ```
 
-A write never runs here. It only creates a waiting row, and the app shows the card. Log rejected requests too: that line is left out here to keep the example short.
+A write never runs here. It only creates a waiting row, and the app shows the card. The call limit is a soft one: calls that arrive at the same moment can all see the old count. Log rejected requests too: that line is left out here to keep the example short.
 
 ### The executor: running and confirming
 
@@ -315,14 +320,19 @@ class ClinicExecutor(Executor):
             row = await db.get(ToolCall, key)
             if row is None or row.user_id != ctx.user_id:
                 return {"error": "Not found."}
-            tool, args = prepare(ctx, row.tool, row.args)   # rules may have changed
-            if await db.scalar(claim) is None:              # another tap was faster
+            try:
+                tool, args = prepare(ctx, row.tool, row.args)   # rules may have changed
+            except ToolError as error:
+                return {"error": str(error)}
+            if await db.scalar(claim) is None:     # too late, or another tap was faster
                 await db.refresh(row)
+                if row.status == "waiting":
+                    return {"error": "This question has expired. Please ask again."}
                 return row.result or {"status": row.status}
         return await self._run(key, ctx, tool, args)
 ```
 
-The class is split in two only to keep the blocks short. The heart is the `UPDATE ... WHERE status = 'waiting'`. Postgres lets exactly one request change the row, so a double tap can't run the tool twice. The second tap gets the current status or the stored result.
+The class is split in two only to keep the blocks short. The heart is the `UPDATE ... WHERE status = 'waiting'`. Postgres lets exactly one request change the row, so a double tap can't run the tool twice. The second tap gets the current status or the stored result. A tap after 15 minutes runs nothing.
 
 ### Trying it
 

@@ -398,7 +398,7 @@ now = 60
 print(limiter.take(200))    # -> 0.0
 ```
 
-The fourth call needs 800 tokens, so two older calls must expire: 50 seconds. The sixth needs almost nothing, but the three requests are used up.
+The fourth call needs 800 tokens, so two older calls must expire: 50 seconds. The sixth needs almost nothing, but by then both limits are used up: three requests and 1,000 tokens.
 
 **What interviewers look for**
 
@@ -635,6 +635,8 @@ class ChatStore:
             with self.db:                      # all rows or none
                 self.db.executemany("INSERT INTO messages VALUES (?, ?, ?, ?)", rows)
         except sqlite3.IntegrityError as error:
+            if error.sqlite_errorname != "SQLITE_CONSTRAINT_PRIMARYKEY":
+                raise                          # a wrong role is no conflict
             raise Conflict("someone else was faster") from error
         return seen + len(rows)
 
@@ -795,7 +797,8 @@ async def compare(old, new, cases: list[Case]) -> tuple[bool, dict]:
     before, after = await grade_all(old, cases), await grade_all(new, cases)
     rates = defaultdict(list)
     for case in cases:
-        rates[case.group].append(after[case.id] is True)
+        if after[case.id] is not None:           # a crash isn't a wrong answer
+            rates[case.group].append(after[case.id])
     report = {
         "rates": {g: f"{sum(v)}/{len(v)}" for g, v in rates.items()},
         "fixed": [i for i in after if after[i] is True and before[i] is False],
@@ -803,7 +806,7 @@ async def compare(old, new, cases: list[Case]) -> tuple[bool, dict]:
         "no verdict": [i for i in after if None in (before[i], after[i])],
     }
     critical_ok = all(after[c.id] is True for c in cases if c.critical)
-    ok = (critical_ok and not report["no verdict"]
+    ok = (bool(cases) and critical_ok and not report["no verdict"]
           and len(report["broke"]) <= len(report["fixed"]))
     return ok, report
 ```

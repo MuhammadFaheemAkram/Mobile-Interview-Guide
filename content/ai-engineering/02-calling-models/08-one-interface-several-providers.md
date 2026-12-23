@@ -211,6 +211,8 @@ class OpenAIChat:
             raise ModelError(f"{self.name}: failed")
         refused = any(p.type == "refusal" for item in r.output
                       if item.type == "message" for p in item.content)
+        why = r.incomplete_details.reason if r.incomplete_details else None
+        refused = refused or why == "content_filter"
         stop = (Stop.REFUSED if refused else
                 Stop.CUT_OFF if r.status == "incomplete" else Stop.DONE)
         return ChatResult(r.output_text, stop, r.usage.input_tokens,
@@ -225,7 +227,7 @@ Look at the differences: the limit is required, the system text is a separate fi
 import anthropic
 
 class ClaudeChat:
-    STOPS = {"max_tokens": Stop.CUT_OFF, "refusal": Stop.REFUSED}
+    STOPS = {"end_turn": Stop.DONE, "refusal": Stop.REFUSED}
 
     def __init__(self, client: anthropic.AsyncAnthropic, model: str):
         self.client, self.name = client, model
@@ -242,9 +244,12 @@ class ClaudeChat:
         except anthropic.APIError as exc:
             raise translate(self.name, exc) from exc
         text = "".join(b.text for b in r.content if b.type == "text")
-        return ChatResult(text, self.STOPS.get(r.stop_reason, Stop.DONE),
+        stop = self.STOPS.get(r.stop_reason, Stop.CUT_OFF)  # unknown: not complete
+        return ChatResult(text, stop,
                           r.usage.input_tokens, r.usage.output_tokens, self.name)
 ```
+
+One gap: Claude answers 400, not 429, when you reach a spend limit that you set yourself. `translate` calls that a bad request, so there is no fallback. Handle it here if you use such a limit.
 
 ### The Gemini adapter
 
@@ -540,7 +545,7 @@ claude ['description', 'input_schema', 'name']
 gemini ['description', 'name', 'parameters', 'type']
 ```
 
-The definitions are the easy part. The **loop** differs more. The call's arguments arrive as a JSON string from OpenAI and as an object from the other two. The result must carry the id of the call: `call_id` for OpenAI and Gemini, `tool_use_id` for Claude. If you need tools on several providers, consider a tested library.
+OpenAI's strict mode also wants every property listed in `required`, and the same two rules in nested objects. The definitions are the easy part. The **loop** differs more. The call's arguments arrive as a JSON string from OpenAI and as an object from the other two. The result must carry the id of the call: `call_id` for OpenAI and Gemini, `tool_use_id` for Claude. If you need tools on several providers, consider a tested library.
 
 ### Problem 2: A contract test for every adapter
 

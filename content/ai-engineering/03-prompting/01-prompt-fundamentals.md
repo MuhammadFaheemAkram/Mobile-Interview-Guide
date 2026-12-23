@@ -253,7 +253,7 @@ import re
 def check(answer: str, policy: str) -> str:
     if answer.strip() == "NOT_IN_POLICY":
         return "abstained"
-    quote = re.search(r'"([^"]+)"', answer)
+    quote = re.search(r'["\u201c]([^"\u201d]+)["\u201d]', answer)   # also curly quotes
     if quote is None:
         return "no quote"
     return "ok" if quote[1] in policy else "invented quote"
@@ -269,6 +269,8 @@ ok
 invented quote
 abstained
 ```
+
+This proves that the sentence exists, not that it answers the question. For that you need cases with a known answer, or a person.
 
 ### Compare two prompts fairly
 

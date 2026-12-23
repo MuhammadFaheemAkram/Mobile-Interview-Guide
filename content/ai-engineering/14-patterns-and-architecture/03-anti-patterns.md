@@ -53,7 +53,7 @@ Interviewers use this topic in reviews: "Here is our design. What worries you?" 
 
 **Harm:** search can miss the right piece. If the complete text is in the prompt, nothing can be missed by search. You also have a pipeline to update, monitor and debug.
 
-**Fix:** put the whole text into the prompt, at the beginning, so the provider can cache it. Measure cost and quality. Move to search when the text grows, changes often, or different users may see different parts.
+**Fix:** put the whole text into the prompt, at the beginning, so the provider can cache it. Measure cost and quality. Move to search when the text becomes much longer, or when different users may see different parts.
 
 ```python
 pages, tokens_per_page, questions = 11, 600, 3_000          # per month
@@ -123,7 +123,7 @@ A schema guarantees the form, not the truth. `not_stated` gives the model an hon
 
 **Harm:** the model follows the rule *most* of the time. For prices, deadlines and rights, most of the time isn't enough. You also can't write a unit test for it.
 
-**Fix:** the model finds the facts (how many children, which month). Code applies the rule. The model may then explain the result in friendly words.
+**Fix:** the model finds the facts in the message. What your system already knows, such as the number of children or the date, comes from there. Code applies the rule. The model may then explain the result in friendly words.
 
 ### 8. No evals
 
@@ -306,7 +306,7 @@ As a first step in a new field, it hides exactly what I need to learn. So my fir
 
 Because the model follows it with a probability, and a business rule needs certainty. Even at 99%, one in a hundred customers gets a wrong price. I also can't test it, can't show an auditor where it is, and a new model may read it differently.
 
-I split the work. The model turns the message into facts with a schema: number of children, month, type of ticket. Code calculates the price. Then the model can explain the result in friendly words.
+I split the work. The model turns the message into facts with a schema, such as the type of ticket and the month of the trip. The number of children comes from our own records, not from a claim in the message. Code calculates the price. Then the model can explain the result in friendly words.
 
 What belongs in the prompt is judgement: tone, what counts as a complaint, how to summarise. Those things have no exact rule.
 

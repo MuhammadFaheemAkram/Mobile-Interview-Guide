@@ -248,13 +248,13 @@ print([encoding.decode([t]) for t in encoding.encode(text)])
 
 Treat the result as an **estimate**. In December 2026, `tiktoken` doesn't know the GPT-6 models by name, and it is wrong for Claude and Gemini. It also knows nothing about tools, images and the hidden wrapping around each message.
 
-For quick checks without any library, a careful guess is enough:
+For quick checks without any library, a careful guess is enough. Never use it for billing:
 
 ```python
 import math
 
 def estimate_tokens(text: str) -> int:
-    """A rough guess, on the high side. Never use it for billing."""
+    """A rough guess for normal text. IDs and code need more."""
     by_chars = len(text) / 4
     by_bytes = len(text.encode("utf-8")) / 3
     return math.ceil(max(by_chars, by_bytes))

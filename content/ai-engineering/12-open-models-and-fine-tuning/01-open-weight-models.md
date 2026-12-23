@@ -240,7 +240,7 @@ print(round(per_second * 300), "output tokens per second on average")
 
 That is the average over day and night. The peak at noon may be four times higher. Whether your GPUs manage that is something you **measure** with your own prompts. The Serving Models topic shows what decides it.
 
-Compare against the API you would really use instead. Against a large model at $1 and $5 per million, the same setup breaks even at about 540,000 requests. That comparison is only fair if the small model passes the same quality test.
+Compare against the API you would really use instead. Against a dearer model at $1 and $5 per million, the same setup breaks even at about 540,000 requests. That comparison is only fair if the small model passes the same quality test.
 
 ### Run one on your laptop
 
@@ -320,7 +320,7 @@ I agree with one half: the weights cost nothing. Then I show the rest. A small r
 
 Then I calculate the same work with a hosted small model. For a few thousand requests a month, that is often under $10. So for a small shop, self-hosting would cost about fifty times as much, or more.
 
-If the real wish is privacy or independence, I take it seriously. Then we compare a contract with a provider in the right region, a hosted open model, and an own machine.
+If the real wish is privacy or independence, I take it seriously. Then we compare a contract with a provider in the right region, a hosted open model, and a machine of their own.
 
 ### Q5. What is the difference between Ollama and vLLM?
 
@@ -441,7 +441,7 @@ print(f"Server: {500 / api:.0f} times as much")   # -> Server: 17 times as much
 
 The recommendation, in the words you could send:
 
-> Your API costs about $30 a month. An own server would cost about $500, without the hours to look after it. So it wouldn't save money. If you want to spend less, we can test a cheaper hosted model this week and may get under $10. If the reason is where your customers' data goes, tell me. Then we look at regions and contracts first.
+> Your API costs about $30 a month. A server of your own would cost about $500, without the hours to look after it. So it wouldn't save money. If you want to spend less, we can test a cheaper hosted model this week and may get under $10. If the reason is where your customers' data goes, tell me. Then we look at regions and contracts first.
 
 It answers the real question and doesn't sell a project that harms the client.
 

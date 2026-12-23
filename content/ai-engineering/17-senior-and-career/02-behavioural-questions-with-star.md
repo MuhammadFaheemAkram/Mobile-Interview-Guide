@@ -226,7 +226,7 @@ I learned that people can't describe good, but they can choose between two examp
 
 I made a list of costs per feature instead of per service. 70% came from one job that created five sizes of each picture, also for pictures that nobody ever opened. The app needed two sizes.
 
-I had a clever idea with lazy processing, but I put it aside. We created two sizes and stopped the rest, that was one day of work. The bill went down by a little more than half.
+I had a clever idea with lazy processing, but I put it aside. We created two sizes and stopped the rest, that was one day of work. The bill went down by about 40%.
 
 With models I'd do the same: cost per task first, then the largest line, then the simplest change."
 

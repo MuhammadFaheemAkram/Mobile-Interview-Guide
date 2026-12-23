@@ -180,7 +180,7 @@ def embed(text: str, size: int = 512) -> np.ndarray:
     vector = np.zeros(size)
     for word in re.findall(r"[a-z]+", text.lower()):
         vector[int(hashlib.sha256(word.encode()).hexdigest(), 16) % size] += 1
-    return vector / np.linalg.norm(vector)
+    return vector / (np.linalg.norm(vector) or 1)     # "???" has no words
 
 EXAMPLES = [
     ("my son is ill and stays home today", "absence"),
@@ -417,7 +417,7 @@ I would use an enum in a schema with one-line definitions, add `unclear`, wrap t
 
 A cascade tries the cheapest option first and escalates only when needed: rules, then a small model, then a large one, then a person. If 85% of the messages stop at the small model, I pay the large price for 15%.
 
-It fails in three ways. First, the small model is wrong but sure, so nothing escalates. I check this by sending a random sample of accepted messages to the large model and comparing. Second, too many messages escalate: at 80% or 90% I pay twice and wait twice. Third, the volume is small, and the extra moving part costs more engineering time than it saves.
+It fails in three ways. First, the small model is wrong but sure, so nothing escalates. I check this by sending a random sample of accepted messages to the large model and comparing. Second, too many messages escalate: at 80% or 90% I pay almost the full large price and most messages wait twice. Third, the volume is small, and the extra moving part costs more engineering time than it saves.
 
 There is also a latency effect: the hardest messages take the longest, because they pass through every step. For live chat I'd rather choose the model directly.
 

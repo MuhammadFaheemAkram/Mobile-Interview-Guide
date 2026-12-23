@@ -426,7 +426,7 @@ It multiplies the cost, and it doesn't fix systematic mistakes. If the model mis
 
 I would use it for rare and valuable decisions with a short, comparable answer, for example a contract type. I would first compare it with one run at higher effort, which is often cheaper for the same quality.
 
-The part I like most is the disagreement signal. If five runs give three different answers, I don't take the majority. I send the case to a person.
+The part I like most is the disagreement signal. If no answer wins clearly, I don't pick one anyway. I send the case to a person.
 
 ### Q9. When would you split a task into several calls?
 
@@ -528,7 +528,7 @@ print(vote(scripted("lease", "Lease", "loan", "lease ", "lease")))  # -> lease
 print(vote(scripted("lease", "loan", "other", "loan", "lease")))    # -> None
 ```
 
-`None` means "a person should look". In production, run the calls at the same time with a limit, and stop early when three equal answers already decide the result. That saves up to 40% of the calls on easy cases.
+`None` means "a person should look". In production, start three calls at the same time. If all three agree, the result is decided, because 3 of 5 is 60%. Only otherwise run the other two. That saves 40% of the calls on easy cases.
 
 ## Recap
 

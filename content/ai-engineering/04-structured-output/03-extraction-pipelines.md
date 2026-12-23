@@ -183,9 +183,9 @@ from decimal import Decimal
 AMOUNT = re.compile(r"(-?(?:\d+|\d{1,3}(?:[.,]\d{3})+))(?:[.,](\d{2}))?")
 
 def parse_amount(text: str) -> Decimal:
-    clean = re.sub(r"[^\d.,-]", "", text)
+    clean = re.sub(r"[\s€$£']|EUR|USD|GBP", "", text)    # anything else fails
     match = AMOUNT.fullmatch(clean)
-    if not match or re.fullmatch(r"-?\d{1,3}[.,]\d{3}", clean):
+    if not match or re.fullmatch(r"-?(?:[\d.]*,|[\d,]*\.)\d{3}", clean):
         raise ValueError(f"unclear amount: {text}")
     whole, cents = match.groups()
     return Decimal(re.sub(r"[.,]", "", whole) + "." + (cents or "00"))
@@ -234,13 +234,15 @@ def flat(text: str) -> str:
 
 def check(draft: InvoiceDraft, source: str, day_first: bool | None, today: date):
     problems, values = [], {}
-    copied = [draft.invoice_number, draft.date_text, draft.total_text]
+    copied = [draft.supplier, draft.invoice_number, draft.date_text, draft.total_text]
     copied += [line.amount_text for line in draft.lines]
     for text in copied:
         if text is None:
             problems.append("missing value")
         elif flat(text) not in flat(source):
             problems.append(f"not in document: {text}")
+    if draft.currency == "unknown":
+        problems.append("unknown currency")
     try:
         values["total"] = parse_amount(draft.total_text or "")
         values["date"] = parse_date(draft.date_text or "", day_first)
@@ -254,7 +256,7 @@ def check(draft: InvoiceDraft, source: str, day_first: bool | None, today: date)
     return values, problems
 ```
 
-It collects as many problems as it can, so the reviewer sees the full list and you can count which one is most common. Real invoices also have tax and discounts, so the sum rule needs those fields too.
+It collects problems instead of stopping at the first one, so the reviewer sees more and you can count which one is most common. Only an unreadable amount or date ends the last block early. Real invoices also have tax and discounts, so the sum rule needs those fields too.
 
 ### Saving once
 

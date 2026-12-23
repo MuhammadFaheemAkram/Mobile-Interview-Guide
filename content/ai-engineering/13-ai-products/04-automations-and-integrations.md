@@ -155,7 +155,7 @@ print(mail["Message-ID"], is_automatic(mail))   # -> <a1@example.com> False
 print(body_text(mail)[:26])                      # -> Hello, we are 2 adults and
 ```
 
-`is_automatic` protects you from a famous disaster: your robot answers an out-of-office robot, which answers your robot, all night. Mark your own automatic emails as well, with the header `Auto-Submitted: auto-generated`, and never send more than one automatic reply per conversation and day.
+`is_automatic` protects you from a famous disaster: your robot answers an out-of-office robot, which answers your robot, all night. Mark your own automatic emails as well, with the header `Auto-Submitted: auto-replied`, and never send more than one automatic reply per conversation and day.
 
 If the best part is HTML, turn it into plain text first, as in the Loading and Chunking Documents topic. If an email has no `Message-ID`, use a hash of sender, date and text as the key.
 
@@ -503,7 +503,7 @@ print(monthly(3000))  # -> {'tool A': 546, 'tool B': 66, 'own code': 98}
 print(monthly(300))   # -> {'tool A': 55, 'tool B': 61, 'own code': 93}
 ```
 
-At 3,000 emails, the price per action is the problem, because each email has six of them. At 300 emails, the two tools cost nearly the same, so choose the one that the client can work with.
+At 3,000 emails, tool B is the cheapest. For tool A the price per action is the problem, because each email has six of them. At 300 emails, tool A is slightly cheaper, but the two tools cost nearly the same, so choose the one that the client can work with.
 
 Two things to say in the interview. The model is the smallest part in every case. And your own hours are the largest part of "own code", so ask who does the maintenance before you compare server prices.
 

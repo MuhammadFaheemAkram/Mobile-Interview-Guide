@@ -287,6 +287,8 @@ print(cached.paid_for)   # -> 3
 
 Five texts were requested and three were paid for. `missing` is a dictionary, so duplicates inside one call count once.
 
+If your model treats questions and documents differently, put that into the key too: the same text then has two vectors.
+
 In a database, store the hash beside the vector, and on the next import embed only the rows whose hash differs. If you change the cleaning or splitting rules, put a version number into the key, so that a rebuild happens on purpose.
 
 ### Beyond search: sorting messages by example
@@ -413,7 +415,7 @@ Like a database migration in several steps. I add a second column or table for t
 
 When it is complete, I build the index and compare both versions on our test questions. If the new one is as good or better, I switch the queries with a flag. I keep the old column for one or two weeks for rollback, then delete it.
 
-The API cost is normally small: 100 million tokens at $0.10 per million are $10. With a limit of 2 million tokens per minute they take 50 minutes, or two hours if I leave half the quota for live search. The real work is testing again, since thresholds and result order change.
+The API cost is normally small: 100 million tokens at $0.10 per million are $10. With a limit of 2 million tokens per minute they take 50 minutes, or 100 if I leave half the quota for live search. The real work is testing again, since thresholds and result order change.
 
 > [!SENIOR]
 > Say that you keep the source text, and not only the vectors. Teams that stored only vectors can't re-embed at all and must collect every document again. The vector is a derived value, like a thumbnail, and must always be possible to rebuild.

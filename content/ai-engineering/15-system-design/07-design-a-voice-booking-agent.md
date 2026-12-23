@@ -20,12 +20,12 @@ A text chatbot with a voice on top sounds like the solution. It isn't, because a
 
 The booking itself is an ordinary transaction. The strong answer keeps it ordinary: **the model talks, the code books.**
 
+We use the nine steps of the AI System Design Framework topic.
+
 > [!NOTE]
 > **Coming from mobile or backend:** you know audio sessions, interruptions by an incoming call, and WebSocket reconnects. You also know the double booking problem from any reservation system. This design puts both together, and the state machine for the call looks a lot like a good audio player.
 
-## Requirements and quality target
-
-### Questions I would ask first
+## Step 1: Clarify and scope
 
 | Question | Assumption here |
 | --- | --- |
@@ -40,7 +40,7 @@ The booking itself is an ordinary transaction. The strong answer keeps it ordina
 
 **Out of scope:** outbound sales calls, medical questions, payments.
 
-### Targets
+## Step 2: Quality target
 
 | Kind | Target |
 | --- | --- |
@@ -52,7 +52,7 @@ The booking itself is an ordinary transaction. The strong answer keeps it ordina
 
 Notice "or a clean handover". An agent that is punished for handing over will keep confused callers in a loop.
 
-## Estimates
+## Step 3: Estimates
 
 How many calls run at the same time? Calls per hour multiplied by the length of a call in hours. This is known as Little's law.
 
@@ -89,7 +89,62 @@ Three conclusions:
 
 The model price assumes $1 per million input tokens and no caching. The conversation is sent again on every turn, so prompt caching lowers this part further.
 
-## API and data model
+## Step 4: Shape and architecture
+
+```mermaid
+flowchart TD
+  C["Caller"] --> T["Phone provider"]
+  T <-->|sound| V["Voice server"]
+  V <--> A["Speech and model services"]
+  V --> B["Booking service"]
+  B --> D["Postgres"]
+  V -->|handover| H["Front desk"]
+```
+
+The **voice server** holds one call in memory: the open audio stream, the conversation, and who is speaking. That makes it different from a normal API server:
+
+- A call stays on the same process from start to end.
+- A deploy must wait. Stop sending new calls to the old process and let its calls finish. With a limit of ten minutes per call, that takes at most ten minutes.
+- If the process dies, the sound is gone. So the phone provider gets a **fallback address** that sends the caller to the front desk or to voicemail.
+
+### Chain or speech to speech?
+
+**The chain:** speech to text, then a text model, then text to speech. Three services, each can be changed and tested alone.
+
+**Speech to speech:** one model hears sound and answers with sound. It reacts faster and hears tone, but it's harder to look inside.
+
+| Question | Chain | Speech to speech |
+| --- | --- | --- |
+| Delay | Sum of three parts | Usually lower |
+| Control of the words | Full, you see the text first | Weaker |
+| Testing | Each part alone | Mostly whole calls |
+| Natural feeling | Good | Better |
+| Change one supplier | Easy | Hard |
+
+For bookings in a clinic I choose the chain. The exact words matter ("Wednesday the 6th at 10"), I want the text before it is spoken, and I can test the logic with text alone. For a language-practice app I'd choose the other one.
+
+### One turn, step by step
+
+```mermaid
+sequenceDiagram
+  participant C as Caller
+  participant V as Voice server
+  participant M as Model
+  participant B as Booking
+  C->>V: "Do you have anything on Tuesday?"
+  V->>V: speech to text, caller has finished
+  V->>M: conversation plus tools
+  M-->>V: call find_slots(Tuesday)
+  V->>B: free times on Tuesday
+  B-->>V: 10:00 and 14:30
+  V->>M: result
+  M-->>V: first sentence
+  V-->>C: speech starts
+```
+
+This turn needs **two** model calls. That's the slow case, and the budget must survive it.
+
+## Step 5: API and data model
 
 ### What talks to what
 
@@ -167,64 +222,11 @@ The partial unique index is the last line of defence. Whatever the model says, w
 
 If the clinics keep using their old calendar system, that system stays the truth. Then a slot row is a short-lived copy, and "book" succeeds only when the old system says yes.
 
-## High-level architecture
+## Step 6: Deep dives
 
-```mermaid
-flowchart TD
-  C["Caller"] --> T["Phone provider"]
-  T <-->|sound| V["Voice server"]
-  V <--> A["Speech and model services"]
-  V --> B["Booking service"]
-  B --> D["Postgres"]
-  V -->|handover| H["Front desk"]
-```
+### Deep dive 1: one second
 
-The **voice server** holds one call in memory: the open audio stream, the conversation, and who is speaking. That makes it different from a normal API server:
-
-- A call stays on the same process from start to end.
-- A deploy must wait. Stop sending new calls to the old process and let its calls finish. With a limit of ten minutes per call, that takes at most ten minutes.
-- If the process dies, the sound is gone. So the phone provider gets a **fallback address** that sends the caller to the front desk or to voicemail.
-
-### Chain or speech to speech?
-
-**The chain:** speech to text, then a text model, then text to speech. Three services, each can be changed and tested alone.
-
-**Speech to speech:** one model hears sound and answers with sound. It reacts faster and hears tone, but it's harder to look inside.
-
-| Question | Chain | Speech to speech |
-| --- | --- | --- |
-| Delay | Sum of three parts | Usually lower |
-| Control of the words | Full, you see the text first | Weaker |
-| Testing | Each part alone | Mostly whole calls |
-| Natural feeling | Good | Better |
-| Change one supplier | Easy | Hard |
-
-For bookings in a clinic I choose the chain. The exact words matter ("Tuesday the 6th at 10"), I want the text before it is spoken, and I can test the logic with text alone. For a language-practice app I'd choose the other one.
-
-### One turn, step by step
-
-```mermaid
-sequenceDiagram
-  participant C as Caller
-  participant V as Voice server
-  participant M as Model
-  participant B as Booking
-  C->>V: "Do you have anything on Tuesday?"
-  V->>V: speech to text, caller has finished
-  V->>M: conversation plus tools
-  M-->>V: call find_slots(Tuesday)
-  V->>B: free times on Tuesday
-  B-->>V: 10:00 and 14:30
-  V->>M: result
-  M-->>V: first sentence
-  V-->>C: speech starts
-```
-
-This turn needs **two** model calls. That's the slow case, and the budget must survive it.
-
-## Deep dive 1: one second
-
-### The budget
+#### The budget
 
 | Part | Budget |
 | --- | --- |
@@ -241,7 +243,7 @@ A lookup with a second model call adds 500 ms or more. Four tricks bring it back
 3. **Small model, lowest effort, short answers.** Two sentences are enough on the phone.
 4. **Start speaking after the first sentence**, not after the full answer.
 
-### Has the caller finished?
+#### Has the caller finished?
 
 This is **endpointing**. The simple rule waits for a fixed silence. If it's too short, the agent talks into a thinking pause. If it's too long, everything feels slow.
 
@@ -261,7 +263,9 @@ def wait_ms(heard: str, asked_for: str | None = None) -> int:
         return 1_500                               # sentence is clearly open
     if text.lower() in {"yes", "no", "yes please", "correct"}:
         return 250
-    return 600
+    if text.endswith("?"):
+        return 300                                 # a finished question
+    return 600                                     # not sure
 
 for heard, asked in [("Yes.", None), ("I need an appointment on", None),
                      ("0151 234", "phone_number"), ("Do you have parking?", None)]:
@@ -272,12 +276,12 @@ for heard, asked in [("Yes.", None), ("I need an appointment on", None),
 Yes. -> 250
 I need an appointment on -> 1500
 0151 234 -> 2000
-Do you have parking? -> 600
+Do you have parking? -> 300
 ```
 
 Speech services offer smarter versions that also listen to the melody of the voice. The idea is the same: the application knows what it asked for, so it knows what a complete answer looks like.
 
-### The caller interrupts
+#### The caller interrupts
 
 When the caller speaks while the agent speaks, it's called **barge-in**. Three things must happen: stop the sound, stop the model, and correct the history.
 
@@ -329,9 +333,9 @@ Only the first version goes into the conversation. Your server sends sound faste
 
 Not every sound is an interruption. A cough or "mm-hm" shouldn't stop the agent. Wait for about two real words, or for a word such as "no", "stop" or "wait".
 
-## Deep dive 2: the model talks, the code books
+### Deep dive 2: the model talks, the code books
 
-### Few tools, strict rules
+#### Few tools, strict rules
 
 | Tool | Changes something? |
 | --- | --- |
@@ -375,16 +379,18 @@ print(reply.stop_reason)
 
 The timeout is short because a late answer is worthless on the phone. Code then says "Sorry, one moment", tries once more, and hands over if that fails too.
 
-### Hold, read back, confirm
+#### Hold, read back, confirm
 
 ```python
 def hold_slot(s, slot_id: int, call_id: str, now: datetime) -> str:
     free = or_(Slot.held_until.is_(None), Slot.held_until < now,
                Slot.held_by == call_id)
+    own_clinic = select(Call.clinic_id).where(Call.id == call_id).scalar_subquery()
     booked = select(Appointment.id).where(
         Appointment.slot_id == Slot.id, Appointment.status == "booked").exists()
     got = s.scalar(
-        update(Slot).where(Slot.id == slot_id, free, ~booked)
+        update(Slot).where(Slot.id == slot_id, Slot.clinic_id == own_clinic,
+                           Slot.starts_at > now, free, ~booked)
         .values(held_by=call_id, held_until=now + timedelta(minutes=2))
         .returning(Slot.id))
     return "held" if got else "taken, offer another time"
@@ -403,11 +409,13 @@ c2: taken, offer another time
 c2 later: held
 ```
 
-One `UPDATE` with a condition is atomic, so two calls can't both win. If the caller hangs up, the hold simply ends.
+One `UPDATE` with a condition is atomic, so two calls can't both win. The slot number comes from the model, so the code also checks the clinic and the time. If the caller hangs up, the hold simply ends.
 
 Now the important gate. The booking needs a "yes" **after the exact details were played**. The model can't decide that alone. The voice server marks the read-back as played, and the sentence itself comes from code and not from the model:
 
 ```python
+import re
+
 def ordinal(n: int) -> str:
     end = "th" if 10 <= n % 100 <= 20 else {1: "st", 2: "nd", 3: "rd"}.get(n % 10, "th")
     return f"{n}{end}"
@@ -428,9 +436,11 @@ class Gate:
         return read_back(slot)
 
     def allows(self, slot_id: int, last_words: str) -> bool:
-        words = set(last_words.lower().replace(",", " ").replace(".", " ").split())
+        plain = last_words.lower().replace("\u2019", "'")
+        words = set(re.findall(r"[a-z']+", plain))
         yes = words & {"yes", "yeah", "correct", "right", "perfect"}
         no = words & {"no", "not", "wrong", "but", "wait"}
+        no = no or any(w.endswith("n't") for w in words)        # "that isn't right"
         return self.played and slot_id == self.slot_id and bool(yes) and not no
 ```
 
@@ -454,7 +464,7 @@ with Session.begin() as s:
     args = (gate, 1, "c2", "+10000000000", "Sam Reed")
     print(confirm(s, *args, "yes", later))              # read-back not played yet
     gate.played = True                                  # the provider reports it
-    print(confirm(s, *args, "no wait, Thursday", later))
+    print(confirm(s, *args, "That isn't right", later))
     print(confirm(s, *args, "Yes, perfect.", later))
     print(confirm(s, *args, "Yes, perfect.", later))    # model calls it twice
     print(s.scalar(select(func.count()).select_from(Appointment)))
@@ -476,14 +486,14 @@ The word lists are simple, and each language needs its own. When the answer is u
 > [!WARNING]
 > Times are stored in UTC and spoken in the clinic's time zone. The example prints UTC to stay short. In real code, `read_back` converts with the clinic's zone name, and there's a test for the days when the clocks change.
 
-### Names, numbers and dates
+#### Names, numbers and dates
 
 - **Phone number:** ask "Shall I use the number you're calling from?" It avoids eleven digits of trouble.
 - **Name:** let the caller spell it only if no patient with this number matches. Then compare with the list of patients by similar sound or spelling.
 - **Date:** the model turns "next Tuesday" into a date. Code answers with weekday *and* date, so a mistake can be heard.
 - **After the call,** send a text message with all details and a link to change them. It repairs what the phone line damaged.
 
-## Deep dive 3: when to call a person
+### Deep dive 3: when to call a person
 
 Handing over is a feature with its own rules:
 
@@ -501,7 +511,7 @@ Emergency words are matched in code on the transcript, in each language, next to
 
 Outside opening hours nobody can take over. Then the agent offers a call back and creates a task with a time.
 
-## Evals plan
+## Step 7: Evals
 
 ### Three levels
 
@@ -538,7 +548,7 @@ print(wer(said, "hello can i come the thirteenth please thanks"))
 
 The first text has one error and is useless. The second has four and is fine. So measure **detail accuracy** too: the share of calls where date, time, name and phone number are all correct.
 
-## Failure modes and fallbacks
+## Step 8: Failures, safety and privacy
 
 | Failure | What the caller notices | What happens |
 | --- | --- | --- |
@@ -552,7 +562,7 @@ Keep the sentences for failures as **audio files**. You need them exactly when t
 
 Hard limits protect the bill and the caller: ten minutes per call, a maximum number of tool calls, and a limit of calls per number and hour.
 
-## Safety and privacy
+### Safety and privacy
 
 - **Say that it's an AI** in the first sentence: "This is the automated assistant of the clinic." In the EU this duty has applied since 2 August 2026 (Article 50 of the AI Act). It also makes callers more patient.
 - **Recording needs a decision.** Many countries require that you tell the caller or ask for permission. Ask the client's lawyer, store recordings only if you need them, and delete them after a fixed time.
@@ -563,7 +573,7 @@ Hard limits protect the bill and the caller: ten minutes per call, a maximum num
 > [!SENIOR]
 > Discuss who carries the risk with the client before the technology. If the agent books the wrong day, who calls the patient? If it misses an emergency, who answers for it? A one-page list of "the agent never does this" with a signature is worth more than another month of prompt work.
 
-## Observability and rollout
+## Step 9: Operate, roll out, wrap up
 
 **Each call leaves one trace:** every turn with the times for hearing, thinking and speaking, the tool calls, interruptions, the outcome and the version of prompt, model and voice.
 

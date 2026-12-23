@@ -200,10 +200,11 @@ def decide(message: str, ask) -> Decision:
         result = Triage.model_validate_json(ask(message))
     except (ValidationError, ModelUnavailable) as error:
         return Decision("person", type(error).__name__)
-    if result.quote.lower() not in message.lower():
+    if result.urgent:               # first: a false alarm is the cheaper mistake
+        return Decision("call now", "the model says urgent", result.draft)
+    quote = result.quote.strip().lower()
+    if not quote or quote not in message.lower():
         return Decision("person", "quote is not in the message")
-    if result.urgent:
-        return Decision("call now", result.quote, result.draft)
     return Decision(result.kind, result.quote, result.draft)
 ```
 
@@ -320,7 +321,7 @@ The prices are an example: $1 per million input tokens and $5 per million output
 
 ```text
 # Tenant inbox
-Sorts messages into five queues and drafts a reply. A person sends every reply.
+Finds emergencies, sorts the rest into five kinds, drafts a reply. A person sends every reply.
 
 Run:   make run     (works without a key, with a fake model)
 Test:  make test    Eval: make eval   (needs GEMINI_API_KEY, about $0.05)
@@ -439,7 +440,7 @@ If it's forbidden, I follow that. The call would show the difference anyway: "Wh
 
 With the numbers of this case. "The handbook has 25 pages, about 15,000 tokens. It fits into the prompt, and then no search can miss the right page. With prompt caching the repeated text is cheap."
 
-Then I say when I'd change my mind: "With some hundreds of pages, or when members may see different documents, I'd add search. First keyword and vector search in Postgres, because the database is already there."
+Then I say when I'd change my mind: "With some hundreds of pages, or when members may see different documents, I'd add search. First keyword and vector search in Postgres, because one ordinary database can do both."
 
 This question often isn't criticism. They want to see if it was a decision or an oversight. If it **was** an oversight, I say that as well: "I didn't consider it. Let me think about what it would change." An invented reason falls apart at the next question.
 

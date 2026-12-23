@@ -40,7 +40,7 @@ The rules differ per provider. This is what the documentation said in December 2
 
 | Provider | Counting rule | Upper limit |
 | --- | --- | --- |
-| OpenAI (`gpt-6-astra`) | 32 px patches x 1.2 | `detail` setting. `auto` keeps full size |
+| OpenAI (`gpt-6-astra`) | 32 px patches x 1.2 | `auto` keeps full size, `high` stops at 2,500 patches |
 | Claude | 28 px patches | 4,784 tokens on models from Claude 4.7, 1,568 on older ones |
 | Gemini 3 and 4 | Fixed amount per image | 280 (`low`) to 2,240 (`ultra_high`), default 1,120 |
 
@@ -91,7 +91,7 @@ Halving each side divides the cost by about four. Suppose input costs $1 per mil
 
 An ID saves upload time, not money. The tokens of the file are billed again on every request that uses it. Prompt caching reduces that part, and the Caching topic covers it.
 
-Limits in December 2026: the OpenAI API accepts files up to 50 MB in total per request, the Claude API 128 MB per request, and Gemini 100 MB inline (50 MB for a PDF). Files uploaded to Gemini disappear after 48 hours. Claude keeps them until you delete them or until an expiry that you set.
+Limits in December 2026: the OpenAI API accepts 50 MB of files such as PDFs per request, the Claude API 128 MB per request, and Gemini 100 MB inline (50 MB for a PDF). Files uploaded to Gemini disappear after 48 hours. Claude keeps them until you delete them or until an expiry that you set.
 
 ### PDFs: text, picture, or both
 
@@ -510,7 +510,7 @@ print(unsupported(fields, page_text))  # -> ['number']
 
 The model read `HT-20418` as `HT-20413`. The check finds it without a second model call.
 
-Know its limits. A value can be on the page and still be the wrong one, such as the subtotal in place of the total. Dates in another format need parsing first. So this check is one layer. Business rules ("the lines add up to the total") are the next, and a person reviews what fails.
+Know its limits. A value can be on the page and still be the wrong one, such as the subtotal in place of the total. A value with a lost digit also passes, because `840.00` is inside `1840.00`, so compare amounts as whole numbers. Dates in another format need parsing first. So this check is one layer. Business rules ("the lines add up to the total") are the next, and a person reviews what fails.
 
 ## Recap
 

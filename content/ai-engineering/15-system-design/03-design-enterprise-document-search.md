@@ -214,7 +214,7 @@ def search(db: Session, person: str, words: str, k: int = 5):
         .limit(k)).all()
 ```
 
-`union` without `ALL` removes repeats, so two groups that contain each other don't create an endless loop. In production, cache the group list for a minute or two. The search is only keywords here to keep the code short. The real one also searches by meaning and merges both lists.
+`union` without `ALL` removes repeats, so two groups that contain each other don't create an endless loop. In production, cache the group list for a minute or two. To keep the code short, the search uses only keywords and returns one hit per chunk. The real one also searches by meaning, merges both lists and groups the hits by document.
 
 ```python
 engine = create_engine(os.environ["DATABASE_URL_SYNC"])
@@ -391,9 +391,11 @@ def choose(hits: list[Hit], budget: int, today: int = 2026) -> list[str]:
 
     picked, families, used = [], set(), 0
     for h in sorted(hits, key=value, reverse=True):
-        if h.family in families or used + h.tokens > budget:
+        if h.family in families:
             continue
-        families.add(h.family)
+        families.add(h.family)       # an older copy never takes its place
+        if used + h.tokens > budget:
+            continue
         used += h.tokens
         picked.append(f"{h.title} {value(h):.2f}")
     return picked
@@ -442,7 +444,7 @@ Run each question **as a person with normal rights**. If you test as an administ
 | --- | --- |
 | Model is down | Show the best documents as a list, like a normal search |
 | Embedding service is down | Search by keywords only |
-| Live check times out | Leave the document out, and say that a source is missing |
+| Live check times out | Leave the document out, and say which source system can't be reached |
 | A connector stops | Answers get old. Show "wiki: last update 6 hours ago" |
 | Group service is down | Use the cached groups for some minutes, then stop answering |
 
@@ -589,7 +591,7 @@ A test decides, not a feature list. I'd take our 200 questions, three weeks, one
 
 ### Q13. The wiki's interface allows only 10 requests per second. What does that change?
 
-It sets the speed of the first load. Two million documents at 10 per second take about 55 hours, and longer if permissions need a second request. So the first load runs over a weekend, and it must be able to stop and continue. I store the position after each page of results.
+It sets the speed of the first load. If 500,000 of our two million documents are in the wiki, 10 per second means about 14 hours, and twice that if permissions need a second request. So the first load runs over a weekend, and it must be able to stop and continue. I store the position after each page of results.
 
 It also competes with fresh changes. I keep some of the 10 requests for priority 0 and 1, so the first load never uses everything. And the live permission check uses the same limit, so I'd ask for a separate one or an export.
 
@@ -597,9 +599,9 @@ I'd talk to the wiki team before I write code. They often know a bulk export or 
 
 ### Q14. After the launch, someone finds a salary list with the assistant. What do you do?
 
-First I limit the damage: remove this document from the index with a priority 0 job, delete cached answers, and check in the answer log who received it. If I can't be sure how large the problem is, I switch off the source it came from.
+First I limit the damage: put this document on a block list that search and sync both respect, delete cached answers, and check in the answer log who received it. If I can't be sure how large the problem is, I switch off the source it came from.
 
-Then I find the reason. Usually our filter worked, and the file was open to everyone at the source by mistake. The owner must fix it there, otherwise it comes back with the next sync.
+Then I find the reason. Usually our filter worked, and the file was open to everyone at the source by mistake. A normal sync job would load it again, because the source still says "everyone". So the owner must fix it there before I take it off the block list.
 
 The security and privacy teams decide who has to be informed. I give them exact data: which people, which documents, when.
 

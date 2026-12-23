@@ -400,7 +400,7 @@ def rebook(bookings: dict[str, Booking], user_id: str, booking_id: str,
 Now the adapter for one framework is a few lines, and it's the only part that knows the framework:
 
 ```python
-from pydantic_ai import Agent, ModelRetry, RunContext
+from pydantic_ai import Agent, RunContext
 from pydantic_ai.models.test import TestModel
 
 @dataclass
@@ -415,9 +415,9 @@ def rebook_trip(ctx: RunContext[Deps], booking_id: str, new_day: date) -> str:
     """Move a booking of the signed-in customer to a new date."""
     try:
         moved = rebook(ctx.deps.bookings, ctx.deps.user_id, booking_id,
-                       new_day, today=date(2026, 12, 23))
+                       new_day, today=date(2026, 12, 23))    # date.today() in real use
     except RuleError as error:
-        raise ModelRetry(str(error)) from error
+        return f"Not changed. {error}"
     return f"{moved.id} is now on {moved.day}"
 
 trips = {"T1": Booking("T1", "u1", "basic", date(2027, 1, 5))}
@@ -427,7 +427,7 @@ except RuleError as error:
     print(error)     # -> Basic fares cannot be changed. Offer to cancel instead.
 ```
 
-The rules are now tested without a model, a framework or an event loop. Two mistakes also became visible in the move. "Not your booking" told a stranger that the booking exists. And the date was a string that nobody checked.
+The rules are now tested without a model, a framework or an event loop. The adapter returns a refusal as text, because `ModelRetry` is for mistakes that the model can correct, and a basic fare isn't one. Two mistakes also became visible in the move. "Not your booking" told a stranger that the booking exists. And the date was a string that nobody checked.
 
 ### Problem 2: Choose for three products
 

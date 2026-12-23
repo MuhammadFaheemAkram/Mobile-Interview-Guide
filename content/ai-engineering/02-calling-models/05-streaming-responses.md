@@ -180,7 +180,7 @@ class Delta:
 
 @dataclass
 class End:
-    reason: str  # "complete" or "cut"
+    reason: str  # "complete", "cut" or "refused"
     tokens_out: int
 
 
@@ -206,7 +206,8 @@ async def from_claude(question: str) -> AsyncIterator[Delta | End]:
         final = await stream.get_final_message()
     if final.stop_reason is None:
         raise ConnectionError("the stream ended early")
-    reason = "complete" if final.stop_reason == "end_turn" else "cut"
+    reasons = {"end_turn": "complete", "refusal": "refused"}
+    reason = reasons.get(final.stop_reason, "cut")
     yield End(reason, final.usage.output_tokens)
 ```
 
@@ -260,7 +261,7 @@ def add_route(app: FastAPI, source: Source) -> None:
         except Exception:  # log it; a cancel is no Exception and passes
             status = "failed"
         finally:
-            with anyio.move_on_after(5, shield=True):
+            with anyio.fail_after(5, shield=True):
                 await save(text, status)
         if status == "failed":
             yield event("failed", code="model_error")
@@ -272,7 +273,7 @@ Four details to explain in an interview:
 
 - `aclosing` closes the source at once when we leave the block. Without it, the connection to the provider may stay open until the garbage collector runs.
 - The `finally` block runs after success, error and cancel, so a stopped answer is saved with what the user has read.
-- `shield=True` protects the save. In a cancelled request, a plain `await save(...)` is cancelled as well, and the text is lost. The limit of 5 seconds stops it from hanging.
+- `shield=True` protects the save. In a cancelled request, a plain `await save(...)` is cancelled as well, and the text is lost. After 5 seconds it gives up with an error, so `done` is never sent for a text that wasn't saved.
 - `done` goes out **after** the save. If the app sees `done`, a reload will show the same text.
 
 Now test it with fake sources, one good and one that breaks:

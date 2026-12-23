@@ -99,7 +99,7 @@ GGUF is a **file format**, AWQ and GPTQ are **methods**. In blog posts these are
 
 ### Speculative decoding: guess, then check
 
-A small and fast **draft** suggests the next four tokens, for example. The large model checks all four in one step. Checking is parallel, like prefill, so it costs little more than writing one token. Correct guesses are kept, the first wrong one is replaced.
+A small and fast **draft** suggests a few tokens, for example the next four. The large model checks all four in one step. Checking is parallel, like prefill, so it costs little more than writing one token. Correct guesses are kept, the first wrong one is replaced.
 
 The trick is that quality doesn't suffer. With the standard method, the text follows the same probabilities as without the draft. You save time, not quality.
 
@@ -287,7 +287,7 @@ That last line matters. The vLLM documentation warns that its `--api-key` protec
 > **Load tests with short prompts.** With "Hello" as the prompt, any server looks great. Real prompts contain rules, documents and history. Use lengths from your own logs, and the same mix.
 
 > [!TRAP]
-> **"More GPUs make one answer faster."** Replicas help more users. A single answer stays about as fast as before. For a faster single answer you need less data per token (a smaller or quantised model), faster memory or speculative decoding.
+> **"More GPUs make one answer faster."** Replicas help more users. A single answer stays about as fast as before. For a faster single answer you need less data per token (a smaller or quantised model), faster memory or speculative decoding. Splitting one model over several GPUs can help too, but less than the number of GPUs suggests.
 
 > [!TRAP]
 > **Comparing hosts only by price.** Two hosts can offer the same model name with different quantisation, context limits and tool support. Run your test set against the host.
@@ -319,7 +319,7 @@ Usually memory. The weights take a fixed part, and each active conversation need
 
 For an 8B model it can be 1 GB for 8,000 tokens. On a 24 GB card with 4-bit weights, that's about 17 conversations at the same time.
 
-"At the same time" is the important part. People read and type most of the time. If an answer takes 10 seconds and each person asks once a minute, 17 places serve about 100 people. For a nightly job that sends requests without a pause, 17 is really 17.
+"At the same time" is the important part. People read and type most of the time. If an answer takes 10 seconds and each person asks once a minute, 17 places could serve about 100 people on paper. I plan with 50 to 70, because requests never arrive evenly. For a nightly job that sends requests without a pause, 17 is really 17.
 
 ### Q4. What happens when the server is overloaded?
 

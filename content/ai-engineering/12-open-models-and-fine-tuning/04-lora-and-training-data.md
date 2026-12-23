@@ -508,7 +508,7 @@ Your examples have a system prompt of 350 tokens, notes of 100 to 600 tokens and
 
 #### Solution
 
-The longest example has 350 + 600 + 900 = 1,850 tokens. Everything beyond 1,024 is cut at the end. So the longest reports lose more than their second half. The model learns that reports sometimes stop in the middle, and **there is no error message**.
+The longest example has 350 + 600 + 900 = 1,850 tokens. Everything beyond 1,024 is cut at the end. Prompt and notes already take 950, so only 74 of the 900 report tokens are left. The model learns that reports stop in the middle, and **there is no error message**.
 
 ```python
 import numpy as np

@@ -204,7 +204,7 @@ A smoke detector and a building inspection. You need both, and the inspection al
 
 **Temperature** decides how much chance plays a part when the next token is picked. **Effort** decides how much the model thinks before it answers.
 
-They aren't two ends of one scale. In December 2026, Claude rejects temperature on its current models, OpenAI's GPT-6 models accept it only with effort "none", and Gemini 4 ignores it. Effort is the dial you will really use.
+They aren't two ends of one scale. In December 2026, Claude rejects temperature on its current models, OpenAI's smaller GPT-6 models accept it only with effort "none" and the larger ones not at all, and Gemini 4 ignores it. Effort is the dial you will really use.
 
 ### More pairs in one line each
 

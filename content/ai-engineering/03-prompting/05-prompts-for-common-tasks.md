@@ -279,7 +279,7 @@ async def summarise_long(text, call, limit=120, at_once=5):
 
     notes = await asyncio.gather(*(one(i, p) for i, p in enumerate(parts, 1)))
     joined = "\n".join(n for n in notes if n)
-    if len(parts) == 1:
+    if len(parts) <= 1:
         return joined
     return await call("Combine these notes. Remove repeats. If two notes "
                       f"disagree, keep both and say so.\n\n{joined}")
@@ -314,12 +314,14 @@ Many failures in open tasks are visible to plain code. These checks cost nothing
 import re
 from collections import Counter
 
+PLACEHOLDER = r"\{\w+\}|%(?:\d+\$)?[\d.]*l*[sdf@]"    # {name}, %d, %1$s, %.2f
+
 def new_numbers(source: str, output: str) -> set[str]:
     find = lambda text: set(re.findall(r"\d+(?:[.,:]\d+)*", text))
     return find(output) - find(source)
 
 def placeholders_ok(source: str, output: str) -> bool:
-    find = lambda text: Counter(re.findall(r"\{\w+\}|%[sd@]", text))
+    find = lambda text: Counter(re.findall(PLACEHOLDER, text))
     return find(source) == find(output)
 
 call = "Repair is 120 EUR. Maybe ready on 14 March, we will confirm."

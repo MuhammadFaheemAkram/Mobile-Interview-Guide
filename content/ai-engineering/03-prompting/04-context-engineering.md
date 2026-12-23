@@ -189,6 +189,8 @@ A required part that doesn't fit raises an error. It would be worse to send a re
 
 A **turn** here is a user message plus everything that follows until the next user message. Cut only between turns. If you cut in the middle, a tool result can stay without its tool call, and providers reject that request.
 
+The code assumes your own storage format: text content, and tool results with the role `tool`. In Claude's format they have the role `user`, so check the block type there.
+
 ```python
 def recent_turns(messages: list[dict], budget: int) -> list[dict]:
     turns: list[list[dict]] = []
@@ -218,7 +220,8 @@ def build(rules, state, passages, history, question, budget):
         Part("state", f"<booking>{json.dumps(state)}</booking>", 2, required=True),
         Part("question", question, 1, required=True),
     ]
-    history_text = recent_turns(history, budget // 4)
+    fixed = sum(tokens(p.text) for p in parts if p.required)   # comes first
+    history_text = recent_turns(history, min(budget // 4, budget - fixed))
     spent = sum(tokens(m["content"]) for m in history_text)
     kept, dropped = choose(parts, budget - spent)
     by_name = {p.name: p.text for p in kept}

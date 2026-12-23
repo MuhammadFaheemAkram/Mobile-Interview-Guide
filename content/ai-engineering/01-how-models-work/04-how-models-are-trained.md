@@ -305,7 +305,7 @@ In two big phases. In pre-training, the model reads a huge amount of text and le
 
 Then comes post-training. First, supervised fine-tuning with examples of requests and good answers, so that it follows instructions. Then preference training: people or models compare answers, and the model learns to write the preferred kind. For maths and code, there is also reinforcement learning where a program checks the result, and this is the main source of today's reasoning skills.
 
-For my work the consequence is practical. Pre-training explains what the model knows, post-training explains how it behaves, and I can change neither. I work with prompts, context, tools and checks.
+For my work the consequence is practical. Pre-training explains what the model knows, post-training explains how it behaves, and behind an API I can usually change neither. I work with prompts, context, tools and checks.
 
 ### Q2. What is RLHF, in simple words?
 
@@ -317,7 +317,7 @@ It made models much more useful, because "helpful" is easier to recognise than t
 
 Both use preferences, so the data looks similar: a prompt, a chosen answer and a rejected one. RLHF first trains a reward model and then runs reinforcement learning against it. DPO skips both. It changes the weights directly, so that the chosen answer becomes more likely and the rejected one less likely, compared with the original model.
 
-The advantage is simplicity: one training loop, fewer settings, more stable. The disadvantage is that it learns from a fixed set of pairs, usually, while RLHF scores new answers that the model writes during the training.
+The advantage is simplicity: one training loop, fewer settings, more stable. The disadvantage is that it usually learns from a fixed set of pairs, while RLHF scores new answers that the model writes during the training.
 
 If I tuned an open model for a client's tone, I'd start with supervised examples. I'd add DPO only if I had good pairs, for example the draft and the version that the staff corrected.
 
@@ -407,7 +407,7 @@ I'd also be open about the rest: we can make it rare, not impossible. So for dec
 
 ### Problem 1: Choose the right lever
 
-A travel agency has five complaints about its assistant. For each one, choose the cheapest lever that solves it: prompt, context (data in the prompt or retrieval), tool, or fine-tuning.
+A travel agency has five complaints about its assistant. For each one, choose the cheapest lever that solves it: prompt, context (data in the prompt or retrieval), tool, another model, or fine-tuning.
 
 1. It uses an old cancellation rule.
 2. Its answers are three paragraphs long.

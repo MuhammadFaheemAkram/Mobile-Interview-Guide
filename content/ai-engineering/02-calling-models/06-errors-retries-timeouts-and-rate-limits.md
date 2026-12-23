@@ -133,6 +133,8 @@ def kind(error: openai.APIError) -> str:
         return "stop" if no_money else "retry"
     if isinstance(error, openai.InternalServerError):  # every 5xx
         return "retry"
+    if getattr(error, "status_code", None) in (408, 409):  # timeout, conflict
+        return "retry"
     if isinstance(error, openai.AuthenticationError | openai.PermissionDeniedError):
         return "stop"
     return "fix"
@@ -275,7 +277,7 @@ wrong address [0.5, 3]
 gave up at once []
 ```
 
-In real code, `call` uses an SDK client with `max_retries=0`, and turns errors of kind "retry" into `Temporary`. If the SDK's own policy is good enough, skip this function: keep the SDK's retries and put `asyncio.timeout` around the call.
+In real code, `call` uses an SDK client with `max_retries=0`, and turns errors of kind "retry" into `Temporary`. If the deadline passes during a call, `TimeoutError` comes out, so the caller handles both. If the SDK's own policy is good enough, skip this function: keep the SDK's retries and put `asyncio.timeout` around the call.
 
 ### Set the SDK's values
 
@@ -528,7 +530,7 @@ Each failed call is logged with the provider's request id, so support can find i
 
 ### Q12. Tell me how a retry policy can make an outage worse.
 
-Suppose the provider becomes slow. My calls time out after 30 seconds and are repeated three times. Now each user action holds a connection for 90 seconds, and the provider gets three times the traffic at its worst moment. Users press the button again, which adds more.
+Suppose the provider becomes slow. My calls time out after 30 seconds, and each is tried three times. Now each user action holds a connection for 90 seconds, and the provider gets three times the traffic at its worst moment. Users press the button again, which adds more.
 
 On my side, open requests pile up, and parts of the API without any AI also get slow. This is a retry storm.
 
@@ -635,6 +637,7 @@ Points to say out loud:
 - The first two calls start at once, because the bucket is full. The later ones wait for the refill.
 - The second call used less than reserved, so the third one starts earlier than it would otherwise.
 - The check for a call larger than the bucket is important. Without it, the loop waits forever.
+- A full bucket plus its refill can let almost twice the limit through in the first minute. If the provider is strict, use a smaller bucket.
 - This works in one process. For several workers, move the numbers to Redis and make "refill and take" one atomic script.
 
 ## Recap

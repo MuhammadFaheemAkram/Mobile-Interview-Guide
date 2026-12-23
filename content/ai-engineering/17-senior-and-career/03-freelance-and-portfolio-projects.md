@@ -155,6 +155,8 @@ enough in 95% of cases: 79 hours
 
 The sum of the likely values is too low, and not by accident: things go wrong more often than they go surprisingly well. For a fixed price I'd use the 80% line, and look first at the calendar connection, because it has the largest spread. One hour with its documentation may save ten.
 
+The simulation treats the parts as independent. In reality, messy data slows down several of them at once, so the bad cases are worse than the last line says.
+
 ### Running costs in three versions
 
 ```python

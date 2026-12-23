@@ -61,7 +61,7 @@ calls, start, grows, out = 10, 12_000, 3_000, 600
 sent = sum(start + grows * i for i in range(calls))
 fresh = start + grows * (calls - 1)            # each token is new only once
 loop = (fresh * 2 + (sent - fresh) * 0.20 + calls * out * 10) / 1e6
-verify = 8 * (6_000 * 2 + 300 * 10) / 1e6      # check 8 findings one by one
+verify = 8 * (6_000 * 2 + 300 * 10) / 1e6      # at most 8 findings to check
 review = loop + verify
 print(f"{sent:,} tokens sent, {fresh:,} of them new")
 print(f"${review:.2f} a review, ${review * 900 * 22:,.0f} a month")
@@ -78,7 +78,7 @@ one false alarm costs $2.00
 
 - **One false alarm costs more than six complete reviews.** So the extra checking step is worth its money, and a cheaper but noisier model is a bad deal.
 - $6,000 a month is $12 per developer. One serious bug found before release can pay for a month.
-- Without the prompt cache, the same loop would cost three times more. Keep the beginning of the prompt stable.
+- Without the prompt cache, the same loop would cost about three times as much. Keep the beginning of the prompt stable.
 - 900 reviews a day is nothing for a server. A queue and a few workers are enough.
 
 ## Step 4: Shape and architecture
@@ -225,7 +225,7 @@ def added_lines(diff: str) -> dict[str, dict[int, str]]:
         elif row.startswith("+"):
             files[path][line] = row[1:]
             line += 1
-        elif not row.startswith("-"):
+        elif not row.startswith(("-", "\\")):  # "\ No newline at end of file"
             line += 1                         # unchanged line
     return files
 ```

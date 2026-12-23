@@ -130,7 +130,7 @@ That is the raw data. The index comes on top, so a million vectors with 1,536 di
 
 - **Fewer dimensions**, if the embedding model supports shortening (Matryoshka).
 - **Half precision**: `halfvec` uses 2 bytes per number (pgvector 0.7+). The loss in quality is usually tiny. It also raises the limit: `vector` can be indexed up to 2,000 dimensions, `halfvec` up to 4,000.
-- **Binary quantisation**: keep only the sign of each number, one bit. The index is about 32 times smaller, but rough. So fetch more candidates, for example 200, and sort them again by the full vectors.
+- **Binary quantisation**: keep only the sign of each number, one bit. The numbers take 32 times less space (the links in the graph stay the same size), but the comparison is rough. So fetch more candidates, for example 200, and sort them again by the full vectors.
 
 You can keep full vectors in the table and put only the small version in the index:
 
@@ -219,6 +219,7 @@ COMMIT;
 
 ```python
 conn.execute("DROP INDEX products_hnsw")
+# rows / 1000 would give 8 lists: too few to show the effect on a tiny table
 conn.execute("CREATE INDEX products_ivf ON products "
              "USING ivfflat (embedding vector_cosine_ops) WITH (lists = 80)")
 for probes in (1, 9, 80):

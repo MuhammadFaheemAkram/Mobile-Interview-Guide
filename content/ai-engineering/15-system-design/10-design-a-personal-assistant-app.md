@@ -18,12 +18,12 @@ The obvious design is one chat screen, one large model and ten tools. The interv
 - What does it remember, and can the user see and delete it?
 - What happens when the network, the app or the server disappears in the middle?
 
+We use the nine steps of the AI System Design Framework topic.
+
 > [!NOTE]
 > **Coming from mobile or backend:** this is the case study where your background counts most. Offline queues, sync conflicts, push limits, background time, permissions, secure storage: many AI engineers haven't shipped any of it. Lead with these points.
 
-## Requirements and quality target
-
-### Questions I would ask first
+## Step 1: Clarify and scope
 
 | Question | Assumption here |
 | --- | --- |
@@ -38,7 +38,7 @@ The obvious design is one chat screen, one large model and ten tools. The interv
 
 **Out of scope:** payments, smart home, voice calls, shared family accounts.
 
-### Targets
+## Step 2: Quality target
 
 | Kind | Target |
 | --- | --- |
@@ -51,7 +51,7 @@ The obvious design is one chat screen, one large model and ten tools. The interv
 
 The trust line isn't a percentage. If an assistant sends one wrong mail in a thousand, people switch it off.
 
-## Estimates
+## Step 3: Estimates
 
 Example prices: $1 per million input tokens, $0.10 for cached input, $5 for output. One request needs 2.5 model calls on average, because tools run in between.
 
@@ -85,9 +85,39 @@ What I read from this:
 2. **Cost per user is the problem.** Everything in the cloud plus a daily summary is $1.85, above the target. Moving simple requests to the phone brings it under.
 3. **The summary is expensive** for something that many people never open. Create it only for users who opened it in the last days, or build most of it with normal code.
 
-## API
+## Step 4: Shape and architecture
 
-The app sends commands with an id that the **phone** creates. So a retry after a lost connection is recognised.
+```mermaid
+flowchart TD
+  A["App: chat, cards, local queue"] --> L["Model and tools on the phone"]
+  A <-->|events| B["Backend: runs and actions"]
+  B --> M["Cloud model"]
+  B --> C["Mail and calendar services"]
+  B --> D["Postgres"]
+  B -->|push| A
+```
+
+A **run** is the work on one request. An **action** is one change that the assistant wants to make.
+
+### Where does a tool run?
+
+| | On the phone | On the server |
+| --- | --- | --- |
+| Example | Reminders, contacts, local calendar | Mail, shared calendar |
+| Access | System permission | OAuth sign-in to the service |
+| Works when the app is closed | Hardly | Yes |
+| Works offline | Yes | No |
+| Data leaves the phone | Only if a server run asks for it | Already there |
+
+One option is missing on purpose: "both". If the phone *and* the server can write the same calendar, you get duplicates. Choose one writer for each kind of data.
+
+A phone app can't count on background time. Both systems pause apps soon after they leave the screen. So everything that must happen at 07:00 without the user belongs to the server, except local notifications, which the phone's system delivers itself.
+
+## Step 5: API and data model
+
+### API
+
+The app sends commands with an id that the **phone** creates. So a retry after a lost connection is recognised. The server also checks that an existing id belongs to the same user.
 
 ```http
 POST /v1/runs HTTP/1.1
@@ -112,7 +142,7 @@ The answer is a stream of events: text, "looking at your calendar", a proposed a
 
 The run lives on the server and not in the connection. If the user locks the phone, the work goes on, and the app asks for the events that it missed. The Chat in Mobile Apps topic shows the client side.
 
-## Data model
+### Data model
 
 ```python
 import hashlib, json, os
@@ -173,33 +203,9 @@ The `actions` table is the heart of the design. Nothing changes in the world unl
 
 Mails and events themselves are **not** copied into our database. The tools read them when needed. A copy of every user's mailbox would be a huge risk with little use.
 
-## High-level architecture
+## Step 6: Deep dives
 
-```mermaid
-flowchart TD
-  A["App: chat, cards, local queue"] --> L["Model and tools on the phone"]
-  A <-->|events| B["Backend: runs and actions"]
-  B --> M["Cloud model"]
-  B --> C["Mail and calendar services"]
-  B --> D["Postgres"]
-  B -->|push| A
-```
-
-### Where does a tool run?
-
-| | On the phone | On the server |
-| --- | --- | --- |
-| Example | Reminders, contacts, local calendar | Mail, shared calendar |
-| Access | System permission | OAuth sign-in to the service |
-| Works when the app is closed | Hardly | Yes |
-| Works offline | Yes | No |
-| Data leaves the phone | No | Already there |
-
-One option is missing on purpose: "both". If the phone *and* the server can write the same calendar, you get duplicates. Choose one writer for each kind of data.
-
-A phone app can't count on background time. Both systems pause apps soon after they leave the screen. So everything that must happen at 07:00 without the user belongs to the server, except local notifications, which the phone's system delivers itself.
-
-## Deep dive 1: phone or cloud?
+### Deep dive 1: phone or cloud?
 
 The model on the phone is small, private, free and works offline. It isn't there on every device. The On-Device AI for Mobile Apps topic has the platform details. Here I need the rule that decides, and it's normal code in the app:
 
@@ -239,13 +245,13 @@ Three thoughts behind these few lines:
 - **The intent comes from a cheap step:** buttons and shortcuts first, then rules, then the small model. When unsure, take the cloud if it's allowed.
 - **Never move private work to the cloud quietly.** If the app says "stays on your phone", a missing local model means the form, not the server.
 
-### Two models, two behaviours
+#### Two models, two behaviours
 
 The same sentence can now give different results on two phones. That's hard for support and testing. So keep the local part narrow: it fills a small schema (text, date, time), and the app shows the result as an editable card. The user corrects a wrong time in one tap.
 
-## Deep dive 2: actions and approvals
+### Deep dive 2: actions and approvals
 
-### Three levels
+#### Three levels
 
 | Level | Examples | Rule |
 | --- | --- | --- |
@@ -255,7 +261,7 @@ The same sentence can now give different results on two phones. That's hard for 
 
 If everything needs a yes, people tap yes without reading. If nothing does, one mistake ends the trust. The middle level is what makes the app pleasant.
 
-Code decides the level and not the model. It also looks at what the assistant has **read** during this run:
+Code decides the level and not the model. It also looks at what the assistant has **read**, in this run or in older messages that are still in the prompt:
 
 ```python
 LEVEL = {"calendar.read": "free", "mail.read": "free", "reminder.create": "undo",
@@ -264,7 +270,7 @@ UNTRUSTED = {"mail.read", "web.read"}
 
 def level(tool: str, payload: dict, used: list[str]) -> str:
     base = LEVEL.get(tool, "ask")                       # unknown means ask
-    if payload.get("guests"):
+    if payload.get("guests"):           # filled in by code from the real event
         return "ask"                                    # other people notice it
     if base == "undo" and UNTRUSTED & set(used):
         return "ask"                                    # maybe not the user's idea
@@ -283,9 +289,9 @@ ask
 ask
 ```
 
-Why does reading a mail change the rule? Anyone can send the user a mail, and a text in it may try to give the assistant orders. This is **prompt injection**, and no filter stops it reliably. So after reading foreign text, nothing happens without a human look. The Prompt Injection topic explains the reasons.
+Why does reading a mail change the rule? Anyone can send the user a mail, and a text in it may try to give the assistant orders. This is **prompt injection**, and no filter stops it reliably. So after reading foreign text, nothing happens without a human look. An invitation from a stranger is foreign text too, so real code also marks calendar events that others created. The Prompt Injection topic explains the reasons.
 
-### The card is a contract
+#### The card is a contract
 
 ```mermaid
 sequenceDiagram
@@ -366,7 +372,7 @@ The expiry matters. "I'll be 20 minutes late", approved in the evening from an o
 
 A worker then takes approved actions, marks them as `sending`, and calls the mail service. If it dies between the call and saving the result, nobody knows whether the mail went out. For mail, the worker first looks in the "Sent" folder before it tries again. The Human Approval and Durable Execution topic covers this gap in detail.
 
-### How the model sees it
+#### How the model sees it
 
 For the model, sending is a normal tool. The result tells it the truth: nothing has been sent yet.
 
@@ -400,9 +406,9 @@ if results:
 
 With OpenAI the result is a `function_call_output` item, and with Gemini a `function_result` step. The idea is the same.
 
-## Deep dive 3: offline and sync
+### Deep dive 3: offline and sync
 
-### Save first, think later
+#### Save first, think later
 
 Without a network, the assistant must still catch the thought. The app writes each command to a local queue on disk **before** it shows it. Then:
 
@@ -412,7 +418,7 @@ Without a network, the assistant must still catch the thought. The app writes ea
 
 Old commands need care. "Tell Sam I'll be late" from three hours ago shouldn't run by itself. After some time, the app asks: "Still send this?"
 
-### The world changed in the meantime
+#### The world changed in the meantime
 
 The user moves an event offline. Meanwhile a colleague moved it too. So a change carries the **version** that the user saw:
 
@@ -450,13 +456,13 @@ For a shared event, "last one wins" is wrong. Show both times and let the user c
 
 Calendar services usually offer such a version, often called an ETag. Use theirs instead of inventing one.
 
-### Tools that run on the phone
+#### Tools that run on the phone
 
 Sometimes the server's agent needs something that only the phone has, such as a contact. It can't call the phone directly. So the run pauses with "needs `contacts.search` from the device", and the app picks it up over the open stream.
 
 If the app is closed, a push can say that something waits. But a push may arrive late or never. A run that waits for the phone must have a time limit and a useful answer without it: "I couldn't check your contacts. Which Sam do you mean?"
 
-## Deep dive 4: memory that people can trust
+### Deep dive 4: memory that people can trust
 
 The Memory and Long Conversations topic explains the kinds of memory. For this product, four decisions count:
 
@@ -467,7 +473,7 @@ The Memory and Long Conversations topic explains the kinds of memory. For this p
 
 What goes into the prompt? The time and time zone, today's events in short form, at most ten memories that fit the question, and the last messages. Everything else is reached through tools. This keeps the start of the prompt stable, which makes caching work.
 
-## Evals plan
+## Step 7: Evals
 
 **A pretend world.** Each test has a small invented account: 30 events, 100 mails, 20 contacts, three memories, a fixed "now". After the run, code checks the **final state**: is the event on the right day, is exactly one message proposed, is nothing else changed?
 
@@ -486,7 +492,7 @@ The "must ask" and "hostile text" groups block a release at the first failure. B
 
 **Online:** share of proposals approved without a change, edited, or declined, use of "Undo", tasks where the user gave up and did it by hand, and use after four weeks.
 
-## Failure modes and fallbacks
+## Step 8: Failures, safety and privacy
 
 | Failure | What the user sees |
 | --- | --- |
@@ -499,7 +505,7 @@ The "must ask" and "hostile text" groups block a release at the first failure. B
 
 Each error sentence says what *was* done. "Something went wrong" after a move and a message is useless. "The dentist is moved to Thursday. The message to Sam wasn't sent" is honest and helpful.
 
-## Safety and privacy
+### Safety and privacy
 
 - **Consent before the first cloud call.** Apple requires a clear statement of which personal data goes to third parties, including third-party AI, and explicit permission. A line in the privacy policy isn't enough in practice. Name the provider and the kind of data.
 - **A way to report bad answers** inside the app. Google Play asks for it in apps whose main feature is generating content.
@@ -511,7 +517,7 @@ Each error sentence says what *was* done. "Something went wrong" after a move an
 > [!SENIOR]
 > Offer the client a smaller first version: read and draft only, no sending. The user copies the draft or opens it in the mail app. It gives a large part of the value with a tiny part of the risk, and the edit rate of drafts tells you when the assistant is ready for more.
 
-## Observability and rollout
+## Step 9: Operate, roll out, wrap up
 
 **Each run has a trace** with model calls, tools, times, cost, app version and device model. Texts are left out by default. Users can choose "Send this conversation to support" for one case.
 

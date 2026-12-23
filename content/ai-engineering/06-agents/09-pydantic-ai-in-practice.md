@@ -201,6 +201,8 @@ booking = Agent("openai:gpt-6-luna", deps_type=Desk, defer_model_check=True,
 @booking.tool(requires_approval=True)
 def book(ctx: RunContext[Desk], day: date, time: str) -> str:
     """Book an appointment for the signed-in patient."""
+    if time not in ctx.deps.free.get(day.isoformat(), []):
+        return "Not booked: this time is not free."
     ctx.deps.booked.append((ctx.deps.patient_id, day.isoformat(), time))
     return f"Booked {day} at {time}"
 
@@ -229,7 +231,7 @@ print(desk.booked)         # -> [(7, '2026-12-28', '09:00')]
 
 For a "no", pass `False`, or `ToolDenied("The patient wants a later time")` so the model knows the reason.
 
-Two things are your job. If the patient presses the button twice, this code runs twice and **books twice**. So mark the approval as used in the same transaction, or give the booking a unique key. And check that the person who approves is the one who asked.
+Two things are your job. If the patient presses the button twice, this code runs twice and **books twice**. The check for a free time doesn't stop two taps at the same moment. So mark the approval as used in the same transaction, or give the booking a unique key. And check that the person who approves is the one who asked.
 
 ### Step 6: Streaming through FastAPI
 
@@ -448,7 +450,7 @@ With typed output there is one more point: partial data. Half an object isn't va
 
 One package per agent, with its prompt file, output models, deps and tools, and tests next to them. The tools are thin and call the same service layer as the REST endpoints. A small factory reads the model name and limits from settings, so I can change a model without a code change.
 
-Agents don't import each other. If one needs another, it gets it as a tool, and I pass on `ctx.usage`, so the limits and the cost cover the whole tree.
+Agents don't import each other. If one needs another, it gets it as a tool. I pass on `usage=ctx.usage`, so the cost is counted together, and also `usage_limits`, because the inner run doesn't inherit them and would fall back to 50 requests.
 
 FastAPI endpoints only build deps, start the run and translate events. Runs that take more than about 30 seconds go to a worker with a stored status. I'd start with one agent and split it when its tools no longer fit one clear job, not because several agents look tidier.
 
@@ -512,7 +514,7 @@ with psycopg.connect(URL) as db:
     print(claim(db, 2, patient=7, ok=True))    # -> None
 ```
 
-Only when `claim` returns a history do you start the second run.
+Start the second run only when the result `is not None`. An empty history would also count as false in a plain `if`.
 
 One gap is left: the process may crash after the claim and before the booking. Then the approval is used, but nothing is booked. So let a worker look for rows that are "approved" without a result, and run them again. That is safe only if the booking itself is idempotent, for example with a unique constraint on `approval_id` in the bookings table.
 

@@ -210,14 +210,18 @@ with db.begin() as c:
 
 def save(id, branch, title, vec):
     with db.begin() as c:                     # both rows, or none
-        c.execute(text("""INSERT INTO books VALUES (:i, :b, :t, 1, :v)
+        done = c.execute(text("""INSERT INTO books VALUES (:i, :b, :t, 1, :v)
             ON CONFLICT (id) DO UPDATE SET title = :t, embedding = :v,
-            version = books.version + 1"""), dict(i=id, b=branch, t=title, v=str(vec)))
+            version = books.version + 1 WHERE books.branch = :b"""),
+            dict(i=id, b=branch, t=title, v=str(vec)))
+        if done.rowcount == 0:
+            raise PermissionError("this book belongs to another branch")
         c.execute(text("INSERT INTO outbox (book_id) VALUES (:i)"), dict(i=id))
 
-def remove(id):
+def remove(id, branch):
     with db.begin() as c:
-        c.execute(text("DELETE FROM books WHERE id = :i"), dict(i=id))
+        c.execute(text("DELETE FROM books WHERE id = :i AND branch = :b"),
+                  dict(i=id, b=branch))
         c.execute(text("INSERT INTO outbox (book_id) VALUES (:i)"), dict(i=id))
 ```
 
@@ -247,12 +251,14 @@ store = MemoryStore()
 save(1, "north", "The Last Lighthouse", [0.9, 0.1])
 save(2, "north", "Gardens for Beginners", [0.1, 0.9])
 save(3, "south", "Keeper of the Light", [0.95, 0.05])
-remove(2)
+remove(2, "north")
 print(sync(store), store.versions())          # -> 4 {1: 1, 3: 1}
 print(store.search([1, 0], "north", k=5))     # -> [1]
 ```
 
-If the vector store is down, `sync` raises, the transaction rolls back and the events stay. The next run tries again. This demo keeps the transaction open while it talks to the store. For a slow store, claim the events first, as in the Background Jobs and Batch Processing topic.
+If the vector store is down, `sync` raises, the transaction rolls back and the events stay. The next run tries again. Two limits: never reuse an id, because its versions would start at 1 again. And with several workers, a late copy can bring back a deleted book until the nightly comparison below.
+
+This demo keeps the transaction open while it talks to the store. For a slow store, claim the events first, as in the Background Jobs and Batch Processing topic.
 
 ### The nightly comparison
 
@@ -261,7 +267,7 @@ Even with an outbox, copies drift: a restored backup, a manual SQL fix, a bug fr
 ```python
 def reconcile(store: VectorStore) -> dict[str, list[int]]:
     with db.begin() as c:
-        truth = dict(c.execute(text("SELECT id, version FROM books")).tuples().all())
+        truth = dict(c.execute(text("SELECT id, version FROM books")).all())
         copy = store.versions()
         found = {
             "missing": sorted(truth.keys() - copy.keys()),

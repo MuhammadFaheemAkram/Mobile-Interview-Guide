@@ -192,7 +192,8 @@ def sort_message(model: Model, message: str) -> str:
         topic = json.loads(reply)["topic"]
     except (json.JSONDecodeError, KeyError, TypeError):
         return "person"                       # unreadable: a person decides
-    return topic if topic in TOPICS else "person"
+    known = isinstance(topic, str) and topic in TOPICS
+    return topic if known else "person"
 
 model = FakeModel(['{"topic": "price"}', "Sure! I think it's a repair.",
                    '{"topic": "complaint"}'])
@@ -312,7 +313,7 @@ The exception is a model on the phone itself, such as Apple's Foundation Models 
 
 When a rule, a query or a form does the job. Opening hours are a lookup. A tax calculation must be exact and explainable. A date picker beats a chat for choosing a date.
 
-I ask three questions. Is the input free text or a picture that code can't read? Is some variation in the output acceptable? Can a mistake be noticed and corrected? If I get three times "no", a model adds cost and risk and nothing else.
+I ask three questions. Is the input free text or a picture that code can't read? Is some variation in the output acceptable? Can a mistake be noticed and corrected? If the first answer is no, normal code is enough. If the second or third is no, the model must not have the last word.
 
 Mixed solutions are common: the model reads the messy message and returns typed fields, and normal code does the rest. That keeps the unpredictable part small.
 

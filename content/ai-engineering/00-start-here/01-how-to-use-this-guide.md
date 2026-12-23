@@ -11,7 +11,7 @@ You don't need to know anything about AI to start this track. You need to be a p
 
 **AI engineering** means building useful products with AI models that somebody else has trained. You send text, a photo or a recording to a model over the internet, you get an answer, and you build everything around it: the right information, checks, limits, a good screen and a way to measure quality. Most of that work is normal software engineering, and you know a lot of it already.
 
-This page helps you choose what to read. The whole track is about 70 hours of reading, and nobody needs all of it before a first project or a first interview.
+This page helps you choose what to read. The whole track is about 67 hours of reading, and nobody needs all of it before a first project or a first interview.
 
 ### Your first hour
 
@@ -80,7 +80,7 @@ There are 18 sections, numbered 00 to 17. The hours are reading time only.
 
 | Section | What you learn | Hours |
 | --- | --- | --- |
-| 00 Start Here | This page, the map from what you know, the words | 1.5 |
+| 00 Start Here | This page, the map from what you know, the words | 1 |
 | 01 How Models Work | Tokens, attention, training, thinking, limits | 4 |
 | 02 Calling Models | First calls, choosing, cost, streaming, errors | 5 |
 | 03 Prompting and Context | Clear instructions and what the model sees | 3.5 |
@@ -92,12 +92,12 @@ There are 18 sections, numbered 00 to 17. The hours are reading time only.
 | 09 Evals | Measuring quality | 4 |
 | 10 Building for Production | Latency, caching, cost, monitoring, releases | 5.5 |
 | 11 Safety and Security | Injection, safe tools, privacy, rules | 3 |
-| 12 Open Models and Fine-Tuning | Your own models, tuning, on the device | 3 |
+| 12 Open Models and Fine-Tuning | Your own models, tuning, on the device | 2.5 |
 | 13 AI Features in Real Products | UX, chat, voice, automations | 3 |
 | 14 Patterns and Architecture | Code structure and mistakes to avoid | 2 |
-| 15 AI System Design | A framework and nine case studies | 8 |
+| 15 AI System Design | A framework and nine case studies | 7.5 |
 | 16 Problem Solving | Coding tasks, bugs, sums, take-homes | 4 |
-| 17 Senior and Career | Judgement, stories, freelancing, revision | 2.5 |
+| 17 Senior and Career | Judgement, stories, freelancing, revision | 2 |
 
 ### How the sections depend on each other
 
@@ -358,7 +358,7 @@ print(f"{'total':<15} ${total:.2f}")
 total           $16.98
 ```
 
-The smallest models of OpenAI and Claude cost a tenth of that in December 2026 ($0.10 and $0.50), so the same work would be under $2. Models may also think before they answer, and thinking is billed as output, so set a low effort level while you practise.
+The smallest models of OpenAI and Claude cost a tenth of that in December 2026 ($0.10 and $0.50), so the same work would be under $2. Gemini's small model costs more than the example ($1.50 and $7.50), so about $25, but it has a free tier. Models may also think before they answer, and thinking is billed as output, so set a low effort level while you practise.
 
 Two rules keep it cheap:
 
@@ -498,7 +498,7 @@ You have three weeks and 90 minutes a day. You know Python and FastAPI. The adve
 That is about 30 hours, enough for roughly 20 topics with practice, so the plan must follow the advert.
 
 1. **Days 1 to 4, the base:** What a Language Model Does, Tokens and Context Windows, Your First Model Calls, Prompt Fundamentals.
-2. **Days 5 to 10, documents:** Embeddings Explained, RAG Fundamentals, Loading and Chunking Documents, Keyword and Hybrid Search, Grounding and Citations, Evaluating and Debugging RAG.
+2. **Days 5 to 10, documents:** Embeddings Explained, RAG Fundamentals, Loading and Chunking Documents, Keyword and Hybrid Search, Grounding, Citations and Saying "I Don't Know", Evaluating and Debugging RAG.
 3. **Days 11 to 15, agents:** Tool Calling Fundamentals, Workflows or Agents, Building an Agent Loop from Scratch, Prompt Injection, Securing Agents and Tools.
 4. **Days 16 to 18, design:** The AI System Design Framework and Design Question Answering over Company Documents, which is almost their product.
 5. **Days 19 to 21:** your project in five minutes, Rapid-Fire Revision, weak points.
@@ -511,9 +511,9 @@ What stays out: fine-tuning, voice, transformer details. If one comes up, say wh
 
 - AI engineering is building products with existing models. Most of it is careful software engineering.
 - Start with this page, the word list and What a Language Model Does. Nothing else is needed on day one.
-- The track is about 70 hours of reading, so choose a plan and leave topics out on purpose.
+- The track is about 67 hours of reading, so choose a plan and leave topics out on purpose.
 - Build one small assistant and let it grow. Write its test cases in week two.
-- Six weeks of practice cost a few dollars with a small model. Set a spending limit first.
+- Six weeks of practice cost roughly $2 to $25 with a small model. Set a spending limit first.
 - Answer in four steps: what, why, what goes wrong, how you would measure it. Then stop.
 - Senior answers bring up quality, cost and failure without being asked.
 - Say plainly what was practice and what was production.

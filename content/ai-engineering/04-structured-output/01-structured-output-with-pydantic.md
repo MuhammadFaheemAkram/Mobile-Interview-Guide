@@ -113,12 +113,12 @@ class DeliveryNote(BaseModel):
     parcel: str = Field(description="Parcel number as written, e.g. P-1042")
     condition: Literal["intact", "damaged", "missing", "not_stated"]
     signed: bool | None = Field(description="null if the note does not say")
-    delivered_on: date
+    delivered_on: date | None = Field(description="null if there is no date")
 
     @field_validator("delivered_on")
     @classmethod
-    def not_in_future(cls, value: date) -> date:
-        if value > TODAY:
+    def not_in_future(cls, value: date | None) -> date | None:
+        if value and value > TODAY:
             raise ValueError(f"{value} is after today ({TODAY})")
         return value
 
@@ -459,7 +459,8 @@ def typed_call[T: BaseModel](ask: Ask, prompt: str, model: type[T],
             return Outcome(model.model_validate_json(reply.text), None, call)
         except ValidationError as error:
             problem = "invalid"
-            prompt += f"\n\nYour last answer was not valid: {error.errors()[0]['msg']}"
+            first = error.errors()[0]
+            prompt += f"\n\nLast answer not valid: {first['loc']} {first['msg']}"
     return Outcome(None, problem, 2)
 ```
 

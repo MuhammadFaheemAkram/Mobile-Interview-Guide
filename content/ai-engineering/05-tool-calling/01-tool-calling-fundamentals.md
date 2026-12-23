@@ -122,6 +122,9 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 BOOKS = {"b1": {"title": "Dune", "free": 2}, "b2": {"title": "Emma", "free": 0}}
 
+class ToolError(Exception):
+    """An expected problem. The text is safe to show to the model."""
+
 class FindBook(BaseModel):
     """Search the catalogue by title. Use it first: it returns the book ids."""
     model_config = ConfigDict(extra="forbid")
@@ -139,9 +142,9 @@ def find_book(args: FindBook):
 
 def reserve_book(args: ReserveBook):
     if args.book_id not in BOOKS:
-        raise ValueError(f"No book {args.book_id}. Get valid ids from find_book.")
+        raise ToolError(f"No book {args.book_id}. Get valid ids from find_book.")
     if BOOKS[args.book_id]["free"] == 0:
-        raise ValueError("No free copy. Offer the waiting list.")
+        raise ToolError("No free copy. Offer the waiting list.")
     BOOKS[args.book_id]["free"] -= 1
     return {"reserved": args.book_id}
 
@@ -149,7 +152,7 @@ REGISTRY = {"find_book": (FindBook, find_book),
             "reserve_book": (ReserveBook, reserve_book)}
 ```
 
-The **registry** is an allowlist. Only names in this dictionary can ever run.
+The **registry** is an allowlist. Only names in this dictionary can ever run. A real `reserve_book` also gets the signed-in user from your code, never from the model. The Designing Good Tools topic shows how.
 
 ### Running one call safely
 
@@ -162,9 +165,10 @@ def execute(name: str, arguments: dict) -> tuple[str, bool]:
     try:
         return json.dumps(function(schema.model_validate(arguments))), False
     except ValidationError as error:
-        problems = [f"{e['loc'][0]}: {e['msg']}" for e in error.errors()]
+        problems = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}"
+                    for e in error.errors()]
         return "Invalid arguments. " + "; ".join(problems), True
-    except ValueError as error:             # expected problems, safe to show
+    except ToolError as error:
         return str(error), True
 
 for name, arguments in [("find_book", {"title": "dune"}), ("reserve_book", {}),
@@ -402,7 +406,7 @@ If a workflow needs strict order, I can switch parallel calls off with a request
 
 I send a result for that call, marked as an error, with a short message that explains what to do next. For a wrong id: "No order 881. Ask the user for the number on the receipt." The model can then correct itself.
 
-I separate three groups. Bad arguments: tell the model, it can fix them. Business refusals, like "no free copy": tell the model, so it can explain it. Technical failures, like a timeout: retry in my code first, and if it still fails, send "The catalogue is not available now. Don't try again, tell the user."
+I separate three groups. Bad arguments: tell the model, it can fix them. Business refusals, like "no free copy": tell the model, so it can explain it. Technical failures, like a timeout: I retry reads in my code first, but not writes, because the change may already have happened. If it still fails, I send "The catalogue is not available now. Don't try again, tell the user."
 
 What I never do is return an empty result on an error. The model would read it as "nothing found" and tell the user something false.
 

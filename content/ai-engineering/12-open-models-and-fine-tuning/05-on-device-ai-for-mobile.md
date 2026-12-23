@@ -48,10 +48,10 @@ With iOS 27 there are two models behind the same name. Your app can't choose.
 | | AFM 3 Core | AFM 3 Core Advanced |
 | --- | --- | --- |
 | Parameters | 3 billion | 20 billion |
-| Context | 4K or 8K tokens | 8K tokens |
+| Context | About 4K tokens | About 8K tokens |
 | iPhones | 15 Pro, all 16, 17, 17e | 17 Pro, 18 Pro, Air, Duo |
 
-Older iPhones have no model at all. Read `contextSize` in code, because the limit depends on chip and system version.
+Older iPhones have no model at all. The context sizes come from developers' tests, and Apple's own pages name both 4K and 8K. So read `contextSize` in code.
 
 Apple also offers `PrivateCloudComputeLanguageModel`: a larger model on Apple's servers with 32,000 tokens of context. There are no keys and no bill for the developer, but conditions: membership in the App Store Small Business Program, fewer than 2 million first downloads, a special permission from Apple, and a daily limit per user.
 
@@ -114,16 +114,16 @@ Most real products use both. The interesting part is the rule that decides.
 
 ```mermaid
 flowchart TD
-  A["Request"] --> B{"Private only?"}
-  B -->|yes| C{"Model on device?"}
+  A["Request"] --> B{"Private only or offline?"}
+  B -->|yes| C{"Model there and text fits?"}
   C -->|yes| D["On device"]
   C -->|no| E["Manual form"]
-  B -->|no| F{"Small task and model there?"}
+  B -->|no| F{"Small task, model there, text fits?"}
   F -->|yes| D
   F -->|no| G["Cloud through your backend"]
 ```
 
-The most important line is the one that **doesn't** exist: from "private only" to the cloud. If your app says "stays on your phone", a silent fallback to a server breaks that promise. Then the honest fallback is a normal form.
+The most important line is the one that **doesn't** exist: from the "private only" side to the cloud. If your app says "stays on your phone", a silent fallback to a server breaks that promise. Then the honest fallback is a normal form.
 
 On Android, Firebase AI Logic has such a switch built in, with modes such as `PREFER_ON_DEVICE` and `ONLY_ON_DEVICE`. The answer tells you where it was created. In December 2026 this part was still marked experimental.
 
@@ -138,7 +138,7 @@ On Android, Firebase AI Logic has such a switch built in, with modes such as `PR
 > **Coming from mobile or backend:** treat an on-device model like the camera. It may be missing, busy or not permitted, it needs warm-up, and it differs between devices. You already build such features: check first, show a state for every case, and have a way without it.
 
 > [!SENIOR]
-> The model changes under your app without a release. Apple replaced it with iOS 26.4 and again with iOS 27, and it can't be pinned. So keep a small test set, run it on every new system version during the beta, and log the model version with each result. Without this you learn about a change from reviews in the store.
+> The model changes under your app without a release. Apple replaced it with iOS 26.4 and again with iOS 27, and it can't be pinned. So keep a small test set, run it on every new system version during the beta, and log the system version and device type with each result. Apple offers no API for the exact model version. Without this you learn about a change from reviews in the store.
 
 ## Code examples
 
@@ -192,7 +192,7 @@ func structure(_ spoken: String) async throws -> DeliveryNote {
 }
 ```
 
-`unclear` and "empty if not mentioned" give the model an honest way out. A small model needs that even more than a large one. One session handles one request at a time, so a new note gets a new session.
+`unclear` and "empty if not mentioned" give the model an honest way out. A small model needs that even more than a large one. A session remembers earlier requests and handles only one at a time, so a new note gets a new session.
 
 ### Kotlin: the four states
 
@@ -399,7 +399,7 @@ It breaks its promise twice. If the on-device model is missing or busy, private 
 
 Beyond trust, this is a legal problem. Health data needs special care, and the store description is false.
 
-I'd remove the cloud path, or offer it as a clear choice: "Create the summary on our server?", with explanation and default off. The normal fallback is no summary. For quality I log only numbers without content: state, duration, model version, whether the user edited or deleted the summary.
+I'd remove the cloud path, or offer it as a clear choice: "Create the summary on our server?", with explanation and default off. The normal fallback is no summary. For quality I log only facts without content: state, duration, system version, whether the user edited or deleted the summary.
 
 ### Q7. System model or your own model: how do you choose?
 
@@ -419,9 +419,9 @@ And performance on a middle-class phone, not on mine: time to first token, total
 
 ### Q9. A new system version makes your answers worse. What do you do?
 
-First I confirm it with the test set on both versions, and look at which cases changed. If I log the model version, I can see from field data how many users are affected.
+First I confirm it with the test set on both versions, and look at which cases changed. If I log system version and device type, I can see from field data how many users are affected.
 
-Then I adjust the prompt for the new model. I may need two versions of the prompt, chosen by model version, because old systems stay in use for a long time. If no prompt helps, I send this task to the cloud for these devices where that's allowed, or switch off the AI part with a remote flag.
+Then I adjust the prompt for the new model. I may need two versions of the prompt, chosen by system version, because old systems stay in use for a long time. If no prompt helps, I send this task to the cloud for these devices where that's allowed, or switch off the AI part with a remote flag.
 
 The remote flag must exist before that day, since an app update takes review and time. And next time I want to know it in the beta phase in summer, not in September.
 
