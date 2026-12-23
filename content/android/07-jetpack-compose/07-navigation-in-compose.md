@@ -28,9 +28,9 @@ A senior answer explains the mechanism of each, the state each one keeps across 
 | `NavBackStackEntry` | One destination instance on the stack; a `LifecycleOwner`, `ViewModelStoreOwner` and `SavedStateRegistryOwner` |
 | `Navigator` | Knows how to show a destination type: `ComposeNavigator` for screens, `DialogNavigator` for dialogs |
 
-`rememberNavController()` creates a controller whose state is saved with `rememberSaveable`. The back stack is exposed as `StateFlow`s (`currentBackStack`, and `currentBackStackEntryFlow`), and `currentBackStackEntryAsState()` turns it into Compose state for things like highlighting the selected bottom bar item.
+`rememberNavController()` creates a controller whose state is saved with `rememberSaveable`. The current entry is exposed as a flow (`currentBackStackEntryFlow`), and `currentBackStackEntryAsState()` turns it into Compose state for things like highlighting the selected bottom bar item.
 
-Each `NavBackStackEntry` has its own lifecycle. The top entry is `RESUMED`, entries below it are `CREATED`, and an entry that is popped goes to `DESTROYED` once its exit transition finishes, which is when its `ViewModelStore` is cleared. During a transition both the entering and exiting entries are composed; the exiting one is `STARTED` until the animation ends.
+Each `NavBackStackEntry` has its own lifecycle. The top entry is `RESUMED`, entries below it are `CREATED` (an entry visible behind a dialog destination is `STARTED`), and an entry that is popped goes to `DESTROYED` once its exit transition finishes, which is when its `ViewModelStore` is cleared. During a transition both the entering and exiting entries are composed and neither is `RESUMED`; the entering one becomes `RESUMED` when the animation ends.
 
 ```mermaid
 flowchart TD
@@ -54,7 +54,7 @@ Before Navigation 2.8, routes were strings (`"profile/{userId}"`) and arguments 
 
 Under the hood the library still uses route strings and `Bundle` arguments, but generates both from the class's serializer descriptor:
 
-- The destination's route pattern is built from the class's serial name and properties: properties without a default and not nullable become **path** arguments; nullable properties or those with defaults become **query** arguments. `Profile` becomes a pattern like `com.example.Profile/{userId}?tab={tab}`.
+- The destination's route pattern is built from the class's serial name and properties: properties without a default become **path** arguments; properties with a default, and lists or arrays, become **query** arguments. Nullability alone does not make an argument optional: `val tab: String?` without `= null` is a path argument. `Profile` becomes a pattern like `com.example.Profile/{userId}?tab={tab}`.
 - `navController.navigate(Profile("42"))` encodes the instance into a concrete route, matches it against the graph, and puts each property in the entry's arguments `Bundle`.
 - `entry.toRoute<Profile>()` or `savedStateHandle.toRoute<Profile>()` decodes the arguments back into an instance.
 
@@ -87,11 +87,11 @@ Default scoping rules:
 
 A destination declares deep links: `composable<Profile>(deepLinks = listOf(navDeepLink<Profile>(basePath = "https://example.com/profile")))`. The arguments of `Profile` are appended to the base path using the same path and query rules as the route. The activity needs a matching intent filter in the manifest, and verified App Links need the Digital Asset Links file (the intents and deep links topic covers that side).
 
-When the `NavHost` is created with an intent containing a matching URI, the controller builds a **synthetic back stack**: the start destinations of the graphs that lead to the target, then the target. So back from a deep-linked profile goes to the start destination, not out of the app. With `FLAG_ACTIVITY_NEW_TASK` the task is cleared and rebuilt. Since Navigation 2.10, `handleDeepLink` handles only deep links the graph recognises and ignores the rest, which is a behaviour change if you relied on it for anything else.
+When the `NavHost` is created with an intent containing a matching URI, the result depends on `FLAG_ACTIVITY_NEW_TASK`. With the flag (browsers normally set it), the controller makes sure the app runs in its own fresh task and builds a **synthetic back stack**: the start destinations of the graphs that lead to the target, then the target. So back from a deep-linked profile goes to the start destination, not out of the app. Without the flag, the activity sits in the calling app's task, only the target is shown, and back returns to the caller. Since Navigation 2.10, `handleDeepLink` handles only deep links the graph recognises and ignores the rest, which is a behaviour change if you relied on it for anything else.
 
 ### Navigation 3: you own the back stack
 
-Navigation 3 starts from a different premise. Compose is state-driven, so the back stack should just be **state**: a `SnapshotStateList` of keys that your code reads and writes. There is no controller with hidden state and no graph to declare.
+Navigation 3 starts from a different premise. Compose is state-driven, so the back stack should just be **state**: an observable (snapshot) list of keys that your code reads and writes. There is no controller with hidden state and no graph to declare.
 
 | Concept | What it is |
 | --- | --- |
@@ -118,7 +118,7 @@ flowchart LR
 What survives what:
 
 - `rememberNavBackStack(...)` saves the back stack across configuration changes **and process death**. That is why keys must implement the `NavKey` marker interface and be `@Serializable`.
-- `rememberSaveableStateHolderNavEntryDecorator()` gives each entry its own `SaveableStateHolder`, so `rememberSaveable` state in a screen survives when another screen is pushed on top, and is discarded when the entry is popped.
+- `rememberSaveableStateHolderNavEntryDecorator()` gives each entry its own slot in a `SaveableStateHolder`, so `rememberSaveable` state in a screen survives when another screen is pushed on top, and is discarded when the entry is popped.
 - `rememberViewModelStoreNavEntryDecorator()` (from `androidx.lifecycle:lifecycle-viewmodel-navigation3`) gives each entry its own `ViewModelStore`, so `viewModel()` inside an entry is created when the key is added and cleared when it is removed.
 - If you store the back stack somewhere else (a ViewModel, a navigator class), persisting it across process death is your job, again by serialising the keys.
 
@@ -138,7 +138,7 @@ In Compose:
 - `PredictiveBackHandler(enabled) { progress: Flow<BackEventCompat> -> }` receives gesture progress and treats cancellation as an exception in the flow.
 - `NavigationBackHandler(state, isBackEnabled, onBackCancelled, onBackCompleted)` from the newer `androidx.navigationevent` library, with `rememberNavigationEventState`, is the multiplatform successor that both navigation libraries build on.
 - Navigation Compose's `NavHost` supports predictive back for its pop transition, and 2.10 added dedicated `predictivePopEnterTransition` and `predictivePopExitTransition` parameters.
-- Navigation 3's `NavDisplay` handles predictive back itself, using each scene's `previousEntries` to compute the target, with a separate transition spec for predictive pops. Navigation 3 1.2 wired it to the navigation event library so gestures that start during a forward animation also animate correctly.
+- Navigation 3's `NavDisplay` handles predictive back itself, using each scene's `previousEntries` to compute the target, with a separate transition spec for predictive pops. Navigation 3 1.2 improved this so that gestures that start during a forward animation also animate correctly.
 
 ### Choosing between them
 
@@ -148,7 +148,7 @@ In Compose:
 | Defining destinations | Graph in `NavHost` | Entry provider mapping keys to content |
 | Arguments | Route class encoded into a `Bundle` | Properties of the key object |
 | Multiple back stacks | `saveState` and `restoreState` options | Model them yourself, one list per tab |
-| Deep links | Declared per destination, synthetic back stack built for you | Parse the intent and build the back stack yourself |
+| Deep links | Declared per destination, synthetic back stack built for you | You decide the back stack; since 1.2 `DeepLinkMatcher` helps turn a URI into a key |
 | Multi-pane layouts | Inside a destination | Scenes and scene strategies |
 | Fragment and View interop | Mature (Fragments, Views, Compose) | Compose only |
 | Status in 2026 | 2.10, maintenance mode | 1.2 stable, active development |
@@ -268,7 +268,7 @@ class ProfileViewModel @Inject constructor(
 }
 ```
 
-In unit tests, build the handle with the route: `SavedStateHandle(route = Profile("42"))` from `navigation-testing`, so tests do not depend on argument key names.
+In unit tests, build the handle with the route: `SavedStateHandle(route = Profile("42"))` from `navigation-testing`, so tests do not depend on argument key names. Encoding and decoding go through a `Bundle`, so local tests need Robolectric.
 
 ### Bottom navigation with independent back stacks
 
@@ -333,7 +333,7 @@ Each tab is a nested graph. Switching tabs saves the current tab's entries, incl
 
 ```kotlin
 import androidx.compose.runtime.remember
-import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.composable
@@ -427,7 +427,7 @@ import kotlinx.serialization.Serializable
 
 @Composable
 fun MailApp() {
-    // The back stack is a SnapshotStateList<NavKey>, saved across process death.
+    // A NavBackStack<NavKey>: an observable mutable list, saved across process death.
     val backStack = rememberNavBackStack(Inbox)
 
     NavDisplay(
@@ -497,6 +497,8 @@ fun CatalogueNav() {
         onBack = { backStack.removeLastOrNull() },
         // On a wide window, a list entry followed by a detail entry renders as two panes.
         sceneStrategies = listOf(listDetail),
+        // Add the two entryDecorators from the previous example here as well. Without the
+        // ViewModelStore one, every ProductDetail would share the activity's ViewModel.
         entryProvider = entryProvider {
             entry<ProductList>(
                 metadata = ListDetailSceneStrategy.listPane(
@@ -616,7 +618,7 @@ This follows the shape of the official multiple back stacks recipe: the library 
 
 ### Q2. How do type-safe routes work under the hood?
 
-A route is a `@Serializable` class or object. When you register `composable<Profile>`, the library uses the kotlinx.serialization descriptor to build a route pattern from the class name and properties: non-nullable properties without defaults become path segments, nullable or defaulted ones become query parameters. Navigating with `navigate(Profile("42"))` encodes the instance into a concrete route string and argument `Bundle`, matches it against the graph and pushes an entry. `toRoute<Profile>()` on the entry or its `SavedStateHandle` decodes the arguments back. So it is still strings and bundles underneath, but the compiler now checks names and types, which removes a whole class of "argument key typo" crashes. Custom argument types need a `NavType` in a `typeMap`, which is usually a sign you should pass an ID instead.
+A route is a `@Serializable` class or object. When you register `composable<Profile>`, the library uses the kotlinx.serialization descriptor to build a route pattern from the class name and properties: properties without defaults become path segments, properties with defaults (and lists) become query parameters. Navigating with `navigate(Profile("42"))` encodes the instance into a concrete route string and argument `Bundle`, matches it against the graph and pushes an entry. `toRoute<Profile>()` on the entry or its `SavedStateHandle` decodes the arguments back. So it is still strings and bundles underneath, but the compiler now checks names and types, which removes a whole class of "argument key typo" crashes. Custom argument types need a `NavType` in a `typeMap`, which is usually a sign you should pass an ID instead.
 
 ### Q3. What should and should not be passed as navigation arguments?
 
@@ -640,7 +642,7 @@ In Navigation Compose, the common approach is the previous entry's `SavedStateHa
 
 ### Q8. How do deep links work in Navigation Compose?
 
-You declare them per destination, for example `navDeepLink<Profile>(basePath = "https://example.com/profile")`, and the route's properties are mapped to path and query segments. The manifest needs a matching intent filter on the activity, and verified App Links need the domain's Digital Asset Links file. When the activity starts with a matching intent, `NavController` parses it, decodes the arguments and builds a synthetic back stack from the start destinations of enclosing graphs down to the target, so back behaves as if the user had navigated there. With `FLAG_ACTIVITY_NEW_TASK` it rebuilds the task. For an already-running activity, `onNewIntent` must forward the intent to `navController.handleDeepLink`, which since 2.10 ignores links the graph does not recognise. Two production checks: protected destinations must enforce auth themselves, because a deep link bypasses the login screen; and deep link handling should be tested with `adb shell am start -a android.intent.action.VIEW -d <uri>`.
+You declare them per destination, for example `navDeepLink<Profile>(basePath = "https://example.com/profile")`, and the route's properties are mapped to path and query segments. The manifest needs a matching intent filter on the activity, and verified App Links need the domain's Digital Asset Links file. When the activity starts with a matching intent, `NavController` parses it and decodes the arguments. If the intent has `FLAG_ACTIVITY_NEW_TASK`, which browsers normally set, it also builds a synthetic back stack from the start destinations of enclosing graphs down to the target, in a fresh task, so back behaves as if the user had navigated there. Without the flag only the target is shown and back returns to the calling app. For an already-running activity, `onNewIntent` must forward the intent to `navController.handleDeepLink`, which since 2.10 ignores links the graph does not recognise. Two production checks: protected destinations must enforce auth themselves, because a deep link bypasses the login screen; and deep link handling should be tested with `adb shell am start -a android.intent.action.VIEW -d <uri>`.
 
 ### Q9. Should a ViewModel trigger navigation? How do you model it?
 
@@ -652,7 +654,7 @@ Several layers. Make the navigation call lifecycle-aware: `dropUnlessResumed { n
 
 ### Q11. What is Navigation 3, and how is it different from Navigation Compose?
 
-Navigation 3 is a separate library, stable since November 2025, built for Compose from the start. The key difference is ownership: the back stack is a list of keys that **you** own as snapshot state, instead of hidden state inside a `NavController`. `NavDisplay` observes that list, turns keys into `NavEntry`s with an entry provider, applies decorators (saveable state, ViewModel store, results) and uses scene strategies to decide how many entries to show and how. There is no graph to declare, arguments are just properties of keys, and navigation is list manipulation. That makes complex behaviour such as custom tab stacks, conditional flows and deep link stacks ordinary code you can unit test, and makes adaptive multi-pane layouts a navigation concept through scenes. The trade-off is that things Nav2 gave you, such as deep link matching and the tab back stack model, become your responsibility.
+Navigation 3 is a separate library, stable since November 2025, built for Compose from the start. The key difference is ownership: the back stack is a list of keys that **you** own as snapshot state, instead of hidden state inside a `NavController`. `NavDisplay` observes that list, turns keys into `NavEntry`s with an entry provider, applies decorators (saveable state, ViewModel store, results) and uses scene strategies to decide how many entries to show and how. There is no graph to declare, arguments are just properties of keys, and navigation is list manipulation. That makes complex behaviour such as custom tab stacks, conditional flows and deep link stacks ordinary code you can unit test, and makes adaptive multi-pane layouts a navigation concept through scenes. The trade-off is that things Nav2 gave you, such as the synthetic back stack for a deep link and the tab back stack model, become your responsibility (1.2 added deep link matching helpers, but you still decide what goes on the stack).
 
 ### Q12. What are entries, entry providers and decorators in Navigation 3?
 
@@ -675,18 +677,18 @@ Feature modules must not depend on each other, so navigation goes through contra
 
 ### Q16. How do you test navigation?
 
-In Navigation Compose, `TestNavHostController` from `navigation-testing` with a `ComposeNavigator` lets a Compose UI test set up the real `NavHost`, perform clicks and assert `navController.currentBackStackEntry?.destination?.hasRoute<Profile>()`. ViewModel tests construct `SavedStateHandle(route = Profile("42"))` so they never use argument key strings. Because screens receive navigation lambdas, most screen tests just verify that the right lambda was called with the right ID. In Navigation 3, navigation logic is list manipulation, so a navigator class that owns the stacks can be unit tested with plain JUnit: given this back stack, after this action, the list equals that. Deep links deserve an instrumented test per pattern, or at least a unit test of the URI to key parser in Nav3.
+In Navigation Compose, `TestNavHostController` from `navigation-testing` with a `ComposeNavigator` lets a Compose UI test set up the real `NavHost`, perform clicks and assert `navController.currentBackStackEntry?.destination?.hasRoute<Profile>()`. ViewModel tests construct `SavedStateHandle(route = Profile("42"))` so they never use argument key strings (locally that needs Robolectric, because a `Bundle` is involved). Because screens receive navigation lambdas, most screen tests just verify that the right lambda was called with the right ID. In Navigation 3, navigation logic is list manipulation, so a navigator class that owns the stacks can be unit tested with plain JUnit: given this back stack, after this action, the list equals that. Deep links deserve an instrumented test per pattern, or at least a unit test of the URI to key parser in Nav3.
 
 ### Q17. You are starting a new Compose-only app in 2026. Which navigation library do you choose and why? What about an existing large app on Nav2?
 
-For a new Compose-only app I choose Navigation 3. It matches state-driven UI, it is where Jetpack is adding features, scenes handle tablets and foldables without per-screen branching, and owning the back stack makes flows such as auth gating, onboarding and multi-tab history ordinary, testable code. The cost is writing some things Nav2 gave for free, mainly deep link parsing and a tab model, which a small navigator class covers. For an existing large app on Nav2 I do not migrate for its own sake: Nav2 is stable and still receives critical fixes. I migrate when there is a concrete benefit, such as an adaptive layout initiative or removing the last Fragments, and I do it per top-level flow behind feature flags rather than in one big switch.
+For a new Compose-only app I choose Navigation 3. It matches state-driven UI, it is where Jetpack is adding features, scenes handle tablets and foldables without per-screen branching, and owning the back stack makes flows such as auth gating, onboarding and multi-tab history ordinary, testable code. The cost is writing some things Nav2 gave for free, mainly the back stack behind a deep link and a tab model, which a small navigator class covers. For an existing large app on Nav2 I do not migrate for its own sake: Nav2 is stable and still receives critical fixes. I migrate when there is a concrete benefit, such as an adaptive layout initiative or removing the last Fragments, and I do it per top-level flow behind feature flags rather than in one big switch.
 
 > [!SENIOR]
 > The senior part is the migration plan: keep route and key types in feature API modules so they can be shared, put navigation calls behind a small navigator interface in each feature so screens do not change, measure crash-free sessions and back navigation analytics during rollout, and accept a period where both libraries exist in the app.
 
 ### Q18. What navigation state survives process death, and how do you verify it?
 
-In Navigation Compose, the controller's saved state includes the back stack, each entry's arguments and saved state, and saved tab stacks, so after process death the user returns to the same screen with the same arguments. ViewModels do not survive, but their `SavedStateHandle` does, so anything the ViewModel needs to rebuild must be in it or in persistent storage. In Navigation 3, `rememberNavBackStack` saves serialisable keys, and the saveable state decorator restores each entry's `rememberSaveable` state; a back stack held elsewhere must be saved by you. I verify it by enabling "Don't keep activities" for quick checks, and properly by backgrounding the app and running `adb shell am kill <package>`, then returning from recents. Bugs found this way are usually lazy-initialised singletons assumed to be set by an earlier screen, or arguments assumed to be in memory.
+In Navigation Compose, the controller's saved state includes the back stack, each entry's arguments and saved state, and saved tab stacks, so after process death the user returns to the same screen with the same arguments. ViewModels do not survive, but their `SavedStateHandle` does, so anything the ViewModel needs to rebuild must be in it or in persistent storage. In Navigation 3, `rememberNavBackStack` saves serialisable keys, and the saveable state decorator restores each entry's `rememberSaveable` state; a back stack held elsewhere must be saved by you. I verify it by backgrounding the app, running `adb shell am kill <package>` and returning from recents. "Don't keep activities" is not a substitute: it destroys the activity but keeps the process, so singletons and other in-memory state survive and hide these bugs. Bugs found this way are usually lazy-initialised singletons assumed to be set by an earlier screen, or arguments assumed to be in memory.
 
 ### Q19. Design navigation for an app with an auth flow, three bottom tabs, deep links into protected content and a list-detail layout on tablets.
 
@@ -736,6 +738,7 @@ An app on Navigation 3 receives `https://example.com/orders/123`. If the user is
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.runtime.mutableStateListOf
 import androidx.navigation3.runtime.NavKey
@@ -786,14 +789,16 @@ class AppNavigator(isLoggedIn: Boolean) {
     }
 
     private fun SnapshotStateList<NavKey>.replaceWith(keys: List<NavKey>) {
-        // One snapshot change: NavDisplay sees a single new stack, not intermediate states.
-        clear()
-        addAll(keys)
+        // One snapshot: NavDisplay, which rejects an empty stack, never sees the cleared list.
+        Snapshot.withMutableSnapshot {
+            clear()
+            addAll(keys)
+        }
     }
 }
 ```
 
-The activity passes `intent.data?.host` and `intent.data?.path` to `DeepLinks.parse`, and calls `onDeepLink` from `onCreate` and `onNewIntent`. Notes for the interview:
+The activity passes `intent.data?.host` and `intent.data?.path` to `DeepLinks.parse`, and calls `onDeepLink` from `onNewIntent` and from `onCreate`, there only when `savedInstanceState` is null so that a rotation does not replay the link. Notes for the interview:
 
 - **Validation**: the parser accepts only known hosts and a constrained ID pattern. Deep links are untrusted input.
 - **Authorisation** still happens in the order screen's ViewModel; the navigator only decides what to show.
@@ -817,7 +822,7 @@ fun EditScreen(viewModel: EditViewModel, onSaved: () -> Unit) {
 
 #### Solution
 
-`onSaved()` is called from composition. Every recomposition while `saved` is true calls it again, so a recomposition during the exit transition pops a second time. After rotation, if the pop already happened but the ViewModel survived elsewhere (or the event was modelled as a transient flag reset on recreation), the navigation can be lost.
+`onSaved()` is called from composition. Every recomposition while `saved` is true calls it again, so a recomposition during the exit transition pops a second time. And if the save result is a transient flag or a one-off event that is reset or missed while the activity is recreated, the navigation is lost after rotation.
 
 Treat the save result as state, react to it in an effect keyed by that state, and acknowledge it:
 
@@ -844,12 +849,13 @@ and, in the nav host, make the pop itself safe against repeats:
 composable<EditItem> {
     EditScreen(
         viewModel = hiltViewModel(),
-        onSaved = dropUnlessResumed { navController.popBackStack() },
+        // Pops only if EditItem is still on the stack, so a second call does nothing.
+        onSaved = { navController.popBackStack<EditItem>(inclusive = true) },
     )
 }
 ```
 
-`LaunchedEffect(state.saved)` runs on the change, not on every recomposition. Acknowledging in the ViewModel means a configuration change does not replay it. `dropUnlessResumed` ignores a second call once the entry has started leaving, so even a duplicate signal cannot pop twice. Because the `saved` flag lives in ViewModel state, a rotation between saving and navigating still navigates, since the effect runs again with `saved == true` in the new composition. In Navigation 3, the same structure applies with `onSaved = { if (backStack.lastOrNull() is EditItem) backStack.removeLastOrNull() }`.
+`LaunchedEffect(state.saved)` runs on the change, not on every recomposition. Acknowledging in the ViewModel means a configuration change does not replay it. Popping **to a named destination** makes the call idempotent, so even a duplicate signal cannot pop the list as well. `dropUnlessResumed` would be wrong here: it suits taps, but a save that finishes while the entry is not resumed (during a transition, or while another activity partly covers it) would be dropped after it was already acknowledged, and the screen would never close. Because the `saved` flag lives in ViewModel state, a rotation between saving and navigating still navigates, since the effect runs again with `saved == true` in the new composition. In Navigation 3, the same structure applies with `onSaved = { if (backStack.lastOrNull() is EditItem) backStack.removeLastOrNull() }`.
 
 ## Recap
 
@@ -857,7 +863,7 @@ composable<EditItem> {
 - Type-safe routes are `@Serializable` classes encoded to route strings and `Bundle` arguments; pass IDs, not objects, and read them with `toRoute()`.
 - `popUpTo`, `launchSingleTop`, `saveState` and `restoreState` cover login flows, single top and bottom navigation with independent stacks.
 - Nested graphs give encapsulation, flow-level popping and a shared ViewModel scope through the graph's entry.
-- Deep links build a synthetic back stack; protected screens must still check auth; since 2.10 `handleDeepLink` ignores unrecognised links.
+- Deep links opened in a new task get a synthetic back stack; protected screens must still check auth; since 2.10 `handleDeepLink` ignores unrecognised links.
 - Navigation 3 (stable since November 2025, 1.2 current): you own a list of `@Serializable` `NavKey`s, `NavDisplay` renders it with an entry provider, decorators and scene strategies.
 - Add `rememberSaveableStateHolderNavEntryDecorator()` and `rememberViewModelStoreNavEntryDecorator()` for per-entry saved state and ViewModels in Nav3.
 - Scenes such as `ListDetailSceneStrategy` make multi-pane tablet layouts a navigation configuration rather than per-screen logic.

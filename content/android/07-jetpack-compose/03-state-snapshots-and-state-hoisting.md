@@ -45,7 +45,7 @@ A `SnapshotMutationPolicy` answers two questions: are two values equivalent (so 
 | `referentialEqualityPolicy()` | `a === b` | Mutable objects where identity is the change signal |
 | `neverEqualPolicy()` | Always false | Every write invalidates, even the same value; for "something happened" signals |
 
-Custom policies can implement `merge` so that two concurrent changes combine instead of conflicting, for example adding two increments to a counter.
+Custom policies can implement `merge` so that two concurrent, different changes combine instead of conflicting, for example adding 10 in one snapshot and 20 in another. `merge` is not called when both snapshots end with equivalent values.
 
 ### The snapshot system: MVCC for UI state
 
@@ -225,17 +225,9 @@ fun observeApplies() {
 val likes = mutableIntStateOf(0)
 fun likeUnsafe() { likes.intValue++ }
 
-// Fix 1: an additive merge policy plus a mutable snapshot per update.
-private val additive = object : SnapshotMutationPolicy<Int> {
-    override fun equivalent(a: Int, b: Int) = a == b
-    // previous: value when the snapshot was taken
-    // current: value now visible in the parent
-    // applied: value this snapshot wants to write
-    override fun merge(previous: Int, current: Int, applied: Int): Int =
-        current + (applied - previous)
-}
-val safeLikes = mutableStateOf(0, additive)
-fun likeSafe() = Snapshot.withMutableSnapshot { safeLikes.value += 1 }
+// Fix 1: make the read and the write one step.
+private val likesLock = Any()
+fun likeSafe() = synchronized(likesLock) { likes.intValue++ }
 
 // Fix 2 (usual in app code): keep shared mutable state in the ViewModel
 // as a MutableStateFlow and update atomically with compare-and-set.
@@ -247,7 +239,7 @@ class PostViewModel : ViewModel() {
 data class PostUi(val likes: Int)
 ```
 
-`withMutableSnapshot` applies at the end of the block and throws `SnapshotApplyConflictException` if the apply fails. With the additive policy, concurrent increments merge instead of failing.
+`Snapshot.withMutableSnapshot { }` applies at the end of the block and throws `SnapshotApplyConflictException` if the apply fails. It is tempting to add a merge policy that returns `current + (applied - previous)` and call that an atomic counter, but it is not one. Two snapshots that both go from 5 to 6 hold equal values, so the runtime treats them as equivalent, never calls `merge`, and one like is lost.
 
 ### A stateless component and its stateful wrapper
 
@@ -456,7 +448,7 @@ There is always a global snapshot that ordinary code writes to. Composition runs
 
 Writing is safe: the value goes into the global snapshot, apply notifications are batched onto the main thread, and recomposition happens on the frame clock. Composition already in progress keeps seeing the old value until the next frame.
 
-What is not safe is concurrent read-modify-write, such as `count++` from two threads, which can lose an update. Options: do the update inside `Snapshot.withMutableSnapshot` with a merge policy, confine updates to one thread or one coroutine, or, in the usual architecture, keep the state in a ViewModel `MutableStateFlow` and use `update { }`, which is an atomic compare-and-set loop.
+What is not safe is concurrent read-modify-write, such as `count++` from two threads, which can lose an update. Options: guard the read and write with a lock, confine updates to one thread or one coroutine, or, in the usual architecture, keep the state in a ViewModel `MutableStateFlow` and use `update { }`, which is an atomic compare-and-set loop.
 
 ### Q4. What is the difference between `remember`, `rememberSaveable`, `retain` and a ViewModel?
 
@@ -543,7 +535,7 @@ The rule of thumb is the kind of logic: UI logic (how to display) stays in the U
 
 A `SnapshotMutationPolicy` defines `equivalent`, which decides whether a write is a change at all, and `merge`, which decides how to combine conflicting writes from two snapshots. The default, structural equality, ignores writes of equal values and does not merge. Referential equality treats only a new instance as a change, useful for mutable objects. `neverEqualPolicy` invalidates on every write, useful for "pulse" signals where the same value written twice still means something.
 
-I would write a custom policy with `merge` for counters or sets updated concurrently from several snapshots, where adding both changes is the correct result. In typical app code I change the policy rarely: if state is shared across threads, it usually belongs in a ViewModel flow instead.
+I would write a custom policy with `merge` for values such as sets changed in several snapshots, where keeping both changes is the correct result. It is not a substitute for a lock: `merge` is skipped when both snapshots end with equivalent values, so two equal increments count once. In typical app code I change the policy rarely: if state is shared across threads, it usually belongs in a ViewModel flow instead.
 
 ### Q14. What is the difference between `mutableStateListOf` and `mutableStateOf(listOf())`?
 
@@ -757,14 +749,12 @@ class UploadTracker {
     }
 }
 
-// 2. Snapshot transaction with a merging policy: conflicting increments add up.
-private val sumPolicy = object : SnapshotMutationPolicy<Int> {
-    override fun equivalent(a: Int, b: Int) = a == b
-    override fun merge(previous: Int, current: Int, applied: Int) = current + (applied - previous)
-}
-class SnapshotUploadTracker {
-    val completed = mutableStateOf(0, sumPolicy)
-    fun onUploaded() = Snapshot.withMutableSnapshot { completed.value += 1 }
+// 2. Confine every update to one thread.
+class MainThreadUploadTracker {
+    var completed by mutableIntStateOf(0)
+        private set
+
+    suspend fun onUploaded() = withContext(Dispatchers.Main) { completed++ }
 }
 
 // 3. Usual app architecture: the ViewModel owns a MutableStateFlow and updates atomically.
@@ -781,7 +771,7 @@ A tempting variant of fix 1 is still wrong: `completed = atomicInteger.increment
 
 - `mutableStateOf` returns a snapshot state object with versioned records; reads and writes are reported to the current snapshot's observers, which is how Compose builds dependencies.
 - Snapshots are MVCC: isolated, copy-on-write, applied like commits, with mutation policies deciding equivalence and merges. Composition runs in its own snapshot and never sees torn state.
-- Writing state from any thread is safe; read-modify-write is not atomic. Use `withMutableSnapshot` with a merge policy or `MutableStateFlow.update`.
+- Writing state from any thread is safe; read-modify-write is not atomic. Use a lock, one thread, or `MutableStateFlow.update`; a merge policy does not make increments atomic.
 - `StateFlow.value` is not tracked in composition; convert with `collectAsStateWithLifecycle()`, which stops collecting below `STARTED`.
 - `remember` survives recomposition; `retain` (Compose 1.10) also survives configuration changes as the same instance; `rememberSaveable` survives process death as a copy through the `Bundle`; the ViewModel owns screen state and business logic.
 - Keep saved state small (ids and user input), never retain activity-bound objects, and give lazy items stable keys so saveable item state is restored correctly.

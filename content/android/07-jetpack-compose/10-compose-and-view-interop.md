@@ -39,20 +39,20 @@ Three things it needs from the View tree, found by walking up from the `ComposeV
 
 | Owner | Looked up with | Used for | Missing means |
 | --- | --- | --- | --- |
-| `LifecycleOwner` | `findViewTreeLifecycleOwner()` | The window recomposer, `LocalLifecycleOwner`, lifecycle-aware collection | `IllegalStateException`: ViewTreeLifecycleOwner not found |
-| `SavedStateRegistryOwner` | `findViewTreeSavedStateRegistryOwner()` | `rememberSaveable` | Crash at composition, or state not saved |
+| `LifecycleOwner` | `findViewTreeLifecycleOwner()` | The window recomposer, `LocalLifecycleOwner`, lifecycle-aware collection | `IllegalStateException` on attach: ViewTreeLifecycleOwner not found |
+| `SavedStateRegistryOwner` | `findViewTreeSavedStateRegistryOwner()` | `rememberSaveable` | `IllegalStateException` on attach, even if nothing uses `rememberSaveable` |
 | `ViewModelStoreOwner` | `findViewTreeViewModelStoreOwner()` | `viewModel()`, `hiltViewModel()` through `LocalViewModelStoreOwner` | Crash when a ViewModel is requested |
 
 `ComponentActivity` (and so `AppCompatActivity`) sets all three on its decor view. Fragments set them on the Fragment's root view, with the Fragment's **view** lifecycle as the lifecycle owner. The classic crash happens in windows that nobody set owners on: a `ComposeView` added through `WindowManager` (a floating overlay), a plain `PopupWindow` or a `Dialog` that is not a `ComponentDialog`, or a service-hosted view. The fix is to set the owners yourself on the root view of that window.
 
 ### One recomposer per window
 
-Compositions do not each get their own recomposer. The first `ComposeView` in a window lazily creates a **window recomposer** and stores it on the root view; every other `ComposeView` in that window shares it. The recomposer runs on the main thread's frame clock and is tied to the window root's lifecycle: it pauses frame work while the lifecycle is below `STARTED` and is cancelled when the lifecycle is destroyed.
+Compositions do not each get their own recomposer. The first `ComposeView` in a window lazily creates a **window recomposer** and stores it on the root view; every other `ComposeView` in that window shares it. The recomposer runs on the main thread's frame clock and is tied to the window root's lifecycle: it pauses its frame clock while the lifecycle is below `STARTED` and is cancelled when the lifecycle is destroyed.
 
 Consequences:
 
 - Several `ComposeView`s in one screen do not cost several recomposers, but each is a **separate composition** with its own slot table, its own `LayoutNode` root and its own semantics root. State is not shared between them unless you hoist it outside (a ViewModel).
-- Off-screen windows stop recomposing when the lifecycle stops, which is why animations in a backgrounded activity do not burn frames.
+- When the lifecycle stops, only the frame clock pauses: animations and anything else waiting in `withFrameNanos` stop, so a backgrounded activity does not burn frames on them. Recomposition itself still runs if state changes, which is one reason to collect flows with `collectAsStateWithLifecycle()`.
 
 ### Composition lifetime: ViewCompositionStrategy
 
@@ -65,7 +65,7 @@ A `ComposeView` creates its composition when attached with content. When it is *
 | `DisposeOnViewTreeLifecycleDestroyed` | The `ViewTreeLifecycleOwner` of the window it attaches to is destroyed | `ComposeView` in a Fragment's view |
 | `DisposeOnLifecycleDestroyed(lifecycle)` | The given lifecycle is destroyed | When you know the right lifecycle explicitly |
 
-Why Fragments need a different strategy: a Fragment's view can be detached from the window while the Fragment's view is still alive, for example during a Fragment transaction with animations or when it is in a `ViewPager`. With the default strategy the composition is disposed on detach and recreated on reattach, losing `remember` state and restarting effects. Tying disposal to the Fragment's view lifecycle fixes that.
+Why Fragments need a different strategy: a Fragment's view can be detached from the window while its view lifecycle is still alive, for example when an exit transition moves the view into an overlay. With the default strategy the composition is disposed on detach and recreated on reattach, losing `remember` state and restarting effects. Tying disposal to the Fragment's view lifecycle fixes that.
 
 ```mermaid
 stateDiagram-v2
@@ -93,7 +93,7 @@ Measurement of wrapped Views can be repeated by the View side (a `RelativeLayout
 
 ### Drawing and input across the boundary
 
-`AndroidView` children are real Views parented under an internal holder inside `AndroidComposeView`. Compose places them according to the layout, and draws them in its own draw pass by calling into the View's `draw` with a canvas aligned to the node, so z-ordering with Compose siblings follows Compose's order. Surface-based Views (`SurfaceView`, which `MapView` and some video players use) render in a separate surface; they can show artefacts with Compose transitions such as alpha or clipping. `TextureView` composes correctly at a higher cost, and Media3 offers Compose-native players to avoid the problem.
+`AndroidView` children are real Views parented under an internal holder inside `AndroidComposeView`. Compose places them according to the layout, and draws them in its own draw pass by calling into the View's `draw` with a canvas aligned to the node, so z-ordering with Compose siblings follows Compose's order. Surface-based Views (`SurfaceView`, which `MapView` and some video players use) render in a separate surface; they can show artefacts with Compose transitions such as alpha or clipping. `TextureView` composes correctly at a higher cost; Media3's `PlayerSurface` composable lets you choose between the two.
 
 Touch goes the other way: Compose hit-tests its tree; when the target is an `AndroidView`, it converts the pointer events back into `MotionEvent`s and dispatches them into the View. If the View calls `requestDisallowInterceptTouchEvent(true)` (a map or a horizontal `RecyclerView` claiming the gesture), Compose ancestors stop intercepting. For raw `MotionEvent` access in Compose, `Modifier.pointerInteropFilter` exists for interop cases only.
 
@@ -101,7 +101,7 @@ Accessibility is bridged too: `AndroidComposeView` has an accessibility delegate
 
 ### Saved state across the boundary
 
-`rememberSaveable` inside a `ComposeView` saves through the window's `SavedStateRegistry`, keyed partly by the `ComposeView`'s **view ID**. Two `ComposeView`s without IDs, or with the same ID, in one hierarchy cannot both restore state. Give each `ComposeView` a unique ID (in XML or in `res/values/ids.xml` for programmatic views). Embedded Views inside `AndroidView` have their own View state; any View that relies on ID-based restoration still needs a unique ID.
+`rememberSaveable` inside a `ComposeView` saves through the `SavedStateRegistry` of the nearest owner in the view tree (the Activity or Fragment), keyed partly by the `ComposeView`'s **view ID**. Two `ComposeView`s without IDs, or with the same ID, in one hierarchy cannot both restore state. Give each `ComposeView` a unique ID (in XML or in `res/values/ids.xml` for programmatic views). Embedded Views inside `AndroidView` have their own View state; any View that relies on ID-based restoration still needs a unique ID.
 
 ### Nested scrolling across the boundary
 
@@ -229,7 +229,7 @@ binding.priceSummaryCompose.setContent {
 }
 ```
 
-`wrap_content` height is fine here because the composable inside is not vertically scrollable. A `LazyColumn` in this position would receive an unbounded height and crash, or would need an explicit height.
+`wrap_content` height is fine here because the composable inside is not vertically scrollable. A `LazyColumn` in this position would not crash (the `LinearLayout` measures it with `AT_MOST` the remaining height), but a long list would take all of that height and leave none for the `RecyclerView`. Put the same `ComposeView` in a `ScrollView` and the height is unbounded: that is the crash.
 
 ### ComposeView items in a RecyclerView, composed once per holder
 
@@ -291,7 +291,7 @@ fun AdSlot(adUnitId: String, modifier: Modifier = Modifier) {
             LegacyAdView(context)
         },
         update = { view ->
-            // Runs on first composition and whenever state read here changes.
+            // Runs after factory, and again when a captured value (adUnitId) or state read here changes.
             view.load(adUnitId)
         },
         onReset = { view ->
@@ -337,6 +337,9 @@ fun LegacyMap(
         lifecycle.addObserver(observer) // replays events up to the current state
         onDispose {
             lifecycle.removeObserver(observer)
+            // Leaving while the screen is still resumed: walk the View down before destroying it.
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onPause()
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStop()
             mapView.onDestroy()
         }
     }
@@ -351,7 +354,7 @@ fun LegacyMap(
 }
 ```
 
-This is the one case where holding the View in `remember` is justified, because the effect and the `AndroidView` both need the same instance and the lifecycle must be wired before it is attached. In production, prefer the Maps Compose library, which does this wiring for you. The pattern still matters for any SDK View with `onResume`/`onPause` style methods.
+This is the one case where holding the View in `remember` is justified, because the effect and the `AndroidView` both need the same instance. In production, prefer the Maps Compose library, which does this wiring for you. The pattern still matters for any SDK View with `onResume`/`onPause` style methods.
 
 ### AndroidViewBinding for a legacy XML layout
 
@@ -360,7 +363,7 @@ This is the one case where holding the View in `remember` is justified, because 
 fun LegacyPromoBanner(promo: Promo, onClick: () -> Unit) {
     // ui-viewbinding artifact; view binding must be enabled in the module.
     AndroidViewBinding(LegacyPromoBannerBinding::inflate) {
-        // This block is the update lambda: runs on first composition and when read state changes.
+        // This block is the update lambda: runs after inflation and when a captured value or read state changes.
         title.text = promo.title
         subtitle.text = promo.subtitle
         root.setOnClickListener { onClick() }
@@ -515,7 +518,7 @@ Without the two setters this crashes on attach with "ViewTreeLifecycleOwner not 
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"The default composition strategy is fine in Fragments."** The default disposes on window detach. Fragment views detach during transactions with animations, in `ViewPager` adapters and on some back stack operations while the view is still alive, so `remember` state resets and effects restart. Use `DisposeOnViewTreeLifecycleDestroyed` for a `ComposeView` in a Fragment's view.
+> **"The default composition strategy is fine in Fragments."** The default disposes on window detach. A Fragment's view can detach while its lifecycle is still alive, for example when an exit transition moves it into an overlay, so `remember` state resets and effects restart. Use `DisposeOnViewTreeLifecycleDestroyed` for a `ComposeView` in a Fragment's view.
 
 > [!TRAP]
 > **"Every ComposeView has its own recomposer, so many of them are expensive for that reason."** They share one window recomposer. The cost of many `ComposeView`s is many compositions, layout roots and semantics roots, plus measurement crossing the boundary each time. That is still a reason to prefer a few large islands over many small ones, but for the right reason.
@@ -527,10 +530,10 @@ Without the two setters this crashes on attach with "ViewTreeLifecycleOwner not 
 > A `ComposeView` containing a vertically scrollable composable inside a `ScrollView`, `NestedScrollView` or an `UNSPECIFIED` height measurement receives an infinite max height and crashes with "Vertically scrollable component was measured with an infinity maximum height constraints". Give it a bounded height, or convert the whole scrolling container to Compose.
 
 > [!TRAP]
-> **"`rememberSaveable` works in any ComposeView."** It needs a `SavedStateRegistryOwner` in the view tree and a unique view ID on each `ComposeView`. Two `ComposeView`s without IDs in one Fragment cannot both restore after process death, and the bug only appears when someone tests "Don't keep activities".
+> **"`rememberSaveable` works in any ComposeView."** It needs a `SavedStateRegistryOwner` in the view tree and a unique view ID on each `ComposeView`. Two `ComposeView`s without IDs in one Fragment cannot both restore, and the bug only appears when someone rotates the screen or restores the app after process death.
 
 > [!TRAP]
-> **"`update` runs once, like `factory`."** `update` runs after `factory` and again whenever any snapshot state read inside it changes. Doing expensive work there (reloading an ad, resetting a player) on every state change is a common bug. Read only what the View needs and make the View-side setters idempotent.
+> **"`update` runs once, like `factory`."** `update` runs after `factory` and again whenever a value it captures or any snapshot state read inside it changes. Doing expensive work there (reloading an ad, resetting a player) on every state change is a common bug. Read only what the View needs and make the View-side setters idempotent.
 
 > [!WARNING]
 > A `ComposeView` with a `LazyColumn` inside a `CoordinatorLayout` scrolls, but the `AppBarLayout` never collapses, because the View parent never receives nested scroll events. Add `Modifier.nestedScroll(rememberNestedScrollInteropConnection())` to the top-level scrollable composable. This is the most reported interop bug in apps migrating feed screens.
@@ -561,10 +564,10 @@ Missing owners crash: "ViewTreeLifecycleOwner not found" on attach, or a failure
 
 It decides when a `ComposeView` disposes its composition. The default, `DisposeOnDetachedFromWindowOrReleasedFromPool`, disposes on window detach, except inside a pooling container like `RecyclerView`, where it keeps the composition while the item is in the recycled pool and disposes when the container detaches or the pool drops the item. That suits Activities, mixed screens and list items.
 
-In a Fragment's view use `DisposeOnViewTreeLifecycleDestroyed`, so the composition lives exactly as long as the Fragment's view lifecycle. Fragment views can be detached while still alive (transactions, pagers), and the default would dispose and recreate the composition, losing state and restarting effects. `DisposeOnLifecycleDestroyed(lifecycle)` is the explicit version when you have a specific lifecycle.
+In a Fragment's view use `DisposeOnViewTreeLifecycleDestroyed`, so the composition lives exactly as long as the Fragment's view lifecycle. Fragment views can be detached while still alive (an exit transition that uses an overlay), and the default would dispose and recreate the composition, losing state and restarting effects. `DisposeOnLifecycleDestroyed(lifecycle)` is the explicit version when you have a specific lifecycle.
 
 > [!SENIOR]
-> Explain the symptom that leads you here: "Our Compose content in a ViewPager2 of Fragments loses scroll position and restarts its loading effect every time you swipe back." That is the default strategy disposing on detach. Senior candidates diagnose from symptoms, not just recite the enum.
+> Explain the symptom that leads you here: "Our Compose Fragment flashes back to its initial state in the middle of the exit transition." That is the default strategy disposing on detach and composing again in the overlay. (Fragments in a `ViewPager2` are less exposed: it is built on `RecyclerView`, so the default strategy treats it as a pooling container.) Senior candidates diagnose from symptoms, not just recite the enum.
 
 ### Q4. How do measurement and layout work across the boundary?
 
@@ -580,14 +583,14 @@ Hoist it to a common owner, usually the ViewModel, and expose it as `StateFlow`.
 
 For local wiring:
 
-- Compose to View: read state in `AndroidView`'s `update` block and call View setters. `update` reruns when that state changes.
+- Compose to View: read state in `AndroidView`'s `update` block and call View setters. `update` reruns when that state, or a value it captures, changes.
 - View to Compose: a View listener writes a `mutableStateOf` (or calls a callback that does). For a reusable component, `AbstractComposeView` exposes properties backed by `mutableStateOf`, so View code can set them.
 
 What to avoid: passing `MutableState` objects into Views, keeping View references in composables beyond `AndroidView`, and duplicating state on both sides with manual syncing.
 
 ### Q6. How do you embed a third-party SDK View that needs lifecycle calls, such as a MapView?
 
-Create or hold the View so both the `AndroidView` and a `DisposableEffect` can reach it, then forward the host lifecycle with a `LifecycleEventObserver` added to `LocalLifecycleOwner.current.lifecycle`: start, resume, pause, stop. In `onDispose`, remove the observer and call the View's destroy. Adding the observer replays events up to the current state, so a View added to an already resumed screen still receives start and resume.
+Create or hold the View so both the `AndroidView` and a `DisposableEffect` can reach it, then forward the host lifecycle with a `LifecycleEventObserver` added to `LocalLifecycleOwner.current.lifecycle`: start, resume, pause, stop. In `onDispose`, remove the observer, call pause and stop if the screen is still active, then destroy. Adding the observer replays events up to the current state, so a View added to an already resumed screen still receives start and resume.
 
 Also consider: `SurfaceView`-based rendering does not animate well with Compose alpha or clip transitions; saved state of the View (camera position) needs its own handling, usually hoisted to the ViewModel; and many SDKs now ship Compose wrappers (Maps Compose, Media3 Compose UI) that already do this correctly, which should be the first choice.
 
@@ -669,7 +672,7 @@ Things to watch: two back stacks during the hybrid phase (FragmentManager and th
 3. Is the composition being disposed and recreated (wrong `ViewCompositionStrategy` in a Fragment), which loses `remember` state on detach even without process death?
 4. Is the state really UI element state? Screen state (filters, selected tab tied to data) belongs in the ViewModel with `SavedStateHandle`, which survives process death independently of view IDs.
 
-I reproduce with "Don't keep activities" or `adb shell am kill` while the app is in the background, then add a test for the restoration path.
+I reproduce it by sending the app to the background, running `adb shell am kill <package>` and reopening it from Recents ("Don't keep activities" recreates the activity but does not kill the process), then add a test for the restoration path.
 
 ### Q16. How do accessibility and focus work on a hybrid screen?
 
@@ -704,6 +707,7 @@ Replace the `RecyclerView` with a `ComposeView` hosting a `LazyColumn`, keep the
 
 ```kotlin
 override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+    super.onViewCreated(view, savedInstanceState)
     binding.feedCompose.apply {
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
         setContent {
@@ -737,7 +741,7 @@ A product list was migrated to `LazyColumn`. Every 8th item is an ad, rendered w
 
 #### Solution
 
-Two problems. First, without `onReset`, every time the lazy list reuses an item composition for another index, the `AndroidView` discards its `AdView` and calls `factory` again, so a fresh, empty ad view appears (flicker). Second, `update` calls `load` and runs on first composition and whenever state it reads changes, so every recreated or recomposed ad slot issues a new request.
+Two problems. First, without `onReset`, every time the lazy list reuses an item composition for another index, the `AndroidView` discards its `AdView` and calls `factory` again, so a fresh, empty ad view appears (flicker). Second, `update` calls `load` and runs after every `factory` and whenever a value it captures or state it reads changes, so every recreated or updated ad slot issues a new request.
 
 Fix:
 

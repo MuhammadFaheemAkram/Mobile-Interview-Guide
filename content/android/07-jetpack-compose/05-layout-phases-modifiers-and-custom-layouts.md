@@ -106,7 +106,7 @@ The rule to say out loud: **a size modifier narrows the constraints for everythi
 | `fillMaxWidth(fraction)` | Sets min and max width to `maxWidth * fraction` when `maxWidth` is bounded |
 | `widthIn(min, max)` | Intersects the width range with `[min, max]` |
 | `wrapContentSize(align)` | Sets min to 0 so content can be smaller, then aligns it within the incoming min size |
-| `padding(...)` | Subtracts padding from max, measures, adds padding to the result |
+| `padding(...)` | Subtracts padding from min and max, measures, adds padding to the result |
 | `weight(1f)` | Not a constraint change: parent data that `Row` or `Column` reads |
 | `aspectRatio(r)` | Picks the largest size satisfying the ratio within the constraints |
 
@@ -131,7 +131,7 @@ Each node implements one or more capability interfaces:
 | `PointerInputModifierNode` | Receive pointer events |
 | `SemanticsModifierNode` | Add accessibility and test semantics |
 | `ParentDataModifierNode` | Provide data to the parent layout (weight, alignment) |
-| `LayoutAwareModifierNode` | Get `onMeasured` and `onPlaced` callbacks |
+| `LayoutAwareModifierNode` | Get `onRemeasured` and `onPlaced` callbacks |
 | `GlobalPositionAwareModifierNode` | Get final coordinates after layout |
 | `CompositionLocalConsumerModifierNode` | Read composition locals with `currentValueOf` |
 | `ObserverModifierNode` | Re-run logic when observed snapshot reads change |
@@ -153,7 +153,8 @@ flowchart TD
 
 Why this replaced `Modifier.composed {}`:
 
-- A `composed` modifier is a composable factory. It runs during composition at the **call site**, allocates a new chain on every recomposition, and **cannot be skipped**. It also resolves composition locals where the modifier is created, not where it is used.
+- A `composed` modifier wraps a composable factory. The factory runs in composition **once for every layout the modifier is applied to**, every time that layout's caller recomposes, and allocates a new chain each time. An unkeyed `composed` modifier also never equals the previous one, so a composable that takes it as a parameter **cannot be skipped**.
+- The other old approach, a `@Composable` function that returns a `Modifier`, is not skippable either (it returns a value), and it resolves composition locals at the **call site**, not where the modifier ends up being used.
 - A node is created once, updated in place, has a `coroutineScope` tied to its attach lifetime, invalidates only the phase it needs (`invalidateDraw()`, `invalidateMeasurement()`, `invalidatePlacement()`, `invalidateSemantics()`), and reads composition locals from where it sits in the tree.
 
 The official guidance is that `composed {}` is no longer recommended for performance reasons.
@@ -168,7 +169,7 @@ Intrinsics are a separate query API on `IntrinsicMeasurable`: `minIntrinsicWidth
 
 Costs and limits:
 
-- An intrinsic query walks the subtree. Nest intrinsic modifiers and you pay for several walks. It is linear per level, not exponential, but it is not free.
+- An intrinsic query walks the subtree, and a `Row` or `Column` may have to ask a child for more than one intrinsic to answer. Nest intrinsic modifiers and you pay for repeated walks, so keep them shallow.
 - `SubcomposeLayout` and the lazy layouts that build on it (`LazyColumn`, `LazyRow`, lazy grids) **do not support intrinsics**: their content does not exist until measure time. Asking throws an `IllegalStateException`.
 - A custom `Layout` gets default intrinsics computed by running the `MeasurePolicy` with special measurables. For a non-trivial policy, override the four intrinsic functions on `MeasurePolicy` so answers are correct and cheap.
 
@@ -225,11 +226,11 @@ For a value that changes every frame (scroll offset, animation value, drag posit
 
 ### The Grid layout
 
-Compose has long had `LazyVerticalGrid` for scrolling collections, but no non-lazy two-dimensional layout for screen structure. **`Grid`** in `foundation-layout` fills that gap. It arrived as an experimental API in Compose 1.12 (including named areas with `GridConfigurationScope.area()` and `Modifier.gridItem(areaId = ...)`) and was promoted to **stable in Compose 1.13** (November 2026).
+Compose has long had `LazyVerticalGrid` for scrolling collections, but no non-lazy two-dimensional layout for screen structure. **`Grid`** in `foundation-layout` fills that gap. It arrived as an experimental API in Compose 1.11 (April 2026), gained named areas in 1.12 (`GridConfigurationScope.area()` and `Modifier.gridItem(areaId = ...)`) and was promoted to **stable in Compose 1.13** (November 2026).
 
 Its model is close to CSS grid:
 
-- A `config` block declares tracks: `column(100.dp)` (fixed), `column(0.5f)` (a fraction of the grid size), `row(1.fr)` (a flexible share of remaining space), `GridTrackSize.Auto` (sized by content), `GridTrackSize.MinMax(100.dp, 1.fr)`.
+- A `config` block declares tracks: `column(100.dp)` (fixed), `column(0.5f)` (a fraction of the space left after gaps), `row(1.fr)` (a flexible share of remaining space), `GridTrackSize.Auto` (sized by content), `GridTrackSize.MinMax(100.dp, 1.fr)`.
 - `gap()`, `rowGap()` and `columnGap()` set spacing.
 - `area(areaId, row, column, rowSpan, columnSpan)` names a region. Indices are 1-based.
 - Children are auto-placed in order, or placed with `Modifier.gridItem(...)`.
@@ -470,7 +471,7 @@ Material components already do this with `minimumInteractiveComponentSize()`. Wr
 ```kotlin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -492,10 +493,11 @@ fun CollapsingHeaderScreen(rows: List<String>) {
     val headerHeightPx = with(LocalDensity.current) { headerHeight.toPx() }
 
     Box {
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(top = headerHeight),
-        ) {
+        LazyColumn(state = listState) {
+            // A real item, not contentPadding: while it is item 0, the scroll offset
+            // runs from 0 to the header height. With top contentPadding the index
+            // would move on after the first row and the header would jump.
+            item(key = "header-space") { Spacer(Modifier.height(headerHeight)) }
             items(rows, key = { it }) { row -> Text(row, Modifier.padding(16.dp)) }
         }
 
@@ -503,7 +505,7 @@ fun CollapsingHeaderScreen(rows: List<String>) {
             Modifier
                 .fillMaxWidth()
                 .height(headerHeight)
-                // The lambda runs in the draw phase. Scroll changes update the layer
+                // The state is read in the layer block. Scroll changes update the layer
                 // properties only: no recomposition, no relayout of the header.
                 .graphicsLayer {
                     val scrolled = if (listState.firstVisibleItemIndex > 0) headerHeightPx
@@ -599,7 +601,6 @@ fun TwoColumnFact(left: String, right: String, modifier: Modifier = Modifier) {
 ```kotlin
 import androidx.compose.foundation.layout.Grid
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.gridItem
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -636,6 +637,7 @@ fun Dashboard(isWide: Boolean, modifier: Modifier = Modifier) {
         modifier = modifier.fillMaxSize(),
     ) {
         // Children do not change between layouts, only the config does.
+        // gridItem is a member of GridScope, so it needs no import.
         HeaderBar(Modifier.gridItem(areaId = DashArea.Header))
         RevenueChart(Modifier.gridItem(areaId = DashArea.Chart))
         StatsPanel(Modifier.gridItem(areaId = DashArea.Stats))
@@ -664,7 +666,7 @@ fun Dashboard(isWide: Boolean, modifier: Modifier = Modifier) {
 > **"`BoxWithConstraints` is the Compose way to be responsive."** It moves composition of its content into the layout phase and blocks intrinsics. Use window size classes for screen-level decisions, a custom `Layout` for size-only adaptations, and `BoxWithConstraints` only when the set of composables depends on local space.
 
 > [!TRAP]
-> **"`Modifier.composed {}` is fine for custom modifiers."** It runs at the call site in composition, cannot be skipped, allocates on every recomposition and resolves composition locals at the wrong place. New code should use `Modifier.Node`; simple stateless cases can just chain existing modifiers.
+> **"`Modifier.composed {}` is fine for custom modifiers."** Its factory runs again in composition for every layout it is applied to, it allocates on every recomposition, and an unkeyed one never equals its previous instance, so composables that receive it cannot skip. New code should use `Modifier.Node`; simple stateless cases can just chain existing modifiers.
 
 > [!WARNING]
 > A `ModifierNodeElement` that is a plain `class` without structural `equals` makes every recomposition call `update`, and with the default `shouldAutoInvalidate` that means relayout or redraw on every frame of an unrelated recomposition. Make elements `data class`es, and capture lambdas carefully: a new lambda instance compares unequal.
@@ -682,7 +684,7 @@ fun Dashboard(isWide: Boolean, modifier: Modifier = Modifier) {
 
 ### Q1. Walk me through how Compose lays out a screen.
 
-After composition produces the `LayoutNode` tree, layout runs top-down and bottom-up in one pass. The root receives constraints from the window. Each parent decides constraints for each child, measures the child (the child recursively does the same), receives a `Placeable` with a width and height, decides its own size within its constraints, then in the placement block positions each child. Measurement and placement are separately invalidated, so a node can be re-placed without being remeasured. Drawing follows, with each node recording into a `RenderNode` layer. So the slogan is: constraints go down, sizes go up, parents place children. The key property is that each child is measured at most once per pass, which keeps layout linear in the number of nodes however deep the nesting.
+After composition produces the `LayoutNode` tree, layout runs top-down and bottom-up in one pass. The root receives constraints from the window. Each parent decides constraints for each child, measures the child (the child recursively does the same), receives a `Placeable` with a width and height, decides its own size within its constraints, then in the placement block positions each child. Measurement and placement are separately invalidated, so a node can be re-placed without being remeasured. Drawing follows, with nodes recording into `RenderNode` layers (a node gets its own layer only when something asks for one, such as `graphicsLayer`). So the slogan is: constraints go down, sizes go up, parents place children. The key property is that each child is measured at most once per pass, which keeps layout linear in the number of nodes however deep the nesting.
 
 ### Q2. What does "single-pass measurement" mean, and why did Compose choose it?
 
@@ -731,7 +733,7 @@ Layout(content) { measurables, constraints ->
 
 ### Q10. How does the `Modifier.Node` API work, and why did it replace `composed {}`?
 
-A modifier factory returns a `ModifierNodeElement`, an immutable data object stored in composition. The layout node turns each element into a long-lived `Modifier.Node` in a linked list. On recomposition the new elements are diffed by position: equal means nothing happens, same type with new values calls `update(node)`, different type replaces the node. Nodes implement capability interfaces such as `LayoutModifierNode`, `DrawModifierNode`, `PointerInputModifierNode` and `SemanticsModifierNode`, have `onAttach` and `onDetach`, a `coroutineScope` cancelled on detach, and can invalidate exactly one phase. `composed {}` by contrast was a composable that ran at the call site on every recomposition, could not be skipped, allocated a new chain and resolved composition locals where the modifier was created instead of where it is used. Compose migrated its own modifiers to nodes for these reasons, and the docs now discourage `composed`.
+A modifier factory returns a `ModifierNodeElement`, an immutable data object stored in composition. The layout node turns each element into a long-lived `Modifier.Node` in a linked list. On recomposition the new elements are diffed by position: equal means nothing happens, same type with new values calls `update(node)`, different type replaces the node. Nodes implement capability interfaces such as `LayoutModifierNode`, `DrawModifierNode`, `PointerInputModifierNode` and `SemanticsModifierNode`, have `onAttach` and `onDetach`, a `coroutineScope` cancelled on detach, and can invalidate exactly one phase. `composed {}` by contrast runs a composable factory for every layout it is applied to, on every recomposition of that layout's caller, allocates a new chain, and (without keys) never equals its previous instance, so composables that take it as a parameter cannot skip. Compose migrated its own modifiers to nodes for these reasons, and the docs now discourage `composed`.
 
 > [!SENIOR]
 > A senior answer connects the API to measurable outcomes: fewer allocations per recomposition, no recomposition for animation driven inside the node, and precise invalidation. In a design system, I would put a Lint rule on `composed` and review custom modifiers for structural `equals` on the element, because an element without it quietly invalidates every frame.
@@ -746,7 +748,7 @@ A read during composition invalidates the recompose scope that read it, which th
 
 ```kotlin
 // Recomposes on every frame:
-Box(Modifier.offset(y = scrollState.value.dp))
+Box(Modifier.offset(y = with(LocalDensity.current) { scrollState.value.toDp() }))
 // Re-places only:
 Box(Modifier.offset { IntOffset(0, scrollState.value) })
 ```
@@ -761,7 +763,7 @@ Box(Modifier.offset { IntOffset(0, scrollState.value) })
 
 ### Q15. What is parent data, and how does `weight` work in a `Row`?
 
-Parent data is information a child attaches through a modifier for its parent's measure policy to read from `measurable.parentData` before measuring. `weight`, `align`, `alignBy` and `layoutId` are all parent data. `Row` measures in two steps: first all children without weight, with unbounded width, to learn how much space they use; then it divides the remaining width among weighted children in proportion to their weights and measures them with fixed widths (or a maximum if `fill = false`). Each child is still measured once. That is why a `weight(1f)` child inside a horizontally scrolling `Row` makes no sense: the remaining width is infinite. Writing your own `ParentDataModifierNode` is how you give custom layouts a typed child API, such as `Modifier.span(2)` for a custom grid.
+Parent data is information a child attaches through a modifier for its parent's measure policy to read from `measurable.parentData` before measuring. `weight`, `align`, `alignBy` and `layoutId` are all parent data. `Row` measures in two steps: first all children without weight, each with at most the width still left, to learn how much space they use; then it divides the remaining width among weighted children in proportion to their weights and measures them with fixed widths (or a maximum if `fill = false`). Each child is still measured once. That is why a `weight(1f)` child inside a horizontally scrolling `Row` makes no sense: the remaining width is infinite, so there is nothing to share and the weight is ignored. Writing your own `ParentDataModifierNode` is how you give custom layouts a typed child API, such as `Modifier.span(2)` for a custom grid.
 
 ### Q16. What is lookahead layout?
 
@@ -769,11 +771,11 @@ Parent data is information a child attaches through a modifier for its parent's 
 
 ### Q17. When would you use the new `Grid` layout instead of `LazyVerticalGrid` or `ConstraintLayout`?
 
-`Grid` is a non-lazy two-dimensional layout for screen structure: dashboards, forms, detail pages on tablets. It shipped as experimental in Compose 1.12 and became stable in 1.13. You declare tracks (fixed dp, fractions, flexible `fr` units, auto, min-max), gaps and optionally named areas, then place children by area. `LazyVerticalGrid` remains the choice for long scrolling collections, because it composes only visible items. `ConstraintLayout` is for relationships that are not grid-shaped (chains, barriers, aligning one element to another's edge). In an adaptive app I like named areas because only the `config` changes between compact and expanded layouts, and the child composables, with their state, stay put.
+`Grid` is a non-lazy two-dimensional layout for screen structure: dashboards, forms, detail pages on tablets. It shipped as experimental in Compose 1.11, got named areas in 1.12 and became stable in 1.13. You declare tracks (fixed dp, fractions, flexible `fr` units, auto, min-max), gaps and optionally named areas, then place children by area. `LazyVerticalGrid` remains the choice for long scrolling collections, because it composes only visible items. `ConstraintLayout` is for relationships that are not grid-shaped (chains, barriers, aligning one element to another's edge). In an adaptive app I like named areas because only the `config` changes between compact and expanded layouts, and the child composables, with their state, stay put.
 
 ### Q18. A screen visibly stutters during a scroll animation. How do you find and fix a layout problem?
 
-I start in a release-like build (minified, with baseline profiles) because debug Compose is far slower. Layout Inspector's recomposition and skip counts tell me whether the problem is composition: if a large composable recomposes every frame, something reads scroll or animation state in composition. A Perfetto trace with composition tracing shows whether frames are spent in composition, measure or draw. The usual layout culprits are: per-frame state read in composition (fix by moving the read into `offset {}`, `graphicsLayer {}` or `drawBehind {}`); `onGloballyPositioned` writing to state every frame; `BoxWithConstraints` or `SubcomposeLayout` re-composing on constraint changes during the animation; nested intrinsics in list items; and a `Modifier.composed` or non-data-class element invalidating each frame. I fix one cause at a time and verify with a Macrobenchmark `FrameTimingMetric` run so the improvement is measured, not felt.
+I confirm the stutter in a release-like build (minified, with baseline profiles) because debug Compose is far slower. Layout Inspector's recomposition and skip counts, which need a debuggable build but are valid as counts, tell me whether the problem is composition: if a large composable recomposes every frame, something reads scroll or animation state in composition. A Perfetto trace with composition tracing shows whether frames are spent in composition, measure or draw. The usual layout culprits are: per-frame state read in composition (fix by moving the read into `offset {}`, `graphicsLayer {}` or `drawBehind {}`); `onGloballyPositioned` writing to state every frame; `BoxWithConstraints` or `SubcomposeLayout` re-composing on constraint changes during the animation; nested intrinsics in list items; and a `Modifier.composed` or non-data-class element invalidating each frame. I fix one cause at a time and verify with a Macrobenchmark `FrameTimingMetric` run so the improvement is measured, not felt.
 
 > [!SENIOR]
 > The senior addition is to prevent regressions: a Macrobenchmark scroll test in CI with a threshold on frame overrun percentiles, Compose compiler reports reviewed for new unstable parameters, and Lint rules for `composed {}` and for value-based `offset` and `alpha` on animated values.
@@ -1010,4 +1012,4 @@ What improved: the factory no longer runs composable code, so rows that use it c
 - `Modifier.Node` is how Compose builds modifiers: data-class elements, long-lived nodes, precise invalidation, node coroutine scope; `composed {}` is discouraged.
 - Read fast-changing state in the latest phase: `offset {}`, `graphicsLayer {}`, `drawBehind {}`, and pass lambdas instead of values.
 - `onVisibilityChanged` replaces `onFirstVisible` (deprecated in 1.12) for impressions; avoid per-frame `onGloballyPositioned` writes.
-- `Grid` (experimental in 1.12, stable in 1.13) is a non-lazy 2D layout with tracks, `fr` units and named areas for adaptive screen structure.
+- `Grid` (experimental in 1.11, stable in 1.13) is a non-lazy 2D layout with tracks, `fr` units and named areas for adaptive screen structure.

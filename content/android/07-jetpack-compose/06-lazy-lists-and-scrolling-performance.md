@@ -127,7 +127,7 @@ sequenceDiagram
 
 - For a **boolean or bucketed** decision ("show the scroll-to-top button"), wrap the read in `remember { derivedStateOf { ... } }` so the composable recomposes only when the result changes.
 - For **per-frame visuals** (parallax, collapsing headers), read inside `graphicsLayer {}`, `offset {}` or `drawBehind {}`.
-- For **side effects** (analytics, load more), use `snapshotFlow { ... }` inside a `LaunchedEffect`, with `distinctUntilChanged()`.
+- For **side effects** (analytics, load more), use `snapshotFlow { ... }` inside a `LaunchedEffect`. It already emits only when the block's result changes, so make the block return the small value you care about.
 
 `scrollToItem` and `animateScrollToItem` are suspend functions. `requestScrollToItem(index, offset)` (Compose 1.7+) is a non-suspending request applied on the next measure, which is useful when you must keep a position as data changes in the same frame, for example when prepending older chat messages.
 
@@ -139,7 +139,7 @@ sequenceDiagram
 
 ### Sticky headers
 
-`stickyHeader { }` in a `LazyColumn` or `LazyRow` adds an item that pins to the top while items of its section scroll under it, and is pushed out by the next header. Typical uses: contact lists by letter, date-grouped transactions. Headers are ordinary lazy items with a key and content type, so give them keys distinct from row keys (for example prefix them: `"header-2026-12"`).
+`stickyHeader { }` in a `LazyColumn`, `LazyRow` or lazy grid adds an item that pins to the top while items of its section scroll under it, and is pushed out by the next header. Typical uses: contact lists by letter, date-grouped transactions. Headers are ordinary lazy items with a key and content type, so give them keys distinct from row keys (for example prefix them: `"header-2026-12"`).
 
 ### Nested scrolling
 
@@ -212,7 +212,7 @@ sealed interface FeedItem {
 @Immutable
 data class Card(val id: String, val title: String, val imageUrl: String)
 
-// Content types as a small enum: stable, cheap to compare, Bundle-friendly.
+// Content types as a small enum: stable and cheap to compare.
 private enum class FeedType { Text, Image, Carousel, Ad }
 
 private fun FeedItem.type(): FeedType = when (this) {
@@ -311,11 +311,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 
@@ -334,9 +334,14 @@ fun ArticleList(
     }
 
     // Side effect driven by scroll, outside composition.
+    val currentOnImpression by rememberUpdatedState(onImpression)
     LaunchedEffect(listState) {
-        snapshotFlowOfFullyVisibleKeys(listState)
-            .collect { keys -> keys.forEach(onImpression) }
+        var previous = emptySet<String>()
+        snapshotFlowOfFullyVisibleKeys(listState).collect { keys ->
+            // Report only rows that just became visible, not the whole set again.
+            (keys - previous).forEach { currentOnImpression(it) }
+            previous = keys
+        }
     }
 
     Box(modifier) {
@@ -354,7 +359,8 @@ fun ArticleList(
     }
 }
 
-// Emits the set of keys that are fully visible, only when that set changes.
+// Emits the set of keys that are fully visible. snapshotFlow skips equal results,
+// so this emits only when the set changes.
 private fun snapshotFlowOfFullyVisibleKeys(state: LazyListState) =
     snapshotFlow {
         val info = state.layoutInfo
@@ -362,9 +368,7 @@ private fun snapshotFlowOfFullyVisibleKeys(state: LazyListState) =
             .filter { it.offset >= info.viewportStartOffset && it.offset + it.size <= info.viewportEndOffset }
             .map { it.key as String }
             .toSet()
-    }
-        .distinctUntilChanged()
-        .filter { it.isNotEmpty() }
+    }.filter { it.isNotEmpty() }
 ```
 
 For impressions with a dwell time, `Modifier.onVisibilityChanged(minDurationMs = 1000, minFractionVisible = 0.5f)` on the item is simpler. The `snapshotFlow` approach is useful when you need list-level logic, such as batching impressions.
@@ -602,7 +606,7 @@ stateDiagram-v2
 
 ### Q7. Why is reading `LazyListState` in a composable a performance risk, and what do you do instead?
 
-`LazyListState` properties are snapshot state. Reading `firstVisibleItemScrollOffset` in composition subscribes that scope to every pixel of scroll, and `firstVisibleItemIndex` to every row change. If that scope is the whole screen, the screen recomposes continuously while scrolling. For a derived decision, wrap it: `val showTop by remember { derivedStateOf { state.firstVisibleItemIndex > 2 } }`, which recomposes only when the boolean flips. For visual effects, read in `graphicsLayer {}` or `offset {}`, which only touch draw or placement. For side effects such as analytics or loading more, use `snapshotFlow { ... }` in a `LaunchedEffect` with `distinctUntilChanged`. The same applies to `layoutInfo`, which changes on every scroll.
+`LazyListState` properties are snapshot state. Reading `firstVisibleItemScrollOffset` in composition subscribes that scope to every pixel of scroll, and `firstVisibleItemIndex` to every row change. If that scope is the whole screen, the screen recomposes continuously while scrolling. For a derived decision, wrap it: `val showTop by remember { derivedStateOf { state.firstVisibleItemIndex > 2 } }`, which recomposes only when the boolean flips. For visual effects, read in `graphicsLayer {}` or `offset {}`, which only touch draw or placement. For side effects such as analytics or loading more, use `snapshotFlow { ... }` in a `LaunchedEffect`; it emits only when its result changes. The same applies to `layoutInfo`, which changes on every scroll.
 
 ### Q8. How do lazy grids and staggered grids differ, and how do spans work?
 
@@ -610,7 +614,7 @@ A lazy grid lays items out in rows (for a vertical grid) of equal-height lines; 
 
 ### Q9. How do you implement sticky headers and grouped lists?
 
-In a `LazyColumn` or `LazyRow`, `stickyHeader { }` adds an item that pins to the leading edge while its section scrolls, and is pushed away by the next header. I build the list from grouped data: for each group, a `stickyHeader` with a key such as `"header-$groupId"` and a header content type, then `items` for the group's rows with their own keys and content type. Grouping should happen in the ViewModel or a `remember(items)` block, not inside the DSL on every recomposition, because the DSL re-runs whenever its inputs change. For accessibility, headers should be marked with `Modifier.semantics { heading() }` so TalkBack users can jump between sections.
+In a `LazyColumn`, `LazyRow` or lazy grid, `stickyHeader { }` adds an item that pins to the leading edge while its section scrolls, and is pushed away by the next header. I build the list from grouped data: for each group, a `stickyHeader` with a key such as `"header-$groupId"` and a header content type, then `items` for the group's rows with their own keys and content type. Grouping should happen in the ViewModel or a `remember(items)` block, not inside the DSL on every recomposition, because the DSL re-runs whenever its inputs change. For accessibility, headers should be marked with `Modifier.semantics { heading() }` so TalkBack users can jump between sections.
 
 ### Q10. Explain nested scrolling in Compose. How would you build a collapsing toolbar?
 
@@ -622,7 +626,7 @@ A vertically scrolling `Column` measures its content with an infinite max height
 
 ### Q12. How do you integrate Paging 3 with a lazy list correctly?
 
-Collect with `collectAsLazyPagingItems()` from a flow that the ViewModel has `cachedIn(viewModelScope)`, so configuration changes do not restart paging. In the list, use `items(count = items.itemCount, key = items.itemKey { it.id }, contentType = items.itemContentType { ... })` and read `items[index]` inside the item; that read is what tells Paging where the user is and triggers loads near the edges. Handle `null` as a placeholder with a realistic size. Render `loadState.refresh` for full-screen loading and errors and `loadState.append` as a footer item with retry. Do not call `items.peek` or iterate items in composition to compute something, because that defeats the access tracking. And keep placeholders realistically sized, especially with a `RemoteMediator`, so the list does not request page after page to fill a screen of zero-height rows.
+Collect with `collectAsLazyPagingItems()` from a flow that the ViewModel has `cachedIn(viewModelScope)`, so configuration changes do not restart paging. In the list, use `items(count = items.itemCount, key = items.itemKey { it.id }, contentType = items.itemContentType { ... })` and read `items[index]` inside the item; that read is what tells Paging where the user is and triggers loads near the edges. Handle `null` as a placeholder with a realistic size. Render `loadState.refresh` for full-screen loading and errors and `loadState.append` as a footer item with retry. Do not loop over `items[index]` to compute something, because every such read counts as a view and can trigger loads; `peek(index)` or `itemSnapshotList` looks at loaded items without that. And keep placeholders realistically sized, especially with a `RemoteMediator`, so the list does not request page after page to fill a screen of zero-height rows.
 
 ### Q13. How are item animations done, and what do they depend on?
 
@@ -630,15 +634,15 @@ Collect with `collectAsLazyPagingItems()` from a flow that the ViewModel has `ca
 
 ### Q14. How is scroll position preserved across configuration changes, process death and data updates?
 
-`rememberLazyListState()` is saveable: it stores the first visible index and scroll offset, so it survives rotation and process death. Two conditions matter. First, the list must have its data when it is first measured after restoration. If data loads asynchronously and the first frames show an empty list, the restored position can be lost; holding data in the ViewModel (and `cachedIn` for Paging) avoids that. Second, keys must be stable, so the list can re-anchor to the same item even if indices changed. For data updates, the list keeps the first visible item's key in place when items are inserted above it, which is why a feed with keys does not jump when new items arrive at the top. When you want the opposite (jump to new content), call `scrollToItem(0)` explicitly, or `requestScrollToItem` when the change happens in the same frame as the data update.
+`rememberLazyListState()` is saveable: it stores the first visible index and scroll offset, so it survives rotation and process death. Two conditions matter. First, the first non-empty layout after restoration must already contain enough items. The state waits through a completely empty list, but if the first items it sees are only a loading row, a header or a short first page, the position is clamped to those and lost. So emit no items until the data is there; holding data in the ViewModel (and `cachedIn` for Paging) avoids the problem on rotation. Second, keys must be stable, so the list can re-anchor to the same item even if indices changed. For data updates, the list keeps the first visible item's key in place when items are inserted above it, which is why a feed with keys does not jump when new items arrive at the top. When you want the opposite (jump to new content), call `scrollToItem(0)` explicitly, or `requestScrollToItem` when the change happens in the same frame as the data update.
 
 ### Q15. How would you track item impressions in a lazy list?
 
-For per-item impressions with a visibility threshold and dwell time, I use `Modifier.onVisibilityChanged(minDurationMs = 1000, minFractionVisible = 0.5f)` on the item; it is built on `onLayoutRectChanged`, which is cheaper than `onGloballyPositioned`. `Modifier.onFirstVisible` was deprecated in Compose 1.12 in favour of it. For list-level logic, such as batching or deduplicating, I use `snapshotFlow` over `layoutInfo.visibleItemsInfo` in a `LaunchedEffect`, with `distinctUntilChanged`, and deduplicate by key in the ViewModel so scrolling back does not double count. I avoid `LaunchedEffect(Unit)` inside items, because it fires on every composition of the item, including re-composition after disposal and possibly during prefetch.
+For per-item impressions with a visibility threshold and dwell time, I use `Modifier.onVisibilityChanged(minDurationMs = 1000, minFractionVisible = 0.5f)` on the item; it is built on `onLayoutRectChanged`, which is cheaper than `onGloballyPositioned`. `Modifier.onFirstVisible` was deprecated in Compose 1.12 in favour of it. For list-level logic, such as batching or deduplicating, I use `snapshotFlow` over `layoutInfo.visibleItemsInfo` in a `LaunchedEffect`, report only keys that were not visible before, and deduplicate by key in the ViewModel so scrolling back does not double count. I avoid `LaunchedEffect(Unit)` inside items, because it fires on every composition of the item, including re-composition after disposal and possibly during prefetch.
 
 ### Q16. How do you measure scroll performance, and what numbers do you look at?
 
-Locally, I start in a release build with R8 and a baseline profile, because debug Compose is not representative. Layout Inspector's recomposition counts show which items recompose during scroll. A Perfetto trace with composition tracing shows where frame time goes: composition, measure, draw, or RenderThread. For a repeatable number, a Macrobenchmark test flings the list with UI Automator and records `FrameTimingMetric`, which reports frame duration and frame overrun percentiles (P50, P90, P95, P99); I compare runs on the same device with `CompilationMode.Partial` using the baseline profile. In production, JankStats or Android vitals' slow and frozen frame data tell me whether real users see jank. I add a Macrobenchmark scroll test to CI so a regression in an item composable fails a build rather than a release.
+Locally, I judge smoothness in a release build with R8 and a baseline profile, because debug Compose is not representative. Layout Inspector needs a debuggable build, so I use it only for recomposition counts, to see which items recompose during scroll. A Perfetto trace with composition tracing shows where frame time goes: composition, measure, draw, or RenderThread. For a repeatable number, a Macrobenchmark test flings the list with UI Automator and records `FrameTimingMetric`, which reports frame duration and frame overrun percentiles (P50, P90, P95, P99); I compare runs on the same device with `CompilationMode.Partial` using the baseline profile. In production, JankStats or Android vitals' slow and frozen frame data tell me whether real users see jank. I add a Macrobenchmark scroll test to CI so a regression in an item composable fails a build rather than a release.
 
 > [!SENIOR]
 > The senior addition is to treat scroll performance as a budget with ownership. Each feed item type has an owner team, a benchmark that scrolls a list of only that type, and a recorded baseline. When a team adds a heavy item (video preview, nested carousel), the benchmark shows the cost before it ships, and the conversation is about the trade-off, not about blame after the fact.
@@ -649,7 +653,7 @@ The usual list: heavy work in composition (date formatting, markdown parsing, so
 
 ### Q18. Design a home feed with mixed item types, horizontal carousels and video previews that auto-play.
 
-The ViewModel exposes a list of immutable UI models (a sealed interface with one subtype per item kind), already formatted for display, with stable IDs. The `LazyColumn` uses those IDs as keys and a small enum as content types. Carousels are `LazyRow`s inside items, each with its own `rememberLazyListState()`, which the outer list's saveable state holder preserves when the row scrolls away. Images have known aspect ratios from the API. For video, only one player should play at a time: items report visibility with `onVisibilityChanged(minFractionVisible = 0.6f)`, the screen keeps a single shared player and attaches it to the most visible video item, and players are released, not created, per item. I tune the cache window ahead for tall media and keep the behind window small to bound memory. Paging drives the data if the feed is long, and a Macrobenchmark scroll test guards frame overrun percentiles.
+The ViewModel exposes a list of immutable UI models (a sealed interface with one subtype per item kind), already formatted for display, with stable IDs. The `LazyColumn` uses those IDs as keys and a small enum as content types. Carousels are `LazyRow`s inside items, each with its own `rememberLazyListState()`, which the outer list's saveable state holder preserves when the row scrolls away. Images have known aspect ratios from the API. For video, only one player should play at a time: items report visibility with `onVisibilityChanged(minFractionVisible = 0.6f)`, the screen keeps a single shared player and attaches it to the most visible video item, so no item ever creates its own player, and the shared one is released with the screen. I tune the cache window ahead for tall media and keep the behind window small to bound memory. Paging drives the data if the feed is long, and a Macrobenchmark scroll test guards frame overrun percentiles.
 
 > [!SENIOR]
 > Mention what you would not do: one `ExoPlayer` per item (memory and decoder limits on low-end devices), video previews that start loading during prefetch before the item is visible, or carousels that remember position in a plain `remember` and reset every time the user scrolls back.
@@ -689,11 +693,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 
 @Composable
 fun Catalogue(
@@ -704,19 +708,19 @@ fun Catalogue(
     val state = rememberLazyListState()
     val currentOnLoadMore by rememberUpdatedState(onLoadMore)
 
-    // Derived state: recalculated on scroll, but only notifies when the boolean changes.
-    val nearEnd = remember(state, threshold) {
+    // The list size while the user is near its end, otherwise null.
+    // Recalculated on scroll, but only notifies when that value changes.
+    val nearEndOfSize = remember(state, threshold) {
         derivedStateOf {
             val info = state.layoutInfo
-            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: return@derivedStateOf false
-            info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - threshold
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index
+            info.totalItemsCount.takeIf { lastVisible != null && lastVisible >= it - threshold }
         }
     }
 
-    LaunchedEffect(nearEnd) {
-        snapshotFlow { nearEnd.value }
-            .distinctUntilChanged()
-            .filter { it } // only on the transition to "near the end"
+    LaunchedEffect(nearEndOfSize) {
+        snapshotFlow { nearEndOfSize.value }
+            .filterNotNull() // on reaching the end, and again if a page still leaves us there
             .collect { currentOnLoadMore() }
     }
 
@@ -726,7 +730,7 @@ fun Catalogue(
 }
 ```
 
-`totalItemsCount` comes from `layoutInfo`, so the condition uses the list's own view of its size. When new items arrive, `totalItemsCount` grows, `nearEnd` becomes false, and the next approach to the end fires again. The ViewModel must still guard against concurrent loads (an `isLoading` flag or a `Mutex`), because UI signals can repeat. `rememberUpdatedState` keeps the effect from restarting when the caller passes a new lambda. If the data is paged anyway, Paging 3 does all of this through index access, which is the better answer for a real catalogue.
+`totalItemsCount` comes from `layoutInfo`, so the condition uses the list's own view of its size. When new items arrive, `totalItemsCount` grows, the value becomes `null`, and the next approach to the end fires again. If a page is so short that the user is still near the end, the value changes to the new size and fires at once; a plain boolean would stay `true` and never ask again. The ViewModel must still guard against concurrent loads (an `isLoading` flag or a `Mutex`), because UI signals can repeat. `rememberUpdatedState` keeps the effect from restarting when the caller passes a new lambda. If the data is paged anyway, Paging 3 does all of this through index access, which is the better answer for a real catalogue.
 
 ### Problem 2: A chat list that keeps its place
 
@@ -748,6 +752,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -762,7 +767,9 @@ fun ChatMessages(messages: List<ChatMessage>, modifier: Modifier = Modifier) {
     val state = rememberLazyListState()
     val scope = rememberCoroutineScope()
 
-    var unseen by remember { mutableStateOf(false) }
+    var unseen by rememberSaveable { mutableStateOf(false) }
+    // Saved, so a rotation does not look like a new message.
+    var lastNewestId by rememberSaveable { mutableStateOf<String?>(null) }
     // Whether the user was reading the newest messages, decided when a scroll ends.
     // Inserting an item is not a scroll, so this still holds the position the user
     // chose before the new message arrived.
@@ -781,7 +788,8 @@ fun ChatMessages(messages: List<ChatMessage>, modifier: Modifier = Modifier) {
 
     val newestId = messages.firstOrNull()?.id
     LaunchedEffect(newestId) {
-        if (newestId == null) return@LaunchedEffect
+        if (newestId == null || newestId == lastNewestId) return@LaunchedEffect
+        lastNewestId = newestId
         if (followNewest) state.animateScrollToItem(0) else unseen = true
     }
 
@@ -810,7 +818,7 @@ Why it works:
 - **Reverse layout** anchors the list at the bottom, so the natural "start" of the list is the newest message, and a chat that opens shows the latest messages with no scroll call.
 - **Keys** make prepending older history (which appends to the end of a newest-first list, at the visual top) and inserting a new message (index 0) safe: the list anchors to the key of the first visible item, so the user's reading position does not move when either happens.
 - **Deciding "follow the newest" when a scroll ends**, in a `snapshotFlow` outside composition, means the screen never recomposes per scroll pixel, and the decision reflects where the user chose to be. Checking the position at the moment a message arrives is fragile: key anchoring has just shifted the first visible index from 0 to 1, so the check would wrongly say the user scrolled up.
-- The **effect keyed by the newest ID** decides between auto-scrolling and showing the button, and runs only when a new message actually arrives.
+- The **effect keyed by the newest ID** decides between auto-scrolling and showing the button. An effect also runs when the screen is recreated, so the last handled ID is saved and compared; otherwise a rotation would show the button with no new message.
 
 Paging the history with Paging 3 fits the same structure. Trade-off to mention: a threshold of 50 px for "at bottom" is a product decision; some apps use "the newest message is at least partly visible" from `layoutInfo` instead.
 

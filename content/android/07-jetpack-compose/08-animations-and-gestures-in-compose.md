@@ -49,7 +49,7 @@ The higher APIs are built from the lower ones. `animateFloatAsState` creates an 
 
 ### The frame clock
 
-Every Compose animation suspends in `withFrameNanos`, a function on `MonotonicFrameClock`. On Android the clock in the composition's coroutine context is backed by `Choreographer`: each call registers a frame callback and resumes with the frame time in nanoseconds.
+Every Compose animation suspends in `withFrameNanos`, a function on `MonotonicFrameClock`. On Android the clock in the composition's coroutine context is backed by `Choreographer`: each call waits for the next frame callback and resumes with the frame time in nanoseconds.
 
 ```kotlin
 // Roughly what Animatable.animateTo does inside, simplified
@@ -65,7 +65,7 @@ suspend fun runAnimation(animation: Animation<Float, AnimationVector1D>, write: 
 
 Consequences worth saying out loud:
 
-- **Animations are tied to frames.** No frame callbacks, no progress. If the window is not drawing, the coroutine stays suspended.
+- **Animations are tied to frames.** No frame callbacks, no progress. While the window's lifecycle is stopped, the frame clock is paused and the coroutine stays suspended.
 - **Values are computed from elapsed time, not counted ticks.** A dropped frame skips ahead; it does not slow the animation down.
 - **The clock is replaceable.** Compose UI tests install a test clock (`composeTestRule.mainClock`) so you can pause it with `autoAdvance = false` and step it with `advanceTimeBy`.
 - **Duration scale is honoured.** Compose reads a `MotionDurationScale` from the coroutine context. On Android it follows the system animator duration scale, so "Remove animations" in accessibility settings (scale 0) makes animations jump to their end. Design for that: never encode business logic in "after the animation finishes" if the animation can last zero frames.
@@ -136,7 +136,7 @@ The important under-the-hood detail: because both versions of the content are co
 
 Compose runs a **lookahead** pass inside a `LookaheadScope`: it measures and places the layout at its target state first, then lets modifiers animate from the current geometry to the lookahead geometry over subsequent frames. Two APIs build on it:
 
-- `Modifier.animateBounds(lookaheadScope)` (Compose 1.8) animates size and position changes of an element when its parent layout changes, for example moving an item from a `Row` to a `Column`.
+- `Modifier.animateBounds(lookaheadScope)` (Compose 1.8) animates size and position changes of an element when its parent layout changes, for example an item (kept with `movableContentOf`) moving from a `Row` to a `Column`.
 - **Shared element transitions** (`SharedTransitionLayout`, `Modifier.sharedElement`, `Modifier.sharedBounds`), stable since Compose 1.10.
 
 ```mermaid
@@ -192,7 +192,7 @@ stateDiagram-v2
 
 Touch events arrive at `AndroidComposeView` as `MotionEvent`s. Compose converts them to `PointerInputChange`s and dispatches them through the layout tree:
 
-1. **Hit testing.** Compose finds every pointer input modifier whose bounds contain the pointer, from the top-most (last drawn) down. Touch target expansion for small elements (minimum 48 dp for accessibility on interactive Material components) affects this step.
+1. **Hit testing.** Compose finds the top-most (last drawn) pointer input node under the pointer, plus its ancestors. A sibling hidden underneath it gets nothing by default. Touch target expansion for small elements (minimum 48 dp for accessibility on interactive Material components) affects this step.
 2. **Three passes.** Each event is delivered in `PointerEventPass.Initial` (ancestor to descendant), then `Main` (descendant to ancestor), then `Final` (ancestor to descendant). Most detectors work in `Main`, which is why a child gets first chance to consume and its parent sees the leftover.
 3. **Consumption.** A handler calls `change.consume()` to say "this movement is mine". Other detectors check `isConsumed` and back off. Consumption is cooperative: nothing stops a handler from ignoring it.
 
@@ -386,11 +386,18 @@ fun SwipeToDismissRow(
 
                         val tracker = VelocityTracker()
                         awaitPointerEventScope {
-                            horizontalDrag(pointerId) { change ->
-                                val newOffset = offsetX.value + change.positionChange().x
-                                launch { offsetX.snapTo(newOffset) }
+                            // Wait for horizontal slop, so a vertical drag still scrolls a parent list.
+                            val drag = awaitHorizontalTouchSlopOrCancellation(pointerId) { change, _ ->
                                 tracker.addPosition(change.uptimeMillis, change.position)
                                 change.consume()
+                            }
+                            if (drag != null) {
+                                horizontalDrag(drag.id) { change ->
+                                    val newOffset = offsetX.value + change.positionChange().x
+                                    launch { offsetX.snapTo(newOffset) }
+                                    tracker.addPosition(change.uptimeMillis, change.position)
+                                    change.consume()
+                                }
                             }
                         }
 
@@ -476,9 +483,9 @@ The state is the single owner of the offset. A "close all rows" button can call 
 fun ZoomableImage(painter: Painter, contentDescription: String?) {
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
-    val state = rememberTransformableState { zoomChange, panChange, _ ->
+    val state = rememberTransformableState { _, zoomChange, panChange, _ -> // centroid, zoom, pan, rotation
         scale = (scale * zoomChange).coerceIn(1f, 5f)
-        // Pan only while zoomed in; otherwise let the parent pager handle horizontal drags.
+        // Pan only while zoomed in; recentre when back at 1x.
         offset = if (scale > 1f) offset + panChange else Offset.Zero
     }
 
@@ -487,14 +494,16 @@ fun ZoomableImage(painter: Painter, contentDescription: String?) {
         contentDescription = contentDescription,
         modifier = Modifier
             .fillMaxSize()
+            // Before graphicsLayer, so pan deltas are in unscaled pixels and follow the finger.
+            // canPan leaves one-finger drags to the parent until the image is zoomed in.
+            // lockRotationOnZoomPan keeps rotation out of a two-finger pan.
+            .transformable(state = state, canPan = { scale > 1f }, lockRotationOnZoomPan = true)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
                 translationX = offset.x
                 translationY = offset.y
-            }
-            // lockRotationOnZoomPan keeps rotation out of a two-finger pan.
-            .transformable(state = state, lockRotationOnZoomPan = true),
+            },
     )
 }
 ```
@@ -511,8 +520,8 @@ fun CollapsingHeaderScreen(items: List<String>) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 // Scrolling up (negative y): collapse the header before the list scrolls.
-                // Scrolling down: the list scrolls first (onPostScroll would expand), here we
-                // expand eagerly for simplicity.
+                // Scrolling down: expand eagerly too ("enter always"). To expand only once the
+                // list is at its top, handle positive y in onPostScroll instead.
                 val newOffset = (headerOffsetPx + available.y).coerceIn(-maxHeaderPx, 0f)
                 val consumed = newOffset - headerOffsetPx
                 headerOffsetPx = newOffset
@@ -523,8 +532,10 @@ fun CollapsingHeaderScreen(items: List<String>) {
 
     Box(Modifier.fillMaxSize().nestedScroll(connection)) {
         LazyColumn(
-            contentPadding = PaddingValues(top = 200.dp),
-            modifier = Modifier.fillMaxSize(),
+            // The list sits below the header and follows it, so no gap opens while it collapses.
+            modifier = Modifier
+                .fillMaxSize()
+                .offset { IntOffset(0, (maxHeaderPx + headerOffsetPx).roundToInt()) },
         ) {
             items(items, key = { it }) { Text(it, Modifier.padding(16.dp)) }
         }
@@ -548,12 +559,16 @@ data class Photo(val id: String, val title: String, val url: String)
 @Composable
 fun PhotoGallery(photos: List<Photo>) {
     var selected by remember { mutableStateOf<Photo?>(null) }
+    // Hoisted: the grid leaves the composition on the detail screen, and the shared
+    // element needs the tapped cell to be on screen again when we come back.
+    val gridState = rememberLazyGridState()
 
     SharedTransitionLayout {
         AnimatedContent(targetState = selected, label = "gallery") { target ->
             if (target == null) {
                 PhotoGrid(
                     photos = photos,
+                    gridState = gridState,
                     onClick = { selected = it },
                     sharedScope = this@SharedTransitionLayout,
                     animatedScope = this@AnimatedContent,
@@ -573,11 +588,12 @@ fun PhotoGallery(photos: List<Photo>) {
 @Composable
 private fun PhotoGrid(
     photos: List<Photo>,
+    gridState: LazyGridState,
     onClick: (Photo) -> Unit,
     sharedScope: SharedTransitionScope,
     animatedScope: AnimatedVisibilityScope,
 ) = with(sharedScope) {
-    LazyVerticalGrid(columns = GridCells.Adaptive(120.dp)) {
+    LazyVerticalGrid(columns = GridCells.Adaptive(120.dp), state = gridState) {
         items(photos, key = { it.id }) { photo ->
             AsyncImage(
                 model = photo.url,
@@ -663,11 +679,11 @@ fun SearchOverlay(isOpen: Boolean, onClose: () -> Unit, content: @Composable () 
 }
 ```
 
-This works on every Compose version that has `PredictiveBackHandler` (activity-compose). The limitation is the hand-off: when the user commits, `AnimatedVisibility` starts its exit from full scale because it knows nothing about `backProgress`. The deferred transition APIs fix that.
+This works on every Compose version that has `PredictiveBackHandler` (activity-compose). The limitation is the hand-off: when the user commits, `backProgress` resets as soon as `isOpen` turns false, so the panel jumps to full scale while `AnimatedVisibility` fades it out: the exit knows nothing about the gesture. The deferred transition APIs fix that.
 
 ### Two-stage transition with DeferredAnimatedContent
 
-The shape below follows the API introduced in Compose 1.12 and stabilised in 1.13. Check the reference for the current parameter names before copying it.
+The API below was introduced in Compose 1.12 and stabilised in 1.13.
 
 ```kotlin
 @Composable
@@ -680,13 +696,13 @@ fun ListDetailWithPredictiveBack(selectedId: String?, onBack: () -> Unit) {
     var backInProgress by remember { mutableStateOf(false) }
 
     PredictiveBackHandler(enabled = selectedId != null) { events ->
+        swipeProgress = 0f    // reset at the start, not the end: the hand-off needs the last value
         backInProgress = true
         try {
             events.collect { swipeProgress = it.progress }
             onBack() // commit: target becomes Screen.List
         } finally {
-            backInProgress = false
-            swipeProgress = 0f
+            backInProgress = false // commit and cancel both hand over to animateTo below
         }
     }
 
@@ -699,7 +715,6 @@ fun ListDetailWithPredictiveBack(selectedId: String?, onBack: () -> Unit) {
     }
 
     transition.DeferredAnimatedContent(
-        targetState = target,
         mutableTransformSpec = {
             MutableContentTransform {
                 // Manual control while the gesture is in progress.
@@ -778,7 +793,7 @@ Freezing the clock makes animation tests deterministic. Screenshot tests at fixe
 
 ### Q1. How does an animation actually run in Compose?
 
-As a coroutine that suspends on the frame clock and writes snapshot state each frame. `Animatable.animateTo` builds an `Animation` from the start value, target, spec and initial velocity, then loops: `withFrameNanos` resumes with the frame time, the animation computes the value for the elapsed play time, and the result is written into a `mutableStateOf`-backed value. On Android the frame clock is backed by `Choreographer`, so the loop runs once per vsync while the window is drawing.
+As a coroutine that suspends on the frame clock and writes snapshot state each frame. `Animatable.animateTo` builds an `Animation` from the start value, target, spec and initial velocity, then loops: `withFrameNanos` resumes with the frame time, the animation computes the value for the elapsed play time, and the result is written into a `mutableStateOf`-backed value. On Android the frame clock is backed by `Choreographer`, so the loop runs once per frame while the window's lifecycle is at least `STARTED`.
 
 Because the output is state, everything else follows the normal rules: whoever read the value is invalidated. If the read is in composition, that scope recomposes every frame; if it is in a layout or draw lambda, only that phase reruns. Values are computed from elapsed time rather than tick counts, so a dropped frame skips ahead instead of slowing the animation.
 
@@ -916,7 +931,7 @@ Control the clock. The Compose test rule exposes `mainClock`. Set `autoAdvance =
 
 At the unit level, keep animation decisions in plain functions where possible: "which anchor should we settle to for this offset and velocity" is a pure function you can test without Compose.
 
-Two CI realities: emulators often run with animations disabled (duration scale 0), which hides timing bugs but also shows whether your logic depends on animations completing, and Compose tests are moving to `StandardTestDispatcher` for effects, so code that assumed eager execution may need an explicit `waitForIdle`. The testing section owns the details.
+Two CI realities: emulators often run with animations disabled (duration scale 0), which hides timing bugs but also shows whether your logic depends on animations completing, and the current (v2) Compose test rules use `StandardTestDispatcher` for effects, so code that assumed eager execution may need an explicit `waitForIdle`. The testing section owns the details.
 
 ### Q15. How would you build a bottom sheet from scratch?
 
@@ -948,7 +963,7 @@ The usual answer is two changes: defer the reads, and stop animating a property 
 
 ### Q18. How do gestures and accessibility interact?
 
-Custom gestures are invisible to accessibility services unless you add semantics. A swipe-to-dismiss row needs a custom accessibility action ("Dismiss"), a reveal row needs actions for each revealed button, and a slider built on `draggable` needs `progressBarRangeInfo` and `setProgress`. Built-in components (`Slider`, `SwipeToDismissBox`, `ModalBottomSheet`) provide these; custom ones must add `Modifier.semantics { customActions = listOf(...) }`.
+Custom gestures are invisible to accessibility services unless you add semantics. A swipe-to-dismiss row needs a custom accessibility action ("Dismiss"), a reveal row needs actions for each revealed button, and a slider built on `draggable` needs `progressBarRangeInfo` and `setProgress`. Built-in components such as `Slider` and `ModalBottomSheet` provide these. Custom ones must add `Modifier.semantics { customActions = listOf(...) }`, and so must rows in Material's `SwipeToDismissBox`, which adds no dismiss action of its own.
 
 Also: respect minimum touch targets (48 dp) for draggable handles, never make a gesture the only way to perform an action, and respect reduced motion so that animations triggered by gestures do not become disorienting. Interviewers ask this to see whether you think beyond the happy path of a touch screen.
 
@@ -995,9 +1010,11 @@ fun Modifier.shake(controller: ShakeController): Modifier =
 fun EmailField(error: Boolean, errorEvents: Int, value: String, onValueChange: (String) -> Unit) {
     val shake = rememberShakeController()
     // errorEvents is a counter incremented by the ViewModel on each failed submit,
-    // so two identical failures in a row still restart the effect.
+    // so two identical failures in a row still restart the effect. The baseline stops
+    // an old failure from shaking again when the screen is recreated (rotation).
+    val initialEvents = remember { errorEvents }
     LaunchedEffect(errorEvents) {
-        if (errorEvents > 0) shake.shake()
+        if (errorEvents != initialEvents) shake.shake()
     }
     OutlinedTextField(
         value = value,
@@ -1025,7 +1042,7 @@ State, owned by a `ReorderState` holder:
 
 Gesture: `Modifier.pointerInput(Unit) { detectDragGesturesAfterLongPress(...) }` on the list (not on each item, so the gesture survives the item's composition moving). On start, find the item under the pointer from `listState.layoutInfo.visibleItemsInfo`. On each drag, add the delta and compute the dragged item's current midpoint.
 
-Swap detection: if the midpoint crosses the midpoint of the neighbour above or below (from `visibleItemsInfo`), move the item in the data list, and subtract the neighbour's height from `dragOffsetY` so the item stays under the finger after the layout moves it.
+Swap detection: if the midpoint crosses the midpoint of the neighbour above or below (from `visibleItemsInfo`), move the item in the data list, and correct `dragOffsetY` by the distance the layout moves the item, so it stays under the finger after the move.
 
 ```kotlin
 fun onDrag(deltaY: Float) {
@@ -1033,10 +1050,18 @@ fun onDrag(deltaY: Float) {
     val current = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == draggingKey } ?: return
     val midpoint = current.offset + dragOffsetY + current.size / 2f
     val target = listState.layoutInfo.visibleItemsInfo.firstOrNull { other ->
-        other.key != draggingKey && midpoint.toInt() in other.offset..(other.offset + other.size)
+        val otherMidpoint = other.offset + other.size / 2f
+        (other.index > current.index && midpoint > otherMidpoint) ||
+            (other.index < current.index && midpoint < otherMidpoint)
     } ?: return
     onMove(current.index, target.index)                 // reorder data, keys stay stable
-    dragOffsetY += (current.offset - target.offset)    // compensate for the layout move
+    // Where the dragged item lands; moving down past a taller item is not simply target.offset.
+    val newOffset = if (target.index > current.index) {
+        target.offset + target.size - current.size
+    } else {
+        target.offset
+    }
+    dragOffsetY += current.offset - newOffset           // compensate for the layout move
 }
 ```
 

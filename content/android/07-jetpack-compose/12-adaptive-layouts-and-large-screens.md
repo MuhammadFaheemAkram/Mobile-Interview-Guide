@@ -9,7 +9,7 @@ tags: [android, kotlin, compose, adaptive, large-screens, foldables, window-size
 
 For years "tablet support" was optional on Android, and many teams shipped a portrait-only phone layout stretched or letterboxed on everything else. That is over. Apps now run on foldables, tablets, Chromebooks, in split screen, in freeform resizable windows (desktop windowing) and on connected displays. And from Android 17 (API 37), for apps that target it, the platform **ignores** orientation, resizability and aspect-ratio restrictions on large screens (smallest width of 600 dp or more): the app fills the window it is given, whether it was designed for that or not.
 
-Edge-to-edge has gone the same way: enforced for apps targeting Android 15 (API 35), and since Android 16 (API 36) the opt-out no longer works for apps that target it. Since Google Play requires API 36 for new apps and updates from 31 August 2026, every app in active development draws behind the system bars and must handle insets correctly.
+Edge-to-edge has gone the same way: enforced on Android 15 and later for apps targeting API 35, and since Android 16 (API 36) the opt-out no longer works for apps that target it. Since Google Play requires API 36 for new apps and updates from 31 August 2026, every app in active development draws behind the system bars and must handle insets correctly.
 
 Interviewers ask about this topic for three reasons:
 
@@ -27,7 +27,7 @@ The single most important idea is that your app gets a **window**, and the windo
 
 Consequences that interviewers like to hear:
 
-- **Never branch on device type or physical screen size.** `Configuration.screenLayout`, `isTablet` resource booleans and `Display.getRealSize()` describe the device, not the window. Use window metrics (`WindowMetricsCalculator`, or in Compose `currentWindowAdaptiveInfo` and `LocalWindowInfo`).
+- **Never branch on device type or physical screen size.** `Display.getRealSize()`, hardware checks and a cached `isTablet` boolean describe the device, not the window, and a `sw600dp` qualifier looks at the smaller dimension, not the current width. Use window metrics (`WindowMetricsCalculator`, or in Compose `currentWindowAdaptiveInfo` and `LocalWindowInfo`).
 - **Never branch on orientation for layout.** A landscape phone is shorter than wide, but so is a wide freeform window on a monitor, and a portrait tablet in split screen is narrower than a phone. Width and height classes capture what matters.
 - **The window changes at runtime.** Resizes, folds, rotation and moving to another display all change it, and your layout must react without losing state.
 
@@ -73,14 +73,14 @@ The `androidx.compose.material3.adaptive` libraries implement them:
 | `adaptive-layout` | `ListDetailPaneScaffold`, `SupportingPaneScaffold` (both built on a three-pane scaffold), `AnimatedPane`, `PaneScaffoldDirective`, adapt strategies |
 | `adaptive-navigation` | Navigators (`rememberListDetailPaneScaffoldNavigator`), `NavigableListDetailPaneScaffold` with predictive back |
 | `adaptive-navigation3` (stable in 1.3, August 2026) | `ListDetailSceneStrategy` and `SupportingPaneSceneStrategy` for Navigation 3 |
-| `material3-adaptive-navigation-suite` | `NavigationSuiteScaffold`: bottom bar, rail or drawer chosen from the window |
+| `material3-adaptive-navigation-suite` (in the `androidx.compose.material3` group) | `NavigationSuiteScaffold`: bottom bar or rail chosen from the window; a drawer if you ask for it |
 
 The scaffolds work from two inputs:
 
 - A **directive** (`PaneScaffoldDirective`): how many panes can be shown side by side (`maxHorizontalPartitions`), vertical partitions, spacing, and areas to avoid such as a hinge. It is calculated from `WindowAdaptiveInfo`.
-- A **value** (`ThreePaneScaffoldValue`): which panes are currently expanded or hidden, derived by the navigator from the directive and the navigation history.
+- A **value** (`ThreePaneScaffoldValue`): which panes are currently expanded or hidden, derived by the navigator from the directive and the navigation history. By default a medium-width window gets one pane; `calculatePaneScaffoldDirectiveWithTwoPanesOnMediumWidth` allows two.
 
-When there is not room for every pane, **adapt strategies** decide what happens to the pane that does not fit: `Hide` (the default), `Reflow` (move the pane below another one in tall windows), or `Levitate` (show it floating or docked over the others, like a dialog or sheet). Reflow and Levitate arrived in adaptive 1.2.
+When there is not room for every pane, **adapt strategies** decide what happens to the pane that does not fit: `Hide` (the default, except for the supporting pane of `SupportingPaneScaffold`), `Reflow` (move the pane below another one in tall windows; the supporting pane's default), or `Levitate` (show it floating or docked over the others, like a dialog or sheet). Reflow and Levitate arrived in adaptive 1.2.
 
 ```mermaid
 flowchart TD
@@ -146,18 +146,18 @@ To test before targeting 37, enable the `UNIVERSAL_RESIZABLE_BY_DEFAULT` compat 
 | Mode | What happens | What to handle |
 | --- | --- | --- |
 | Split screen | Two apps side by side; window can be very narrow or short | Compact width or compact height layouts, state across resize |
-| Multi-resume (Android 10+) | All visible activities are `RESUMED`; `onTopResumedActivityChanged` tells you which has focus | Do not release the camera or pause playback just because you lost top focus |
+| Multi-resume (Android 10+) | The top activity of every visible window is `RESUMED` (picture-in-picture is paused); `onTopResumedActivityChanged` tells you which has focus | Do not release the camera or pause playback just because you lost top focus |
 | Picture-in-picture | Tiny window, limited interaction | Hide controls, use `PictureInPictureParams`, auto-enter on supported versions |
 | Desktop windowing | Freeform, resizable windows with a caption bar on tablets and connected displays | Arbitrary sizes, caption bar insets, keyboard and mouse, multiple instances |
 | Connected displays | App moves between a phone or tablet screen and an external monitor | Density and size change, configuration change, possibly a different input method |
 
-In desktop windowing, apps can open several windows of the same activity if they declare support for multiple instances and launch with `FLAG_ACTIVITY_MULTIPLE_TASK` (an editor opening two documents side by side). The window caption bar is reported as `WindowInsets.captionBar`; if you draw custom content into the caption area, you must keep system controls clear.
+In desktop windowing, apps can open several windows of the same activity if they declare support for multiple instances and launch with `FLAG_ACTIVITY_NEW_TASK` and `FLAG_ACTIVITY_MULTIPLE_TASK` (an editor opening two documents side by side). The window caption bar is reported as `WindowInsets.captionBar`; if you draw custom content into the caption area, you must keep system controls clear.
 
 For View-based apps, **activity embedding** (Jetpack WindowManager) can show two activities side by side from an XML rule file, a way to get a list-detail layout on large screens without rewriting navigation. Compose apps use the adaptive scaffolds instead.
 
 ### Edge-to-edge and insets
 
-Edge-to-edge means the app draws behind the status bar and the navigation bar, and the system bars are transparent or translucent. Since apps targeting API 35 it is enforced, and since API 36 the `windowOptOutEdgeToEdgeEnforcement` opt-out is ignored. You call `enableEdgeToEdge()` in `onCreate` (it also sets suitable bar contrast for both themes on older versions) and handle insets yourself.
+Edge-to-edge means the app draws behind the status bar and the navigation bar, and the system bars are transparent or translucent. For apps targeting API 35 it is enforced on Android 15 and later, and for apps targeting API 36 the `windowOptOutEdgeToEdgeEnforcement` opt-out is ignored on Android 16 and later. You call `enableEdgeToEdge()` in `onCreate` (it also sets suitable bar contrast for both themes on older versions) and handle insets yourself.
 
 **Insets** are the parts of the window that system UI overlaps or that are unsafe for content:
 
@@ -173,7 +173,7 @@ Edge-to-edge means the app draws behind the status bar and the navigation bar, a
 
 In Compose, insets propagate down the tree and can be **consumed**:
 
-- Material 3 `Scaffold` applies insets to its top and bottom bars and passes the remaining space to content as `innerPadding`. You apply that padding (for a list, as `contentPadding` so items scroll behind bars) and the content below knows those insets are handled.
+- In a Material 3 `Scaffold`, the top and bottom bars pad for their own insets, and the space to keep clear is passed to content as `innerPadding`. You apply that padding (for a list, as `contentPadding` so items scroll behind bars), but it is plain `PaddingValues`: the content below does not know those insets are handled.
 - `Modifier.windowInsetsPadding(insets)`, `safeDrawingPadding()`, `systemBarsPadding()`, `imePadding()` pad by insets **not yet consumed** by an ancestor, then mark them consumed for descendants.
 - `Modifier.consumeWindowInsets(paddingValues)` tells descendants that an ancestor already handled some space (for example `innerPadding` from `Scaffold`), so a nested `imePadding()` does not add the navigation bar height twice.
 - `WindowInsetsRulers` with `Modifier.fitInside(...)` and `fitOutside(...)` position content against the absolute edges of system UI during placement, ignoring the consumption chain. They help when an ancestor consumes insets wrongly, but their values are not available during measurement.
@@ -182,11 +182,11 @@ For the IME, the activity needs `android:windowSoftInputMode="adjustResize"` so 
 
 ```mermaid
 flowchart TD
-  R["Window: systemBars, ime, cutout"] --> S["Scaffold: applies top bar and bottom bar insets"]
-  S -->|"innerPadding, rest consumed"| C["Screen content"]
+  R["Window: systemBars, ime, cutout"] --> S["Scaffold: bars pad for their own insets"]
+  S -->|"innerPadding, nothing consumed"| C["Screen content: padding plus consumeWindowInsets"]
   C --> L["LazyColumn with contentPadding = innerPadding"]
   C --> I["Composer with imePadding"]
-  I -->|"only unconsumed IME minus nav bar"| K["Sits exactly above the keyboard"]
+  I -->|"IME minus the consumed nav bar"| K["Sits exactly above the keyboard"]
 ```
 
 ### Keyboard, mouse, trackpad and stylus
@@ -209,7 +209,7 @@ Resizing a window may or may not recreate the activity, depending on what change
 | --- | --- | --- |
 | Selected item, current pane | Navigator or navigation back stack (saveable) | Yes, and maps to a different layout per size |
 | Screen data | ViewModel scoped to the destination | Yes |
-| Scroll position of the list pane | `rememberSaveable` state such as `rememberLazyListState()` inside a pane that stays in composition | Yes, if the pane is not removed and re-added with a new identity |
+| Scroll position of the list pane | `rememberSaveable` state such as `rememberLazyListState()` inside the pane | Yes: `AnimatedPane` saves a hidden pane's saveable state, but plain `remember` state is lost |
 | Text being typed | `TextFieldState` saved with `rememberTextFieldState` or held in the ViewModel | Yes |
 | Layout choice (one pane or two) | Derived from `WindowAdaptiveInfo` every time | Should never be stored |
 
@@ -267,10 +267,12 @@ enum class TopLevel(val icon: ImageVector, @StringRes val label: Int) {
 @Composable
 fun AppShell() {
     var current by rememberSaveable { mutableStateOf(TopLevel.Inbox) }
+    // Keeps each tab's saveable state (such as the open mail) while another tab shows.
+    val tabStates = rememberSaveableStateHolder()
     val adaptiveInfo = currentWindowAdaptiveInfoV2()
 
-    // Bottom bar in compact width, navigation rail in medium and expanded,
-    // drawer where the default policy decides there is room.
+    // Bottom bar in compact width, compact height or tabletop posture,
+    // navigation rail otherwise. This policy never picks a drawer.
     val layoutType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(adaptiveInfo)
 
     NavigationSuiteScaffold(
@@ -286,10 +288,12 @@ fun AppShell() {
             }
         },
     ) {
-        when (current) {
-            TopLevel.Inbox -> InboxListDetail()
-            TopLevel.Search -> SearchScreen()
-            TopLevel.Settings -> SettingsScreen()
+        tabStates.SaveableStateProvider(current) {
+            when (current) {
+                TopLevel.Inbox -> InboxListDetail()
+                TopLevel.Search -> SearchScreen()
+                TopLevel.Settings -> SettingsScreen()
+            }
         }
     }
 }
@@ -341,7 +345,7 @@ fun InboxListDetail(viewModel: InboxViewModel = hiltViewModel()) {
 }
 ```
 
-On a phone the user sees the list, taps a mail, sees only the detail, and back returns to the list. On a tablet both panes show and the list highlights the selection. Unfold a foldable while reading a mail and the list appears beside the same mail, because the navigator's history did not change, only the directive.
+On a phone the user sees the list, taps a mail, sees only the detail, and back returns to the list. On a tablet both panes show and the list highlights the selection. Unfold a foldable while reading a mail and, if the inner window reaches expanded width, the list appears beside the same mail, because the navigator's history did not change, only the directive.
 
 ### The same layout with Navigation 3 scenes
 
@@ -367,7 +371,13 @@ fun ChatNavigation() {
                     detailPlaceholder = { Text("Choose a conversation") },
                 ),
             ) {
-                ConversationListScreen(onOpen = { id -> backStack.add(ConversationDetail(id)) })
+                ConversationListScreen(
+                    onOpen = { id ->
+                        // Replace the open conversation instead of stacking details.
+                        backStack.removeIf { it is ConversationDetail }
+                        backStack.add(ConversationDetail(id))
+                    },
+                )
             }
             entry<ConversationDetail>(metadata = ListDetailSceneStrategy.detailPane()) { key ->
                 ConversationScreen(conversationId = key.id)
@@ -524,7 +534,7 @@ fun MessageBubble(message: MessageUi, onContextMenu: (Offset) -> Unit = {}) {
         modifier = Modifier
             .hoverable(interaction)
             .pointerHoverIcon(PointerIcon.Hand)
-            .pointerInput(Unit) {
+            .pointerInput(onContextMenu) { // restart if the callback changes
                 awaitEachGesture {
                     val event = awaitPointerEvent()
                     // Right-click (secondary button) opens a context menu.
@@ -591,7 +601,7 @@ For whole screens, `DeviceConfigurationOverride` (for example `DeviceConfigurati
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"We check `isTablet` from a resource qualifier and show the tablet layout."** That describes the device, not the window. A tablet in split screen is narrower than a phone, and a phone app on a desktop window can be 1,600 dp wide. Use window size classes computed from the current window.
+> **"We check `isTablet` from a resource qualifier and show the tablet layout."** That treats the device as a fixed type. The current window of a tablet in split screen can be as narrow as a phone's, and a phone app in a desktop window can be 1,600 dp wide; a smallest-width qualifier does not tell you the current width, and a cached boolean never updates. Use window size classes computed from the current window.
 
 > [!TRAP]
 > **"Our app is portrait only, so we do not need to handle rotation."** For apps targeting API 37 on screens of sw600dp and larger, `screenOrientation` and `setRequestedOrientation()` portrait and landscape values are ignored, as are `resizeableActivity="false"` and aspect-ratio limits. Games and user opt-in in the aspect ratio settings are the only exceptions. Every non-game app must work in any orientation and window size on large screens.
@@ -615,13 +625,13 @@ For whole screens, `DeviceConfigurationOverride` (for example `DeviceConfigurati
 > **"Folding features tell me the device is a foldable."** They tell you there is a fold in **your window**. In split screen the fold may not intersect your window, and a FLAT fold with `occlusionType` `NONE` is effectively a normal screen. Base layout on the window size class first and use the fold only for posture-specific UX.
 
 > [!WARNING]
-> **Releasing the camera or pausing video in `onPause` in multi-window.** With multi-resume (Android 10 and later), all visible activities are resumed; losing top focus calls `onTopResumedActivityChanged(false)`, not `onPause`. Conversely, apps that pause in `onPause` behave correctly, but apps that rely on being the only resumed activity for exclusive resources need `onTopResumedActivityChanged`.
+> **Treating `onPause` as "lost focus" in multi-window.** With multi-resume (Android 10 and later), the visible activities stay resumed; losing top focus calls `onTopResumedActivityChanged(false)`, not `onPause`. Pause video in `onStop`, not on focus changes, and for exclusive resources such as the camera do not assume you are the only resumed activity: use `onTopResumedActivityChanged` and the camera's disconnect callbacks.
 
 ## Interview questions
 
 ### Q1. Why should layout decisions not depend on device type or orientation?
 
-Because the app gets a window, and the window's size is independent of the device. A tablet in split screen has a compact-width window; a phone app in a freeform window on a monitor can be extra-large; an unfolded foldable is almost square, so "landscape" tells you nothing. Device checks like resource booleans or physical display size describe the hardware, not the space you are drawing into, and orientation is just "width greater than height". Window size classes computed from the current window metrics are what the layout actually depends on, and they update on resize, fold and display changes. In code reviews I treat `isTablet` or `orientation == LANDSCAPE` branching in layout code as a bug to fix.
+Because the app gets a window, and the window's size is independent of the device. A tablet in split screen has a compact-width window; a phone app in a freeform window on a monitor can be extra-large; an unfolded foldable is almost square, so "landscape" tells you nothing. Device checks like a cached `isTablet` flag or physical display size describe the hardware, not the space you are drawing into, and orientation is just "width greater than height". Window size classes computed from the current window metrics are what the layout actually depends on, and they update on resize, fold and display changes. In code reviews I treat `isTablet` or `orientation == LANDSCAPE` branching in layout code as a bug to fix.
 
 ### Q2. What are window size classes and how do you use them in Compose?
 
@@ -640,7 +650,7 @@ It combines two inputs. The **directive**, calculated from the window adaptive i
 
 ### Q5. What are adapt strategies in Material 3 adaptive?
 
-They decide what happens to a pane that does not fit in the current directive. `Hide`, the default, hides it, which is how the list disappears when a detail opens on a phone. `Reflow`, added in adaptive 1.2, moves the pane below another pane instead of beside it, which suits tall windows such as a portrait tablet or a book-posture foldable. `Levitate` shows the pane floating or docked on top of the others, like a dialog or a side sheet, with options for alignment, dragging, resizing and scrim. You configure them per pane through the navigator's `adaptStrategies`. The choice is a product decision: a supporting pane of comments might levitate on a medium window but sit beside the document on an expanded one.
+They decide what happens to a pane that does not fit in the current directive. `Hide`, the default for list-detail, hides it, which is how the list disappears when a detail opens on a phone. `Reflow`, added in adaptive 1.2, moves the pane below another pane instead of beside it, which suits tall windows such as a portrait tablet, and is the default for a supporting pane. `Levitate` shows the pane floating or docked on top of the others, like a dialog or a side sheet, with options for alignment, dragging, resizing and scrim. You configure them per pane through the navigator's `adaptStrategies`. The choice is a product decision: a supporting pane of comments might levitate on a medium window but sit beside the document on an expanded one.
 
 ### Q6. How do you support foldables?
 
@@ -648,7 +658,7 @@ First, treat them like any other window: window size classes handle the outer sc
 
 ### Q7. What is multi-resume, and how does it change lifecycle handling?
 
-Since Android 10, all activities visible in multi-window are in the `RESUMED` state, not only the focused one. The focused one is the "top resumed" activity, reported through `onTopResumedActivityChanged(isTopResumed)`. So `onPause` now means "no longer visible or interactive" in most cases, not "another app has focus". For a video app, I keep playing while visible and pause in `onStop`, which is the recommended behaviour anyway. For exclusive resources like the camera, another app may take it when it becomes top resumed; I listen for the camera's disconnect callbacks and `onTopResumedActivityChanged` to release and reacquire gracefully. In Compose, lifecycle effects such as `LifecycleStartEffect` and `LifecycleResumeEffect` map onto these states.
+Since Android 10, the top activity of every visible window is in the `RESUMED` state (picture-in-picture is the exception), not only the focused one. The focused one is the "top resumed" activity, reported through `onTopResumedActivityChanged(isTopResumed)`. So `onPause` now means "no longer visible or interactive" in most cases, not "another app has focus". For a video app, I keep playing while visible and pause in `onStop`, which is the recommended behaviour anyway. For exclusive resources like the camera, another app may take it when it becomes top resumed; I listen for the camera's disconnect callbacks and `onTopResumedActivityChanged` to release and reacquire gracefully. In Compose, lifecycle effects such as `LifecycleStartEffect` and `LifecycleResumeEffect` map onto these states.
 
 ### Q8. What does desktop windowing mean for an Android app?
 
@@ -656,7 +666,7 @@ On tablets and connected displays, apps can run in freeform, resizable windows w
 
 ### Q9. What does edge-to-edge require from an app today?
 
-For apps targeting API 35, the system draws the app behind the status and navigation bars, and for API 36 the opt-out attribute is ignored, so every app on a current target is edge-to-edge. I call `enableEdgeToEdge()` in `onCreate` so the bars are transparent with correct icon contrast on all versions, then handle insets in the UI: app bars pad for the status bar, scrolling content uses insets as `contentPadding` so it scrolls behind the navigation bar but its last item is reachable, input fields avoid the keyboard, and interactive content stays out of gesture areas and display cutouts. Material 3 components such as `Scaffold`, `TopAppBar` and `NavigationBar` handle their own insets by default. The common gaps are dialogs, bottom sheets, full-screen media and legacy View screens.
+For apps targeting API 35, Android 15 and later draw the app behind the status and navigation bars, and for API 36 the opt-out attribute is ignored, so every app on a current target is edge-to-edge. I call `enableEdgeToEdge()` in `onCreate` so the bars are transparent with correct icon contrast on all versions, then handle insets in the UI: app bars pad for the status bar, scrolling content uses insets as `contentPadding` so it scrolls behind the navigation bar but its last item is reachable, input fields avoid the keyboard, and interactive content stays out of gesture areas and display cutouts. Material 3 components such as `Scaffold`, `TopAppBar` and `NavigationBar` handle their own insets by default. The common gaps are dialogs, bottom sheets, full-screen media and legacy View screens.
 
 ### Q10. How does inset consumption work in Compose, and how do you avoid double padding?
 
@@ -668,7 +678,7 @@ Three pieces. The activity uses `windowSoftInputMode="adjustResize"` so the wind
 
 ### Q12. When would you use `WindowInsetsRulers` instead of inset padding modifiers?
 
-`WindowInsetsRulers` with `Modifier.fitInside` and `fitOutside` position content against the absolute edges of system UI (`SafeDrawing`, `Ime`, `NavigationBars`, `StatusBar`, `DisplayCutout`) during the placement phase. Because they bypass the consumption chain, they give correct positions even when an ancestor consumed insets wrongly, which is useful in large codebases with shared containers or when embedding Compose in Views. They also combine nicely, for example the innermost of navigation bars and IME. The limitation is that ruler values are not available during measurement, and the composable needs bounded constraints, so they do not fit inside scrolling containers. My default remains the padding modifiers with clean consumption; rulers are a targeted tool.
+`WindowInsetsRulers` with `Modifier.fitInside` and `fitOutside` position content against the absolute edges of system UI (`SafeDrawing`, `Ime`, `NavigationBars`, `StatusBars`, `DisplayCutout`) during the placement phase. Because they bypass the consumption chain, they give correct positions even when an ancestor consumed insets wrongly, which is useful in large codebases with shared containers or when embedding Compose in Views. They also combine nicely, for example the innermost of navigation bars and IME. The limitation is that ruler values are not available during measurement, and the composable needs bounded constraints, so they do not fit inside scrolling containers. My default remains the padding modifiers with clean consumption; rulers are a targeted tool.
 
 ### Q13. What does good keyboard and mouse support look like?
 
@@ -676,11 +686,11 @@ Full keyboard navigation: every action reachable with Tab and arrows, a visible 
 
 ### Q14. Where should state live so it survives resizing and folding?
 
-Navigation state, including the selected item, lives in the navigator or the navigation back stack, which is saveable and independent of layout. Screen data lives in ViewModels scoped to destinations, which survive configuration changes. UI element state such as scroll position and text being typed lives in saveable state holders (`rememberLazyListState`, `rememberTextFieldState`) inside composables that stay in composition across the change, which means using stable keys so a pane is not torn down and rebuilt with a new identity. Layout mode is never stored: it is derived from the current window. Since Compose 1.10, `retain {}` can keep non-serialisable objects such as a media player across configuration changes, without serialisation and not across process death, which suits large-screen resizes where an activity is recreated.
+Navigation state, including the selected item, lives in the navigator or the navigation back stack, which is saveable and independent of layout. Screen data lives in ViewModels scoped to destinations, which survive configuration changes. UI element state such as scroll position and text being typed lives in saveable state holders (`rememberLazyListState`, `rememberTextFieldState`) inside the pane; the scaffold's `AnimatedPane` saves that state while the pane is hidden, whereas a hand-written `if (wide)` branch needs its own `SaveableStateHolder`. Layout mode is never stored: it is derived from the current window. Since Compose 1.10, `retain {}` can keep non-serialisable objects such as a media player across configuration changes, without serialisation and not across process death, which suits large-screen resizes where an activity is recreated.
 
 ### Q15. How do you choose between a bottom bar, a navigation rail and a drawer?
 
-Material guidance: bottom navigation bar in compact width, navigation rail in medium and expanded, and a permanent or modal drawer where there is plenty of width or many destinations. `NavigationSuiteScaffold` implements that policy: `NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo` maps the window adaptive info to a navigation suite type, and you can override the type for special cases, for example forcing a rail in compact height (a landscape phone) where a bottom bar wastes vertical space. The destinations and selection stay the same; only the container changes, so the switch is instant and stateless when the window changes.
+Material guidance: bottom navigation bar in compact width, navigation rail in medium and expanded, and a permanent or modal drawer where there is plenty of width or many destinations. `NavigationSuiteScaffold` implements the first two: `NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo` returns a bottom bar for compact width, compact height or tabletop posture and a rail otherwise (the newer `navigationSuiteType` returns the Material 3 Expressive versions). You can override the type, for example a drawer in very wide windows, or a rail in compact height (a landscape phone) where a bottom bar wastes vertical space. The destinations and selection stay the same; only the container changes, so the switch is instant and stateless when the window changes.
 
 ### Q16. How do you test adaptive layouts?
 
@@ -688,7 +698,7 @@ At several levels. Unit-level Compose tests for layout decisions, by passing a c
 
 ### Q17. What is activity embedding, and when would you use it instead of Compose scaffolds?
 
-Activity embedding, part of Jetpack WindowManager, lets an app show two activities side by side in one task window on large screens, configured with split rules (for example "when width is at least 840 dp, open DetailActivity beside ListActivity"). It is aimed at existing View-based apps with activity-per-screen navigation: you get a list-detail layout without rewriting screens. WindowManager 1.5 also added automatic saving and restoring of embedding state across process recreation. For a Compose app with single-activity navigation, the adaptive scaffolds or Navigation 3 scenes are the right tool, because they keep everything in one composition with shared state and animations. In a migration I have used activity embedding as a quick large-screen improvement for legacy flows while new screens are built with adaptive scaffolds.
+Activity embedding, part of Jetpack WindowManager, lets an app show two activities side by side in one task window on large screens, configured with split rules (for example "when width is at least 840 dp, open DetailActivity beside ListActivity"). It is aimed at existing View-based apps with activity-per-screen navigation: you get a list-detail layout without rewriting screens. WindowManager 1.5 also added opt-in automatic saving and restoring of the split state across process recreation. For a Compose app with single-activity navigation, the adaptive scaffolds or Navigation 3 scenes are the right tool, because they keep everything in one composition with shared state and animations. In a migration I have used activity embedding as a quick large-screen improvement for legacy flows while new screens are built with adaptive scaffolds.
 
 ### Q18. You lead a team with a phone-only app. How do you plan large-screen and adaptive support?
 
@@ -732,7 +742,7 @@ Explain the bugs and redesign it.
 
 Three problems:
 
-1. **Selection is in `remember`**. Entering split screen can recreate the activity, depending on which configuration values change and what the activity handles; `remember` does not survive recreation, so the selection is lost. Even `rememberSaveable` here would be fragile, because the branches have different structure and the state's position changes.
+1. **Selection is in `remember`**. Entering split screen can recreate the activity, depending on which configuration values change and what the activity handles; `remember` does not survive recreation, so the selection is lost. `rememberSaveable` would keep the id, but the selection would still live outside navigation, and each `MailDetail` and `MailList` sits in a different branch, so their own state is lost when `wide` flips.
 2. **Back is not handled** in the narrow layout: there is no way back from detail to list other than closing the screen, and predictive back does not work.
 3. **The width check reads the configuration**, which works, but duplicates breakpoint logic that the rest of the app should share, and it hand-rolls panes that will not handle hinges, animations or new size classes.
 
@@ -770,7 +780,7 @@ fun Inbox(viewModel: InboxViewModel = hiltViewModel()) {
 }
 ```
 
-Now the history "list, detail 42" is saved across recreation and process death. In the narrow window only the detail pane for mail 42 shows and back returns to the list. Widening the window shows both panes with mail 42 selected. The detail screen's data lives in a ViewModel keyed by the mail id, so it is not reloaded on resize. The list's scroll position is kept by `rememberLazyListState()` inside `MailList`, which is saveable. Complexity is unchanged; the cost is a dependency on the adaptive libraries, which are stable.
+Now the history "list, detail 42" is saved across recreation and process death. In the narrow window only the detail pane for mail 42 shows and back returns to the list. Widening the window shows both panes with mail 42 selected. The detail screen's data lives in a ViewModel keyed by the mail id, so it is not reloaded on resize. The list's scroll position is kept by `rememberLazyListState()` inside `MailList`, which is saveable. Complexity is unchanged; the cost is a dependency on the adaptive libraries, which are stable releases although several APIs still need the `ExperimentalMaterial3AdaptiveApi` opt-in.
 
 ### Problem 2: Preparing a portrait-locked app for API 37
 

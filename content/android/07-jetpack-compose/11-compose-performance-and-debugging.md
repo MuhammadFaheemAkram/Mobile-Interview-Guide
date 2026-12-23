@@ -40,14 +40,14 @@ The key rule: **a phase only re-runs for the scopes whose state reads were inval
 | In a layout lambda (`Modifier.layout {}`, `offset {}`, `Layout` measure block) | Layout (and draw) only, no composition | `Modifier.offset { IntOffset(0, scroll.value) }` |
 | In a draw lambda (`drawBehind {}`, `Canvas`, `graphicsLayer {}` block) | Draw only, or just a layer property update | `Modifier.graphicsLayer { alpha = fade.value }` |
 
-That table is the whole performance model in three rows. A scroll offset read in composition re-runs composition for every pixel scrolled. The same value read in `offset {}` re-runs only placement. Read in `graphicsLayer {}`, it often only updates a property on the RenderNode, which is cheaper still.
+That table is the whole performance model in three rows. A scroll offset read in composition re-runs composition on every frame of scrolling. The same value read in `offset {}` re-runs only placement. Read in `graphicsLayer {}`, it often only updates a property on the RenderNode, which is cheaper still.
 
 > [!NOTE]
 > Layout and draw invalidation are tracked per `LayoutNode` and per modifier node, not per composable function. That is why deferring a read into a modifier lambda isolates the work so well: there is no recompose scope involved at all.
 
 ### Recompose scopes and skipping in one paragraph
 
-The Compose compiler wraps each restartable composable in a **recompose scope**. When state read inside that scope changes, only that scope is scheduled to re-run on the next frame. When it re-runs and calls children, each child that is **skippable** compares its new arguments with the previous ones and skips its body if they are equal. With strong skipping mode (the default since the Compose compiler moved into the Kotlin repository with Kotlin 2.0.20), every restartable composable is skippable: stable parameters are compared with `equals`, unstable parameters with instance identity (`===`), and lambdas are memoized automatically. Topic 02 covers this in depth. For performance work the consequences are:
+The Compose compiler wraps each restartable composable in a **recompose scope**. When state read inside that scope changes, only that scope is scheduled to re-run on the next frame. When it re-runs and calls children, each child that is **skippable** compares its new arguments with the previous ones and skips its body if they are equal. With strong skipping mode (on by default since Kotlin 2.0.20), every restartable composable is skippable: stable parameters are compared with `equals`, unstable parameters with instance identity (`===`), and lambdas are memoized automatically. Topic 02 covers this in depth. For performance work the consequences are:
 
 - A **new instance** of an unstable type on every parent recomposition (for example `items.filter { }` producing a new `List` each time) defeats skipping for the child.
 - **Inline composables** (`Column`, `Row`, `Box`) do not have their own scope. Reading state inside their content lambda invalidates the nearest enclosing non-inline composable, which is often bigger than you think.
@@ -74,7 +74,7 @@ The lambda trick works because a lambda instance created once (memoized) is equa
 
 `derivedStateOf { calculation }` creates a state object whose value is computed from other state objects. It records which states the calculation read, recomputes when any of them changes, and **only notifies its own readers when the result actually changes** (by `equals`, or by the policy you pass).
 
-That gives one rule for when it helps: **use it when the inputs change more often than the output**. `listState.firstVisibleItemIndex > 0` changes on almost every scroll frame in its input but flips its output twice per session. Wrapped in `derivedStateOf`, the reader recomposes twice instead of on every frame.
+That gives one rule for when it helps: **use it when the inputs change more often than the output**. In `listState.firstVisibleItemIndex > 0`, the input changes every time an item scrolls past, but the output flips only when the user leaves or returns to the top. Wrapped in `derivedStateOf`, the reader recomposes on those flips instead of once per item.
 
 It does **not** help, and only adds overhead (a state object, dependency tracking, a snapshot read), when the output changes as often as the input: `derivedStateOf { "$firstName $lastName" }` re-notifies on every keystroke anyway. A plain expression or `remember(firstName, lastName)` is the right tool there.
 
@@ -116,7 +116,7 @@ The last row is the reason Compose is more sensitive than Views. The View toolki
 
 ### Baseline Profiles for Compose
 
-A Baseline Profile is a list of classes and methods (human-readable rules in `baseline-prof.txt`) that the install-time compiler (`dex2oat`) compiles ahead of time, plus a startup profile that R8 uses to lay out DEX files so startup code is packed together. For Compose apps the profile should cover:
+A Baseline Profile is a list of classes and methods (human-readable rules in `baseline-prof.txt`) that `dex2oat` compiles ahead of time at install. A separate startup profile, generated from the startup journeys, lets R8 lay out DEX files so startup code is packed together. For Compose apps the profile should cover:
 
 - **Startup**: the path from `Application.onCreate` to the first frame of the first screen.
 - **Critical journeys**: scrolling the main feed, opening a detail screen, the first keystroke in search. The first scroll of a `LazyColumn` without a profile is a classic source of jank right after install, because the lazy layout, prefetch and item composables run interpreted.
@@ -125,7 +125,7 @@ You generate it with Macrobenchmark's `BaselineProfileRule` and the `androidx.ba
 
 ### Pausable composition and prefetch
 
-Before Compose 1.10, once composition of an item started it had to finish, so a heavy lazy-list item prefetched between frames could still overrun the frame. Since Compose 1.10 (BOM 2025.12.00), **pausable composition in lazy prefetch is on by default**: the runtime can stop composing a prefetched item when it runs out of time in the current frame and resume in the next one. Combined with the cache window APIs from Compose 1.9, this reduces scroll jank on heavy items without code changes. It does not make a slow item cheap: an item whose composition takes longer than a frame still delays it from appearing, so the item itself still needs fixing.
+Before Compose 1.10, once composition of an item started it had to finish, so a heavy lazy-list item prefetched between frames could still overrun the frame. Since Compose 1.10 (BOM 2025.12.00), **pausable composition in lazy prefetch is on by default**: the runtime can stop composing a prefetched item when it runs out of time in the current frame and resume in the next one. Combined with the cache window APIs from Compose 1.9, (which you opt into), this reduces scroll jank on heavy items; pausable composition itself needs no code changes. It does not make a slow item cheap: an item whose composition takes longer than a frame still delays it from appearing, so the item itself still needs fixing.
 
 ### The tools and what each tells you
 
@@ -136,7 +136,7 @@ Before Compose 1.10, once composition of an item started it had to finish, so a 
 | Compose compiler reports and metrics | Which classes are unstable, which composables are restartable and skippable, which parameters are unstable | Static: says what can skip, not what actually recomposes |
 | Macrobenchmark `FrameTimingMetric` | Frame CPU duration and frame overrun percentiles on a release build | Needs a scripted journey; lab device, not field data |
 | JankStats and Play vitals | Janky frames in production, by state you tag | Tells you where, not why |
-| `Recomposer` debug logging or a custom counter modifier | Quick local check while developing | Not for production |
+| A custom recomposition counter that logs | Quick local check while developing | Not for production |
 
 The professional workflow is: **field data or a benchmark tells you a journey is janky, a Perfetto trace tells you which phase and which composable costs the time, Layout Inspector and compiler reports tell you why it recomposes, and a benchmark proves the fix**.
 
@@ -168,7 +168,7 @@ sequenceDiagram
 | Writing state during composition | Infinite recomposition loop | Write in events or effects |
 | `BoxWithConstraints` or `SubcomposeLayout` everywhere | Composition deferred into layout, more work per measure | Use `Layout`, `onSizeChanged` or window size classes |
 | Legacy `Modifier.composed {}` custom modifiers | Extra composition per use, no skipping | Rewrite with `Modifier.Node` |
-| `collectAsState` of a flow that emits many times per frame | Recomposition per emission | `conflate`, `sample`, or read the value later in the phase pipeline |
+| `collectAsState` of a flow that emits many times per frame | Recomposition on every frame (many writes in one frame are batched) | `conflate`, `sample`, or read the value later in the phase pipeline |
 | Large images decoded at full size | Memory pressure, GC pauses, slow first draw | Request sized images from Coil or Glide |
 
 ### Compose versus Views in 2026
@@ -190,6 +190,7 @@ A collapsing header that moves and fades with the list. The first version reads 
 
 ```kotlin
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -204,13 +205,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 
 // Before: the offset is read in composition, so FeedScreenSlow recomposes
-// on every scrolled pixel, and HeaderImage gets a new offset value each time.
+// on every frame of scrolling, and HeaderImage gets a new offset value each time.
 @Composable
 fun FeedScreenSlow(items: List<FeedItem>) {
     val listState = rememberLazyListState()
     val offsetPx = listState.firstVisibleItemScrollOffset // read in composition
     Box {
         LazyColumn(state = listState) {
+            item(key = "header") { Spacer(Modifier.height(200.dp)) }
             items(items, key = { it.id }) { FeedRow(it) }
         }
         HeaderImage(
@@ -229,12 +231,14 @@ fun FeedScreenFast(items: List<FeedItem>) {
     val listState = rememberLazyListState()
     Box {
         LazyColumn(state = listState) {
+            // Item 0 leaves room for the header, so its scroll offset is the header's.
+            item(key = "header") { Spacer(Modifier.height(200.dp)) }
             items(items, key = { it.id }) { FeedRow(it) }
         }
         HeaderImage(
             modifier = Modifier
                 .offset { IntOffset(0, -listState.headerOffset() / 2) } // layout phase
-                .graphicsLayer { alpha = 1f - listState.headerFraction() } // draw phase
+                .graphicsLayer { alpha = 1f - listState.headerFraction(size.height) } // draw phase
                 .fillMaxWidth()
                 .height(200.dp)
         )
@@ -244,15 +248,15 @@ fun FeedScreenFast(items: List<FeedItem>) {
 private fun LazyListState.headerOffset(): Int =
     if (firstVisibleItemIndex == 0) firstVisibleItemScrollOffset else Int.MAX_VALUE / 4
 
-private fun LazyListState.headerFraction(): Float =
-    if (firstVisibleItemIndex == 0) (firstVisibleItemScrollOffset / 600f).coerceIn(0f, 1f) else 1f
+private fun LazyListState.headerFraction(headerPx: Float): Float =
+    if (firstVisibleItemIndex == 0) (firstVisibleItemScrollOffset / headerPx).coerceIn(0f, 1f) else 1f
 ```
 
 The helper functions read `LazyListState` properties, but they are called only from inside the `offset {}` and `graphicsLayer {}` lambdas, so the reads are recorded against the layout and draw phases of one node.
 
 ### Passing a lambda to push the read into a child
 
-When a child needs the value in composition (for example to choose text), pass a provider instead of the value. Only the child's scope re-runs.
+When a child needs the value in composition (for example to choose text), pass a provider instead of the value. Only the child's scope can re-run.
 
 ```kotlin
 @Composable
@@ -267,11 +271,11 @@ fun PlayerScreen(viewModel: PlayerViewModel) {
 
 @Composable
 fun ProgressRow(progressProvider: () -> Float) {
-    // This scope is the only one invalidated by progress changes.
+    // Reads progress in the draw phase, so no recomposition here.
     LinearProgressIndicator(progress = progressProvider)
     // Elapsed time changes once per second, so derive it to avoid
     // recomposing the Text 60 times per second.
-    val elapsedSeconds by remember {
+    val elapsedSeconds by remember(progressProvider) {
         derivedStateOf { (progressProvider() * TRACK_SECONDS).toInt() }
     }
     Text(formatElapsed(elapsedSeconds))
@@ -287,7 +291,7 @@ fun ProgressRow(progressProvider: () -> Float) {
 fun MessagesList(messages: List<Message>, unreadThreshold: Int) {
     val listState = rememberLazyListState()
 
-    // Input (first visible index) changes on almost every scroll frame.
+    // Input (first visible index) changes each time an item scrolls past.
     // Output flips rarely. This is the textbook use.
     val showScrollToTop by remember {
         derivedStateOf { listState.firstVisibleItemIndex > 3 }
@@ -327,14 +331,15 @@ fun FullName(first: String, last: String) {
 
 ```kotlin
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 
-// Model in a pure Kotlin module: the Compose compiler cannot infer stability
-// for classes from modules it did not compile, and List is an interface that
-// could be mutable, so List<Tag> is treated as unstable.
+// Tag is stable when this module is built with the Compose compiler (in a pure
+// Kotlin module it would be unstable). List is an interface that could be
+// mutable, so List<Tag> is treated as unstable either way.
 data class Tag(val id: String, val label: String)
 
-// Option 1: an immutable collection type the compiler knows is stable.
+// Option 1: an immutable collection, stable as long as Tag itself is stable.
 @Composable
 fun TagRow(tags: ImmutableList<Tag>, onTagClick: (Tag) -> Unit) {
     Row { tags.forEach { TagChip(it, onClick = { onTagClick(it) }) } }
@@ -346,7 +351,7 @@ data class TagsUi(val tags: List<Tag>)
 
 class ProfileViewModel(repo: ProfileRepository) : ViewModel() {
     val tags: StateFlow<ImmutableList<Tag>> = repo.tags
-        .map { it.toImmutableList() } // conversion happens off the UI path, once per emission
+        .map { it.toImmutableList() } // once per emission, not in composition
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), persistentListOf())
 }
 ```
@@ -394,7 +399,7 @@ java.time.LocalDate
 com.example.core.model.*
 ```
 
-Run `./gradlew :app:assembleRelease -PcomposeReports` and open `build/compose_compiler`. The `*-classes.txt` report lists each class as `stable` or `unstable` with the reason, `*-composables.txt` lists each composable as `restartable`, `skippable` or neither with the stability of every parameter, and `*-module.json` contains the counts.
+Run `./gradlew :app:assembleRelease -PcomposeReports` and open `build/compose_compiler`. The `*-classes.txt` report lists each class as `stable`, `unstable` or `runtime` with its properties, `*-composables.txt` lists each composable as `restartable`, `skippable` or neither with the stability of every parameter, and `*-module.json` contains the counts.
 
 ### A scroll benchmark that proves a fix
 
@@ -430,18 +435,20 @@ class FeedScrollBenchmark {
 }
 ```
 
-`FrameTimingMetric` reports `frameDurationCpuMs` and `frameOverrunMs` percentiles (P50, P90, P95, P99). Compare P90 and P99 before and after, on the same device, with the app built as a non-debuggable, minified build type.
+`FrameTimingMetric` reports `frameDurationCpuMs` and, on Android 12 and later, `frameOverrunMs`, as percentiles (P50, P90, P95, P99). Compare P90 and P99 before and after, on the same device, with the app built as a non-debuggable, minified build type.
 
 ### A quick recomposition counter for local debugging
 
 ```kotlin
-// Debug-only helper. Logs how many times the enclosing scope has recomposed.
-private class Counter(var value: Int)
+// Debug-only helper. Logs how many times the enclosing scope has been composed.
+class RecompositionCount { var value = 0 }
 
+// Must be inline: a normal composable with unchanged parameters would be
+// skipped when its caller recomposes, and the count would stay at 1.
 @Composable
-fun RecompositionLog(tag: String, enabled: Boolean = true) {
+inline fun RecompositionLog(tag: String, enabled: Boolean = true) {
     if (!enabled) return
-    val counter = remember { Counter(0) }
+    val counter = remember { RecompositionCount() }
     // SideEffect runs after each successful composition of this scope.
     SideEffect {
         counter.value++
@@ -499,7 +506,7 @@ It means moving a state read to a later phase or to a smaller scope so that chan
 
 ### Q3. When should you use `derivedStateOf`, and when should you not?
 
-Use it when a value is computed from state that changes more often than the result. `listState.firstVisibleItemIndex > 0` is the canonical case: the index changes constantly while scrolling, the boolean flips rarely, and `derivedStateOf` only notifies readers when the result changes, so a button that depends on it recomposes twice instead of hundreds of times. Do not use it when the output changes as often as the input, such as combining two text fields into a full name; then it is pure overhead and a plain expression or `remember(a, b) { }` is right. A quick test I use: if I cannot name a case where the inputs change and the output stays the same, `derivedStateOf` is the wrong tool.
+Use it when a value is computed from state that changes more often than the result. `listState.firstVisibleItemIndex > 0` is the canonical case: the index changes with every item that scrolls past, the boolean flips rarely, and `derivedStateOf` only notifies readers when the result changes, so a button that depends on it recomposes twice in a long scroll instead of once per item. Do not use it when the output changes as often as the input, such as combining two text fields into a full name; then it is pure overhead and a plain expression or `remember(a, b) { }` is right. A quick test I use: if I cannot name a case where the inputs change and the output stays the same, `derivedStateOf` is the wrong tool.
 
 ### Q4. Why must `derivedStateOf` be wrapped in `remember`, and what goes wrong with plain parameters?
 
@@ -518,15 +525,15 @@ A debug build has no R8 (so no inlining, class merging or dead code removal), ru
 
 ### Q7. How do Baseline Profiles help a Compose app, and how do you verify they work?
 
-A Baseline Profile lists the classes and methods used on startup and critical journeys. At install time, `dex2oat` compiles them ahead of time, so the first launch and first scroll do not run interpreted, and the startup profile part lets R8 lay out DEX files so startup classes are loaded together. Compose benefits more than Views because the whole toolkit is app code. The Compose libraries ship their own profile rules, which AGP merges, but your own composables, ViewModels and data layer need your profile. I generate it with `BaselineProfileRule` over scripted journeys (startup, feed scroll, open detail), using the `androidx.baselineprofile` Gradle plugin, and verify with a Macrobenchmark that runs the same journey with `CompilationMode.None()` and `CompilationMode.Partial(BaselineProfileMode.Require)`. The profile is a build artifact: I regenerate it when journeys change and check it in CI.
+A Baseline Profile lists the classes and methods used on startup and critical journeys. At install time, `dex2oat` compiles them ahead of time, so the first launch and first scroll do not run interpreted, and a separate startup profile lets R8 lay out DEX files so startup classes are loaded together. Compose benefits more than Views because the whole toolkit is app code. The Compose libraries ship their own profile rules, which AGP merges, but your own composables, ViewModels and data layer need your profile. I generate it with `BaselineProfileRule` over scripted journeys (startup, feed scroll, open detail), using the `androidx.baselineprofile` Gradle plugin, and verify with a Macrobenchmark that runs the same journey with `CompilationMode.None()` and `CompilationMode.Partial(BaselineProfileMode.Require)`. The profile is a build artifact: I regenerate it when journeys change and check it in CI.
 
 ### Q8. A composable recomposes far more often than you expect. How do you find out why?
 
-I start with Layout Inspector on a debuggable build, with recomposition counts enabled: it shows, for each composable, how many times it recomposed and how many times it skipped while I perform the action. A high recompose count with zero skips points to arguments that change every time. Then I look at the parent: is it passing a new list, a new object or a lambda capturing an unstable value? The Compose compiler reports tell me whether the parameters are stable and whether the composable is skippable. If the composable is skipping correctly but its own scope is invalidated, the cause is a state read inside it; I find which read and move it to a later phase or a smaller scope. For timing rather than counts, I switch to a Perfetto trace with composition tracing on a release build.
+I start with Layout Inspector on a debuggable build, with recomposition counts enabled: it shows, for each composable, how many times it recomposed and how many times it skipped while I perform the action. A high recompose count with zero skips points to arguments that change every time. Then I look at the parent: is it passing a new list, a new object, or a lambda that captures one? The Compose compiler reports tell me whether the parameters are stable and whether the composable is skippable. If the composable is skipping correctly but its own scope is invalidated, the cause is a state read inside it; I find which read and move it to a later phase or a smaller scope. For timing rather than counts, I switch to a Perfetto trace with composition tracing on a release build.
 
 ### Q9. What do the Compose compiler reports and metrics tell you, and how has strong skipping changed how you read them?
 
-`classes.txt` lists each class with its inferred stability and the reason, for example a `var` property or an unstable field type. `composables.txt` lists each composable with flags such as `restartable` and `skippable`, and each parameter as stable, unstable or runtime-determined. `module.json` has counts: how many composables are restartable, how many skippable, how many lambdas memoized. Before strong skipping, an unstable parameter made the composable non-skippable, so the reports were the main tool. With strong skipping as the default, every restartable composable is skippable and unstable parameters are compared by instance identity. The reports still matter, because an unstable parameter now skips only if the **same instance** is passed, which is easy to break by building collections or objects in the parent. I use reports as a static audit (for example in CI, failing if the count of unstable parameters on public design system composables grows) and Layout Inspector for runtime behaviour.
+`classes.txt` lists each class with its inferred stability and its properties, so you can see the cause, for example a `var` or an unstable field type. `composables.txt` lists each composable with flags such as `restartable` and `skippable`, and marks each parameter as `stable` or `unstable`, or with no marker when it is decided at runtime (Kotlin 2.5 does this for a `List`). `module.json` has counts: how many composables are restartable, how many skippable, how many lambdas memoized. Before strong skipping, an unstable parameter made the composable non-skippable, so the reports were the main tool. With strong skipping as the default, every restartable composable is skippable and unstable parameters are compared by instance identity. The reports still matter, because an unstable parameter now skips only if the **same instance** is passed, which is easy to break by building collections or objects in the parent. I use reports as a static audit (for example in CI, failing if the count of unstable parameters on public design system composables grows) and Layout Inspector for runtime behaviour.
 
 ### Q10. What is composition tracing, and how do you use it?
 
@@ -539,11 +546,11 @@ First I check why it never skips. With strong skipping it compares the unstable 
 | Option | How | Trade-off |
 | --- | --- | --- |
 | Pass the same instance | Compute the list in the ViewModel or `remember(source) { }` | Simplest, needs discipline |
-| Immutable collection | `ImmutableList` from kotlinx.collections.immutable | Extra dependency and conversion at the boundary |
+| Immutable collection | `ImmutableList` from kotlinx.collections.immutable | Extra dependency, conversion at the boundary, and an element-by-element `equals` when the instance differs |
 | Stable wrapper | `@Immutable data class Items(val list: List<Item>)` | You promise nobody mutates the list |
 | Stability config file | Mark your model package as stable | Module-wide promise, easy to break silently |
 
-I prefer fixing the instance first, then immutable collections at the UI-model boundary. I avoid declaring `kotlin.collections.*` stable globally, because one mutable list passed in place then causes stale UI that is much harder to debug than slowness.
+I prefer fixing the instance first, then an immutable collection at the UI-model boundary where a measurement shows new-but-equal lists. I avoid declaring `kotlin.collections.*` stable globally, because one mutable list passed in place then causes stale UI that is much harder to debug than slowness.
 
 ### Q12. What is the difference between `Modifier.alpha(a)` and `Modifier.graphicsLayer { alpha = a }` when `a` is animated?
 
@@ -551,7 +558,7 @@ I prefer fixing the instance first, then immutable collections at the UI-model b
 
 ### Q13. A flow emits 100 or more times per second (sensor data, download progress). How do you render it without jank?
 
-The UI cannot show more than one frame per vsync, so emitting faster than that only creates work. I reduce at the source first: `sample(16)` or `conflate()` for progress, or emit only when the visible value changes (percentage changes by 1, `distinctUntilChanged` after rounding). In the ViewModel I expose it as a `StateFlow`, which already conflates for slow collectors. In Compose I read it where it is used, ideally in a draw or layout lambda (a progress indicator that takes `() -> Float`, a `Canvas` that reads the value), not at the top of the screen. If a text label needs it, I pass a provider to a small child and use `derivedStateOf` for coarser display values like "3 of 10 MB". The test is a Layout Inspector session where only the progress composable's count rises.
+The UI cannot show more than one frame per vsync, and Compose batches state writes into one recomposition per frame, so emitting faster than that only creates work upstream. I reduce at the source first: `sample(16)` or `conflate()` for progress, or emit only when the visible value changes (percentage changes by 1, `distinctUntilChanged` after rounding). In the ViewModel I expose it as a `StateFlow`, which already conflates for slow collectors. In Compose I read it where it is used, ideally in a draw or layout lambda (a progress indicator that takes `() -> Float`, a `Canvas` that reads the value), not at the top of the screen. If a text label needs it, I pass a provider to a small child and use `derivedStateOf` for coarser display values like "3 of 10 MB". The test is a Layout Inspector session where only the progress composable's count rises.
 
 ### Q14. What is the performance cost of `BoxWithConstraints` and `SubcomposeLayout`?
 
@@ -559,7 +566,7 @@ The UI cannot show more than one frame per vsync, so emitting faster than that o
 
 ### Q15. Why is `Modifier.composed {}` discouraged, and what replaced it?
 
-`Modifier.composed` creates a modifier whose factory is a composable lambda. Every use site runs an extra composition to materialise it, the resulting modifier cannot be compared for equality, so the chain is considered changed on every recomposition, and it allocates on each pass. The replacement is the `Modifier.Node` API: a `ModifierNodeElement` (a cheap, comparable data class that creates and updates the node) and a `Modifier.Node` that lives as long as the layout node and implements interfaces such as `DrawModifierNode`, `LayoutModifierNode` or `PointerInputModifierNode`. Nodes are updated in place instead of recreated, can read state in their own phase, and avoid the extra composition. All of the foundation modifiers were migrated to `Modifier.Node` for this reason, and I ask for the same in a design system.
+`Modifier.composed` creates a modifier whose factory is a composable lambda. Every use site has to run that lambda in composition to materialise it, the resulting modifier cannot be compared for equality, so the chain is considered changed on every recomposition, and it allocates on each pass. The replacement is the `Modifier.Node` API: a `ModifierNodeElement` (a cheap, comparable data class that creates and updates the node) and a `Modifier.Node` that lives as long as the layout node and implements interfaces such as `DrawModifierNode`, `LayoutModifierNode` or `PointerInputModifierNode`. Nodes are updated in place instead of recreated, can read state in their own phase, and avoid the extra composition work. The built-in modifiers such as `clickable` were migrated to `Modifier.Node` for this reason, and I ask for the same in a design system.
 
 ### Q16. What did pausable composition in lazy prefetch change in Compose 1.10, and what did it not change?
 
@@ -567,11 +574,11 @@ Lazy layouts prefetch items that are about to scroll into view, composing them i
 
 ### Q17. How do you track item impressions in a lazy list without hurting scroll performance?
 
-The slow way reads layout coordinates or `LazyListState.layoutInfo` in composition and recomposes on every scroll frame. Better options: in the ViewModel or a coroutine, observe `snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.key } }` with `distinctUntilChanged()`, so the work happens outside composition and only when the visible set changes. Per item, `Modifier.onVisibilityChanged` (which replaced the deprecated `onFirstVisible` in Compose 1.12) is implemented as a modifier node and reports visibility with a minimum fraction and duration, without recomposition. Either way, impressions are batched and sent off the main thread. I avoid `onGloballyPositioned` for this, because it is called on every placement change and invites heavy work in a hot path.
+The slow way reads layout coordinates or `LazyListState.layoutInfo` in composition and recomposes on every scroll frame. Better options: in a `LaunchedEffect`, collect `snapshotFlow { listState.layoutInfo.visibleItemsInfo.map { it.key } }` with `distinctUntilChanged()`, so the work happens outside composition and only when the visible set changes. Per item, `Modifier.onVisibilityChanged` (which replaced the deprecated `onFirstVisible` in Compose 1.12) is implemented as a modifier node and reports visibility with a minimum fraction and duration, without recomposition. Either way, impressions are batched and sent off the main thread. I avoid `onGloballyPositioned` for this, because it is called on every placement change and invites heavy work in a hot path.
 
 ### Q18. In 2026, what do you say when someone claims Compose is slower than Views?
 
-That it depends on what is measured. For steady-state scrolling, Google reported with Compose 1.10 that its internal scroll benchmarks show Compose matching Views, and Android is now Compose first with Views in maintenance mode. The real cost difference is first use: Compose is library code, so an app without a Baseline Profile runs it interpreted on first launch and first scroll, while View code lives precompiled in the framework. The rest is developer-caused: unstable parameters, reads in the wrong phase, work in composition, missing keys. So my answer is to measure both on our own journeys with Macrobenchmark on a low-end device, in a release build with profiles, and fix what the trace shows. I would not quote generic numbers in a decision document.
+That it depends on what is measured. For steady-state scrolling, Google reported with Compose 1.10 that its internal scroll benchmarks show Compose matching Views, and Android is now Compose first with Views in maintenance mode. The real cost difference is first use: Compose is library code, so an app without its own Baseline Profile runs much of its UI code interpreted on first launch and first scroll, while View code lives precompiled in the framework. The rest is developer-caused: unstable parameters, reads in the wrong phase, work in composition, missing keys. So my answer is to measure both on our own journeys with Macrobenchmark on a low-end device, in a release build with profiles, and fix what the trace shows. I would not quote generic numbers in a decision document.
 
 ### Q19. How would you keep a Compose codebase fast as a team of N engineers grows?
 
@@ -591,17 +598,18 @@ Then I make the cost model part of onboarding: the three phases, deferring reads
 
 ### Problem 1: The janky collapsing toolbar
 
-A profile screen has a large header image, an avatar that shrinks as you scroll and a `LazyColumn` of posts. Scrolling janks on mid-range devices. Layout Inspector shows `ProfileScreen` recomposing on every scroll frame and every `PostRow` recomposing too.
+A profile screen has a large header image, an avatar that shrinks as you scroll and a `LazyColumn` of posts. Scrolling janks on mid-range devices. Layout Inspector shows `ProfileScreen`, `Header` and the `LazyColumn` recomposing on every scroll frame, with the skip count of every visible `PostRow` climbing.
 
 ```kotlin
 @Composable
 fun ProfileScreen(state: ProfileUi) {
     val listState = rememberLazyListState()
     val collapse = (listState.firstVisibleItemScrollOffset / 300f).coerceIn(0f, 1f)
+    val posts = state.posts.filter { !it.hidden }
     Box {
         LazyColumn(state = listState) {
             item { Spacer(Modifier.height(240.dp)) }
-            items(state.posts.filter { !it.hidden }) { post ->
+            items(posts) { post ->
                 PostRow(post, onLike = { state.onLike(post.id) })
             }
         }
@@ -618,11 +626,11 @@ Find the causes and fix them.
 
 #### Solution
 
-There are four problems:
+Four things to look at:
 
-1. `collapse` reads the scroll offset in `ProfileScreen`'s body, so the whole screen's scope recomposes on every scrolled pixel.
-2. `state.posts.filter { }` builds a new list on each recomposition, and `items` has no key, so the lazy list cannot match items by identity.
-3. `PostRow` receives a lambda capturing `state` and `post`. With strong skipping it is memoized by its captures, and `state` is the same instance, so this is fine on its own, but combined with recomposing the parent on every frame, every visible row is re-evaluated.
+1. `collapse` reads the scroll offset in `ProfileScreen`'s body, so the whole screen's scope recomposes on every frame of scrolling. It also ignores `firstVisibleItemIndex`, so the header expands again each time a new item reaches the top.
+2. `state.posts.filter { }` builds a new list on each recomposition. The `LazyColumn` content lambda captures it, so the lambda is new too and the `LazyColumn` cannot skip. `items` also has no key, so the lazy list cannot match items by identity.
+3. `PostRow` receives a lambda capturing `state` and `post`. With strong skipping it is memoized by its captures, which have not changed, so the row skips. That is fine on its own, but because the list content is new on every frame, every visible row is still called and compared on every frame.
 4. `Header` receives values computed from the scroll offset, so it also recomposes every frame.
 
 The fix moves every per-frame read into layout or draw lambdas, and computes the list once:
@@ -698,7 +706,7 @@ fun SearchScreen(viewModel: SearchViewModel) {
 
 #### Solution
 
-Each keystroke produces a new `UiState`, `SearchScreen` recomposes, and in that recomposition it sorts 300 results, creates a `NumberFormat` (expensive: locale data lookup) for every visible row and passes rows a new formatted string. The rows also have no keys. And if the ViewModel filters on every keystroke synchronously on the main thread, that adds to the input latency.
+Each keystroke produces a new `UiState`, `SearchScreen` recomposes, and in that recomposition it sorts 300 results and creates a `NumberFormat` (expensive: locale data lookup) and a new string for every visible row. The rows also have no keys. And if the ViewModel filters on every keystroke synchronously on the main thread, that adds to the input latency.
 
 Fixes, in order of impact:
 
@@ -718,6 +726,8 @@ class SearchViewModel(private val repo: SearchRepository) : ViewModel() {
             .debounce(250)
             .distinctUntilChanged()
             .mapLatest { q ->
+                // search() handles network failures itself (for example returns cached
+                // results): an exception here would end the flow and crash the app.
                 repo.search(q)
                     .sortedBy { it.price }
                     .map { ResultUi(it.id, it.title, formatter.format(it.price)) }
@@ -775,7 +785,8 @@ class BaselineProfileGenerator {
         val feed = device.findObject(By.res("feed_list"))
         feed.setGestureMargin(device.displayWidth / 5)
         repeat(4) { feed.fling(Direction.DOWN) }
-        device.findObject(By.res("post_0")).click()
+        // Any visible row (all rows share this tag): the first post is off screen by now.
+        device.findObject(By.res("post_row")).click()
         device.waitForIdle()
     }
 }

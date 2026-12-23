@@ -11,7 +11,7 @@ A theme in Compose is not a resource file. It is a set of values (colours, typog
 
 That simple mechanism carries a lot of weight in a real app. It decides how dark theme and dynamic colour switch, how much of the UI recomposes when a value changes, how a brand overrides Material, and how a 40-screen product stays visually consistent across ten teams. That is why interviewers at senior level ask about it: they want to hear about the mechanism (static versus dynamic locals, what recomposes), the Material 3 model (colour roles, tonal surfaces, type scale, the Expressive additions), and the design-system decisions (extend Material or build on Foundation, where tokens come from, how previews and screenshot tests protect them).
 
-As of December 2026, Material 3 for Compose is at 1.5 (stable since November 2026), which graduated the Material 3 Expressive components, theming and motion to stable. Google has said Material 2 for Compose will no longer be maintained. The Compose Styles API, a new way to style components for custom design systems, is still experimental with breaking changes expected.
+As of December 2026, Material 3 for Compose is at 1.5 (stable since November 2026), which graduated the Material 3 Expressive components, theming and motion to stable. Material 2 for Compose is deprecated and no longer actively maintained. The Compose Styles API, a new way to style components for custom design systems, is still experimental with breaking changes expected.
 
 ## How it works under the hood
 
@@ -34,7 +34,7 @@ flowchart TD
   T["AppTheme: provides colours, typography, shapes"] --> S1["Screen"]
   S1 --> SF["Surface: provides LocalContentColor = onSurface"]
   SF --> TX["Text reads LocalContentColor and LocalTextStyle"]
-  S1 --> CARD["Card: provides LocalContentColor = onSurfaceVariant"]
+  S1 --> CARD["Card in primaryContainer: provides LocalContentColor = onPrimaryContainer"]
   CARD --> IC["Icon reads LocalContentColor"]
   S1 --> OV["Nested theme override: CompositionLocalProvider"]
   OV --> BTN["Button reads overridden colorScheme"]
@@ -47,7 +47,7 @@ Two consequences people miss:
 
 ### How MaterialTheme is built
 
-`MaterialTheme(colorScheme, shapes, typography, motionScheme) { content }` is a composable that provides these objects through composition locals and also sets defaults that components depend on, such as the text selection colours and the ripple configuration. `MaterialTheme.colorScheme`, `.typography`, `.shapes` and `.motionScheme` are `@Composable` getters that read those locals.
+`MaterialTheme(colorScheme, shapes, typography, motionScheme) { content }` is a composable that provides these objects through composition locals and also sets defaults that components depend on, such as the text selection colours, the ripple (`LocalIndication`) and a `bodyLarge` default text style. `MaterialTheme.colorScheme`, `.typography`, `.shapes` and `.motionScheme` are `@Composable` getters that read those locals.
 
 Material 3 1.5 consolidated the theme values into a single composition local internally and deprecated `LocalMotionScheme` in favour of `MaterialTheme.motionScheme`. The practical rule has not changed: read theme values through `MaterialTheme.*`, never through the internal locals.
 
@@ -62,7 +62,7 @@ What happens when the theme changes (dark mode toggled, dynamic colour updated):
 
 ### Material 3 colour: roles, not colours
 
-Material 3 replaces "primary colour, accent colour" with **colour roles** derived from a few source colours. A `ColorScheme` contains about 35 roles, generated so that each pair meets contrast requirements:
+Material 3 replaces "primary colour, accent colour" with **colour roles** derived from a few source colours. A `ColorScheme` contains nearly 50 roles (the main ones are below; the rest are mostly `Fixed` accent variants), generated so that each pair meets contrast requirements:
 
 | Role group | Roles | Typical use |
 | --- | --- | --- |
@@ -509,7 +509,7 @@ abstract class GenerateTokensTask : DefaultTask() {
 }
 ```
 
-The task declares inputs and outputs, so Gradle caches it and reruns only when the JSON changes. Register its output as a generated Kotlin source directory of the design-system module. Many teams use Style Dictionary instead; the shape is the same.
+The task declares inputs and outputs, so Gradle skips it as up to date until the JSON changes (add `@CacheableTask` and a `@PathSensitive` input to share results through the build cache). Register its output as a generated Kotlin source directory of the design-system module. Many teams use Style Dictionary instead; the shape is the same.
 
 ### User-selected theme persisted and applied before the first frame
 
@@ -637,7 +637,7 @@ The value of the system is that features never pick hex values. They pick roles,
 
 On API 31+, the system derives tonal palettes from the wallpaper or the user's chosen colours. `dynamicLightColorScheme(context)` and `dynamicDarkColorScheme(context)` map those palettes into a complete `ColorScheme` with valid role pairs. Below API 31, you fall back to a static scheme generated from brand colours.
 
-For a branded app I would decide explicitly which roles may follow the user. Common answers: dynamic colour everywhere except brand-critical surfaces; dynamic neutrals with a fixed brand primary; or a user setting, default off. Technically, a scheme is just a data class, so you can start from the dynamic scheme and `copy` the roles you want to keep fixed, but then you own the contrast of the mixed pairs. I would ship it behind a remote flag, watch support tickets and screenshot tests across both paths, and make sure analytics captures whether dynamic colour is on when users report readability issues.
+For a branded app I would decide explicitly which roles may follow the user. Common answers: dynamic colour everywhere except brand-critical surfaces; dynamic neutrals with a fixed brand primary; or a user setting, default off. Technically, `ColorScheme` is an immutable class with a `copy` function, so you can start from the dynamic scheme and override the roles you want to keep fixed, but then you own the contrast of the mixed pairs. I would ship it behind a remote flag, watch support tickets and screenshot tests across both paths, and make sure analytics captures whether dynamic colour is on when users report readability issues.
 
 ### Q6. How does `LocalContentColor` make components readable automatically?
 
@@ -730,7 +730,7 @@ M2 and M3 can coexist in one app (different packages), so screens can move indep
 
 ### Q16. Where does the Compose Styles API fit, and would you adopt it today?
 
-The Styles API is a new Compose effort to provide a unified, performant way to style components and to support building custom design systems. As of the August 2026 Compose release it is explicitly experimental and Google says to expect breaking changes.
+The Styles API is a new Compose effort to provide a unified, performant way to style components and to support building custom design systems. In Compose 1.13 (November 2026) it is still experimental: the first `Style`-based version is being replaced by a `CommonStyle` and `StyleResolver` design, and Google took the documentation down while that settles.
 
 I would not build a production design system on it yet. I would keep components behind design-system wrappers with `Defaults` objects so that adopting Styles later is a change inside the design-system module, prototype one or two components with it in a branch to understand the model, and revisit when it is stable. That is the same boundary argument as for Material: wrappers make library bets reversible.
 
@@ -799,7 +799,7 @@ An app provides `LocalUserPreferences` with `staticCompositionLocalOf` at the ro
 
 #### Solution
 
-The provider is static and near the root, so changing any field creates a new preferences object and recomposes the entire tree under the provider: every screen in the back stack that is composed, every visible list item, every component, whether it reads the preferences or not. Changing currency is frequent and interactive, so the whole-tree recomposition shows up as a hitch.
+The provider is static and near the root, so changing any field creates a new preferences object and recomposes the entire tree under the provider: every screen currently composed, every visible list item, every component, whether it reads the preferences or not. Changing currency is frequent and interactive, so the whole-tree recomposition shows up as a hitch.
 
 Fixes, in order of impact:
 
