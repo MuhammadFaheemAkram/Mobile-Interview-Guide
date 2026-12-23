@@ -109,12 +109,12 @@ A weighted matrix turns a debate about taste into a debate about weights, which 
 
 | Criterion | Weight | Hilt | Koin | Notes |
 | --- | --- | --- | --- | --- |
-| Compile-time safety of the graph | 3 | 5 | 3 | Koin can verify modules in a test, Hilt fails the build |
+| Compile-time safety of the graph | 3 | 5 | 3 | Hilt always fails the build; Koin needs its compiler plugin or a `verify()` test |
 | Build time cost | 2 | 3 | 5 | Hilt runs KSP in every module that uses it |
 | Kotlin Multiplatform support | 2 | 1 | 5 | A shared KMP module is planned next year |
 | Team familiarity and hiring | 2 | 5 | 3 | Most candidates know Hilt |
 | Jetpack integration | 2 | 5 | 4 | `@HiltViewModel`, WorkManager, navigation |
-| **Weighted total** | | **37** | **38** | Within a point, so the KMP plan and the ADR decide |
+| **Weighted total** | | **43** | **43** | A tie, so how firm the KMP plan is decides, recorded in the ADR |
 
 The point is not the total. It is that everyone now argues about one number, the weight of KMP support, instead of about frameworks.
 
@@ -143,8 +143,11 @@ class AndroidFeatureConventionPlugin : Plugin<Project> {
         }
 
         // ADR 014: KSP only. Fail fast instead of commenting in every review.
-        pluginManager.withPlugin("org.jetbrains.kotlin.kapt") {
-            throw GradleException("$path applies kapt. Use KSP (ADR 014) or ask #android-platform.")
+        // AGP 9's built-in Kotlin uses com.android.legacy-kapt; the old id covers modules that opted out.
+        listOf("com.android.legacy-kapt", "org.jetbrains.kotlin.kapt").forEach { id ->
+            pluginManager.withPlugin(id) {
+                throw GradleException("$path applies kapt. Use KSP (ADR 014) or ask #android-platform.")
+            }
         }
 
         val libs = extensions.getByType<VersionCatalogsExtension>().named("libs")
@@ -225,6 +228,7 @@ object RolloutGate {
     private const val MAX_RELATIVE_REGRESSION = 1.2 // team choice: 20 percent worse than baseline
 
     fun decide(candidate: ReleaseHealth, baseline: ReleaseHealth): GateDecision = when {
+        // Too early to trust a rate: do not advance. The release owner still watches for obvious spikes.
         candidate.sessions < MIN_SESSIONS -> GateDecision.Hold("Not enough sessions yet")
         candidate.crashRate >= PLAY_CRASH_THRESHOLD -> GateDecision.Halt("Crash rate at Play threshold")
         candidate.anrRate >= PLAY_ANR_THRESHOLD -> GateDecision.Halt("ANR rate at Play threshold")
@@ -326,7 +330,7 @@ As a project with a checklist, done in a branch that tracks `main`, because AGP 
 | Built-in Kotlin on by default | Remove `org.jetbrains.kotlin.android`; kapt modules move to `com.android.legacy-kapt` |
 | New DSL on, legacy variant API removed | Every script and plugin that uses `applicationVariants` moves to `androidComponents` |
 | Gradle 9.1+ and JDK 17 minimum | CI images, local toolchains, Gradle plugins that are not compatible |
-| `targetSdk` defaults to `compileSdk` if unset | Every module sets `targetSdk` explicitly where it matters, so a compile SDK bump does not silently change behaviour |
+| `targetSdk` defaults to `compileSdk` if unset | The app module sets `targetSdk` explicitly, so a compile SDK bump does not silently change behaviour |
 | R8 optimised resource shrinking and strict full-mode keep rules on | Release build tested end to end, reflection and serialization keep rules reviewed |
 | `resValues` off by default, density splits removed | Modules that use `resValue` enable it; distribution uses App Bundles |
 
@@ -383,7 +387,7 @@ The extraction order for a monolith: core modules first (design system, networki
 
 ### Q8. The user-perceived ANR rate jumped to 0.6 percent the day after a release. Walk me through the first 24 hours.
 
-**Mitigate before diagnosing.** 0.6 percent is above Play's 0.47 percent bad-behaviour threshold, so this affects store visibility as well as users. First I halt the staged rollout in Play Console, which stops new users receiving the build. If the cause is a feature behind a flag, I turn it off remotely. If it is triggered by a server response or config, the backend can stop sending it.
+**Mitigate before diagnosing.** 0.6 percent is above Play's 0.47 percent bad-behaviour threshold. Play judges that on a 28-day average, so one bad day does not cost store visibility, but leaving it will. First I halt the staged rollout in Play Console, which stops new users receiving the build. If the cause is a feature behind a flag, I turn it off remotely. If it is triggered by a server response or config, the backend can stop sending it.
 
 **Diagnose.** ANRs in Play Console and the crash reporter are grouped by main-thread stack. I check that the release has its mapping file uploaded, then look at the shape: one device model or OEM, one Android version, one entry point (an input event, a `BroadcastReceiver`, a `Service` start), cold start or resume. Common causes are disk or network I/O on the main thread (SharedPreferences `commit`, a synchronous database read, a blocking SDK initialisation), lock contention with a background thread, `runBlocking` in a callback, and a receiver doing work in `onReceive` past its time limit. `ApplicationExitInfo` from the field gives traces for ANRs on Android 11 and later.
 
@@ -439,7 +443,7 @@ Example template: "Our persistence layer had three access patterns and caused ab
 
 ### Q13. What code review standards do you set, and how do you keep reviews fast?
 
-Three layers. **Automate everything mechanical**: ktlint or the formatter of choice, detekt, Android Lint with `warningsAsErrors` for the checks we care about, Compose lint rules, unit tests and a size warning, all in CI. No human should comment on formatting.
+Three layers. **Automate everything mechanical**: ktlint or the formatter of choice, detekt, Android Lint with the checks we care about raised to errors, Compose lint rules, unit tests and a size warning, all in CI. No human should comment on formatting.
 
 **A short written guide** of what reviewers focus on: correctness, coroutine scope and dispatcher choice, cancellation and `CancellationException` handling, lifecycle and leaks (no Activity or View in a ViewModel, collection with `repeatOnLifecycle`), process death, Compose stability and effect keys, error and offline states, accessibility, tests for logic, and fit with the ADRs.
 
@@ -516,7 +520,7 @@ The purpose is to find bottlenecks and justify investment. "Pull request CI take
 A performance budget is a limit on something users feel, measured automatically and owned by someone. I pick four or five:
 
 - **Cold startup** to first frame (TTID) and to fully drawn (TTFD, through `reportFullyDrawn`) on a low-end reference device.
-- **Jank** on key lists and transitions, as the share of slow frames from Macrobenchmark's `FrameTimingMetric` and from JankStats in production.
+- **Jank** on key lists and transitions, as frame overrun percentiles from Macrobenchmark's `FrameTimingMetric` in the lab, and as the share of janky frames from JankStats in production.
 - **ANR rate** and **crash rate** from Android vitals, against Play's thresholds and our own baseline.
 - **Memory** on heavy screens, including low-memory kills seen through `ApplicationExitInfo`, which never appear as crashes.
 - **App size**, download size from the App Bundle.

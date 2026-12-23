@@ -67,10 +67,10 @@ flowchart LR
 | Android 16 | API 36 (2025); Google Play requires new apps and updates to target API 36 since 31 August 2026 |
 | Kotlin milestones | K2 default in 2.0, the only compiler in 2.4; context parameters and explicit backing fields stable in 2.4; unused return value checker on by default in 2.5 |
 | Frame budget | 16.67 ms at 60 Hz, 11.11 ms at 90 Hz, 8.33 ms at 120 Hz |
-| ANR thresholds | 5 s input dispatch; 10 s foreground and 60 s background broadcast; 20 s foreground and 200 s background service |
+| ANR thresholds | 5 s input dispatch; broadcast 10 s for a foreground-priority intent (`FLAG_RECEIVER_FOREGROUND`) and 60 s for a background one, at most doubled on Android 14+ when the process is starved of CPU; 20 s foreground and 200 s background service |
 | Slow start (vitals) | Cold 5 s, warm 2 s, hot 1.5 s to first frame |
-| Play vitals bad behaviour | User-perceived crash rate 1.09%, user-perceived ANR rate 0.47%, 8% on any single device model |
-| Excessive wake locks | A session holding more than 2 cumulative hours of non-exempt partial wake locks in 24 hours; bad above 5% of sessions over 28 days; enforced from 1 March 2026 |
+| Play vitals bad behaviour | User-perceived crash rate 1.09%, user-perceived ANR rate 0.47%, 8% for either on any single phone model |
+| Excessive wake locks | 2 or more cumulative hours of non-exempt partial wake locks, held in the background or during a foreground service, in 24 hours; bad above 5% of sessions over 28 days; affects Play visibility since 1 March 2026 |
 | Binder | 1 MB transaction buffer per process; keep saved state under about 50 KB |
 | FCM payload | 4096 bytes |
 | Foreground services | `startForeground` within seconds of start; `shortService` about 3 minutes; `dataSync` and `mediaProcessing` 6 hours per 24 hours (Android 15+) |
@@ -148,6 +148,7 @@ fun ConnectivityManager.isOnline(): Flow<Boolean> = callbackFlow {
         override fun onAvailable(network: Network) { trySend(true) }
         override fun onLost(network: Network) { trySend(false) }
     }
+    trySend(activeNetwork != null) // Offline at the start fires no callback, so send the state first.
     registerDefaultNetworkCallback(callback)
     awaitClose { unregisterNetworkCallback(callback) } // Mandatory: unregister when the collector cancels.
 }.conflate().distinctUntilChanged()
@@ -239,7 +240,7 @@ These answers cost candidates their level. Know them, and know what to say inste
 | "Java is dead, I only know Kotlin." | Kotlin compiles to the JVM model: interop, legacy code, the memory model and collections still come up. |
 
 > [!TRAP]
-> **Outdated answers.** `onBackPressed` is not called for apps targeting API 36 on Android 16, `AsyncTask` is gone, `launchWhenStarted` is deprecated, Navigation Compose (Nav2) is in maintenance while Navigation 3 is stable, Room 3.0 lives in `androidx.room3`, and AGP 9 no longer needs the `kotlin-android` plugin. Interviewers notice old answers.
+> **Outdated answers.** `onBackPressed` is not called for apps targeting API 36 on Android 16, `AsyncTask` is deprecated, `launchWhenStarted` is deprecated, Navigation Compose (Nav2) is in maintenance while Navigation 3 is stable, Room 3.0 lives in `androidx.room3`, and AGP 9 no longer needs the `kotlin-android` plugin. Interviewers notice old answers.
 
 > [!SENIOR]
 > Even in rapid fire, say the trade-off. "`StateFlow` conflates and skips equal values, so I keep state immutable and update it with `update {}`" sounds senior. "`StateFlow` is like `LiveData`" does not.
@@ -274,7 +275,7 @@ As `Int?`, as a generic type argument (`List<Int>`, `Array<Int>`) and when used 
 
 ### Q7. Kotlin: What does a data class generate, and what is the `copy` trap?
 
-`equals`, `hashCode`, `toString`, `componentN` and `copy`, from primary-constructor properties only. `copy` is shallow, so nested mutable objects are shared, and it bypasses constructor validation unless you restrict it with `@ConsistentCopyVisibility`.
+`equals`, `hashCode`, `toString`, `componentN` and `copy`, from primary-constructor properties only. `copy` is shallow, so nested mutable objects are shared, and it stays public when the constructor is private, bypassing a validating factory (`init` checks still run), unless you add `@ConsistentCopyVisibility`.
 
 ### Q8. Kotlin: Enum, sealed class or sealed interface?
 
@@ -320,7 +321,7 @@ Two axes: the object is `this` (`run`, `with`, `apply`) or `it` (`let`, `also`),
 
 ### Q16. Kotlin: What do `out` and `in` mean?
 
-Declaration-site variance. `out T` makes a producer covariant (a `List<String>` is a `List<Any>`), `in T` makes a consumer contravariant (`Comparator<in T>`). Java's PECS maps to them: `? extends` is `out`, `? super` is `in`.
+Declaration-site variance. `out T` makes a producer covariant (a `List<String>` is a `List<Any>`), `in T` makes a consumer contravariant (`Comparable<in T>`). Java's PECS maps to them: `? extends` is `out`, `? super` is `in`.
 
 ### Q17. Kotlin: How does class delegation with `by` work, and what is the trap?
 
@@ -392,7 +393,7 @@ Core threads first, then the queue, then extra threads up to the maximum, then r
 
 ### Q34. Java: What is desugaring?
 
-D8 and R8 rewrite newer Java language features (lambdas, default methods, records, `switch` patterns) so they run on every API level. Core library desugaring (`isCoreLibraryDesugaringEnabled`) also backports APIs such as most of `java.time` and sequential streams.
+D8 and R8 rewrite newer Java language features (lambdas, default methods, records, `switch` patterns) so they run on every API level. Core library desugaring (`isCoreLibraryDesugaringEnabled`) also backports APIs such as most of `java.time` and `java.util.stream`.
 
 ### Q35. Java: Why are there no virtual threads on Android?
 
@@ -416,7 +417,7 @@ A process that preloads the runtime and framework once; every app process is for
 
 ### Q40. Runtime: Which garbage collector does ART use now?
 
-A concurrent, compacting tracing collector: Concurrent Mark-Compact using `userfaultfd`, generational on Android 17. Pauses are short; jank comes from allocation rate and threads waiting on the GC, not from long pauses.
+A concurrent, compacting tracing collector: Concurrent Mark-Compact using `userfaultfd`, generational on Android 16 QPR2 and Android 17. Pauses are short; jank comes from allocation rate and threads waiting on the GC, not from long pauses.
 
 ### Q41. Memory: Where does Bitmap memory live?
 
@@ -424,7 +425,7 @@ On the native heap since API 26, so it does not count against the Java heap limi
 
 ### Q42. Memory: What changes with Android 17 memory limits?
 
-The system enforces per-device app memory limits and kills an app above them with no stack trace. Detect it with `ApplicationExitInfo` (reason description `MemoryLimiter:AnonSwap`) and capture data with `ProfilingManager` anomaly triggers.
+The system enforces a per-process memory limit based on device RAM and kills a process above it with no stack trace. Detect it with `ApplicationExitInfo` (`REASON_OTHER` with a `MemoryLimiter:AnonSwap` description, `REASON_MEMORY_LIMITER` from API 37.2) and capture data with `ProfilingManager` anomaly triggers.
 
 ### Q43. Memory: What is a memory leak on Android?
 
@@ -444,7 +445,7 @@ On the back stack the Fragment instance stays alive while its view is destroyed,
 
 ### Q47. Fundamentals: What happens on a cold start?
 
-The launcher's intent goes to `system_server`, Zygote forks the process, `ActivityThread.main` runs, then `bindApplication`, `attachBaseContext`, every `ContentProvider.onCreate`, `Application.onCreate`, the activity callbacks and the first frame, all in series on the main thread.
+The launcher's intent goes to `system_server`, Zygote forks the process, then in series on its main thread: `ActivityThread.main`, `bindApplication`, `attachBaseContext`, every `ContentProvider.onCreate`, `Application.onCreate`, the activity callbacks and the first frame.
 
 ### Q48. Fundamentals: What is process death, and what survives it?
 
@@ -544,7 +545,7 @@ Every provider's `onCreate` runs on the main thread before `Application.onCreate
 
 ### Q72. Fundamentals: Notification message or data message in FCM?
 
-A notification message is displayed by the system when the app is in the background, without your code running. A data message always reaches `onMessageReceived`, so you control display. The payload limit is 4096 bytes, and high priority is deprioritised if it does not show a notification.
+A notification message is displayed by the system when the app is in the background, without your code running. A data-only message goes to `onMessageReceived` in the foreground and the background (not after a force stop), so you control display. The payload limit is 4096 bytes, and high-priority messages that repeatedly show no notification are deprioritised.
 
 ### Q73. Fundamentals: What is a notification trampoline, and why is it blocked?
 
@@ -659,7 +660,7 @@ A cold `Flow` runs its producer once per collector, from scratch. A hot flow (`S
 
 ### Q98. Flow: What does `flowOn` do?
 
-It changes the context of the upstream operators only, adding a buffered channel and a second coroutine between them and the collector. Never use `withContext` around `emit`; the `flow {}` builder enforces context preservation.
+It changes the context of the upstream operators only; when the dispatcher differs, they run in a second coroutine connected to the collector by a buffered channel. Never use `withContext` around `emit`; the `flow {}` builder enforces context preservation.
 
 ### Q99. Flow: `flatMapConcat`, `flatMapMerge` or `flatMapLatest`?
 
@@ -675,7 +676,7 @@ It changes the context of the upstream operators only, adding a buffered channel
 
 ### Q102. Flow: What does `catch` catch?
 
-Only exceptions from upstream operators, never from the collector below it and never cancellation. Place it before `stateIn`, or an upstream failure in `viewModelScope` crashes the app.
+Only exceptions from upstream operators, never from the collector below it and never the collector's own cancellation. Place it before `stateIn`, or an upstream failure in `viewModelScope` crashes the app.
 
 ### Q103. Flow: What are the rules of `StateFlow`?
 
@@ -799,7 +800,7 @@ Pairing registration with cleanup: register when it enters the composition, unre
 
 ### Q133. Compose: Why does modifier order matter?
 
-A modifier chain is a sequence of wrappers read from outside to inside: `padding` then `background` puts the padding outside the colour, the reverse puts it inside. Size modifiers narrow constraints and never widen them.
+A modifier chain is a sequence of wrappers read from outside to inside: `padding` then `background` puts the padding outside the colour, the reverse puts it inside. `size` narrows the incoming constraints and never widens them; `requiredSize` and `wrapContentSize` are the escape hatches.
 
 ### Q134. Compose: How do you avoid recomposing every frame during a scroll or animation?
 
@@ -843,7 +844,7 @@ Small essentials that must survive process death: IDs, query text, filters, the 
 
 ### Q144. Jetpack: What must a ViewModel never hold?
 
-Activities, Fragments, Views, a `Context` other than the application, `Lifecycle`, navigation controllers or configuration-dependent resources. They outlive their owners only through leaks.
+Activities, Fragments, Views, a `Context` other than the application, `Lifecycle`, navigation controllers or configuration-dependent resources. The ViewModel outlives them across recreation, so holding one leaks it or leaves it stale.
 
 ### Q145. Jetpack: What are `CreationExtras`?
 
@@ -875,7 +876,7 @@ Stable since 1 July 2026 in the `androidx.room3` package: KSP only, coroutine-on
 
 ### Q152. Jetpack: What is wrong with `SharedPreferences`, and what replaces it?
 
-It hides main-thread disk I/O (the first read, and `apply` waiting at `onStop`), has no type safety and loses concurrent writes. DataStore exposes a `Flow`, writes atomically through one actor, and needs exactly one instance per file per process.
+It hides main-thread disk I/O (the first read, and `apply` waiting at `onStop`), has no type safety and loses updates in concurrent read-modify-write. DataStore exposes a `Flow`, writes atomically through one actor, and needs exactly one instance per file per process.
 
 ### Q153. Jetpack: What does WorkManager guarantee?
 
@@ -903,15 +904,15 @@ An application interceptor runs once per call, sees the original request and als
 
 ### Q159. Networking: How do you refresh an expired token safely?
 
-An interceptor adds the token; an `Authenticator` handles 401s under a lock, checks whether another request already refreshed the token, refreshes synchronously on a separate client, retries once, and signs the user out when refresh fails. One refresh, however many requests fail together.
+An interceptor adds the token; an `Authenticator` handles 401s under a lock, checks whether another request already refreshed the token, refreshes synchronously on a separate client, and retries once. It signs the user out only when the server rejects the refresh token, never on a timeout, 5xx or offline. One refresh, however many requests fail together.
 
 ### Q160. Networking: Which OkHttp timeout gives a real deadline?
 
-`callTimeout` (or `withTimeout` around the suspend call). `connectTimeout`, `readTimeout` and `writeTimeout` measure gaps between I/O operations, so a slow trickle never trips them.
+`callTimeout` (or `withTimeout` around the suspend call). `connectTimeout` limits only the TCP connect, and `readTimeout` and `writeTimeout` limit each single read or write, so a slow trickle never trips them.
 
 ### Q161. Networking: Why kotlinx.serialization over Gson?
 
-Gson creates objects without calling Kotlin constructors, so default values vanish and non-null properties can hold `null`. kotlinx.serialization generates serializers at compile time: no reflection, honours defaults and nullability, and works in KMP.
+Unless every constructor parameter has a default, Gson creates objects without calling the Kotlin constructor, so default values vanish and non-null properties can hold `null`. kotlinx.serialization generates serializers at compile time: no reflection, honours defaults and nullability, and works in KMP.
 
 ### Q162. Networking: How do you model network errors?
 
@@ -939,7 +940,7 @@ Coil 3 is coroutine-based, Compose-first and multiplatform; Glide is mature, wit
 
 ### Q168. Networking: What does Android 17 change for background audio?
 
-Apps targeting API 37 cannot start or keep audio playing in the background without a qualifying foreground service with while-in-use capability. Media3's `MediaSessionService` handles it for playback apps.
+Apps targeting API 37 need a visible activity or a foreground service with while-in-use capability (not `shortService`) to play audio; otherwise it is silenced. Media3's `MediaSessionService` handles it for playback apps.
 
 ### Q169. DI: Dependency injection or service locator?
 
@@ -1043,15 +1044,15 @@ A frame missing its deadline (16.67 ms at 60 Hz, 8.33 ms at 120 Hz): main-thread
 
 ### Q194. Performance: What are the ANR thresholds?
 
-Input dispatch not handled in 5 seconds; a broadcast receiver not finishing in 10 seconds in the foreground (60 in the background); a service not completing a lifecycle call in 20 seconds in the foreground (200 in the background). Lock contention and Binder calls on the main thread are common hidden causes.
+Input dispatch not handled in 5 seconds; a broadcast receiver not finishing in 10 seconds for a foreground-priority intent or 60 for a background one (at most doubled on Android 14+ when the process is starved of CPU); a service not completing a lifecycle call in 20 seconds in the foreground (200 in the background). Lock contention and Binder calls on the main thread are common hidden causes.
 
 ### Q195. Performance: What are Play's Android vitals bad-behaviour thresholds?
 
-A user-perceived crash rate of 1.09% and a user-perceived ANR rate of 0.47% overall, and 8% on any single device model. Above them an app can lose visibility on Play and get a warning on its listing.
+A user-perceived crash rate of 1.09% and a user-perceived ANR rate of 0.47% overall, and 8% for either on any single phone model. Above them an app can lose visibility on Play and get a warning on its listing.
 
 ### Q196. Performance: What is the excessive wake lock metric?
 
-A user session is excessive when it holds more than 2 cumulative hours of non-exempt partial wake locks in 24 hours; the bad-behaviour threshold is 5% of sessions over 28 days, enforced from 1 March 2026. Exempt cases include audio playback and user-initiated data transfers.
+A user session is excessive when non-exempt partial wake locks, held in the background or during a foreground service, add up to 2 hours or more in 24 hours; the bad-behaviour threshold is 5% of sessions over 28 days, affecting Play visibility since 1 March 2026. Audio, location and user-initiated data transfer jobs are exempt; WorkManager jobs count.
 
 ### Q197. Performance: Which `onTrimMemory` levels still matter?
 
@@ -1127,7 +1128,7 @@ Static checks (lint, detekt, ktlint), unit tests, assemble, instrumented and scr
 
 ### Q215. Security: Where do you keep cryptographic keys?
 
-In the Android Keystore: keys are hardware-backed in a TEE or StrongBox, cannot be extracted, can require user authentication, and can be attested to your server. Android 17 adds hardware-backed ML-DSA keys.
+In the Android Keystore: on devices with a TEE or StrongBox the keys are hardware-backed and cannot be extracted, and they can require user authentication, and can be attested to your server. Android 17 adds hardware-backed ML-DSA keys on supported devices.
 
 ### Q216. Security: What replaces `EncryptedSharedPreferences`?
 
@@ -1135,11 +1136,11 @@ In the Android Keystore: keys are hardware-backed in a TEE or StrongBox, cannot 
 
 ### Q217. Security: How do you secure network traffic?
 
-HTTPS only (cleartext is blocked by default since target API 28), a network security config for trust and debug overrides, certificate pinning with backup pins and a rotation plan where the risk justifies it, and Certificate Transparency, on by default on Android 17.
+HTTPS only (cleartext is blocked by default since target API 28), a network security config for trust and debug overrides, certificate pinning with backup pins and a rotation plan where the risk justifies it, and Certificate Transparency, on by default for apps targeting Android 17.
 
 ### Q218. Security: How do you know the request comes from your genuine app?
 
-Play Integrity API: the app requests a verdict with a server nonce, and your server verifies it with Google and decides. Root detection on the device is a weak signal and is easily bypassed.
+Play Integrity API: the app requests a token bound to the action (a `requestHash`, or a server nonce in classic requests), and your server verifies it with Google and decides. Root detection on the device is a weak signal and is easily bypassed.
 
 ### Q219. Security: What is intent redirection?
 
@@ -1179,7 +1180,7 @@ Media3 ExoPlayer with adaptive streaming (HLS or DASH), one player or a small po
 
 ### Q228. System design: What matters in a payments app?
 
-Idempotency keys on every payment request, server-side state as the truth, Keystore keys bound to biometric authentication for approvals, Play Integrity checks on the server, no sensitive data in logs or screenshots (`FLAG_SECURE`), and an audit trail.
+Idempotency keys on every payment request, saved before the first send and reused on retry (an unknown outcome is pending, not failed), server-side state as the truth, Keystore keys bound to biometric authentication for approvals, Play Integrity checks on the server, no sensitive data in logs or screenshots (`FLAG_SECURE`), and an audit trail.
 
 ### Q229. System design: How do you design an image loading library?
 
@@ -1279,7 +1280,7 @@ Halt the staged rollout, turn off the feature flag, tell stakeholders with facts
 - `suspend` does not switch threads; never swallow `CancellationException`; never pass a `Job` to `launch`; `viewModelScope` still crashes on uncaught exceptions.
 - One immutable `StateFlow` per screen with `stateIn(WhileSubscribed(5_000))`, `update {}` for changes, lifecycle-aware collection in the UI.
 - Compose: read state in the latest phase, give lazy items keys, trust strong skipping, measure in release builds with Baseline Profiles.
-- Android 17 (API 37): no restart for several config changes, no orientation locks on large screens, memory limits, `ACCESS_LOCAL_NETWORK`, Certificate Transparency by default.
+- Android 17 (API 37), mostly once you target it: no restart for several config changes, no orientation locks on large screens, memory limits, `ACCESS_LOCAL_NETWORK`, Certificate Transparency by default.
 - You cannot roll back an Android release: staged rollouts, flags, kill switches and vitals thresholds (1.09% crashes, 0.47% ANRs).
 - Secrets stay on the server; Keystore and Play Integrity, not root checks or obfuscation.
 - Know the numbers: 16.67 and 8.33 ms frames, 5 s input ANR, 1 MB Binder buffer, 4096-byte FCM payload, 15-minute periodic work, target API 36 on Play.

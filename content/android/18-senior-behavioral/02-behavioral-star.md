@@ -7,7 +7,7 @@ tags: [android, behavioral, star, leadership, communication, negotiation, senior
 
 ## Overview
 
-Behavioral rounds ask what you have done, not what you would do: "Tell me about a time you disagreed with a product decision." The idea behind them is simple: past behaviour is the best available predictor of future behaviour. For senior and lead Android roles this round often decides the level of the offer, because it is where interviewers see scope, judgement and how you treat people under pressure.
+Behavioral rounds ask what you have done, not what you would do: "Tell me about a time you disagreed with a product decision." The idea behind them is simple: what you did in a real situation predicts what you will do better than a hypothetical answer does. For senior and lead Android roles this round often decides the level of the offer, because it is where interviewers see scope, judgement and how you treat people under pressure.
 
 Strong engineers lose this round for one reason: they improvise. They pick a story on the spot, spend two minutes on background, say "we" throughout and forget the result. The fix is preparation: a small bank of well-built stories you can adapt to almost any question, told in a structure the interviewer can score.
 
@@ -368,7 +368,7 @@ The model answers below are templates. Square brackets mark the facts you replac
 
 ### Q1. Opening: Tell me about yourself.
 
-**What they assess:** whether you can summarise your career in a way that is relevant to this role, in about 90 seconds.
+**What they assess:** whether you can summarise your career in a way that is relevant to this role, in 90 seconds to two minutes.
 
 **Model answer (fill in):** "I am an Android engineer with [N] years of experience, the last [N] as a [senior engineer or lead] at [type of company]. I work mostly in Kotlin with coroutines, Flow and Compose, and I have a solid Java and View background from [older codebase context]. Recently I [one headline achievement with a number, for example led the move to a modular build that cut incremental builds from X to Y seconds]. I also [a leadership fact: run the release process, mentor N engineers, own the design system]. Before that I [one earlier role in one sentence]. I am looking for [what this role offers: a larger product, a platform focus, a lead role], which is why this position interested me."
 
@@ -566,7 +566,7 @@ The principle: each story is built to cover three or four themes, so you choose 
 
 ### Problem 3: Cut a five-minute story to two and a half minutes
 
-Your incident story runs five minutes: 90 seconds on the product and team, 60 seconds on how the bug was found technically, 90 seconds on what you did, 30 seconds on the result and nothing on reflection. Redistribute the time and say what to cut.
+Your incident story runs five minutes: 120 seconds on the product and team, 80 seconds on how the bug was found technically, 70 seconds on what you did, 30 seconds on the result and nothing on reflection. Redistribute the time and say what to cut.
 
 #### Solution
 
@@ -574,13 +574,13 @@ Target for a 150-second answer, using the STAR(R) shares:
 
 | Part | Before | After | What changes |
 | --- | --- | --- | --- |
-| Situation and task | 90 s | 25 s | Keep stakes and your role; drop the org chart and product history |
-| Technical diagnosis | 60 s | 15 s | One sentence of mechanism ("a serialization change met old cached data"); offer more if asked |
-| Actions | 90 s | 70 s | Keep the order: mitigate, communicate, diagnose, fix, postmortem, all with "I" |
+| Situation and task | 120 s | 25 s | Keep stakes and your role; drop the org chart and product history |
+| Technical diagnosis | 80 s | 15 s | One sentence of mechanism ("a serialization change met old cached data"); offer more if asked |
+| Actions | 70 s | 70 s | Keep all of it, in order: mitigate, communicate, diagnose, fix, postmortem, all with "I" |
 | Result | 30 s | 20 s | Two numbers: time to mitigate and users affected |
 | Reflection | 0 s | 20 s | The process change and evidence it held |
 
-The cuts come from context and technical detail, never from actions or reflection. Rehearse with a timer; most people need three run-throughs before a story lands consistently under three minutes. Keep the technical detail ready for the follow-up "how did you find it?", where it earns credit instead of eating the answer.
+Almost all of the cut comes from context and technical detail, never from actions or reflection. Rehearse with a timer; most people need three run-throughs before a story lands consistently under three minutes. Keep the technical detail ready for the follow-up "how did you find it?", where it earns credit instead of eating the answer.
 
 ## Recap
 

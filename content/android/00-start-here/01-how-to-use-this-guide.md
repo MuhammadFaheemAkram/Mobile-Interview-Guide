@@ -9,7 +9,7 @@ tags: [android, kotlin, interview, study-plan, roadmap, senior]
 
 A senior Android interview does not check whether you remember the order of `onStart` and `onResume`. It is a series of four to six conversations, each testing something different. Can you write correct, idiomatic Kotlin under time pressure? Do you understand what happens between a `suspend` call and the next line, between a state write and a recomposition, between the user swiping the app away and the process being killed? Can you design an app that survives flaky networks, Doze, process death and a team of twenty? Can you lead people without hiding behind "we"? Most candidates prepare for the first conversation and lose the level in the others.
 
-This guide is built for that loop. It covers Kotlin and the runtime at the depth a senior or lead engineer is expected to know, the Java that interviewers still ask, then Android fundamentals, coroutines and Flow, the View system, Jetpack Compose, the Jetpack libraries, data, dependency injection, architecture, the build, performance, testing and delivery, and finally system design and the leadership rounds. Every topic follows the same layout, so revision is predictable, and every interview answer is written to be said out loud.
+This guide is built for that loop. It covers Kotlin and the runtime at the depth a senior or lead engineer is expected to know, the Java that interviewers still ask, then Android fundamentals, coroutines and Flow, the View system, Jetpack Compose, the Jetpack libraries, data, dependency injection, architecture, the build, performance, testing and delivery, and finally system design and the leadership rounds. Topics follow the same layout, so revision is predictable, and every interview answer is written to be said out loud.
 
 This page explains how the loop works, how the Android track is organised, two study plans, a structure for answering any technical question (worked on a real coroutine question), and the meta questions that start and finish most rounds.
 
@@ -88,7 +88,7 @@ If you interview for a cross-platform lead role, read the Kotlin Multiplatform t
 
 ## How each topic is structured
 
-Every topic page uses the same parts in the same order. Knowing the order lets you skim fast on revision days.
+Almost every topic page uses the same parts in the same order, so you can skim fast on revision days. A few differ: most system design case studies add requirements and architecture parts, and the rapid-fire sheet has no exercises.
 
 | Part | What it gives you | How to use it |
 | --- | --- | --- |
@@ -96,9 +96,9 @@ Every topic page uses the same parts in the same order. Knowing the order lets y
 | How it works under the hood | The compiler, runtime or framework mechanism behind the API | Read carefully, then explain it out loud without looking |
 | Code examples | Compiling, idiomatic Kotlin with comments, and Java where the topic is about Java | Type the important ones yourself in a scratch project or a unit test |
 | Pitfalls and interview traps | The answers that sound right but are wrong | Re-read the day before |
-| Interview questions | 14 to 20 questions, fundamentals first, senior last | Practise in Practice mode |
+| Interview questions | Usually 14 to 20 questions, fundamentals first, senior last | Practise in Practice mode |
 | Problem solving | Exercises with collapsed solutions | Attempt before opening |
-| Recap | 6 to 10 bullets | Final revision |
+| Recap | 8 to 10 bullets | Final revision |
 
 Callouts carry the highest-value lines on each page:
 
@@ -117,14 +117,14 @@ Callouts carry the highest-value lines on each page:
 1. Turn Practice mode on before you reach the questions.
 2. Answer each question out loud, in full sentences, as if the interviewer is listening. Aim for 60 to 90 seconds per answer.
 3. Reveal the answer and compare. Note what you missed: the direct answer, the mechanism, the trade-off or the example.
-4. Mark weak questions and come back to them in two or three days.
+4. Write down weak questions and come back to them in two or three days.
 
 Solutions in problem sections start collapsed whether or not Practice mode is on, so you can always attempt a problem first.
 
 Mark a topic as finished only when you can answer its questions in Practice mode without hesitating, not when you have read it once.
 
 > [!TIP]
-> Keep a scratch Android Studio project open while you study, with a JVM unit test module and `kotlinx-coroutines-test` on the classpath. Every "what does this print" puzzle in the guide takes ten seconds to verify in a `runTest` block, and seeing the order of `launch` and `async` output yourself sticks far better than reading about it.
+> Keep a scratch Android Studio project open while you study, with a plain Kotlin (JVM) module for `main` functions and unit tests. Most "what does this print" puzzles in the guide can be pasted into it and run as written, inside `runBlocking` where the puzzle uses it (`runTest` runs on virtual time, so timings differ), and seeing the order of `launch` and `async` output yourself sticks far better than reading about it.
 
 ## Study roadmap
 
@@ -149,7 +149,7 @@ Plan for about 90 minutes on weekdays and 3 hours on one weekend day. Each week 
 | 2 | Functions, lambdas, `inline`, `crossinline`, `reified`, extensions and scope functions | Explain a non-local return and when `crossinline` is needed |
 | 3 | Generics and variance, delegation, collections and sequences | Draw eager vs lazy evaluation order for a 3-step chain |
 | 4 | Error handling, `Result`, contracts, Kotlin 2.x and K2, KMP basics | Explain the `runCatching` and `CancellationException` trap |
-| 5 | Java essentials, interop annotations, `equals`/`hashCode`, threads and the memory model | Explain happens-before and why `volatile` is not atomic |
+| 5 | Java essentials, interop annotations, `equals`/`hashCode`, threads and the memory model | Explain happens-before and why `volatile` does not make `count++` atomic |
 | 6 | ART, DEX, R8, garbage collection, leaks and LeakCanary | Read one leak trace from your own app or a sample |
 | 7 | Mock: 45 minutes of Kotlin problems and output puzzles from section 17 | Note time per problem |
 
@@ -158,7 +158,7 @@ Plan for about 90 minutes on weekdays and 3 hours on one weekend day. Each week 
 | Day | Focus | Output |
 | --- | --- | --- |
 | 8 | Process model, activity lifecycle, tasks, fragments | Explain what happens to your app when the low memory killer runs |
-| 9 | Configuration changes and process death, intents, links, services, permissions | Kill your app with `adb shell am kill` and check what state survives |
+| 9 | Configuration changes and process death, intents, links, services, permissions | Send your app to the background, run `adb shell am kill <package>`, reopen it from recents and check what state survives |
 | 10 | Looper and Handler, coroutine internals, builders and structured concurrency | Sketch the state machine for a two-suspension-point function |
 | 11 | Dispatchers, cancellation, exception handling and supervision | Answer the `launch(SupervisorJob())` question out loud |
 | 12 | Flow operators, StateFlow, SharedFlow, `stateIn` and `WhileSubscribed` | Explain `WhileSubscribed(5000)` and the one-off events debate |
@@ -247,11 +247,13 @@ class TrackingViewModel @Inject constructor(
 
     fun refresh() {
         // Screen work: cancelled when the ViewModel is cleared, not on rotation.
+        // The repository reports failures as state; an exception thrown here would crash the app.
         viewModelScope.launch { repository.refresh() }
     }
 
     fun saveTrip(trip: Trip) {
         // Must finish even if the user leaves the screen: owned by the application scope.
+        // It still dies with the process; use WorkManager if it must survive that.
         appScope.launch { repository.save(trip) }
     }
 }
@@ -436,9 +438,9 @@ The behavioral page in section 18 has a longer list grouped by interviewer type.
 - The senior Android loop has six kinds of round; the level decision is mostly made in system design and behavioral.
 - Senior signals are depth on demand, trade-offs instead of favourites, team-level scope and, for leads, direction.
 - The Android track has 19 sections, from Kotlin, Java and the runtime through the platform, coroutines, Views, Compose, Jetpack, data, DI, architecture, build, performance, testing and delivery to system design and leadership.
-- Every topic follows the same structure: overview, mechanism, code, traps, questions, problems, recap.
-- Use Practice mode as flashcards: answer out loud first, then reveal, and verify puzzles in a `runTest` block.
+- Almost every topic follows the same structure: overview, mechanism, code, traps, questions, problems, recap.
+- Use Practice mode as flashcards: answer out loud first, then reveal, and run the output puzzles yourself.
 - Answer every technical question with: direct answer, mechanism, trade-off, real example.
-- Know who owns a coroutine: `viewModelScope` survives rotation, `lifecycleScope` does not, `GlobalScope` has no owner, and durable work goes to an injected application scope or WorkManager.
+- Know who owns a coroutine: `viewModelScope` survives rotation, `lifecycleScope` does not, `GlobalScope` has no owner, work that must outlive the screen goes to an injected application scope, and work that must survive process death goes to WorkManager.
 - Stay current: Kotlin 2.5 and K2, coroutines 1.11, Android 17 and target API 36, Compose first, Navigation 3, AGP 9, KSP, Room 3.
 - Know when not to use Compose and when not to go native. Honest trade-offs score higher than enthusiasm.
