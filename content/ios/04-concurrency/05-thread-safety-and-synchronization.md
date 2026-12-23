@@ -73,7 +73,7 @@ The **Thread Performance Checker** (Xcode 14+, also under Diagnostics) is a diff
 
 | Primitive | Availability | Recursive | Owner tracked (priority donation) | Notes |
 | --- | --- | --- | --- | --- |
-| `NSLock` | All | No | Yes (wraps `pthread_mutex`) | Objective-C object, `withLock` since iOS 16. Must unlock on the locking thread |
+| `NSLock` | All | No | Yes (wraps `pthread_mutex`) | Objective-C object, `withLock` in Swift. Must unlock on the locking thread |
 | `NSRecursiveLock` | All | Yes | Yes | Same thread may lock again. Hides design problems |
 | `@synchronized` (Obj-C) | All | Yes | Yes | Hash table of recursive mutexes keyed by object. Slowest lock |
 | `pthread_mutex_t` | All | Optional | Yes | Same address rules as `os_unfair_lock` in Swift |
@@ -128,7 +128,7 @@ All three give mutual exclusion. They differ in cost, blocking behaviour and how
 
 | | Lock | Serial `DispatchQueue` | Actor |
 | --- | --- | --- | --- |
-| Caller waits by | Blocking the thread (spin briefly, then park in the kernel) | `sync`: blocking; `async`: not waiting at all | Suspending the task, the thread is freed |
+| Caller waits by | Blocking the thread (the waiter parks in the kernel) | `sync`: blocking; `async`: not waiting at all | Suspending the task, the thread is freed |
 | API shape | Synchronous | Sync or fire-and-forget | `async` from outside |
 | Cost uncontended | Lowest (tens of nanoseconds) | Higher (block capture, queue machinery) | Higher still per hop, but no thread is blocked |
 | Reentrancy | Deadlock or trap if re-locked (unless recursive) | `sync` on the current queue deadlocks | Reentrant at every `await` |
@@ -144,7 +144,7 @@ A condition variable lets a thread sleep until another thread changes some state
 
 A deadlock is a cycle of waits. Classic iOS forms:
 
-1. `DispatchQueue.main.sync` called from the main thread, or `queue.sync` from a block already running on that serial queue. GCD detects some of these and crashes with `EXC_BAD_INSTRUCTION` in `__DISPATCH_WAIT_FOR_QUEUE__`.
+1. `DispatchQueue.main.sync` called from the main thread, or `queue.sync` from a block already running on that serial queue. GCD detects some of these and crashes with `EXC_BREAKPOINT` (`EXC_BAD_INSTRUCTION` on Intel) in `__DISPATCH_WAIT_FOR_QUEUE__`.
 2. **Lock ordering (ABBA)**: thread 1 holds A and waits for B; thread 2 holds B and waits for A.
 3. A lock held while calling out to unknown code (a delegate, a closure, a notification) which calls back into the same object.
 4. Blocking a Swift concurrency pool thread (semaphore wait, `group.wait()`) for work that needs another pool thread. The pool has about one thread per core, so a few blocked threads can starve it completely.
@@ -174,7 +174,7 @@ final class LockedCounter: @unchecked Sendable {   // safe: all access goes thro
     private var value = 0
 
     func increment() -> Int {
-        lock.withLock {          // iOS 16+; otherwise lock() / defer { unlock() }
+        lock.withLock {          // same as lock() / defer { unlock() }
             value += 1
             return value
         }
@@ -525,7 +525,7 @@ In Swift 6, a `static let` of a non-`Sendable` type is an error, because althoug
 
 ### Q13. What is the difference between `NSLock`, `NSRecursiveLock`, `@synchronized` and `os_unfair_lock`?
 
-`NSLock` is an Objective-C object wrapping a non-recursive `pthread_mutex`. It must be unlocked on the thread that locked it, and locking it twice on one thread deadlocks. `NSRecursiveLock` allows the same thread to lock repeatedly and counts the depth. `@synchronized(obj)` in Objective-C looks up a recursive mutex in a global hash table keyed by the object's address, also installs an exception handler, and is the slowest of the four; it also means any code that synchronises on the same object shares your lock. `os_unfair_lock` is a 32-bit word handled by the kernel; it is the smallest and fastest, never spins forever, donates priority, but traps on recursive locking and on unlock from a non-owner thread, and needs a stable address in Swift.
+`NSLock` is an Objective-C object wrapping a non-recursive `pthread_mutex`. It must be unlocked on the thread that locked it, and locking it twice on one thread deadlocks. `NSRecursiveLock` allows the same thread to lock repeatedly and counts the depth. `@synchronized(obj)` in Objective-C looks up a recursive mutex in a global hash table keyed by the object's address, also installs an exception handler, and is the slowest of the four; it also means any code that synchronises on the same object shares your lock. `os_unfair_lock` is a 32-bit word, locked in user space when uncontended; it is the smallest and fastest, waits in the kernel instead of spinning, donates priority, but traps on recursive locking and on unlock from a non-owner thread, and needs a stable address in Swift.
 
 All four donate priority because they track their owner. In modern Swift you mostly reach for `Mutex` (iOS 18+) or `OSAllocatedUnfairLock` (iOS 16+), which are `os_unfair_lock` with a safe API.
 
@@ -551,7 +551,7 @@ Approximate uncontended costs on a modern Apple Silicon device, as orders of mag
 | Mechanism | Uncontended cost | Under contention |
 | --- | --- | --- |
 | `Atomic` relaxed add | A few ns | Cache-line ping-pong, still no blocking |
-| `os_unfair_lock`, `Mutex`, `OSAllocatedUnfairLock` | Around 10 to 20 ns | Brief spin, then the waiter parks in the kernel |
+| `os_unfair_lock`, `Mutex`, `OSAllocatedUnfairLock` | Around 10 to 20 ns | The waiter parks in the kernel (no user-space spinning) |
 | `NSLock`, `pthread_mutex` | Around 20 to 40 ns | Same, plus Objective-C dispatch for `NSLock` |
 | `@synchronized` | Around 50 to 100 ns | Hash lookup plus recursive mutex |
 | Serial queue `sync` | Around 50 to 200 ns | Caller blocks, QoS override applies |
@@ -706,7 +706,7 @@ final class Logger: Sendable {
 }
 ```
 
-The lock protects only the buffer and is held for an append. File writes happen on a serial queue so their order is preserved, and the lock is never held during I/O. `OSAllocatedUnfairLock` makes the class `Sendable` because both the state and the result are `Sendable`.
+The lock protects only the buffer and is held for an append. File writes happen on a serial queue, so batches never interleave, and the lock is never held during I/O. Two batches taken at almost the same moment could still be enqueued in either order; if strict order matters, call `writer.async` inside the lock, which is short and does not block. `OSAllocatedUnfairLock` makes the class `Sendable` because both the state and the result are `Sendable`.
 
 ## Recap
 

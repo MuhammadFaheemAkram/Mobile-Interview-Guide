@@ -127,15 +127,15 @@ Ways to get onto the main actor:
 | --- | --- | --- |
 | Caller API | Async (`await`) | Synchronous |
 | Waiting | Suspends the task, thread is free | Blocks the thread |
-| Compiler checking | Full isolation and `Sendable` checking | Only that the class is `Sendable`; correct use of the lock is on you |
-| Holding across async work | Yes, with reentrancy | Never: must not hold across `await` |
+| Compiler checking | Full isolation and `Sendable` checking | State stored inside a `Mutex` is reachable only through `withLock`; with a separate lock (`NSLock`), correct use is on you |
+| Methods that `await` | Allowed, but the actor is released at each `await` (reentrancy) | Never hold the lock across `await` |
 | Overhead per operation | An actor hop, possibly a thread switch | Tens of nanoseconds uncontended |
 | Composes with async code | Naturally | Only for tiny synchronous sections |
 | Best for | Stateful services with async operations | Synchronous APIs, hot paths, C callbacks, state read by UI synchronously |
 
 ### Custom executors
 
-An actor can provide its own serial executor by implementing `unownedExecutor` (SE-0392). On iOS 17+, `DispatchSerialQueue` conforms to `SerialExecutor`, so an actor can run all its jobs on a specific dispatch queue. Use cases are narrow but real: a framework that delivers callbacks on a queue you choose (AVFoundation capture output, a C library that requires one thread), where you want the actor's code and those callbacks on the same queue so the callbacks can use `assumeIsolated` instead of hopping. Task executors (`withTaskExecutorPreference`, iOS 18+) are a separate, rarer tool for steering nonisolated work.
+An actor can provide its own serial executor by implementing `unownedExecutor` (SE-0392). On iOS 17+, `DispatchSerialQueue` conforms to `SerialExecutor`, so an actor can run all its jobs on a specific dispatch queue. Use cases are narrow but real: a framework that delivers callbacks on a queue you choose (AVFoundation capture output, a C library whose calls must all happen on one serial queue), where you want the actor's code and those callbacks on the same queue so the callbacks can use `assumeIsolated` instead of hopping. That last part needs iOS 18: on iOS 17 the runtime cannot recognise a plain dispatch callback as being on the actor, and `assumeIsolated` traps (SE-0424 fixed this). Task executors (`withTaskExecutorPreference`, iOS 18+) are a separate, rarer tool for steering nonisolated work.
 
 ### Default MainActor isolation (Swift 6.2)
 
@@ -227,15 +227,21 @@ actor ImageLoader {
         }
         entries[url] = .loading(task)
 
-        // 3. After the await, state may have changed: write the final entry.
+        // 3. After the await, state may have changed (`clear()` may have run),
+        //    so replace the entry only if it is still ours.
         do {
             let image = try await task.value
-            entries[url] = .ready(image)
+            if isCurrent(task, for: url) { entries[url] = .ready(image) }
             return image
         } catch {
-            entries[url] = nil                          // allow a retry later
+            if isCurrent(task, for: url) { entries[url] = nil }   // allow a retry later
             throw error
         }
+    }
+
+    private func isCurrent(_ task: Task<UIImage, Error>, for url: URL) -> Bool {
+        if case .loading(let current) = entries[url] { return current == task }
+        return false
     }
 
     func clear() {
@@ -310,7 +316,7 @@ final class SyncEngine {
 }
 ```
 
-Both classes share one isolation domain, so they call each other synchronously, and the C handle is never touched from two threads. A per-instance actor would force an `await` for every call between them.
+Both classes share one isolation domain, so they call each other synchronously, and the C handle is never touched by two threads at the same time. A per-instance actor would force an `await` for every call between them.
 
 ### `MainActor.assumeIsolated` for a main-thread delegate
 
@@ -362,6 +368,7 @@ actor CameraController {
     }
 
     /// For framework callbacks that AVFoundation delivers on `queue`.
+    /// Needs iOS 18+: on iOS 17 this check traps even on the right queue.
     nonisolated func handleCallbackOnSessionQueue() {
         assumeIsolated { isolatedSelf in
             _ = isolatedSelf.session.isRunning    // synchronous, isolated access
@@ -401,7 +408,7 @@ func refresh(cart: CartModel, data: Data) async throws {
 }
 ```
 
-Without `nonisolated` on `Item`, its `Codable` conformance would be inferred as main-actor isolated and the `@concurrent` decoder could not use it.
+Without `nonisolated` on `Item`, its `Codable` conformance would be inferred as main-actor isolated and must not be used in the `@concurrent` decoder. The compiler reports this for `decode(Item.self, from:)`; wrapped as `[Item].self`, Swift 6.4 can miss it, so do not rely on the diagnostic.
 
 ## Pitfalls and interview traps
 
@@ -432,7 +439,7 @@ Without `nonisolated` on `Item`, its `Codable` conformance would be inferred as 
 
 Actors solve shared mutable state without data races, with the compiler checking the rules. An actor's stored state is isolated: only code running on that actor can touch it, external callers must `await`, and values crossing the boundary must be `Sendable`. A data race on actor state is therefore a compile error, not a convention.
 
-A class with a lock gives mutual exclusion too, but nothing checks that every access takes the lock, and the lock blocks the calling thread while it waits. An actor suspends the caller instead, freeing the thread, and can be "held" across asynchronous work because the lock-like exclusion is per job, not per thread.
+A class with a separate lock such as `NSLock` gives mutual exclusion too, but nothing checks that every access takes the lock (`Mutex` improves this by storing the state inside the lock), and a lock blocks the calling thread while it waits. An actor suspends the caller instead, freeing the thread. Its methods can also `await`, which must never happen while holding a lock, because the actor is released at each suspension.
 
 The trade-offs run the other way as well. A lock gives a synchronous API and costs tens of nanoseconds; an actor forces callers to be async, costs a hop, and is reentrant at every `await`, so logic must be written to tolerate interleaving. I default to actors for stateful services with async operations and to `Mutex` for small synchronous state such as counters, caches read during cell configuration, or C callback bridges.
 
@@ -553,7 +560,7 @@ Prefer other tools when:
 - The API must be synchronous (UI reads during layout, protocol requirements, C callbacks): use a `final class` with a `Mutex` or an immutable `Sendable` value.
 - The state is UI state: put it on the `MainActor`, not in a separate actor that every view must await.
 - The data is immutable after creation: a `Sendable` struct needs no isolation at all.
-- The operations are tiny and very frequent: a lock is orders of magnitude cheaper than a hop.
+- The operations are tiny and very frequent: an uncontended lock is much cheaper than a hop.
 
 Also consider granularity. One giant actor serialises unrelated work and becomes a bottleneck; many tiny actors force awaits everywhere and make invariants spanning two actors impossible to hold atomically. Group state that must change together into one actor, and keep the rest separate.
 
@@ -561,7 +568,7 @@ Also consider granularity. One giant actor serialises unrelated work and becomes
 
 An actor normally uses the default serial executor on the cooperative pool. By implementing `nonisolated var unownedExecutor: UnownedSerialExecutor`, an actor can run all its jobs on an executor you provide. On iOS 17+ the practical option is a `DispatchSerialQueue`, which conforms to `SerialExecutor`, returned via `queue.asUnownedSerialExecutor()`.
 
-Use it when the actor must share a queue with something outside Swift concurrency: AVFoundation capture callbacks delivered on a queue you configure, a C library or SDK that requires all calls on one thread or queue, or blocking framework calls (`AVCaptureSession.startRunning`) that should not occupy a cooperative pool thread. Callbacks arriving on that queue can then use `assumeIsolated` to touch the actor's state synchronously without hopping.
+Use it when the actor must share a queue with something outside Swift concurrency: AVFoundation capture callbacks delivered on a queue you configure, a C library or SDK that requires all calls on one serial queue, or blocking framework calls (`AVCaptureSession.startRunning`) that should not occupy a cooperative pool thread. Callbacks arriving on that queue can then use `assumeIsolated` to touch the actor's state synchronously without hopping (iOS 18+; on iOS 17 that check traps for plain dispatch callbacks). A dispatch queue does not promise one fixed thread: a library that needs that requires a hand-written `SerialExecutor` around a thread.
 
 Costs: you lose the runtime's optimised actor switching, and a dispatch queue does not participate in the pool's thread limits, so you are back to managing queue behaviour yourself. For ordinary app state, the default executor is the right choice.
 
@@ -673,7 +680,9 @@ actor AsyncSemaphore {
         }
     }
 
-    nonisolated func withPermit<T>(_ operation: () async throws -> T) async rethrows -> T {
+    // nonisolated(nonsending), Swift 6.2+: runs on the caller's actor, so `operation`
+    // may use the caller's isolated state.
+    nonisolated(nonsending) func withPermit<T>(_ operation: () async throws -> T) async rethrows -> T {
         await acquire()
         do {
             let result = try await operation()
@@ -690,7 +699,7 @@ actor AsyncSemaphore {
 // try await uploads.withPermit { try await uploader.upload(photo) }
 ```
 
-Waiting callers suspend on a continuation, so no thread is held. A released permit goes directly to the next waiter, which keeps FIFO fairness. With Swift 6.4, `withPermit` can be written with `defer { await release() }`. A production version also handles cancellation of waiters (with `withTaskCancellationHandler` and an ID per waiter so a cancelled waiter is removed from the queue) to avoid leaking permits.
+Waiting callers suspend on a continuation, so no thread is held. A released permit goes directly to the next waiter, which keeps FIFO fairness. With Swift 6.4, `withPermit` can be written with `defer { await release() }`. A production version also handles cancellation of waiters (with `withTaskCancellationHandler` and an ID per waiter so a cancelled waiter is removed from the queue), so that cancelled callers stop waiting for a permit they no longer need.
 
 ### Problem 3: Why is this slow?
 
@@ -723,7 +732,8 @@ actor FeedStore {
     func load(from data: Data) async throws {
         let sorted = try await Self.decodeAndSort(data)   // off the actor
         posts = sorted                                    // quick swap on the actor
-        index = Dictionary(uniqueKeysWithValues: sorted.enumerated().map { ($1.id, $0) })
+        index = Dictionary(sorted.enumerated().map { ($1.id, $0) },
+                           uniquingKeysWith: { first, _ in first })   // a repeated ID must not crash
     }
 
     func post(id: Post.ID) -> Post? {
@@ -741,7 +751,7 @@ Building the index is still on the actor; for very large feeds build it inside `
 
 ## Recap
 
-- An actor isolates its state; outside code must `await`, and only `Sendable` values cross the boundary, so data races on its state are compile errors.
+- An actor isolates its state; outside code must `await`, and only `Sendable` (or transferred) values cross the boundary, so data races on its state are compile errors.
 - Actors have a serial executor (a mailbox), not a thread; jobs run one at a time on pool threads. Only `MainActor` is tied to the main thread.
 - Actors are reentrant at every `await`: never split check-and-act across a suspension, re-check after awaits, and store in-flight `Task`s to de-duplicate work.
 - `nonisolated` members cannot touch isolated state; `isolated` parameters run a function on a given actor for batching; `#isolation` and `@isolated(any)` carry the caller's or closure's isolation.

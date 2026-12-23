@@ -64,7 +64,7 @@ That gives four combinations:
 | | Serial queue | Concurrent queue |
 | --- | --- | --- |
 | `async` | Caller continues. Blocks run one at a time, in order | Caller continues. Blocks start in FIFO order, may run in parallel and finish in any order |
-| `sync` | Caller waits for everything queued before it, then its block, which usually runs on the caller's thread. Used as a lock | Caller waits only for its own block (and for any barrier in progress). Other blocks keep running in parallel |
+| `sync` | Caller waits for everything queued before it, then its block, which usually runs on the caller's thread. Used as a lock | Caller waits only for its own block (and for any barrier ahead of it). Other blocks keep running in parallel |
 
 ### Deadlocks
 
@@ -74,7 +74,7 @@ A deadlock is a cycle of waiting. With GCD the usual shapes are:
 2. **`DispatchQueue.main.sync` from the main thread.** The same cycle, with the main queue: the main thread waits for the main queue, which only the main thread can drain. It crashes the same way.
 3. **Lock-ordering cycles between queues.** Thread 1 runs on queue A and calls `B.sync`; thread 2 runs on queue B and calls `A.sync`. Neither queue is owned by the waiting thread, so nothing detects it. The app just hangs.
 4. **Main thread waits on something that needs the main thread.** The main thread calls `semaphore.wait()` (or `group.wait()`) for work whose completion handler is dispatched back to the main queue. Classic with `URLSession` configured with the main delegate queue, or with code that does `DispatchQueue.main.async { semaphore.signal() }`.
-5. **Barrier plus `sync` from inside the barrier.** A barrier block owns a concurrent queue exclusively; a `sync` onto the same queue from inside it waits for the barrier to finish.
+5. **Barrier plus `sync` from inside the barrier.** A barrier block owns a concurrent queue exclusively; a `sync` onto the same queue from inside it waits for the barrier to finish. This is detected and crashes like the first shape.
 
 ### Queue identity: `setSpecific`, `getSpecific` and why "current queue" checks fail
 
@@ -88,7 +88,7 @@ The supported tool is a queue-specific key:
 - `queue.setSpecific(key:value:)` attaches a value to a queue.
 - `DispatchQueue.getSpecific(key:)` looks it up on the current queue and then **walks the target queue chain**. So a key set on a parent queue is visible from blocks running on its children.
 
-It is better than comparing queues, but it still cannot see a queue held further up the call stack through a `sync` on an unrelated queue. The robust fix is design: do not build reentrant `sync` APIs; keep a clear "outside the queue" public API and "inside the queue" private helpers. For assertions, use `dispatchPrecondition(condition: .onQueue(q))` or `.notOnQueue(q)`, which is exact and costs nothing in release builds with `-Ounchecked`.
+It is better than comparing queues, but it still cannot see a queue held further up the call stack through a `sync` on an unrelated queue. The robust fix is design: do not build reentrant `sync` APIs; keep a clear "outside the queue" public API and "inside the queue" private helpers. For assertions, use `dispatchPrecondition(condition: .onQueue(q))` or `.notOnQueue(q)`, which follows the target chain and also sees queues held by callers waiting in `sync`. The checks stay active in normal release builds (`-O`) and are removed only with `-Ounchecked`.
 
 ### Quality of service
 
@@ -162,7 +162,7 @@ libdispatch maintains worker threads through the kernel's workqueue mechanism:
 - The **non-overcommit** global queues aim for roughly one active thread per core per QoS band. Custom concurrent queues target these.
 - The **overcommit** root queues, which custom serial queues target, may get a thread even if all cores are already busy, because a serial queue implies "someone wants this to make progress independently".
 - When a worker blocks in the kernel (semaphore, synchronous I/O, `sleep`), the workqueue can bring up another thread to keep cores busy. That is the mechanism behind thread explosion.
-- There is a per-process cap on worker threads (observed in practice at around 64). Beyond it, new blocks wait. If every worker is blocked waiting for a block that cannot get a thread, the process deadlocks.
+- There is a per-process cap on worker threads (observed in practice at around 64 for non-overcommit work; overcommit threads for serial queues can go well past that, up to around 512). Beyond it, new blocks wait. If every worker is blocked waiting for a block that cannot get a thread, the process deadlocks.
 
 The rules that follow: do not create a queue per object (thousands of queues is a design smell), do not block worker threads, and prefer a small number of well-defined queue hierarchies, one per subsystem.
 
@@ -173,7 +173,7 @@ A queue can wrap its blocks in autorelease pools:
 | Value | Behaviour |
 | --- | --- |
 | `.inherit` | Default for queues you create. Behaves like the target queue |
-| `.workItem` | Pushes and pops a pool around every block. Use for queues that call Objective-C APIs returning autoreleased objects in a loop |
+| `.workItem` | Pushes and pops a pool around every block submitted with `async`. Use for queues that call Objective-C APIs returning autoreleased objects in a loop |
 | `.never` | No pool per item. The global concurrent queues behave this way; the worker thread's pool drains at some later point |
 
 Long-lived serial queues that process images or call Foundation and UIKit APIs in a loop should use `.workItem`, or wrap each iteration in `autoreleasepool { }`, otherwise memory peaks can be large even though nothing leaks.
@@ -269,7 +269,7 @@ final class Database: @unchecked Sendable {
 
     /// Public API: callers are always outside the queue.
     func value(for id: Int) -> String? {
-        dispatchPrecondition(condition: .notOnQueue(queue)) // catches reentrancy in debug
+        dispatchPrecondition(condition: .notOnQueue(queue)) // traps on reentrant calls
         return queue.sync { rows[id] }
     }
 
@@ -373,7 +373,7 @@ Both are FIFO lists of work items; they differ in width. A serial queue starts t
 
 ### Q3. Explain sync versus async and the four combinations with serial and concurrent queues.
 
-`async` returns immediately and the block runs later; `sync` blocks the caller until the block has run. Serial plus async: blocks run one at a time in order, caller continues, the standard way to serialise writes. Serial plus sync: the caller waits for everything ahead of it and then for its block, which usually executes on the caller's own thread; it acts like taking a lock and is the standard way to read protected state. Concurrent plus async: blocks start in order and run in parallel, completion order is undefined. Concurrent plus sync: the caller waits only for its own block and any barrier currently running, while other blocks continue in parallel, which is how the reader side of a reader-writer pattern works. The common mistake is thinking `sync` means "run on that queue's thread"; it means "do not return until it has run on that queue".
+`async` returns immediately and the block runs later; `sync` blocks the caller until the block has run. Serial plus async: blocks run one at a time in order, caller continues, the standard way to serialise writes. Serial plus sync: the caller waits for everything ahead of it and then for its block, which usually executes on the caller's own thread; it acts like taking a lock and is the standard way to read protected state. Concurrent plus async: blocks start in order and run in parallel, completion order is undefined. Concurrent plus sync: the caller waits only for its own block and any barrier ahead of it, while other blocks continue in parallel, which is how the reader side of a reader-writer pattern works. The common mistake is thinking `sync` means "run on that queue's thread"; it means "do not return until it has run on that queue".
 
 ### Q4. What does Puzzle A print?
 
@@ -419,11 +419,11 @@ c.async(flags: .barrier) { c.sync { print("inner") } }
 s.async { DispatchQueue.main.sync { print("main") } }   // main thread is free
 ```
 
-1: Yes. The outer block owns the serial queue and the inner `sync` waits for it; libdispatch detects this and crashes. 2: No. A concurrent queue lets another block start while the outer one runs, so the inner block executes (on the same thread) and `inner` prints. 3: Yes. The barrier holds the concurrent queue exclusively until it returns, and the inner `sync` waits for the barrier to finish. 4: No, as long as the main thread is not itself waiting on `s`; the main thread picks up the block on its next run loop turn and the background thread then continues. It becomes a deadlock the moment the main thread does `s.sync` while that block is pending. The general rule: deadlock needs a cycle of waits, and a concurrent queue only breaks the cycle when no barrier is involved.
+1: Yes. The outer block owns the serial queue and the inner `sync` waits for it; libdispatch detects this and crashes. 2: No. A concurrent queue lets another block start while the outer one runs, so the inner block executes (on the same thread) and `inner` prints. 3: Yes. The barrier holds the concurrent queue exclusively until it returns, and the inner `sync` waits for the barrier to finish; libdispatch detects this one too and crashes. 4: No, as long as the main thread is not itself waiting on `s`; the main thread picks up the block on its next run loop turn and the background thread then continues. It becomes a deadlock the moment the main thread does `s.sync` while that block is pending. The general rule: deadlock needs a cycle of waits, and a concurrent queue only breaks the cycle when no barrier is involved.
 
 ### Q8. How do you know which queue you are on? Why was `dispatch_get_current_queue` deprecated?
 
-You usually should not need to, and when you do, use queue-specific data or a precondition. `dispatch_get_current_queue` was deprecated because "the current queue" is ambiguous: with target queues a block runs on its queue and all its ancestors simultaneously, and with nested `sync` calls a thread can hold several unrelated queues at once. Code that says "if current queue is X, run inline, else `X.sync`" deadlocks when X is held further up the stack. The supported approach is `queue.setSpecific(key:value:)` and `DispatchQueue.getSpecific(key:)`, which checks the current queue and walks its target chain, so it works with hierarchies. For assertions, `dispatchPrecondition(condition: .onQueue(queue))` is exact. The best answer adds design advice: keep public APIs always "outside the queue" and private helpers "inside", rather than building reentrant `sync` APIs. Core Data's `performAndWait` is the well-known example of a reentrant API done deliberately.
+You usually should not need to, and when you do, use queue-specific data or a precondition. `dispatch_get_current_queue` was deprecated because "the current queue" is ambiguous: with target queues a block runs on its queue and all its ancestors simultaneously, and with nested `sync` calls a thread can hold several unrelated queues at once. Code that says "if current queue is X, run inline, else `X.sync`" deadlocks when X is held further up the stack. The supported approach is `queue.setSpecific(key:value:)` and `DispatchQueue.getSpecific(key:)`, which checks the current queue and walks its target chain, so it works with hierarchies. For assertions, use `dispatchPrecondition(condition: .onQueue(queue))`, which also accounts for callers waiting in `sync`. The best answer adds design advice: keep public APIs always "outside the queue" and private helpers "inside", rather than building reentrant `sync` APIs. Core Data's `performAndWait` is the well-known example of a reentrant API done deliberately.
 
 ### Q9. What are the QoS classes and what does QoS actually change?
 
@@ -446,11 +446,11 @@ Every queue has a target, the queue into which its blocks are drained; custom qu
 
 ### Q13. How many threads does GCD use? What happens when you block them?
 
-GCD does not create a thread per queue. It requests worker threads from the kernel's workqueue mechanism, which aims for about one running thread per core per priority band for non-overcommit queues (the global concurrent queues and custom concurrent queues). Custom serial queues target overcommit root queues, which may get a thread even when cores are busy. When a worker blocks in the kernel, for example on a semaphore, a lock or synchronous I/O, the workqueue may bring up another thread to keep cores busy. Repeated blocking leads to thread explosion: dozens of threads, each with a 512 KB stack reservation, lots of context switches, and eventually the per-process cap (observed around 64 worker threads). At the cap, new blocks wait, and if the blocked threads are waiting for those blocks, the process deadlocks. The cure is not to block worker threads: use asynchronous APIs, completion handlers or async/await, and limit concurrency explicitly.
+GCD does not create a thread per queue. It requests worker threads from the kernel's workqueue mechanism, which aims for about one running thread per core per priority band for non-overcommit queues (the global concurrent queues and custom concurrent queues). Custom serial queues target overcommit root queues, which may get a thread even when cores are busy. When a worker blocks in the kernel, for example on a semaphore, a lock or synchronous I/O, the workqueue may bring up another thread to keep cores busy. Repeated blocking leads to thread explosion: dozens of threads, each with a 512 KB stack reservation, lots of context switches, and eventually the per-process cap (observed around 64 worker threads for non-overcommit queues, more for serial ones). At the cap, new blocks wait, and if the blocked threads are waiting for those blocks, the process deadlocks. The cure is not to block worker threads: use asynchronous APIs, completion handlers or async/await, and limit concurrency explicitly.
 
 ### Q14. What is `autoreleaseFrequency` and when do you set it?
 
-It controls whether a queue wraps blocks in autorelease pools. `.inherit` (the default for queues you create) follows the target queue; `.workItem` pushes and pops a pool around each block; `.never` sets no pool per item, which is how the global concurrent queues behave, so autoreleased objects created there are freed only when the worker thread's pool drains at some later point. Many Foundation, UIKit and Core Graphics calls still return autoreleased objects even when called from Swift. A serial queue that processes hundreds of images, or parses files with Foundation APIs in a loop, can reach a high memory peak and be terminated by the system even without leaks. Setting `.workItem` on such a queue, or wrapping each iteration in `autoreleasepool { }`, keeps the peak flat. It is a small detail that shows you understand memory as well as threading.
+It controls whether a queue wraps blocks in autorelease pools. `.inherit` (the default for queues you create) follows the target queue; `.workItem` pushes and pops a pool around each asynchronously submitted block; `.never` sets no pool per item, which is how the global concurrent queues behave, so autoreleased objects created there are freed only when the worker thread's pool drains at some later point. Many Foundation, UIKit and Core Graphics calls still return autoreleased objects even when called from Swift. A serial queue that processes hundreds of images, or parses files with Foundation APIs in a loop, can reach a high memory peak and be terminated by the system even without leaks. Setting `.workItem` on such a queue, or wrapping each iteration in `autoreleasepool { }`, keeps the peak flat. It is a small detail that shows you understand memory as well as threading.
 
 ### Q15. In Combine, should you use `DispatchQueue.main` or `RunLoop.main` with `receive(on:)`?
 
@@ -534,7 +534,7 @@ final class Counter: @unchecked Sendable {
 }
 ```
 
-`increment` calls `value(for:)` from inside a block that already owns the serial queue, so the inner `sync` waits on itself; libdispatch crashes with "already owned by current thread". The fix splits the API in two layers: public methods hop onto the queue exactly once, private helpers assume they are already on it, and preconditions document and enforce the contract in debug builds. The batch method also does one hop instead of one per key. In new code, an `actor` gives you the same split for free: inside the actor you call methods synchronously, from outside you `await`.
+`increment` calls `value(for:)` from inside a block that already owns the serial queue, so the inner `sync` waits on itself; libdispatch crashes with "already owned by current thread". The fix splits the API in two layers: public methods hop onto the queue exactly once, private helpers assume they are already on it, and preconditions document and enforce the contract. The batch method also does one hop instead of one per key. In new code, an `actor` gives you the same split for free: inside the actor you call methods synchronously, from outside you `await`.
 
 ### Problem 2: Bound a subsystem's thread usage
 
@@ -599,22 +599,23 @@ print("6")
 #### Solution
 
 ```swift
-// Output: 1 4 5, then 6 and 3 in either order, and 2 after 6.
+// Guaranteed: 1 4 first, then 5 before 6 before 2. Where 3 lands is a race.
 // Typical run: 1 4 5 6 3 2
 //
 // 1. queue.async enqueues block X. queue.sync enqueues block Y behind X
 //    and blocks the main thread until Y has run.
 // 2. A worker runs X: prints 1, enqueues "2" on the main queue (the main
-//    thread is blocked, so it must wait), enqueues "3" on `queue` BEHIND Y,
-//    prints 4.
+//    thread is busy, so it must wait), enqueues "3" on `queue`, prints 4.
+//    "3" is normally BEHIND Y. If the worker reaches this line before the
+//    main thread calls queue.sync, "3" is ahead of Y: 1 4 3 5 6 2.
 // 3. Y runs (on the main thread, the sync optimisation): prints 5.
-// 4. When Y finishes, the queue hands "3" to a worker thread while the
-//    main thread continues and prints 6. Those two race.
+// 4. In the normal case the queue then hands "3" to a worker thread while
+//    the main thread continues and prints 6. Those two race.
 // 5. "2" can only run once the main thread returns to its run loop,
 //    so it is always after 6. Its order relative to 3 is not guaranteed.
 ```
 
-The point being tested: `sync` waits only for what is ahead of it in the queue, blocks enqueued from inside a running block go to the back, and nothing on the main queue can run while the main thread is blocked in `sync`.
+The point being tested: `sync` waits only for what is ahead of it in the queue, blocks enqueued from inside a running block go to the back of whatever is queued at that moment, and nothing on the main queue can run while the main thread is blocked in `sync`.
 
 ## Recap
 

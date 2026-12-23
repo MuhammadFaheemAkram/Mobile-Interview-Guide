@@ -47,17 +47,17 @@ flowchart LR
 - **Global-actor-isolated classes** (`@MainActor final class ViewModel`) are `Sendable`: every access is forced onto one executor.
 - **Classes** can be `Sendable` only if they are `final`, inherit from nothing (or `NSObject`), and have only immutable `let` properties of `Sendable` types. A `let` holding a `Mutex` counts, because `Mutex` is itself `Sendable`.
 - **Functions and closures** are `Sendable` when their type is `@Sendable`.
-- **Metatypes**, `Duration`, `URL`, `String`, `Data`, numeric types and the standard collections of `Sendable` elements all conform.
+- **Metatypes** of concrete types (since Swift 6.2, a generic `T.Type` whose `T` is constrained to a protocol also needs `T: SendableMetatype`), `Duration`, `URL`, `String`, `Data`, numeric types and the standard collections of `Sendable` elements all conform.
 
 ### Implicit versus explicit conformance
 
-Non-public structs and enums get **implicit** `Sendable` conformance when their members qualify. Public types do not (unless they are `@frozen`), because inferring it would make `Sendable` part of the module's API without the author choosing it; adding a non-`Sendable` property later would silently break clients. For public types in a package you write `: Sendable` explicitly. Classes never get implicit conformance.
+Non-public structs and enums get **implicit** `Sendable` conformance when their members qualify. Public types do not (unless they are `@frozen`), because inferring it would make `Sendable` part of the module's API without the author choosing it; adding a non-`Sendable` property later would silently break clients. For public types in a package you write `: Sendable` explicitly. Classes that are not isolated to a global actor never get implicit conformance.
 
 Generic types get conditional conformance the same way: `Array<Element>` is `Sendable` where `Element: Sendable`. Your own generic wrapper should say `extension Box: Sendable where Value: Sendable {}`.
 
 ### Region-based isolation (SE-0414)
 
-Before Swift 6, any non-`Sendable` value crossing a boundary was an error, which made many correct programs fail to compile. Swift 6 runs a **flow-sensitive analysis on SIL** (after type checking) that groups non-`Sendable` values into **regions**: sets of values that might reference each other. A region is **disconnected** if nothing outside the current function can reach it, for example an object you just created. A disconnected region can be **sent** across a boundary, after which every use on the sending side is an error.
+Before Swift 6, complete checking flagged every non-`Sendable` value crossing a boundary, including in many correct programs. Swift 6 runs a **flow-sensitive analysis on SIL** (after type checking) that groups non-`Sendable` values into **regions**: sets of values that might reference each other. A region is **disconnected** if nothing outside the current function can reach it, for example an object you just created. A disconnected region can be **sent** across a boundary, after which every use on the sending side is an error.
 
 Because this analysis runs late in the pipeline, region diagnostics often appear only after you fix the type-checking errors, which surprises people during migration: the error count can go up after you fix the first batch.
 
@@ -75,8 +75,9 @@ The standard library adopted it widely. `Task.init` and `TaskGroup.addTask` take
 | | Swift 5 mode, strict concurrency `complete` | Swift 6 language mode |
 | --- | --- | --- |
 | Data-race diagnostics | Warnings | Errors |
-| Region-based isolation | On (Swift 5.10+ compiler with the feature, default with Swift 6 compiler) | On |
-| Other Swift 6 upcoming features (for example `GlobalConcurrency`, `InferSendableFromCaptures`, `DisableOutwardActorInference`, `IsolatedDefaultValues`) | Opt in one by one | On |
+| Region-based isolation | On (with a Swift 6 compiler) | On |
+| Global variable checks and isolated default values (`GlobalConcurrency`, `IsolatedDefaultValues`) | On, as warnings | On |
+| Other Swift 6 upcoming features (for example `InferSendableFromCaptures`, `DisableOutwardActorInference`) | Opt in one by one | On |
 | Dynamic actor isolation checks at boundaries with unchecked code | Off | On |
 | Use | Migration step, see the warnings without breaking the build | Target state |
 
@@ -108,6 +109,7 @@ flowchart TD
 ### Making types Sendable honestly
 
 ```swift
+import Foundation
 import Synchronization
 
 // Implicitly Sendable: internal struct, all members Sendable.
@@ -216,7 +218,7 @@ func startUpload(_ draft: sending Draft) {
 }
 ```
 
-In Swift 5.10 with complete checking, `await store.save(draft)` was already an error because `Draft` is not `Sendable`. Region-based isolation accepts it because the compiler can prove nothing else holds `draft`.
+In Swift 5.10 with complete checking, `await store.save(draft)` was flagged (a warning there, an error in Swift 6 mode without this analysis) because `Draft` is not `Sendable`. Region-based isolation accepts it because the compiler can prove nothing else holds `draft`.
 
 ### Swift 6.2: nonisolated async before and after
 
@@ -300,6 +302,7 @@ Before isolated conformances you had three bad options: make `==` `nonisolated` 
 ### Global and static variables
 
 ```swift
+import Foundation
 import Synchronization
 
 // ❌ var 'requestCount' is not concurrency-safe because it is
@@ -423,7 +426,7 @@ The compiler verifies conformance where it can: structs and enums need `Sendable
 
 ### Q2. Which types are `Sendable` implicitly, and which need you to write it?
 
-Implicit: non-public structs and enums whose stored properties or associated values are all `Sendable`; actors; classes isolated to a global actor such as `@MainActor`; tuples of `Sendable` elements; metatypes; and, since Swift 6, key path literals and method references that capture only `Sendable` values.
+Implicit: non-public structs and enums whose stored properties or associated values are all `Sendable`; actors; classes isolated to a global actor such as `@MainActor`; tuples of `Sendable` elements; metatypes of concrete types; and, since Swift 6, key path literals and method references that capture only `Sendable` values.
 
 Explicit: public structs and enums (unless `@frozen`), because inferring the conformance would quietly make it part of the module's API and a later non-`Sendable` property would break clients; all non-isolated classes, which must be `final` with `let` properties of `Sendable` types; and generic types, which usually declare a conditional conformance, `extension Box: Sendable where Value: Sendable {}`.
 
@@ -435,7 +438,7 @@ You have four options, in order of preference:
 
 1. **Turn it into an actor** if callers can tolerate `await`. The compiler then guarantees exclusive access.
 2. **Isolate it to a global actor**, usually `@MainActor`, if it is UI state. It becomes `Sendable` and every access hops to the main actor.
-3. **Keep it a final class and store state in a `Mutex`** (iOS 18+) or `OSAllocatedUnfairLock` (iOS 16+). With `Mutex` the conformance stays checked, because the only stored property is a `let` of a `Sendable` type.
+3. **Keep it a final class and store state in a `Mutex`** (iOS 18+) or `OSAllocatedUnfairLock` (iOS 16+). With either, keep the state inside the lock and the conformance stays checked, because the only stored property is a `let` of a `Sendable` type.
 4. **`@unchecked Sendable`** with manual synchronisation, for example a serial queue or `NSLock`, when you cannot use the above, typically in older code that must stay synchronous.
 
 The choice depends on the API shape: if callers are synchronous (a logger called from everywhere, a metrics counter), a lock keeps the API synchronous and avoids actor hops. If the state is touched across `await`s or by long operations, an actor fits better.
@@ -458,7 +461,7 @@ It is a lie when it is added to silence a diagnostic: a view model with `var` pr
 
 My rule for reviews: every `@unchecked Sendable` needs a comment naming the synchronisation, a test that hammers it under Thread Sanitizer, and an owner. And if the deployment target allows `Mutex`, the class usually does not need `@unchecked` at all.
 
-### Q6. What is region-based isolation? Show code that compiles in Swift 6 but not in Swift 5.10.
+### Q6. What is region-based isolation? Show code that Swift 6 accepts but Swift 5.10 flagged.
 
 Region-based isolation (SE-0414) is a flow-sensitive analysis that lets non-`Sendable` values cross isolation boundaries when the compiler can prove no one else can reach them. It groups values into regions; a value you just created is in a **disconnected** region. Sending it to an actor or a task transfers the whole region, and any later use on the sending side is an error.
 
@@ -473,12 +476,12 @@ actor OrderQueue {
 func submit(queue: OrderQueue) async {
     let order = Order()
     order.items.append("coffee")
-    await queue.enqueue(order) // Swift 5.10 complete: error. Swift 6: ok.
+    await queue.enqueue(order) // Swift 5.10 complete: warning. Swift 6: ok.
     // order.items.append("tea") // Swift 6: error, used after being sent
 }
 ```
 
-Swift 5.10 rejected the call purely because `Order` is not `Sendable`. Swift 6 accepts it because `order` was created locally and is never touched after the call. The analysis runs on SIL after type checking, which is why these diagnostics sometimes appear only once other errors are fixed.
+Swift 5.10 with complete checking warned about the call purely because `Order` is not `Sendable`. Swift 6 accepts it because `order` was created locally and is never touched after the call. The analysis runs on SIL after type checking, which is why these diagnostics sometimes appear only once other errors are fixed.
 
 ### Q7. What does `sending` mean, and how is it different from `Sendable`?
 
@@ -501,7 +504,7 @@ The standard library uses it heavily: `Task.init`, `addTask`, `CheckedContinuati
 
 ### Q8. What is the difference between Swift 6 language mode and Swift 5 mode with strict concurrency set to complete?
 
-Both run the same data-race analysis. In Swift 5 mode with `complete`, violations are **warnings** and the build still succeeds; in Swift 6 mode they are **errors**. Swift 6 mode also enables the other Swift 6 upcoming features as a bundle, such as global variable checking, inferring `Sendable` for captures and method references, removing actor inference from property wrappers, and isolated default values.
+Both run the same data-race analysis. In Swift 5 mode with `complete`, violations are **warnings** and the build still succeeds; in Swift 6 mode they are **errors**. Global variable checking and isolated default values are part of complete checking too. Swift 6 mode also enables the other Swift 6 upcoming features as a bundle, such as inferring `Sendable` for method references and key paths, and removing actor inference from property wrappers.
 
 The subtle difference is runtime behaviour. Swift 6 mode inserts **dynamic isolation checks** where isolated code meets code the compiler cannot verify, for example a `@MainActor` closure passed to an Objective-C API or a `@preconcurrency` conformance. If the callback arrives on the wrong thread, the app traps.
 

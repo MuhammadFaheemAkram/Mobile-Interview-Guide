@@ -157,8 +157,8 @@ import Foundation
 
 /// Base class for operations whose work completes in a callback.
 /// Subclasses override `execute()` and call `finish()` exactly once.
-/// Operation is already Sendable in the SDK; all mutable state here is lock-protected.
-class AsyncOperation: Operation {
+/// @unchecked Sendable: all mutable state here is lock-protected.
+class AsyncOperation: Operation, @unchecked Sendable {
     private enum State { case ready, executing, finished }
 
     private let stateLock = NSLock()
@@ -265,6 +265,8 @@ final class DownloadOperation: AsyncOperation, @unchecked Sendable {
         self.task = task
         lock.unlock()
         task.resume()
+        // cancel() may have run before `task` was stored: check again.
+        if isCancelled { task.cancel() }
     }
 
     override func cancel() {
@@ -278,7 +280,7 @@ final class DownloadOperation: AsyncOperation, @unchecked Sendable {
 ```
 
 > [!NOTE]
-> `Operation` is already `Sendable` in the SDK, so every subclass is Sendable through it and the compiler does not check the subclass's stored properties. Restating `@unchecked Sendable` on the subclass is optional; it documents for reviewers that the subclass protects its own state manually, which you must actually do (here with a lock).
+> `Operation` is already `Sendable` in the SDK, so every subclass is Sendable through it and the compiler does not check the subclass's stored properties. It does warn that the subclass must restate `@unchecked Sendable`. Restating it documents that the subclass protects its own state manually, which you must actually do (here with a lock).
 
 ### A dependent, synchronous decode operation
 
@@ -476,7 +478,7 @@ Dependencies only order operations; they do not move data. Common patterns: the 
 
 ### Q14. What happens when you suspend an operation queue?
 
-Setting `isSuspended = true` stops the queue from starting new operations. Operations already executing continue to completion; suspension never interrupts work. Pending operations stay in the queue, retained, along with everything they capture, until the queue is resumed or the operations are cancelled. That is the documented leak: a view controller that suspends its queue in `viewWillDisappear` and is then dismissed can keep its pending operations, and their captured state, alive indefinitely. Typical legitimate uses are pausing low-priority work while the user scrolls or during a critical foreground task, and a "pause uploads" feature. If the intent is "stop", cancel instead. If you suspend in response to a lifecycle event, make sure the matching resume or cancellation is guaranteed, for example in `deinit` of the owner.
+Setting `isSuspended = true` stops the queue from starting new operations. Operations already executing continue to completion; suspension never interrupts work. Pending operations stay in the queue, retained, along with everything they capture, until the queue is resumed or the operations are cancelled. That is the documented leak: a view controller that suspends its queue in `viewWillDisappear` and is then dismissed can keep its pending operations, and their captured state, alive indefinitely. Typical legitimate uses are pausing low-priority work while the user scrolls or during a critical foreground task, and a "pause uploads" feature. If the intent is "stop", cancel instead. If you suspend in response to a lifecycle event, make sure the matching resume or cancellation is guaranteed, for example in `viewDidDisappear`. The owner's `deinit` works only if the pending operations do not capture the owner strongly.
 
 ### Q15. Design an image loading pipeline with operations.
 
@@ -599,7 +601,10 @@ func runPipeline(on queue: OperationQueue, completion: @escaping @MainActor (Err
 
     let report = BlockOperation {
         // First error in the chain wins; nil means every stage succeeded.
-        let firstError = [config, user, save].lazy.compactMap(\.error).first
+        // A stage cancelled before it started never ran main(), so it recorded no error.
+        let firstError = [config, user, save].lazy.compactMap { stage -> Error? in
+            stage.error ?? (stage.isCancelled ? CancellationError() : nil)
+        }.first
         MainActor.assumeIsolated { completion(firstError) }
     }
     report.addDependency(save)

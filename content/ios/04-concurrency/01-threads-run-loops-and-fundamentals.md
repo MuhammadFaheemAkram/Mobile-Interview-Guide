@@ -54,7 +54,7 @@ UIKit, AppKit and SwiftUI views must be created, read and changed on the main th
 
 Since Swift 5.5, UIKit types such as `UIView` and `UIViewController` are annotated `@MainActor`, and since the iOS 18 SDK SwiftUI's `View` protocol is `@MainActor` too. With strict concurrency checking (and in the Swift 6 language mode) the compiler turns many main thread violations into compile-time errors instead of runtime surprises.
 
-A few UIKit-adjacent APIs are documented as safe off the main thread, for example `UIImage`, `UIColor`, `UIFont`, `UIBezierPath` and `UIGraphicsImageRenderer`. Decoding and drawing images in the background and handing the result to the main thread is a standard optimisation.
+A few UIKit-adjacent APIs are safe to use off the main thread, for example `UIImage`, `UIColor`, `UIFont`, `UIBezierPath` and `UIGraphicsImageRenderer`. Decoding and drawing images in the background and handing the result to the main thread is a standard optimisation.
 
 ### The run loop
 
@@ -70,15 +70,15 @@ flowchart TD
   RL --> M2["Mode: UITrackingRunLoopMode"]
   RL --> CM["Common modes set: default + tracking on the main thread"]
   M1 --> S0["Source0: signalled manually, e.g. UIKit event handling, performSelector"]
-  M1 --> S1["Source1: Mach port based, wakes the thread, e.g. touches from the system"]
-  M1 --> T["Timers: Timer, CADisplayLink, performSelector afterDelay"]
+  M1 --> S1["Source1: Mach port based, wakes the thread, e.g. CADisplayLink ticks"]
+  M1 --> T["Timers: Timer, performSelector afterDelay"]
   M1 --> O["Observers: entry, beforeTimers, beforeSources, beforeWaiting, afterWaiting, exit"]
 ```
 
 - A **mode** is a named set of sources, timers and observers. The run loop always runs in exactly one mode, and only items registered in that mode are serviced.
 - **Source0** sources are not port based. Someone marks them as signalled and wakes the run loop. `performSelector(onMainThread:)` and UIKit's internal event dispatch use them.
-- **Source1** sources wrap a Mach port. A message on the port wakes the thread directly. Touches arrive from the system's event server this way, and UIKit then hands them to a source0 for processing.
-- **Timers** (`Timer`, `CADisplayLink`) fire at or after their fire date, within their tolerance.
+- **Source1** sources wrap a Mach port. A message on the port wakes the thread directly. Touches reach the app this way: a private UIKit event-fetch thread receives them on a port, then signals a source0 on the main run loop for processing.
+- **Timers** (`Timer`, delayed `perform` calls) fire at or after their fire date. A `CADisplayLink` is also registered per mode, but it is driven by the display through a port, not by a run loop timer.
 - **Observers** are callbacks for run loop activities. UIKit and Core Animation are big users of them.
 
 Common modes:
@@ -117,7 +117,7 @@ Two details worth saying out loud in an interview:
 
 ### How the main run loop drives events, layout and drawing
 
-A touch on the screen travels through several processes before your code sees it. The digitiser reports to the system's HID event handling, the system decides which app is frontmost, and sends the event to that app over a Mach port. The port wakes the app's main run loop (source1), UIKit converts the raw event into a `UIEvent`, hit-tests the window, and calls your gesture recognisers or `touchesBegan`.
+A touch on the screen travels through several processes before your code sees it. The digitiser reports to the system's HID event handling, the system decides which app is frontmost, and sends the event to that app over a Mach port. In the app, a private UIKit thread receives the message (source1) and wakes the main run loop by signalling a source0. UIKit then converts the raw event into a `UIEvent`, hit-tests the window, and calls your gesture recognisers or `touchesBegan`.
 
 Your handler then changes state: `view.frame = ...`, `label.text = ...`, `setNeedsLayout()`, `setNeedsDisplay()`. None of that renders immediately. It marks layers dirty inside the thread's implicit `CATransaction`.
 
@@ -137,8 +137,8 @@ sequenceDiagram
   participant App as "UIKit and your code"
   participant CA as "Core Animation observer"
   participant RS as "Render server"
-  Sys->>RL: "Mach message: touch"
-  RL->>App: "source1, then source0: sendEvent"
+  Sys->>RL: "Mach message: touch, via UIKit event-fetch thread"
+  RL->>App: "source0: sendEvent"
   App->>App: "Change state, setNeedsLayout, setNeedsDisplay"
   RL->>CA: "beforeWaiting"
   CA->>App: "layoutSubviews, draw"
@@ -198,7 +198,7 @@ import UIKit
 final class AvatarViewController: UIViewController {
     private let imageView = UIImageView()
 
-    // Modern: the closure-free version. The decode runs off the main actor,
+    // Modern: async/await. The decode runs off the main actor,
     // the assignment back on it.
     func loadAvatar(from url: URL) {
         Task {
@@ -212,13 +212,13 @@ final class AvatarViewController: UIViewController {
     // run on the caller's actor by default.
     @concurrent
     nonisolated func decodeImage(at url: URL) async throws -> UIImage? {
-        let data = try Data(contentsOf: url)              // blocking file I/O, off main
+        let data = try Data(contentsOf: url)              // file URL: short blocking read, off main
         return UIImage(data: data)?.preparingForDisplay() // decode off main
     }
 
     // Classic GCD version that interviewers still expect you to read.
     func loadAvatarGCD(from url: URL) {
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let image = (try? Data(contentsOf: url)).flatMap(UIImage.init(data:))?
                 .preparingForDisplay()
             DispatchQueue.main.async { [weak self] in
@@ -281,7 +281,7 @@ import Foundation
 /// Logs every activity of the main run loop. Run it for a second in a debug build
 /// to see entry, timers, sources, beforeWaiting (CA commit) and sleep cycles.
 @MainActor
-func traceMainRunLoop() -> CFRunLoopObserver {
+func traceMainRunLoop() -> CFRunLoopObserver? {
     let observer = CFRunLoopObserverCreateWithHandler(
         kCFAllocatorDefault,
         CFRunLoopActivity.allActivities.rawValue,
@@ -339,7 +339,7 @@ final class LiveClockView: UIView {
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "`Thread.isMainThread` means I am on the main queue." Not always. `DispatchQueue.global().sync { }` called from the main thread usually runs the block **on the main thread** while it is not the main queue. Some frameworks check for the main queue, not the main thread. If you need queue identity, use `dispatchPrecondition(condition: .onQueue(.main))` or `MainActor.assertIsolated()`.
+> "`Thread.isMainThread` means I am on the main queue." Not always. `DispatchQueue.global().sync { }` called from the main thread usually runs the block **on the main thread** while it is not the main queue. Some frameworks check for the main queue, not the main thread. If you need queue identity, put a key on the main queue with `setSpecific` and read it with `DispatchQueue.getSpecific`. `dispatchPrecondition(condition: .onQueue(.main))` and `MainActor.assertIsolated()` do not see the difference: both pass inside that `sync` block.
 
 > [!TRAP]
 > "The run loop is a thread." It is not. It is a loop object that a thread runs. A thread can exist without ever running its run loop, and then timers, `perform(_:)` blocks and port-based delegates on that thread never fire.
@@ -348,7 +348,7 @@ final class LiveClockView: UIView {
 > "A `Timer` fires exactly on time." It fires at the first run loop iteration after its fire date, within its tolerance, and only in the modes it is registered in. If the thread is busy, the timer fires late; if it misses a whole interval, a repeating timer skips that tick rather than firing twice. Compute elapsed time from a fixed deadline instead of counting ticks.
 
 > [!WARNING]
-> `Timer` and `CADisplayLink` strongly retain their target (or block captures). A repeating timer that targets `self` keeps the view controller alive forever. Invalidate it in `viewWillDisappear` or use the block API with `[weak self]`.
+> `Timer` and `CADisplayLink` strongly retain their target (or block captures). A repeating timer that targets `self` keeps the view controller alive forever. Invalidate it in `viewWillDisappear` or, for `Timer`, use the block API with `[weak self]`.
 
 > [!TRAP]
 > "Calling `setNeedsLayout()` lays out the view." It only marks it dirty. Layout happens in the Core Animation commit at the end of the run loop turn, or immediately if you call `layoutIfNeeded()`.
@@ -357,7 +357,7 @@ final class LiveClockView: UIView {
 > Blocking the main thread is not only a frame drop. If the app does not respond to system events at launch, on resume or on suspension within the allowed time, the system watchdog terminates it with the `0x8badf00d` exception code. Synchronous network calls, large disk reads and semaphore waits on the main thread at launch are the usual causes.
 
 > [!TRAP]
-> "Async means another thread." `DispatchQueue.main.async` runs later, on the **same** main thread. An `async` function called from the main actor runs on the main actor unless it is nonisolated and opts into the concurrent pool. Asynchrony is about when, not where.
+> "Async means another thread." `DispatchQueue.main.async` runs later, on the **same** main thread. A `@MainActor` async function stays on the main thread before and after every `await`. Only code that is not isolated to the main actor can run elsewhere: `@concurrent` functions, other actors, and, without the approachable concurrency settings, plain `nonisolated` async functions. Asynchrony is about when, not where.
 
 ## Interview questions
 
@@ -394,7 +394,7 @@ A mode is a named collection of sources, timers and observers; running the loop 
 
 ### Q7. Walk me through what happens between a tap and the pixels changing.
 
-The system's event server receives the touch from the hardware, determines the frontmost app and sends the event to its main thread over a Mach port. That message wakes the main run loop (a source1). UIKit turns it into a `UIEvent`, hit-tests the window, runs gesture recognisers and calls your action. Your code changes state, which only marks layers as needing layout or display inside the thread's implicit `CATransaction`. When the run loop has no more work and is about to sleep, Core Animation's `beforeWaiting` observer commits the transaction: it runs `layoutSubviews` top down (Auto Layout solves here), then `draw(_:)` for dirty layers, decodes images if needed, and sends the encoded layer tree to the render server process. The render server composites the frame on the GPU and presents it at the next vsync. If your action handler takes too long, the commit is late and frames are dropped.
+The system's event server receives the touch from the hardware, determines the frontmost app and sends the event to it over a Mach port. A private UIKit thread receives the message (a source1) and wakes the main run loop by signalling a source0. UIKit turns the event into a `UIEvent`, hit-tests the window, runs gesture recognisers and calls your action. Your code changes state, which only marks layers as needing layout or display inside the thread's implicit `CATransaction`. When the run loop has no more work and is about to sleep, Core Animation's `beforeWaiting` observer commits the transaction: it runs `layoutSubviews` top down (Auto Layout solves here), then `draw(_:)` for dirty layers, decodes images if needed, and sends the encoded layer tree to the render server process. The render server composites the frame on the GPU and presents it at the next vsync. If your action handler takes too long, the commit is late and frames are dropped.
 
 ### Q8. What does `setNeedsLayout` do versus `layoutIfNeeded`?
 
@@ -414,7 +414,7 @@ It is a dynamic library that Xcode loads when you run with the diagnostic enable
 
 ### Q12. Is `Thread.isMainThread` the same as being on the main queue?
 
-No. The main queue always runs on the main thread, but the main thread can also run work that is not on the main queue. The most common case: calling `someQueue.sync { }` from the main thread usually executes the block on the main thread as an optimisation, so inside it `Thread.isMainThread` is true while the current queue is `someQueue`. Code that dispatches based on `isMainThread` (for example "if main thread, run inline, else dispatch to main") can then run main-queue-only code while the main queue is not draining. Some frameworks have historically asserted on the main queue rather than the main thread. Use `dispatchPrecondition(condition: .onQueue(.main))` to assert queue identity, or rely on `@MainActor` isolation and `MainActor.assertIsolated()` in modern code.
+No. The main queue always runs on the main thread, but the main thread can also run work that is not on the main queue. The most common case: calling `someQueue.sync { }` from the main thread usually executes the block on the main thread as an optimisation, so inside it `Thread.isMainThread` is true while the current queue is `someQueue`. Code that dispatches based on `isMainThread` (for example "if main thread, run inline, else dispatch to main") can then run main-queue-only code inside another queue's block. Some frameworks have historically asserted on the main queue rather than the main thread. To tell them apart, set a `DispatchSpecificKey` on the main queue and check `DispatchQueue.getSpecific(key:)`. `dispatchPrecondition(condition: .onQueue(.main))` also passes in this case, because the main thread owns the main queue while it waits in `sync`, and so does `MainActor.assertIsolated()`. In modern code, rely on `@MainActor` isolation so the question does not come up.
 
 ### Q13. Choose a tool: Thread, GCD, OperationQueue or Swift Concurrency?
 
@@ -422,7 +422,7 @@ My default for new code is Swift Concurrency: async functions for I/O, task grou
 
 ### Q14. Why do autoreleased objects matter on background threads?
 
-In Objective-C based APIs, many methods return autoreleased objects that are released when the enclosing autorelease pool drains. On the main thread, UIKit's run loop observers push and pop a pool every iteration, so memory is reclaimed regularly. On a background thread you control, nothing drains a pool until the thread or the queue's work item ends. A loop that processes 10,000 images through `UIImage` or Core Image APIs can grow memory into hundreds of megabytes and get the app killed for memory. The fix is `autoreleasepool { }` around each iteration, or a dispatch queue created with `autoreleaseFrequency: .workItem` so each block runs inside its own pool. Pure Swift objects use ARC without autorelease, but bridged Foundation and UIKit calls still produce autoreleased objects, so the issue is real in Swift too.
+In Objective-C based APIs, many methods return autoreleased objects that are released when the enclosing autorelease pool drains. On the main thread, UIKit's run loop observers push and pop a pool every iteration, so memory is reclaimed regularly. On a background thread you control, nothing drains the pool until the thread exits, and on a GCD global queue it drains at some unspecified later point. A loop that processes 10,000 images through `UIImage` or Core Image APIs can grow memory into hundreds of megabytes and get the app killed for memory. The fix is `autoreleasepool { }` around each iteration, or a dispatch queue created with `autoreleaseFrequency: .workItem` so each block runs inside its own pool. Pure Swift objects use ARC without autorelease, but bridged Foundation and UIKit calls still produce autoreleased objects, so the issue is real in Swift too.
 
 ### Q15. How would you detect and diagnose main thread hangs in production?
 
@@ -506,9 +506,11 @@ final class MainThreadHangDetector: @unchecked Sendable {
     }
 
     private func check() {
-        let now = DispatchTime.now().uptimeNanoseconds
         let threshold = thresholdNanos
         let elapsed: UInt64? = state.withLock { s in
+            // Read inside the lock: an earlier `now` could be smaller than
+            // `busySince`, and the UInt64 subtraction would trap.
+            let now = DispatchTime.now().uptimeNanoseconds
             guard let since = s.busySince, !s.reported, now - since >= threshold else {
                 return nil
             }
@@ -626,7 +628,7 @@ final class CountdownController {
 }
 ```
 
-Three bugs are avoided: the default-mode timer that pauses while scrolling (fixed with `.common`), drift from counting ticks (fixed by deriving from the deadline), and wrong values after backgrounding (timers do not fire while the app is suspended, but the next render reads the real time). Firing every 0.5 seconds keeps the displayed second boundary accurate within half a second. Call `stop()` when the screen disappears, because the run loop retains the timer and the timer keeps its block alive. If the deadline must also resist users changing the device clock, take it from the server and measure with a monotonic clock (`ContinuousClock` or `DispatchTime`) instead of `Date`.
+Three bugs are avoided: the default-mode timer that pauses while scrolling (fixed with `.common`), drift from counting ticks (fixed by deriving from the deadline), and wrong values after backgrounding (timers do not fire while the app is suspended, but the next render reads the real time). Firing every 0.5 seconds keeps the displayed second boundary accurate within half a second. Call `stop()` when the screen disappears, because the run loop retains the timer and the timer keeps its block alive. If the deadline must also resist users changing the device clock, take it from the server and measure with `ContinuousClock` instead of `Date` (not `DispatchTime`, which pauses while the device sleeps).
 
 ## Recap
 
@@ -637,5 +639,5 @@ Three bugs are avoided: the default-mode timer that pauses while scrolling (fixe
 - The main dispatch queue is drained by the main run loop in the common modes; `RunLoop.main.perform` without modes uses the default mode only.
 - `setNeedsLayout` and `setNeedsDisplay` only mark dirty; the Core Animation `beforeWaiting` observer does layout, display and commit to the render server.
 - Thread explosion comes from blocking pooled threads; Swift Concurrency never grows its pool, so never block inside async code.
-- `Thread.isMainThread` is not main-queue identity; use `dispatchPrecondition` or `@MainActor`.
+- `Thread.isMainThread` is not main-queue identity; use a queue-specific key if you must check, or `@MainActor`.
 - Tools: Main Thread Checker for UIKit misuse, Thread Sanitizer for races, Thread Performance Checker for inversions, Organizer and MetricKit for hangs (250 ms or more).

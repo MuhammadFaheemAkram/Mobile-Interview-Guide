@@ -59,7 +59,7 @@ The Swift language mode (`5` or `6`) and the strict concurrency level are set pe
 | GCD, Operation or Combine | Swift concurrency | Notes |
 | --- | --- | --- |
 | `DispatchQueue.main.async { }` | Make the function `@MainActor`, or `Task { @MainActor in }` from sync code | Inside async code, a `@MainActor` call is just `await` |
-| `DispatchQueue.global().async { }` | `Task { }`, or a `@concurrent` function | `Task.detached` only when you must drop the caller's isolation and priority |
+| `DispatchQueue.global().async { }` | A `@concurrent` function, or `Task { }` from nonisolated code | On the main actor, `Task { }` stays on the main actor; `Task.detached` only when you must drop the caller's isolation and priority |
 | Serial queue guarding state | `actor` | Watch reentrancy and ordering |
 | Serial queue for short synchronous reads | `Mutex` (iOS 18+) or `OSAllocatedUnfairLock` (iOS 16+) | Keeps callers synchronous |
 | Concurrent queue with barrier writes | `actor` or `Mutex` | Reader parallelism rarely matters for app-level state |
@@ -97,8 +97,8 @@ public final class ProfileService: Sendable {
         try await client.get("/users/\(id)")
     }
 
-    // Old API kept for Objective-C and not-yet-migrated callers.
-    // `renamed:` makes Xcode offer a fix-it at call sites in async contexts.
+    // Old API kept for callers that have not migrated yet.
+    // `renamed:` makes the compiler suggest the async version at call sites in async contexts.
     @available(*, deprecated, renamed: "profile(id:)")
     public func profile(id: User.ID, completion: @escaping @Sendable (Result<Profile, any Error>) -> Void) {
         Task {
@@ -170,7 +170,9 @@ func loadDashboard(completion: @escaping (Dashboard) -> Void) {
     var feed: [Post] = []
     var alerts: [Alert] = []
     group.enter()
-    api.feed { feed = $0; group.leave() }      // ❌ data race if callbacks run on different queues
+    // ❌ Shared variables written from callbacks. Safe here only because each callback has
+    // its own variable; two callbacks appending to one array would be a data race.
+    api.feed { feed = $0; group.leave() }
     group.enter()
     api.alerts { alerts = $0; group.leave() }
     group.notify(queue: .main) { completion(Dashboard(feed: feed, alerts: alerts)) }
@@ -196,7 +198,7 @@ func loadThumbnails(for ids: [Post.ID]) async throws -> [Thumbnail] {
 }
 ```
 
-Differences worth saying out loud: the group version propagates the first error and cancels the siblings, which `DispatchGroup` never did; cancelling the parent cancels the children; and the compiler checks that results are not written from several threads, which the original code got wrong.
+Differences worth saying out loud: the group version propagates the first error and cancels the siblings, which `DispatchGroup` never did; cancelling the parent cancels the children; and the compiler checks that results are not written from several threads, which the original code left to the programmer.
 
 ### Step 4: replace semaphores
 
@@ -524,7 +526,7 @@ actor CountingLoader: DataLoader {
 > "An actor is a drop-in replacement for a serial queue." It is reentrant at every `await` and does not guarantee FIFO order across callers. A `check, await, act` sequence that was safe inside one serial-queue block is a race inside an actor method. Re-check state after each `await`, or record the in-flight work before the first `await`, as the image pipeline does.
 
 > [!WARNING]
-> `semaphore.wait()`, `group.wait()`, `queue.sync` onto a busy queue, `Thread.sleep` and synchronous network calls inside async code block a cooperative thread. With a few of them in flight, the pool is exhausted and everything that needs it stops. Some blocking APIs are annotated `noasync` and produce a warning in async contexts, but most are not, so code review and the strict pool environment variable are your detectors.
+> `semaphore.wait()`, `group.wait()`, `queue.sync` onto a busy queue, `Thread.sleep` and synchronous network calls inside async code block a cooperative thread. With a few of them in flight, the pool is exhausted and everything that needs it stops. Some blocking APIs are annotated `noasync` and produce a warning in async contexts (an error in Swift 6 mode), but most are not, so code review and the strict pool environment variable are your detectors.
 
 > [!TRAP]
 > "Wrap it in `Task { }` and it runs in the background." From a `@MainActor` context, `Task { }` inherits the main actor. The closure body runs on the main thread; only the parts that `await` other isolations leave it. CPU work inside it still blocks the UI. Use a `@concurrent` function for the heavy part.
@@ -592,7 +594,7 @@ Use an actor when operations are inherently async (they touch the network or dis
 
 Four things improve and one thing needs care.
 
-Improvements: **errors** propagate, with a throwing group the first error cancels the remaining children and is rethrown; **cancellation** of the parent cancels all children; **results** are returned through the group instead of being written to shared variables from callbacks, which removes the data race most `DispatchGroup` code had; and **lifetime** is structured, the group cannot return while children are still running.
+Improvements: **errors** propagate, with a throwing group the first error cancels the remaining children and is rethrown; **cancellation** of the parent cancels all children; **results** are returned through the group instead of being written to shared variables from callbacks, which removes the data race you get when several callbacks append to one array; and **lifetime** is structured, the group cannot return while children are still running.
 
 The thing that needs care is that scope: the group waits for every child before returning, even after an error or cancellation. A child that ignores cancellation (a legacy blocking call, a continuation without a cancellation handler) holds the whole operation open. So the conversion usually comes with making the leaf operations cancellation-aware.
 
@@ -624,7 +626,7 @@ Where the result must come back to synchronous code, the code shape changes: ins
 
 ### Q10. How do you keep completion-handler APIs working for Objective-C and unmigrated callers?
 
-I make the async version the implementation and the completion-handler version a thin wrapper that starts a `Task`, awaits the async function and calls the completion with a `Result`. The wrapper is marked `@available(*, deprecated, renamed: "newName(...)")`, which gives callers a fix-it and lets me count remaining call sites with the compiler.
+I make the async version the implementation and the completion-handler version a thin wrapper that starts a `Task`, awaits the async function and calls the completion with a `Result`. The wrapper is marked `@available(*, deprecated, renamed: "newName(...)")`, which points callers at the replacement and lets me count remaining call sites with the compiler.
 
 For Objective-C callers, the opposite direction is automatic: an `@objc` async method is exposed to Objective-C as a method with a completion handler, and Objective-C methods with a trailing completion block are imported to Swift as `async`. I still check which queue the completion arrives on, because Objective-C callers often assume the main thread; if they do, the wrapper calls the completion from a `@MainActor` context.
 

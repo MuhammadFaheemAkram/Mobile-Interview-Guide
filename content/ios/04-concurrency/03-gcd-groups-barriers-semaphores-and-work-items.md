@@ -127,7 +127,7 @@ Lifecycle rules that cause crashes in production:
 
 - **`asyncAfter(deadline:)`** submits the block after at least the delay. `DispatchTime` is based on the monotonic clock that **does not advance while the device sleeps**; `asyncAfter(wallDeadline:)` with `DispatchWallTime` follows the wall clock and does count sleep. You cannot cancel a plain block; schedule a `DispatchWorkItem` if you need to.
 - **`DispatchQueue.concurrentPerform(iterations:execute:)`** is a synchronous parallel for loop. The calling thread participates and libdispatch adds worker threads up to about the number of active cores at the caller's QoS. It returns when every iteration has finished. Give it many more iterations than cores (or a stride of work per iteration) so the load balances, and keep each iteration large enough to beat the scheduling overhead. Never call it from the main thread for long work: the main thread is one of the participants and is blocked until the loop ends.
-- **`DispatchIO`** creates a channel over a file descriptor (`.stream` or `.random`) and reads or writes in chunks, calling your handler several times with partial data and a `done` flag. Water marks (`setLimit(lowWater:highWater:)`) control chunk size. It does not block threads while waiting on the disk. In modern code `URL.resourceBytes` and `FileHandle.bytes` (iOS 15+) give async sequences that cover most of the same needs.
+- **`DispatchIO`** creates a channel over a file descriptor (`.stream` or `.random`) and reads or writes in chunks, calling your handler several times with partial data and a `done` flag. Water marks (`setLimit(lowWater:highWater:)`) control chunk size. Any blocking disk reads happen on its own internal queues, not on your threads. In modern code `URL.resourceBytes` and `FileHandle.bytes` (iOS 15+) give async sequences that cover most of the same needs.
 
 ### Mapping to Swift Concurrency
 
@@ -443,6 +443,7 @@ final class FileWatcher: @unchecked Sendable {
     private let url: URL
     private let queue = DispatchQueue(label: "com.example.file-watcher", qos: .utility)
     private var source: DispatchSourceFileSystemObject? // only touched on `queue`
+    private var isWatching = false                      // only touched on `queue`
     private let onChange: @Sendable () -> Void
 
     init(url: URL, onChange: @escaping @Sendable () -> Void) {
@@ -450,16 +451,26 @@ final class FileWatcher: @unchecked Sendable {
         self.onChange = onChange
     }
 
-    func start() { queue.async { self.attach() } }
+    deinit { source?.cancel() } // runs the cancel handler, which closes the descriptor
+
+    func start() {
+        queue.async {
+            self.isWatching = true
+            self.attach()
+        }
+    }
 
     func stop() {
         queue.async {
+            self.isWatching = false
             self.source?.cancel()
             self.source = nil
         }
     }
 
     private func attach() {
+        // Ignore a second start() and a delayed re-attach after stop().
+        guard isWatching, source == nil else { return }
         let fd = url.withUnsafeFileSystemRepresentation { open($0!, O_EVTONLY) }
         guard fd >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(
@@ -634,7 +645,7 @@ Map each primitive to its structured equivalent and migrate from the leaves up. 
 
 ## Problem solving
 
-### Problem 1: Fetch with a timeout using a group
+### Problem 1: Fetch with a timeout using a work item
 
 Using only GCD, call a completion-handler API and deliver either its result or a timeout error after 5 seconds, whichever comes first, exactly once, on the main queue. Do not block any thread.
 
@@ -659,7 +670,8 @@ func fetch(withTimeout seconds: Double,
         return true
     }
 
-    let timeout = DispatchWorkItem {
+    // DispatchWorkItem is not Sendable, but cancel() is safe from any thread.
+    nonisolated(unsafe) let timeout = DispatchWorkItem {
         guard claim() else { return }
         MainActor.assumeIsolated { completion(.failure(FetchError.timedOut)) }
     }
@@ -675,7 +687,7 @@ func fetch(withTimeout seconds: Double,
 }
 ```
 
-The race between "result arrives" and "timeout fires" is settled by `claim()`, which flips a flag under a lock so only one side delivers. The timeout is a work item, so a successful result cancels it. Nothing blocks: `group.wait(timeout:)` would also work, but only by parking a thread for up to five seconds. The structured version is a task group with two children (the operation and a `Task.sleep`) where the first to finish wins and `cancelAll()` stops the other.
+The race between "result arrives" and "timeout fires" is settled by `claim()`, which flips a flag under a lock so only one side delivers. The timeout is a work item, so a successful result cancels it. Nothing blocks: a group with `wait(timeout:)` would also work, but only by parking a thread for up to five seconds. The structured version is a task group with two children (the operation and a `Task.sleep`) where the first to finish wins and `cancelAll()` stops the other.
 
 ### Problem 2: A bounded parallel downloader with a group and a semaphore
 

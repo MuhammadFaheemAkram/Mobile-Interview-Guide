@@ -34,7 +34,7 @@ This topic is a workbook. The first half recaps the ordering rules that decide e
 | Blocks on a concurrent queue | Nothing about relative order |
 | `queue.sync` | The block finishes before `sync` returns; on a serial queue it runs after everything already queued |
 | `sync` onto the serial queue you are already on | Deadlock; libdispatch usually detects it and traps |
-| `Task { }` created on an actor (for example the main actor) | Inherits the actor; cannot start until the current job suspends or returns |
+| `Task { }` created on the main actor | Inherits the actor; cannot start until the current job suspends or returns. In an `actor` type the same holds only if the closure uses `self`; otherwise the task runs on the concurrent pool |
 | Two `Task { }` from nonisolated code | Run on the concurrent pool, no relative order |
 | Calls into one actor from different tasks | One at a time, but no FIFO guarantee |
 | An actor method suspended at `await` | Other calls may run on the actor (reentrancy) |
@@ -58,7 +58,7 @@ flowchart TD
   C --> E["Code continues until it checks"]
   D --> E
   E --> F{"Checks?"}
-  F -- "Task.sleep, URLSession, checkCancellation" --> G["Throws CancellationError"]
+  F -- "Task.sleep, URLSession, checkCancellation" --> G["Throws CancellationError, or URLError.cancelled from URLSession"]
   F -- "Task.isCancelled" --> H["Your code decides"]
   F -- "Never checks" --> I["Runs to completion"]
 ```
@@ -190,7 +190,7 @@ queue.async {
 
 It prints `A`, then deadlocks. The outer block occupies the serial queue. `queue.sync` enqueues `B` and waits for it, but `B` cannot start until the outer block finishes, which is waiting for `B`. libdispatch detects `sync` onto the queue the current thread already owns and usually traps with a crash in `__DISPATCH_WAIT_FOR_QUEUE__` rather than hanging silently.
 
-The same bug in its most famous form is `DispatchQueue.main.sync { }` called from the main thread. Fixes: use `async` for the inner call, or check whether you are already on the queue (with `dispatchPrecondition` or by structuring code so it never re-enters). With a concurrent queue the code would print `A B C`, because the inner block can run alongside the outer one.
+The same bug in its most famous form is `DispatchQueue.main.sync { }` called from the main thread. Fixes: use `async` for the inner call, or structure the code so it never re-enters the queue (`dispatchPrecondition(condition: .notOnQueue(queue))` documents and enforces that). With a concurrent queue the code would print `A B C`, because the inner block can run alongside the outer one.
 
 ### Q4. What does this print when run on the main thread?
 
@@ -260,7 +260,7 @@ Any order. `A`, `B` and `C` can appear in all six permutations.
 
 `demo` is synchronous and nonisolated, so the tasks inherit no actor: they are scheduled on the global concurrent executor and may start on other threads immediately, in parallel with each other and with the rest of `demo`. Nothing orders `A` relative to `B`, and nothing stops either from printing before `C`.
 
-Compare with Q5 and Q6: on an actor, a new task cannot start before the current job yields. Off any actor, it can. If the order matters, do the work in one task sequentially, or send events through a single `AsyncStream` consumer.
+Compare with Q5 and Q6: on the main actor, a new task cannot start before the current job yields. Off any actor, it can. If the order matters, do the work in one task sequentially, or send events through a single `AsyncStream` consumer.
 
 ### Q8. What does this print?
 
@@ -491,6 +491,7 @@ Write a view model for a search screen. Typing should trigger a search only afte
 #### Solution
 
 ```swift
+import Foundation
 import Observation
 
 struct SearchClient: Sendable {
@@ -523,6 +524,7 @@ final class SearchViewModel {
         let query = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard query.count >= 2 else {
             results = []
+            errorMessage = nil
             isLoading = false
             return
         }
@@ -547,6 +549,7 @@ final class SearchViewModel {
     func cancel() {
         searchTask?.cancel()
         searchTask = nil
+        isLoading = false
     }
 }
 ```
@@ -585,6 +588,7 @@ final class Throttler {
 
     func submit(_ action: @escaping @MainActor () -> Void) {
         guard let lastFire, clock.now < lastFire.advanced(by: interval) else {
+            cancel()                       // drop an older trailing call that has not run yet
             fire(action)                   // leading edge: run immediately
             return
         }
@@ -638,6 +642,7 @@ struct Token: Sendable, Equatable {
 }
 
 protocol AuthRemote: Sendable {
+    /// Throws `AuthError.sessionExpired` when the server rejects the refresh token.
     func refresh(using refreshToken: String) async throws -> (access: Token, refresh: String)
 }
 
@@ -678,12 +683,11 @@ actor TokenManager {
                 self.refreshToken = result.refresh
                 self.current = result.access
                 return result.access
-            } catch let error as URLError {
-                throw error                  // offline or timeout: keep the session, let callers retry
-            } catch {
+            } catch AuthError.sessionExpired {
                 self.current = nil           // refresh token rejected: the session is over
                 throw AuthError.sessionExpired
             }
+            // Any other error (offline, timeout, 5xx) propagates: keep the session, let callers retry.
         }
         refreshTask = task  // registered before the first await: reentrant callers join it
         return try await task.value
@@ -925,7 +929,7 @@ func downloadAll(
 
 This is the sliding-window pattern: never more than `maxConcurrent` children exist, and memory stays bounded because pending URLs are not turned into tasks up front. If any fetch throws, `group.next()` rethrows, the group cancels the remaining downloads as the scope exits, and the error propagates. Results carry their index because a group yields in completion order.
 
-Variations: to tolerate failures, return `Result<Data, any Error>` per index instead of throwing; to report progress, call a `@Sendable` progress closure or update a `@MainActor` model after each completion; if results are not needed (uploads), use `withThrowingDiscardingTaskGroup` (iOS 17+), which frees each child's resources as soon as it finishes. Choose the concurrency limit from the server's limits and the radio: four to six parallel requests is a typical sweet spot on cellular.
+Variations: to tolerate failures, return `Result<Data, any Error>` per index instead of throwing; to report progress, call a `@Sendable` progress closure or update a `@MainActor` model after each completion; if results are not needed (uploads), keep the same window with `Void` children. `withThrowingDiscardingTaskGroup` (iOS 17+) frees each child as soon as it finishes, but it has no `next()`, so it cannot drive a sliding window. Choose the concurrency limit from the server's limits and the radio: four to six parallel requests is a typical sweet spot on cellular.
 
 ### Problem 8: Producer and consumer with `AsyncStream`
 
@@ -1051,11 +1055,10 @@ struct OrderDetailsView: View {
     }
 
     var body: some View {
-        content
+        ZStack { content } // stable container, so the task is not tied to one branch of the switch
             // Runs on appear, restarts (cancelling the old run) when orderID changes,
             // and is cancelled when the view disappears.
             .task(id: orderID) { await model.load(id: orderID) }
-            .refreshable { await model.load(id: orderID) }
     }
 
     @ViewBuilder private var content: some View {
@@ -1098,7 +1101,7 @@ final class OrderDetailsViewController: UIViewController {
 }
 ```
 
-Why the `isCancelled` check after a successful `await`: the API might not check cancellation, or the response may already be decoded when cancellation arrives. Without the check, a slow response for order A lands after the screen switched to order B. A model that owns its own task (like the search model in Problem 1) is the alternative when several views or user actions can trigger loads; then the model cancels its previous task in `load` itself. In Swift 6.2 an `isolated deinit` can cancel such a stored task when the model is released.
+Why the `isCancelled` check after a successful `await`: the API might not check cancellation, or the response may already be decoded when cancellation arrives. Without the check, a slow response for order A lands after the screen switched to order B. A model that owns its own task (like the search model in Problem 1) is the alternative when several views or user actions can trigger loads; then the model cancels its previous task in `load` itself. In Swift 6.2 an `isolated deinit` can cancel such a stored task when the model is released, provided the task does not capture the model strongly.
 
 ### Problem 10: Periodic polling
 
@@ -1142,6 +1145,7 @@ final class DeliveryTracker {
             } catch is CancellationError {
                 return
             } catch {
+                guard !Task.isCancelled else { return }  // URLSession throws URLError.cancelled
                 isStale = true                           // keep showing the last status
                 delay = min(delay * 2, .seconds(60))     // back off while failing
             }
@@ -1177,7 +1181,7 @@ The senior follow-up is whether to poll at all. For live tracking at scale, a se
 ## Recap
 
 - Serial queues are FIFO; concurrent queues promise no order; `sync` onto your own serial queue deadlocks.
-- A `Task` created on an actor cannot start before the current job suspends; tasks from nonisolated code run in parallel with no order.
+- A `Task` created on the main actor cannot start before the current job suspends; tasks from nonisolated code run in parallel with no order.
 - Actors run one job at a time but are reentrant at `await` and not FIFO across tasks.
 - `async let` starts children immediately, observes errors only when awaited, and cancels plus awaits unawaited children at scope exit.
 - Task groups yield in completion order and wait for every child before returning.

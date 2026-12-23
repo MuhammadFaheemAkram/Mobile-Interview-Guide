@@ -39,7 +39,7 @@ The dotted edge matters: a `Task {}` created inside a structured task is a new r
 
 ### Why children are cheap
 
-Because a child cannot outlive its parent's scope, the runtime can allocate child task records from the parent's task allocator, which behaves like a stack. `async let` children in particular are allocated in the parent's async frame. No reference counting of task handles is needed and there are no escaping closures to manage. This is also why a task group cannot escape its `with...TaskGroup` closure: the group is an `inout` parameter you are not allowed to store.
+Because a child cannot outlive its parent's scope, the runtime can allocate `async let` child tasks from the parent's task allocator, which behaves like a stack, instead of the heap. Your code never holds or stores a task handle for a child. The scope rule is also why a task group cannot escape its `with...TaskGroup` closure: the group is an `inout` parameter you are not allowed to store.
 
 ### `async let`
 
@@ -49,7 +49,7 @@ async let b = fetchB()   // starts now, in parallel with a
 let result = try await combine(a, b)   // awaits a, then b
 ```
 
-- The child starts immediately when the `async let` line executes. The initializer runs in its own child task, so it can call async functions and capture only `Sendable` values.
+- The child starts immediately when the `async let` line executes. The initializer runs in its own child task, so it can call async functions, and anything it captures must be `Sendable` or not used again by the parent while the child may be running.
 - Reading the variable requires `await` (and `try` if the initializer throws).
 - **If the scope ends without awaiting it** (early return, a thrown error, or you simply never read it), the child is **implicitly cancelled and then awaited**. The scope still waits for it to finish. Its result and error are discarded.
 - `async let` cannot be captured by escaping closures, cannot be declared in a loop to create N tasks, and cannot be stored in a property.
@@ -77,7 +77,7 @@ Key API surface:
 | `addTaskUnlessCancelled` | Adds only if the group is not cancelled; returns `Bool` |
 | `next()` | Awaits the next completed child, in completion order. `nil` when empty |
 | `for await` / `for try await` | Iterates `next()` until empty |
-| `waitForAll()` | Awaits all children; for throwing groups, rethrows the first error it sees |
+| `waitForAll()` | Awaits **all** remaining children; in a throwing group it then rethrows the first error, but it does not cancel the siblings while it waits |
 | `cancelAll()` | Cancels all current children; tasks added later are also cancelled |
 | `isCancelled`, `isEmpty` | Query the group |
 
@@ -88,7 +88,7 @@ Since Swift 6.1 (SE-0442), the child result type can often be inferred, so `with
 This is where candidates make mistakes:
 
 - A child that throws **does not** immediately affect the group. Its error is stored as that child's result.
-- The error surfaces only when you consume that result with `next()`, `for try await`, or `waitForAll()`.
+- The error surfaces only when you consume that result with `next()`, `for try await`, or `waitForAll()`. `waitForAll()` rethrows only after every child has finished, so it is not fail-fast.
 - When the error propagates out of the body (you rethrow it, or let `for try await` throw), the group **cancels all remaining children and awaits them** before `withThrowingTaskGroup` rethrows. That is how siblings get cancelled.
 - If the body returns normally without consuming the results, the group implicitly awaits the remaining children and **discards their errors**. A throwing group whose body never calls `next()` swallows failures.
 
@@ -124,7 +124,7 @@ await RequestContext.$traceID.withValue(UUID().uuidString) {
 
 Swift has no built-in timeout for an arbitrary async operation in the current releases. The standard pattern is a **race in a task group**: add the operation and a sleeping child, take whichever finishes first, cancel the other.
 
-The catch: the group cannot return until **all** children finish. If the operation ignores cancellation, the timeout fires, the group cancels the operation, and then waits for it anyway. A timeout only works for cancellation-aware work. A `withDeadline` API is going through Swift Evolution review (SE-0526) to standardise this; treat it as not yet available.
+The catch: the group cannot return until **all** children finish. If the operation ignores cancellation, the timeout fires, the group cancels the operation, and then waits for it anyway. A timeout only works for cancellation-aware work. A standard `withDeadline` function (SE-0526) was accepted in 2026, but it is not in Swift 6.4, and it is also cooperative: it cancels the operation, it cannot kill it.
 
 ### Comparison: `async let` versus task groups
 
@@ -134,7 +134,7 @@ The catch: the group cannot return until **all** children finish. If the operati
 | Result types | Each can differ | One child result type (use an enum to mix) | `Void` only |
 | Result order | Whatever order you await | Completion order from `next()` | Not collected |
 | Fail-fast on error | No: errors surface in await order | Yes, if you consume with `next()` and rethrow | Yes, automatically |
-| Limiting concurrency | Not possible | Sliding window | Possible with a counter |
+| Limiting concurrency | Not possible | Sliding window | Not built in (no `next()`); needs an async semaphore |
 | Memory for finished children | Freed with the scope | Kept until consumed | Freed immediately |
 | Typical use | "Load profile and feed in parallel" | "Load 50 thumbnails, at most 4 at a time" | Connection handlers, long-lived listeners |
 
@@ -276,7 +276,7 @@ struct APIClient: Sendable {
     func get(_ url: URL) async throws -> Data {
         var request = URLRequest(url: url)
         request.setValue(Trace.id, forHTTPHeaderField: "X-Trace-ID")
-        logger.debug("GET \(url) trace=\(Trace.id)")
+        logger.debug("GET \(url) trace=\(Trace.id, privacy: .public)")
         return try await session.data(for: request).0
     }
 }
@@ -337,13 +337,13 @@ func syncPhotos(_ uploader: Uploader) async throws {
 > "An `async let` you never await is fire-and-forget." No. When the scope ends, the child is cancelled and then **awaited**. `async let _ = analytics.send(event)` at the end of a function cancels the send and makes the function wait for it to stop. For true fire-and-forget, use `Task {}` deliberately.
 
 > [!TRAP]
-> "`try await (a, b)` fails as soon as either fails." Tuple elements are awaited left to right. If `b` fails after 50 ms and `a` takes 10 seconds, you wait the full 10 seconds before the error is seen and `a` is cancelled. When fail-fast matters, use a throwing task group and consume with `next()`.
+> "`try await (a, b)` fails as soon as either fails." Tuple elements are awaited left to right. If `b` fails after 50 ms and `a` takes 10 seconds, you wait the full 10 seconds before the error is seen. When fail-fast matters, use a throwing task group and consume with `next()`.
 
 > [!TRAP]
 > "A throwing task group throws when a child throws." Only when you consume that child's result. A body that adds tasks and returns without calling `next()`, iterating, or calling `waitForAll()` silently discards every child error.
 
 > [!WARNING]
-> Children cannot mutate captured local variables: `var results = []; group.addTask { results.append(x) }` is a compile error, because child closures are `@Sendable` and run concurrently. Return values from children and collect them in the body, which runs in the parent task and can mutate locals freely.
+> Children cannot mutate captured local variables: `var results = []; group.addTask { results.append(x) }` is an error in Swift 6 mode, because the child closures run concurrently and would share the variable (Swift 5 mode may accept it, and then it is a data race). Return values from children and collect them in the body, which runs in the parent task and can mutate locals freely.
 
 > [!TRAP]
 > "A timeout cancels the operation, so the function returns on time." Only if the operation cooperates. The group waits for every child, so a non-cancellable operation delays the timeout until it finishes. Make sure the wrapped work checks cancellation, or bridge it with `withTaskCancellationHandler`.
@@ -378,7 +378,7 @@ When the `async let` line executes, a child task starts immediately and runs its
 
 If the scope ends without awaiting the variable, whether by an early `return`, a thrown error, or simply never reading it, the runtime **cancels** the child and then **awaits** it. The function does not return until the child has actually stopped; its result or error is discarded. So `async let` can never leak work, but an unawaited one costs you its run time, minus whatever it saves by checking cancellation.
 
-`async let` is limited to a fixed number of children known at compile time, its variables cannot be captured by escaping closures or stored, and the initialiser can only capture `Sendable` values.
+`async let` is limited to a fixed number of children known at compile time, its variables cannot be captured by escaping closures or stored, and whatever the initialiser captures must be `Sendable` or not used by the parent while the child runs.
 
 ### Q4. What does this print?
 
@@ -413,9 +413,11 @@ Two fixes. Order the awaits so the more likely failure or the cheaper call comes
 try await withThrowingTaskGroup(of: Void.self) { group in
     group.addTask { try await validateCoupon() }
     group.addTask { try await reserveStock() }
-    try await group.waitForAll()   // throws on the first failure, cancels the other
+    for try await _ in group {}    // throws on the first failure, cancels the other
 }
 ```
+
+Do not use `waitForAll()` here: it waits for every child to finish before it rethrows the first error.
 
 ### Q6. When do you use `async let` and when a task group?
 
@@ -442,7 +444,7 @@ try await withThrowingTaskGroup(of: (Int, Data).self) { group in
 }
 ```
 
-The body runs in the parent task, so mutating `slots` there is safe; the children only return values. Alternatives are collecting into a dictionary keyed by ID, or sorting afterwards. Note what you should not do: append to a shared array from inside the children. That does not compile in Swift 6 because child closures are `@Sendable`, and before Swift 6 it was a data race.
+The body runs in the parent task, so mutating `slots` there is safe; the children only return values. Alternatives are collecting into a dictionary keyed by ID, or sorting afterwards. Note what you should not do: append to a shared array from inside the children. That does not compile in Swift 6 mode because the child closures would share the variable, and in Swift 5 mode it can compile and be a data race.
 
 ### Q8. How do you limit the number of concurrent child tasks?
 
@@ -454,7 +456,7 @@ An alternative is an actor-based semaphore that suspends rather than blocks, use
 
 ### Q9. How do errors propagate in `withThrowingTaskGroup`, and when are siblings cancelled?
 
-A child's error is stored as its result. Nothing happens to the group until the body consumes that result through `next()`, `for try await`, or `waitForAll()`, which rethrows it in the body. If the body lets the error propagate (or throws any error of its own), the group cancels all remaining children, awaits them, and then rethrows from `withThrowingTaskGroup`. That is how siblings are cancelled.
+A child's error is stored as its result. Nothing happens to the group until the body consumes that result through `next()`, `for try await`, or `waitForAll()`, which rethrows it in the body (`waitForAll()` only after every child has finished). If the body lets the error propagate (or throws any error of its own), the group cancels all remaining children, awaits them, and then rethrows from `withThrowingTaskGroup`. That is how siblings are cancelled.
 
 If the body catches the error, the group continues and the siblings keep running; you can decide per error. If the body returns normally without consuming all results, the group implicitly awaits the remaining children and discards their results and errors.
 
@@ -490,11 +492,11 @@ Race the operation against a sleep in a throwing task group: add both as childre
 
 The catch is that the group cannot finish until every child finishes. If the operation does not respond to cancellation (a synchronous CPU loop, or a bridged callback API with no cancellation handler), the timeout error is produced on time, but `withTimeout` only returns once the operation completes anyway. So timeouts require cancellation-aware work, and callback bridges must use `withTaskCancellationHandler` to cancel the underlying operation.
 
-Two more details: the operation closure must be `@Sendable` because it runs in a child task, and for network calls you may prefer URLSession's own `timeoutInterval` because it frees the connection immediately. A standard `withDeadline` function has been proposed (SE-0526) and is still in review, so production code uses the race pattern.
+Two more details: the operation closure must be `@Sendable` because it runs in a child task, and for network calls also set URLSession's own limits: `timeoutInterval` is an idle timeout that restarts whenever data arrives, and `timeoutIntervalForResource` caps the whole transfer. A standard `withDeadline` function has been accepted (SE-0526) but is not in Swift 6.4, so production code still uses the race pattern.
 
 ### Q14. Why can't a child task append to a local array declared outside the group?
 
-Because child task closures are `@Sendable`: they may run concurrently on different threads, so capturing a mutable local variable by reference would allow a data race. The compiler rejects "mutation of captured var in concurrently-executing code".
+Because child tasks may run concurrently on different threads, so capturing a mutable local variable by reference would allow a data race. In Swift 6 mode the compiler rejects it: `addTask` takes a `sending` closure, and the error says that passing the closure "risks causing data races" because it captures a mutable `var`. (With a `@Sendable` closure the message is "mutation of captured var in concurrently-executing code".)
 
 The design intent is that children produce values and the parent aggregates them. The group body runs in the parent task, one statement at a time, so it can mutate local variables safely while iterating over results. This also makes the data flow explicit: each child's output is a return value you can test, not a side effect on shared state.
 
@@ -515,7 +517,7 @@ Structure: one task tied to the screen (SwiftUI `.task`, or a stored handle in a
 Details that make it senior: give secondary widgets lower priority with `addTask(priority: .utility)`; bind a trace ID as a task-local so the six requests are correlated in logs; cap fan-out if widgets themselves fan out; cache last good data so a failed widget shows stale content with a retry affordance instead of an error; and rely on structure for teardown: leaving the screen cancels the root task, which cancels every widget request.
 
 > [!SENIOR]
-> The interview signal here is choosing per-child `Result` over fail-fast, explaining why `async let` would make the whole screen wait for the slowest widget, and tying the task's lifetime to the view. Mention how you would measure it: a signpost per widget and a "time to first widget" metric.
+> The interview signal here is choosing per-child `Result` over fail-fast, explaining why awaiting six `async let` values together would make the whole screen wait for the slowest widget, and tying the task's lifetime to the view. Mention how you would measure it: a signpost per widget and a "time to first widget" metric.
 
 ## Problem solving
 
@@ -533,7 +535,14 @@ struct AllMirrorsFailed: Error {
 func fetchFromFastestMirror(_ mirrors: [URL], session: URLSession = .shared) async throws -> Data {
     try await withThrowingTaskGroup(of: Data.self) { group in
         for url in mirrors {
-            group.addTask { try await session.data(from: url).0 }
+            group.addTask {
+                let (data, response) = try await session.data(from: url)
+                // A 404 or 500 does not throw: treat it as a failure, not as the winner.
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                    throw URLError(.badServerResponse)
+                }
+                return data
+            }
         }
         var errors: [Error] = []
         while !group.isEmpty {
@@ -563,7 +572,7 @@ Process 500 photos with at most 3 concurrent uploads. Report progress to a main-
 enum UploadFailure: Error { case unauthorized, other(Error) }
 
 @MainActor
-protocol UploadProgressSink: AnyObject {
+protocol UploadProgressSink: AnyObject, Sendable {
     func didComplete(_ count: Int, of total: Int)
     func didSkip(_ photo: Photo.ID, error: Error)
 }
@@ -625,6 +634,7 @@ group.addTask {
 }
 // ...
 while let (id, result) = try await group.next() {
+    try Task.checkCancellation()     // screen gone: stop instead of "skipping" the rest
     completed += 1
     if case .failure(let failure) = result {
         if case .unauthorized = failure { throw failure }
@@ -689,4 +699,4 @@ func refreshAll(_ accounts: [Account]) async {
 - Limit concurrency with a sliding window; children produce values and the body aggregates them.
 - Discarding groups free finished children immediately and auto-cancel on the first error: use them for long-lived listeners.
 - `@TaskLocal` values flow to children and `Task {}`, not to `Task.detached`; use them for trace IDs and test context.
-- Timeouts race the operation against a sleep in a group and only work for cancellation-aware work; `withDeadline` (SE-0526) is still in review. Swift 6.4 allows `await` in `defer` for async cleanup.
+- Timeouts race the operation against a sleep in a group and only work for cancellation-aware work; `withDeadline` (SE-0526) is accepted but not in Swift 6.4. Swift 6.4 allows `await` in `defer` for async cleanup.

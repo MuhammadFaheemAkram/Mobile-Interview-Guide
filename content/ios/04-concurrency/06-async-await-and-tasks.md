@@ -73,7 +73,7 @@ When code with one isolation calls an `await` into code with another, the task *
 
 ```swift
 struct ImageDecoder {
-    // Swift 6.2+: runs on the caller's actor (main actor if called from the UI).
+    // With approachable concurrency: runs on the caller's actor (main actor if called from the UI).
     func metadata(of data: Data) async -> ImageMetadata { ImageMetadata(data) }
 
     // Explicitly off the caller's actor, on the cooperative pool.
@@ -93,7 +93,7 @@ A task owns: a priority, a cancellation flag, task-local values, an optional nam
 
 What each creation API inherits:
 
-| | `Task { }` | `Task.detached { }` | `Task.immediate { }` (Swift 6.2) |
+| | `Task { }` | `Task.detached { }` | `Task.immediate { }` (Swift 6.2, iOS 26+) |
 | --- | --- | --- | --- |
 | Actor isolation | Inherits the enclosing context's isolation | None (nonisolated, global executor) | Inherits, like `Task {}` |
 | Priority | Inherits the current task's priority, or the thread's QoS | Not inherited (default unless you pass one) | Inherits |
@@ -113,7 +113,7 @@ The runtime **escalates** priority to fix inversions automatically:
 - Awaiting a task's `value` from a higher-priority task raises the awaited task (and its child tasks) to the waiter's priority.
 - Enqueuing a high-priority job on an actor that is running a low-priority job escalates the actor, so its current job runs at the higher priority.
 
-Escalation only goes up and lasts until the task finishes. Swift 6.2 added APIs to react to escalation and trigger it manually (SE-0462), which matter mostly for library authors bridging their own scheduling. Priority is a hint for scheduling between threads; it does **not** reorder jobs already queued on a serial executor such as the main actor.
+Escalation only goes up and lasts until the task finishes. Swift 6.2 added APIs to react to escalation and trigger it manually (SE-0462), which matter mostly for library authors bridging their own scheduling. Priority is a hint for scheduling between threads; it does **not** reorder jobs already queued on the main actor, which drains in FIFO order. A default `actor` is different: it may run a higher-priority job before earlier ones.
 
 ### Task names
 
@@ -128,11 +128,11 @@ Cancelling a task sets a flag. Nothing is interrupted. The task's code must chec
 - Many system APIs check for you: `Task.sleep` throws `CancellationError`, `URLSession.data(for:)` throws `URLError(.cancelled)`, `AsyncStream` iteration ends.
 - `withTaskCancellationHandler(operation:onCancel:)` runs a closure **immediately** when the task is cancelled, concurrently with the operation, so you can cancel an underlying callback-based operation. If the task is already cancelled when you enter it, `onCancel` runs straight away, before the operation starts.
 - Cancellation propagates **down** to child tasks (structured), never up, and never into unstructured tasks created inside.
-- Swift 6.4 adds `withTaskCancellationShield { ... }` (SE-0504): inside the shield, `Task.isCancelled` reads `false`, so cleanup that must finish (flushing a file, sending a "session ended" event) is not cut short by APIs that check cancellation. The real flag is restored when the shield ends.
+- Swift 6.4 adds `withTaskCancellationShield { ... }` (SE-0504, iOS 27+): inside the shield, `Task.isCancelled` reads `false`, so cleanup that must finish (flushing a file, sending a "session ended" event) is not cut short by APIs that check cancellation. The real flag is restored when the shield ends.
 
 ### `Task.value`, `Task.result` and unobserved errors
 
-A `Task<Success, Failure>` handle lets you `await task.value` (rethrows the error) or `await task.result` (a `Result`). If nobody awaits a throwing task, its error is **silently dropped**. `Task {}` with a throwing body compiles without `try` at the creation site, which is why error handling must live inside the closure for fire-and-forget tasks.
+A `Task<Success, Failure>` handle lets you `await task.value` (rethrows the error) or `await task.result` (a `Result`). If nobody awaits a throwing task, its error is **silently dropped**. `Task {}` with a throwing body compiles without `try` at the creation site (since Swift 6.4 the compiler at least warns if you ignore the handle of a throwing task, SE-0520), which is why error handling must live inside the closure for fire-and-forget tasks.
 
 ### Async properties, subscripts and `async let`
 
@@ -177,9 +177,10 @@ final class ProfileViewController: UIViewController {   // UIViewController is @
             do {
                 let profile = try await api.loadProfile()   // suspends; main thread is free
                 render(profile)                              // back on the main actor
-            } catch is CancellationError {
-                // screen went away; nothing to show
             } catch {
+                // Cancelled: the screen went away. URLSession reports this as
+                // URLError(.cancelled), not CancellationError, so check the task.
+                guard !Task.isCancelled else { return }
                 showError(error)
             }
         }
@@ -199,6 +200,7 @@ final class ProfileViewController: UIViewController {   // UIViewController is @
 ### Search as you type with a cancellable task handle
 
 ```swift
+import Foundation
 import Observation
 
 @MainActor
@@ -225,9 +227,9 @@ final class SearchViewModel {
                 try Task.checkCancellation()        // a newer query arrived while we waited
                 results = items
                 errorMessage = nil
-            } catch is CancellationError {
-                // superseded by a newer query
             } catch {
+                // Superseded by a newer query (CancellationError or URLError(.cancelled)).
+                guard !Task.isCancelled else { return }
                 errorMessage = error.localizedDescription
             }
         }
@@ -341,7 +343,7 @@ func runSession(_ session: RecordingSession) async throws {
 > "Errors in `Task {}` crash the app if not handled." They do not. They are stored in the task and silently discarded if nobody awaits `value`. Catch inside fire-and-forget tasks and log.
 
 > [!TRAP]
-> Assuming code after `await` resumes on the same thread. Unless the function is isolated to the main actor (the only actor with a fixed thread), it can resume on any pool thread. Thread-local storage, `Thread.current` and "am I on thread X" checks are meaningless in async code; Swift 6 marks `Thread.current` unavailable from async contexts for that reason.
+> Assuming code after `await` resumes on the same thread. Unless the function is isolated to the main actor (the only built-in actor with a fixed thread), it can resume on any pool thread. Thread-local storage, `Thread.current` and "am I on thread X" checks are meaningless in async code; Swift 6 marks `Thread.current` unavailable from async contexts for that reason.
 
 ## Interview questions
 
@@ -386,13 +388,13 @@ Use `Task {}` almost always. To get heavy work off the main actor, keep `Task {}
 
 ### Q6. What is `Task.immediate` and when would you use it?
 
-`Task.immediate` (Swift 6.2, SE-0472) creates an unstructured task that starts running **synchronously** on the current executor, inside the call that created it, until its first real suspension. A normal `Task {}` is enqueued and runs later, after the current synchronous code finishes.
+`Task.immediate` (Swift 6.2, iOS 26+, SE-0472) creates an unstructured task that starts running **synchronously** on the current executor, inside the call that created it, until its first real suspension. A normal `Task {}` is enqueued and runs later, after the current synchronous code finishes.
 
 ```swift
 @MainActor func buttonTapped() {
     Task.immediate {
         isLoading = true                 // happens before buttonTapped returns
-        await model.reload()             // first suspension: buttonTapped returns here
+        await model.reload()             // if this suspends, buttonTapped returns here
         isLoading = false
     }
 }
@@ -467,7 +469,7 @@ The lesson: cancelled tasks still run. Every task body that does meaningful work
 
 ### Q12. What happens to an error thrown inside `Task {}` that nobody awaits?
 
-It is stored in the task's result and discarded when the task is released. The compiler does not force a `try` at the creation site, because `Task.init` accepts a throwing closure and produces a `Task<Success, Error>`. No crash, no log, no warning at runtime.
+It is stored in the task's result and discarded when the task is released. The compiler does not force a `try` at the creation site, because `Task.init` accepts a throwing closure and produces a `Task<Success, Error>`. At runtime there is no crash, no log and no warning. Since Swift 6.4 (SE-0520) the compiler warns when you ignore the handle of a throwing task; older compilers say nothing.
 
 So for fire-and-forget tasks the error handling must be inside the closure: `do`/`catch`, log, and update UI state. If you keep the handle and someone awaits `task.value`, the error is rethrown there, and `task.result` gives a `Result` without throwing. A team convention I like: fire-and-forget tasks are always `Task<Void, Never>`, so the compiler forces the body to handle every error.
 
@@ -485,7 +487,7 @@ Fixes: store the task and cancel it when the screen disappears; in SwiftUI use `
 
 Escalation fixes inversions automatically. When a higher-priority task awaits a lower-priority task's value, the awaited task and its children are raised to the waiter's priority. When a high-priority job is enqueued on an actor running low-priority work, the actor is escalated. Escalation only goes up and stays until the task finishes. Swift 6.2 added APIs to observe and trigger escalation (SE-0462) for code that manages its own scheduling.
 
-Priority influences which thread runs and in what order the pool picks ready jobs. It does not reorder jobs already queued on a serial executor such as the main actor, and it does not make code faster. Most app code should leave the default and only lower priority for prefetching, indexing or analytics.
+Priority influences which thread runs and in what order the pool picks ready jobs. It does not reorder jobs already queued on the main actor (FIFO), although a default `actor` may pick a higher-priority job first, and it does not make code faster. Most app code should leave the default and only lower priority for prefetching, indexing or analytics.
 
 ### Q15. Why use `async let` or a task group instead of creating several `Task {}` for parallel work?
 
@@ -520,14 +522,15 @@ Five recurring ones:
 
 ## Problem solving
 
-### Problem 1: A timeout-aware, cancellable polling loop
+### Problem 1: A cancellable polling loop
 
 Write `poll(every:until:)` that calls an async `check()` repeatedly until it returns a value, waits the given interval between attempts, stops promptly when the task is cancelled, and never blocks a thread.
 
 #### Solution
 
 ```swift
-func poll<Value: Sendable>(
+// nonisolated(nonsending): runs on the caller's actor, so `check` may use main-actor state.
+nonisolated(nonsending) func poll<Value: Sendable>(
     every interval: Duration,
     until check: () async throws -> Value?
 ) async throws -> Value {
@@ -599,7 +602,7 @@ final class FeedViewModel: ObservableObject {
 }
 ```
 
-`Post` must be `Sendable` to cross into the `@concurrent` function and back. The `guard let self` is inside the loop body, so the strong reference lasts only for one iteration.
+`Post` must be `Sendable` to cross into the `@concurrent` function and back (and `nonisolated` if the module defaults to `MainActor` isolation). The `guard let self` is inside the loop body, so the strong reference lasts only for one iteration.
 
 ### Problem 3: Predict and fix the hang
 
@@ -622,7 +625,7 @@ It is called from `application(_:didFinishLaunchingWithOptions:)`. What happens?
 
 #### Solution
 
-The app hangs forever on launch. `didFinishLaunching` runs on the main thread, and `semaphore.wait()` blocks it. Wherever the `Task` starts, it must hop to the main actor to call the `@MainActor` service, and the main thread is blocked waiting for that task: a deadlock. Even if the service were not main-actor bound, the semaphore gives no priority donation, the main thread would be stalled for a network round trip, and the system watchdog terminates apps that block launch for too long. Swift 6 also rejects the snippet at compile time, because the task mutates the captured `var result` from concurrently executing code, which is a hint that the design is wrong.
+The app hangs forever on launch. `didFinishLaunching` runs on the main thread, and `semaphore.wait()` blocks it. Wherever the `Task` starts, it must hop to the main actor to call the `@MainActor` service, and the main thread is blocked waiting for that task: a deadlock. Even if the service were not main-actor bound, the semaphore gives no priority donation, the main thread would be stalled for a network round trip, and the system watchdog terminates apps that block launch for too long. With nonisolated default isolation, Swift 6 mode also rejects the snippet at compile time, because the task writes the captured `var result` while the caller still uses it. With `MainActor` default isolation it compiles without a warning and still hangs.
 
 Fix: do not make it synchronous. Show a launch state and load asynchronously:
 

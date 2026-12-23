@@ -54,7 +54,7 @@ The standard library ships lazy operators on every `AsyncSequence`: `map`, `comp
 
 ### Inside `AsyncStream`
 
-`AsyncStream` is a push-to-pull adapter. The producer side is a `Continuation` (which is `Sendable`, so any thread or callback may hold it). The consumer side is the stream's iterator. Internally a lock protects three things: a buffer, at most one suspended consumer, and a terminal state.
+`AsyncStream` is a push-to-pull adapter. The producer side is a `Continuation` (which is `Sendable`, so any thread or callback may hold it). The consumer side is the stream's iterator. Internally a lock protects three things: a buffer, the suspended consumer if there is one, and a terminal state.
 
 ```mermaid
 sequenceDiagram
@@ -77,8 +77,8 @@ Key consequences:
 
 - `yield` never suspends. If no consumer is waiting, the value goes into the buffer according to the **buffering policy**, or is dropped. There is no back pressure.
 - `finish()` lets buffered values drain, then the iterator returns `nil`.
-- If the consuming task is cancelled, the stream terminates: `next()` returns `nil`, later `yield` calls return `.terminated`, and `onTermination` runs with `.cancelled`.
-- The storage allows only one suspended `next()` at a time. Two tasks iterating the same stream concurrently is a programmer error that traps at runtime.
+- If the consuming task is cancelled while iterating, the stream terminates: `onTermination` runs with `.cancelled`, later `yield` calls return `.terminated`, and `next()` returns `nil` once any values already in the buffer are drained.
+- It is designed for one consumer. Two tasks iterating the same `AsyncStream` do not both see every value: the values are split between them. `AsyncThrowingStream` is stricter: a second `next()` while one is already suspended traps at runtime ("attempt to await next() on more than one task").
 
 ### Buffering policies
 
@@ -94,7 +94,7 @@ Key consequences:
 
 `yield` returns a `YieldResult`: `.enqueued(remaining:)` with the free buffer slots, `.dropped(element)` when the policy discarded something, or `.terminated` when the stream is finished or its consumer is gone. Producers rarely check it, but it is the right signal to stop an expensive upstream (stop the sensor, close the socket) when the consumer has left.
 
-`onTermination` is a `@Sendable` closure called **exactly once**, with `.finished` (or `.finished(error)` for the throwing variant) or `.cancelled`. It fires when the producer calls `finish`, when the consuming task is cancelled, or when the stream and its iterator are deallocated without finishing. It is where you tear down the underlying resource. Set it before you start the producer, because a termination that happens before you assign it will not call a handler assigned later.
+`onTermination` is a `@Sendable` closure called **exactly once**, with `.finished` (or `.finished(error)` for the throwing variant) or `.cancelled`. It fires when the producer calls `finish`, when the consuming task is cancelled, or when the stream and its iterator are deallocated without finishing (also reported as `.cancelled`). It is where you tear down the underlying resource. Set it before you start the producer, because a termination that happens before you assign it will not call a handler assigned later.
 
 ### Continuations
 
@@ -120,19 +120,20 @@ struct Countdown: AsyncSequence {
     let interval: Duration
 
     struct AsyncIterator: AsyncIteratorProtocol {
+        let start: Int
         var current: Int
         let interval: Duration
 
         mutating func next() async throws -> Int? {
             guard current >= 0 else { return nil }
-            if current != 0 { try await Task.sleep(for: interval) } // throws on cancellation
+            if current != start { try await Task.sleep(for: interval) } // throws on cancellation
             defer { current -= 1 }
             return current
         }
     }
 
     func makeAsyncIterator() -> AsyncIterator {
-        AsyncIterator(current: from, interval: interval)
+        AsyncIterator(start: from, current: from, interval: interval)
     }
 }
 
@@ -209,6 +210,8 @@ final class LocationFeed: NSObject, CLLocationManagerDelegate {
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didFailWithError error: any Error) {
+        // locationUnknown is temporary: Core Location keeps trying.
+        if (error as? CLError)?.code == .locationUnknown { return }
         continuation.finish()
     }
 }
@@ -381,6 +384,7 @@ Other operators you should be able to name: `throttle(for:latest:)`, `merge`, `c
 ### Multicasting: one producer, many consumers
 
 ```swift
+import Foundation
 import Synchronization
 
 final class Broadcaster<Element: Sendable>: Sendable {
@@ -400,8 +404,9 @@ final class Broadcaster<Element: Sendable>: Sendable {
     }
 
     func send(_ value: Element) {
-        // Copy out, then yield outside the lock: yield and finish can trigger
-        // onTermination, which takes the same lock.
+        // Copy out, then yield outside the lock to keep the critical section short.
+        // For finish() this is essential: it runs onTermination synchronously,
+        // which takes the same lock.
         let targets = subscribers.withLock { Array($0.values) }
         for continuation in targets { continuation.yield(value) }
     }
@@ -421,7 +426,7 @@ Each subscriber gets its own stream with its own buffer, so a slow screen drops 
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "Two views can both iterate the same `AsyncStream`." They cannot. `AsyncStream` is unicast: one buffer, one waiting consumer. Two concurrent iterations trap at runtime. Sequential iterations share one buffer, so each value goes to only one of them. Multicast needs a broadcaster that creates one stream per subscriber.
+> "Two views can both iterate the same `AsyncStream`." Not usefully. `AsyncStream` is unicast: all iterators share one buffer, so each value goes to only one of them and each view sees a random part of the data. With `AsyncThrowingStream`, two concurrent iterations trap at runtime. Multicast needs a broadcaster that creates one stream per subscriber.
 
 > [!TRAP]
 > "`yield` waits for the consumer." It never suspends. With the default `.unbounded` policy a fast producer and a slow consumer grow memory without limit. Choose a bounded policy or use `AsyncChannel` when you need real back pressure.
@@ -433,7 +438,7 @@ Each subscriber gets its own stream with its own buffer, so a slow screen drops 
 > "Cancelling the task cancels the wrapped operation." Not for continuations. The suspended task does not wake up on cancellation. You must add `withTaskCancellationHandler` and cancel the underlying work, which then resumes the continuation with an error.
 
 > [!WARNING]
-> Calling `continuation.finish()` or `yield` while holding a lock that `onTermination` also takes deadlocks, because termination handlers can run synchronously inside those calls. Copy what you need out of the lock first.
+> Calling `continuation.finish()` (or cancelling the consuming task) while holding a lock that `onTermination` also takes deadlocks, because the termination handler runs synchronously inside that call. Copy what you need out of the lock first.
 
 > [!TRAP]
 > "A `for await` loop in `Task { }` stops when the screen closes." An unstructured task keeps running until the sequence ends or someone cancels it, and it usually captures `self` strongly. Use SwiftUI's `.task` modifier, or store the task and cancel it in `viewDidDisappear`, or capture `self` weakly inside the loop body.
@@ -488,7 +493,7 @@ The general rule: the policy expresses what is allowed to be lost. If nothing is
 
 `yield` returns `YieldResult`: `.enqueued(remaining:)` when the value was delivered or buffered, `.dropped(element)` when the buffering policy discarded a value (the new one for `bufferingOldest`, the oldest for `bufferingNewest`), and `.terminated` when the stream has finished or its consumer is gone.
 
-`onTermination` runs exactly once, in three situations: the producer calls `finish` (`.finished`), the consuming task is cancelled (`.cancelled`), or the stream and iterator are deallocated without finishing. It may run on any thread, possibly synchronously inside `finish` or `yield`, so it must be `@Sendable` and must not take a lock the caller might hold.
+`onTermination` runs exactly once, in three situations: the producer calls `finish` (`.finished`), the consuming task is cancelled (`.cancelled`), or the stream and iterator are deallocated without finishing (also `.cancelled`). It may run on any thread, synchronously inside `finish()` or the task's `cancel()`, so it must be `@Sendable` and must not take a lock the caller might hold.
 
 In practice `onTermination` is where you stop the expensive upstream: cancel the `NWPathMonitor`, stop location updates, close the socket. Checking `.terminated` on `yield` is the second line of defence for producers that keep running in a loop.
 
@@ -524,9 +529,9 @@ The legacy API's own cancel usually reports an error through its completion, whi
 
 ### Q10. Two screens iterate the same `AsyncStream`. What happens, and how do you fix it?
 
-If both iterate concurrently, the second `next()` while the first is suspended traps: `AsyncStream` supports a single waiting consumer. If they happen not to overlap, they share one buffer, so each value goes to whichever consumer asked first, and each screen sees a random subset. Both outcomes are bugs.
+They compete. Both iterators share one buffer, so each value goes to whichever consumer asked first, and each screen sees a random subset. Cancelling one of the two while it waits also terminates the stream for the other. With an `AsyncThrowingStream` it is worse: a second `next()` while the first is suspended traps. All of these are bugs, because the type is designed for a single consumer.
 
-The fix is a broadcaster: a `Sendable` object holding one continuation per subscriber, keyed by an ID, removed in `onTermination`. `subscribe()` returns a new `AsyncStream` with its own buffer; `send` yields to every continuation. Yield outside the lock, because termination handlers can run synchronously.
+The fix is a broadcaster: a `Sendable` object holding one continuation per subscriber, keyed by an ID, removed in `onTermination`. `subscribe()` returns a new `AsyncStream` with its own buffer; `send` yields to every continuation. Yield and finish outside the lock, because `finish()` runs the termination handler synchronously and that handler takes the same lock.
 
 If the source should start only when the first subscriber arrives and stop after the last leaves, the broadcaster also owns the upstream task and reference-counts subscribers. For "current value plus updates" semantics, store the last value and yield it to new subscribers on subscribe, like a `CurrentValueSubject`.
 
