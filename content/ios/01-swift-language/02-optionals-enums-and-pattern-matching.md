@@ -75,7 +75,7 @@ Flattening applies to chaining and `try?`, not to the type system. You can still
 
 ```swift
 var scores: [String: Int?] = ["ana": 10, "bo": nil]
-scores["bo"]          // Optional(Optional(nil)): the key exists, the value is nil
+scores["bo"]          // Optional(nil): the key exists, the value is nil
 scores["cy"]          // nil: the key does not exist
 scores["bo"] = nil    // removes the key "bo"
 scores["cy"] = .some(nil) // stores an explicit nil for "cy"
@@ -100,9 +100,9 @@ An enum is a value type whose value is exactly one of its cases. Cases can carry
 - **Raw values** are compile-time constants of one type (`Int`, `String`, `Character`, floating point). `Int` raw values auto-increment from 0 or from the last explicit value. `String` raw values default to the case name. The compiler synthesises `rawValue` and a failable `init?(rawValue:)`.
 - **Associated values** are payloads chosen at runtime, and each case can have a different shape. `Result<Success, Failure>` is the canonical example.
 
-Memory layout: an enum is as large as its largest payload plus a tag to tell cases apart. The compiler packs the tag into spare bits of the payload when it can, just as with `Optional`. An enum with no payloads and fewer than 256 cases is one byte. An `indirect` case stores its payload in a heap box.
+Memory layout: an enum is as large as its largest payload plus a tag to tell cases apart. The compiler packs the tag into spare bits of the payload when it can, just as with `Optional`. An enum with no payloads and 2 to 256 cases is one byte. An `indirect` case stores its payload in a heap box.
 
-Conformances are synthesised generously: `Equatable` and `Hashable` when all associated values conform, `Comparable` for enums without associated values or whose associated values are `Comparable` (Swift 5.3, ordered by declaration order), `CaseIterable` for enums without associated values, and `Codable` for enums with or without associated values (Swift 5.5).
+Conformances are synthesised generously: `Equatable` and `Hashable` when all associated values conform, `Comparable` for enums without raw values whose associated values, if any, are `Comparable` (Swift 5.3, ordered by declaration order), `CaseIterable` for enums without associated values, and `Codable` for enums with or without associated values (Swift 5.5).
 
 ### Frozen and non-frozen enums
 
@@ -150,7 +150,7 @@ flowchart TD
 
 ### `if` and `switch` expressions (Swift 5.9)
 
-Since Swift 5.9 (SE-0380), `if` and `switch` can be used as **expressions** when you return them, assign them, or initialise a variable with them. Each branch must be a single expression (or a call that never returns, such as `fatalError`), and all branches must produce the same type.
+Since Swift 5.9 (SE-0380), `if` and `switch` can be used as **expressions** when you return them, assign them, or initialise a variable with them. Each branch must be a single expression (or a `throw`, or a call that never returns, such as `fatalError`), and all branches must produce the same type.
 
 ```swift
 let label = switch status {
@@ -239,6 +239,7 @@ enum Endpoint: String, CaseIterable {
 
 enum Priority: Int, Comparable {
     case low = 1, medium, high   // 1, 2, 3
+    // Written by hand: `<` is not synthesised for enums with raw values.
     static func < (a: Priority, b: Priority) -> Bool { a.rawValue < b.rawValue }
 }
 
@@ -539,7 +540,7 @@ func title(for state: Loadable<String>) -> String {
 }
 ```
 
-The rules: each branch must be a single expression, or a call to a function that never returns such as `fatalError`. Every branch must produce the same type, and the type checker checks each branch independently, so sometimes you need an explicit type annotation, for example `let x: Double = if flag { 1 } else { 2.5 }`. An `if` expression must have an `else`. You cannot use them as arbitrary sub-expressions such as function arguments.
+The rules: each branch must be a single expression, a `throw`, or a call to a function that never returns such as `fatalError`. Every branch must produce the same type, and the type checker checks each branch independently, so sometimes you need an explicit type annotation, for example `let x: Double = if flag { 1 } else { 2.5 }`. An `if` expression must have an `else`. You cannot use them as arbitrary sub-expressions such as function arguments.
 
 The benefit is mostly correctness: a `let` initialised by an exhaustive `switch` expression cannot be left unassigned or assigned twice, and adding an enum case forces you to handle it there.
 
@@ -548,7 +549,7 @@ The benefit is mostly correctness: a `let` initialised by an exhaustive `switch`
 I model mutually exclusive states as an enum with associated values, so that each state carries exactly the data that is valid in it.
 
 ```swift
-enum CheckoutState {
+enum CheckoutState: Equatable {
     case editing(Cart)
     case submitting(Cart)
     case confirmed(orderID: String)
@@ -611,7 +612,7 @@ A practical senior note: very large switches over many tuple combinations can sl
 
 ### Problem 1: A media player state machine
 
-Model a player with states idle, loading a URL, playing at a position, paused at a position, and failed with an error. Implement `func handle(_ event: Event) -> PlayerState` so that invalid transitions leave the state unchanged. Events: `load(URL)`, `ready`, `play`, `pause`, `tick(seconds)`, `fail(String)`.
+Model a player with states idle, loading a URL, playing at a position, paused at a position, and failed with an error. Implement `func handle(_ event: PlayerEvent) -> PlayerState` so that invalid transitions leave the state unchanged. Events: `load(URL)`, `ready`, `play`, `pause`, `tick(seconds)`, `fail(String)`.
 
 #### Solution
 
@@ -730,13 +731,13 @@ func route(from url: URL) -> Route? {
     }
 }
 
-print(route(from: URL(string: "app://shop/products/42")!) as Any)          // product(id: 42)
-print(route(from: URL(string: "app://shop/products/42/reviews")!) as Any)  // productReviews(id: 42)
-print(route(from: URL(string: "app://shop/search?q=shoes")!) as Any)       // search(query: "shoes")
+print(route(from: URL(string: "app://shop/products/42")!) as Any)          // Optional(Route.product(id: 42)), plus the module name
+print(route(from: URL(string: "app://shop/products/42/reviews")!) as Any)  // Optional(Route.productReviews(id: 42))
+print(route(from: URL(string: "app://shop/search?q=shoes")!) as Any)       // Optional(Route.search(query: "shoes"))
 print(route(from: URL(string: "app://shop/products/abc")!) as Any)         // nil
 ```
 
-Switching on a tuple of the component count and the first component keeps each route on one line. `parts.first` is a `String?`, and the literal `"products"` matches it through the optional-aware `~=` for `Equatable`. `Optional.map` turns a failed `Int` conversion into `nil` without a nested `if let`. In production you would add a test table with every supported URL and a few malformed ones.
+Switching on a tuple of the component count and the first component keeps each route on one line. `parts.first` is a `String?`, and the literal `"products"` matches it because the literal is promoted to an optional and compared with the `~=` for `Equatable`. `Optional.map` turns a failed `Int` conversion into `nil` without a nested `if let`. In production you would add a test table with every supported URL and a few malformed ones.
 
 ## Recap
 

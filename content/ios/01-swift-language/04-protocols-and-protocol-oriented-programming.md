@@ -79,7 +79,7 @@ The fix is almost always to **declare the method in the protocol body** so it be
 extension Array: Equatable where Element: Equatable { ... }   // as the standard library does
 ```
 
-That is why `[Int]` is `Equatable` and `[UIView]` is not, and why `Optional<Codable>` is `Codable`. One restriction: a type can conform to a protocol only once, so you cannot have two conditional conformances of the same type to the same protocol with different conditions.
+That is why `[Int]` is `Equatable` and `[UIView]` is not, and why an `Optional` of a `Codable` type is `Codable`. One restriction: a type can conform to a protocol only once, so you cannot have two conditional conformances of the same type to the same protocol with different conditions.
 
 A **constrained extension** adds members only when conditions hold, without adding a conformance:
 
@@ -95,7 +95,7 @@ The compiler picks the **most specific** applicable implementation. If both an u
 
 ### Retroactive conformance
 
-You can make a type you do not own conform to a protocol you own, which is one of POP's strengths: `extension URLSession: HTTPClient {}`. Conforming a type you do not own to a protocol you also do not own is riskier, because the owner may add the same conformance later and the two would clash. Since Swift 6 the compiler warns about such retroactive conformances, and you acknowledge the risk explicitly with `@retroactive`, as in `extension Date: @retroactive Identifiable`.
+You can make a type you do not own conform to a protocol you own, which is one of POP's strengths: `extension URLSession: HTTPClient { ... }`. Conforming a type you do not own to a protocol you also do not own is riskier, because the owner may add the same conformance later and the two would clash. Since Swift 6 the compiler warns about such retroactive conformances, and you acknowledge the risk explicitly with `@retroactive`, as in `extension Date: @retroactive Identifiable`.
 
 ### Isolated conformances (Swift 6.2)
 
@@ -121,7 +121,7 @@ The conformance itself is isolated to the main actor: the compiler allows using 
 | Who can participate | Classes only | Structs, enums, classes, actors |
 | How many | One superclass | Any number of protocols |
 | Shared state | Inherited stored properties, often mutable and shared by reference | No stored properties; state stays in the conforming type |
-| Adding behaviour to existing types | Only by subclassing types you control | Retroactive conformance and extensions on types you do not own |
+| Adding behaviour to existing types | Only by subclassing, and only classes that allow it | Retroactive conformance and extensions on types you do not own |
 | Type relationships | Lost through upcasting, recovered with downcasts | Kept with `Self`, associated types and generics |
 | Fragile base class | Changes in a base class ripple into every subclass | Requirements are an explicit contract |
 | Overriding | `override`, `super` calls, dynamic dispatch by default | Witness tables for requirements; static dispatch for extension-only methods |
@@ -163,6 +163,7 @@ To fix it, add `func bye() -> String` to the protocol body. The extension implem
 ### A class-only delegate protocol
 
 ```swift
+@MainActor
 protocol CartViewDelegate: AnyObject {
     func cartView(_ view: CartView, didRemoveItemAt index: Int)
 }
@@ -500,7 +501,7 @@ The fix: implement `sound()` in `Dog` (returning `"..."` if that is the base beh
 
 Protocol-oriented programming means modelling shared behaviour with protocols and protocol extensions rather than class inheritance, and preferring value types that conform to protocols over class hierarchies.
 
-The differences that matter: protocols work for structs, enums, classes and actors, while inheritance is for classes only. A type can conform to many protocols but inherit from one class. Protocols carry no stored state, so you avoid implicit sharing of mutable state through a base class. Retroactive conformance lets you add capabilities to types you do not own. And `Self` and associated types keep type relationships precise where inheritance loses them and forces downcasts, the classic example being `Equatable` versus an `isEqual(_ other: NSObject)` method.
+The differences that matter: protocols work for structs, enums, classes and actors, while inheritance is for classes only. A type can conform to many protocols but inherit from one class. Protocols carry no stored state, so you avoid implicit sharing of mutable state through a base class. Retroactive conformance lets you add capabilities to types you do not own. And `Self` and associated types keep type relationships precise where inheritance loses them and forces downcasts, the classic example being `Equatable` versus `NSObject`'s `isEqual(_ object: Any?)`.
 
 OOP still has strengths: inherited stored state and behaviour are concise when a real "is-a" relationship exists, overriding with `super` is a well-understood customisation model, and UIKit is built on it.
 
@@ -528,17 +529,17 @@ In design discussions, I use protocol inheritance to express capability layers a
 
 ### Q12. What is retroactive conformance, and when is it risky?
 
-Retroactive conformance means adding a protocol conformance to a type in a module other than the one that declared the type. It is a key strength of Swift's protocols: you can make `URLSession` conform to your `HTTPClient`, or make your own types conform to standard library protocols, without subclassing or wrapping.
+Retroactive conformance means adding a protocol conformance to a type in a module other than the one that declared the type. It is a key strength of Swift's protocols: you can make `URLSession` conform to your `HTTPClient` without subclassing or wrapping. (Swift Evolution uses the term more narrowly, for the case where you own neither side.)
 
 It becomes risky when **both** the type and the protocol belong to other modules, for example `extension Date: Identifiable` in your app. If the SDK later adds the same conformance, there are two conformances of `Date` to `Identifiable` in the process. Which one a given call uses depends on where it was compiled, and dynamic casts become unpredictable. The bug appears only after an OS update, with no change on your side.
 
-Since Swift 6, the compiler warns when a module adds such a conformance, and you must write `@retroactive` (`extension Date: @retroactive Identifiable`) to acknowledge it. My preferences, in order: conform your own type to the external protocol, add the conformance to a wrapper type, or for a protocol you own, conform the external type. I only accept an external-to-external conformance in an app target, never in a library others consume.
+Since Swift 6, the compiler warns when a module adds such a conformance, and you write `@retroactive` (`extension Date: @retroactive Identifiable`) to acknowledge it and silence the warning. My preferences, in order: conform your own type to the external protocol, add the conformance to a wrapper type, or for a protocol you own, conform the external type. I only accept an external-to-external conformance in an app target, never in a library others consume.
 
 ### Q13. What are isolated conformances in Swift 6.2, and what problem do they solve?
 
 An isolated conformance is a protocol conformance that is itself bound to a global actor, written `extension Model: @MainActor SomeProtocol`. It was added in Swift 6.2 by SE-0470.
 
-The problem: in Swift 6, a `@MainActor` class that wanted to conform to a non-isolated protocol such as `Equatable`, `Hashable` or a custom `Renderer` had awkward options. Its witnesses were main-actor isolated, but the protocol requirements were not, so you had to mark the witnesses `nonisolated` (and then they could not read main-actor state), or use `@preconcurrency` and give up checking.
+The problem: in Swift 6, a `@MainActor` class that wanted to conform to a non-isolated protocol such as `Equatable`, `Hashable` or a custom `Renderer` had awkward options. Its witnesses were main-actor isolated, but the protocol requirements were not, so you had to mark the witnesses `nonisolated` (and then they could not read main-actor state), or use a `@preconcurrency` conformance, which replaces the compile-time check with a runtime one.
 
 With an isolated conformance, the witnesses stay main-actor isolated, and the compiler instead restricts **where the conformance can be used**: only from code already on the main actor, and never in generic code that could run elsewhere, for example code requiring `T: Sendable` or running in a detached task. Misuse is a compile-time error rather than a data race.
 
@@ -671,7 +672,7 @@ print(cache.totalSize)                              // 10
 let encoded = try JSONEncoder().encode(cache)       // compiles: String and Data are Codable
 ```
 
-Conditional conformance keeps the type general while unlocking capabilities only when they make sense. The nested `Entry` needs its own conditional conformances because synthesis requires every stored property to conform. `Sendable` conformances are declared explicitly because the type is generic. `totalSize` uses a same-type constraint (`Value == Data`), so it does not exist on `Cache<String, Int>` at all.
+Conditional conformance keeps the type general while unlocking capabilities only when they make sense. The nested `Entry` needs its own conditional conformances because synthesis requires every stored property to conform. `Sendable` conformances are declared explicitly because the compiler does not infer them for a generic struct whose stored values depend on an unconstrained parameter. `totalSize` uses a same-type constraint (`Value == Data`), so it does not exist on `Cache<String, Int>` at all.
 
 ### Problem 3: Replace a deep class hierarchy with protocols and composition
 
@@ -692,7 +693,7 @@ extension LoadingPresenting {
         if isLoading {
             if loadingView.superview == nil {
                 view.addSubview(loadingView)
-                loadingView.center = view.center
+                loadingView.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
             }
             loadingView.startAnimating()
         } else {
@@ -717,6 +718,7 @@ extension ErrorPresenting {
     }
 }
 
+@MainActor
 protocol ScreenTracking {
     var screenName: String { get }
     var analytics: any AnalyticsTracking { get }

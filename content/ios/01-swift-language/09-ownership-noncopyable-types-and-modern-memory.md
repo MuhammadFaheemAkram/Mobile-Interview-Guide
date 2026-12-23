@@ -17,7 +17,7 @@ Since Swift 5.9 the language has been adding explicit ownership tools, and Swift
 | `~Copyable` structs and enums, `deinit` on value types | Swift 5.9 | Unique resources with deterministic cleanup |
 | Noncopyable generics, `Optional` and `Result` of noncopyable | Swift 6.0 | Generic code over unique types |
 | `~Escapable`, `Span`, `InlineArray`, `[N of T]` | Swift 6.2 | Safe views into memory and fixed-size inline storage |
-| `UniqueBox`, `UniqueArray`, `RigidArray`, borrowing `for-in`, noncopyable `Equatable`/`Hashable` | Swift 6.4 | Containers and protocols that work with noncopyable elements |
+| `UniqueBox`, `UniqueArray`, borrowing `for-in`, noncopyable `Equatable`/`Hashable` | Swift 6.4 | Containers and protocols that work with noncopyable elements |
 
 Interviewers at senior level ask about this to see whether you understand what Swift does with your values, not to check that you use `~Copyable` daily. Most app engineers consume these features (through `Span`-based APIs, `Mutex`, `Atomic`) far more than they write them. A strong answer knows the mechanism, a few real use cases, and when not to bother.
 
@@ -130,12 +130,11 @@ It is for small, fixed-size, hot data: a 4x4 matrix, an RGBA pixel, a ring buffe
 Before Swift 6.4, noncopyable types were hard to use in practice because the standard containers and protocols required `Copyable`: you could not put a `FileDescriptor` in an `Array`, iterate a noncopyable container with `for-in`, or make a noncopyable type `Equatable`. Swift 6.4 fills those gaps:
 
 - `UniqueBox`: a heap-allocated box with a single owner, for example to build recursive noncopyable data;
-- `UniqueArray`: a growable array with unique ownership that can hold noncopyable elements;
-- `RigidArray`: a fixed-capacity array that never reallocates implicitly;
-- a borrowing iteration protocol so `for-in` can iterate noncopyable containers by borrowing elements;
+- `UniqueArray`: a growable array with unique ownership that can hold noncopyable elements (its fixed-capacity sibling, `RigidArray`, is in the swift-collections package, not the standard library);
+- a borrowing iteration protocol, `Iterable`, so `for-in` can iterate noncopyable containers by borrowing elements;
 - `Equatable`, `Comparable` and `Hashable` conformances for noncopyable types.
 
-You do not need to know their full APIs for an interview. Knowing they exist, and why (unique ownership needs its own containers because `Array` shares its buffer through copy-on-write), is the senior-level point.
+`UniqueBox`, `UniqueArray` and `Iterable` need the iOS 27 runtime. You do not need to know their full APIs for an interview. Knowing they exist, and why (unique ownership needs its own containers because `Array` shares its buffer through copy-on-write), is the senior-level point.
 
 ## Code examples
 
@@ -193,10 +192,13 @@ func appendingChecksum(_ bytes: consuming [UInt8]) -> [UInt8] {
     return bytes
 }
 
-var payload = [UInt8](repeating: 7, count: 1_000_000)
-payload = appendingChecksum(consume payload)   // moved, not copied
+func makePayload() -> [UInt8] {
+    var payload = [UInt8](repeating: 7, count: 1_000_000)   // a local: `consume` rejects globals
+    payload = appendingChecksum(consume payload)            // moved, not copied
+    return payload
+}
 // Without `consume`, `payload` and the parameter share the buffer during the call,
-// so `append` must first copy 1 MB.
+// so `append` first copies 1 MB.
 ```
 
 ### Generic code that accepts noncopyable values
@@ -288,7 +290,7 @@ wallet.addBalance(to: &wallet.balance)   // ❌ traps: simultaneous accesses to 
 > "`InlineArray` is a faster `Array`." It avoids the heap, but copying it copies every element, and it is not a `Collection`. It wins for small, fixed-size, hot data and loses for large buffers that are passed around.
 
 > [!WARNING]
-> `Span`, `InlineArray` and the APIs that return spans from standard types need the iOS 26 runtime. Apps supporting iOS 17 or 18 need `#available` checks or fallback paths.
+> `InlineArray` and `Array.span` need the iOS 26 runtime, even though the `Span` type itself back-deploys. Apps supporting iOS 17 or 18 need `#available` checks or fallback paths.
 
 > [!TRAP]
 > "Exclusivity violations are only a concurrency issue." They happen on one thread too: reading a global or class property inside a function that has the same variable as an `inout` argument is enough to trap.
@@ -331,7 +333,7 @@ What changes:
 - reading through `borrowing` parameters and non-mutating methods is allowed and free;
 - the type may declare a `deinit`, which runs exactly once when the owner's lifetime ends;
 - `consuming` methods end the value's lifetime and can call `discard self` to skip `deinit`;
-- it cannot be used where `Copyable` is required: before Swift 6.4, that ruled out `Array`, `Dictionary`, `for-in` and most standard protocols.
+- it cannot be used where `Copyable` is required: `Array`, `Dictionary` and `Set` still require it, and before Swift 6.4 so did `for-in` and protocols such as `Equatable`.
 
 The model is "a struct with a destructor and move-only semantics": deterministic cleanup like a class, but stored inline, without reference counting, and without the possibility of two owners.
 
@@ -350,7 +352,7 @@ In practice, most app code never needs this. It is most valuable in infrastructu
 
 A noncopyable struct or enum may declare `deinit`. Because the value has exactly one owner, the compiler knows exactly where its lifetime ends (end of scope, reassignment, or being consumed without being moved elsewhere) and inserts the `deinit` call there. There is no reference count and no heap allocation; it is fully deterministic.
 
-Sometimes a consuming method already performs the cleanup, for example an explicit `close()` that can report an error. Running `deinit` afterwards would close twice. `discard self` inside a `consuming` method ends the value's lifetime without running `deinit`. It is only allowed inside the type's own consuming methods, in the same file, and currently only for types whose stored properties need no cleanup of their own (such as integers). Paths that do not call `discard self` still run `deinit`, so error paths stay safe.
+Sometimes a consuming method already performs the cleanup, for example an explicit `close()` that can report an error. Running `deinit` afterwards would close twice. `discard self` inside a `consuming` method ends the value's lifetime without running `deinit`. It is only allowed inside the type's own consuming methods, in the same file, and currently only for types whose stored properties need no cleanup of their own (such as integers). If one path discards `self`, the compiler makes every other path say what happens too: it must also discard, or consume `self` explicitly (`_ = consume self`), which runs `deinit`. A path cannot forget by accident.
 
 ### Q7. What does `T: ~Copyable` mean in a generic signature, and what is conditional copyability?
 
@@ -371,7 +373,7 @@ The interview point: suppression is not a constraint. `~Copyable` removes a defa
 
 `Array` is a copy-on-write type: copying an array shares its buffer, and the elements are copied when one of the copies is mutated. That requires `Element: Copyable`. A noncopyable element cannot be duplicated, so `Array<FileDescriptor>` cannot exist. The same applied to `Dictionary`, `Set`, `for-in` (which copies elements out of a sequence) and protocols like `Equatable` and `Hashable`.
 
-Before 6.4 you worked around it with `Optional` slots in fixed structures, unsafe pointers, or wrapping the value in a class (giving up uniqueness). Swift 6.4 adds containers designed for unique ownership: `UniqueArray` (growable, uniquely owned), `RigidArray` (fixed capacity, no implicit reallocation) and `UniqueBox` (a uniquely owned heap box), plus a borrowing iteration protocol so `for-in` can borrow elements, and noncopyable conformances to `Equatable`, `Comparable` and `Hashable`. Together they make noncopyable types practical outside of very small examples.
+Before 6.4 you worked around it with `Optional` slots in fixed structures, unsafe pointers, or wrapping the value in a class (giving up uniqueness). Swift 6.4 adds containers designed for unique ownership: `UniqueArray` (growable, uniquely owned) and `UniqueBox` (a uniquely owned heap box), both needing the iOS 27 runtime, plus a borrowing iteration protocol (`Iterable`) so `for-in` can borrow elements, and noncopyable conformances to `Equatable`, `Comparable` and `Hashable`. Together they make noncopyable types practical outside of very small examples. The swift-collections package adds `RigidArray`, a fixed-capacity version that never reallocates.
 
 ### Q9. What is `~Escapable`, and why does `Span` need it?
 
@@ -579,7 +581,7 @@ if #available(iOS 26, macOS 26, *) {
 }
 ```
 
-The original never validated `end`, so a corrupt length produced ranges past the buffer and any later read was undefined behaviour. With `Span`, an out-of-range read traps deterministically instead of reading random memory, and the explicit `guard` handles truncated input gracefully. The function takes `Span<UInt8>`, so it works for arrays, `InlineArray` and buffers from C without copying, and the compiler guarantees the span is not kept after `parse` returns.
+The original never validated `end`, so a corrupt length produced ranges past the buffer, and reading them through the unsafe pointer is undefined behaviour. With `Span`, an out-of-range read traps deterministically instead of reading random memory, and the explicit `guard` handles truncated input gracefully. The function takes `Span<UInt8>`, so it works for arrays, `InlineArray` and buffers from C without copying, and the compiler guarantees the span is not kept after `parse` returns.
 
 ## Recap
 
@@ -590,6 +592,6 @@ The original never validated `end`, so a corrupt length produced ranges past the
 - `T: ~Copyable` suppresses the default requirement; `Optional` and `Result` support noncopyable payloads since Swift 6.0, and types can be conditionally `Copyable`.
 - `~Escapable` ties a value's lifetime to its source; `Span` uses it to give bounds-checked, non-dangling views of memory (many producing APIs need iOS 26).
 - `InlineArray<N, T>` / `[N of T]` stores fixed-size data inline without heap or CoW; it needs iOS 26 and is not a `Collection`.
-- Swift 6.4 adds `UniqueBox`, `UniqueArray`, `RigidArray`, borrowing `for-in` and noncopyable `Equatable`/`Hashable`, making unique types practical.
+- Swift 6.4 adds `UniqueBox`, `UniqueArray`, borrowing `for-in` and noncopyable `Equatable`/`Hashable`, making unique types practical.
 - The Law of Exclusivity is checked statically for locals and dynamically for class properties, globals and escaping captures.
 - App teams should consume these features freely and produce them only for infrastructure resources or profiled hot paths.

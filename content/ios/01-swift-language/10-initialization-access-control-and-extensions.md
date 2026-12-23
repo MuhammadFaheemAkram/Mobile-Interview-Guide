@@ -17,7 +17,7 @@ Interviewers use this topic for quick fundamentals ("why do I have to write `req
 
 ### Struct initialisers
 
-A struct gets a **memberwise initialiser** for free, with parameters for each stored property in declaration order. Properties with default values become parameters with default arguments (Swift 5.1). Its access level is `internal`, or lower if any stored property is `private` or `fileprivate`. It is never `public`, so a public struct in a framework needs an explicit public initialiser.
+A struct gets a **memberwise initialiser** for free, with parameters for each stored property in declaration order. Properties with default values become parameters with default arguments (Swift 5.1). Its access level is `internal`, or lower if a property it takes as a parameter is `private` or `fileprivate`. Since Swift 6.4 (SE-0502), a `private` property that has an initial value is left out of the parameters, so it no longer makes the whole initialiser private. The memberwise initialiser is never `public`, so a public struct in a framework needs an explicit public initialiser.
 
 Declaring any initialiser in the struct's **main body** removes the memberwise one. Declaring it in an **extension** keeps it. Struct initialisers may delegate with `self.init(...)`, and must initialise every stored property before `self` is used.
 
@@ -51,7 +51,7 @@ The compiler enforces four safety checks:
 1. A designated initialiser must initialise all its class's own stored properties **before** calling `super.init`.
 2. It must call `super.init` **before** assigning to an inherited property (otherwise the superclass would overwrite it).
 3. A convenience initialiser must delegate **before** assigning any property.
-4. No instance method, property read or use of `self` as a value before phase 1 is complete.
+4. No instance method call, read of an inherited property or use of `self` as a value before phase 1 is complete. (Reading a stored property of your own class that you have already set is allowed.)
 
 ```mermaid
 sequenceDiagram
@@ -95,7 +95,7 @@ Global variables and `static` stored properties are also lazily initialised, but
 - assignments inside the **declaring class's own initialiser** do not trigger them, because the object is not fully formed;
 - in a **subclass** initialiser, after `super.init`, assigning an inherited property **does** trigger the superclass's observers.
 
-Passing an observed property as `inout` uses copy-in copy-out: the observers fire once, when the function returns. Since Swift 5.3 (SE-0268), a `didSet` that does not reference `oldValue` no longer calls the getter to fetch it, which matters for properties of large or computed types.
+Passing an observed property as `inout` uses copy-in copy-out: the observers fire once, when the function returns. Since Swift 5.3 (SE-0268), a `didSet` that does not reference `oldValue` no longer calls the getter to fetch it, and if there is no `willSet` either, the value is modified in place, which avoids copying large arrays.
 
 ### `static` versus `class`
 
@@ -147,7 +147,7 @@ The compiler synthesises conformances when you declare them in the type's declar
 | --- | --- | --- | --- |
 | `Equatable` | All stored properties `Equatable` | All associated values `Equatable`; enums without payloads get it automatically | Never synthesised |
 | `Hashable` | All stored properties `Hashable` | All associated values `Hashable`; automatic without payloads | Never synthesised |
-| `Comparable` | Not synthesised | Cases in declaration order, payloads must be `Comparable` (Swift 5.3) | Never |
+| `Comparable` | Not synthesised | Cases in declaration order, no raw type, payloads must be `Comparable` (Swift 5.3) | Never |
 | `Codable` | All stored properties `Codable` | Raw-value enums; enums with associated values since Swift 5.5 | Synthesised for the class's own stored properties |
 
 Synthesised `Hashable` feeds every stored property into the hasher in `hash(into:)`. If you write a custom `==` that ignores some properties, you must also write `hash(into:)` consistent with it: equal values must have equal hashes.
@@ -192,7 +192,7 @@ final class Analytics { func track(_ event: String) {} }
 final class ProfileHeaderView: UIView {}
 ```
 
-`required init?(coder:)` is needed because the class adds a designated initialiser, so it no longer inherits `UIViewController`'s, and `init(coder:)` is required. Marking it unavailable turns any accidental use from a storyboard into a compile-time error at the call site.
+`required init?(coder:)` is needed because the class adds a designated initialiser, so it no longer inherits `UIViewController`'s, and `init(coder:)` is required. Marking it unavailable makes any direct call in Swift code a compile-time error. It cannot stop a storyboard, which calls the initialiser at run time and hits the `fatalError`.
 
 ### Keeping the memberwise initialiser while adding a validating one
 
@@ -338,7 +338,7 @@ Fixes: prefer composition or `final` value types for models, or implement `encod
 
 A struct gets a memberwise initialiser with a parameter per stored property, in declaration order. Since Swift 5.1, properties with default values become parameters with default arguments, so `struct Config { var retries = 3; var url: URL }` can be created with `Config(url: u)`. If every property has a default, it also gets `init()`.
 
-You lose the memberwise initialiser as soon as you declare any initialiser in the struct's main body. Declaring custom initialisers in an extension keeps it. Its access level is `internal`, or `fileprivate`/`private` if any stored property is that restricted, and it is never `public`. A public struct in a framework therefore needs an explicit `public init`, a frequent surprise when extracting code into a module: everything compiles in the app, then the new module's clients cannot construct the type.
+You lose the memberwise initialiser as soon as you declare any initialiser in the struct's main body. Declaring custom initialisers in an extension keeps it. Its access level is `internal`, or `fileprivate`/`private` if a property it takes as a parameter is that restricted, and it is never `public`. Before Swift 6.4, one `private var retryCount = 0` was enough to make the whole initialiser private; since SE-0502, private properties with an initial value are simply left out. A public struct in a framework therefore needs an explicit `public init`, a frequent surprise when extracting code into a module: everything compiles in the app, then the new module's clients cannot construct the type.
 
 ### Q2. What is the difference between designated and convenience initialisers, and what are the delegation rules?
 
@@ -356,15 +356,15 @@ Short form: designated initialisers delegate **up**, convenience initialisers de
 
 Phase 1 runs bottom-up: the most derived class's designated initialiser sets the stored properties its class introduces, then calls `super.init`; each superclass does the same up to the root. At the end of phase 1, every stored property in the hierarchy has a value. Phase 2 runs top-down as the calls return: each initialiser may now use `self`, call methods and adjust inherited properties.
 
-The compiler enforces it: you cannot call `super.init` before setting your own properties, cannot assign inherited properties before `super.init`, and cannot use `self` (method calls, reads, capturing it in closures) until phase 1 is complete.
+The compiler enforces it: you cannot call `super.init` before setting your own properties, cannot assign inherited properties before `super.init`, and cannot use `self` (method calls, reads of inherited properties, capturing it in closures) until phase 1 is complete.
 
 The problem it solves is the Objective-C pattern where `[super init]` calls a method that the subclass overrides, and the override runs while the subclass's ivars are still zero. In Swift, by the time any overridable method can run, all properties of all classes are initialised with real values. Without default zeroing, that is also what makes non-optional properties sound.
 
 ### Q4. Why must a `UIView` or `UIViewController` subclass implement `required init?(coder:)`?
 
-`UIView` and `UIViewController` conform to `NSCoding`, whose `init?(coder:)` is declared `required`, meaning every subclass must provide it. Normally a subclass inherits it automatically (rule 1 of initialiser inheritance: if you declare no designated initialisers, you inherit all of them). As soon as you add your own designated initialiser, say `init(viewModel:)`, you stop inheriting the superclass's designated initialisers, so you must implement `init?(coder:)` yourself.
+`UIView` and `UIViewController` conform to `NSCoding`, whose `init?(coder:)` is a protocol requirement. A non-final class must satisfy an initialiser requirement with a `required` initialiser, so every subclass has to provide it too. Normally a subclass inherits it automatically (rule 1 of initialiser inheritance: if you declare no designated initialisers, you inherit all of them). As soon as you add your own designated initialiser, say `init(viewModel:)`, you stop inheriting the superclass's designated initialisers, so you must implement `init?(coder:)` yourself.
 
-If the class is never loaded from a storyboard or nib, the usual implementation is `fatalError`. Better, mark it `@available(*, unavailable)` so the compiler stops anyone from calling it directly. If the class is used in storyboards, implement it properly: set default values for your properties and call `super.init(coder:)`, then inject dependencies later, which is one reason many teams avoid storyboards for screens with dependencies.
+If the class is never loaded from a storyboard or nib, the usual implementation is `fatalError`. Better, mark it `@available(*, unavailable)` so the compiler stops anyone from calling it directly (a storyboard would still crash at run time). If the class is used in storyboards, implement it properly: set default values for your properties and call `super.init(coder:)`, then inject dependencies later, which is one reason many teams avoid storyboards for screens with dependencies.
 
 ### Q5. When does a subclass inherit its superclass's initialisers?
 
@@ -494,10 +494,10 @@ Since Swift 6 (SE-0364), the compiler warns about such conformances unless you w
 The compiler synthesises them when you declare the conformance in the type's declaration or in an extension in the same file, and all relevant members conform:
 
 - structs: `Equatable` and `Hashable` if all stored properties conform; `Codable` likewise;
-- enums: without associated values, `Equatable` and `Hashable` automatically; with associated values, when declared and all payloads conform; `Comparable` by case order (Swift 5.3); `Codable` for raw-value enums and, since Swift 5.5, enums with associated values;
+- enums: without associated values, `Equatable` and `Hashable` automatically; with associated values, when declared and all payloads conform; `Comparable` by case order when declared and there is no raw type (Swift 5.3); `Codable` for raw-value enums and, since Swift 5.5, enums with associated values;
 - classes: never `Equatable` or `Hashable`; `Codable` only for the class's own stored properties.
 
-Traps: a custom `==` that ignores a field needs a matching `hash(into:)`; adding a non-`Codable` property silently removes synthesis and produces an error far from the change; a `Codable` subclass does not encode its own new properties; and reordering enum cases changes synthesised `Comparable` order. For API models, I make `CodingKeys` explicit so renaming a Swift property does not change the JSON contract.
+Traps: a custom `==` that ignores a field needs a matching `hash(into:)`; adding one non-`Codable` property turns off synthesis for the whole type, and the error appears on the type rather than on that property; a `Codable` subclass does not encode its own new properties; and reordering enum cases changes synthesised `Comparable` order. For API models, I make `CodingKeys` explicit so renaming a Swift property does not change the JSON contract.
 
 ### Q16. How would you use access control to shape a modular app's architecture?
 
@@ -555,7 +555,7 @@ The static `created` is initialised once (to 0) on first access and incremented 
 
 ### Problem 2: Fix a `Codable` class hierarchy that loses data
 
-A team has `class Message: Codable { var id: String; var sentAt: Date }` and `class ImageMessage: Message { var imageURL: URL }`. The server receives image messages without `imageURL`. Fix it two ways: minimal change, and the design you would prefer.
+A team has `class Message: Codable { var id: String; var sentAt: Date }` and `class ImageMessage: Message { var imageURL: URL? }`. The server receives image messages without `imageURL`. Fix it two ways: minimal change, and the design you would prefer.
 
 #### Solution
 
@@ -604,7 +604,7 @@ struct ChatMessage: Codable, Hashable, Identifiable {
 }
 ```
 
-The subclass bug comes from synthesis covering only the properties declared in the class where the conformance is declared. The minimal fix follows two-phase initialisation: set `imageURL` first, then `super.init(from:)`; encode calls `super` first so both share one keyed container. The preferred design avoids inheritance for data: a struct with an enum of kinds gets `Codable`, `Hashable` and exhaustive switching for free (enums with associated values are `Codable` since Swift 5.5), and adding a kind forces every `switch` to handle it.
+The subclass bug comes from synthesis covering only the properties declared in the class where the conformance is declared. The minimal fix follows two-phase initialisation: set `imageURL` first, then `super.init(from:)`. It also makes the URL non-optional: the optional is what let the original compile, because its `nil` default allowed the subclass to inherit `init(from:)`. `encode` calls `super` first so both share one keyed container. The preferred design avoids inheritance for data: a struct with an enum of kinds gets `Codable`, `Hashable` and exhaustive switching for free (enums with associated values are `Codable` since Swift 5.5), and adding a kind forces every `switch` to handle it.
 
 ### Problem 3: A public value type that clients can construct, with validation
 
@@ -613,13 +613,15 @@ You are moving `struct EmailAddress { let value: String }` into a framework. Cli
 #### Solution
 
 ```swift
+import Foundation
+
 public struct EmailAddress: Hashable, Sendable, CustomStringConvertible {
     public let value: String
 
     // Only public way in: validating, failable.
     public init?(_ raw: String) {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let parts = trimmed.split(separator: "@")
+        let parts = trimmed.split(separator: "@", omittingEmptySubsequences: false)
         guard parts.count == 2, !parts[0].isEmpty, parts[1].contains(".") else { return nil }
         value = trimmed
     }
@@ -631,7 +633,7 @@ public struct EmailAddress: Hashable, Sendable, CustomStringConvertible {
 }
 
 // Client module
-// let email = EmailAddress("Ana@Example.com")        // Optional("ana@example.com")
+// let email = EmailAddress("Ana@Example.com")        // Optional(ana@example.com)
 // EmailAddress(value: "x")                            // ❌ memberwise init is internal and was replaced
 ```
 

@@ -69,7 +69,7 @@ flowchart LR
 
 A **capture list** changes that. `[count]` evaluates `count` **when the closure is created** and stores that value as an immutable constant inside the context. `[weak self]` stores a weak reference, `[unowned self]` an unowned one, and `[client = self.client]` captures the value of an arbitrary expression under a new name.
 
-The capture-list entry is a constant: you cannot assign to it inside the closure. For a reference type, the capture list copies the **reference**, so the object is shared, but the closure is no longer affected if the variable is reassigned to a different object.
+A by-value capture-list entry is a constant: you cannot assign to it inside the closure. For a reference type, the capture list copies the **reference**, so the object is shared, but the closure is no longer affected if the variable is reassigned to a different object.
 
 ### Escaping vs non-escaping
 
@@ -171,7 +171,7 @@ let active = users.filter(\.isActive)      // (User) -> Bool
 let total = orders.map(\.total).reduce(0, +)
 ```
 
-The compiler converts the literal into a closure at compile time, so there is no runtime key-path lookup cost in the common case. Key paths are also values in their own right (`KeyPath`, `WritableKeyPath`, `ReferenceWritableKeyPath`), which is how `sorted(using:)` comparators, SwiftUI bindings (`$model.name`), Core Data and SwiftData predicates and generic table builders work.
+The compiler converts the literal into a closure at compile time, so there is normally no key-path lookup cost in optimised builds. Key paths are also values in their own right (`KeyPath`, `WritableKeyPath`, `ReferenceWritableKeyPath`), which is how `sorted(using:)` comparators, SwiftUI bindings (`$model.name`), the `#Predicate` macro and generic table builders work.
 
 ## Code examples
 
@@ -359,10 +359,10 @@ let byTeam = Dictionary(grouping: staff, by: \.team)          // key path as (Em
 > **`guard let self` does not remove the strong capture concern; it creates a strong reference for the duration of the closure body.** That is usually what you want. The mistake is writing `[weak self]` and then calling `self?.a(); self?.b()`, where the object may disappear between the two calls.
 
 > [!TRAP]
-> **Assuming optional closure parameters are non-escaping.** `(() -> Void)?` is implicitly escaping because the closure is stored inside an enum payload. That is also why you cannot pass an `inout` parameter into one.
+> **Assuming optional closure parameters are non-escaping.** `(() -> Void)?` is implicitly escaping because the closure is stored inside an enum payload. That is also why a closure passed to one cannot capture an `inout` parameter.
 
 > [!TRAP]
-> **Side effects in lazy closures.** A lazy `map` closure can run more than once per element (iterating twice, index-based access, `count` on a lazy filter) and may not run at all for elements never reached. Keep lazy closures pure.
+> **Side effects in lazy closures.** A lazy `map` closure can run more than once per element (iterating twice, index-based access, calling `count` on a lazy filter before iterating) and may not run at all for elements never reached. Keep lazy closures pure.
 
 > [!WARNING]
 > **Exclusivity traps in production.** Runtime exclusivity checks are on in release builds. A pattern like a class method that passes `&self.items` to a function whose callback reads `self.items` compiles fine and crashes in the field. Look for `inout` on class properties combined with closures or delegates.
@@ -441,7 +441,7 @@ You do not need it for non-escaping closures (`map`, `sorted`, `forEach`), or fo
 
 `@autoclosure` makes the compiler wrap an argument expression in a closure automatically. The caller writes a plain expression, and the function receives a `() -> T` that it can evaluate later, many times, or not at all.
 
-The standard library uses it to make evaluation lazy: the right side of `??`, `&&` and `||` is an autoclosure, which is how short-circuiting works; `assert` and `precondition` take their condition and message as autoclosures so they cost nothing when the check is compiled out or passes.
+The standard library uses it to make evaluation lazy: the right side of `??`, `&&` and `||` is an autoclosure, which is how short-circuiting works; `assert` and `precondition` take their condition and message as autoclosures, so the message is built only on failure, and a check that is compiled out (`assert` in release builds) does not even evaluate its condition.
 
 ```swift
 func debugLog(_ message: @autoclosure () -> String) {
@@ -465,7 +465,7 @@ Consequences:
 - **No identity comparison.** Even though they are reference-like, function values are not `AnyObject`, so you cannot use `===`, and there is no `Equatable` for closures. If you need to remove a specific handler later, you return a token (an ID or a cancellable object) instead of comparing closures.
 - **Concurrency.** A closure that captures a mutable variable is shared mutable state. That is why `@Sendable` closures cannot capture `var`s: two tasks running the same closure would race on the shared box.
 
-This is also why SwiftUI views that store closures (for example `let onTap: () -> Void`) cannot be compared by SwiftUI for equality, so changing parents re-run their `body`. Keeping such closures stable or moving actions into an `@Observable` model avoids extra work.
+This is also why SwiftUI views that store closures (for example `let onTap: () -> Void`) cannot be compared reliably by SwiftUI, because closures have no equality, so a parent update often re-runs their `body` even when nothing visible changed. Keeping such closures stable or moving actions into an `@Observable` model avoids extra work.
 
 ### Q8. Explain `map`, `compactMap`, `flatMap` and `reduce(into:)` with their costs.
 
@@ -479,9 +479,9 @@ Costs: each eager step allocates a new array, so `array.map(...).filter(...).pre
 
 `sequence.lazy` returns a wrapper whose `map`, `filter`, `compactMap` and friends do not run immediately. They build a chain of lazy adapters, and each element is pulled through the whole chain only when someone iterates.
 
-Benefits: no intermediate arrays, and early termination. `items.lazy.filter(isValid).map(transform).first` processes elements only until the first valid one, while the eager version transforms everything.
+Benefits: no intermediate arrays, and early termination. `items.lazy.filter(isValid).map(transform).first` processes elements only until the first valid one, while the eager version filters the whole array and transforms every match.
 
-It can hurt in three ways. First, closures run every time an element is produced, so iterating the lazy sequence twice repeats all the work, and some collection operations (index-based access, `count` on a lazy filter) evaluate closures more than once per element. Second, side effects inside the closures happen at surprising times or not at all. Third, lazy types are deeply nested generic types (`LazyMapSequence<LazyFilterSequence<...>>`), which can slow type checking and make signatures awkward, so I convert to `Array` at module boundaries.
+It can hurt in three ways. First, closures run every time an element is produced, so iterating the lazy sequence twice repeats all the work, `count` on a lazy filter is a full extra pass, and reading elements by index after `map` and `filter` runs the `map` closure again. Second, side effects inside the closures happen at surprising times or not at all. Third, lazy types are deeply nested generic types (`LazyMapSequence<LazyFilterSequence<...>>`), which can slow type checking and make signatures awkward, so I convert to `Array` at module boundaries.
 
 My rule: use `lazy` for large inputs with early exit or when one pass is enough, keep the closures pure, and materialise with `Array(...)` as soon as the result is used more than once.
 
@@ -566,7 +566,7 @@ This is a good place to mention that a `mutating` method cannot return an escapi
 
 ### Q14. How do you use key paths as functions, and what else are key paths good for?
 
-Since Swift 5.2, a key path literal like `\.name` can be used wherever a function `(Root) -> Value` is expected, so `users.map(\.name)` and `items.filter(\.isEnabled)` work without writing closures. The compiler turns the literal into a closure, so there is no runtime lookup cost in that position.
+Since Swift 5.2, a key path literal like `\.name` can be used wherever a function `(Root) -> Value` is expected, so `users.map(\.name)` and `items.filter(\.isEnabled)` work without writing closures. The compiler turns the literal into a closure, so in optimised builds there is normally no key-path lookup cost in that position.
 
 Key paths are also first-class values. `KeyPath<Root, Value>` reads, `WritableKeyPath` reads and writes value-type properties, and `ReferenceWritableKeyPath` writes through class references. That enables generic code that is parameterised by a property:
 
@@ -587,7 +587,7 @@ I treat them as two separate problems with a shared root: closures stored longer
 
 For the cycle, I confirm it with the Memory Graph Debugger and the Leaks instrument, then find the storage point: which object holds the closure, and does `self` own that object directly or indirectly? The fix is usually `[weak self]` at the creation site, or better, removing the stored closure by converting the API to `async`, which ends when the call ends. I add a regression test that creates the object, releases it, and checks a weak reference is `nil`.
 
-For performance, I profile with Time Profiler and Allocations. Typical closure-related costs are heap-allocated contexts in hot paths (escaping closures created per element or per frame), `@autoclosure` or lazy chains re-evaluating work, existential closure storage in generic code that is not specialised, and SwiftUI views storing non-equatable closures that force `body` re-evaluation.
+For performance, I profile with Time Profiler and Allocations. Typical closure-related costs are heap-allocated contexts in hot paths (escaping closures created per element or per frame), `@autoclosure` or lazy chains re-evaluating work, closures called through generic code that is not specialised, and SwiftUI views storing non-equatable closures that force `body` re-evaluation.
 
 > [!SENIOR]
 > The team-level fix matters more than the individual patch. I add a lint rule or review checklist item for `@escaping` parameters and stored closures, write a short guide on when weak captures are needed (stored by something `self` owns), and prefer `async` APIs for new code. One clear rule that people can apply in review beats a blanket "always use `[weak self]`".
@@ -657,6 +657,8 @@ final class Debouncer {
             } catch {
                 return
             }
+            // The sleep may have finished just before a newer call cancelled this task.
+            guard !Task.isCancelled else { return }
             await action()
         }
     }
@@ -685,7 +687,7 @@ final class SearchViewModel {
 }
 ```
 
-The `Task` created inside a `@MainActor` method inherits main-actor isolation, so `action` runs on the main actor with no hops. Capturing `[delay]` copies the value so the task does not need `self`. The view model captures itself weakly because the debouncer, which `self` owns, stores the task that holds the closure. When the debouncer itself is released, `pending` is not cancelled automatically, so a view model should call `cancel()` when its screen goes away; the weak capture makes a late run harmless anyway. Cancellation is cooperative: `Task.sleep` throws when cancelled, so the action never runs for superseded keystrokes. In SwiftUI, `.task(id: query)` gives the same behaviour with less code, which is worth saying in the interview.
+The `Task` created inside a `@MainActor` method inherits main-actor isolation, so `action` runs on the main actor with no hops. Capturing `[delay]` copies the value so the task does not need `self`. The view model captures itself weakly because the debouncer, which `self` owns, stores the task that holds the closure. When the debouncer itself is released, `pending` is not cancelled automatically, so a view model should call `cancel()` when its screen goes away; the weak capture makes a late run harmless anyway. Cancellation is cooperative: `Task.sleep` throws when cancelled, and the `isCancelled` check covers a cancel that arrives after the sleep has ended but before the task resumes, so an action never starts for a superseded keystroke. In SwiftUI, `.task(id: query)` gives the same behaviour with less code, which is worth saying in the interview.
 
 ### Problem 3: Build a function pipeline operator
 

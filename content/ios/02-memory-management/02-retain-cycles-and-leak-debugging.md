@@ -74,10 +74,10 @@ The async alternative, `for await note in NotificationCenter.default.notificatio
 
 `Task { ... }` closures are allowed to use `self` implicitly. The closure captures `self` strongly, but the task does not store itself on `self` unless you do it, and when the task finishes the closure is released. A task that loads data and finishes merely **extends** the lifetime of `self` until the load completes, which is often what you want.
 
-It becomes a leak in two cases:
+It becomes a leak when the task never finishes. Two forms are common:
 
-1. The task never finishes: `for await` over a stream that never ends, or a `while true` polling loop. The task keeps `self` alive forever.
-2. `self` stores the task handle and the task holds `self` strongly. Even if you call `task.cancel()` in `deinit`, `deinit` never runs.
+1. Nobody stores the task: `for await` over a stream that never ends, or a `while true` polling loop, keeps `self` alive forever.
+2. `self` stores the handle of such a task and plans to call `task.cancel()` in `deinit`. The task holds `self` strongly, so `deinit` never runs.
 
 The fix for infinite loops is a weak capture **and** a strong reference only per iteration:
 
@@ -176,7 +176,7 @@ final class CountdownViewController: UIViewController {
 ### A weak proxy for `CADisplayLink`
 
 ```swift
-import QuartzCore
+import UIKit
 
 final class DisplayLinkProxy {
     private weak var target: AnyObject?
@@ -208,7 +208,7 @@ final class WaveView: UIView {
         self.link = link                 // the link retains the proxy, not the view
     }
 
-    isolated deinit { link?.invalidate() }   // Swift 6.2+; runs now, because nothing keeps the view alive
+    isolated deinit { link?.invalidate() }   // Swift 6.2+, iOS 18.4+; runs now, because nothing keeps the view alive
 
     private func advance(by delta: CFTimeInterval) { setNeedsDisplay() }
 }
@@ -225,6 +225,7 @@ final class SearchViewModel: ObservableObject {
     @Published private(set) var results: [String] = []
     @Published private(set) var isEmpty = true
     private var cancellables = Set<AnyCancellable>()
+    private var searchTask: Task<Void, Never>?
 
     init(search: @escaping @Sendable (String) async -> [String]) {
         // ❌ cycle: self -> cancellables -> sink -> closure -> self
@@ -242,7 +243,12 @@ final class SearchViewModel: ObservableObject {
             .removeDuplicates()
             .sink { [weak self] text in
                 guard let self else { return }
-                Task { self.results = await search(text) }
+                self.searchTask?.cancel()        // a newer query replaces the older search
+                self.searchTask = Task { [weak self] in
+                    let found = await search(text)
+                    guard !Task.isCancelled else { return }
+                    self?.results = found
+                }
             }
             .store(in: &cancellables)
     }
@@ -265,7 +271,7 @@ final class PlayerViewController: UIViewController {
         }
     }
 
-    isolated deinit {                            // Swift 6.2+: deinit runs on the main actor
+    isolated deinit {                            // Swift 6.2+, iOS 18.4+: runs on the main actor
         if let token { NotificationCenter.default.removeObserver(token) }
     }
 
@@ -274,11 +280,12 @@ final class PlayerViewController: UIViewController {
 ```
 
 > [!NOTE]
-> A `UIViewController` or `UIView` is main-actor isolated, but a plain `deinit` is nonisolated, so in Swift 6 mode it cannot read a non-`Sendable` stored property such as an observer token or a `CADisplayLink`. `isolated deinit` (Swift 6.2+) fixes that. On older toolchains, store the token in a `nonisolated(unsafe)` property or remove the observer on a lifecycle event instead.
+> A `UIViewController` or `UIView` is main-actor isolated, but a plain `deinit` is nonisolated, so in Swift 6 mode it cannot read a non-`Sendable` stored property such as an observer token or a `CADisplayLink`. `isolated deinit` fixes that, but it needs Swift 6.2+ and a deployment target of iOS 18.4 or later. Otherwise, store the token in a `nonisolated(unsafe)` property or remove the observer on a lifecycle event instead.
 
 ### `URLSession` with a delegate
 
 ```swift
+@MainActor
 final class DownloadManager: NSObject, URLSessionDownloadDelegate {
     private lazy var session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
     // The session now retains self until it is invalidated.
@@ -289,8 +296,9 @@ final class DownloadManager: NSObject, URLSessionDownloadDelegate {
         session.finishTasksAndInvalidate()        // breaks session -> delegate after tasks end
     }
 
-    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
-                    didFinishDownloadingTo location: URL) {}
+    // The session calls its delegate on its own queue, so this method is nonisolated.
+    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask,
+                                didFinishDownloadingTo location: URL) {}
 }
 ```
 
@@ -301,6 +309,7 @@ import XCTest
 
 extension XCTestCase {
     /// Fails the test if `instance` is still alive when the test tears down.
+    @MainActor
     func trackForMemoryLeaks(_ instance: AnyObject,
                              file: StaticString = #filePath, line: UInt = #line) {
         addTeardownBlock { [weak instance] in
@@ -505,7 +514,7 @@ The fix is to call `finishTasksAndInvalidate()` (lets running tasks finish) or `
 @Observable @MainActor
 final class LiveScoreModel {
     var score = 0
-    private var task: Task<Void, Never>?
+    @ObservationIgnored private var task: Task<Void, Never>?
 
     func start(feed: AsyncStream<Int>) {
         task = Task {
@@ -533,7 +542,7 @@ func start(feed: AsyncStream<Int>) {
 }
 ```
 
-Now the model can be freed between elements, `deinit` cancels the task, and cancellation finishes the `for await`. (`Task` is `Sendable`, so even the nonisolated `deinit` of a main-actor class may read the stored handle and cancel it.) Even better: let the view own the work with `.task { await model.listen(to: feed) }`, which SwiftUI cancels when the view disappears.
+Now the model can be freed between elements, `deinit` cancels the task, and cancellation finishes the `for await`. (`Task` is `Sendable`, so even the nonisolated `deinit` of a main-actor class may read the stored handle and cancel it. That needs `@ObservationIgnored`: without it, `@Observable` turns `task` into a main-actor computed property that `deinit` cannot touch.) Even better: let the view own the work with `.task { await model.listen(to: feed) }`, which SwiftUI cancels when the view disappears.
 
 ### Q15. How would you stop leaks from coming back across a large team?
 
@@ -600,7 +609,6 @@ final class FeedViewController: UIViewController {
         }
         // 2. self -> cancellables -> sink closure -> self: weak capture
         viewModel.$items
-            .receive(on: DispatchQueue.main)
             .sink { [weak self] items in self?.render(items) }
             .store(in: &cancellables)
     }
@@ -660,17 +668,20 @@ enum LeakTracker {
         }
     }
 }
+#endif
 
+// Outside the #if, so subclasses still compile in release builds.
 class TrackedViewController: UIViewController {
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
+        #if DEBUG
         LeakTracker.checkIfDismissed(self)
+        #endif
     }
 }
-#endif
 ```
 
-The task captures the controller **weakly**, so the tracker itself never extends its lifetime. Two seconds covers dismissal animations and short in-flight work. Child controllers inside a dismissed container are covered because `isMovingFromParent` or the navigation controller's dismissal is true for them too; for complex containers you can also check each child when the parent fires.
+The task captures the controller **weakly**, so the tracker itself never extends its lifetime. Two seconds covers dismissal animations and short in-flight work. The visible controller of a dismissed navigation stack is covered by the third check. Children of a custom container are not: when the container is popped or dismissed, their own `isMovingFromParent` stays `false`, so check each child when the container fires.
 
 ## Recap
 

@@ -459,7 +459,7 @@ Common causes and fixes:
 - Expensive work in `body` (formatters, sorting, filtering). Move it to the model and cache.
 - Unstable identity in `ForEach` (`id: \.self` on mutable values, or new UUIDs each time) makes SwiftUI destroy and recreate rows.
 - `AnyView` and large conditional trees that hide structure.
-- Before iOS 27, an `@Observable` object created inline in `@State` was re-initialised on every parent re-init (only the first instance was kept, but the init cost ran). In iOS 27 `@State` is a macro and creates it once per view lifetime, back-deployed to iOS 17.
+- Before Xcode 27, an `@Observable` object created inline in `@State` was re-initialised on every parent re-init (only the first instance was kept, but the init cost ran). Built with Xcode 27, `@State` is a macro and creates it once per view lifetime, back-deployed to iOS 17.
 
 ### Q11. What does the Swift Concurrency instrument show you?
 

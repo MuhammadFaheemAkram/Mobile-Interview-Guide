@@ -24,7 +24,7 @@ The topic ends with the other side of compiler performance that seniors are expe
 | **Witness table** | Load the function pointer from the conformance's witness table | One load and an indirect call | Only after specialisation | Protocol requirements called through generics or existentials |
 | **Message (objc_msgSend)** | Look up the selector in the class's method cache, then method lists, walking superclasses | Cache hit is fast; a miss is a hash lookup chain | No | `@objc dynamic`, Objective-C classes, `NSObject` APIs |
 
-The direct cost difference between them is a few nanoseconds. What really matters is the second column of the table: **only static calls can be inlined**, and inlining unlocks constant folding, dead code removal, ARC optimisation and vectorisation. A dynamic call is an optimisation barrier.
+The direct cost difference between them is a few nanoseconds. What really matters is the "can the optimiser inline?" column: **only static calls can be inlined**, and inlining unlocks constant folding, dead code removal, ARC optimisation and vectorisation. A dynamic call is an optimisation barrier.
 
 ### Where a method is declared decides its default dispatch
 
@@ -36,7 +36,8 @@ The direct cost difference between them is a few nanoseconds. What really matter
 | Swift class | Vtable | Static (cannot be overridden unless `@objc`) |
 | `NSObject` subclass | Vtable for Swift callers, also exposed to Objective-C if `@objc` | Static unless marked `@objc`; `@objc` members in extensions use message dispatch |
 | Anything marked `@objc dynamic` | Message | Message |
-| `final`, `static`, `private` or `fileprivate` members | Static | Static |
+| `final` or `static` members | Static | Static |
+| `private` or `fileprivate` class members | Static in optimised builds, once the compiler sees that nothing in the file overrides them | Static |
 
 ### Vtables
 
@@ -75,7 +76,7 @@ Message dispatch is what makes the Objective-C runtime's tricks possible: method
 - `@objc` exposes a member to Objective-C by generating a thunk with a selector. Swift callers **still** use the vtable or a direct call.
 - `dynamic` (with `@objc`) forces Swift callers to go through `objc_msgSend` too, so swizzling and KVO see every call. KVO on a Swift property needs `@objc dynamic`.
 - Since Swift 4 (SE-0160), members of `NSObject` subclasses are no longer implicitly `@objc`. You opt in per member or with `@objcMembers`.
-- Since Swift 5, `dynamic` without `@objc` means native dynamic replacement, used by tooling such as Xcode previews, not Objective-C messaging.
+- Since Swift 5, `dynamic` without `@objc` means native dynamic replacement, used by hot-reload style tooling (Xcode previews have relied on it), not Objective-C messaging.
 
 ### Devirtualisation: how the compiler turns dynamic into static
 
@@ -113,7 +114,7 @@ Tools to find the slow parts:
 | Build Timeline in the report navigator (Xcode 14+) | Parallelism and the critical path across targets |
 | `-driver-time-compilation` | Per-file frontend timings |
 
-Typical fixes: annotate types on literals and closures, split long expressions into named intermediates, avoid long chains of `??` and `+` mixing optionals and literals, give large array and dictionary literals an explicit type, and keep SwiftUI `body` properties small by extracting subviews. At the project level, module boundaries matter more than micro-fixes: smaller modules with explicit interfaces compile in parallel and rebuild less. The Swift 6.4 toolchain makes Swift Build, the build engine also used by Xcode, the default build system; Xcode 27's unified `@ContentBuilder` is aimed at reducing SwiftUI type-checking time.
+Typical fixes: annotate types on literals and closures, split long expressions into named intermediates, avoid long chains of `??` and `+` mixing optionals and literals, give large array and dictionary literals an explicit type, and keep SwiftUI `body` properties small by extracting subviews. At the project level, module boundaries matter more than micro-fixes: smaller modules with explicit interfaces compile in parallel and rebuild less. The Swift 6.4 toolchain makes Swift Build, the build engine also used by Xcode, the default for Swift Package Manager; Xcode 27's unified `@ContentBuilder` is aimed at reducing SwiftUI type-checking time.
 
 ## Code examples
 
@@ -206,7 +207,8 @@ KVO works by creating a subclass at run time that overrides the setter, and swap
 ### A slow expression and its fix
 
 ```swift
-// ❌ Can take seconds: literals, optionals, ?? and + overloads all interact.
+// ❌ The risky shape: literals, optionals, ?? and + overloads all interact.
+// Recent compilers handle this one quickly; add a type mismatch or a few more terms and it can take seconds.
 func slowTotal(a: Int?, b: Int?, c: Int?) -> Int {
     return (a ?? 0) + (b ?? 0) * 2 + (c ?? 0) - 1 + 10 * (a ?? 1) + Int(3.0)
 }
@@ -254,7 +256,7 @@ func fastTotal(a: Int?, b: Int?, c: Int?) -> Int {
 
 ### Q1. What kinds of method dispatch does Swift use?
 
-Four. **Static** dispatch calls a known address directly; it is used for value types, `final`, `static` and `private` members, and protocol extension methods that are not requirements. **Vtable** dispatch is used for overridable methods declared in a Swift class body: the call loads the class metadata from the object and calls the function pointer at a fixed offset. **Witness table** dispatch is used for protocol requirements called through generics or existentials: the call loads the implementation from the conformance's witness table. **Message** dispatch goes through `objc_msgSend` and the Objective-C runtime; Swift uses it only for `@objc dynamic` members and Objective-C APIs.
+Four. **Static** dispatch calls a known address directly; it is used for value types, `final`, `static` and `private` members, and protocol extension methods that are not requirements. **Vtable** dispatch is used for overridable methods declared in a Swift class body: the call loads the class metadata from the object and calls the function pointer at a fixed offset. **Witness table** dispatch is used for protocol requirements called through generics or existentials: the call loads the implementation from the conformance's witness table. **Message** dispatch goes through `objc_msgSend` and the Objective-C runtime; Swift uses it only for `@objc dynamic` members, overridable `@objc` members declared in class extensions, and Objective-C APIs.
 
 The important point is that only static calls can be inlined, and inlining enables most other optimisations. The optimiser works hard to convert vtable and witness calls into static ones through `final` inference, whole-module optimisation and generic specialisation.
 
@@ -364,7 +366,7 @@ All three let the compiler prove a method cannot be overridden, so it can call i
 - `private` and `fileprivate` limit overriding to the file, so the compiler can infer `final` if nothing in the file overrides.
 - Whole-module optimisation compiles the module as one unit. An `internal` class cannot be subclassed outside the module, so if the module has no subclass, every method is effectively final. A `public` but not `open` class is the same.
 
-In incremental Debug builds without WMO, the compiler sees one file at a time and must keep vtable calls for internal classes. That is one reason Debug performance can be much worse than Release. In practice, for app code, WMO already devirtualises most internal classes; `final` is still good practice for intent, for `public` types in SDKs and for classes you never want subclassed in tests.
+Debug builds compile with optimisation off (`-Onone`) and without WMO, so the devirtualisation above does not happen and calls to non-final methods stay vtable calls. That is one reason Debug performance can be much worse than Release. In practice, for app code, WMO already devirtualises most internal classes; `final` is still good practice for intent, for `public` types in SDKs and for classes you never want subclassed in tests.
 
 ### Q8. What is the difference between `@objc`, `dynamic` and `@objc dynamic`?
 
@@ -372,11 +374,11 @@ In incremental Debug builds without WMO, the compiler sees one file at a time an
 
 `@objc dynamic` additionally forces **Swift** callers through `objc_msgSend`. That is required whenever the runtime must be able to intercept every call: KVO (which swaps the class and overrides setters), method swizzling, and some Core Data patterns where properties are implemented at run time (`@NSManaged` is related, it tells Swift the accessors are provided dynamically).
 
-`dynamic` without `@objc` (Swift 5+) means native dynamic replacement through `@_dynamicReplacement`, used by tooling like Xcode previews and hot-reload tools. It is not Objective-C message dispatch.
+`dynamic` without `@objc` (Swift 5+) means native dynamic replacement through `@_dynamicReplacement`, used by hot-reload tools and, historically, Xcode previews. It is not Objective-C message dispatch.
 
 ### Q9. Can you override a method declared in an extension?
 
-Not a Swift-native one. Methods declared in a class extension are statically dispatched and do not get vtable entries, so a subclass cannot override them; the compiler reports "declarations in extensions cannot override yet" (or "non-@objc declarations ... cannot be overridden"). The exception is `@objc` methods in extensions of `NSObject` subclasses: they use message dispatch, so subclasses can override them, because the Objective-C runtime looks them up by selector.
+Not a Swift-native one. Methods declared in a class extension are statically dispatched and do not get vtable entries, so a subclass cannot override them; the compiler reports that the instance method "is declared in extension of 'Base' and cannot be overridden". The exception is `@objc` methods in extensions of `NSObject` subclasses: they use message dispatch, so subclasses can override them, because the Objective-C runtime looks them up by selector.
 
 The recommended pattern is to declare overridable methods in the class body and use extensions for conformances and helpers. For protocol conformances in extensions, the requirements become witness table entries; if subclasses need to customise them, implement the requirement in the class body or in an extension of the base class and have it call an overridable method declared in the class body.
 
@@ -384,7 +386,7 @@ The recommended pattern is to declare overridable methods in the class body and 
 
 They control what crosses a module boundary.
 
-- `@inlinable` on a public function serialises its body into the module's interface, so client modules can inline and specialise it. This matters for generic code: without it, a generic function in another module is always called unspecialised, with witness tables.
+- `@inlinable` on a public function serialises its body into the module's interface, so client modules can inline and specialise it. This matters for generic code: without it, a generic function in another module is normally called unspecialised, with witness tables (automatic cross-module optimisation may rescue small functions, but you cannot rely on it).
 - `@usableFromInline` lets an internal declaration be referenced from an `@inlinable` body. It is ABI-public but not API-public.
 - `@frozen` applies to structs and enums in modules built with library evolution. It promises the stored layout or the set of cases will never change, so clients can access fields directly and switch exhaustively without `@unknown default`.
 
@@ -541,7 +543,7 @@ public func sum(_ values: [Double]) -> Double {
 }
 ```
 
-Without `@inlinable`, the app can only call the unspecialised symbol, which walks the sequence through witness tables. With `@inlinable`, the body is in the module interface, so the app's optimiser specialises it for `[Double]`, inlines the iterator and can vectorise the loop. A concrete overload is the alternative when you do not want the body to become part of the ABI. Because it is more specific, the compiler picks it for arrays automatically.
+Without `@inlinable`, the app normally calls the unspecialised symbol, which walks the sequence through witness tables. With `@inlinable`, the body is in the module interface, so the app's optimiser specialises it for `[Double]` and inlines the iterator into a tight loop. (A plain floating-point sum is not auto-vectorised, because reordering the additions could change the result; use `vDSP` or `SIMD` types if you need that.) A concrete overload is the alternative when you do not want the body to become part of the ABI. Because it is more specific, the compiler picks it for arrays automatically.
 
 ## Recap
 

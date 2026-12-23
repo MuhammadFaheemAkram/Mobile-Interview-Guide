@@ -55,7 +55,7 @@ Three names exist for one declaration:
 
 - `@Clamped(0...100) var volume = 50` calls `init(wrappedValue: 50, 0...100)`; the `= 50` becomes the `wrappedValue:` argument.
 - `@Clamped(wrappedValue: 50, 0...100) var volume` is the same, written explicitly.
-- `@Lazy var x: Int` with no initial value needs `init()`, or the memberwise initialiser of the enclosing struct takes the wrapped value.
+- `@Lazy var x: Int` with no initial value needs the wrapper to have `init()`, or the enclosing type's initialiser (including the memberwise one) supplies the value through `init(wrappedValue:)`.
 - `init(projectedValue:)` lets callers pass `$x` to a function parameter that has the wrapper (SE-0293, Swift 5.5), which is how a `Binding` can be passed to a parameter declared `@Binding`.
 
 **Composition.** `@A @B var x: Int` nests: the backing storage is `A<B<Int>>`, initialised as `A(wrappedValue: B(wrappedValue: x))`. Reading `x` goes through `_x.wrappedValue.wrappedValue`. Only the **outermost** wrapper's projection is reachable as `$x`.
@@ -70,7 +70,7 @@ SwiftUI views are structs that are recreated constantly, so `@State` cannot stor
 
 Most SwiftUI wrappers conform to `DynamicProperty`. Before calling `body`, SwiftUI walks the view's stored properties, finds the dynamic properties and calls their `update()`, which is how `@Environment`, `@FetchRequest`, `@Query` and `@AppStorage` refresh their values.
 
-In Xcode 27, `@State` is implemented as a macro rather than a property wrapper, and an `@Observable` object stored in `@State` is created once per view lifetime instead of being re-initialised every time the parent re-creates the view struct. The behaviour is back-deployed to iOS 17. It fixes a long-standing gotcha where `@State private var model = Model()` ran `Model.init` on every parent update even though SwiftUI kept the first instance.
+In Xcode 27, `@State` is implemented as a macro rather than a property wrapper, and its initial value is evaluated lazily: an `@Observable` object stored in `@State` is created once per view lifetime instead of being re-initialised every time the parent re-creates the view struct. The behaviour is back-deployed to iOS 17. It fixes a long-standing gotcha where `@State private var model = Model()` ran `Model.init` on every parent update even though SwiftUI kept the first instance.
 
 ### Result builders: statements to calls
 
@@ -97,7 +97,7 @@ VStack {
 }
 ```
 
-becomes
+becomes, roughly,
 
 ```swift
 VStack {
@@ -110,7 +110,7 @@ VStack {
 }
 ```
 
-with the type `TupleView<(Text, _ConditionalContent<Text, ProgressView>)>`. The static type encodes the branch structure, which is how SwiftUI knows the `Text` in the first branch and the `ProgressView` in the second are different views with different identities. `ViewBuilder` does not implement `buildArray`, so `for` loops are not allowed in view bodies; `ForEach` provides identity per element instead. From the iOS 17 SDK, `buildBlock` uses parameter packs, which removed the old limit of 10 children.
+with the type `TupleView<(Text, _ConditionalContent<Text, ProgressView>)>`. The static type encodes the branch structure, which is how SwiftUI knows the `Text` in the first branch and the `ProgressView` in the second are different views with different identities. `ViewBuilder` does not implement `buildArray`, so `for` loops are not allowed in view bodies; `ForEach` provides identity per element instead. From the iOS 17 SDK, `buildBlock` uses parameter packs, which removed the old limit of 10 children. Xcode 27 folds `ViewBuilder` and its siblings into one `ContentBuilder`, which produces `TupleContent<...>` instead of `TupleView` when you target iOS 27, so avoid spelling these types in your own code.
 
 ```mermaid
 flowchart TD
@@ -119,13 +119,13 @@ flowchart TD
   C -- "if without else" --> D["buildOptional: Optional of View"]
   C -- "if else or switch" --> E["buildEither first or second: _ConditionalContent"]
   C -- "plain sequence" --> F["buildBlock with parameter pack: TupleView"]
-  D --> G["One generic expression for the type checker"]
+  D --> G["Nested generic calls for the type checker"]
   E --> G
   F --> G
   G --> H["Concrete view type, used for structural identity"]
 ```
 
-**Why type-checking is slow.** The transformed body is one large generic expression. Every child is a call with overloaded modifiers (`.padding`, `.frame`, `.font` with many overloads), literals and closures, and the solver must find one consistent assignment for the whole tree. Errors are often reported on the outer view ("the compiler is unable to type-check this expression in reasonable time") rather than on the line that is wrong. Fixes: extract subviews and computed properties, give closures explicit types, avoid long ternaries mixing view types, and keep each `body` small. Xcode 27 introduces a unified `@ContentBuilder` aimed at reducing this type-checking cost.
+**Why type-checking is slow.** Since Swift 5.8 the compiler solves a builder body statement by statement, but one statement can still be huge: a container, its whole nested closure and a long modifier chain (`.padding`, `.frame`, `.background` with many overloads), plus literals and operators, which the solver must type consistently. Before Xcode 27, `Group`, `Section` and `ForEach` also had one overload per builder type, so nested closures were checked again for each candidate. Errors are often reported on the outer view ("the compiler is unable to type-check this expression in reasonable time") rather than on the line that is wrong. Fixes: extract subviews and computed properties, give closures explicit types, move long ternaries and arithmetic into named values, and keep each `body` small. Xcode 27's unified `@ContentBuilder` leaves those containers with a single builder initialiser, which reduces this cost for any deployment target.
 
 ### Macros: compiler plugins that return syntax
 
@@ -153,7 +153,7 @@ Two families and several roles:
 
 Rules that keep macros predictable:
 
-- **Additive**: a macro cannot delete or rewrite the code it is attached to, only add (accessor macros turn a stored property into a computed one, and body macros supply a missing body).
+- **Additive**: a macro cannot delete or rewrite the code it is attached to, only add (the exceptions: accessor macros turn a stored property into a computed one, and body macros supply or replace a function's body).
 - **Declared names**: a macro that introduces names must say so (`names: named(id)`, `prefixed(_)`, `arbitrary`), so the compiler can do name lookup without expanding everything.
 - **Sandboxed**: the plugin runs as a separate process with no network access and no file system writes. It only sees the syntax it is given, not the types of other declarations. A macro cannot read a JSON file at build time; that is what build tool plugins are for.
 - **Host-built**: the plugin is compiled for your Mac, not for the device, and it depends on swift-syntax.
@@ -188,7 +188,7 @@ final class Counter {
 extension Counter: Observable {}                            // extension role
 ```
 
-`@ObservationTracked` is itself a macro (accessor and peer roles). It moves storage to `_count` and turns `count` into a computed property whose getter calls `access(keyPath: \.count)` and whose setter wraps the write in `withMutation(keyPath:)`. It uses an `init` accessor (SE-0400) so `count = 0` still initialises storage. When SwiftUI evaluates `body` inside `withObservationTracking`, each getter records which key paths were read; a later setter on one of them invalidates exactly the views that read it. That property-level tracking is the main difference from `ObservableObject`, where any `@Published` change invalidates every observer.
+`@ObservationTracked` is itself a macro (accessor and peer roles). It moves storage to `_count` and turns `count` into a computed property whose getter calls `access(keyPath: \.count)` and whose setter wraps the write in `withMutation(keyPath:)`. It uses an `init` accessor (SE-0400) so `count = 0` still initialises storage. When SwiftUI evaluates `body` inside `withObservationTracking`, each getter records which key paths were read; a later change to one of them invalidates exactly the views that read it (recent toolchains also skip the notification when an `Equatable` value is set to the value it already has). That property-level tracking is the main difference from `ObservableObject`, where any `@Published` change invalidates every observer.
 
 ### The compile-time cost of macros
 
@@ -276,7 +276,7 @@ enum HeadersBuilder {
 
 func makeRequest(_ url: URL, @HeadersBuilder headers: () -> [(String, String)]) -> URLRequest {
     var request = URLRequest(url: url)
-    for (field, value) in headers() { request.setValue(value, forHTTPHeaderField: field) }
+    for (field, value) in headers() { request.addValue(value, forHTTPHeaderField: field) }   // appends repeated fields: "en,de"
     return request
 }
 
@@ -395,7 +395,7 @@ Macro tests run on the host against the plugin directly: they compare source tex
 > A `return` statement inside a result builder body switches the transformation off for that body. A view `body` with an early `return Text("x")` stops being a `ViewBuilder` and must then return a single concrete type on every path.
 
 > [!TRAP]
-> "Macros can do anything code generation can." They cannot read files, access the network, see types declared elsewhere or remove code. Generating code from a JSON schema or an OpenAPI file is a job for a build tool plugin, not a macro.
+> "Macros can do anything code generation can." They cannot read files, access the network, see types declared elsewhere or remove declarations. Generating code from a JSON schema or an OpenAPI file is a job for a build tool plugin, not a macro.
 
 > [!WARNING]
 > Adding a macro dependency to a foundational module puts swift-syntax on the critical path of every clean build and every CI run that misses the cache. Measure the clean-build impact before adopting a third-party macro across the project.
@@ -467,17 +467,17 @@ Text(title).foregroundStyle(isError ? .red : .primary)   // same identity
 
 ### Q8. Why do large SwiftUI bodies type-check slowly, and what do you do about it?
 
-After the result builder transformation, a `body` is one large generic expression: nested `buildBlock` calls with modifiers that each have many overloads, literals whose types must be inferred, closures without annotations and conditional content. The solver must find one consistent typing for the whole tree; ambiguity multiplies, and an error in one leaf can make the solver fail on the whole expression, giving "unable to type-check this expression in reasonable time" with no useful location.
+After the result builder transformation, a `body` is a set of nested generic calls: containers with closures inside, modifiers that each have many overloads, literals whose types must be inferred and closures without annotations. Since Swift 5.8 each statement in a builder is solved separately, but a single `VStack { ... }` with its contents and modifiers is one statement. Ambiguity multiplies inside it, and an error in one leaf can make the solver fail on the whole statement, giving "unable to type-check this expression in reasonable time" with no useful location.
 
 What I do:
 
 - extract subviews into their own `View` types, which are separately type-checked units and also help SwiftUI diffing;
 - move complex expressions into computed properties or functions with explicit return types;
-- avoid ternaries that mix view types; use `if`/`else` or modifier values;
+- move long ternaries, `??` chains and mixed arithmetic into named values with explicit types;
 - annotate closure parameters in `ForEach`, `onChange` and gestures;
-- add `-warn-long-function-bodies` and `-warn-long-expression-type-checking` in Debug to find the worst offenders.
+- add the frontend flags `-Xfrontend -warn-long-function-bodies=200` and `-Xfrontend -warn-long-expression-type-checking=200` (milliseconds) to Other Swift Flags in Debug to find the worst offenders.
 
-Xcode 27's unified `@ContentBuilder` is designed to reduce this cost, but keeping bodies small remains good practice for readability and diffing too.
+Xcode 27's unified `@ContentBuilder` reduces this cost by removing the per-builder overloads of `Group`, `Section` and `ForEach`, but keeping bodies small remains good practice for readability and diffing too.
 
 ### Q9. What is a Swift macro, and what is the difference between freestanding and attached macros?
 
@@ -487,7 +487,7 @@ A macro is a compile-time transformation implemented by a compiler plugin. The c
 
 **Attached** macros are spelled with `@` and attach to a declaration. Their roles say what they may add: `peer` (declarations next to it), `accessor` (getters and setters, turning a stored property computed), `memberAttribute` (attributes on every member), `member` (new members), `extension` (extensions and conformances), and `body` (a function body, Swift 6.0). One macro can have several roles; `@Observable` uses member, memberAttribute and extension.
 
-Macros are additive and declare the names they introduce, which keeps them predictable and lets the compiler do name lookup without expanding everything.
+Macros add code rather than delete it (only a `body` macro can replace something, the function's body) and declare the names they introduce, which keeps them predictable and lets the compiler do name lookup without expanding everything.
 
 ### Q10. How are macros executed, and why are they sandboxed?
 
@@ -714,7 +714,7 @@ The macro walks the enum's member block, finds every case element and returns on
 - `@State` is a handle to storage in SwiftUI's graph keyed by identity; `$state` is a `Binding`; in Xcode 27 `@State` is a macro and `@Observable` objects in it are created once (back-deployed to iOS 17).
 - `@Published` is class-only because it notifies the owner through the enclosing-instance subscript.
 - Result builders rewrite statements into `buildBlock`, `buildOptional`, `buildEither`, `buildArray` calls at compile time; `@ViewBuilder` encodes branches in types such as `_ConditionalContent`.
-- Large SwiftUI bodies type-check slowly because they are one generic expression; extract subviews and annotate types.
+- Large SwiftUI bodies type-check slowly because each nested container is one big generic expression; extract subviews and annotate types.
 - Macros are sandboxed compiler plugins built with swift-syntax; freestanding (`#`) produce expressions or declarations, attached (`@`) add peers, accessors, members, attributes, extensions or bodies.
 - `@Observable` is a member, memberAttribute and extension macro that turns properties into tracked computed properties backed by an `ObservationRegistrar`.
 - Test macros with `assertMacroExpansion` on the host, including diagnostics.

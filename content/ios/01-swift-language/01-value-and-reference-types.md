@@ -98,7 +98,7 @@ COW is **not automatic** for your own structs. A struct that contains a class re
 
 ### `mutating`, `let` and `var`
 
-A `mutating` method receives `self` as an implicit `inout` parameter. It can change stored properties or even assign a whole new value to `self`. Calling it requires a mutable variable, so `let` structs cannot call mutating methods, and neither can computed properties or non-mutating methods inside the struct.
+A `mutating` method receives `self` as an implicit `inout` parameter. It can change stored properties or even assign a whole new value to `self`. Calling it requires a mutable variable, so `let` structs cannot call mutating methods, and neither can computed property getters or non-mutating methods inside the struct.
 
 For classes, `let` only fixes the **reference**. `let user = User()` can still have `user.name = "x"` if `name` is a `var`, because you are not changing the reference, you are changing the instance it points to.
 
@@ -110,7 +110,7 @@ Only reference types have identity. `===` compares two references and is true wh
 
 ### Memberwise initialisers
 
-Structs get a synthesised memberwise initialiser. Its access level is `internal`, or `fileprivate` and `private` if any stored property is that restrictive, so a `public struct` in a framework still needs a hand-written `public init`. Since Swift 5.1, properties with default values become defaulted parameters. Writing your own `init` in the struct body removes the synthesised one; writing it in an extension keeps both. Classes get no memberwise initialiser because designated and convenience initialisers, inheritance and two-phase initialisation make a synthesised one ambiguous.
+Structs get a synthesised memberwise initialiser. Its access level is `internal`, or `fileprivate` or `private` if any property it takes as a parameter is that restrictive, so a `public struct` in a framework still needs a hand-written `public init`. Since Swift 5.1, `var` properties with default values become defaulted parameters. Since Swift 6.4 (SE-0502), a `private` property with a default value is left out instead of making the whole initialiser private. Writing your own `init` in the struct body removes the synthesised one; writing it in an extension keeps both. Classes get no memberwise initialiser because designated and convenience initialisers, inheritance and two-phase initialisation make a synthesised one ambiguous.
 
 ### Why Apple picks each kind
 
@@ -422,7 +422,7 @@ For a struct, `let` makes the entire value immutable: no stored property can cha
 
 For a class, `let` makes only the **reference** constant. You cannot point the constant at a different instance, but you can change any `var` property of the instance it points to, and so can every other holder of a reference to it. `let user = User(); user.name = "x"` compiles.
 
-This difference matters for reasoning about code and concurrency. A `let` struct is truly frozen, so it is safe to share across threads if its contents are `Sendable`. A `let` class reference tells you nothing about whether the object changes. That is why Swift 6 requires a class to be `final` with only immutable stored properties to be implicitly checkable as `Sendable`, and why a struct with a `var` property is still safe to send: the receiver gets its own copy.
+This difference matters for reasoning about code and concurrency. A `let` struct is truly frozen (apart from any objects it references), so it is safe to share across threads if its contents are `Sendable`. A `let` class reference tells you nothing about whether the object changes. That is why Swift 6 requires a class to be `final` with only immutable stored properties to be implicitly checkable as `Sendable`, and why a struct with a `var` property is still safe to send: the receiver gets its own copy.
 
 ### Q8. What is the difference between `==` and `===`?
 
@@ -436,7 +436,7 @@ For value types identity does not exist, so you model it explicitly with an `id`
 
 Copying a struct copies its stored fields bit for bit, and **retains every reference** it contains. So the cost depends on its size and on how many references it holds, not only on the fact that it is a struct.
 
-A struct with fifty `Int` fields is a 400-byte memcpy on each copy, cheap but not free in a hot loop. A struct with ten `String`, `Array` and class fields is small in bytes but each copy does ten atomic retains, and each discarded copy does ten releases. Collections inside the struct do not copy their elements thanks to copy-on-write, but they still add reference-count traffic.
+A struct with fifty `Int` fields is a 400-byte memcpy on each copy, cheap but not free in a hot loop. A struct with ten `String`, `Array` and class fields is small in bytes but each copy does up to ten atomic retains, and each discarded copy as many releases. Collections inside the struct do not copy their elements thanks to copy-on-write, but they still add reference-count traffic.
 
 Copies are hidden in several places: passing to a function that stores the value, capturing in a closure, `for item in array` loops (each iteration binds a copy), storing in an existential, and property observers that receive `oldValue`.
 
@@ -469,9 +469,9 @@ The senior addition: these choices interact with Swift 6. A class shared across 
 
 Both are reference types with identity, reference counting and `deinit`. The difference is **isolation**. An actor protects its mutable state: code outside the actor can only reach its isolated properties and methods with `await`, and the runtime executes one piece of actor-isolated code at a time on the actor's serial executor. The compiler enforces this, so data races on actor state are impossible in Swift 6 mode.
 
-A class has no such protection. Any thread holding a reference can read and write its properties at the same time, and you must add a lock, a serial queue or `@MainActor` yourself.
+A class has no such protection. Any thread holding a reference can read and write its properties at any time, and you must add a lock, a serial queue or `@MainActor` yourself.
 
-Actors also have limits. They do not support inheritance. They are **reentrant**: when an actor method suspends at an `await`, other calls can run on the actor before it resumes, so invariants must hold at every suspension point and state read before an `await` may be stale after it. Calling them from synchronous code needs a `Task`. Their properties are only `Sendable`-safe to return if the values are `Sendable`.
+Actors also have limits. They do not support inheritance. They are **reentrant**: when an actor method suspends at an `await`, other calls can run on the actor before it resumes, so invariants must hold at every suspension point and state read before an `await` may be stale after it. Calling them from synchronous code needs a `Task`. Values that cross the actor's boundary must be `Sendable`, or provably transferred (`sending`).
 
 I use a class (usually `@MainActor`) for UI-bound state and an actor for shared state that background tasks touch, and I keep actor methods short and synchronous inside where possible to avoid reentrancy surprises.
 

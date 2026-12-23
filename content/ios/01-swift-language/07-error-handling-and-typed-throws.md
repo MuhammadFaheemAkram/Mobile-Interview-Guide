@@ -33,7 +33,7 @@ A function declared `throws` gets an extra, hidden error result. On arm64 the co
 
 Untyped `throws` means `throws(any Error)`. `any Error` is a special existential: one pointer to a reference-counted box that holds the value, its type metadata and its `Error` conformance. Throwing a value of your own error type therefore usually means a **heap allocation** for the box. That is fine for app code (errors are rare), and it is one reason typed throws exists for embedded and performance-sensitive code.
 
-`Error` is one of the few protocols whose existential conforms to the protocol itself, so `any Error` can be used where a generic `E: Error` is expected, for example `Result<Data, any Error>`. In Swift 6, `Error` refines `Sendable`, so every error type you declare must be `Sendable`, which matters when an error stores an underlying value.
+`Error` is one of the few protocols whose existential conforms to the protocol itself, so `any Error` can be used where a generic `E: Error` is expected, for example `Result<Data, any Error>`. `Error` refines `Sendable` (since Swift 5.5, enforced as an error in Swift 6 mode), so every error type you declare must be `Sendable`, which matters when an error stores an underlying value.
 
 ### The `try` family
 
@@ -48,7 +48,7 @@ Since Swift 5 (SE-0230), `try?` flattens: if `f()` returns `Int?`, `try? f()` is
 
 ### `rethrows`
 
-`rethrows` means "I only throw if a closure argument throws". `map`, `filter`, `sorted(by:)` used it so that `[1, 2].map { $0 * 2 }` needs no `try`. A `rethrows` function can only throw errors thrown by its closure parameters (it may catch them and throw a different error, which is a known loophole). With typed throws, the standard library now expresses the same idea more precisely with a generic error type.
+`rethrows` means "I only throw if a closure argument throws". `sorted(by:)`, `first(where:)` and `reduce` use it, and `map` used to, so that `[1, 2].map { $0 * 2 }` needs no `try`. A `rethrows` function can only throw errors thrown by its closure parameters (it may catch them and throw a different error, which is a known loophole). With typed throws, parts of the standard library now express the same idea more precisely with a generic error type.
 
 ### Typed throws (Swift 6.0, SE-0413)
 
@@ -68,14 +68,15 @@ The model is unified:
 func mapValues<T, E: Error>(_ items: [Int], _ transform: (Int) throws(E) -> T) throws(E) -> [T]
 ```
 
-With a non-throwing closure, `E` is inferred as `Never` and the call needs no `try`. This is how `map` and friends are declared in the Swift 6 standard library, and it replaces `rethrows` with something the type checker can reason about.
+With a non-throwing closure, `E` is inferred as `Never` and the call needs no `try`. This is how `map` is declared since Swift 6.0 (and `filter` in current toolchains), while `sorted(by:)`, `reduce` and others still use `rethrows`. It replaces `rethrows` with something the type checker can reason about.
 
 Mechanically, a typed error is returned **in place**, as a concrete value in an indirect result slot, so there is no `any Error` box and no allocation. That is why embedded Swift relies on typed throws.
 
 Rules worth knowing:
 
 - Inside a `throws(ParseError)` function, any `try` of something that throws a different type must be caught and converted. The compiler will not convert for you.
-- A `do` block can declare its thrown type explicitly: `do throws(ParseError) { ... } catch { ... }`. Fully inferring the type of `error` from the body of a plain `do` is part of the upcoming feature `FullTypedThrows`; without it, a `catch` after a plain `do` usually sees `any Error`.
+- A `do` block can declare its thrown type explicitly: `do throws(ParseError) { ... } catch { ... }`. In a plain `do`, if every `try` call inside throws the same concrete type, `error` already has that type; with mixed types, or a `throw` statement written directly in the `do`, it is `any Error`. Inferring those `throw` statements (and closures) precisely is the upcoming feature `FullTypedThrows`.
+- A list of pattern clauses (`catch .empty`, `catch .outOfRange`) is never treated as exhaustive, even if it names every case. End with a plain `catch`, or `switch` over `error` inside one.
 - `Result` gained a typed `init(catching:)`, so `Result { () throws(ParseError) in ... }` is a `Result<Config, ParseError>`.
 - Unstructured `Task` and task groups still use untyped `any Error` for their failure.
 
@@ -96,7 +97,7 @@ flowchart TD
 
 - **`async let`**: the error surfaces when you `try await` the binding.
 - **Task groups**: `withThrowingTaskGroup` collects child results; a child's error is rethrown when you call `next()` or iterate the group. If the body exits by throwing, the remaining children are cancelled and the group waits for them before rethrowing. If you want partial success, have children return `Result` instead of throwing.
-- **Unstructured `Task { }`**: the error is stored in the task. If nobody awaits `task.value`, it disappears. Handle errors inside the task body.
+- **Unstructured `Task { }`**: the error is stored in the task. If nobody awaits `task.value`, it disappears, although Swift 6.4 (SE-0520) warns when you ignore the handle of a throwing `Task`. Handle errors inside the task body.
 
 Cancellation is cooperative and expressed through errors: `try Task.checkCancellation()` throws `CancellationError`, and many system APIs throw their own (`URLError(.cancelled)`). Treat cancellation as a normal outcome: never show an alert for it.
 
@@ -194,6 +195,7 @@ Because the `do` block declares `throws(TransportError)`, `error` in the `catch`
 ### Presentation: turning errors into state, not alerts everywhere
 
 ```swift
+import Foundation
 import Observation
 
 @MainActor
@@ -249,6 +251,8 @@ With `withThrowingTaskGroup` and throwing children, the first error you rethrow 
 ### Typed throws in a small parser
 
 ```swift
+import Foundation
+
 enum ParseError: Error, Equatable {
     case empty
     case invalidNumber(String)
@@ -268,19 +272,19 @@ func parsePercent(_ text: String) throws(ParseError) -> Int {
 func describe(_ text: String) -> String {
     do throws(ParseError) {
         return "\(try parsePercent(text))%"
-    } catch .empty {
-        return "missing"
-    } catch .invalidNumber(let raw) {
-        return "not a number: \(raw)"
-    } catch .outOfRange(let value) {
-        return "out of range: \(value)"
+    } catch {
+        switch error {   // ParseError, so the switch is exhaustive without a default
+        case .empty: return "missing"
+        case .invalidNumber(let raw): return "not a number: \(raw)"
+        case .outOfRange(let value): return "out of range: \(value)"
+        }
     }
 }
 
 let percents = try ["10", "20%"].map { (s: String) throws(ParseError) -> Int in try parsePercent(s) }
 ```
 
-The three `catch` clauses are exhaustive, so `describe` does not need to throw. The `map` call propagates `ParseError` exactly, because the standard library's `map` is generic over the closure's error type.
+The plain `catch` handles everything, so `describe` does not need to throw, and the `switch` breaks the build if someone adds a case. Three separate `catch .case` clauses would not compile here, because the compiler does not check `catch` patterns for exhaustiveness. The `map` call propagates `ParseError` exactly, because the standard library's `map` is generic over the closure's error type.
 
 ### Objective-C interop and stable codes
 
@@ -334,7 +338,7 @@ func upload(_ lines: [String], over connection: Connection) async throws {
 > "Swift errors are exceptions, so throwing is expensive." Swift does not unwind the stack with tables like C++ or Objective-C exceptions. The error is returned in a register and checked by the caller. Untyped errors may allocate a box; typed errors do not.
 
 > [!WARNING]
-> Errors thrown inside `Task { }` vanish if nobody awaits `task.value`. Fire-and-forget tasks must catch and handle errors inside their body (update state, log), or the failure is silent.
+> Errors thrown inside `Task { }` vanish if nobody awaits `task.value`. Swift 6.4 warns when the handle is ignored. Fire-and-forget tasks must catch and handle errors inside their body (update state, log), or the failure is silent.
 
 > [!TRAP]
 > `try?` hides the reason for failure. Using it on network or persistence calls turns "server returned 500" and "no internet" into the same `nil`. Use it only when the reason genuinely does not matter.
@@ -349,7 +353,7 @@ func upload(_ lines: [String], over connection: Connection) async throws {
 > Showing an alert for `CancellationError` or `URLError(.cancelled)` is a common bug when a user leaves a screen mid-request. Treat cancellation as a normal outcome, not a failure.
 
 > [!WARNING]
-> In Swift 6, `Error` refines `Sendable`. An error enum with a payload of a non-Sendable class will not compile in Swift 6 mode. Store `any Error` (which is Sendable) or a Sendable summary instead of the original object.
+> `Error` refines `Sendable`. An error enum with a payload of a non-Sendable class will not compile in Swift 6 mode. Store `any Error` (which is Sendable) or a Sendable summary instead of the original object.
 
 ## Interview questions
 
@@ -359,7 +363,7 @@ Swift errors are values returned through a hidden result. A throwing function pl
 
 Costs: on the happy path, one register test per call. On the error path, about the cost of a return. For untyped `throws`, the error is stored in an `any Error` box, which is usually a heap allocation. Typed throws returns the concrete error value directly, with no allocation.
 
-Contrast with Objective-C exceptions (`@throw`), which do unwind, are not memory-safe under ARC by default, and are reserved for programmer errors. In Swift, programmer errors are traps (`precondition`, `fatalError`, `try!`), and recoverable errors are thrown.
+Contrast with Objective-C exceptions (`@throw`), which do unwind, leak objects under ARC by default, and are reserved for programmer errors. In Swift, programmer errors are traps (`precondition`, `fatalError`, `try!`), and recoverable errors are thrown.
 
 ### Q2. When do you use `try`, `try?` and `try!`?
 
@@ -371,7 +375,7 @@ In code review I look for `try?` on network, persistence and decoding paths, bec
 
 ### Q3. What does `rethrows` mean, and how do typed throws change it?
 
-`rethrows` declares that a function throws only if one of its closure arguments throws. Callers passing a non-throwing closure do not need `try`. `map`, `filter`, `first(where:)` and `sorted(by:)` used it.
+`rethrows` declares that a function throws only if one of its closure arguments throws. Callers passing a non-throwing closure do not need `try`. `first(where:)`, `reduce` and `sorted(by:)` use it, and `map` did before Swift 6.
 
 Its limits: it is all or nothing (any error type), and its rule is loose (a `rethrows` function can catch the closure's error and throw a different one). Typed throws expresses the same idea precisely with generics:
 
@@ -379,7 +383,7 @@ Its limits: it is all or nothing (any error type), and its rule is loose (a `ret
 func map<T, E: Error>(_ transform: (Element) throws(E) -> T) throws(E) -> [T]
 ```
 
-If the closure throws `ParseError`, `map` throws exactly `ParseError`. If it does not throw, `E` is `Never`, which is the same as not throwing, so no `try` is needed. The Swift 6 standard library uses this form for its higher-order functions. `rethrows` still works and is fine in app code; typed generic throws is what you reach for when you want callers to keep the precise error type.
+If the closure throws `ParseError`, `map` throws exactly `ParseError`. If it does not throw, `E` is `Never`, which is the same as not throwing, so no `try` is needed. The standard library uses this form for `map` (and now `filter`), while many other higher-order functions are still `rethrows`. `rethrows` still works and is fine in app code; typed generic throws is what you reach for when you want callers to keep the precise error type.
 
 ### Q4. What does this print?
 
@@ -425,7 +429,7 @@ Typed throws (Swift 6.0, SE-0413) lets a function declare the exact error type i
 
 They unify the model: `throws` means `throws(any Error)` and a non-throwing function is `throws(Never)`. That lets generic code be precise: `func run<E: Error>(_ body: () throws(E) -> Void) throws(E)` throws exactly what the closure throws, and nothing if the closure is non-throwing.
 
-Under the hood, a typed error is returned as a concrete value, without boxing into `any Error`, so there is no heap allocation. Inside a typed function, the compiler requires you to catch and convert any other error type: it never converts implicitly. A `do` block can declare its own type with `do throws(ParseError) { ... }`; full inference of a plain `do` block's thrown type is behind the upcoming feature `FullTypedThrows`.
+Under the hood, a typed error is returned as a concrete value, without boxing into `any Error`, so there is no heap allocation. Inside a typed function, the compiler requires you to catch and convert any other error type: it never converts implicitly. A `do` block can declare its own type with `do throws(ParseError) { ... }`; a plain `do` infers the type when all its `try` calls throw the same one, and full inference, including `throw` statements inside the block, is behind the upcoming feature `FullTypedThrows`.
 
 ### Q7. When would you use typed throws, and when would you avoid them?
 
@@ -446,7 +450,7 @@ The proposal itself recommends untyped throws as the default. In an app, I use t
 
 ### Q8. What happens to an error thrown inside `Task { }`?
 
-It is stored as the task's failure. The only way to observe it is `try await task.value` (or `task.result`). If no one does that, which is the usual case for `Task { }` launched from a button handler or `onAppear`, the error is silently dropped. No crash, no log.
+It is stored as the task's failure. The only way to observe it is `try await task.value` (or `task.result`). If no one does that, which is the usual case for `Task { }` launched from a button handler or `onAppear`, the error is silently dropped. No crash, no log; the only hint is the compile-time warning Swift 6.4 added for an ignored throwing `Task`.
 
 ```swift
 Button("Save") {
@@ -482,7 +486,7 @@ Practical rules:
 
 `localizedDescription` comes from `NSError` bridging. For a Swift error that does not conform to `LocalizedError`, you get a generic message like "The operation couldn't be completed. (MyApp.ParseError error 1.)": the module-qualified type name and a code. Conforming to `CustomStringConvertible` or `CustomDebugStringConvertible` does not change it.
 
-To control it, conform to `LocalizedError` and implement `errorDescription` (plus optionally `failureReason`, `recoverySuggestion`, `helpAnchor`). Those values populate the bridged `NSError`'s `userInfo`, so `localizedDescription`, `NSAlert` and UIKit APIs that take an `Error` show them.
+To control it, conform to `LocalizedError` and implement `errorDescription` (plus optionally `failureReason`, `recoverySuggestion`, `helpAnchor`). Those values populate the bridged `NSError`'s `userInfo`, so `localizedDescription` and `NSAlert(error:)` on macOS show them, and SwiftUI's `alert(isPresented:error:)` takes a `LocalizedError` directly.
 
 In practice I keep user-facing strings out of transport and data-layer errors entirely, and provide `errorDescription` only on the domain or presentation error that the UI shows, using String Catalogs for localisation.
 
@@ -541,7 +545,7 @@ After that, dashboards group by meaningful kinds, and alerts fire on changes in 
 
 ### Problem 1: Retry with backoff that respects error kinds and cancellation
 
-Write `retrying(_:maxAttempts:)` that retries an async throwing operation only for retryable errors, with exponential backoff, stops immediately on cancellation and rethrows the last error.
+Write `retrying(maxAttempts:_:)` that retries an async throwing operation only for retryable errors, with exponential backoff, stops immediately on cancellation and rethrows the last error.
 
 #### Solution
 

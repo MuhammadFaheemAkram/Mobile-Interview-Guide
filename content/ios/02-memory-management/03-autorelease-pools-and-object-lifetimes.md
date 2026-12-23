@@ -134,7 +134,7 @@ iOS has no swap for app memory. When the system is under pressure it first asks 
 import UIKit
 
 /// Re-encodes photos for upload. Without the inner pool, every decoded image and
-/// encoded buffer stays alive until the end of the current run loop turn.
+/// encoded buffer can stay alive until the end of the current run loop turn.
 func compressForUpload(_ urls: [URL], quality: CGFloat = 0.7) -> [Data] {
     var output: [Data] = []
     output.reserveCapacity(urls.count)
@@ -479,7 +479,7 @@ No crash log plus a memory-heavy feature points to a jetsam termination. Steps:
 
 ### Problem 1: Bound the memory of a directory scan
 
-This function lists every file under a folder and computes a hash of its name. On a large folder its memory climbs to several hundred megabytes. Rewrite it so the peak stays flat, and explain why your change works.
+This function walks every file under a folder and records its size by name. On a large folder its memory climbs to several hundred megabytes. Rewrite it so the peak stays flat, and explain why your change works.
 
 ```swift
 func fingerprint(of root: URL) -> [String: Int] {
@@ -503,8 +503,7 @@ func fingerprint(of root: URL) -> [String: Int] {
     var result: [String: Int] = [:]
     guard let enumerator = FileManager.default.enumerator(
         at: root,
-        includingPropertiesForKeys: [.fileSizeKey],
-        options: [.skipsHiddenFiles]
+        includingPropertiesForKeys: [.fileSizeKey]
     ) else { return result }
 
     var done = false
@@ -568,7 +567,7 @@ final class TickSubscription {
 }
 ```
 
-The C library never owns the object, so there is no retain to balance and no leak. Safety comes from the invariant that registration never outlives the object: `deinit` always unregisters. If the library can deliver a callback on another thread **after** `tick_unregister` returns, this is not enough; you would then use `passRetained` and release the +1 in the library's "unregistered" callback, so the object stays alive until the last callback is done.
+The C library never owns the object, so there is no retain to balance and no leak. Safety comes from the invariant that registration never outlives the object: `deinit` always unregisters. If the library can deliver a callback on another thread while `tick_unregister` runs, or **after** it returns, this is not enough; you would then use `passRetained` and release the +1 in the library's "unregistered" callback, so the object stays alive until the last callback is done.
 
 ## Recap
 

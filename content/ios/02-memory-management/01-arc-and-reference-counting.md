@@ -65,7 +65,7 @@ flowchart LR
 | | `strong` (default) | `weak` | `unowned` (safe, default) | `unowned(unsafe)` |
 | --- | --- | --- | --- | --- |
 | Keeps the object alive | Yes | No | No | No |
-| Type | `T` | `T?`, always `var` (or `weak let` since Swift 6.2) | `T` or `T?` | `T` |
+| Type | `T` | `T?`, always `var` (or `weak let` since Swift 6.3) | `T` or `T?` | `T` |
 | Points at | The object | The **side table** | The object | The object |
 | After the object deinits | n/a | Reads return `nil` | Reads trap with a clear error | Undefined behaviour: dangling pointer |
 | Count it touches | Strong | Weak (in the side table) | Unowned | None |
@@ -109,7 +109,7 @@ When the strong count hits zero, the release that caused it runs `deinit` synchr
 
 Inside `deinit`, `self` is still fully usable, but you must not let it escape. If code in `deinit` stores `self` somewhere that outlives the call, the runtime aborts with a message saying the object was deallocated with a non-zero retain count.
 
-`deinit` runs on whatever thread performed the last release, and it is synchronous and nonisolated. Since Swift 6.2, a class isolated to a global actor can declare `isolated deinit` so the body runs on that actor (hopping if needed), which makes it safe to touch actor-isolated state while tearing down.
+`deinit` runs on whatever thread performed the last release, and it is synchronous and nonisolated. Since Swift 6.2, a class isolated to a global actor can declare `isolated deinit` (iOS 18.4+) so the body runs on that actor (hopping if needed), which makes it safe to touch actor-isolated state while tearing down.
 
 ### Object lifetime is not lexical scope
 
@@ -124,7 +124,7 @@ withExtendedLifetime(observer) {
 
 ### Value types that hold references
 
-A struct is not reference counted itself, but every class reference stored inside it is. Copying a struct retains each reference-typed stored property; destroying it releases each one. A struct with six `String` and `Array` fields (both of which wrap heap buffers) costs six retains per copy. This is why large structs of collections are not free to pass around, and why copy-on-write types use `isKnownUniquelyReferenced(&buffer)` to check the strong count before mutating.
+A struct is not reference counted itself, but every class reference stored inside it is. Copying a struct retains each reference-typed stored property; destroying it releases each one. A struct with six `String` and `Array` fields (both of which can wrap heap buffers) costs up to six retains per copy. This is why large structs of collections are not free to pass around, and why copy-on-write types use `isKnownUniquelyReferenced(&buffer)` to check the strong count before mutating.
 
 ### ARC in Objective-C
 
@@ -301,7 +301,7 @@ The notification centre keeps an unretained reference to selector-based observer
 > "Swift weak references are zeroed when the object dies." Objective-C zeroes them eagerly at dealloc. Swift does not touch them; the read goes through the side table and returns `nil`. The visible behaviour is the same, the mechanism and cost are not.
 
 > [!WARNING]
-> `deinit` runs on whichever thread performed the last release. If a background task holds the last reference to a view controller, its `deinit` (and the destruction of its views) runs on that background thread. Main-actor-isolated classes that touch UI in `deinit` should use `isolated deinit` (Swift 6.2+) or avoid UI work there.
+> `deinit` runs on whichever thread performed the last release. If a background task holds the last reference to a `@MainActor` view model, its `deinit` runs on that background thread. (UIKit moves deallocation of its own views and view controllers to the main thread, but your other classes get no such help.) Main-actor-isolated classes that touch UI in `deinit` should use `isolated deinit` (Swift 6.2+, iOS 18.4+) or avoid UI work there.
 
 > [!TRAP]
 > "Structs avoid ARC." A struct is not counted, but every reference it stores is. Copying a struct with many `String`, `Array` or class fields does many retains.
@@ -322,7 +322,7 @@ A tracing garbage collector instead periodically finds reachable objects from ro
 - ARC cannot reclaim **cycles**. GC handles them naturally.
 - ARC pays a small cost on every reference copy (atomic increments), spread evenly over the program. GC pays in bursts.
 
-Apple chose ARC after shipping, then deprecating, a garbage collector for Objective-C on macOS. On iOS it was never available.
+Apple did ship a garbage collector for Objective-C on macOS, then introduced ARC in 2011 and deprecated the collector a year later. On iOS the collector was never available.
 
 ### Q2. What does the compiler actually insert, and how does the optimiser reduce it?
 
@@ -333,7 +333,7 @@ Key conventions: ordinary function parameters are guaranteed, so passing an obje
 ### Q3. Explain strong, weak and unowned. When do you use each?
 
 - **Strong** (default): the reference owns the object and keeps it alive. Use it for ownership: a view controller owns its view model, a service owns its cache.
-- **Weak**: does not keep the object alive and becomes `nil` when the object dies, so it must be an optional `var` (or `weak let` in Swift 6.2+). Use it for back-references and references whose target may legitimately die first: delegates, parents, observers, `[weak self]` in long-lived closures.
+- **Weak**: does not keep the object alive and becomes `nil` when the object dies, so it must be an optional `var` (or `weak let` in Swift 6.3+). Use it for back-references and references whose target may legitimately die first: delegates, parents, observers, `[weak self]` in long-lived closures.
 - **Unowned**: does not keep the object alive and is not optional. Accessing it after the object died is a guaranteed crash. Use it only when the referenced object structurally outlives the referencing one, like a `CreditCard` that cannot exist without its `Customer`, or a child that its parent owns and destroys.
 
 My default for anything not clearly structural is `weak`: a `nil` you can handle is better than a crash you cannot.
@@ -446,7 +446,7 @@ Safe patterns: in `deinit`, only release resources, cancel tasks, invalidate tim
 
 ### Q11. Does a struct participate in ARC?
 
-The struct value itself has no reference count: it lives inline in a variable, a stack frame or another object. But every stored property that is a reference (a class instance, a closure, an existential holding a class, and the heap buffers inside `String`, `Array`, `Dictionary`, `Data`) is counted. Copying the struct retains each of those; destroying the copy releases each.
+The struct value itself has no reference count: it lives inline in a variable, a stack frame or another object. But every stored property that is a reference (a class instance, a closure, an existential holding a class, and the heap buffers inside `String`, `Array`, `Dictionary`, `Data`) is counted. Copying the struct retains each of those; destroying the copy releases each. (Small strings, up to 15 UTF-8 bytes, are stored inline and need no retain.)
 
 That has two consequences. First, a struct containing a class reference shares that object between copies, so "value semantics" only holds if the class is immutable or wrapped in copy-on-write. Second, a large struct with many reference fields is expensive to copy in hot code. Copy-on-write collections check `isKnownUniquelyReferenced` on their buffer before mutating, which is a direct read of the strong count.
 
@@ -471,7 +471,7 @@ How I reduce it, after confirming in a release-build Time Profiler trace that `s
 - Use structs of plain data for hot data, and arrays of values rather than arrays of objects.
 - Mark classes `final` and keep code in one module (or use whole-module optimisation) so the optimiser can see more and remove more pairs.
 - Avoid existentials (`any Protocol`) in hot loops; generics specialise and avoid boxing.
-- Use `borrowing` parameters or `withExtendedLifetime` to stop needless copies, and `consume` to end lifetimes.
+- Use `borrowing` and `consuming` parameters to avoid needless copies, and `consume` to end lifetimes early.
 - Remove unnecessary weak references from objects created in bulk, since they force side tables.
 
 `unowned(unsafe)` and `Unmanaged` are the last resort, not the first.
@@ -481,9 +481,9 @@ How I reduce it, after confirming in a release-build Time Profiler trace that `s
 
 ### Q14. What changed with `weak let` and `isolated deinit` in recent Swift?
 
-`weak let` (SE-0481, Swift 6.2) allows a weak reference that is never reassigned. Before, weak references had to be `var`, which made any class holding one mutable from the compiler's point of view and blocked it from being `Sendable`. A `final class` with only `let` properties, including `weak let delegate`, can now be `Sendable`. The reference still becomes `nil` when the target dies; `let` only means you cannot point it somewhere else.
+`weak let` (SE-0481, Swift 6.3) allows a weak reference that is never reassigned. Before, weak references had to be `var`, which made any class holding one mutable from the compiler's point of view and blocked it from being `Sendable`. A `final class` with only `let` properties of `Sendable` types can now include a `weak let` to a `Sendable` object and still be `Sendable`. The reference still becomes `nil` when the target dies; `let` only means you cannot point it somewhere else.
 
-`isolated deinit` (SE-0371, Swift 6.2) lets a deinitialiser of an actor or a global-actor-isolated class run isolated to that actor. Without it, `deinit` is nonisolated and runs on whatever thread released the last reference, so touching `@MainActor` state there is a compile-time error in Swift 6 mode. With it, the runtime hops to the actor if the last release happened elsewhere.
+`isolated deinit` (SE-0371, Swift 6.2) lets a deinitialiser of an actor or a global-actor-isolated class run isolated to that actor. Without it, `deinit` is nonisolated and runs on whatever thread released the last reference, so calling `@MainActor` methods or reading non-`Sendable` isolated properties there is a compile-time error in Swift 6 mode. With it, the runtime hops to the actor if the last release happened elsewhere. It needs runtime support, so the deployment target must be iOS 18.4 or later.
 
 Both changes exist because strict concurrency made the old ARC rules collide with isolation checking.
 
@@ -553,7 +553,7 @@ protocol PriceObserver: AnyObject {
 
 @MainActor
 final class PriceRegistry {
-    private var observers: [WeakBox<any PriceObserver>] = []
+    private var observers: [WeakBox<AnyObject>] = []   // WeakBox<any PriceObserver> does not compile
 
     func add(_ observer: any PriceObserver) {
         compact()
@@ -568,7 +568,7 @@ final class PriceRegistry {
     func publish(_ price: Decimal) {
         compact()
         // Copy the live objects first so an observer can remove itself while being notified.
-        let live = observers.compactMap(\.object)
+        let live = observers.compactMap { $0.object as? any PriceObserver }
         for observer in live {
             observer.priceDidChange(price)
         }
@@ -580,7 +580,7 @@ final class PriceRegistry {
 }
 ```
 
-Each entry costs one side table on the observer, which is fine for a registry. The registry never keeps an observer alive, dead entries are cleaned up lazily, and notifications iterate over a strong snapshot so the list can change during delivery. `WeakBox` needs `Object: AnyObject` because only class instances can be referenced weakly; `any PriceObserver` qualifies because the protocol is class-constrained.
+Each entry costs one side table on the observer, which is fine for a registry. The registry never keeps an observer alive, dead entries are cleaned up lazily, and notifications iterate over a strong snapshot so the list can change during delivery. `WeakBox` needs `Object: AnyObject` because only class instances can be referenced weakly. The trap is that `WeakBox<any PriceObserver>` does not compile: a pure Swift protocol type does not satisfy `AnyObject` as a generic argument, even when the protocol is class-constrained. So the registry stores `WeakBox<AnyObject>` and casts back when it publishes; a non-generic box with `weak var object: (any PriceObserver)?` works too.
 
 ## Recap
 

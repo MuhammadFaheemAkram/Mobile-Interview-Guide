@@ -28,7 +28,7 @@ An unspecialised generic function is compiled once. For every generic parameter 
 
 Inside the function, a call such as `shape.area()` loads the function pointer from the witness table and calls it. Values of type `T` are stored in stack buffers sized from the metadata at run time. Nothing is boxed and nothing is heap allocated just because the code is generic.
 
-When the optimiser can see both the generic body and the concrete type, it **specialises**: it clones the function for `Circle`, replaces witness calls with direct calls, and can then inline them. This happens inside a module (and across files with whole-module optimisation) and across modules only for `@inlinable` code. The topic on method dispatch goes deeper into this.
+When the optimiser can see both the generic body and the concrete type, it **specialises**: it clones the function for `Circle`, replaces witness calls with direct calls, and can then inline them. This happens inside a module (and across files with whole-module optimisation) and, reliably, across modules only for `@inlinable` code. The topic on method dispatch goes deeper into this.
 
 ```mermaid
 flowchart TD
@@ -139,7 +139,7 @@ Since Swift 5.7, many erasers are no longer needed. `any Publisher<Int, Never>` 
 
 ### `AnyView` and SwiftUI identity
 
-SwiftUI diffs views by their **static type structure**. `some View` keeps the full type (`VStack<TupleView<(Text, _ConditionalContent<Image, EmptyView>)>>`), so SwiftUI knows which subtrees exist and preserves state and animations across updates. `AnyView` hides that: when the wrapped type changes, SwiftUI cannot match old and new and has to tear the subtree down and rebuild it, losing `@State` and transitions. It also adds a little allocation and indirection. Use `@ViewBuilder`, `Group` or an enum switch instead; keep `AnyView` for genuinely dynamic plugin-style content.
+SwiftUI diffs views by their **static type structure**. `some View` keeps the full type (for example `VStack<TupleView<(Text, Image?)>>`, where the `Image?` comes from an `if` without `else`), so SwiftUI knows which subtrees exist and preserves state and animations across updates. `AnyView` hides that: when the wrapped type changes, SwiftUI cannot match old and new and has to tear the subtree down and rebuild it, losing `@State` and transitions. It also adds a little allocation and indirection. Use `@ViewBuilder`, `Group` or an enum switch instead; keep `AnyView` for genuinely dynamic plugin-style content.
 
 ### Parameter packs (Swift 5.9)
 
@@ -154,7 +154,7 @@ func all<each T: Equatable>(_ lhs: repeat each T, equal rhs: repeat each T) -> B
 }
 ```
 
-They replaced the "up to 10 children" overloads in `ViewBuilder.buildBlock` from the iOS 17 SDK onwards, and power variadic APIs in Swift Testing and Observation. Variadic generic **types** need the iOS 17 runtime. Most app engineers consume packs more than they write them.
+They replaced the "up to 10 children" overloads in `ViewBuilder.buildBlock` from the iOS 17 SDK onwards, and power variadic types such as Foundation's `Predicate<each Input>`. Variadic generic **types** need the iOS 17 runtime. Most app engineers consume packs more than they write them.
 
 ## Code examples
 
@@ -249,7 +249,7 @@ print(isEqual(1, "1"))      // false
 print(isEqual("a", "a"))    // true
 ```
 
-### A type eraser you still need: hashable, heterogeneous keys
+### A type eraser you may still want: a named public type
 
 ```swift
 protocol Validator<Input> {
@@ -297,7 +297,8 @@ import SwiftUI
 struct Badge: View {
     let count: Int
 
-    // ✅ some View + @ViewBuilder: type is _ConditionalContent<Text, EmptyView>
+    // ✅ some View + @ViewBuilder: the type is an Optional of the styled Text,
+    // so SwiftUI knows from the type that this child can appear and disappear
     @ViewBuilder var body: some View {
         if count > 0 {
             Text("\(count)").padding(4).background(.red, in: Capsule())
@@ -308,7 +309,8 @@ struct Badge: View {
 struct BadBadge: View {
     let count: Int
 
-    // ❌ identity lost on every switch between branches, state and animation reset
+    // ❌ the branch structure is hidden: SwiftUI only sees AnyView and must compare
+    // the wrapped types at run time, replacing the subtree when they differ
     var body: some View {
         count > 0 ? AnyView(Text("\(count)")) : AnyView(EmptyView())
     }
@@ -336,7 +338,7 @@ struct BadBadge: View {
 > Implicit opening erases the result. If you open an `any Collection` into a generic function that returns `[T.Element]`, you get `[Any]` back, not a typed array. Design opened helpers to return concrete or protocol-typed results.
 
 > [!TRAP]
-> In Swift 6 language mode the `any` keyword is still not mandatory. Requiring it is the upcoming feature `ExistentialAny`, which you enable per target. Saying "Swift 6 makes `any` required" is a common wrong answer.
+> In Swift 6 language mode the `any` keyword is still not mandatory for simple protocols (the compiler does flag a bare name when the protocol has `Self` or associated type requirements). Requiring it everywhere is the upcoming feature `ExistentialAny`, which you enable per target. Saying "Swift 6 makes `any` required" is a common wrong answer.
 
 ## Interview questions
 
@@ -366,7 +368,7 @@ They are the associated types a protocol lists in angle brackets in its declarat
 - constrained existentials, `any Repository<User>`, which you can store in a property or array and still call methods whose signatures mention `Model`, because `Model` is known to be `User`;
 - removal of many hand-written type erasers. `any Publisher<Int, Never>` replaces most uses of `AnyPublisher<Int, Never>` internally.
 
-Choose primary associated types carefully in a public protocol: they are part of the API and adding or reordering them later is source-breaking. Pick the one or two types that every client constrains, like `Element` for collections.
+Choose primary associated types carefully in a public protocol: adding the list to an existing protocol is source-compatible, but once it exists, extending, removing or reordering it breaks clients. Pick the one or two types that every client constrains, like `Element` for collections.
 
 ### Q4. Explain `some` versus `any`.
 
@@ -405,7 +407,7 @@ If the value does not fit in 24 bytes, the buffer stores a pointer to a heap-all
 Solutions, from best to most manual:
 
 1. Do not use an existential: make the code generic over `T: Equatable`.
-2. Use a concrete wrapper that implements the cross-type check: `AnyHashable` compares the dynamic types first, then calls the right `==`.
+2. Use a concrete wrapper that implements the cross-type check: `AnyHashable` treats values of unrelated types as unequal and calls the right `==` when they match (standard numeric types with the same value do compare equal, so `AnyHashable(1) == AnyHashable(1.0)`).
 3. Open the existential: pass one value into a generic helper `<T: Equatable>`, cast the other with `as? T`, and compare.
 
 The same reasoning explains why `any Equatable` does not conform to `Equatable` and why a `[any Hashable]` cannot be turned into a `Set`.
@@ -440,15 +442,15 @@ Before Swift 5.7 you needed erasers to store any value of a protocol with associ
 
 ### Q10. Why do you call `eraseToAnyPublisher()` in Combine, and is it still necessary?
 
-Combine operators return deeply nested concrete types: `Publishers.Map<Publishers.Filter<URLSession.DataTaskPublisher, ...>, User>`. Exposing that in a public API leaks implementation details, makes every refactor a breaking change and gives unreadable signatures. `eraseToAnyPublisher()` wraps the chain in `AnyPublisher<User, Error>`, a concrete struct that hides the chain.
+Combine operators return deeply nested concrete types: `Publishers.Decode<Publishers.MapKeyPath<URLSession.DataTaskPublisher, Data>, User, JSONDecoder>`. Exposing that in a public API leaks implementation details, makes every refactor a breaking change and gives unreadable signatures. `eraseToAnyPublisher()` wraps the chain in `AnyPublisher<User, Error>`, a concrete struct that hides the chain.
 
-Since the iOS 16 SDK, `Publisher` has primary associated types `Output` and `Failure`, so you can return `some Publisher<User, Error>` from a function and the chain stays fully typed and optimisable, or store `any Publisher<User, Error>` in a property. `AnyPublisher` remains the conventional choice for stored properties and public API in codebases that support older OS versions or want a concrete type, and it costs one allocation per erase. In new code, most teams use `async`/`await` and `AsyncSequence` instead of Combine, so the question increasingly becomes "what would you use instead": `some AsyncSequence<User, Error>` with primary associated types (Swift 6.0).
+Since the iOS 16 SDK, `Publisher` has primary associated types `Output` and `Failure`, so you can return `some Publisher<User, Error>` from a function and the chain stays fully typed and optimisable, or store `any Publisher<User, Error>` in a property. `AnyPublisher` remains the conventional choice for stored properties and public API in codebases that support older OS versions or want a concrete type, and it costs one allocation per erase. In new code, most teams use `async`/`await` and `AsyncSequence` instead of Combine, so the question increasingly becomes "what would you use instead": `some AsyncSequence<User, Error>` with primary associated types (Swift 6.0, iOS 18 and later).
 
 ### Q11. Why is `AnyView` discouraged in SwiftUI?
 
 SwiftUI identifies views by **structural identity**: their position and static type in the view hierarchy. A `some View` body has a full static type, including `_ConditionalContent` for each `if`, so SwiftUI knows that the `Text` in the first branch is the same view as last frame and keeps its state and animates changes.
 
-`AnyView` erases that type. When the type inside the `AnyView` changes between updates, SwiftUI cannot match old and new and treats it as a new view: it destroys the subtree, resets `@State`, cancels `.task` work and plays insertion transitions instead of smooth changes. Even when the type does not change, SwiftUI has to compare dynamic types at run time and cannot apply some optimisations.
+`AnyView` erases that type. When the type inside the `AnyView` changes between updates, SwiftUI cannot match old and new and treats it as a new view: it destroys the subtree, resets `@State`, cancels `.task` work and plays insertion transitions instead of smooth changes. (Switching branches of an `if` also gives the new branch a new identity; the difference is that there the possible branches are visible in the type.) Even when the type does not change, SwiftUI has to compare dynamic types at run time and cannot apply some optimisations.
 
 Use `@ViewBuilder`, `Group`, `switch` over an enum, or generic container views instead. `AnyView` is acceptable at real dynamic boundaries: a plugin system, a server-driven UI renderer, or heterogeneous arrays of views from different modules, ideally behind a stable `.id`.
 
@@ -456,11 +458,11 @@ Use `@ViewBuilder`, `Group`, `switch` over an enum, or generic container views i
 
 Generics are fast only when specialised. Specialisation needs the optimiser to see both the generic body and the concrete type at the same time. That happens:
 
-- within one file in incremental builds;
+- within one file when an optimised build compiles files separately (unoptimised Debug builds do not specialise);
 - across files in the same module with whole-module optimisation (the default for Release);
-- across modules only if the generic function is `@inlinable` (its body is serialised into the module interface).
+- across modules, dependably, only if the generic function is `@inlinable` (its body is serialised into the module). Optimised builds may also do some conservative cross-module optimisation of small functions on their own.
 
-When a generic function in a framework is called from your app and is not `@inlinable`, the app calls the unspecialised entry point: metadata and witness tables are passed, every operation on `T` goes through witness tables, and values of `T` are handled through the value witness table. That is noticeably slower in tight loops, for example a generic matrix or parser library.
+When a generic function in a framework is called from your app and is not `@inlinable`, the app normally calls the unspecialised entry point: metadata and witness tables are passed, every operation on `T` goes through witness tables, and values of `T` are handled through the value witness table. That is noticeably slower in tight loops, for example a generic matrix or parser library.
 
 The flip side is **code size**: each specialisation is a copy of the function. Heavy generic code specialised for many types can grow the binary and instruction cache footprint. Senior answers mention both: specialise hot paths (`@inlinable` in packages, keeping hot generic code in the same module), and accept unspecialised calls in cold paths.
 
@@ -486,7 +488,7 @@ The second commented line does not compile either: `x` is `any Equatable`, and `
 
 ### Q14. What problem do parameter packs solve? Give a real example.
 
-Before Swift 5.9, APIs that accepted a variable number of differently typed arguments were written as overloads: `zip` for two and three sequences, `ViewBuilder.buildBlock` overloads for 1 to 10 children, `combineLatest` up to four publishers. That hit arbitrary limits (the famous 10-view limit) and bloated the compiler's overload search.
+Before Swift 5.9, APIs that accepted a variable number of differently typed arguments were written as overloads: `ViewBuilder.buildBlock` overloads for 1 to 10 children, Combine's `zip` and `combineLatest` for up to four publishers. That hit arbitrary limits (the famous 10-view limit) and bloated the compiler's overload search.
 
 Parameter packs (`each T`, `repeat each T`) let one declaration abstract over any number of type parameters while keeping each element's type:
 
@@ -517,7 +519,7 @@ I also watch binary size: an SDK with many public generic types specialised by e
 
 ### Q16. Your team wants to enable the `ExistentialAny` upcoming feature across a large codebase. How would you approach it, and what do you expect to find?
 
-`ExistentialAny` makes a bare protocol name used as a type an error; you must write `any P`. It is not on by default in Swift 6 mode, so it is a deliberate choice.
+`ExistentialAny` makes the compiler flag every bare protocol name used as a type, asking for `any P` (current toolchains report it as a warning that becomes an error in a future language mode). It is not on by default in Swift 6 mode, so it is a deliberate choice.
 
 I would enable it module by module through `swiftSettings: [.enableUpcomingFeature("ExistentialAny")]` in packages or the matching build setting in Xcode, starting with leaf modules. The fix-its are mechanical, so the change itself is cheap. The value is in what it exposes:
 
@@ -559,7 +561,7 @@ print(cache[UserKey(id: 1)] ?? "nil")   // Ada
 print(cache.count)                       // 2
 ```
 
-`any Hashable` cannot be a dictionary key, because an existential does not conform to its own protocol. `AnyHashable` is a concrete eraser that is itself `Hashable`: it hashes the wrapped value and compares dynamic types before calling the wrapped `==`, so `UserKey(id: 1)` and an unrelated type with the same field never collide. The generic subscript keeps call sites typed.
+`any Hashable` cannot be a dictionary key, because an existential does not conform to its own protocol. `AnyHashable` is a concrete eraser that is itself `Hashable`: it hashes the wrapped value and treats values of unrelated types as unequal, so `UserKey(id: 1)` and an unrelated type with the same field never collide. The generic subscript keeps call sites typed.
 
 ### Problem 2: Remove an existential from a hot path
 
@@ -630,5 +632,5 @@ final class Emitter {
 - Existentials do not conform to their own protocol, which is why `any Equatable` cannot use `==` and `any Hashable` cannot key a dictionary.
 - Implicit opening (Swift 5.7) passes `any P` into generic parameters; results mentioning `T` are erased back to `any`.
 - Primary associated types enable `some Collection<Int>` and `any Publisher<Int, Never>`, removing most hand-written type erasers.
-- Keep erasers for protocol conformance (`AnyHashable`), stable public names and older OS support; avoid `AnyView` because it destroys SwiftUI structural identity.
+- Keep erasers for protocol conformance (`AnyHashable`), stable public names and older OS support; avoid `AnyView` because it hides the structure SwiftUI uses for identity.
 - Parameter packs replace arity overloads (iOS 17 SDK `ViewBuilder`); `ExistentialAny` is still opt-in in Swift 6 mode.
