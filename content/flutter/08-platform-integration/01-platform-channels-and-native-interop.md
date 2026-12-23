@@ -46,7 +46,7 @@ Key points:
 1. A **channel** is just a string name plus a **codec**. Two channels with the same name on the same messenger collide: the last handler registered wins.
 2. The **codec** turns Dart values into bytes and back. `MethodChannel` uses a `MethodCodec` (envelopes for method name, arguments, success, and error). `BasicMessageChannel` uses a plain `MessageCodec`.
 3. Calls are always **asynchronous** from Dart's point of view, even if the native side answers instantly. That is why `invokeMethod` returns a `Future`.
-4. Every call pays for encoding, a copy across the engine boundary, decoding, and a hop between task runners. For small messages this is microseconds. For a 5 MB image buffer sent 30 times a second it becomes the bottleneck.
+4. Every call pays for encoding, a copy across the engine boundary, decoding, and a thread hop when the handler or the caller is not on the main thread. For small messages this is microseconds. For a 5 MB image buffer sent 30 times a second it becomes the bottleneck.
 
 ### Codecs
 
@@ -70,7 +70,7 @@ Since Flutter 3.29 on iOS and Android, the Dart UI isolate runs on the platform'
 
 ### Where the others fit
 
-- **Pigeon** reads a Dart definition file and generates the channel names, codec subclasses and typed interfaces for Dart, Kotlin and Swift (plus C++ and Objective-C). By default it still produces platform-channel code. It also offers a **native interop** mode that generates FFIgen and JNIgen bindings instead (enabled per target with `SwiftOptions(useFfi: true)` and `KotlinOptions(useJni: true)`), which removes the serialisation hop and allows synchronous calls and calls from background isolates. Check the Pigeon docs for the maturity status of that mode before adopting it for production.
+- **Pigeon** reads a Dart definition file and generates the channel names, codec subclasses and typed interfaces for Dart, Kotlin and Swift (plus C++ and Objective-C). By default it still produces platform-channel code. It also offers a **native interop** mode that generates FFIgen and JNIgen bindings instead (enabled per target with `SwiftOptions(useFfi: true)` and `KotlinOptions(useJni: true)`), which removes the channel and its codec for simple values and allows synchronous calls and calls from background isolates. Pigeon's README still labels that mode a preview, so check it before adopting it for production.
 - **`dart:ffi`** calls C functions directly through the C ABI. Calls are synchronous, there is no serialisation, and memory can be shared via pointers. It only speaks C, so C++ needs an `extern "C"` layer.
 - **FFIgen** parses Objective-C headers (and `@objc`-exposed Swift) with libclang and generates Dart classes that call the Objective-C runtime through FFI. **JNIgen** generates Dart classes that call Java/Kotlin through JNI. Since Flutter 3.50, direct native interop with these tools is stable. Calls run synchronously on the calling thread, and because the UI isolate is on the main thread, main-thread-only APIs like most of UIKit are callable directly.
 - **Platform views** embed a real native view (a `MapView`, `WKWebView`, an ad view) in the Flutter widget tree. This is a rendering problem, not a messaging one, and it has its own cost model covered below.
@@ -208,8 +208,10 @@ Android. Permission is assumed to be granted on the Dart side before listening:
 ```kotlin
 import android.annotation.SuppressLint
 import android.content.Context
+import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Bundle
 import android.os.Looper
 import io.flutter.plugin.common.EventChannel
 
@@ -220,9 +222,17 @@ class LocationStreamHandler(context: Context) : EventChannel.StreamHandler {
     @SuppressLint("MissingPermission") // Checked in Dart before subscribing
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
         val interval = ((arguments as? Map<*, *>)?.get("intervalMs") as? Number)?.toLong() ?: 1000L
-        val l = LocationListener { location ->
-            // Delivered on the main looper, so calling the sink here is safe.
-            events.success(mapOf("lat" to location.latitude, "lng" to location.longitude))
+        // Not a lambda: before API 30 the other callbacks have no default body, so the
+        // system would crash the app with AbstractMethodError when GPS is switched off.
+        val l = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                // Delivered on the main looper, so calling the sink here is safe.
+                events.success(mapOf("lat" to location.latitude, "lng" to location.longitude))
+            }
+            override fun onProviderEnabled(provider: String) = Unit
+            override fun onProviderDisabled(provider: String) = Unit
+            @Deprecated("Deprecated in Java")
+            override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
         }
         listener = l
         manager.requestLocationUpdates(LocationManager.GPS_PROVIDER, interval, 0f, l, Looper.getMainLooper())
@@ -372,7 +382,7 @@ In practice you generate these bindings with FFIgen from the C header instead of
 > "Platform channels run on a separate thread, so slow native code is fine." No. Handlers run on the platform main thread by default, and since merged threads (3.29) the Dart UI isolate runs on that same thread. A 200 ms native call on the main thread now drops frames in Flutter too. Use a `TaskQueue` or dispatch the work yourself and reply when done.
 
 > [!TRAP]
-> `MissingPluginException` is not a Dart bug. It means no native handler is registered for that channel name on the engine that received the call. Common causes: hot restart after adding a plugin (needs a full rebuild), a second `FlutterEngine` in add-to-app that never ran `GeneratedPluginRegistrant`, a typo in the channel name, or calling a plugin from a background isolate without `BackgroundIsolateBinaryMessenger`.
+> `MissingPluginException` is not a Dart bug. It means no native handler is registered for that channel name on the engine that received the call. Common causes: hot restart after adding a plugin (needs a full rebuild), a second `FlutterEngine` in add-to-app that never ran `GeneratedPluginRegistrant`, or a typo in the channel name. (A background isolate that never called `BackgroundIsolateBinaryMessenger.ensureInitialized` fails differently, with a `StateError`.)
 
 > [!WARNING]
 > Calling `result.success` twice, or never calling it, are both bugs. Twice crashes on Android ("Reply already submitted"). Never leaves the Dart `Future` pending forever, which looks like a hang with no error.
@@ -395,7 +405,7 @@ A codec serialises Dart values into `ByteData` and back. `StandardMessageCodec` 
 
 ### Q3. How does an error travel from Kotlin or Swift to Dart?
 
-Native code replies with an error envelope: `result.error(code, message, details)` in Kotlin or `FlutterError(code:message:details:)` in Swift. The method codec encodes it, and Dart throws a **`PlatformException`** with the same `code`, `message` and `details`. Unknown methods reply with `notImplemented()` / `FlutterMethodNotImplemented`, which becomes a **`MissingPluginException`**. An uncaught native exception inside the handler is different: on Android it crashes the process unless caught, so plugin code should catch and convert. I define a small error-code contract per channel and map codes to domain errors in the Dart facade, so UI code never parses strings.
+Native code replies with an error envelope: `result.error(code, message, details)` in Kotlin or `FlutterError(code:message:details:)` in Swift. The method codec encodes it, and Dart throws a **`PlatformException`** with the same `code`, `message` and `details`. Unknown methods reply with `notImplemented()` / `FlutterMethodNotImplemented`, which becomes a **`MissingPluginException`**. An uncaught exception is different. On Android, a `RuntimeException` thrown synchronously inside `onMethodCall` is caught by the embedding and arrives as a `PlatformException` with the generic code `error`, but one thrown later, in a coroutine or on another thread, crashes the app. In Swift, a runtime trap always crashes. So plugin code should catch and convert. I define a small error-code contract per channel and map codes to domain errors in the Dart facade, so UI code never parses strings.
 
 ### Q4. On which thread do channel handlers run, and how do you move work off it?
 
@@ -407,11 +417,11 @@ Yes, since Flutter 3.7. In the root isolate, take `RootIsolateToken.instance` an
 
 ### Q6. What is Pigeon and why use it over hand-written channels?
 
-**Pigeon** is a code generator from the Flutter team. You describe data classes and APIs in a Dart file with `@HostApi` (Dart calls native) and `@FlutterApi` (native calls Dart). It generates the Dart client, Kotlin and Swift interfaces, channel names and a codec subclass for your types. Benefits: compile-time type safety on both sides, no string method names to typo, consistent error handling, and `@async` mapping to Kotlin `suspend` and Swift `async throws`. The cost is a build step and some limits: inheritance in data classes is not supported well, so models must be flat. For any plugin with more than two or three methods, or any team where Dart and native are owned by different people, the generated contract is worth it.
+**Pigeon** is a code generator from the Flutter team. You describe data classes and APIs in a Dart file with `@HostApi` (Dart calls native) and `@FlutterApi` (native calls Dart). It generates the Dart client, Kotlin and Swift interfaces, channel names and a codec subclass for your types. Benefits: compile-time type safety on both sides, no string method names to typo, consistent error handling, and `@async` mapping to Kotlin `suspend` and Swift `async throws`. The cost is a build step and some limits: data classes can nest, but inheritance is limited to empty `sealed` parents (Dart, Kotlin and Swift only). For any plugin with more than two or three methods, or any team where Dart and native are owned by different people, the generated contract is worth it.
 
 ### Q7. How has Pigeon changed with FFIgen and JNIgen?
 
-Pigeon now has two output modes. The standard mode still generates platform-channel code and supports Android, iOS, macOS, Windows and Linux with no extra toolchain. The newer **native interop** mode, enabled with `SwiftOptions(useFfi: true)` and `KotlinOptions(useJni: true)`, generates bindings that use FFIgen on Apple platforms and JNIgen on Android, so calls skip serialisation, can be synchronous, and can be made from background isolates. You keep the same definition file, so moving a plugin between modes is a regeneration, not a rewrite. I would check the mode's current maturity label in the Pigeon docs, and keep the channel mode for desktop targets. One documented caveat: with multiple engines, the interop client binds to the most recently registered host instance for a name, so add-to-app apps with several engines need care.
+Pigeon now has two output modes. The standard mode still generates platform-channel code and supports Android, iOS, macOS, Windows and Linux with no extra toolchain. The newer **native interop** mode, enabled with `SwiftOptions(useFfi: true)` and `KotlinOptions(useJni: true)`, generates bindings that use FFIgen on Apple platforms and JNIgen on Android, so calls skip serialisation, can be synchronous, and can be made from background isolates. You keep the same definition file, so moving a plugin between modes is a regeneration, not a rewrite. The README still labels this mode a preview, so I would check that first, and keep the channel mode for Windows and Linux targets. One documented caveat: since Pigeon 30 calls go to the calling engine's own host instance, but that routing is exact only on Flutter 3.50 or later and on the root isolate, so add-to-app apps with several engines need care.
 
 ### Q8. When would you use dart:ffi directly?
 
@@ -429,11 +439,11 @@ Both generate Dart classes that call native APIs **directly**: FFIgen through th
 | C/C++ library | `dart:ffi` with FFIgen for C headers |
 | One or two trivial calls | A plain `MethodChannel` |
 
-Trade-offs of direct interop: you manage object lifetimes (JNI global references must be released; Objective-C reference cycles through Dart closures leak unless broken with `WeakReference`), runtime type checks need `isA`/`as` helpers, and pure Swift features like structs and generics are not reachable through FFIgen.
+Trade-offs of direct interop: you manage object lifetimes (JNI global references should be released early rather than left to the garbage collector; Objective-C reference cycles through Dart closures leak unless broken with `WeakReference`), runtime type checks need `isA`/`as` helpers, and pure Swift features like structs and generics are not reachable through FFIgen.
 
 ### Q10. What is a platform view and what does it cost?
 
-A **platform view** embeds a real native view (`AndroidView`, `UiKitView`) inside the widget tree: maps, web views, ad SDKs, native video players. The cost comes from compositing two rendering systems. On iOS the native `UIView` is placed in the real view hierarchy and Flutter's content above it is split into extra overlay layers, so each platform view adds layers and memory. On Android there are modes. **Hybrid Composition** adds the native view to the Android view hierarchy and composites Flutter around it, which gives the most faithful native behaviour (accessibility, text input, `SurfaceView` content) but costs Flutter rendering performance. **Texture Layer Hybrid Composition** renders the native view into a texture that Flutter composes like any other layer, which keeps Flutter fast but can break views that draw with `SurfaceView` and has some input quirks. `AndroidView` uses the texture approach where it can; `PlatformViewLink` with `initExpensiveAndroidView` forces Hybrid Composition.
+A **platform view** embeds a real native view (`AndroidView`, `UiKitView`) inside the widget tree: maps, web views, ad SDKs, native video players. The cost comes from compositing two rendering systems. On iOS the native `UIView` is placed in the real view hierarchy and Flutter's content above it is split into extra overlay layers, so each platform view adds layers and memory. On Android there are modes. **Hybrid Composition** adds the native view to the Android view hierarchy and composites Flutter around it, which gives the most faithful native behaviour (accessibility, text input, `SurfaceView` content) but merges the raster thread into the platform thread and costs Flutter rendering performance. **Texture Layer Hybrid Composition** renders the native view into a texture that Flutter composes like any other layer, which keeps Flutter fast but can break views that draw with `SurfaceView` and has some input quirks. `AndroidView` uses the texture approach where it can and falls back to a virtual display; `PlatformViewLink` with `initExpensiveAndroidView` forces Hybrid Composition. **Hybrid Composition++** (opt-in through the manifest, experimental since 3.44, API 34+ with Vulkan) aims to give native fidelity without that thread merge.
 
 ### Q11. How do you test code that uses platform channels?
 
@@ -502,7 +512,9 @@ final class ChannelPaymentGateway implements PaymentGateway {
       return switch (e.code) {
         'CANCELLED' => const PaymentCancelled(),
         'DECLINED' => PaymentDeclined(e.message ?? 'Declined'),
-        _ => throw e, // Unknown codes are real failures: let crash reporting see them.
+        // Anything else has an unknown outcome: report it, and check the payment's
+        // status before anyone pays again.
+        _ => throw e,
       };
     }
   }

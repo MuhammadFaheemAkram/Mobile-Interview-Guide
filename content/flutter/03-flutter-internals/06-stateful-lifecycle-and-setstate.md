@@ -46,9 +46,9 @@ flowchart TD
 |---|---|---|---|---|
 | `createState` | When the `StatefulElement` is created (on inflate) | Once per element | Return a new `State` | Anything else; keep it a one-liner |
 | `initState` | First build of the element, before the first `build` | Once | Create controllers, `AnimationController(vsync: this)`, start subscriptions, read `widget` | Subscribing inherited lookups such as `Theme.of(context)`; `setState` (unnecessary) |
-| `didChangeDependencies` | Right after `initState`, and whenever a subscribed inherited widget notifies; also after `activate` if dependencies changed | Once plus every dependency change | Read inherited values and start work that depends on them (for example a locale-dependent fetch), guarded against repeats | Heavy work without a guard, since it can run many times |
+| `didChangeDependencies` | Right after `initState`, and whenever a subscribed inherited widget notifies; also after `activate` if the state had any inherited dependency | Once plus every dependency change | Read inherited values and start work that depends on them (for example a locale-dependent fetch), guarded against repeats | Heavy work without a guard, since it can run many times |
 | `build` | After any of the above, whenever the element is dirty | Many times per second possibly | Pure description of UI from `widget` and state | Side effects, starting requests, `setState`, creating controllers |
-| `didUpdateWidget(oldWidget)` | Parent rebuilt with a new widget that `canUpdate` | Every parent rebuild | Compare `oldWidget` with `widget`; update or replace controllers or subscriptions tied to config | Forgetting that `build` will run right after anyway, so no `setState` is needed |
+| `didUpdateWidget(oldWidget)` | Parent rebuilt with a new widget that `canUpdate` | Every parent rebuild that passes a new instance (an identical `const` widget is skipped) | Compare `oldWidget` with `widget`; update or replace controllers or subscriptions tied to config | Forgetting that `build` will run right after anyway, so no `setState` is needed |
 | `setState(fn)` | Called by you | Any time while mounted | Synchronous mutation of fields inside `fn` | After `dispose`, during `build`, with an async `fn` |
 | `deactivate` | Element removed from the tree (may come back) | Each removal | Release things tied to tree position | Disposing resources (it may be reinserted) |
 | `activate` | Reinserted in the same frame after `deactivate` (GlobalKey reparenting) | Rare | Re-acquire what `deactivate` released | |
@@ -144,7 +144,7 @@ sequenceDiagram
   BO->>E: rebuild, calls State.build
 ```
 
-**After dispose.** In debug builds you get "setState() called after dispose()". In release the assert is gone and `_element` is null, so you can crash. The usual cause is an async callback (a future, timer or stream) that completes after the screen closed. Fix the cause (cancel subscriptions and timers in `dispose`) and guard async continuations with `if (!mounted) return;`.
+**After dispose.** In debug builds you get "setState() called after dispose()". In release the assert is gone, so your callback runs and then `_element!` throws a null-check error. The usual cause is an async callback (a future, timer or stream) that completes after the screen closed. Fix the cause (cancel subscriptions and timers in `dispose`) and guard async continuations with `if (!mounted) return;`.
 
 **During build.** `markNeedsBuild` asserts "setState() or markNeedsBuild() called during build" when you mark an element dirty while the framework is building and that element is not one that will still be built in this pass. Typical causes are calling `setState` inside `build`, or a listener that synchronously fires during a child's `build`. Move the work into an event handler, or defer it with `addPostFrameCallback`.
 
@@ -168,7 +168,7 @@ sequenceDiagram
 `mounted` is `true` from just before `initState` until `dispose`. It is the correct guard for async continuations inside a `State`. `context.mounted` is the equivalent when you only have a context.
 
 > [!WARNING]
-> Every `AnimationController`, `TextEditingController`, `ScrollController`, `FocusNode`, `StreamSubscription`, `Timer` and manually added listener created in a `State` must be disposed or cancelled in `dispose`. A missing `dispose` on an `AnimationController` keeps a ticker alive and is reported in debug as "was disposed with an active Ticker".
+> Every `AnimationController`, `TextEditingController`, `ScrollController`, `FocusNode`, `StreamSubscription`, `Timer` and manually added listener created in a `State` must be disposed or cancelled in `dispose`. An `AnimationController` that is still running and was not disposed keeps its ticker firing, and debug builds report "was disposed with an active Ticker".
 
 ### App lifecycle
 
@@ -204,13 +204,13 @@ flowchart LR
 
 Android can kill a backgrounded process to reclaim memory, and iOS can terminate suspended apps. When the user returns, the OS recreates the app and expects it to look as it was. **State restoration** handles this:
 
-- Enable it with `restorationScopeId` on `MaterialApp` or `WidgetsApp` (or a `RootRestorationScope`).
+- Enable it with `restorationScopeId` on `MaterialApp` or `WidgetsApp` (or a `RootRestorationScope`). iOS also needs a restoration ID on the `FlutterViewController`, set in Xcode in `Main.storyboard`; without it nothing is restored there.
 - In a `State`, mix in `RestorationMixin`, give it a `restorationId`, and register `RestorableProperty`s in `restoreState`.
 - Built-in properties include `RestorableInt`, `RestorableString`, `RestorableBool`, `RestorableDouble`, `RestorableDateTime`, `RestorableTextEditingController`, and nullable variants. Custom data uses `RestorableValue` or `RestorableProperty` subclasses that convert to and from primitives.
 - The data is serialized into the platform's saved instance state (a size-limited bundle), so store **small UI state** such as selected tab, scroll position, form text and ids, not whole data models.
 - `Navigator` can restore its route stack when routes are pushed with `restorablePush` and friends; `go_router` supports restoration with a `restorationScopeId` too.
 
-Test it on Android with "Don't keep activities" in developer options, or by killing the process from the background.
+Test it on Android with "Don't keep activities" in developer options, or by killing the backgrounded process with `adb shell am kill <package>`. Swiping the app away from recents is not a test: that discards the saved state.
 
 ### AutomaticKeepAliveClientMixin
 
@@ -261,7 +261,7 @@ class _RideTrackerState extends State<RideTracker> with SingleTickerProviderStat
   @override
   void didUpdateWidget(covariant RideTracker oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.rideId != widget.rideId) {
+    if (oldWidget.rideId != widget.rideId || oldWidget.repository != widget.repository) {
       _subscription?.cancel();
       _latest = null; // No setState needed: build runs after didUpdateWidget.
       _listen();
@@ -292,7 +292,7 @@ class _RideTrackerState extends State<RideTracker> with SingleTickerProviderStat
 class LocationSharing extends StatefulWidget {
   const LocationSharing({super.key, required this.tracker});
 
-  final LocationTracker tracker;
+  final LocationTracker tracker; // One app-wide instance, so no didUpdateWidget here.
 
   @override
   State<LocationSharing> createState() => _LocationSharingState();
@@ -426,7 +426,7 @@ It runs your callback synchronously, asserts the state is not disposed and the c
 
 ### Q4. What happens if you call setState after dispose?
 
-In debug, an assertion error "setState() called after dispose()". In release the assert is stripped and the element reference is null, which can crash. It almost always comes from an async callback outliving the widget. Fix by cancelling subscriptions and timers in `dispose` and checking `mounted` after awaits.
+In debug, an assertion error "setState() called after dispose()". In release the assert is stripped and the null element reference makes the call throw a null-check error. It almost always comes from an async callback outliving the widget. Fix by cancelling subscriptions and timers in `dispose` and checking `mounted` after awaits.
 
 ### Q5. Why can't you call setState during build?
 
@@ -458,7 +458,7 @@ It is true while the state is attached to an element, from before `initState` un
 
 ### Q12. How does state restoration work and what should you store?
 
-With a `restorationScopeId` on the app, `State`s that mix in `RestorationMixin` register restorable properties in `restoreState`. The framework serializes them into the platform's saved-state bundle when the app goes to the background and restores them after the OS recreates the process. Store small UI state: selected tab, step index, text field content, scroll offsets, ids of open items. Do not store large data or caches; reload those from the repository using the restored ids.
+With a `restorationScopeId` on the app, `State`s that mix in `RestorationMixin` register restorable properties in `restoreState`. The framework sends changed values to the engine at the end of the frame, the OS saves them with the app's saved state when it goes to the background, and they are restored after the OS recreates the process. iOS also needs a restoration ID on the view controller. Store small UI state: selected tab, step index, text field content, scroll offsets, ids of open items. Do not store large data or caches; reload those from the repository using the restored ids.
 
 ### Q13. A tab loses its scroll position and form input when you switch tabs. What are your options?
 

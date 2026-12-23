@@ -52,9 +52,9 @@ flowchart LR
 Only the properties you set are added. Two consequences follow:
 
 - `width` and `height` become a tightened `ConstrainedBox`. If the parent's constraints are already tight, the `ConstrainedBox` is clamped to them and your width is silently ignored.
-- A `Container` with no child and no alignment tries to be as big as possible; inside unbounded constraints it becomes as small as possible. Add `alignment` and it sizes to its child within the space it is given.
+- A `Container` with no child and no alignment tries to be as big as possible; inside unbounded constraints it becomes as small as possible. With a child and no `alignment` or size it wraps the child. Add `alignment` and it expands to fill bounded constraints, then positions the child inside.
 
-`color` and `decoration` are mutually exclusive (the constructor asserts) because `color` is shorthand for a `ColoredBox`.
+`color` and `decoration` are mutually exclusive (the constructor asserts): with a decoration, put the colour inside it, as in `BoxDecoration(color: ...)`.
 
 ### How Flex lays out (Row, Column, Flex)
 
@@ -68,7 +68,7 @@ Then `mainAxisSize` decides the Flex's own size: `MainAxisSize.max` takes the fu
 This algorithm explains nearly every Flex error:
 
 - A non-flex child that is wider than the available space is laid out unbounded, picks its natural width, and overflows. That is the yellow and black stripe.
-- Flex children need a finite free space to divide. If the Flex itself received an unbounded main axis (a `Row` inside a horizontal `ListView`, or a `Column` inside a `SingleChildScrollView`), there is nothing to divide and it throws.
+- Flex children need a finite free space to divide. If the Flex itself received an unbounded main axis (a `Row` inside a horizontal `ListView`, or a `Column` inside a `SingleChildScrollView`), there is nothing to divide and it throws. The one exception is `MainAxisSize.min` with only loose `Flexible` children, which then just take their own size.
 
 `Spacer` is just `Expanded(child: SizedBox.shrink())` with a flex factor. Since Flutter 3.27, `Row`, `Column` and `Flex` take a `spacing` parameter that inserts a fixed gap between children, which replaces most `SizedBox(width: 8)` separators.
 
@@ -97,7 +97,7 @@ This algorithm explains nearly every Flex error:
 
 ### LayoutBuilder
 
-`LayoutBuilder` defers building its child until layout, and hands you the incoming `BoxConstraints`. It rebuilds whenever those constraints change. It is the right tool for "this widget adapts to the space its parent gives it", which is different from `MediaQuery.sizeOf`, which reports the whole window.
+`LayoutBuilder` defers building its child until layout, and hands you the incoming `BoxConstraints`. It rebuilds whenever those constraints change, and when its parent rebuilds it. It is the right tool for "this widget adapts to the space its parent gives it", which is different from `MediaQuery.sizeOf`, which reports the whole window.
 
 ### Custom layout without a RenderObject
 
@@ -109,13 +109,13 @@ This algorithm explains nearly every Flex error:
 
 `Wrap` lays children along the main axis and starts a new run when the next child does not fit, with `spacing` between children and `runSpacing` between runs. It is the answer for chips and tags.
 
-`Table` sizes columns with `TableColumnWidth` (`FixedColumnWidth`, `FlexColumnWidth`, `FractionColumnWidth`, `IntrinsicColumnWidth`) and every cell in a row shares the row's height. It is cheaper than nesting `Row`s inside `IntrinsicHeight`, but it is not lazy, so it is for small tables.
+`Table` sizes columns with `TableColumnWidth` (`FixedColumnWidth`, `FlexColumnWidth`, `FractionColumnWidth`, `IntrinsicColumnWidth`) and makes each row as tall as its tallest cell. The cells' children keep their own height by default (top aligned); `TableCellVerticalAlignment.intrinsicHeight` stretches them to the row, at the cost of an intrinsic pass. With fixed or flex columns a `Table` is cheaper than nesting `Row`s inside `IntrinsicHeight`, but it is not lazy, so it is for small tables.
 
 `SafeArea` reads `MediaQuery.paddingOf(context)` (notches, status bar, home indicator) and adds that padding to its child, then removes it from the `MediaQuery` it passes down so nested `SafeArea`s do not pad twice.
 
 ## Code examples
 
-### A row that never overflows
+### A row whose title ellipsizes instead of overflowing
 
 ```dart
 class PriceRow extends StatelessWidget {
@@ -198,17 +198,22 @@ class AdaptiveDetails extends StatelessWidget {
 class _AboveAnchorDelegate extends SingleChildLayoutDelegate {
   _AboveAnchorDelegate(this.anchor);
 
-  final Rect anchor; // global rect of the target widget
+  // Rect of the target widget in this layout's coordinates: the global rect
+  // when the layout fills the screen, as in an Overlay.
+  final Rect anchor;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
-      constraints.loosen(); // let the bubble pick its natural size
+      // Let the bubble pick its natural size, but keep an 8 px side margin.
+      constraints.loosen().deflate(const EdgeInsets.symmetric(horizontal: 8));
 
   @override
   Offset getPositionForChild(Size size, Size childSize) {
     // Centre horizontally over the anchor, clamp inside the screen.
+    // clamp throws if max < min, which rounding alone could cause.
+    final maxX = size.width - childSize.width - 8;
     final x = (anchor.center.dx - childSize.width / 2)
-        .clamp(8.0, size.width - childSize.width - 8);
+        .clamp(8.0, maxX < 8 ? 8.0 : maxX);
     final y = anchor.top - childSize.height - 8;
     return Offset(x, y);
   }
@@ -231,8 +236,10 @@ class _SheetLayout extends MultiChildLayoutDelegate {
     final headerSize = layoutChild(_Slot.header, loose);
     final footerSize = layoutChild(_Slot.footer, loose);
 
-    // Body gets exactly the space left between header and footer.
-    final bodyHeight = size.height - headerSize.height - footerSize.height;
+    // Body gets exactly the space left between header and footer, never less
+    // than zero (negative constraints would assert).
+    final bodyHeight = (size.height - headerSize.height - footerSize.height)
+        .clamp(0.0, size.height);
     layoutChild(
       _Slot.body,
       BoxConstraints.tight(Size(size.width, bodyHeight)),
@@ -270,7 +277,7 @@ CustomMultiChildLayout(
 > `TextField` inside `Row` throws "An InputDecorator, which is typically created by a TextField, cannot have an unbounded width". The Row gives non-flex children unbounded width and a text field wants to be as wide as possible. Wrap it in `Expanded` or `Flexible`.
 
 > [!WARNING]
-> "Incorrect use of ParentDataWidget" means `Expanded`/`Flexible` is not a direct child of a Flex, or `Positioned` is not a direct child of a Stack. These widgets write parent data on the child's render object, so a `Padding` or `Container` in between breaks them.
+> "Incorrect use of ParentDataWidget" means `Expanded`/`Flexible` is not directly inside a Flex, or `Positioned` is not directly inside a Stack. These widgets write parent data on the child's render object, so a widget with its own render object in between (`Padding`, `SizedBox`, most `Container`s) breaks them. Your own `StatelessWidget` or `StatefulWidget` in between is fine.
 
 > [!TRAP]
 > `Expanded` inside a `Row` inside a horizontal `ListView` throws "RenderFlex children have non-zero flex but incoming width constraints are unbounded". There is no finite free space to divide. Give the Row a width (`SizedBox`) or drop the flex child.
@@ -318,7 +325,7 @@ It builds a chain of single-purpose widgets for the properties you set: `Align` 
 
 ### Q7. How do Stack and Positioned decide sizes?
 
-Non-positioned children are laid out first with constraints from `fit`: loose by default, tight to the max with `StackFit.expand`. The Stack takes the size of its largest non-positioned child, clamped to its constraints. Positioned children are then laid out: if both `left` and `right` are set, the width is tight; otherwise it is loose. They do not affect the Stack's size, which is why a Stack with only positioned children takes the incoming max size, and why a badge offset outside the box is clipped unless `clipBehavior: Clip.none`.
+Non-positioned children are laid out first with constraints from `fit`: loose by default, tight to the max with `StackFit.expand`. The Stack takes the size of its largest non-positioned child, clamped to its constraints. Positioned children are then laid out: if both `left` and `right` (or `width`) are set, the width is tight; otherwise it is unbounded, so a long `Text` with only `left` set does not wrap at the Stack's edge. Height works the same way. They do not affect the Stack's size, which is why a Stack with only positioned children takes the incoming max size, and why a badge offset outside the box is clipped unless `clipBehavior: Clip.none`.
 
 ### Q8. When would you use UnconstrainedBox, OverflowBox, FittedBox or FractionallySizedBox?
 
@@ -326,11 +333,11 @@ Non-positioned children are laid out first with constraints from `fit`: loose by
 
 ### Q9. Why are IntrinsicHeight and IntrinsicWidth expensive?
 
-They call `getMaxIntrinsicHeight` (or width) on the child before laying it out, which walks the subtree computing a hypothetical size. That is a second, speculative layout pass. Intrinsic values are cached per layout, but a subtree that changes still pays twice, and nested intrinsic widgets compound because each level asks its child again for each query. In a list of a hundred cards each wrapped in `IntrinsicHeight`, you pay the extra pass per card every frame they relayout. Prefer `crossAxisAlignment: stretch` with a fixed-height parent, a `Table`, or a custom render object that measures once.
+They call `getMaxIntrinsicHeight` (or width) on the child before laying it out, which walks the subtree computing a hypothetical size. That is a second, speculative layout pass. Intrinsic values are cached per layout, but a subtree that changes still pays twice, and nested intrinsic widgets compound because each level asks its child again for each query. In a list of a hundred cards each wrapped in `IntrinsicHeight`, you pay the extra pass per card every frame they relayout. Prefer `crossAxisAlignment: stretch` with a fixed-height parent, or a custom render object that measures each child once.
 
 ### Q10. LayoutBuilder vs MediaQuery.sizeOf: when do you use each?
 
-`MediaQuery.sizeOf` reports the size of the window (the Flutter view). `LayoutBuilder` reports the constraints from the parent. A component in a side panel of a tablet layout should adapt to its panel width, not to the window, so it uses `LayoutBuilder`. Page-level decisions such as switching between a navigation bar and a navigation rail are window decisions and use `MediaQuery.sizeOf`. Also, `LayoutBuilder` builds during layout, so you cannot use it to influence a parent's size, and it rebuilds on every constraint change, so keep the builder cheap.
+`MediaQuery.sizeOf` reports the size of the window (the Flutter view). `LayoutBuilder` reports the constraints from the parent. A component in a side panel of a tablet layout should adapt to its panel width, not to the window, so it uses `LayoutBuilder`. Page-level decisions such as switching between a navigation bar and a navigation rail are window decisions and use `MediaQuery.sizeOf`. Also, `LayoutBuilder` builds during layout, so it cannot answer intrinsic or dry layout queries (inside `IntrinsicHeight` it throws in debug), and it rebuilds on every constraint change, so keep the builder cheap.
 
 ### Q11. When is CustomMultiChildLayout not enough, and what do you use instead?
 
@@ -342,14 +349,14 @@ They call `getMaxIntrinsicHeight` (or width) on the child before laying it out, 
 
 ### Q13. A designer wants a row of three cards that all match the height of the tallest one, inside a long scrolling list. How do you build it?
 
-The naive answer is `IntrinsicHeight(child: Row(crossAxisAlignment: stretch))`. It works and is acceptable if the row is a small, rarely relaid-out part of the screen. Inside a long list that rebuilds often, I would first ask whether the design can use a fixed or minimum height, which makes it free. If the height must be content-driven, a `Table` with a single row gives equal row heights with a cheaper algorithm. For a component used everywhere, a small custom `RenderBox` that lays out the cards once with loose height, takes the max, and lays them out again with that tight height is the most predictable option, and I would profile before choosing it.
+The naive answer is `IntrinsicHeight(child: Row(crossAxisAlignment: stretch))`. It works and is acceptable if the row is a small, rarely relaid-out part of the screen. Inside a long list that rebuilds often, I would first ask whether the design can use a fixed or minimum height, which makes it free. A `Table` is not a shortcut: its cells keep their own height unless you use `TableCellVerticalAlignment.intrinsicHeight`, which runs an intrinsic pass too. For a component used everywhere, a small custom `RenderBox` that measures each card with `getDryLayout`, takes the max, and lays each card out once with that tight height is an option, as long as the cards support dry layout, and I would profile before choosing it.
 
 > [!SENIOR]
 > On a large team the main layout problem is not knowledge but drift: every screen solves spacing and responsive breakpoints differently. Senior answers mention shared layout primitives (a `Gap` or the `spacing` parameter, a `ResponsiveScaffold`, a `MaxWidth` content wrapper), a lint set that bans `MediaQuery.of(context).size`, and golden tests at two or three widths so layout regressions show up in review instead of in production.
 
 ### Q14. A RenderFlex overflowed by 37 pixels in production on small Android devices with large font settings. How do you diagnose and fix it systematically?
 
-First reproduce: run on a small emulator with the system font scale raised, or wrap the tree in a `MediaQuery` with a larger `textScaler` in a widget test. The overflow message names the Flex and its constraints, and the Flutter inspector shows which child is too wide. The fix depends on intent: text that may shrink gets `Expanded` plus `maxLines` and ellipsis; content that may wrap goes into a `Wrap` or switches from `Row` to `Column` below a breakpoint with `LayoutBuilder`; a whole form that may not fit goes inside a scroll view. Then prevent regressions with golden or widget tests at large text scale and a small surface size, because overflow is a debug-only visual, and in release the content is silently clipped.
+First reproduce: run on a small emulator with the system font scale raised, or wrap the tree in a `MediaQuery` with a larger `textScaler` in a widget test. The overflow message names the Flex and its constraints, and the Flutter inspector shows which child is too wide. The fix depends on intent: text that may shrink gets `Expanded` plus `maxLines` and ellipsis; content that may wrap goes into a `Wrap` or switches from `Row` to `Column` below a breakpoint with `LayoutBuilder`; a whole form that may not fit goes inside a scroll view. Then prevent regressions with golden or widget tests at large text scale and a small surface size, because the striped warning is debug-only: in release the content silently runs off the screen edge or paints over its neighbours (a Flex does not clip by default).
 
 ## Problem solving
 
@@ -362,7 +369,7 @@ For each snippet, say what throws and give the fix.
 Row(children: [const Text('Name'), TextField()])
 
 // B
-SingleChildScrollView(child: Column(children: [Expanded(child: Map())]))
+SingleChildScrollView(child: Column(children: [Expanded(child: RideMap())]))
 
 // C
 Stack(children: [Padding(padding: const EdgeInsets.all(8), child: Positioned(top: 0, child: Badge()))])
@@ -374,7 +381,7 @@ A: the `TextField` is a non-flex child of a `Row`, so it gets an unbounded width
 
 B: the scroll view gives the `Column` an unbounded height, so the Column cannot compute free space for `Expanded` and throws "RenderFlex children have non-zero flex but incoming height constraints are unbounded". Either remove the scroll view and let the Column take the screen height, or give the map a fixed height with `SizedBox`. If the content must scroll but fill the screen when short, use a `CustomScrollView` with `SliverFillRemaining(hasScrollBody: false)`.
 
-C: `Positioned` must be a direct child of `Stack` because it writes `StackParentData`. With `Padding` in between, Flutter reports "Incorrect use of ParentDataWidget". Move `Positioned` outside: `Positioned(top: 0, child: Padding(..., child: Badge()))`.
+C: `Positioned` writes `StackParentData`, so no other render object widget may sit between it and the `Stack`. With `Padding` in between, Flutter reports "Incorrect use of ParentDataWidget". Move `Positioned` outside: `Positioned(top: 0, child: Padding(..., child: Badge()))`.
 
 ### Problem 2: A content width cap for tablets and web
 
@@ -413,7 +420,7 @@ class MaxWidth extends StatelessWidget {
 - Flex lays out non-flex children unbounded first, then shares free space among `Expanded` (tight) and `Flexible` (loose) by flex factor.
 - Unbounded main axis plus flex children or a viewport is the root of most layout exceptions.
 - `Container` is a composition of `Align`, `Padding`, `ColoredBox`, `DecoratedBox`, `ConstrainedBox` and `Transform`.
-- `Positioned` and `Expanded` must be direct children of `Stack` and Flex because they write parent data.
+- `Positioned` and `Expanded` write parent data, so no other render object widget may sit between them and their `Stack` or Flex.
 - Intrinsics cost a speculative layout pass and compound when nested; avoid them in lists.
 - `LayoutBuilder` adapts to the parent; `MediaQuery.sizeOf` adapts to the window.
 - `CustomMultiChildLayout` cannot size itself from its children; a custom `RenderBox` can.

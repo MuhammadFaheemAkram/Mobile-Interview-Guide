@@ -33,7 +33,7 @@ flowchart LR
   B --> E["ProfileHeader widget via ref.watch"]
 ```
 
-In Flutter, `ProviderScope` creates the root container and exposes it through an `InheritedWidget`. `ConsumerWidget`, `ConsumerStatefulWidget` and `Consumer` give you a **`WidgetRef`**, which is how widgets talk to the container. Nested `ProviderScope`s with overrides create child containers for scoping.
+In Flutter, `ProviderScope` creates the root container and exposes it through an `InheritedWidget`. `ConsumerWidget`, `ConsumerStatefulWidget` and `Consumer` give you a **`WidgetRef`**, which is how widgets talk to the container. Nested `ProviderScope`s with overrides create child containers for scoping. A provider that watches an overridden one sees the scoped value only if it lists that provider in its `dependencies`; otherwise it keeps using the root value.
 
 ### Rebuild scoping
 
@@ -42,7 +42,7 @@ A widget rebuilds only if it watched a provider whose state changed according to
 ### Lifecycle
 
 - **Auto-dispose**: when a provider has no listeners, its state is destroyed (after the current frame). Code-generated providers are auto-dispose by default; manual ones opt in with `.autoDispose`.
-- **keepAlive**: `@Riverpod(keepAlive: true)` or calling `ref.keepAlive()` inside the build prevents disposal. `ref.keepAlive()` returns a link you can `close()` later, which allows "keep for 5 minutes" cache policies.
+- **keepAlive**: `@Riverpod(keepAlive: true)` or calling `ref.keepAlive()` inside the build prevents disposal while nobody listens. `ref.keepAlive()` returns a link you can `close()` later, which allows "keep for 5 minutes" cache policies.
 - **`ref.onDispose`**: register cleanup (cancel a timer, close a socket, cancel a `CancelToken`). In Riverpod 3, lifecycle listeners return a function that removes them.
 - **Rebuild**: when a watched dependency changes, the provider's previous state is disposed (its `onDispose` callbacks run) and `build` runs again.
 
@@ -97,30 +97,34 @@ Future<Ride> rideDetails(Ref ref, String rideId) async {
 class RideHistory extends _$RideHistory {
   @override
   Future<List<Ride>> build() async {
+    final api = ref.watch(ridesApiProvider); // watch before the first await
     final user = await ref.watch(currentUserProvider.future);
-    return ref.watch(ridesApiProvider).history(user.id);
+    return api.history(user.id);
   }
 
   Future<void> cancelRide(String rideId) async {
     final api = ref.read(ridesApiProvider); // read inside methods, never watch
-    final previous = state;
+    final rides = state.value;
     // Optimistic update: remove locally first.
-    state = AsyncData([
-      for (final ride in state.value ?? const <Ride>[])
-        if (ride.id != rideId) ride,
-    ]);
+    if (rides != null) {
+      state = AsyncData([
+        for (final ride in rides)
+          if (ride.id != rideId) ride,
+      ]);
+    }
     try {
       await api.cancel(rideId);
-    } catch (error, stack) {
-      if (!ref.mounted) return; // provider may be disposed after the await
-      state = previous; // roll back
-      Error.throwWithStackTrace(error, stack);
+    } catch (_) {
+      // Refetch instead of restoring an old snapshot, which could undo a newer change.
+      // The provider may be disposed after the await, so check first.
+      if (ref.mounted) ref.invalidateSelf();
+      rethrow; // the caller tells the user
     }
   }
 
   Future<void> reload() async {
-    state = const AsyncLoading();
-    state = await AsyncValue.guard(build); // captures errors into AsyncError
+    ref.invalidateSelf(); // runs build again; don't call build() yourself
+    await future; // completes when the new value is ready, throws if it fails
   }
 }
 ```
@@ -134,8 +138,9 @@ final rideHistoryProvider =
 class RideHistoryNotifier extends AsyncNotifier<List<Ride>> {
   @override
   Future<List<Ride>> build() async {
+    final api = ref.watch(ridesApiProvider);
     final user = await ref.watch(currentUserProvider.future);
-    return ref.watch(ridesApiProvider).history(user.id);
+    return api.history(user.id);
   }
 }
 ```
@@ -171,7 +176,8 @@ class RideDetailsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     // listen: side effects (snackbar, navigation), never rebuilds this widget.
     ref.listen(rideDetailsProvider(rideId), (previous, next) {
-      if (next case AsyncError(:final error)) {
+      // isLoading: false skips the old error that is still shown while a retry loads.
+      if (next case AsyncError(:final error, isLoading: false)) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$error')));
       }
     });
@@ -185,7 +191,7 @@ class RideDetailsScreen extends ConsumerWidget {
           message: '$error',
           onRetry: () => ref.invalidate(rideDetailsProvider(rideId)),
         ),
-      _ => const Center(child: CircularProgressIndicator()),
+      AsyncLoading() => const Center(child: CircularProgressIndicator()),
     };
   }
 }
@@ -205,7 +211,7 @@ class DriverName extends ConsumerWidget {
 }
 ```
 
-`AsyncValue.when(data:, error:, loading:)` is still available and skips the loading state during a refresh by default, showing the previous data instead. With pattern matching, `AsyncValue` keeps the previous value during refresh too, and `isLoading`, `isRefreshing` and `isReloading` tell you which case you are in.
+`AsyncValue.when(data:, error:, loading:)` is still available and skips the loading state during a refresh by default, showing the previous data instead. With pattern matching, a refresh (`invalidate`, `refresh`) stays `AsyncData` with `isLoading: true`, while a reload caused by a changed dependency becomes `AsyncLoading` that still carries the previous `value`; `isLoading`, `isRefreshing` and `isReloading` tell you which case you are in.
 
 > [!NOTE]
 > In Riverpod 3, `AsyncValue.value` returns `null` when there is no data (it was `valueOrNull` in 2.x). `requireValue` throws if there is no value. `AsyncLoading` can carry an optional `progress`.
@@ -228,12 +234,13 @@ ref.invalidate(rideDetailsProvider);
 
 ### Automatic retry
 
-In Riverpod 3, a provider whose initialization fails is retried with exponential backoff (by default up to 10 times, starting at 200 ms and doubling up to 6.4 s). You can customise this globally or per provider. The function returns the delay before the next retry, or `null` to stop.
+In Riverpod 3, a provider whose initialization fails is retried with exponential backoff (by default up to 10 times, starting at 200 ms and doubling up to 6.4 s, about 38 s of waiting in total). The default skips `Error`s (bugs such as `StateError`) and `ProviderException`s rethrown from another provider. While a retry is pending the state is `AsyncLoading` with the error attached, so a `switch` shows the spinner, not the error, until the retries end. Stop early for errors that retrying cannot fix. You can customise this globally or per provider. The function returns the delay before the next retry, or `null` to stop.
 
 ```dart
 ProviderScope(
   retry: (retryCount, error) {
-    if (error is UnauthorizedException) return null; // retrying will not help
+    // Your function replaces the default, so skip bugs (Error) here too.
+    if (error is Error || error is UnauthorizedException) return null;
     if (retryCount >= 3) return null;
     return Duration(milliseconds: 300 * (1 << retryCount));
   },
@@ -297,6 +304,10 @@ Both are marked **experimental** in Riverpod 3; their APIs may change without a 
 - **Mutations**: a top-level `Mutation<T>()` represents a side effect such as "submit order". You run it with `mutation.run(ref, (tsx) async { ... })`, and widgets watch the mutation to show idle, pending, error or success states without adding flags to the provider's own state.
 
 ```dart
+import 'package:flutter_riverpod/experimental/mutation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
 final submitRatingMutation = Mutation<void>();
 
 class RateDriverButton extends ConsumerWidget {
@@ -306,16 +317,19 @@ class RateDriverButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final mutation = ref.watch(submitRatingMutation);
+    // Keyed by ride: without a key every rating button would share one state.
+    final submitRating = submitRatingMutation(rideId);
+    final mutation = ref.watch(submitRating);
     return FilledButton(
       onPressed: mutation is MutationPending
           ? null
-          : () => submitRatingMutation.run(ref, (tsx) async {
+          // run also rethrows; ignore() because MutationError already holds the error.
+          : () => submitRating.run(ref, (tsx) async {
                 await tsx.get(ridesApiProvider).rate(rideId, stars);
-              }),
+              }).ignore(),
       child: mutation is MutationPending
           ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator())
-          : const Text('Submit rating'),
+          : Text(mutation is MutationError ? 'Failed, try again' : 'Submit rating'),
     );
   }
 }
@@ -336,10 +350,10 @@ class RateDriverButton extends ConsumerWidget {
 > Auto-dispose surprise: a code-generated provider is auto-dispose. If you read it once from a notifier method with `ref.read` and nobody listens, it may be created and disposed immediately, losing its state and cancelling work. Either keep a listener, use `keepAlive`, or `ref.watch` it from a provider that is alive.
 
 > [!TRAP]
-> Family parameters must have stable equality. `userProvider(UserFilter(...))` with a class that does not override `==` creates a new provider instance on every build, so the request fires every frame. Use primitives, records, or classes with value equality (freezed).
+> Family parameters must have stable equality. `userProvider(UserFilter(...))` with a class that does not override `==` creates a new provider instance on every rebuild, so the request fires again each time and the screen can stay in loading. Use primitives, records, or classes with value equality (freezed).
 
 - Calling `state = ...` after an `await` when the provider was disposed throws in Riverpod 3. Check `ref.mounted` after async gaps.
-- Errors thrown in providers are wrapped in `ProviderException` when you catch them from `read`; inspect `e.exception`. `AsyncValue.error` and observers still receive the original error.
+- Errors thrown in providers are wrapped in `ProviderException` when you catch them from `read`; inspect `e.exception`. `AsyncValue.error`, awaiting `provider.future` and observers still give the original error.
 - Overusing global keep-alive providers recreates the "everything is a singleton" problem. Default to auto-dispose and keep alive deliberately.
 
 ## Interview questions
@@ -350,7 +364,7 @@ Riverpod fixes Provider's structural limits. Provider resolves by type at runtim
 
 ### Q2. Providers are global variables. Isn't that global state?
 
-The declaration is global; the state is not. A provider is an immutable recipe. State lives in a `ProviderContainer`, and each container has its own copy. Tests create a fresh container per test, and a nested `ProviderScope` can override providers for a subtree. That is closer to a DI container with typed keys than to a global singleton.
+The declaration is global; the state is not. A provider is an immutable recipe. State lives in a `ProviderContainer`, and each container has its own copy. Tests create a fresh container per test, and a nested `ProviderScope` can override providers for a subtree (providers built on top of them must declare `dependencies`). That is closer to a DI container with typed keys than to a global singleton.
 
 ### Q3. Explain ref.watch, ref.read and ref.listen.
 
@@ -362,7 +376,7 @@ The declaration is global; the state is not. A provider is an immutable recipe. 
 
 ### Q4. What is AsyncValue and why is it better than a status enum plus nullable fields?
 
-`AsyncValue<T>` is a sealed type with three cases: `AsyncData`, `AsyncError` and `AsyncLoading`. It also carries the previous value during refresh, so you can show stale data with a spinner instead of blanking the screen. Because it is sealed, `switch` is exhaustive, so a new screen cannot forget the error state. A manual enum with nullable `data` and `error` fields allows invalid combinations (loading with an error and no data) and forces null checks everywhere. `AsyncValue.guard` turns a `Future` into `AsyncData` or `AsyncError` without try/catch boilerplate.
+`AsyncValue<T>` is a sealed type with three cases: `AsyncData`, `AsyncError` and `AsyncLoading`. It also carries the previous value during refresh, so you can show stale data with a spinner instead of blanking the screen. Because it is sealed, a `switch` without a `_` wildcard is exhaustive, so a new screen cannot forget the error state. A manual enum with nullable `data` and `error` fields allows invalid combinations (loading with an error and no data) and forces null checks everywhere. `AsyncValue.guard` turns a `Future` into `AsyncData` or `AsyncError` without try/catch boilerplate.
 
 ### Q5. What is a family and what are its pitfalls?
 
@@ -376,6 +390,7 @@ An auto-dispose provider destroys its state when it has no listeners. That is ri
 @riverpod
 Future<List<Promo>> promos(Ref ref) async {
   final promos = await ref.watch(promoApiProvider).fetch();
+  if (!ref.mounted) return promos; // left during the fetch: ref can't be used any more
   final link = ref.keepAlive(); // keep after success only, so errors are retried
   final timer = Timer(const Duration(minutes: 5), link.close);
   ref.onDispose(timer.cancel);
@@ -383,7 +398,7 @@ Future<List<Promo>> promos(Ref ref) async {
 }
 ```
 
-After five minutes with no listeners, the state is dropped and the next read fetches again.
+Five minutes after the fetch the link closes. If nobody is listening, the state is dropped then; otherwise when the last listener leaves. The next read fetches again.
 
 ### Q7. What is the difference between ref.invalidate and ref.refresh?
 
@@ -417,7 +432,7 @@ In notifiers for UI-facing state and in repositories or use-case classes for dom
 
 ### Q12. How do you test a Riverpod notifier and a Riverpod widget?
 
-For logic, use `ProviderContainer.test(overrides: [...])`, override repositories with fakes or mocks, keep auto-dispose providers alive with `container.listen`, await `provider.future`, call notifier methods through `container.read(p.notifier)`, and assert on `container.read(p)`. For widgets, pump the widget inside `ProviderScope(overrides: [...])`. To test loading and error UI, override the provider with a future that never completes or that throws. Because providers are declarations, there is no global state to reset between tests.
+For logic, use `ProviderContainer.test(overrides: [...])`, override repositories with fakes or mocks, keep auto-dispose providers alive with `container.listen`, await `provider.future`, call notifier methods through `container.read(p.notifier)`, and assert on `container.read(p)`. For widgets, pump the widget inside `ProviderScope(overrides: [...])`. To test loading and error UI, override the provider with a future that never completes or that throws, and pass `retry: (_, _) => null` to the scope or container, otherwise automatic retry keeps the state in loading. Because providers are declarations, there is no global state to reset between tests.
 
 > [!SENIOR]
 > At scale, the risk with Riverpod is not the library, it is an unstructured graph: hundreds of providers in random files, widgets watching repositories directly, and keep-alive everywhere. I enforce a few conventions: providers live next to the feature that owns them; widgets only watch notifiers or derived view-state providers, never repositories; repositories are keep-alive, screen state is auto-dispose; and `riverpod_lint` runs in CI. Those rules make the graph readable and code review fast.

@@ -51,7 +51,7 @@ Many widgets already contribute semantics: `Text` provides its string as a label
 
 ### Tap targets and contrast
 
-Material recommends a minimum touch target of 48 by 48 logical pixels; Apple's guidelines say 44 by 44 points. Material components pad themselves to 48 with `MaterialTapTargetSize.padded`, but a raw `GestureDetector` on a 24-pixel icon is only 24 pixels wide. Contrast for normal text should be at least 4.5 to 1 and for large text 3 to 1 (WCAG AA).
+Material recommends a minimum touch target of 48 by 48 logical pixels; Apple's guidelines say 44 by 44 points. Material components pad themselves to 48 with `MaterialTapTargetSize.padded` (the default on Android and iOS; desktop defaults to `shrinkWrap`), but a raw `GestureDetector` on a 24-pixel icon is only 24 pixels wide. Contrast for normal text should be at least 4.5 to 1 and for large text 3 to 1 (WCAG AA).
 
 ### Testing accessibility
 
@@ -134,7 +134,7 @@ class RideOptionTile extends StatelessWidget {
 ```dart
 IconButton(
   // IconButton provides a 48x48 target and the button role.
-  tooltip: 'Call driver', // also used as the semantics label
+  tooltip: 'Call driver', // screen readers announce the tooltip too
   onPressed: onCall,
   icon: const Icon(Icons.phone),
 )
@@ -184,6 +184,8 @@ testWidgets('ride option screen meets accessibility guidelines', (tester) async 
       hasTapAction: true,
       isSelected: true,
       hasSelectedState: true,
+      isFocusable: true, // InkWell adds focus support
+      hasFocusAction: true,
     ),
   );
 
@@ -191,7 +193,7 @@ testWidgets('ride option screen meets accessibility guidelines', (tester) async 
 });
 ```
 
-The exact merged label depends on how the children's labels combine; write the assertion against what `SemanticsDebugger` shows.
+The exact merged label depends on how the children's labels combine; write the assertion against what `SemanticsDebugger` shows. `matchesSemantics` fails on any flag or action you leave out; `isSemantics` checks only the ones you pass.
 
 ### gen-l10n setup
 
@@ -242,9 +244,8 @@ nullable-getter: false # AppLocalizations.of(context) returns non-null
   "@fare": {
     "placeholders": {
       "amount": {
-        "type": "double",
-        "format": "simpleCurrency",
-        "optionalParameters": { "decimalDigits": 2 }
+        "type": "String",
+        "description": "Already formatted by formatFare with the trip's currency"
       }
     }
   }
@@ -276,7 +277,8 @@ class RiderApp extends StatelessWidget {
             AppLocalizations.delegate,
             ...GlobalMaterialLocalizations.delegates,
           ],
-          // Called with the device's preferred locales in order.
+          // Gets the device's preferred locales in order, or just `locale` if set.
+          // Optional: the default also compares script and country (zh-Hant, pt-BR).
           localeListResolutionCallback: (preferred, supported) {
             for (final p in preferred ?? const <Locale>[]) {
               for (final s in supported) {
@@ -336,12 +338,17 @@ Padding(
 ### Formatting outside widgets with intl
 
 ```dart
-String formatFare(double amount, String currencyCode, Locale locale) {
+// import 'dart:math' for pow.
+// minorUnits, currencyCode (ISO 4217) and fractionDigits all come from the backend:
+// 2 for USD, 0 for JPY, 3 for KWD. Don't take the digits from intl to convert:
+// it says 0 for PKR, whose minor unit has 2.
+String formatFare(int minorUnits, String currencyCode, int fractionDigits, Locale locale) {
   // Symbol position, separators and digits follow the locale.
   return NumberFormat.simpleCurrency(
     locale: locale.toLanguageTag(),
-    name: currencyCode, // ISO 4217 code from the backend, e.g. 'PKR'
-  ).format(amount);
+    name: currencyCode,
+    decimalDigits: fractionDigits,
+  ).format(minorUnits / pow(10, fractionDigits)); // a double only for display
 }
 ```
 
@@ -397,11 +404,11 @@ Mark the status text's semantics node as a live region with `Semantics(liveRegio
 
 ### Q8. How does gen-l10n work, and what goes in an ARB file?
 
-ARB files are JSON maps from message keys to ICU message strings, with `@key` metadata for descriptions and typed placeholders. The template file (usually English) defines the keys; other locales translate them. `flutter gen-l10n` generates an `AppLocalizations` class with typed getters and methods, a delegate, and `supportedLocales`. With `generate: true` it runs on `pub get` and builds. Widgets call `AppLocalizations.of(context).tripCount(n)`, so missing keys and wrong argument types are compile errors.
+ARB files are JSON maps from message keys to ICU message strings, with `@key` metadata for descriptions and typed placeholders. The template file (usually English) defines the keys; other locales translate them. `flutter gen-l10n` generates an `AppLocalizations` class with typed getters and methods, a delegate, and `supportedLocales`. With `generate: true` it runs on `pub get` and builds. Widgets call `AppLocalizations.of(context).tripCount(n)`, so a message missing from the template and wrong argument types are compile errors. A message missing only from a translation falls back to the template text, so set `untranslated-messages-file` in `l10n.yaml` and check it in CI.
 
 ### Q9. How do plurals and selects work in ICU messages?
 
-A plural message such as `{count, plural, =0{No trips} =1{1 trip} other{{count} trips}}` lists forms by exact value or by CLDR category (`zero`, `one`, `two`, `few`, `many`, `other`). The locale's plural rules decide which category a number falls into, so Arabic translators can supply all six categories while English uses two. A select message `{type, select, car{Car} other{Vehicle}}` picks a branch by a string value, useful for enum-like variation. `other` is mandatory in both.
+A plural message such as `{count, plural, =0{No trips} =1{1 trip} other{{count} trips}}` lists forms by exact value or by CLDR category (`zero`, `one`, `two`, `few`, `many`, `other`). The locale's plural rules decide which category a number falls into, so Arabic translators can supply all six categories while English uses two. A select message `{type, select, car{Car} other{Vehicle}}` picks a branch by a string value, useful for enum-like variation. `other` is mandatory in both. One trap: gen-l10n treats `=1` and `one` as the same case, and in Russian `one` also covers 21 and 31, so a translation must write `{count}` there, not a literal 1.
 
 ### Q10. How do you support right-to-left languages?
 
@@ -413,7 +420,7 @@ Keep the chosen `Locale?` in app state, persisted in preferences, and pass it to
 
 ### Q12. How do you format dates, numbers and currencies correctly?
 
-Use `intl`: `DateFormat` with skeletons like `yMMMEd` (not hard-coded patterns), `NumberFormat.decimalPattern`, `NumberFormat.compact`, and currency formatters with an explicit ISO currency code from the backend. The locale decides separators, digit shapes and symbol position. Store and transmit amounts as integers in minor units or as decimals with the currency code, never as formatted strings. For time, store UTC and convert to the user's time zone for display.
+Use `intl`: `DateFormat` with skeletons like `yMMMEd` (not hard-coded patterns), `NumberFormat.decimalPattern`, `NumberFormat.compact`, and currency formatters with an explicit ISO currency code from the backend. The locale decides separators, digit shapes and symbol position. Store and transmit amounts as integers in minor units or as decimal strings, with the currency code, never as doubles or formatted text. For time, store UTC and convert to the user's time zone for display.
 
 > [!SENIOR]
 > For a product shipping in dozens of markets, the senior concerns are process and scale: a translation management system that syncs ARB files through CI, string freeze before releases, pseudo-localisation builds (long and RTL pseudo-locales) to catch truncation and hard-coded strings early, ownership of accessibility in the definition of done, guideline tests in the PR pipeline, and an accessibility audit before major releases. Also decide where copy lives: in-app ARB files for UI, server-driven text for promotional and legal content that changes without a release.

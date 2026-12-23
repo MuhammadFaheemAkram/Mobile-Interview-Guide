@@ -101,7 +101,7 @@ The **bridge contract** is the most important artefact. It is versioned, code-re
 | --- | --- | --- |
 | Swift Package | `flutter build swift-package --platform ios` produces a `FlutterNativeIntegration` package plus build scripts; add to Xcode with a scheme pre-action and a run script phase | Current path since Flutter 3.44 |
 | CocoaPods | `install_all_flutter_pods` in the host `Podfile` | Maintenance mode; CocoaPods trunk became read-only on 2 December 2026 |
-| Prebuilt frameworks | `flutter build ios-framework` producing `App.xcframework`, `Flutter.xcframework` and plugin frameworks | Legacy; migrate away |
+| Prebuilt frameworks | `flutter build ios-framework` producing `App.xcframework`, `Flutter.xcframework` and plugin frameworks | Still in the tool, but only in the legacy guide |
 
 ## Code examples
 
@@ -165,7 +165,11 @@ object FlutterEngines {
         )
         // Engines created by the embedding register generated plugins automatically.
         // App-specific Pigeon APIs must be set up on every engine:
-        CheckoutHostApi.setUp(engine.dartExecutor.binaryMessenger, CheckoutHostApiImpl(context))
+        // (application context: the cached engine outlives every activity)
+        CheckoutHostApi.setUp(
+            engine.dartExecutor.binaryMessenger,
+            CheckoutHostApiImpl(context.applicationContext),
+        )
         FlutterEngineCache.getInstance().put(CHECKOUT, engine)
     }
 
@@ -193,6 +197,8 @@ startActivity(
         .build(this),
 )
 ```
+
+Declare your `FlutterActivity` with `android:exported="false"`. The engine ID and the initial route travel as `Intent` extras, and since Flutter 3.50 release builds ignore them unless the embedding can verify that your own app sent the `Intent`. A non-exported activity is always trusted. An exported one started with plain `startActivity` fails that check on API 33 and lower, so it opens the default route in a new engine, and only in release builds.
 
 Embedding a Flutter fragment in a native tab:
 
@@ -244,6 +250,7 @@ final class FlutterEngines {
 }
 
 // Presenting. One FlutterViewController can be attached to an engine at a time.
+@MainActor
 func openCheckout(from presenter: UIViewController) {
   FlutterEngines.shared.prewarmCheckout()
   guard let engine = FlutterEngines.shared.checkout else { return }
@@ -354,7 +361,7 @@ A **single cached engine** suits one dominant flow, or several screens that are 
 
 ### Q7. How do you pass the initial route and arguments into Flutter?
 
-There are three levels. The **initial route** is set when the engine starts: `setInitialRoute` in `FlutterEngineGroup.Options` or `FlutterActivity.withNewEngine().initialRoute(...)` on Android, and `initialRoute` in `FlutterEngineGroupOptions` or `engine.run(withEntrypoint:initialRoute:)` on iOS. Dart reads it from `PlatformDispatcher.instance.defaultRouteName`. **Entrypoint arguments** (`setDartEntrypointArgs`, `entrypointArgs`) arrive in `main(List<String> args)` and suit start-up configuration like environment or source screen. For **anything dynamic or typed**, like a trip draft or a user context, I use a Pigeon call after start, because routes are strings and a cached engine is started only once. With a cached engine, the initial route only applies to the first run, so re-entry always goes through an explicit "start flow" call.
+There are three levels. The **initial route** is set when the engine starts: `setInitialRoute` in `FlutterEngineGroup.Options` or `FlutterActivity.withNewEngine().initialRoute(...)` on Android (for a non-exported activity, see above), and `initialRoute` in `FlutterEngineGroupOptions` or `engine.run(withEntrypoint:initialRoute:)` on iOS. Dart reads it from `PlatformDispatcher.instance.defaultRouteName`. **Entrypoint arguments** (`setDartEntrypointArgs`, `entrypointArgs`) arrive in `main(List<String> args)` and suit start-up configuration like environment or source screen. For **anything dynamic or typed**, like a trip draft or a user context, I use a Pigeon call after start, because routes are strings and a cached engine is started only once. With a cached engine, the initial route only applies to the first run, so re-entry always goes through an explicit "start flow" call.
 
 ### Q8. How does navigation work between native and Flutter stacks?
 

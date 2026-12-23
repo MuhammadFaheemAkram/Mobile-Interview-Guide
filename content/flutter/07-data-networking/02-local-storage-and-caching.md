@@ -20,7 +20,7 @@ Choosing local storage is a data-modelling decision, not a package preference. I
 | `sqflite` | Platform SQLite via plugin | Relational data with raw SQL | Web (needs a separate implementation) |
 | `drift` | SQLite (native library through FFI, or Wasm on web) | Type-safe queries, reactive streams, migrations | Tiny apps where a few prefs suffice |
 | ObjectBox | Its own embedded object store | Fast object persistence, on-device vector search | Teams wanting plain SQL |
-| `sembast` | A single file with an in-memory index, pure Dart | Small NoSQL datasets, simple JSON documents | Large datasets (whole DB in memory) |
+| `sembast` | A single file loaded into memory, pure Dart | Small NoSQL datasets, simple JSON documents | Large datasets (whole DB in memory) |
 | Hive, Isar | Custom binary formats | Existing apps that use them | New projects without checking maintenance |
 | Files via `path_provider` | The app's sandbox directories | Images, PDFs, downloads, exports | Structured queries |
 
@@ -47,7 +47,7 @@ On iOS, `flutter_secure_storage` writes to the **Keychain**, with an accessibili
 
 ### Reactive queries: how drift knows to re-emit
 
-Drift tracks which tables each query reads. When a write through drift touches a table, it notifies streams that depend on it, and they re-run their query. This is what enables "UI observes the database" in offline-first apps. It only sees writes made through the same drift database instance (or ones you explicitly mark with `notifyUpdates`), not writes from native code to the same file.
+Drift tracks which tables each query reads. When a write through drift touches a table, it notifies streams that depend on it, and they re-run their query. This is what enables "UI observes the database" in offline-first apps. It only sees writes made through the same drift database instance (or ones you explicitly mark with `notifyUpdates`), not writes from native code or an unconnected second instance on the same file.
 
 ### NoSQL maintenance status
 
@@ -102,10 +102,19 @@ class SecureTokenStore implements TokenStore {
 
   final FlutterSecureStorage _storage;
   String? _cachedAccess; // avoid a platform call on every request
+  bool _loaded = false;
 
   @override
-  Future<String?> accessToken() async =>
-      _cachedAccess ??= await _storage.read(key: 'access_token');
+  Future<String?> accessToken() async {
+    if (_loaded) return _cachedAccess;
+    final stored = await _storage.read(key: 'access_token');
+    // A save or clear that ran during the read wins over the old value.
+    if (!_loaded) {
+      _cachedAccess = stored;
+      _loaded = true;
+    }
+    return _cachedAccess;
+  }
 
   @override
   Future<String?> refreshToken() => _storage.read(key: 'refresh_token');
@@ -113,14 +122,16 @@ class SecureTokenStore implements TokenStore {
   @override
   Future<void> save({required String access, required String refresh}) async {
     _cachedAccess = access;
-    await Future.wait([
-      _storage.write(key: 'access_token', value: access),
-      _storage.write(key: 'refresh_token', value: refresh),
-    ]);
+    _loaded = true;
+    // Refresh token first: if the app dies in between, an old access token can
+    // still be refreshed, but a lost rotated refresh token means a new sign-in.
+    await _storage.write(key: 'refresh_token', value: refresh);
+    await _storage.write(key: 'access_token', value: access);
   }
 
   Future<void> clear() async {
     _cachedAccess = null;
+    _loaded = true;
     await _storage.deleteAll();
   }
 }
@@ -179,9 +190,14 @@ class AppDatabase extends _$AppDatabase {
     return query.watch();
   }
 
-  Future<void> upsertAll(List<PlacesCompanion> rows) {
-    // One transaction for the whole batch: fast and atomic.
-    return batch((b) => b.insertAllOnConflictUpdate(places, rows));
+  /// The server sends the full list, so a place that is missing from it is no
+  /// longer a favourite. One transaction: the UI never sees the half-way state.
+  Future<void> replaceFavorites(List<PlacesCompanion> rows) {
+    return transaction(() async {
+      await (update(places)..where((p) => p.isFavorite.equals(true)))
+          .write(const PlacesCompanion(isFavorite: Value(false)));
+      await batch((b) => b.insertAllOnConflictUpdate(places, rows));
+    });
   }
 
   Future<int> toggleFavorite(String id, {required bool value}) {
@@ -211,8 +227,8 @@ Future<List<Place>> favorites(Database db) async {
 
 ```dart
 Future<File> saveReceiptPdf(String rideId, List<int> bytes) async {
-  // Documents: user-visible data that must be kept and backed up.
-  // Application support: app-internal files, not user-visible.
+  // Documents: content the user created, kept and backed up.
+  // Application support: app-internal files that must persist.
   // Temporary: caches the OS may delete at any time.
   final dir = await getApplicationSupportDirectory();
   final file = File('${dir.path}/receipts/$rideId.pdf');
@@ -266,7 +282,10 @@ class PlacesRepository {
   }
 
   Future<void> refreshIfStale({bool force = false}) {
-    final fresh = _lastFetch != null && DateTime.now().difference(_lastFetch!) < ttl;
+    final last = _lastFetch;
+    final age = last == null ? null : DateTime.now().difference(last);
+    // A negative age means the phone's clock moved back: treat it as stale.
+    final fresh = age != null && !age.isNegative && age < ttl;
     if (fresh && !force) return Future.value();
     return _inFlight ??= _refresh().whenComplete(() => _inFlight = null);
   }
@@ -274,7 +293,7 @@ class PlacesRepository {
   Future<void> _refresh() async {
     try {
       final dtos = await _api.favorites();
-      await _db.upsertAll(dtos.map((d) => d.toCompanion()).toList());
+      await _db.replaceFavorites(dtos.map((d) => d.toCompanion()).toList());
       _lastFetch = DateTime.now();
     } on Exception {
       // Keep showing cached data; surface the error through a separate status stream if needed.
@@ -294,9 +313,9 @@ The in-memory `_lastFetch` resets on restart. If cache freshness must survive re
 
 ### Encryption at rest
 
-App sandboxes are protected by OS file encryption when the device is locked (Data Protection on iOS, file-based encryption on Android), which covers most threats. For regulated data or rooted and jailbroken threat models, encrypt the database itself:
+The OS already encrypts app files at rest (Data Protection on iOS, file-based encryption on Android). By default they stay locked only until the first unlock after a restart, which still covers most threats. For regulated data or rooted and jailbroken threat models, encrypt the database itself:
 
-- **SQLCipher** is an encrypted SQLite build. With drift, use the encrypted SQLite library (through the `sqlite3` package's SQLCipher support or `sqlcipher_flutter_libs`) and set the key with `PRAGMA key` before any other statement.
+- **SQLCipher** is an encrypted SQLite build. With drift, tell the `sqlite3` package's build hook to bundle it (`hooks: user_defines: sqlite3: source: sqlcipher4` in `pubspec.yaml`; `sqlcipher_flutter_libs` was the way before `sqlite3` 3.x) and set the key with `PRAGMA key` before anything reads or writes the database.
 - Generate a random key on first launch and store it in secure storage, never hard-coded.
 - Plan for key loss: if the Keystore entry is wiped, the database is unreadable. For a cache, delete and re-sync; for user-generated data, this needs a recovery design.
 
@@ -305,7 +324,11 @@ QueryExecutor openEncrypted(File file, String key) {
   return NativeDatabase.createInBackground(
     file,
     setup: (rawDb) {
-      // Must be the first statement on the connection.
+      // Plain SQLite ignores PRAGMA key silently and would store plain text.
+      if (rawDb.select('PRAGMA cipher_version').isEmpty) {
+        throw StateError('SQLCipher is not bundled');
+      }
+      // Must come before any statement that touches the database file.
       // Escape single quotes so the key is a valid SQL string literal.
       rawDb.execute("PRAGMA key = '${key.replaceAll("'", "''")}'");
     },
@@ -333,7 +356,7 @@ The repository hides where data comes from, decides when to refresh, maps DTOs a
 > Storing tokens in `shared_preferences`. It is plain-text storage readable on rooted devices and included in some backups. Tokens go in `flutter_secure_storage` (Keychain or Keystore). The reverse mistake also exists: using secure storage for large or frequently written data, which is slow and fragile.
 
 > [!TRAP]
-> "drift's watch() sees every change to the database." It sees changes made through that drift instance. Writes from native code, another process, or a second database object on the same file are invisible unless you trigger `notifyUpdates` or re-query.
+> "drift's watch() sees every change to the database." It sees changes made through that drift instance (or others connected to the same database isolate). Writes from native code, another process, or a second database object on the same file are invisible unless you trigger `notifyUpdates` or re-query.
 
 > [!TRAP]
 > Forgetting migrations. Bumping `schemaVersion` without an `onUpgrade` path, or changing a table in place, works on fresh installs and crashes for every existing user. Test migrations from every shipped version.
@@ -369,7 +392,7 @@ Maintenance. The original authors stopped maintaining both, and Isar's next majo
 
 ### Q6. How do you handle database schema migrations?
 
-Version the schema and write explicit, step-by-step migrations (`if (from < 2) addColumn...`) that run in order. Keep a snapshot of every shipped schema and test migrating from each version to the latest, which drift can generate. Make migrations additive where possible, backfill data in the same transaction, and never rename or drop columns without a plan for older app versions still syncing. For pure caches, a simpler strategy is to drop and recreate tables and re-download.
+Version the schema and write explicit, step-by-step migrations (`if (from < 2) addColumn...`) that run in order. Keep a snapshot of every shipped schema and test migrating from each version to the latest, which drift can generate. Make migrations additive where possible, backfill data in the same transaction, and copy the data over before you rename or drop a column, because users can jump from any old version. For pure caches, a simpler strategy is to drop and recreate tables and re-download.
 
 ### Q7. Explain stale-while-revalidate and when you would use it.
 
@@ -377,11 +400,11 @@ Return the cached value immediately so the screen renders instantly, then refres
 
 ### Q8. How do you cache images efficiently in a long list?
 
-Use a disk cache (`cached_network_image`) so images are not re-downloaded, and decode at the displayed size (`memCacheWidth` and `memCacheHeight` or `ResizeImage`) so the in-memory decoded cache does not explode. Bound the disk cache with a stale period and max count, size the `ImageCache` sensibly, and request appropriately sized images from a CDN rather than downloading originals. Profile memory in DevTools while scrolling to confirm.
+Use a disk cache (`cached_network_image`) so images are not re-downloaded, and decode at the displayed size (`memCacheWidth` or `memCacheHeight`, since setting both can distort the image, or `ResizeImage`) so the in-memory decoded cache does not explode. Bound the disk cache with a stale period and max count, size the `ImageCache` sensibly, and request appropriately sized images from a CDN rather than downloading originals. Profile memory in DevTools while scrolling to confirm.
 
 ### Q9. How would you encrypt a local database, and what are the risks?
 
-Use SQLCipher-backed SQLite, generate a random key on first launch, store the key in secure storage, and set it with `PRAGMA key` as the first statement. Risks: losing the key (Keystore wipes, restore to a new device) makes the data unreadable, so I treat the database as a re-syncable cache when possible; encryption adds some CPU cost; and the key is only as safe as the device's keystore. For most apps, OS file protection plus secure token storage is sufficient, and full database encryption is for regulated data.
+Use SQLCipher-backed SQLite, generate a random key on first launch, store the key in secure storage, and set it with `PRAGMA key` before the first read or write. Risks: losing the key (Keystore wipes, restore to a new device) makes the data unreadable, so I treat the database as a re-syncable cache when possible; encryption adds some CPU cost; and the key is only as safe as the device's keystore. For most apps, OS file protection plus secure token storage is sufficient, and full database encryption is for regulated data.
 
 ### Q10. What is the repository pattern and why does it matter for offline support?
 

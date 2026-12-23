@@ -68,7 +68,7 @@ A **Simulation** describes position and velocity over time and when it is done. 
 
 - `SpringSimulation(SpringDescription(mass: 1, stiffness: 500, damping: 30), start, end, velocity)`: natural spring, ideal for drag-and-release, where the user's release velocity becomes the initial velocity.
 - `SpringDescription.withDampingRatio` lets you specify bounce as a ratio (1.0 is critically damped, below 1.0 bounces).
-- `FrictionSimulation`: decelerates to rest, used by scroll flings.
+- `FrictionSimulation`: decelerates to rest, used by iOS-style scroll flings (Android-style ones use `ClampingScrollSimulation`).
 - `controller.fling(velocity: v)` is a shortcut that runs a critically damped spring to the upper or lower bound.
 
 For values outside 0.0 to 1.0 (pixels), use `AnimationController.unbounded`.
@@ -103,7 +103,7 @@ For designer-authored motion, **Lottie** plays After Effects animations exported
 - Avoid animating the `Opacity` widget's value with `setState`; use `FadeTransition` or `AnimatedOpacity`.
 - Animate transforms and opacity rather than layout properties when possible. Animating `width` or `padding` relayouts the subtree each frame.
 - Put a `RepaintBoundary` around a continuously animating region if profiling shows it repaints static neighbours.
-- Respect **reduced motion**: `MediaQuery.disableAnimationsOf(context)` is true when the user asked the OS to reduce or remove animations. Shorten or skip non-essential motion then.
+- Respect **reduced motion**: `MediaQuery.disableAnimationsOf(context)` reflects Android's "Remove animations", and `MediaQuery.reduceMotionOf(context)` reflects iOS "Reduce Motion", which does not set the first flag. Check both, and shorten or skip non-essential motion.
 - Use `timeDilation` from `package:flutter/scheduler.dart` to slow all animations while debugging.
 
 ## Code examples
@@ -120,7 +120,8 @@ class RideOptionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final reduceMotion = MediaQuery.disableAnimationsOf(context) || // Android
+        MediaQuery.reduceMotionOf(context); // iOS
     return AnimatedContainer(
       // Respect the OS reduce-motion setting.
       duration: reduceMotion ? Duration.zero : const Duration(milliseconds: 200),
@@ -188,12 +189,13 @@ class _StaggeredReceiptState extends State<StaggeredReceipt>
         for (var i = 0; i < n; i++)
           _StaggeredLine(
             // Each line animates in its own slice of the timeline.
-            animation: CurvedAnimation(
-              parent: _controller,
-              curve: Interval(
-                i / (n + 1),
-                (i + 2) / (n + 1),
-                curve: Curves.easeOutCubic,
+            animation: _controller.drive(
+              CurveTween(
+                curve: Interval(
+                  i / (n + 1),
+                  (i + 2) / (n + 1),
+                  curve: Curves.easeOutCubic,
+                ),
               ),
             ),
             child: widget.lines[i],
@@ -211,7 +213,7 @@ class _StaggeredLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Transitions update layers or render objects; no rebuild per frame.
+    // Per frame, only the small transition widgets update, never the child.
     return FadeTransition(
       opacity: animation,
       child: SlideTransition(
@@ -224,7 +226,7 @@ class _StaggeredLine extends StatelessWidget {
 }
 ```
 
-In real code, create the `CurvedAnimation`s once (for example in `initState`) and dispose them, since each one registers a listener on the controller.
+`drive` with a `CurveTween` is safe to create in `build`, because it registers nothing until something listens. A `CurvedAnimation` adds a status listener to the controller as soon as it is created, so create those once (for example in `initState`) and dispose them.
 
 ### AnimatedBuilder with the child optimisation
 
@@ -315,7 +317,7 @@ Hero(
   flightShuttleBuilder: (context, animation, direction, fromCtx, toCtx) {
     return Material(
       type: MaterialType.transparency,
-      child: toCtx.widget,
+      child: (toCtx.widget as Hero).child, // the child, not a second Hero
     );
   },
   child: CircleAvatar(radius: 48, backgroundImage: NetworkImage(driver.photoUrl)),
@@ -330,11 +332,13 @@ Route<T> fadeScaleRoute<T>(Widget page) {
     transitionDuration: const Duration(milliseconds: 300),
     pageBuilder: (context, animation, secondaryAnimation) => page,
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      final curved = CurvedAnimation(parent: animation, curve: Curves.easeOut);
+      // This builder runs on every frame of the transition. A CurvedAnimation
+      // created here would add another listener each time; drive does not.
+      final curved = animation.drive(CurveTween(curve: Curves.easeOut));
       return FadeTransition(
         opacity: curved,
         child: ScaleTransition(
-          scale: Tween(begin: 0.96, end: 1.0).animate(curved),
+          scale: curved.drive(Tween(begin: 0.96, end: 1.0)),
           child: child,
         ),
       );
@@ -411,7 +415,7 @@ App-wide, set `ThemeData.pageTransitionsTheme` with a `PageTransitionsBuilder` p
 
 ### Q12. How do you make animations accessible?
 
-Read `MediaQuery.disableAnimationsOf(context)` and shorten or skip non-essential motion when it is true; it reflects the OS reduce-motion setting. Never convey information only through motion. Avoid large parallax or flashing effects. Keep durations short for frequently repeated transitions. In a design system, centralise durations and curves as motion tokens so reduced motion can be applied in one place.
+Read `MediaQuery.disableAnimationsOf(context)` (Android's "Remove animations") and `MediaQuery.reduceMotionOf(context)` (iOS "Reduce Motion", which does not set the first flag), and shorten or skip non-essential motion when either is true. `AnimationController` already shortens itself for the first flag, but not for the second. Never convey information only through motion. Avoid large parallax or flashing effects. Keep durations short for frequently repeated transitions. In a design system, centralise durations and curves as motion tokens so reduced motion can be applied in one place.
 
 ### Q13. A Lottie animation on the home screen drops frames on low-end Android. What do you do?
 
@@ -422,7 +426,7 @@ Profile it in profile mode on the device to confirm the cost is in the animation
 
 ### Q14. How would you test an animation?
 
-In a widget test, the clock is fake. Pump the initial state, trigger the change, then `tester.pump(const Duration(milliseconds: 100))` to step to a specific time and assert intermediate values, and `pumpAndSettle()` to finish. Avoid `pumpAndSettle` with repeating animations, which never settle and time out; pump a fixed duration instead. Golden tests at the start and end states catch visual regressions. Assert that controllers are disposed by letting the test unmount the widget: an undisposed active ticker fails the test.
+In a widget test, the clock is fake. Pump the initial state, trigger the change, call `tester.pump()` once so the ticker gets its first frame (time zero), then `tester.pump(const Duration(milliseconds: 100))` to step to a specific time and assert intermediate values, and `pumpAndSettle()` to finish. Avoid `pumpAndSettle` with repeating animations, which never settle and time out; pump a fixed duration instead. Golden tests at the start and end states catch visual regressions. Assert that controllers are disposed by letting the test unmount the widget: an undisposed active ticker fails the test.
 
 ## Problem solving
 
@@ -485,4 +489,4 @@ Using `Transform.translate` keeps layout stable, so neighbours do not move. Requ
 - Physics: `SpringSimulation` with the gesture's release velocity, `animateWith`, `AnimationController.unbounded`.
 - Hero shuttles fly in the Overlay; wrap text in `Material` and keep tags unique per route.
 - Page transitions: `pageTransitionsTheme` app-wide, `PageRouteBuilder` or `CustomTransitionPage` per route.
-- Respect `MediaQuery.disableAnimationsOf` and centralise motion tokens.
+- Respect `MediaQuery.disableAnimationsOf` and `reduceMotionOf`, and centralise motion tokens.

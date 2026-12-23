@@ -18,9 +18,9 @@ Interviewers ask about these to separate people who have used Flutter from peopl
 
 ### Where CustomPaint sits
 
-`CustomPaint` is a `SingleChildRenderObjectWidget` that creates a `RenderCustomPaint`. During the paint phase it calls `painter.paint(canvas, size)`, then paints its child, then calls `foregroundPainter.paint`. The canvas records drawing commands into a picture; the engine rasterises that picture on the raster thread. With Impeller (the only renderer on iOS and the default on Android API 29+ with Vulkan), those commands are turned into GPU work using shaders compiled ahead of time.
+`CustomPaint` is a `SingleChildRenderObjectWidget` that creates a `RenderCustomPaint`. During the paint phase it calls `painter.paint(canvas, size)`, then paints its child, then calls `foregroundPainter.paint`. The canvas records drawing commands into a picture; the engine rasterises that picture on the raster thread. With Impeller (the only renderer on iOS and the default on Android API 29+), those commands are turned into GPU work using shaders compiled ahead of time.
 
-`CustomPaint` sizes itself to its child if it has one, otherwise to `size` (which defaults to `Size.zero`) constrained by its parent. A childless `CustomPaint` with no size inside a loose parent paints into a zero-sized box and you see nothing, which is a common first bug.
+`CustomPaint` sizes itself to its child if it has one, otherwise to `size` (which defaults to `Size.zero`) constrained by its parent. A childless `CustomPaint` with no size inside a loose parent hands the painter a zero size, so anything drawn relative to `size` is invisible, which is a common first bug.
 
 ### The CustomPainter contract
 
@@ -33,7 +33,7 @@ Interviewers ask about these to separate people who have used Flutter from peopl
 | `semanticsBuilder` | Returns `CustomPainterSemantics` nodes so screen readers can describe what you drew. |
 | `shouldRebuildSemantics(old)` | Like `shouldRepaint` but for the semantics nodes. |
 
-The `repaint` listenable is the key optimisation. If you rebuild a `CustomPaint` with a new painter every animation frame, you also run `build` for its ancestors. With `repaint: animation`, the render object calls `markNeedsPaint` directly on each tick, and build and layout are skipped.
+The `repaint` listenable is the key optimisation. If you rebuild a `CustomPaint` with a new painter every animation frame, you also run `build` for the widget that calls `setState` and everything it rebuilds. With `repaint: animation`, the render object calls `markNeedsPaint` directly on each tick, and build and layout are skipped.
 
 ### The Canvas API in brief
 
@@ -129,8 +129,10 @@ class _ProgressRingState extends State<ProgressRing>
   }
 
   void _animateTo(double target, {required double from}) {
-    _value = Tween(begin: from, end: target).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+    // drive + CurveTween: unlike CurvedAnimation, nothing to dispose.
+    _value = _controller.drive(
+      Tween(begin: from, end: target)
+          .chain(CurveTween(curve: Curves.easeOutCubic)),
     );
     _controller.forward(from: 0);
   }
@@ -194,8 +196,9 @@ class _RingPainter extends CustomPainter {
         startAngle: 0,
         endAngle: 2 * math.pi,
         colors: [start, end],
-        // Rotate so the gradient starts at 12 o'clock like the arc.
-        transform: const GradientRotation(-math.pi / 2),
+        // Start at 12 o'clock like the arc, turned back a little further so
+        // the round start cap does not pick up the end colour.
+        transform: GradientRotation(-math.pi / 2 - _stroke / arcRect.width),
       ).createShader(rect);
     canvas.drawArc(arcRect, -math.pi / 2, sweep, false, arcPaint);
   }
@@ -324,8 +327,9 @@ class RenderStarRating extends RenderBox {
     required int count,
     required double starSize,
     required Color color,
-    this.onChanged,
-  })  : _value = value,
+    ValueChanged<int>? onChanged,
+  })  : _onChanged = onChanged,
+        _value = value,
         _count = count,
         _starSize = starSize,
         _color = color {
@@ -333,7 +337,13 @@ class RenderStarRating extends RenderBox {
   }
 
   late final TapGestureRecognizer _tap;
-  ValueChanged<int>? onChanged; // no repaint needed when this changes
+
+  ValueChanged<int>? _onChanged;
+  set onChanged(ValueChanged<int>? v) {
+    final toggled = (v == null) != (_onChanged == null);
+    _onChanged = v; // no repaint needed when this changes
+    if (toggled) markNeedsSemanticsUpdate(); // actions appear or disappear
+  }
 
   int _value;
   set value(int v) {
@@ -392,7 +402,7 @@ class RenderStarRating extends RenderBox {
 
   @override
   void handleEvent(PointerEvent event, BoxHitTestEntry entry) {
-    if (event is PointerDownEvent && onChanged != null) {
+    if (event is PointerDownEvent && _onChanged != null) {
       _tap.addPointer(event); // enter the gesture arena
     }
   }
@@ -400,7 +410,7 @@ class RenderStarRating extends RenderBox {
   void _handleTapUp(TapUpDetails details) {
     final starWidth = size.width / _count;
     final tapped = (details.localPosition.dx / starWidth).floor() + 1;
-    onChanged?.call(tapped.clamp(1, _count));
+    _onChanged?.call(tapped.clamp(1, _count));
   }
 
   @override
@@ -440,6 +450,17 @@ class RenderStarRating extends RenderBox {
       ..label = 'Rating'
       ..value = '$_value of $_count stars'
       ..textDirection = TextDirection.ltr;
+    // Without these, screen reader users could hear the rating but not set it.
+    if (_onChanged != null && _value < _count) {
+      config
+        ..increasedValue = '${_value + 1} of $_count stars'
+        ..onIncrease = () => _onChanged?.call(_value + 1);
+    }
+    if (_onChanged != null && _value > 1) {
+      config
+        ..decreasedValue = '${_value - 1} of $_count stars'
+        ..onDecrease = () => _onChanged?.call(_value - 1);
+    }
   }
 
   @override
@@ -558,7 +579,7 @@ class ShimmerPainter extends CustomPainter {
 > Creating `Paint`, `Path`, `TextPainter` or shaders inside `paint` for content that never changes allocates every frame. Cache what is static in fields. A `TextPainter` should also be disposed when you are done with it.
 
 > [!TRAP]
-> A childless `CustomPaint` with no `size` inside a `Center` paints nothing because it sizes to `Size.zero`. Give it a `size` or a sized child.
+> A childless `CustomPaint` with no `size` inside a `Center` usually shows nothing: it sizes to `Size.zero`, and painters draw relative to `size`. Give it a `size` or a sized child.
 
 ## Interview questions
 
@@ -584,15 +605,15 @@ A `LeafRenderObjectWidget` implements `createRenderObject` and `updateRenderObje
 
 ### Q6. Why do updateRenderObject and setters with equality checks matter?
 
-Widgets are rebuilt constantly; render objects are long-lived. `updateRenderObject` is called on every rebuild of the widget, so it pushes all properties every time. The setters' equality checks are what prevent a rebuild from triggering layout or paint when nothing changed. Without them, any ancestor `setState` would relayout and repaint your component every frame.
+Widgets are rebuilt constantly; render objects are long-lived. `updateRenderObject` is called on every rebuild of the widget, so it pushes all properties every time. The setters' equality checks are what prevent a rebuild from triggering layout or paint when nothing changed. Without them, any ancestor `setState` that rebuilds your widget would also relayout and repaint it.
 
 ### Q7. What is ParentData and why does it exist?
 
-`ParentData` is per-child storage owned and defined by the parent's layout protocol. The parent writes each child's `offset` there during layout and reads it during paint and hit testing. Layout-specific per-child configuration also lives there: `flex` and `fit` in `FlexParentData`, `top/left` in `StackParentData`. That is why `Expanded` and `Positioned` are `ParentDataWidget`s that must be direct children of the right parent: they write to the child render object's parent data, which only makes sense for a parent that installed that type in `setupParentData`.
+`ParentData` is per-child storage owned and defined by the parent's layout protocol. The parent writes each child's `offset` there during layout and reads it during paint and hit testing. Layout-specific per-child configuration also lives there: `flex` and `fit` in `FlexParentData`, `top/left` in `StackParentData`. That is why `Expanded` and `Positioned` are `ParentDataWidget`s that must sit under the right parent, with only stateless or stateful widgets in between: they write to the child render object's parent data, which only makes sense for a parent that installed that type in `setupParentData`.
 
 ### Q8. What are dry layout and intrinsics, and do I need to implement them?
 
-Dry layout (`computeDryLayout`) answers "what size would you be under these constraints?" without changing any state. Parents like `Wrap`, `Flex` with baseline alignment, and anything inside `IntrinsicHeight` rely on it or on the intrinsic methods (min and max intrinsic width and height). If you do not implement them and someone puts your box in such a parent, it asserts in debug or behaves incorrectly. For a reusable component, implement both; for a one-off leaf with a fixed size, it can be trivial.
+Dry layout (`computeDryLayout`) answers "what size would you be under these constraints?" without changing any state. Intrinsics (min and max width and height) answer the looser question "how big would you like to be?". `IntrinsicWidth`, `IntrinsicHeight` and intrinsic `Table` columns call the intrinsic methods, and parents such as `Wrap` and `Flex` call their children's dry layout when they are measured that way themselves. A missing `computeDryLayout` asserts in debug when something calls it; missing intrinsics silently report 0, so an `IntrinsicHeight` collapses your box. For a reusable component, implement both; for a one-off leaf with a fixed size, it can be trivial.
 
 ### Q9. What are relayout and repaint boundaries?
 
@@ -600,7 +621,7 @@ A relayout boundary is a render object whose size cannot be affected by its subt
 
 ### Q10. What is saveLayer and why is it expensive?
 
-`canvas.saveLayer` allocates an offscreen render target, draws subsequent commands into it, and composites it back with the layer's paint when you call `restore`. It is required for group opacity and some blend modes, but each one costs a render target switch and extra memory bandwidth. `Opacity`, `ShaderMask`, `ColorFiltered` and clipping with anti-aliasing can introduce it implicitly. In a list of items, a `saveLayer` per item is a well-known cause of raster jank; prefer painting with a translucent colour or `FadeTransition`, which can apply opacity at the layer level.
+`canvas.saveLayer` allocates an offscreen render target, draws subsequent commands into it, and composites it back with the layer's paint when you call `restore`. It is required for group opacity and some blend modes, but each one costs a render target switch and extra memory bandwidth. `Opacity`, `ShaderMask`, `ColorFiltered` and `Clip.antiAliasWithSaveLayer` can introduce it implicitly; plain `Clip.antiAlias` does not. In a list of items, a `saveLayer` per item is a well-known cause of raster jank; prefer painting with a translucent colour. `FadeTransition` avoids rebuilds, but while partly transparent it can still need an offscreen buffer.
 
 ### Q11. How would you make a custom chart accessible?
 

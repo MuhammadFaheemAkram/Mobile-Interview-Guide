@@ -26,7 +26,7 @@ Both classes extend **`BlocBase<State>`**, which holds the current `state` and a
 2. Ignores the call if `newState == state` and an emission already happened (so value equality on states matters).
 3. Calls `onChange` (and the global `BlocObserver.onChange`), sets `state`, and adds it to the stream.
 
-`Cubit` exposes `emit` directly to its methods. `Bloc` adds an event stream: `add(event)` pushes into an internal event controller. Each `on<E>(handler, transformer: ...)` call subscribes to that controller filtered to `E`, passes the filtered stream through the **transformer**, and for each event runs the handler with an **`Emitter<State>`**. The emitter is only valid while the handler runs; calling it after the handler has completed is an error. Handlers can await, and `emit.forEach` or `emit.onEach` subscribe to a stream for the lifetime of the handler.
+`Cubit` exposes `emit` directly to its methods. `Bloc` adds an event stream: `add(event)` pushes into an internal event controller. Each `on<E>(handler, transformer: ...)` call subscribes to that controller filtered to `E`, passes the filtered stream through the **transformer**, and for each event runs the handler with an **`Emitter<State>`**. The emitter is only valid while the handler runs; calling it after the handler has completed fails an assertion in debug builds (in release the late state is emitted). Handlers can await, and `emit.forEach` or `emit.onEach` subscribe to a stream for the lifetime of the handler.
 
 ```mermaid
 flowchart LR
@@ -99,19 +99,23 @@ class WalletCubit extends Cubit<WalletState> {
   Future<void> load() async {
     emit(const WalletLoading());
     try {
-      emit(WalletLoaded(await _repository.balance()));
+      final balance = await _repository.balance();
+      if (isClosed) return; // the cubit may be closed after the await
+      emit(WalletLoaded(balance));
     } on WalletException catch (e) {
+      if (isClosed) return;
       emit(WalletFailure(e.message));
     }
   }
 
   Future<void> topUp(Money amount) async {
     final current = state;
-    if (current is! WalletLoaded) return;
+    if (current is! WalletLoaded || current.isToppingUp) return; // ignore double taps
     emit(WalletLoaded(current.balance, isToppingUp: true));
     try {
+      // The repository sends one idempotency key per top-up, so a resend can't pay twice.
       final balance = await _repository.topUp(amount);
-      if (isClosed) return; // the cubit may be closed after the await
+      if (isClosed) return;
       emit(WalletLoaded(balance));
     } on WalletException catch (e) {
       if (isClosed) return;
@@ -161,26 +165,25 @@ final class SearchError extends SearchState {
   final String message;
 }
 
-// Debounce first, then cancel the previous handler when a new query arrives.
-// debounce comes from package:stream_transform.
-EventTransformer<E> debounceRestartable<E>(Duration duration) {
-  return (events, mapper) => restartable<E>().call(events.debounce(duration), mapper);
-}
-
 class SearchBloc extends Bloc<SearchEvent, SearchState> {
   SearchBloc(this._places) : super(const SearchIdle()) {
-    on<SearchQueryChanged>(
-      _onQueryChanged,
-      transformer: debounceRestartable(const Duration(milliseconds: 300)),
-    );
-    on<SearchCleared>((event, emit) => emit(const SearchIdle()));
+    // One handler for both events: clearing must cancel a search in flight. With
+    // two on<E> registrations, a late result would overwrite the cleared state.
+    on<SearchEvent>(_onEvent, transformer: restartable());
   }
 
   final PlacesRepository _places;
 
-  Future<void> _onQueryChanged(SearchQueryChanged event, Emitter<SearchState> emit) async {
-    final query = event.query.trim();
+  Future<void> _onEvent(SearchEvent event, Emitter<SearchState> emit) async {
+    final query = switch (event) {
+      SearchQueryChanged(:final query) => query.trim(),
+      SearchCleared() => '',
+    };
     if (query.length < 2) return emit(const SearchIdle());
+
+    // Debounce: a newer event cancels this handler while it waits.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (emit.isDone) return; // replaced, so don't send the request
 
     emit(SearchInProgress(query));
     try {
@@ -240,12 +243,14 @@ class SearchView extends StatelessWidget {
           ),
           Expanded(
             child: BlocBuilder<SearchBloc, SearchState>(
-              // Do not rebuild the list for errors; the listener handles them.
-              buildWhen: (previous, current) => current is! SearchError,
+              // Keep the old results on screen while the next query loads.
+              buildWhen: (previous, current) =>
+                  !(previous is SearchSuccess && current is SearchInProgress),
               builder: (context, state) => switch (state) {
                 SearchIdle() => const SizedBox.shrink(),
                 SearchInProgress() => const Center(child: CircularProgressIndicator()),
                 SearchSuccess(:final places) => PlaceList(places: places),
+                // Rebuild for errors too, or the spinner stays; the listener shows the message.
                 SearchError() => const SizedBox.shrink(),
               },
             ),
@@ -274,6 +279,7 @@ App-level wiring:
 ```dart
 MultiRepositoryProvider(
   providers: [
+    RepositoryProvider(create: (_) => ApiClient()), // before those that read it
     RepositoryProvider(create: (_) => AuthRepository()),
     RepositoryProvider(create: (context) => PlacesRepository(context.read<ApiClient>())),
   ],
@@ -296,7 +302,8 @@ class AppBlocObserver extends BlocObserver {
   @override
   void onTransition(Bloc<dynamic, dynamic> bloc, Transition<dynamic, dynamic> transition) {
     super.onTransition(bloc, transition);
-    _logger.debug('${bloc.runtimeType}: ${transition.event} -> ${transition.nextState.runtimeType}');
+    _logger.debug('${bloc.runtimeType}: ${transition.event.runtimeType} -> '
+        '${transition.nextState.runtimeType}');
   }
 
   @override
@@ -313,7 +320,7 @@ void main() {
 ```
 
 > [!WARNING]
-> Never log full state objects in production observers. States often contain tokens, addresses or payment data. Log the type and an ID.
+> Never log full state or event objects in production observers. They often contain tokens, addresses or payment data. Log the type and an ID.
 
 ### hydrated_bloc for persisted state
 
@@ -353,7 +360,8 @@ Blocs should not hold references to other blocs. Share data through the layer be
 class AuthRepository {
   final _controller = StreamController<User?>.broadcast();
   Stream<User?> get userChanges => _controller.stream;
-  // signIn and signOut push into _controller
+  // signIn and signOut push into _controller. A broadcast stream doesn't replay, so a
+  // bloc created after sign-in must also read the current user once.
 }
 
 class CartBloc extends Bloc<CartEvent, CartState> {
@@ -426,7 +434,7 @@ void main() {
 }
 ```
 
-`blocTest` creates the bloc, applies `seed`, runs `act`, waits, compares the emitted states with `expect` (only states emitted after `seed`), runs `verify`, and closes the bloc. `errors` asserts thrown errors and `skip` drops the first N states.
+`blocTest` creates the bloc, applies `seed`, runs `act`, waits, closes the bloc, compares the emitted states with `expect` (only states emitted after `seed`), then runs `verify`. `errors` asserts thrown errors and `skip` drops the first N states.
 
 ### Folder structure per feature
 
@@ -491,7 +499,7 @@ Each state then carries exactly the data valid for it: a loading state has no da
 
 ### Q5. How do event transformers work? Give a real example of each.
 
-Each `on<E>` gets its own stream of `E` events. The transformer is a function `(events, mapper)` that decides how events become handler invocations. The default is concurrent. `sequential` queues them (cart writes), `droppable` ignores events while one runs (payment submit), `restartable` cancels the running handler when a new event arrives (search). You can compose them with stream operators, for example debounce then restartable for type-ahead search, so you do not fire a request on every keystroke and stale responses never overwrite newer ones.
+Each `on<E>` gets its own stream of `E` events. The transformer is a function `(events, mapper)` that decides how events become handler invocations. The default is concurrent. `sequential` queues them (cart writes), `droppable` ignores events while one runs (payment submit), `restartable` cancels the running handler when a new event arrives (search). You can compose them with stream operators, for example `restartable<E>().call(events.debounce(duration), mapper)` with `debounce` from `package:stream_transform` for type-ahead search, so you do not fire a request on every keystroke and stale responses never overwrite newer ones.
 
 ### Q6. How does a cancelled handler under restartable behave?
 
@@ -503,7 +511,7 @@ Not by holding references to each other. Options, in order of preference: both d
 
 ### Q8. Explain the internals of Bloc.
 
-`Bloc` extends `BlocBase`, which holds `state` and a broadcast `StreamController<State>`. `Bloc` adds an event controller. `on<E>` subscribes to the event stream filtered to `E`, applies the transformer, and for each event creates an `Emitter` and calls the handler. `emit` checks the emitter is not done, skips the emission if the new state equals the current one, calls `onTransition` and `onChange`, updates `state` and adds to the state stream. Errors in handlers go to `onError` and the observer. `close` closes the event controller, cancels handler subscriptions, then closes the state controller.
+`Bloc` extends `BlocBase`, which holds `state` and a broadcast `StreamController<State>`. `Bloc` adds an event controller. `on<E>` subscribes to the event stream filtered to `E`, applies the transformer, and for each event creates an `Emitter` and calls the handler. `emit` checks the emitter is not done, skips the emission if the new state equals the current one, calls `onTransition` and `onChange`, updates `state` and adds to the state stream. Errors in handlers go to `onError` and the observer, and are then rethrown as uncaught errors, so avoid reporting them twice. `close` closes the event controller, cancels handler subscriptions, then closes the state controller.
 
 ### Q9. What is BlocObserver used for in production?
 
@@ -528,7 +536,7 @@ Pros: one consistent pattern, strict separation of UI and logic, explicit events
 
 ### Problem 1: Submit button that ignores double taps and retries once
 
-Design a `CheckoutBloc` where tapping "Pay" twice sends one request, and a transient network failure is retried once before showing an error.
+Design a `CheckoutBloc` where tapping "Pay" twice sends one request, and a transient network failure is retried once before giving up.
 
 #### Solution
 
@@ -538,8 +546,11 @@ sealed class CheckoutEvent {
 }
 
 final class PayPressed extends CheckoutEvent {
-  const PayPressed(this.orderId);
+  const PayPressed(this.orderId, {required this.idempotencyKey});
   final String orderId;
+  // Created and saved with the order before the first tap, so it survives an app
+  // restart. Replaced only after the payment was clearly declined.
+  final String idempotencyKey;
 }
 
 sealed class CheckoutState {
@@ -559,6 +570,12 @@ final class CheckoutPaid extends CheckoutState {
   final String receiptId;
 }
 
+// No answer: the charge may have gone through. Show "Checking your payment" and ask
+// the server for the order's status; never say it failed.
+final class CheckoutUnconfirmed extends CheckoutState {
+  const CheckoutUnconfirmed();
+}
+
 final class CheckoutFailed extends CheckoutState {
   const CheckoutFailed(this.message);
   final String message;
@@ -574,11 +591,11 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
 
   Future<void> _onPay(PayPressed event, Emitter<CheckoutState> emit) async {
     emit(const CheckoutPaying());
-    // Same idempotency key for the retry, so the server never charges twice.
-    final idempotencyKey = 'pay-${event.orderId}';
     for (var attempt = 0; attempt < 2; attempt++) {
       try {
-        final receipt = await _payments.pay(event.orderId, idempotencyKey: idempotencyKey);
+        // Same idempotency key for the retry, so the server never charges twice.
+        final receipt =
+            await _payments.pay(event.orderId, idempotencyKey: event.idempotencyKey);
         return emit(CheckoutPaid(receipt.id));
       } on TransientNetworkException {
         if (attempt == 1) break;
@@ -587,12 +604,12 @@ class CheckoutBloc extends Bloc<CheckoutEvent, CheckoutState> {
         return emit(CheckoutFailed(e.reason)); // not retryable
       }
     }
-    emit(const CheckoutFailed('Network problem, please try again'));
+    emit(const CheckoutUnconfirmed());
   }
 }
 ```
 
-Key points to say: `droppable` handles double taps at the logic layer, so the UI does not need its own guard; retrying only transient errors; and an idempotency key so a retry after a timeout cannot double-charge.
+Key points to say: `droppable` handles double taps at the logic layer, so the UI does not need its own guard; retrying only transient errors; an idempotency key so a retry after a timeout cannot double-charge; and no answer after the retry means "unconfirmed, check the status", not "failed".
 
 ## Recap
 

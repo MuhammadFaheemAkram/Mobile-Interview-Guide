@@ -33,7 +33,7 @@ Material 3 is the default (`useMaterial3` has been `true` since Flutter 3.16). C
 | `outline`, `outlineVariant` | Borders and dividers |
 | `error` / `onError` (and container) | Error states |
 
-`ColorScheme.fromSeed(seedColor: ..., brightness: ...)` generates a full, contrast-checked palette from one brand colour using the Material colour utilities (tonal palettes in the HCT colour space). `dynamicSchemeVariant` chooses how vivid the derived palette is, which matters when brand teams complain that the generated colours look washed out. Components read roles, never hard-coded colours, which is what makes dark mode and rebranding work.
+`ColorScheme.fromSeed(seedColor: ..., brightness: ...)` generates a full, contrast-aware palette from one brand colour using the Material colour utilities (tonal palettes in the HCT colour space). `dynamicSchemeVariant` chooses how vivid the derived palette is, which matters when brand teams complain that the generated colours look washed out. Components read roles, never hard-coded colours, which is what makes dark mode and rebranding work.
 
 ### Component themes and text themes
 
@@ -51,7 +51,7 @@ Until Flutter 3.44, Material and Cupertino lived inside the SDK, so a component 
 
 What it means in practice:
 
-- **Apps**: run `dart fix --apply --code=migrate_design_widgets` to rewrite imports, and `flutter pub add material_ui` (and `cupertino_ui`) if the fix does not add them. Class names are unchanged. Material component updates now arrive as package versions on their own schedule, so you can upgrade components without an SDK upgrade and pin them independently.
+- **Apps**: run `dart fix --apply --code=migrate_design_widgets` to rewrite imports, and `flutter pub add material_ui` (and `cupertino_ui`) if the fix does not add them. Class names are unchanged. Material component updates now arrive as package versions on their own schedule, so you can upgrade components without an SDK upgrade (as long as your SDK meets the package's minimum: 1.14 needs Flutter 3.47) and pin them independently.
 - **Localisation**: the Material and Cupertino delegates now live in the packages. `localizationsDelegates: GlobalMaterialLocalizations.delegates` includes the Material, Cupertino and widgets delegates. Importing `flutter_localizations` next to `material_ui` can cause `ambiguous_import` errors because it still exports the deprecated classes; remove it or import it with `show GlobalWidgetsLocalizations`.
 - **Mixed dependency trees**: the old and new libraries define distinct Dart types. A migrated app can wrap its tree with `MaterialUiCompatibilityBridge` in `MaterialApp.builder` so unmigrated dependencies can still read `Theme.of` and `MaterialLocalizations.of`. The bridge cannot fix type mismatches in public APIs, and unmigrated widgets cannot find a new-library `Material`, `Scaffold` or `ScaffoldMessenger` ancestor. Those failures are debug assertions; in release they surface as null-check errors on interaction, so test migrated screens in debug mode.
 - **Package authors**: migrating a package to `material_ui` is a breaking change for consumers; treat it as a major version bump.
@@ -241,6 +241,8 @@ class AdaptiveShell extends StatelessWidget {
 
   final int index;
   final ValueChanged<int> onSelect;
+  // Give this a GlobalKey (a router shell's navigator has one): crossing 600
+  // moves it to another place in the tree, which would reset its state.
   final Widget body;
 
   static const _items = [
@@ -360,7 +362,7 @@ class PriceBadge extends StatelessWidget {
 
 ### Q2. What is ColorScheme.fromSeed and why use it?
 
-It generates a complete Material 3 colour scheme, with every role and its "on" colour, from a single seed colour, using tonal palettes that guarantee contrast between roles. It gives you consistent light and dark schemes from one input, which is ideal for theming per brand. The trade-off is that generated tones may not match brand guidelines exactly; you can choose a different `dynamicSchemeVariant` or override specific roles with `copyWith` after generating.
+It generates a complete Material 3 colour scheme, with every role and its "on" colour, from a single seed colour, using tonal palettes chosen so that each role and its "on" colour contrast well. It gives you consistent light and dark schemes from one input, which is ideal for theming per brand. The trade-off is that generated tones may not match brand guidelines exactly; you can choose a different `dynamicSchemeVariant` or override specific roles with `copyWith` after generating.
 
 ### Q3. When do you use ThemeExtension instead of ThemeData fields?
 
@@ -372,7 +374,7 @@ The in-framework Material and Cupertino libraries are deprecated, not removed, i
 
 ### Q5. What does the package split mean for a company design system?
 
-Two things. First, component fixes and new Material components arrive as package updates, so the design system can pin and upgrade Material independently of the Flutter SDK, which helps teams stuck on an older SDK for native reasons. Second, the framework is heading towards a style-neutral core, so a design system that is visually far from Material can build primarily on `package:flutter/widgets.dart` and depend on `material_ui` only for the components it reuses. For a published internal package, the import change is a breaking change and should be a major version.
+Two things. First, component fixes and new Material components arrive as package updates, so the design system can pin and upgrade Material independently of the Flutter SDK. That independence has a limit: each package version has a minimum SDK (`material_ui` 1.14 needs Flutter 3.47), so a team far behind on Flutter still has to upgrade it first. Second, the framework is heading towards a style-neutral core, so a design system that is visually far from Material can build primarily on `package:flutter/widgets.dart` and depend on `material_ui` only for the components it reuses. For a published internal package, the import change is a breaking change and should be a major version.
 
 ### Q6. How would you build a white-label app with several brands?
 

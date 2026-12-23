@@ -17,10 +17,10 @@ Interviewers use this topic to separate engineers who `flutter pub add` whatever
 
 | Kind | Contains | Example | Template |
 | --- | --- | --- | --- |
-| Dart package | Dart code only | `collection`, `equatable`, `freezed_annotation` | `flutter create -t package` |
+| Dart package | Dart code only | `collection`, `equatable`, `freezed_annotation` | `dart create -t package` |
 | Flutter package | Dart code depending on the Flutter SDK | `go_router`, `flutter_bloc` | `flutter create -t package` |
 | Plugin package | Dart API plus native code per platform | `camera`, `url_launcher` | `flutter create -t plugin --platforms=android,ios` |
-| FFI plugin | Dart API plus C/C++ sources compiled per platform | SQLite bindings | `flutter create -t plugin_ffi` |
+| FFI package | Dart API plus C/C++ sources that a build hook (`hook/build.dart`) compiles per platform | SQLite bindings | `flutter create -t package_ffi` (`plugin_ffi` is deprecated) |
 
 A **plugin** declares its platforms in `pubspec.yaml` under `flutter.plugin.platforms`. At build time the tool generates `GeneratedPluginRegistrant` (Android and iOS) that instantiates each plugin class and registers it with the engine.
 
@@ -40,7 +40,7 @@ flowchart TD
 ```
 
 1. **App-facing package**: the API apps import. It delegates to `XPlatform.instance`.
-2. **Platform interface package**: an abstract class extending `PlatformInterface` (from `plugin_platform_interface`) that defines the contract, plus a default method-channel implementation. Implementations must `extends` it, not `implements` it, which the token check enforces so new methods can be added with default bodies without breaking implementers.
+2. **Platform interface package**: an abstract class extending `PlatformInterface` (from `plugin_platform_interface`) that defines the contract, plus a default method-channel implementation. Implementations must `extend` it, not `implement` it, which the token check enforces so new methods can be added with default bodies without breaking implementers.
 3. **Platform implementation packages**: one per platform, each registering itself as `XPlatform.instance`. An app-facing package **endorses** implementations with `default_package` so apps get them automatically; a third party can publish an implementation for another platform (for example Linux) without touching the original.
 
 ### Version solving
@@ -98,7 +98,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  go_router: ^16.0.0      # Illustrative; pin to the major you have tested
+  go_router: ^18.0.0      # Illustrative; pin to the major you have tested
   flutter_riverpod: ^3.0.0
   http: ^1.2.0
   # Internal packages resolved from the workspace or a private registry
@@ -194,18 +194,18 @@ workspace:
   - packages/ride_sensors
 
 dev_dependencies:
-  melos: ^7.0.0
+  melos: ^8.0.0
 
 melos:
   scripts:
     analyze:
-      run: dart analyze --fatal-infos
       exec:
+        command: dart analyze --fatal-infos
         concurrency: 4
     test:changed:
       # Only packages changed since main, plus packages that depend on them.
-      run: flutter test
       exec:
+        command: flutter test
         concurrency: 4
       packageFilters:
         diff: origin/main
@@ -213,7 +213,7 @@ melos:
         dirExists: test
 ```
 
-Each member's pubspec adds `resolution: workspace` and keeps its own dependencies. Check the melos docs for the exact filter keys in your version.
+Each member's pubspec adds `resolution: workspace` and keeps its own dependencies. Melos 7 wrote these scripts with the command in `run` and only the options in `exec`, so check the docs for your version.
 
 ### Upgrade routine
 
@@ -257,7 +257,7 @@ dart pub downgrade && flutter test
 
 ### Q1. What is the difference between a package and a plugin?
 
-A **package** contains only Dart code; it may depend on Flutter, but it runs wherever Dart runs and adds no native code. A **plugin** is a package that also contains platform-specific native code (Kotlin, Swift, C++, JS) and declares its platforms in `pubspec.yaml`, so the Flutter tool registers it with the engine through `GeneratedPluginRegistrant`. An **FFI plugin** contains C/C++ sources that are compiled per platform and called through `dart:ffi`. The practical difference: plugins affect native builds, app size, permissions and upgrade risk, so they deserve more review than a pure Dart package.
+A plain **package** contains only Dart code and adds no native code. It may depend on Flutter; if it does not, it also runs in command-line and server apps. A **plugin** is a package that also contains platform-specific native code (Kotlin, Swift, C++, JS) and declares its platforms in `pubspec.yaml`, so the Flutter tool registers it with the engine through `GeneratedPluginRegistrant`. In between sits the **FFI package**: C/C++ sources that a build hook compiles per platform and Dart calls through `dart:ffi`, with no registration. The practical difference: plugins affect native builds, app size, permissions and upgrade risk, so they deserve more review than a pure Dart package.
 
 ### Q2. Explain federated plugins and why they exist.
 
@@ -265,7 +265,7 @@ A federated plugin splits one plugin into an **app-facing package**, a **platfor
 
 ### Q3. How do you create a plugin today, and what changed on iOS?
 
-`flutter create -t plugin --org com.example --platforms=android,ios my_plugin` generates the Dart API, a Kotlin plugin class, a Swift plugin class and an example app. For C/C++ code, `-t plugin_ffi`. On iOS the important change is **Swift Package Manager**: since Flutter 3.44 SwiftPM is the default for iOS and macOS, and a plugin should ship a `Package.swift` with its sources under `ios/<plugin_name>/Sources/<plugin_name>/`. Flutter still falls back to CocoaPods for plugins that lack SwiftPM support, but CocoaPods trunk stopped accepting new pod versions in December 2026, so a plugin that depends on a vendor pod can no longer receive updates through trunk. I would ship SwiftPM first and keep the podspec only as a compatibility path.
+`flutter create -t plugin --org com.example --platforms=android,ios my_plugin` generates the Dart API, a Kotlin plugin class, a Swift plugin class and an example app. For C/C++ code, `-t package_ffi`, which replaces the deprecated `plugin_ffi` template. On iOS the important change is **Swift Package Manager**: since Flutter 3.44 SwiftPM is the default for iOS and macOS, and a plugin should ship a `Package.swift` with its sources under `ios/<plugin_name>/Sources/<plugin_name>/`. Flutter still falls back to CocoaPods for plugins that lack SwiftPM support, but CocoaPods trunk stopped accepting new pod versions in December 2026, so a plugin that depends on a vendor pod can no longer receive updates through trunk. I would ship SwiftPM first and keep the podspec only as a compatibility path.
 
 ### Q4. Walk through pubspec version constraints and semantic versioning.
 
@@ -285,7 +285,7 @@ It disables version solving for that package, so you can ship versions that viol
 
 ### Q8. How do you evaluate a third-party package before adding it?
 
-I look at: **maintenance** (recent releases, issues answered, support for current Flutter and Dart), **publisher** (verified publisher, ideally a known company or the Flutter team), **pub points** (static analysis, docs, platform support, null safety), **platform coverage** (does it support every platform we ship), **native footprint** (what native SDKs it pulls, binary size, permissions, privacy manifest entries), **license** (compatible with commercial use), **transitive dependencies** (does it drag in ten more packages), **API quality and testability**, and **exit cost** (how hard to replace or fork). For anything on a critical path like auth, payments or storage, I also read the source. Likes and downloads tell you it is popular, not that it is good.
+I look at: **maintenance** (recent releases, issues answered, support for current Flutter and Dart), **publisher** (verified publisher, ideally a known company or the Flutter team), **pub points** (static analysis, docs, platform support, up-to-date dependencies), **platform coverage** (does it support every platform we ship), **native footprint** (what native SDKs it pulls, binary size, permissions, privacy manifest entries), **license** (compatible with commercial use), **transitive dependencies** (does it drag in ten more packages), **API quality and testability**, and **exit cost** (how hard to replace or fork). For anything on a critical path like auth, payments or storage, I also read the source. Likes and downloads tell you it is popular, not that it is good.
 
 ### Q9. How do you structure a Flutter monorepo?
 
@@ -300,7 +300,7 @@ New projects use the **Kotlin DSL** (`settings.gradle.kts`, `build.gradle.kts`) 
 
 ### Q11. How do you upgrade Flutter safely in a large app?
 
-On a branch, never on main directly. Read the release notes and breaking changes list first. Run `flutter upgrade` (or bump the pinned version), then `flutter pub outdated` and `flutter pub upgrade --major-versions` for packages that need new majors. Run `dart fix --apply` to apply automated migrations; for this release, that includes migrating to the standalone `material_ui` and `cupertino_ui` packages with the documented fix code. Then analyze, run all tests including goldens (rendering changes often move pixels), build both platforms in release mode, and smoke test on real devices with a profile build to catch performance regressions. Pin the version for the team and CI, and ship the upgrade in a normal release train with a staged rollout. Dart 3.14 also adds `dart migrate` for SDK-level migrations, which helps on larger language upgrades.
+On a branch, never on main directly. Read the release notes and breaking changes list first. Run `flutter upgrade` (or bump the pinned version), then `flutter pub outdated` and `flutter pub upgrade --major-versions` for packages that need new majors. Run `dart fix --apply` to apply automated migrations; for this release, that includes migrating to the standalone `material_ui` and `cupertino_ui` packages (`--code=migrate_design_widgets`). Then analyze, run all tests including goldens (rendering changes often move pixels), build both platforms in release mode, and smoke test on real devices with a profile build to catch performance regressions. Pin the version for the team and CI, and ship the upgrade in a normal release train with a staged rollout. Dart 3.14 also adds `dart migrate` for SDK-level migrations, which helps on larger language upgrades.
 
 ### Q12. A plugin you depend on is abandoned. What do you do?
 

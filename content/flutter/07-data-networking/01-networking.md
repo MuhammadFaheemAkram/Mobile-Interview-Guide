@@ -27,13 +27,13 @@ flowchart LR
   E --> F["Response interceptors"]
   F --> G["Repository maps to domain model"]
   D -->|"error"| H["Error interceptors"]
-  H -->|"resolve or retry"| F
+  H -->|"resolve or retry"| G
   H -->|"reject"| I["DioException to caller"]
 ```
 
 - **Interceptors** run in registration order for requests and responses. Each handler must call exactly one of `next`, `resolve` or `reject`.
 - A plain `Interceptor` processes calls concurrently. A **`QueuedInterceptor`** processes calls one at a time per hook, so concurrent requests are queued. That is the tool for token refresh.
-- The default **`BackgroundTransformer`** runs `jsonDecode` in a separate isolate when a response is larger than 50 KB. Mapping the decoded `Map` to your model classes still happens on the calling isolate unless you move it.
+- The default **`FusedTransformer`** (it replaced `BackgroundTransformer`) decodes JSON in a separate isolate when a response is larger than 50 KB. Mapping the decoded `Map` to your model classes still happens on the calling isolate unless you move it.
 - The **adapter** does the actual I/O: `IOHttpClientAdapter` on native (wrapping `dart:io` `HttpClient`), a browser adapter on web, and community adapters can route through native stacks.
 
 ### Where things run
@@ -71,12 +71,17 @@ Dio createApiDio({
     ),
   );
 
-  // A separate, bare Dio for the refresh call so it does not pass through
-  // the auth interceptor (which would deadlock or loop).
-  final refreshDio = Dio(BaseOptions(baseUrl: baseUrl));
+  // A bare Dio with the same options for the refresh call and the replay:
+  // through the auth interceptor they could deadlock or loop.
+  final plainDio = Dio(dio.options.copyWith());
 
   dio.interceptors.addAll([
-    AuthInterceptor(dio: dio, refreshDio: refreshDio, tokens: tokens, onSessionExpired: onSessionExpired),
+    AuthInterceptor(
+      plainDio: plainDio,
+      apiHost: Uri.parse(baseUrl).host,
+      tokens: tokens,
+      onSessionExpired: onSessionExpired,
+    ),
     RetryInterceptor(dio: dio),
     if (kDebugMode) LogInterceptor(requestBody: false, responseBody: false),
   ]);
@@ -91,46 +96,47 @@ The scenario: the access token expires, and five requests fail with 401 at nearl
 ```dart
 class AuthInterceptor extends QueuedInterceptor {
   AuthInterceptor({
-    required this.dio,
-    required this.refreshDio,
+    required this.plainDio,
+    required this.apiHost,
     required this.tokens,
     required this.onSessionExpired,
   });
 
-  final Dio dio;
-  final Dio refreshDio;
+  final Dio plainDio; // no interceptors
+  final String apiHost;
   final TokenStore tokens;
   final Future<void> Function() onSessionExpired;
 
   @override
   Future<void> onRequest(RequestOptions options, RequestInterceptorHandler handler) async {
     final access = await tokens.accessToken();
-    if (access != null) options.headers['Authorization'] = 'Bearer $access';
+    // Never send the token to another host.
+    if (access != null && options.uri.host == apiHost) {
+      options.headers['Authorization'] = 'Bearer $access';
+    }
     handler.next(options);
   }
 
   @override
   Future<void> onError(DioException err, ErrorInterceptorHandler handler) async {
     final request = err.requestOptions;
-    final isUnauthorized = err.response?.statusCode == 401;
-    final alreadyRetried = request.extra['authRetried'] == true;
-    if (!isUnauthorized || alreadyRetried) return handler.next(err);
+    final sentHeader = request.headers['Authorization'];
+    if (err.response?.statusCode != 401 || sentHeader == null) return handler.next(err);
 
     try {
-      final sentHeader = request.headers['Authorization'];
       var access = await tokens.accessToken();
+      if (access == null) return handler.next(err); // already logged out
 
       // Another queued request may already have refreshed the token.
-      if (access == null || sentHeader == 'Bearer $access') {
-        access = await _refresh();
-      }
+      if (sentHeader == 'Bearer $access') access = await _refresh();
 
-      request
-        ..headers['Authorization'] = 'Bearer $access'
-        ..extra['authRetried'] = true; // never loop more than once
-      handler.resolve(await dio.fetch<dynamic>(request));
+      request.headers['Authorization'] = 'Bearer $access';
+      // One replay, outside this queue: through the same dio, a replay that
+      // failed would wait for this very callback and hang. A FormData body
+      // can be sent only once, so clone it before replaying.
+      handler.resolve(await plainDio.fetch<dynamic>(request));
     } on DioException catch (e) {
-      handler.next(e);
+      handler.next(e); // timeout, 5xx or failed replay: the session stays
     } on SessionExpiredException {
       await onSessionExpired(); // clear tokens, route to login
       handler.next(err);
@@ -141,7 +147,7 @@ class AuthInterceptor extends QueuedInterceptor {
     final refresh = await tokens.refreshToken();
     if (refresh == null) throw const SessionExpiredException();
     try {
-      final response = await refreshDio.post<Map<String, dynamic>>(
+      final response = await plainDio.post<Map<String, dynamic>>(
         '/auth/refresh',
         data: {'refreshToken': refresh},
       );
@@ -152,7 +158,8 @@ class AuthInterceptor extends QueuedInterceptor {
       );
       return body['accessToken'] as String;
     } on DioException catch (e) {
-      if (e.response?.statusCode == 401 || e.response?.statusCode == 403) {
+      // Only a rejected refresh token ends the session, not a timeout or 5xx.
+      if (const {400, 401}.contains(e.response?.statusCode)) {
         throw const SessionExpiredException();
       }
       rethrow;
@@ -287,6 +294,9 @@ Future<Result<T>> guardRequest<T>(Future<T> Function() request) async {
     return Err(mapDioException(e));
   } on FormatException catch (e) {
     return Err(UnexpectedFailure('Bad response format: ${e.message}'));
+  } on TypeError {
+    // A missing field or a wrong JSON type fails a cast or a null check.
+    return const Err(UnexpectedFailure('Bad response format'));
   }
 }
 ```
@@ -312,7 +322,7 @@ class RidesRepository {
 }
 ```
 
-In Riverpod, create the `CancelToken` in the provider and `ref.onDispose(token.cancel)`. In BLoC, cancel in `close()` or when a `restartable` handler is replaced.
+In Riverpod, create the `CancelToken` in the provider and `ref.onDispose(token.cancel)`. In BLoC, cancel it in `close()`, and at the start of a new search cancel the previous token yourself: `restartable` only ignores the old handler's emits, it does not stop the HTTP request.
 
 ### JSON serialization options
 
@@ -359,7 +369,7 @@ Future<List<Place>> fetchAllPlaces(Dio dio) async {
 }
 ```
 
-`Isolate.run` copies the string into the new isolate and the resulting list back. For very large byte payloads, `TransferableTypedData` avoids a copy. On web there are no isolates, so this runs on the main thread.
+Neither direction makes an expensive copy: a string is immutable, so it is shared by reference, and the result of `Isolate.run` is handed over with `Isolate.exit`. Byte buffers such as `Uint8List` are copied on the way in. On web there are no isolates and `Isolate.run` throws `UnsupportedError`; `compute` works there but runs on the main thread.
 
 ### Retrofit-style code generation
 
@@ -407,24 +417,36 @@ class RealtimeClient {
   Timer? _reconnectTimer;
   int _attempt = 0;
   bool _disposed = false;
+  bool _heardFromServer = false; // anything received since the last ping
 
   final _messages = StreamController<Map<String, dynamic>>.broadcast();
   Stream<Map<String, dynamic>> get messages => _messages.stream;
 
   Future<void> connect() async {
-    if (_disposed) return;
+    if (_disposed || _channel != null) return; // connected or connecting
     try {
-      final channel = WebSocketChannel.connect(_uri);
+      final channel = _channel = WebSocketChannel.connect(_uri);
       await channel.ready; // throws if the handshake fails
-      _channel = channel;
+      if (_disposed) return; // dispose() closed the channel meanwhile
       _attempt = 0; // reset backoff after a successful connection
+      _heardFromServer = true;
       _subscription = channel.stream.listen(
-        (data) => _messages.add(jsonDecode(data as String) as Map<String, dynamic>),
+        (data) {
+          _heardFromServer = true;
+          try {
+            _messages.add(jsonDecode(data as String) as Map<String, dynamic>);
+          } catch (e) {
+            debugPrint('Skipped a bad message: $e'); // the rest still arrive
+          }
+        },
         onDone: _scheduleReconnect, // server closed or network dropped
         onError: (Object _) => _scheduleReconnect(),
       );
-      // Application-level ping so dead connections are detected quickly.
+      // Application-level ping. The server answers each one, so silence for a
+      // whole interval means the connection is dead.
       _heartbeat = Timer.periodic(const Duration(seconds: 20), (_) {
+        if (!_heardFromServer) return _scheduleReconnect();
+        _heardFromServer = false;
         channel.sink.add(jsonEncode({'type': 'ping'}));
       });
       // Re-subscribe to topics here, since the server forgot them.
@@ -436,14 +458,17 @@ class RealtimeClient {
   void _scheduleReconnect() {
     _heartbeat?.cancel();
     _subscription?.cancel();
+    _channel?.sink.close().ignore();
+    _channel = null;
     if (_disposed || (_reconnectTimer?.isActive ?? false)) return;
     // Exponential backoff capped at 30 s, with jitter to avoid thundering herds.
-    final seconds = min(30, 1 << _attempt);
+    final seconds = min(30, 1 << min(_attempt, 5)); // a huge shift overflows
     _attempt++;
     final delay = Duration(milliseconds: seconds * 1000 + Random().nextInt(1000));
     _reconnectTimer = Timer(delay, connect);
   }
 
+  /// Dropped while disconnected: keep unsent messages in an outbox.
   void send(Map<String, dynamic> message) => _channel?.sink.add(jsonEncode(message));
 
   Future<void> dispose() async {
@@ -451,7 +476,7 @@ class RealtimeClient {
     _heartbeat?.cancel();
     _reconnectTimer?.cancel();
     await _subscription?.cancel();
-    await _channel?.sink.close();
+    _channel?.sink.close().ignore();
     await _messages.close();
   }
 }
@@ -467,18 +492,24 @@ SSE is a one-way stream over plain HTTP (`text/event-stream`), simpler than WebS
 Stream<String> sseEvents(http.Client client, Uri uri) async* {
   final request = http.Request('GET', uri)..headers['Accept'] = 'text/event-stream';
   final response = await client.send(request);
+  if (response.statusCode != 200) {
+    throw http.ClientException('SSE failed: ${response.statusCode}', uri);
+  }
   final lines = response.stream.transform(utf8.decoder).transform(const LineSplitter());
-  final buffer = StringBuffer();
+  final data = <String>[];
   await for (final line in lines) {
     if (line.startsWith('data:')) {
-      buffer.writeln(line.substring(5).trimLeft());
-    } else if (line.isEmpty && buffer.isNotEmpty) {
-      yield buffer.toString().trimRight(); // a blank line ends one event
-      buffer.clear();
+      final value = line.substring(5);
+      data.add(value.startsWith(' ') ? value.substring(1) : value); // one space only
+    } else if (line.isEmpty && data.isNotEmpty) {
+      yield data.join('\n'); // a blank line ends one event
+      data.clear();
     }
   }
 }
 ```
+
+A production client also reads `id:` and reconnects with the `Last-Event-ID` header. Close the `client` to stop at once: cancelling the subscription is noticed only at the next `yield`.
 
 ### Connectivity detection
 
@@ -539,16 +570,16 @@ Certificate pinning is configured on the adapter (`IOHttpClientAdapter` with a c
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "Network calls block the UI thread in Flutter." They do not: I/O is asynchronous and completes as an event. What causes jank is CPU work on the response, mainly decoding and mapping large JSON. dio's default transformer decodes payloads over 50 KB in a background isolate, but mapping to models still runs on the UI isolate unless you move it.
+> "Network calls block the UI thread in Flutter." They do not: I/O is asynchronous and completes as an event. What causes jank is CPU work on the response, mainly decoding and mapping large JSON. dio's default transformer decodes JSON over 50 KB in a background isolate, but mapping to models still runs on the UI isolate unless you move it.
 
 > [!TRAP]
-> Refreshing the token inside a plain `Interceptor`. Concurrent 401s trigger several refreshes; with rotating refresh tokens, all but one fail and the user is logged out. Use a `QueuedInterceptor`, compare the token that was sent with the current one before refreshing, and send the refresh call through a separate `Dio` instance.
+> Refreshing the token inside a plain `Interceptor`. Concurrent 401s trigger several refreshes; with rotating refresh tokens, all but one fail and the user is logged out. Use a `QueuedInterceptor`, compare the token that was sent with the current one before refreshing, and send both the refresh and the replay through a separate `Dio` instance.
 
 > [!TRAP]
 > "connectivity_plus says wifi, so we are online." It reports the interface, not reachability. Captive portals and dead networks look connected. Only a real request proves connectivity.
 
 > [!WARNING]
-> Retrying non-idempotent requests (a `POST` that creates a payment or a ride) after a timeout can duplicate them, because the server may have processed the first one. Only retry idempotent methods automatically, or send an idempotency key the server deduplicates on.
+> Retrying non-idempotent requests (a `POST` that creates a payment or a ride) after a timeout can duplicate them, because the server may have processed the first one. Only retry idempotent methods automatically, or send an idempotency key the server deduplicates on: created and saved before the first send, and the same on every retry.
 
 - A single global `Dio` for all backends mixes base URLs and interceptors. Create one per backend.
 - Logging interceptors in release builds leak tokens and personal data to device logs.
@@ -567,7 +598,7 @@ One configured client per backend with timeouts and interceptors; API services t
 
 ### Q3. How do you handle token refresh when several requests fail with 401 at once?
 
-Use a `QueuedInterceptor`, so `onError` calls are processed one at a time. The first 401 refreshes the token through a separate `Dio` instance that does not carry the auth interceptor. The following queued errors compare the token they were sent with to the current one; if it changed, they retry immediately without refreshing again. Mark retried requests so a second 401 does not loop, and if refresh fails with 401 or 403, clear the session and route to login. Adding proactive refresh before expiry reduces how often this path runs.
+Use a `QueuedInterceptor`, so `onError` calls are processed one at a time. The first 401 refreshes the token through a separate `Dio` instance that does not carry the auth interceptor. The following queued errors compare the token they were sent with to the current one; if it changed, they retry immediately without refreshing again. Replays also go through that separate instance: a second 401 is then final, and a failed replay cannot block the queue it is waiting in. Only when the server rejects the refresh token (400 or 401) do I clear the session and route to login; a timeout or 5xx during refresh keeps the user logged in. Adding proactive refresh before expiry reduces how often this path runs.
 
 ### Q4. How do errors travel from the network to the UI?
 
@@ -575,11 +606,11 @@ Exceptions stop at the repository. A helper wraps each call, catches `DioExcepti
 
 ### Q5. How do you implement retries safely?
 
-Retry only transient failures (connection errors, timeouts, 502, 503, 504) on idempotent requests, with exponential backoff and jitter, and a small cap. For non-idempotent operations, send an idempotency key so the server can deduplicate. Respect `Retry-After` when the server sends it. Do not retry 4xx errors other than specific ones like 408 or 429. In Riverpod 3, provider-level automatic retry also exists, so make sure the interceptor and the provider are not both retrying the same failure and multiplying attempts.
+Retry only transient failures (connection errors, timeouts, 502, 503, 504) on idempotent requests, with exponential backoff and jitter, and a small cap. For non-idempotent operations, send an idempotency key, the same one on every retry, so the server can deduplicate. Respect `Retry-After` when the server sends it. Do not retry 4xx errors other than specific ones like 408 or 429. In Riverpod 3, provider-level automatic retry also exists, so make sure the interceptor and the provider are not both retrying the same failure and multiplying attempts.
 
 ### Q6. How do you cancel requests, and why does it matter?
 
-Pass a `CancelToken` to the request and call `cancel()` when the result is no longer needed: the screen is disposed, the search query changed, or the user navigated away. dio raises a `DioException` of type `cancel`, which you map to a cancelled failure and ignore in the UI. It saves bandwidth and battery, prevents stale responses from overwriting newer ones, and avoids setting state on disposed objects. Tie the token to the owner's lifecycle: `ref.onDispose` in Riverpod, `close` or `restartable` in BLoC.
+Pass a `CancelToken` to the request and call `cancel()` when the result is no longer needed: the screen is disposed, the search query changed, or the user navigated away. dio raises a `DioException` of type `cancel`, which you map to a cancelled failure and ignore in the UI. It saves bandwidth and battery, prevents stale responses from overwriting newer ones, and avoids setting state on disposed objects. Tie the token to the owner's lifecycle: `ref.onDispose` in Riverpod; in BLoC, `close` and the start of the next handler, because `restartable` ignores the old result but does not cancel the request.
 
 ### Q7. Manual JSON parsing, json_serializable or freezed?
 
@@ -587,7 +618,7 @@ Manual for a handful of small models or when the JSON is irregular. `json_serial
 
 ### Q8. How would you parse a 10 MB JSON response without jank?
 
-Request it as a plain string or bytes, then decode and map inside `Isolate.run`, returning the domain objects. If it is larger or arrives progressively, stream-decode it so you do not hold the whole document in memory, or ask the backend for pagination or a binary format. Measure with DevTools: if the frame chart shows long UI-thread frames during parsing, it is on the wrong isolate. On web there are no isolates, so consider web workers or a smaller payload.
+Request it as a plain string or bytes, then decode and map inside `Isolate.run`, returning the domain objects. If it is larger or arrives progressively, stream-decode it so you do not hold the whole document in memory, or ask the backend for pagination or a binary format. Measure with DevTools: if the frame chart shows long UI-thread frames during parsing, it is on the wrong isolate. On web there are no isolates (`Isolate.run` throws), so consider web workers or a smaller payload.
 
 ### Q9. REST, GraphQL or gRPC for a mobile app?
 
@@ -595,7 +626,7 @@ REST for most public or CRUD APIs: simple, cacheable, great tooling. GraphQL whe
 
 ### Q10. How do you build a reliable WebSocket connection on mobile?
 
-Connect and await the handshake, reset backoff on success, reconnect on `onDone` and `onError` with exponential backoff and jitter, and send application-level heartbeats so half-open connections are detected. On reconnect, re-authenticate and re-subscribe, then fetch missed events using the last acknowledged sequence ID. Close the socket when the app goes to the background and reconnect on resume, because the OS will suspend it anyway. Expose messages as a stream from a repository so the UI does not manage the connection.
+Connect and await the handshake, reset backoff on success, reconnect on `onDone` and `onError` with exponential backoff and jitter, and send application-level heartbeats, treating a missing reply as a dead connection, so half-open connections are detected. On reconnect, re-authenticate and re-subscribe, then fetch missed events using the last acknowledged sequence ID. Close the socket when the app goes to the background and reconnect on resume, because the OS will suspend it anyway. Expose messages as a stream from a repository so the UI does not manage the connection.
 
 ### Q11. What does connectivity_plus actually tell you?
 
@@ -616,7 +647,7 @@ Three levels. Repositories: mock the API service or `Dio` with mocktail and asse
 
 - `http` is small and composable with native clients; `dio` adds interceptors, cancellation and transformers.
 - Layer it: client setup, API service, repository, single error mapper, `Result` to the UI.
-- Token refresh: `QueuedInterceptor`, compare sent vs current token, separate refresh `Dio`, retry once.
+- Token refresh: `QueuedInterceptor`, compare sent vs current token, separate `Dio` for refresh and replay, retry once, log out only when the refresh token is rejected.
 - Retry only transient errors on idempotent requests, with backoff, jitter and idempotency keys.
 - Cancel with `CancelToken` tied to the owner's lifecycle.
 - Parse large JSON in `Isolate.run`; dio's default transformer only moves `jsonDecode` for big responses.

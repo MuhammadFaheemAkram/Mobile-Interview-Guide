@@ -17,7 +17,7 @@ Interviews go beyond "how do I push a screen". A senior candidate is expected to
 
 `Navigator` is a `StatefulWidget` that manages a stack of `Route`s and shows them through an `Overlay`. Each route contributes overlay entries (a modal barrier and the page for a `ModalRoute`). `Navigator.push` adds a route and returns a `Future<T?>` that completes with the value passed to `Navigator.pop(context, result)`.
 
-**Named routes** (`routes:` map or `onGenerateRoute`) map strings to routes. `onGenerateRoute` receives `RouteSettings` with a name and arguments and returns a route, which is the only place to parse parameters. Named routes in 1.0 are discouraged today: they cannot express nested stacks well, deep link handling always pushes on top of the existing stack, and browser forward does not work properly on web.
+**Named routes** (`routes:` map or `onGenerateRoute`) map strings to routes. `onGenerateRoute` receives `RouteSettings` with a name and arguments and returns a route, so it is the natural place to parse parameters (with a plain `routes:` map, the screen reads them itself from `ModalRoute.settingsOf(context)?.arguments`). Named routes in 1.0 are discouraged today: they cannot express nested stacks well, deep link handling always pushes on top of the existing stack, and browser forward does not work properly on web.
 
 ### The Router API (Navigator 2.0)
 
@@ -59,9 +59,9 @@ The benefit is that navigation becomes a function of state: deep links, browser 
 | Call | Effect on the stack | URL | Typical use |
 | --- | --- | --- | --- |
 | `context.go('/trips/42')` | Replaces the stack with the pages the route hierarchy implies | Updated | Switching sections, deep links, after login |
-| `context.push('/trips/42')` | Pushes one page on top of the current stack | Browser URL handling for imperative calls is configurable | Drill-down where back should return to the exact previous screen |
-| `context.pushReplacement(...)` | Replaces the top page | Updated | Replace a step in a flow |
-| `context.pop(result)` | Pops the top page or pageless route | Updated | Back, returning a result |
+| `context.push('/trips/42')` | Pushes one page on top of the current stack | Not updated on web by default (`GoRouter.optionURLReflectsImperativeAPIs` is false) | Drill-down where back should return to the exact previous screen |
+| `context.pushReplacement(...)` | Replaces the top page | Like `push`, unless it replaced the only page | Replace a step in a flow |
+| `context.pop(result)` | Pops the top page or pageless route | Updated when the popped page was part of the URL | Back, returning a result |
 
 `go` is declarative: the destination's parent routes define what is underneath. `push` is imperative and returns a `Future` with the popped result. Mixing them carelessly is a common source of "back goes to the wrong place".
 
@@ -77,7 +77,7 @@ A redirect is a function `(BuildContext context, GoRouterState state) => FutureO
 
 ### extra and why it is fragile
 
-`extra` passes any object to the destination without putting it in the URL. It is convenient for passing an already-loaded model, but it is not part of the URL, so it is lost on web refresh, cannot come from a deep link, and is not restorable unless you configure an `extraCodec`. Routes should be able to rebuild from the path and query parameters alone, using `extra` only as an optional cache.
+`extra` passes any object to the destination without putting it in the URL. It is convenient for passing an already-loaded model, but it is not part of the URL, so it is lost on web refresh and cannot come from a deep link. A model object is also dropped by browser back and forward and by state restoration unless you configure an `extraCodec` (only plain JSON values are encoded without one). Routes should be able to rebuild from the path and query parameters alone, using `extra` only as an optional cache.
 
 ### Deep links and verified app links
 
@@ -96,13 +96,13 @@ Common failures: the Play App Signing certificate fingerprint missing from `asse
 
 ### PopScope and predictive back
 
-`PopScope` replaced the deprecated `WillPopScope`. `canPop: false` blocks system back for that route, and `onPopInvokedWithResult(didPop, result)` is called after any pop attempt, with `didPop` telling you whether it happened. To confirm before leaving, set `canPop: false`, show a dialog in the callback when `didPop` is false, and pop manually if the user confirms.
+`PopScope` replaced the deprecated `WillPopScope`. `canPop: false` blocks system back for that route, and `onPopInvokedWithResult(didPop, result)` is called after a pop attempt, with `didPop` telling you whether it happened. (With the iOS swipe-back gesture, `canPop: false` disables the gesture itself, so the callback is not called.) To confirm before leaving, set `canPop: false`, show a dialog in the callback when `didPop` is false, and pop manually if the user confirms.
 
-Android 14 introduced **predictive back**: the system shows a preview of the destination while the user swipes, so the app must declare ahead of time whether back is allowed. That is why the API moved from an async "may I pop?" callback to a declarative `canPop`. Opt in with `android:enableOnBackInvokedCallback="true"` in the manifest and use `PredictiveBackPageTransitionsBuilder` in your `pageTransitionsTheme` for in-app route previews.
+Android 13 added the API for **predictive back**, and since Android 15 its system animations are shown to all users of apps that opted in: the system shows a preview of the destination while the user swipes, so the app must declare ahead of time whether back is allowed. That is why the API moved from an async "may I pop?" callback to a declarative `canPop`. Opt in with `android:enableOnBackInvokedCallback="true"` in the manifest (apps that target API 36 are opted in by default on Android 16 and later). In-app route previews come from `PredictiveBackPageTransitionsBuilder`, the default Android page transition since Flutter 3.38; a custom `pageTransitionsTheme` must keep it.
 
 ### Dialogs and bottom sheets
 
-`showDialog` and `showModalBottomSheet` push pageless `PopupRoute`s, on the root navigator by default (`useRootNavigator: true`), so they cover the bottom bar. They return a `Future` with the popped value. They are not in the URL. If a sheet must be deep-linkable, model it as a route with a custom page (for example a `Page` whose `createRoute` returns a `ModalBottomSheetRoute`).
+`showDialog` and `showModalBottomSheet` push pageless `PopupRoute`s. The defaults differ: `showDialog` uses the root navigator (`useRootNavigator: true`), so it covers the bottom bar, while `showModalBottomSheet` uses the nearest one (`useRootNavigator: false`), so inside a tab it opens above the tab's content but not over the bar. They return a `Future` with the popped value. They are not in the URL. If a sheet must be deep-linkable, model it as a route with a custom page (for example a `Page` whose `createRoute` returns a `ModalBottomSheetRoute`).
 
 ### Nested navigators
 
@@ -120,7 +120,7 @@ When Flutter screens are embedded in a native app, the native side owns the top-
 
 ### State restoration
 
-On Android the OS can kill a backgrounded app and later recreate it, expecting it to look the same. Flutter's restoration framework stores small amounts of state in the platform's saved-instance-state bundle. Set `restorationScopeId` on `MaterialApp.router` and on `GoRouter` (and on `StatefulShellBranch`es) so the navigation stack is restored, and use `RestorationMixin` with `RestorableInt`, `RestorableTextEditingController` and similar for widget state. Restoration is not persistence: it is for process death while the user is away, not for app restarts.
+On Android the OS can kill a backgrounded app and later recreate it, expecting it to look the same. Flutter's restoration framework stores small amounts of state in the platform's saved-instance-state bundle. Set `restorationScopeId` on `MaterialApp.router` and on `GoRouter` so the navigation stack is restored. Shells need more: an id on the shell route and on each `StatefulShellBranch` (branch ids without the shell's own fail an assert), plus a `pageBuilder` whose page has a `restorationId`. Then use `RestorationMixin` with `RestorableInt`, `RestorableTextEditingController` and similar for widget state. Restoration is not persistence: it is for process death while the user is away, not for app restarts.
 
 ## Code examples
 
@@ -243,6 +243,7 @@ The `(_, _)` parameter names use Dart 3.7 wildcard variables.
 ### Typed routes with go_router_builder
 
 ```dart
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 part 'routes.g.dart';
@@ -521,7 +522,7 @@ Android: an intent filter with `autoVerify="true"`, `https` scheme and the host,
 
 ### Q9. What is PopScope and how does it relate to predictive back?
 
-`PopScope` controls whether a route can be popped by the system back gesture or button. `canPop` declares it up front, and `onPopInvokedWithResult` is called after a pop attempt with `didPop`. Predictive back on Android 14 and later needs to know before the gesture finishes whether back will leave the route, so it can show a preview of the destination. An async "ask then decide" callback, like the old `WillPopScope`, cannot support that, so the API became declarative. For confirm-before-leave flows you set `canPop: false`, show a dialog when `didPop` is false, and pop manually.
+`PopScope` controls whether a route can be popped by the system back gesture or button. `canPop` declares it up front, and `onPopInvokedWithResult` is called after a pop attempt with `didPop`. Predictive back on Android needs to know before the gesture finishes whether back will leave the route, so it can show a preview of the destination. An async "ask then decide" callback, like the old `WillPopScope`, cannot support that, so the API became declarative. For confirm-before-leave flows you set `canPop: false`, show a dialog when `didPop` is false, and pop manually.
 
 ### Q10. Why does my dialog disappear when a redirect happens?
 
@@ -541,7 +542,7 @@ Each feature package exports its routes through a small interface, and the app's
 
 ### Q14. How does state restoration work for navigation, and is it the same as persistence?
 
-Restoration saves a small serialised snapshot when the OS may kill a background process and restores it when the user returns, so the stack, scroll positions and inputs look unchanged. Enable it with `restorationScopeId` on the app and router, and use `RestorationMixin` and restorable properties in widgets. Anything passed via `extra` needs a codec or will not restore. It is not persistence: on a fresh launch, nothing is restored, and the app should start at its normal entry point. Data the user expects to keep across launches belongs in storage.
+Restoration saves a small serialised snapshot when the OS may kill a background process and restores it when the user returns, so the stack, scroll positions and inputs look unchanged. Enable it with `restorationScopeId` on the app and router (and on shells and their branches), and use `RestorationMixin` and restorable properties in widgets. Anything passed via `extra` needs a codec or will not restore. It is not persistence: on a fresh launch, nothing is restored, and the app should start at its normal entry point. Data the user expects to keep across launches belongs in storage.
 
 ## Problem solving
 

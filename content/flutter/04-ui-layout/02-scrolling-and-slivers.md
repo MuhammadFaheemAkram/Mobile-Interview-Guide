@@ -31,7 +31,7 @@ Every high-level scroll widget is sugar over this. `ListView` is a `BoxScrollVie
 
 ### ScrollController and ScrollPosition
 
-A **ScrollController** is a handle that creates and tracks `ScrollPosition`s for the scrollables it is attached to. `controller.offset`, `jumpTo` and `animateTo` work only when exactly one position is attached; attaching the same controller to two lists throws when you read `offset`. The controller is a `ChangeNotifier`, so you must `dispose` it in `State.dispose`. With `keepScrollOffset: true` (the default), the position writes its `pixels` into the nearest `PageStorage` and reads it back when recreated, which is the basis for `PageStorageKey` restoration.
+A **ScrollController** is a handle that creates and tracks `ScrollPosition`s for the scrollables it is attached to. `controller.offset` and `position` need exactly one attached position: with the same controller on two lists, reading `offset` fails an assertion, while `jumpTo` and `animateTo` move both lists. The controller is a `ChangeNotifier`, so you must `dispose` it in `State.dispose`. With `keepScrollOffset: true` (the default), the position writes its `pixels` into the nearest `PageStorage` when a scroll ends and reads it back when recreated, but only if there is a `PageStorageKey` to store it under.
 
 ### ScrollPhysics
 
@@ -58,9 +58,9 @@ Physics compose through a `parent`, so `const BouncingScrollPhysics(parent: Alwa
 | `ListView(children: [...])` | `SliverChildListDelegate` | All widget instances up front; elements built lazily | Short, fixed lists |
 | `ListView.builder` | `SliverChildBuilderDelegate` | Only visible and cached indices | Long or unbounded lists |
 | `ListView.separated` | Builder delegate with `2n - 1` items | Items and separators lazily | Lists with dividers |
-| `ListView.custom` | Any `SliverChildDelegate` | Depends on delegate | `findChildIndexCallback`, custom keep-alive |
+| `ListView.custom` | Any `SliverChildDelegate` | Depends on delegate | Your own delegate, for example a custom extent estimate |
 
-With a builder, `RenderSliverList` asks the child manager to create children starting from the first visible index, lays them out one by one until the viewport plus `cacheExtent` (250 pixels by default) is filled, and garbage-collects children that scroll out of that area.
+With a builder, `RenderSliverList` asks the child manager to create children starting from the first visible index, lays them out one by one until the viewport plus the cache extent (250 pixels on each side by default, set with `scrollCacheExtent`, which replaced the deprecated `cacheExtent`) is filled, and garbage-collects children that scroll out of that area.
 
 ### Why itemExtent and prototypeItem matter
 
@@ -215,7 +215,8 @@ class SearchHeaderDelegate extends SliverPersistentHeaderDelegate {
     );
   }
 
-  // Rebuild only when configuration changes, not on every scroll frame.
+  // Asked when a new delegate arrives; this one has no fields to compare.
+  // (build itself runs whenever shrinkOffset changes.)
   @override
   bool shouldRebuild(SearchHeaderDelegate oldDelegate) => false;
 }
@@ -236,6 +237,7 @@ class FeedController extends ChangeNotifier {
   bool _loading = false;
   bool hasMore = true;
   Object? error;
+  bool _disposed = false;
 
   Future<void> loadMore() async {
     if (_loading || !hasMore) return; // de-duplicate concurrent triggers
@@ -244,6 +246,7 @@ class FeedController extends ChangeNotifier {
     notifyListeners();
     try {
       final page = await _repo.fetch(cursor: _cursor, limit: 20);
+      if (_disposed) return;
       items.addAll(page.items);
       _cursor = page.nextCursor;
       hasMore = page.nextCursor != null;
@@ -251,13 +254,21 @@ class FeedController extends ChangeNotifier {
       error = e; // shown as a retry row, not a full-screen error
     } finally {
       _loading = false;
-      notifyListeners();
+      if (!_disposed) notifyListeners(); // throws on a disposed notifier
     }
   }
 
   bool get isLoading => _loading;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
 }
 
+// The owner creates the controller, calls loadMore() once for the first page
+// (which must fill the screen, or nothing can scroll) and disposes it.
 class FeedList extends StatelessWidget {
   const FeedList({super.key, required this.controller});
 
@@ -270,8 +281,11 @@ class FeedList extends StatelessWidget {
       builder: (context, _) {
         return NotificationListener<ScrollNotification>(
           onNotification: (n) {
-            // Prefetch when less than one screen of content is left.
-            if (n.metrics.extentAfter < n.metrics.viewportDimension) {
+            // Prefetch when less than one screen of content is left. After an
+            // error, wait for the Retry button instead of hammering the server.
+            if (n.depth == 0 &&
+                controller.error == null &&
+                n.metrics.extentAfter < n.metrics.viewportDimension) {
               controller.loadMore();
             }
             return false; // let other listeners see it
@@ -335,7 +349,7 @@ class _VideoTileState extends State<VideoTile>
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "Just add `shrinkWrap: true`" to fix a list inside a column. It makes the viewport size itself to its content, which means laying out every child. A 500-item shrink-wrapped list builds all 500 items, every time it relayouts. Use `Expanded` or a single `CustomScrollView` with slivers instead.
+> "Just add `shrinkWrap: true`" to fix a list inside a column. It makes the viewport size itself to its content, and inside a column's unbounded height that means building and laying out every child: a 500-item list builds all 500 items on the first frame. Use `Expanded` or a single `CustomScrollView` with slivers instead.
 
 > [!TRAP]
 > "ListView with a children list is lazy too." Its elements and render objects are created lazily, but every widget instance in the list is constructed up front by your code, including any data mapping. For long or unbounded data, always use a builder.
@@ -347,7 +361,7 @@ class _VideoTileState extends State<VideoTile>
 > Loading the next page from `itemBuilder` when `index == items.length - 1` fires again on every rebuild of that item and during fast flings. Guard with an in-flight flag and trigger on a distance threshold, not on a single index.
 
 > [!WARNING]
-> Missing keys on reorderable or insert-at-top lists make Flutter reuse the wrong `State` for the wrong item. Give items a `ValueKey` of their stable id, and use `ListView.custom` with `findChildIndexCallback` when items move so kept-alive state follows its item.
+> Missing keys on reorderable or insert-at-top lists make Flutter reuse the wrong `State` for the wrong item. Give items a `ValueKey` of their stable id, and pass `findChildIndexCallback` to `ListView.builder` (`findItemIndexCallback` for `ListView.separated`) when items move. The key alone stops state going to the wrong item; the callback lets the state follow its item to the new index.
 
 > [!TRAP]
 > Calling `setState` inside a scroll listener to update a header's opacity rebuilds the whole page on every frame of scrolling. Drive the header from the `ScrollController` with an `AnimatedBuilder` or `ListenableBuilder` scoped to the header, or use a sliver whose build receives `shrinkOffset`.
@@ -380,7 +394,7 @@ Box layout passes `BoxConstraints` and returns a `Size`. Sliver layout passes `S
 
 ### Q7. How do you build sticky section headers, like a contacts list grouped by letter?
 
-Use one `SliverMainAxisGroup` per section, containing a pinned header (`PinnedHeaderSliver` or `SliverPersistentHeader(pinned: true)`) and a `SliverList` for that section. The group bounds the pinned header, so it stays at the top while its section scrolls and is pushed away when the next group arrives. Before `SliverMainAxisGroup`, this needed a package or a custom render sliver. For very many sections, keep the groups lazy by building them from data rather than precomputing widgets.
+Use one `SliverMainAxisGroup` per section, containing a pinned header (`PinnedHeaderSliver` or `SliverPersistentHeader(pinned: true)`) and a `SliverList` for that section. The group bounds the pinned header, so it stays at the top while its section scrolls and is pushed away when the next group arrives. Before `SliverMainAxisGroup`, this needed a package or a custom render sliver. The groups themselves are not lazy: a `CustomScrollView` builds every group and its header, and only the rows inside each `SliverList` are lazy. That is fine for 26 letters; for thousands of sections, flatten headers and rows into one lazy list or use a package.
 
 ### Q8. How does keep-alive work in a lazy list, and what does it cost?
 
@@ -407,7 +421,7 @@ Prefer the sliver's own data: a `SliverPersistentHeaderDelegate.build` receives 
 
 ### Q13. How would you design the home feed for an app with ten section types, some horizontal carousels, and server-driven ordering?
 
-One vertical `CustomScrollView` whose slivers are built from a server-provided list of section descriptors. Each section type maps to a small builder that returns slivers: a header plus a `SliverList` for vertical sections, a `SliverToBoxAdapter` containing a fixed-height horizontal `ListView.builder` for carousels. Horizontal lists get a fixed height so the outer viewport does not need to measure them, and each carousel gets a `PageStorageKey` so its horizontal offset survives scrolling away and back. Sections are keyed by id so reordering from the server does not reuse the wrong state. Unknown section types render nothing and are logged, so an older app version tolerates new server content.
+One vertical `CustomScrollView` whose slivers are built from a server-provided list of section descriptors. Each section type maps to a small builder that returns slivers: a header plus a `SliverList` for vertical sections, a `SliverToBoxAdapter` containing a fixed-height horizontal `ListView.builder` for carousels. Horizontal lists need a fixed height because the sliver gives them an unbounded one, and a horizontal viewport asserts on that. `SliverToBoxAdapter` is not lazy, so ten carousels stay alive and keep their offsets; if there are many sections, put them in a lazy `SliverList` and give each carousel a `PageStorageKey` so its horizontal offset survives being disposed and rebuilt. Sections are keyed by id so reordering from the server does not reuse the wrong state. Unknown section types render nothing and are logged, so an older app version tolerates new server content.
 
 ## Problem solving
 
@@ -425,11 +439,11 @@ The list has 2,000 orders and sits inside a `Column`. List every problem and the
 #### Solution
 
 - `ListView(children:)` constructs 2,000 widgets up front. Use `ListView.builder`.
-- `shrinkWrap: true` makes the viewport lay out all children to measure itself, removing laziness. Put the list in `Expanded` or restructure the page as a `CustomScrollView`.
+- `shrinkWrap: true` makes the viewport lay out all children to measure itself, removing laziness. The column then overflows and the list itself does not scroll. Put the list in `Expanded` or restructure the page as a `CustomScrollView`.
 - `IntrinsicHeight` on each card adds a speculative layout pass per item. Remove it, or give cards a known height and use `itemExtent` or `prototypeItem`.
 - No keys: if orders are inserted or reordered, state goes to the wrong card. Add `ValueKey(order.id)`.
 
-Fixed version:
+Fixed version, assuming every card has the same height (otherwise drop `prototypeItem`):
 
 ```dart
 Expanded(
@@ -447,7 +461,7 @@ Expanded(
 ## Recap
 
 - A scroll view is Scrollable (gestures, position, physics) plus Viewport (sliver layout) plus slivers (lazy children).
-- `SingleChildScrollView` lays out everything; builders lay out the visible window plus `cacheExtent`.
+- `SingleChildScrollView` lays out everything; builders lay out the visible window plus the cache extent.
 - `itemExtent` and `prototypeItem` make jumps constant time and scrollbars accurate.
 - Slivers speak `SliverConstraints` and `SliverGeometry`, not `BoxConstraints` and `Size`.
 - `SliverMainAxisGroup` plus a pinned header gives sticky section headers.

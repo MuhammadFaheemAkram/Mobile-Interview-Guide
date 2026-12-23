@@ -7,7 +7,7 @@ tags: [flutter, state-management, provider, changenotifier, dependency-injection
 
 ## Overview
 
-**Provider** is a thin layer over `InheritedWidget` that adds lifecycle management (lazy creation, automatic disposal), a uniform API for exposing any object to the tree, and ergonomic lookups (`context.watch`, `context.read`, `context.select`). It was the Flutter team's recommended approach for years and is still in a large share of production codebases. The package is in maintenance mode: stable, receiving fixes, but new features go into Riverpod, written by the same author.
+**Provider** is a thin layer over `InheritedWidget` that adds lifecycle management (lazy creation, automatic disposal), a uniform API for exposing any object to the tree, and ergonomic lookups (`context.watch`, `context.read`, `context.select`). It was the Flutter team's recommended approach for years and is still in a large share of production codebases. The package is effectively in maintenance mode: stable, receiving fixes, but new features go into Riverpod, written by the same author.
 
 Interviewers ask about Provider because it is the most likely thing you will meet in an existing app, because it tests whether you understand `InheritedWidget`, and because "why did Riverpod replace it" is a classic senior question.
 
@@ -18,7 +18,7 @@ Every provider is a widget that inserts an `InheritedElement`-backed node into t
 - **`create`** delegates own the object. Provider calls `create` lazily on first read, keeps the instance across rebuilds, and calls `dispose` (for `ChangeNotifierProvider`, the notifier's `dispose`) when the provider leaves the tree.
 - **`.value`** delegates do not own the object. They expose an existing instance and never dispose it.
 
-When you call `context.watch<T>()`, Provider calls `dependOnInheritedElement` on the provider's element, so your element becomes a dependent. For a `ChangeNotifierProvider`, the provider listens to the notifier and marks the inherited element as needing to notify; every dependent then rebuilds. `context.read<T>()` uses the non-subscribing lookup. `context.select<T, R>(fn)` registers a dependency with an aspect: on each notification Provider re-runs `fn` and only rebuilds the dependent if the result is not `==` to the previous one.
+When you call `context.watch<T>()`, Provider calls `dependOnInheritedElement` on the provider's element, so your element becomes a dependent. For a `ChangeNotifierProvider`, the provider listens to the notifier and marks the inherited element as needing to notify; every dependent then rebuilds. `context.read<T>()` uses the non-subscribing lookup. `context.select<T, R>(fn)` registers a dependency with an aspect: on each notification Provider re-runs `fn` and only rebuilds the dependent if the result differs from the previous one. The comparison is `DeepCollectionEquality`: `==` for normal objects, and element by element for lists, sets and maps.
 
 Lookup is by **type**. That is both the simplicity and the weakness: two providers of the same type cannot both be reached from one context, and a missing provider is discovered only at runtime.
 
@@ -88,10 +88,13 @@ class CartModel extends ChangeNotifier {
   final CartRepository _repository;
   List<CartItem> _items = const [];
   bool _isSaving = false;
+  String? _error;
 
   List<CartItem> get items => _items;
   bool get isSaving => _isSaving;
-  double get total => _items.fold(0, (sum, item) => sum + item.price * item.quantity);
+  String? get error => _error; // the screen shows this
+  // Money in integer minor units, never doubles.
+  int get totalCents => _items.fold(0, (sum, item) => sum + item.priceCents * item.quantity);
 
   void onUserChanged(User? user) {
     if (user == null) {
@@ -103,9 +106,13 @@ class CartModel extends ChangeNotifier {
   Future<void> add(CartItem item) async {
     _items = [..._items, item]; // new list, so selectors comparing lists see a change
     _isSaving = true;
+    _error = null;
     notifyListeners();
     try {
       await _repository.save(_items);
+    } on Exception {
+      _items = [for (final i in _items) if (!identical(i, item)) i]; // undo this add only
+      _error = 'Could not save your cart';
     } finally {
       _isSaving = false;
       notifyListeners();
@@ -119,8 +126,8 @@ class CartTotal extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // select: rebuild only when the total changes, not when isSaving flips.
-    final total = context.select<CartModel, double>((cart) => cart.total);
-    return Text('Total: ${total.toStringAsFixed(2)}');
+    final cents = context.select<CartModel, int>((cart) => cart.totalCents);
+    return Text('Total: ${(cents / 100).toStringAsFixed(2)}');
   }
 }
 
@@ -178,7 +185,8 @@ class CartScreen extends StatelessWidget {
 FutureProvider<RemoteConfig>(
   create: (context) => context.read<ConfigService>().fetch(),
   initialData: RemoteConfig.defaults(),
-  // Errors are rethrown by default; catchError maps them to a value instead.
+  // Without catchError, an error is only reported to FlutterError.onError and
+  // the widgets keep initialData. catchError maps it to a value instead.
   catchError: (_, error) => RemoteConfig.defaults(),
   child: const App(),
 );
@@ -196,13 +204,13 @@ ChangeNotifierProvider<AnalyticsSession>(
 > Using `ChangeNotifierProvider.value(value: CartModel())` inside `build`. Every rebuild creates a new model, the old one is never disposed, and state is lost. Rule: create an object with `create:`; use `.value` only to expose an instance that something else already owns, such as an item in a list or an object passed to a new route.
 
 > [!TRAP]
-> Calling `context.read<T>()` in `build` to "avoid rebuilds". The widget shows a stale value because it never subscribes. Provider asserts against this in debug mode in many cases. Use `watch` or `select` in `build`, and `read` in callbacks, `initState` side effects, and other one-off accesses.
+> Calling `context.read<T>()` in `build` to "avoid rebuilds". The widget shows a stale value because it never subscribes, and Provider 6 gives no error or warning for it. Use `watch` or `select` in `build`, and `read` in callbacks, `initState` side effects, and other one-off accesses.
 
 > [!TRAP]
 > `context.watch` inside an `onPressed` callback. It registers a dependency at the wrong time and Provider throws in debug. Inside callbacks, use `read`.
 
 > [!WARNING]
-> `ProviderNotFoundException` usually means one of three things: the provider is below the widget that reads it (for example you read in the same `build` that declares it, using the outer context), the route was pushed into a separate `Navigator` subtree that does not include the provider, or the generic type is wrong (`Provider<CartModel>` read as `context.read<ChangeNotifier>()`, or a missing generic that inferred a different type). Fix by moving the provider higher, using `Builder` or `Consumer` for a new context, or passing the instance to the new route with `.value`.
+> `ProviderNotFoundException` usually means one of three things: the provider is below the widget that reads it (for example you read in the same `build` that declares it, using the outer context), the provider sits inside one route and a pushed route reads it (routes are siblings under the `Navigator`), or the generic type is wrong (`ChangeNotifierProvider<CartModel>` read as `context.read<ChangeNotifier>()`, or a missing generic that inferred a different type). Fix by moving the provider higher, using `Builder` or `Consumer` for a new context, or passing the instance to the new route with `.value`.
 
 - Two providers of the same type: the closest one wins, the outer one becomes unreachable. Workaround is wrapper types, which is awkward.
 - `ProxyProvider` `update` runs every time any dependency changes. If it creates a new object each time, you lose state. Prefer `ChangeNotifierProxyProvider` with an update method on the existing instance.
@@ -212,13 +220,13 @@ ChangeNotifierProvider<AnalyticsSession>(
 
 ### Q1. How does Provider work internally?
 
-Each provider is a widget backed by an `InheritedElement`. It creates the value lazily through `create` on first access, keeps it across rebuilds, and disposes it when the provider unmounts. `context.watch<T>()` finds the nearest provider of type `T` in O(1) and registers the calling element as a dependent. When the value changes, for example a `ChangeNotifier` calls `notifyListeners`, the provider notifies its dependents and they rebuild. `read` does the same lookup without subscribing. `select` subscribes but filters notifications by comparing the selected value with `==`.
+Each provider is a widget backed by an `InheritedElement`. It creates the value lazily through `create` on first access, keeps it across rebuilds, and disposes it when the provider unmounts. `context.watch<T>()` finds the nearest provider of type `T` in O(1) and registers the calling element as a dependent. When the value changes, for example a `ChangeNotifier` calls `notifyListeners`, the provider notifies its dependents and they rebuild. `read` does the same lookup without subscribing. `select` subscribes but filters notifications by comparing the selected value with the previous one.
 
 ### Q2. What is the difference between watch, read and select?
 
 - `watch<T>()` returns the value and rebuilds the widget whenever the provider notifies. Use in `build`.
 - `read<T>()` returns the value once and never rebuilds. Use in callbacks and one-off logic.
-- `select<T, R>(fn)` rebuilds only when `fn(value)` changes by `==`. Use in `build` to subscribe to one slice of a larger model.
+- `select<T, R>(fn)` rebuilds only when the result of `fn(value)` changes. Use in `build` to subscribe to one slice of a larger model.
 
 `Consumer` and `Selector` are the widget equivalents and also give you a fresh `BuildContext`.
 
@@ -249,7 +257,8 @@ Keep business logic in plain classes (`ChangeNotifier` ViewModels, repositories)
 ```dart
 testWidgets('shows cart total', (tester) async {
   final cart = CartModel(FakeCartRepository());
-  await cart.add(const CartItem(name: 'Coffee', price: 3, quantity: 2));
+  addTearDown(cart.dispose);
+  await cart.add(const CartItem(name: 'Coffee', priceCents: 300, quantity: 2));
 
   await tester.pumpWidget(
     ChangeNotifierProvider<CartModel>.value(
@@ -284,7 +293,7 @@ For a small app or a team new to Flutter, Provider with `ChangeNotifier` ViewMod
 
 ### Q11. How does select avoid rebuilds, and what is its cost?
 
-On every notification from the provider, Provider re-runs each `select` callback registered by dependents and compares the new result with the previous one using `==`. Only dependents whose selected value changed are rebuilt. The callback itself runs on every notification, so it must be cheap: selecting `cart.items.where(...).toList()` creates a new list every time, which is never equal, which defeats the purpose and adds work. Select primitives or derived values with proper equality.
+On every notification from the provider, Provider re-runs each `select` callback registered by dependents and compares the new result with the previous one using `DeepCollectionEquality`. Only dependents whose selected value changed are rebuilt. The callback itself runs on every notification, so it must be cheap: selecting `cart.items.where(...).toList()` builds a new list and compares it element by element each time. That does not cause extra rebuilds when the elements are equal, but it costs O(n) per notification. A new object without `==` does rebuild every time. Select primitives or small values with proper equality.
 
 ## Recap
 

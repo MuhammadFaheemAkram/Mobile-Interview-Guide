@@ -125,8 +125,25 @@ final class Error<T> extends Result<T> {
   final Exception error;
 }
 
+/// The screen can be popped while an action is still running, and
+/// notifyListeners after dispose fails an assert in debug builds.
+mixin DisposeSafe on ChangeNotifier {
+  bool _disposed = false;
+
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}
+
 /// A simplified command modelled on the architecture guide's sample.
-class Command0<T> extends ChangeNotifier {
+class Command0<T> extends ChangeNotifier with DisposeSafe {
   Command0(this._action);
 
   final Future<Result<T>> Function() _action;
@@ -152,7 +169,7 @@ class Command0<T> extends ChangeNotifier {
   }
 }
 
-class BookingViewModel extends ChangeNotifier {
+class BookingViewModel extends ChangeNotifier with DisposeSafe {
   BookingViewModel(this._bookings) {
     load = Command0(_load)..execute();
     confirm = Command0(_confirm);
@@ -172,7 +189,18 @@ class BookingViewModel extends ChangeNotifier {
     return result;
   }
 
-  Future<Result<void>> _confirm() => _bookings.confirm(_booking!.id);
+  Future<Result<void>> _confirm() async {
+    final booking = _booking;
+    if (booking == null) return Result.error(Exception('Nothing to confirm'));
+    return _bookings.confirm(booking.id);
+  }
+
+  @override
+  void dispose() {
+    load.dispose();
+    confirm.dispose();
+    super.dispose();
+  }
 }
 ```
 
@@ -189,7 +217,7 @@ A counter is too trivial, so here is "load a profile and allow refresh" expresse
 
 ```dart
 // 1. ChangeNotifier ViewModel (official guide / Provider)
-class ProfileViewModel extends ChangeNotifier {
+class ProfileViewModel extends ChangeNotifier with DisposeSafe {
   ProfileViewModel(this._repo);
   final ProfileRepository _repo;
   Profile? profile;
@@ -198,9 +226,12 @@ class ProfileViewModel extends ChangeNotifier {
   Future<void> refresh() async {
     loading = true;
     notifyListeners();
-    profile = await _repo.fetch();
-    loading = false;
-    notifyListeners();
+    try {
+      profile = await _repo.fetch(); // a failure goes to the caller
+    } finally {
+      loading = false; // never leave the spinner running
+      notifyListeners();
+    }
   }
 }
 
@@ -223,9 +254,11 @@ class ProfileCubit extends Cubit<ProfileState> {
 
   Future<void> refresh() async {
     try {
-      emit(ProfileLoaded(await _repo.fetch()));
+      final profile = await _repo.fetch();
+      if (isClosed) return; // emit after close throws a StateError
+      emit(ProfileLoaded(profile));
     } on Exception catch (e) {
-      emit(ProfileFailed('$e'));
+      if (!isClosed) emit(ProfileFailed('$e'));
     }
   }
 }
@@ -251,12 +284,12 @@ abstract class _ProfileStore with Store {
 | Testability | Widget tests only | Good if logic is in ViewModels | Excellent (container, overrides) | Excellent (bloc_test) | Weak (global registry) | Good |
 | Scalability | Local only | Medium | High | High | Low to medium | Medium |
 | Learning curve | Trivial | Low | Medium | Medium to high (streams) | Low at first | Medium |
-| Async support | Manual | `FutureProvider`, `StreamProvider` | First-class (`AsyncValue`, retry) | Handlers with transformers | Manual | `ObservableFuture` |
+| Async support | Manual | `FutureProvider`, `StreamProvider` | First-class (`AsyncValue`, retry) | Handlers with transformers | Manual, `StateMixin` | `ObservableFuture` |
 | Built-in DI | None | Yes (tree-scoped) | Yes (graph, overrides) | `RepositoryProvider` only | Yes (global) | None |
 | Rebuild control | Coarse | `select`, `Selector` | `select`, derived providers | `buildWhen`, `BlocSelector` | Automatic (`Obx`) | Automatic (`Observer`) |
 | Concurrency control | None | None | Mutations (experimental), manual | Transformers | None | Manual |
 | Tooling | DevTools | DevTools | `riverpod_lint`, observer | `BlocObserver`, extensions | Limited | Spy, devtools |
-| Ecosystem health 2026 | Framework | Maintenance mode | Active | Active | Inconsistent history | Stable, smaller |
+| Ecosystem health 2026 | Framework | Stable, few releases | Active | Active | Inconsistent history | Stable, smaller |
 
 ### A decision framework
 
@@ -370,7 +403,7 @@ Not if roles are explicit. Using `setState` for local UI state alongside any app
 
 ### Q9. How do signals differ from Riverpod or BLoC?
 
-Signals are fine-grained reactive primitives with automatic dependency tracking: a widget rebuilds only for the signals it read, and computed signals update lazily. There is no DI, no async state model beyond what you build, and no enforced structure. Riverpod is a dependency graph with caching, DI and async state, and BLoC is a structured event-driven pattern. Signals are great for local or small-app reactivity and very efficient; for a large app I would still want the structure and testing story of Riverpod or BLoC around them.
+Signals are fine-grained reactive primitives with automatic dependency tracking: a widget rebuilds only for the signals it read, and computed signals update lazily. The package does include async helpers (`futureSignal`, `AsyncState`), but it has no real DI graph and no enforced structure. Riverpod is a dependency graph with caching, DI and async state, and BLoC is a structured event-driven pattern. Signals are great for local or small-app reactivity and very efficient; for a large app I would still want the structure and testing story of Riverpod or BLoC around them.
 
 ### Q10. What questions do you ask before choosing a solution for an Add-to-App module?
 

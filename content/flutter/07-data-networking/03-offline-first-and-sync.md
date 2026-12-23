@@ -68,7 +68,7 @@ A conflict happens when the same record changed on the device and on the server 
 
 ### Optimistic UI and rollback
 
-Because the UI observes the local database, the user's change appears immediately. That is **optimistic UI**. If the server later rejects the change permanently (validation error, permission denied, conflict resolved as server-wins), the sync engine must undo it locally: restore the server version, mark the record as failed, and tell the user. Each entity therefore carries a **sync status** (`synced`, `pending`, `failed`), which also drives small UI hints like a "waiting to sync" icon.
+Because the UI observes the local database, the user's change appears immediately. That is **optimistic UI**. If a conflict resolves as server-wins, the sync engine writes the server version back. If the server rejects the change permanently (validation error, permission denied), it marks the record as failed and tells the user, who can fix and retry it or discard it (back to the server version). Each entity therefore carries a **sync status** (`synced`, `pending`, `failed`), which also drives small UI hints like a "waiting to sync" icon.
 
 ### Background sync and platform limits
 
@@ -81,9 +81,9 @@ In Flutter, the `workmanager` plugin wraps both: it starts a headless Dart isola
 
 Classify every push failure:
 
-- **Transient** (timeouts, 5xx, connection errors): keep the entry, increase `attempts`, set `nextAttemptAt` with exponential backoff and jitter.
+- **Transient** (timeouts, 408, 429, 5xx, connection errors): keep the entry, increase `attempts`, set `nextAttemptAt` with exponential backoff and jitter.
 - **Auth** (401 after refresh failed): pause sync until the user signs in again.
-- **Permanent** (400 validation, 403, 404 on update, 409 resolved as server-wins): remove the entry, roll back or reconcile the entity, mark it failed, surface it.
+- **Permanent** (400 validation, 403, 404 on update): remove the entry, mark the entity failed, surface it. A 409 goes to conflict resolution, and a 404 on delete counts as done.
 
 Process the outbox **in order per entity**: if "create note" fails transiently, "update note" behind it must wait, otherwise the update reaches the server before the create.
 
@@ -116,7 +116,7 @@ class Outbox extends Table {
   TextColumn get entityId => text()();
   TextColumn get op => textEnum<OutboxOp>()();
   TextColumn get payload => text()(); // JSON snapshot of the change
-  IntColumn get baseVersion => integer()(); // version the user edited
+  IntColumn get baseVersion => integer()(); // server version the change is based on
   TextColumn get idempotencyKey => text().unique()();
   IntColumn get attempts => integer().withDefault(const Constant(0))();
   DateTimeColumn get nextAttemptAt => dateTime().nullable()();
@@ -159,13 +159,24 @@ class NotesRepository {
     return query.watch();
   }
 
-  Future<String> saveNote({String? id, required String title, required String body}) async {
+  /// [baseVersion] is the version an open editor loaded. Without it, a pull that
+  /// lands while the user types would hide the conflict.
+  Future<String> saveNote({
+    String? id,
+    int? baseVersion,
+    required String title,
+    required String body,
+  }) async {
     final noteId = id ?? _uuid.v4();
     final now = DateTime.now().toUtc();
 
     await _db.transaction(() async {
       final existing = await (_db.select(_db.notes)..where((n) => n.id.equals(noteId)))
           .getSingleOrNull();
+      if (existing != null && existing.isDeleted) {
+        // Deleted while the editor was open: saving must not resurrect it silently.
+        throw StateError('Note $noteId was deleted'); // UI offers "save as new note"
+      }
 
       await _db.into(_db.notes).insertOnConflictUpdate(
             NotesCompanion.insert(
@@ -184,7 +195,7 @@ class NotesRepository {
               entityId: noteId,
               op: OutboxOp.upsert,
               payload: jsonEncode({'id': noteId, 'title': title, 'body': body}),
-              baseVersion: existing?.version ?? 0,
+              baseVersion: baseVersion ?? existing?.version ?? 0,
               idempotencyKey: _uuid.v4(), // fixed now, reused on every retry
               createdAt: now,
             ),
@@ -242,12 +253,12 @@ final class PushConflict extends PushOutcome {
 }
 
 final class PushRejected extends PushOutcome {
-  const PushRejected(this.reason); // permanent: 400, 403, 404
+  const PushRejected(this.reason); // permanent: 400, 403, 404 on an update
   final String reason;
 }
 
 final class PushRetryLater extends PushOutcome {
-  const PushRetryLater(); // transient: timeout, 5xx, no connection
+  const PushRetryLater(); // transient: timeout, 408, 429, 5xx, no connection
 }
 
 final class PushUnauthorized extends PushOutcome {
@@ -266,10 +277,22 @@ class SyncService {
   bool _rerunRequested = false;
   Timer? _debounce;
 
-  /// Called after local writes, on resume and on connectivity changes.
+  /// Called after local writes, on resume and by a slow timer.
   void requestSync() {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 500), () => unawaited(syncNow()));
+    _debounce = Timer(const Duration(milliseconds: 500), () async {
+      try {
+        await syncNow();
+      } catch (e, s) {
+        debugPrint('sync failed: $e\n$s'); // nobody awaits this run
+      }
+    });
+  }
+
+  /// The network is back: drop the backoff, or a ready entry could wait 10 minutes.
+  Future<void> retryNow() async {
+    await _db.update(_db.outbox).write(const OutboxCompanion(nextAttemptAt: Value(null)));
+    requestSync();
   }
 
   void dispose() => _debounce?.cancel();
@@ -277,92 +300,98 @@ class SyncService {
   /// Single-flight: concurrent callers share one run; a request during a run
   /// schedules exactly one more run afterwards.
   Future<void> syncNow() {
-    if (_running != null) {
+    final running = _running;
+    if (running != null) {
       _rerunRequested = true;
-      return _running!;
+      return running;
     }
-    return _running = _runLoop().whenComplete(() => _running = null);
+    return _running = _runLoop();
   }
 
   Future<void> _runLoop() async {
-    do {
-      _rerunRequested = false;
-      final canContinue = await _push();
-      if (!canContinue) return; // auth problem: stop until the user signs in
-      await _pull();
-    } while (_rerunRequested);
+    try {
+      do {
+        _rerunRequested = false;
+        final canContinue = await _push();
+        if (!canContinue) return; // auth problem: stop until the user signs in
+        await _pull();
+      } while (_rerunRequested);
+    } finally {
+      // Same synchronous step as the last check, so no request falls in between.
+      _running = null;
+    }
   }
 
   // ---------- push ----------
 
-  /// Sends at most one operation per entity per pass, so an update can never
-  /// overtake its create, and each operation is built on a fresh base version.
+  /// Sends only the oldest queued operation of each entity, so an update can never
+  /// overtake its create, and repeats until nothing is due. An entity that is
+  /// backing off holds up its own later entries, not other entities.
   Future<bool> _push() async {
-    final now = DateTime.now().toUtc();
-    final blocked = <String>{}; // entities whose head entry is not due or failed transiently
-    final handled = <String>{}; // entities that had an entry processed in this pass
-    var moreWork = false;
-
-    final entries = await (_db.select(_db.outbox)
-          ..orderBy([(o) => OrderingTerm.asc(o.id)])
-          ..limit(batchSize))
-        .get();
-
-    for (final entry in entries) {
-      final entityId = entry.entityId;
-      if (blocked.contains(entityId)) continue;
-      if (handled.contains(entityId)) {
-        moreWork = true; // pick it up in the next pass with a fresh base version
-        continue;
-      }
-      final due = entry.nextAttemptAt == null || !entry.nextAttemptAt!.isAfter(now);
-      if (!due) {
-        blocked.add(entityId); // later entries for this entity must wait behind it
-        continue;
-      }
-
-      final outcome = await _api.push(
-        op: entry.op,
-        payload: jsonDecode(entry.payload) as Map<String, dynamic>,
-        baseVersion: entry.baseVersion,
-        idempotencyKey: entry.idempotencyKey,
-      );
-
-      switch (outcome) {
-        case PushAccepted(:final serverNote):
-          await _db.transaction(() async {
-            await _deleteEntry(entry.id);
-            await _applyServerNote(serverNote, fromPush: true);
-          });
-          handled.add(entityId);
-        case PushConflict(:final serverNote):
-          await _db.transaction(() => _resolveConflict(entityId, serverNote));
-          handled.add(entityId);
-        case PushRejected():
-          await _db.transaction(() async {
-            await _deleteEntry(entry.id);
-            await _markFailed(entityId); // UI can offer "discard" or "edit and retry"
-          });
-          handled.add(entityId);
-        case PushRetryLater():
-          await _scheduleRetry(entry);
-          blocked.add(entityId);
-        case PushUnauthorized():
-          return false;
+    while (true) {
+      final heads = await _dueHeads();
+      if (heads.isEmpty) return true;
+      for (final entry in heads) {
+        if (!await _pushOne(entry)) return false;
       }
     }
+  }
 
-    final fullBatch = entries.length == batchSize;
-    if (handled.isNotEmpty && (moreWork || fullBatch)) _rerunRequested = true;
+  Future<List<OutboxEntry>> _dueHeads() {
+    final older = _db.alias(_db.outbox, 'older');
+    final query = _db.select(_db.outbox)
+      ..where((o) => notExistsQuery(
+            _db.select(older)
+              ..where((p) => p.entityId.equalsExp(o.entityId) & p.id.isSmallerThan(o.id)),
+          ))
+      ..where((o) =>
+          o.nextAttemptAt.isNull() |
+          o.nextAttemptAt.isSmallerOrEqualValue(DateTime.now().toUtc()))
+      ..orderBy([(o) => OrderingTerm.asc(o.id)])
+      ..limit(batchSize);
+    return query.get();
+  }
+
+  /// Returns false when the session is no longer valid.
+  Future<bool> _pushOne(OutboxEntry entry) async {
+    final entityId = entry.entityId;
+    final outcome = await _api.push(
+      op: entry.op,
+      payload: jsonDecode(entry.payload) as Map<String, dynamic>,
+      baseVersion: entry.baseVersion,
+      idempotencyKey: entry.idempotencyKey,
+    );
+
+    // The user may have saved again while the request was out, so every branch
+    // looks at what is in the database now.
+    switch (outcome) {
+      case PushAccepted(:final serverNote):
+        await _db.transaction(() async {
+          await _deleteEntry(entry.id);
+          await _applyServerNote(serverNote, fromPush: true);
+        });
+      case PushConflict(:final serverNote):
+        await _db.transaction(() => _resolveConflict(entityId, serverNote));
+      case PushRejected():
+        await _db.transaction(() async {
+          await _deleteEntry(entry.id);
+          await _markFailed(entry); // UI offers "edit and retry" or "discard"
+        });
+      case PushRetryLater():
+        await _scheduleRetry(entry);
+      case PushUnauthorized():
+        return false;
+    }
     return true;
   }
 
   Future<void> _scheduleRetry(OutboxEntry entry) {
     final attempts = entry.attempts + 1;
-    // 2s, 4s, 8s ... capped at 10 minutes, plus jitter.
-    final seconds = min(600, 1 << min(attempts, 10));
+    // 2s, 4s, 8s ... capped at 10 minutes. Half of it is random, so that clients
+    // do not all come back together after an outage.
+    final halfMs = min(600, 1 << min(attempts, 10)) * 500;
     final next = DateTime.now().toUtc().add(
-          Duration(seconds: seconds, milliseconds: Random().nextInt(1000)),
+          Duration(milliseconds: halfMs + Random().nextInt(halfMs)),
         );
     return (_db.update(_db.outbox)..where((o) => o.id.equals(entry.id))).write(
       OutboxCompanion(attempts: Value(attempts), nextAttemptAt: Value(next)),
@@ -372,9 +401,16 @@ class SyncService {
   Future<void> _deleteEntry(int id) =>
       (_db.delete(_db.outbox)..where((o) => o.id.equals(id))).go();
 
-  Future<void> _markFailed(String noteId) =>
-      (_db.update(_db.notes)..where((n) => n.id.equals(noteId)))
-          .write(const NotesCompanion(syncStatus: Value(SyncStatus.failed)));
+  /// Keeps the user's text and flags it. A rejected delete brings the note back.
+  Future<void> _markFailed(OutboxEntry entry) async {
+    if (await _hasOutboxEntry(entry.entityId)) return; // a later edit is still queued
+    await (_db.update(_db.notes)..where((n) => n.id.equals(entry.entityId))).write(
+      NotesCompanion(
+        syncStatus: const Value(SyncStatus.failed),
+        isDeleted: entry.op == OutboxOp.delete ? const Value(false) : const Value.absent(),
+      ),
+    );
+  }
 
   Future<void> _enqueue(String noteId, OutboxOp op, Map<String, Object?> payload, int baseVersion) {
     return _db.into(_db.outbox).insert(
@@ -401,7 +437,8 @@ class SyncService {
         .getSingleOrNull();
 
     if (server.isDeleted) {
-      // Deleted on the server: accept the tombstone and drop the local edit.
+      // Deleted on the server: accept the tombstone and drop the local edit
+      // (tell the user; Q9 has the alternatives).
       await _db.into(_db.notes).insertOnConflictUpdate(
             server.toCompanion(syncStatus: SyncStatus.synced),
           );
@@ -473,6 +510,9 @@ class SyncService {
     final local = await (_db.select(_db.notes)..where((n) => n.id.equals(server.id)))
         .getSingleOrNull();
     if (local != null && local.version > server.version) return; // stale page
+    if (!fromPush && local?.syncStatus == SyncStatus.failed) {
+      return; // keep the rejected text until the user retries or discards it
+    }
 
     await _db.into(_db.notes).insertOnConflictUpdate(
           server.toCompanion(syncStatus: SyncStatus.synced),
@@ -489,7 +529,7 @@ class SyncService {
 }
 ```
 
-The `NoteDto` used above is a freezed DTO with `id`, `title`, `body`, `version`, `updatedAt` and `isDeleted`, plus a `toCompanion` helper that maps it to `NotesCompanion`. `NotesApi.push` maps HTTP outcomes to `PushOutcome` (2xx accepted, 409 conflict with the server record, 400, 403 and 404 rejected, 401 unauthorized after refresh fails, everything transient as retry later). `changesSince` returns `null` on transient failure.
+The `NoteDto` used above is a freezed DTO with `id`, `title`, `body`, `version`, `updatedAt` and `isDeleted`, plus a `toCompanion` helper that maps it to `NotesCompanion`. `NotesApi.push` maps HTTP outcomes to `PushOutcome` (2xx accepted, 409 conflict with the server record, 400, 403 and 404 rejected, but 404 on a delete accepted with a tombstone, 401 unauthorized after the refresh token is rejected, everything transient as retry later). `changesSince` returns `null` on transient failure.
 
 ### Sync sequence
 
@@ -527,21 +567,25 @@ sequenceDiagram
 ```dart
 class SyncTriggers {
   SyncTriggers(this._sync) {
-    // App resumed: sync immediately.
+    _sync.requestSync(); // app start
     _lifecycle = AppLifecycleListener(onResume: _sync.requestSync);
     // Connectivity changed to something other than none: a hint to try again.
     _connectivity = Connectivity().onConnectivityChanged.listen((results) {
-      if (!results.contains(ConnectivityResult.none)) _sync.requestSync();
+      if (!results.contains(ConnectivityResult.none)) unawaited(_sync.retryNow());
     });
+    // While the app is open, nothing else wakes an entry whose backoff has ended.
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) => _sync.requestSync());
   }
 
   final SyncService _sync;
   late final AppLifecycleListener _lifecycle;
   late final StreamSubscription<List<ConnectivityResult>> _connectivity;
+  late final Timer _timer;
 
   void dispose() {
     _lifecycle.dispose();
-    _connectivity.cancel();
+    unawaited(_connectivity.cancel());
+    _timer.cancel();
   }
 }
 
@@ -554,9 +598,9 @@ void syncCallbackDispatcher() {
     try {
       final api = NotesApi(await createBackgroundDio());
       await SyncService(db, api).syncNow();
-      return true; // success
+      return true; // entries that hit a transient failure wait for the next run
     } catch (_) {
-      return false; // ask the OS to retry later
+      return false; // WorkManager retries with backoff; iOS does not
     } finally {
       await db.close();
     }
@@ -591,11 +635,11 @@ Future<void> registerBackgroundSync() async {
 test('a timed-out push is retried with the same idempotency key', () async {
   final db = SyncDatabase(NativeDatabase.memory());
   final api = FakeNotesApi()
-    ..script = [const PushRetryLater(), PushAccepted(serverNote(version: 1))];
+    ..script = [const PushRetryLater(), PushAccepted(serverNote(id: 'n1', version: 1))];
   final sync = SyncService(db, api);
   final repo = NotesRepository(db, sync);
 
-  await repo.saveNote(title: 'Pickup notes', body: 'Gate 3');
+  await repo.saveNote(id: 'n1', title: 'Pickup notes', body: 'Gate 3');
   await sync.syncNow(); // first attempt: transient failure
 
   // Make the entry due again instead of waiting for backoff.
@@ -603,6 +647,7 @@ test('a timed-out push is retried with the same idempotency key', () async {
   await sync.syncNow();
   sync.dispose(); // cancel the debounced sync scheduled by saveNote
 
+  expect(api.receivedKeys, hasLength(2));
   expect(api.receivedKeys.toSet(), hasLength(1)); // same key both times
   expect(await db.select(db.outbox).get(), isEmpty);
   final note = await db.select(db.notes).getSingle();
@@ -635,7 +680,7 @@ test('a timed-out push is retried with the same idempotency key', () async {
 
 ### Q1. What does offline-first mean and how is it different from caching?
 
-Offline-first means the local database is the source of truth for the UI and writes succeed locally without the network, with a sync engine reconciling later. Caching only makes reads faster or available offline. The difference is writes: offline-first needs a durable outbox, idempotent replay, ordering guarantees and conflict resolution, so a change made in a tunnel survives the app being killed and reaches the server exactly once.
+Offline-first means the local database is the source of truth for the UI and writes succeed locally without the network, with a sync engine reconciling later. Caching only makes reads faster or available offline. The difference is writes: offline-first needs a durable outbox, idempotent replay, ordering guarantees and conflict resolution, so a change made in a tunnel survives the app being killed and is applied on the server exactly once.
 
 ### Q2. Explain the outbox pattern.
 
@@ -659,7 +704,7 @@ A single server version detects that someone else changed the record since you r
 
 ### Q7. How do you implement optimistic UI with rollback in an offline-first app?
 
-The write goes to the local database with status pending, and the UI, which observes the database, shows it immediately. When the push succeeds, the status becomes synced and the server version is stored. If the server rejects it permanently or a conflict resolves as server-wins, the sync engine writes the server version back (or removes the local-only record), marks it failed, and the UI shows a message with options to retry or discard. The UI code never handles rollback itself; it just renders what the database says.
+The write goes to the local database with status pending, and the UI, which observes the database, shows it immediately. When the push succeeds, the status becomes synced and the server version is stored. If a conflict resolves as server-wins, the sync engine writes the server version back. If the server rejects the change permanently, the engine keeps the user's text, marks the record failed, and the UI offers to retry or discard (discard restores the server version or removes the local-only record). The UI code never handles rollback itself; it just renders what the database says.
 
 ### Q8. How do you run sync in the background on iOS and Android from Flutter?
 
@@ -671,7 +716,7 @@ It is a delete-versus-edit conflict, and the product decides the rule. Options: 
 
 ### Q10. How do you guarantee the order of operations?
 
-Process the outbox by insertion order (an autoincrement ID), and if an entry for an entity fails transiently, skip later entries for the same entity in that run so an update never overtakes its create. Independent entities can proceed. Optionally coalesce operations per entity before sending (several updates collapse into one, create then delete cancels out) to reduce traffic, but only if the server semantics allow it.
+Process the outbox by insertion order (an autoincrement ID), and if an entry for an entity fails transiently, skip later entries for the same entity in that run so an update never overtakes its create. Independent entities can proceed. Optionally coalesce operations per entity before sending (several updates collapse into one, create then delete cancels out) to reduce traffic, but only entries that have never been sent: one that timed out may already be applied, so its body and key are frozen.
 
 ### Q11. How do you test an offline-first sync engine?
 

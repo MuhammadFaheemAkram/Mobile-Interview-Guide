@@ -15,7 +15,7 @@ A senior answer explains why `onTap` is delayed when `onDoubleTap` is also set, 
 
 ### Form and FormField
 
-`Form` is a `StatefulWidget` whose `FormState` keeps a registry of descendant `FormFieldState`s. Each `FormField<T>` registers itself when built and unregisters when disposed. `FormState` offers:
+`Form` is a `StatefulWidget` whose `FormState` keeps a registry of descendant `FormFieldState`s. Each `FormField<T>` registers itself when built and unregisters when it leaves the tree. `FormState` offers:
 
 - `validate()`: calls every field's `validator`, shows error text, and returns `true` if all pass.
 - `save()`: calls every field's `onSaved`.
@@ -23,7 +23,7 @@ A senior answer explains why `onTap` is delayed when `onDoubleTap` is also set, 
 
 You reach the `FormState` with a `GlobalKey<FormState>` or `Form.of(context)` from a descendant. `TextFormField` is a `FormField<String>` that builds a `TextField` and wires its value and error text.
 
-`autovalidateMode` controls when errors appear: `disabled` (only on `validate()`), `always`, `onUserInteraction` (after the field has changed), `onUnfocus` (when the field loses focus) and `onUserInteractionIfError` (re-validates on each change only while the field already shows an error). A good default is to validate everything on submit, then switch to `onUserInteraction` so errors clear as the user fixes them.
+`autovalidateMode` controls when errors appear: `disabled` (only on `validate()`), `always`, `onUserInteraction` (after the field has changed), `onUnfocus` (when the field loses focus) and `onUserInteractionIfError` (re-validates on each change only while the field already shows an error). The scope matters: set on the `Form`, `onUserInteraction` validates every field as soon as any one changes; set on a single field, it validates only that field. A good default is to validate everything on submit, then switch to `onUserInteraction` so errors clear as the user fixes them.
 
 `FormField<T>` is generic, so non-text inputs (a date, a vehicle type, a terms checkbox) can participate in the same validation by building any UI from the `FormFieldState<T>` and calling `didChange`.
 
@@ -43,7 +43,7 @@ Focus is a tree of **FocusNode**s parallel to the widget tree. **FocusScope** no
 - `focusNode.requestFocus()` focuses a field and, for text fields, opens the keyboard.
 - `FocusManager.instance.primaryFocus?.unfocus()` (or `FocusScope.of(context).unfocus()`) closes it.
 - `textInputAction: TextInputAction.next` with `FocusScope.of(context).nextFocus()` moves through fields using the current `FocusTraversalPolicy`. `FocusTraversalGroup` and `FocusTraversalOrder` customise the order.
-- `TextField.onTapOutside` (backed by `TapRegion`) dismisses the keyboard when the user taps elsewhere.
+- `TextField.onTapOutside` (backed by `TapRegion`) is called when the user taps elsewhere; unfocus there to close the keyboard, because by default a touch outside does not unfocus on Android and iOS.
 - `AutofillGroup` plus `autofillHints` lets the platform's password managers and address autofill fill fields.
 - `Shortcuts`, `Actions` and `Intent`s (or `CallbackShortcuts`) handle hardware keyboard shortcuts on tablets and desktop.
 
@@ -94,7 +94,7 @@ Typical competitors: a tap recognizer rejects when the pointer moves more than t
 | Widget | Level | Arena | Visual feedback | Notes |
 | --- | --- | --- | --- | --- |
 | `Listener` | Raw pointer events | No | None | Sees every down, move, up, cancel and signal on its hit path, even when another widget wins the gesture |
-| `GestureDetector` | Recognized gestures | Yes | None | Creates recognizers only for the callbacks you pass; no semantics or focus by default beyond tap actions |
+| `GestureDetector` | Recognized gestures | Yes | None | Creates recognizers only for the callbacks you pass; adds semantics actions for tap, long press and drags, but no focus, hover or keyboard activation |
 | `InkWell` / `InkResponse` | Recognized gestures | Yes | Material ink splash and highlight | Needs a `Material` ancestor; adds hover, focus, mouse cursor and semantics handling |
 | `RawGestureDetector` | Custom recognizers | Yes | None | Takes a map of recognizer factories; how you plug in custom recognizers |
 
@@ -162,6 +162,7 @@ class _SignUpFormState extends State<SignUpForm> {
   }
 
   Future<void> _submit() async {
+    if (_submitting) return; // also covers the keyboard's done action
     if (!_formKey.currentState!.validate()) {
       // After the first failed submit, re-validate as the user types.
       setState(() => _mode = AutovalidateMode.onUserInteraction);
@@ -171,6 +172,11 @@ class _SignUpFormState extends State<SignUpForm> {
     setState(() => _submitting = true);
     try {
       await widget.onSubmit(_email.text.trim(), _phone.text);
+    } on Exception {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not create the account')),
+      );
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
@@ -181,7 +187,7 @@ class _SignUpFormState extends State<SignUpForm> {
     return Form(
       key: _formKey,
       autovalidateMode: _mode,
-      // AbsorbPointer blocks edits and double submits while busy.
+      // Blocks taps while busy, not keyboard input: _submit has its own guard.
       child: AbsorbPointer(
         absorbing: _submitting,
         child: AutofillGroup(
@@ -323,7 +329,7 @@ class DigitGroupingFormatter extends TextInputFormatter {
 ### Hit test behaviour in practice
 
 ```dart
-// Without opaque, only the Icon and Text pixels are tappable,
+// Without opaque, only the Icon and Text boxes are tappable,
 // not the padding or the empty space between them.
 GestureDetector(
   behavior: HitTestBehavior.opaque,
@@ -369,6 +375,7 @@ ListView.builder(
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text('${place.name} removed'),
+            persist: false, // with an action, the default is to stay on screen
             action: SnackBarAction(
               label: 'Undo',
               onPressed: () => controller.insert(i, place),
@@ -431,7 +438,7 @@ This is a well-known trick, but it bypasses the arena's contract. For "observe a
 > A `GestureDetector` around a `Row` with padding only reacts on the icon and text. Its default behaviour with a child is `deferToChild`, and padding and empty space hit nothing. Set `behavior: HitTestBehavior.opaque`.
 
 > [!WARNING]
-> `InkWell` with no visible ripple: either there is no `Material` ancestor, or an opaque `Container` with a colour sits between the `Material` and the `InkWell`, painting over the ink. Put the colour on the `Material` (or `Ink`) and the `InkWell` inside it.
+> `InkWell` with no visible ripple: an opaque `Container` with a colour sits between the `Material` and the `InkWell`, or inside the `InkWell`, painting over the ink. (With no `Material` ancestor at all, debug builds throw "No Material widget found".) Put the colour on the `Material` (or `Ink`) and the `InkWell` inside it.
 
 > [!WARNING]
 > Setting `controller.text = formatted` inside a listener to reformat input moves the cursor to the end and can loop. Use a `TextInputFormatter`, or set `controller.value` with an explicit selection.
@@ -447,7 +454,7 @@ This is a well-known trick, but it bypasses the arena's contract. For "observe a
 
 ### Q2. What are the AutovalidateMode options and which would you choose?
 
-`disabled` validates only when you call `validate()`; `always` validates on every build, showing errors before the user has typed; `onUserInteraction` validates a field after it changes; `onUnfocus` validates when focus leaves the field; `onUserInteractionIfError` re-checks on each change only while an error is showing. For most forms I validate on submit first, so users are not shouted at while typing, then switch the form to `onUserInteraction` so errors disappear as they are fixed. For long forms, `onUnfocus` per field gives earlier feedback without being noisy.
+`disabled` validates only when you call `validate()`; `always` validates on every build, showing errors before the user has typed; `onUserInteraction` validates a field after it changes (set on the `Form`, a change in one field validates all of them); `onUnfocus` validates when focus leaves the field; `onUserInteractionIfError` re-checks on each change only while an error is showing. For most forms I validate on submit first, so users are not shouted at while typing, then switch the form to `onUserInteraction` so errors disappear as they are fixed. For long forms, `onUnfocus` per field gives earlier feedback without being noisy.
 
 ### Q3. What is the lifecycle of a TextEditingController and a FocusNode?
 
@@ -483,7 +490,7 @@ Both stop their children from receiving pointer events. `AbsorbPointer` is still
 
 ### Q11. A horizontal carousel inside a vertical list: why does it sometimes not scroll, and how do you fix conflicts?
 
-The vertical list's drag recognizer and the carousel's horizontal one both join the arena; each accepts only when movement exceeds the slop along its own axis, so a mostly horizontal swipe should go to the carousel. Problems appear when a widget uses a pan recognizer (both axes) or a custom detector that accepts too early, stealing the gesture from the list. Fix by using axis-specific drag callbacks, letting the scrollables handle their own axes, and not wrapping scrollables in pan detectors. For true nested same-axis scrolling, use `NestedScrollView` or coordinate with `ScrollController`s rather than fighting the arena.
+The vertical list's drag recognizer and the carousel's horizontal one both join the arena; each accepts only when movement exceeds the slop along its own axis, so a mostly horizontal swipe should go to the carousel. Problems appear when a child uses a pan recognizer (both axes) or a custom recognizer that accepts too early. Pan needs twice the slop (36 logical pixels against 18 for touch), so it loses straight drags to a scrollable on that axis but can still take some diagonal ones, which feels random; an eager recognizer steals every drag. Fix by using axis-specific drag callbacks, letting the scrollables handle their own axes, and not wrapping scrollables in pan detectors. For true nested same-axis scrolling, use `NestedScrollView` or coordinate with `ScrollController`s rather than fighting the arena.
 
 ### Q12. How does Dismissible work and what are its common mistakes?
 
@@ -494,11 +501,11 @@ It runs a drag recognizer in the configured direction, slides the child with the
 When a gesture is not expressible with the built-ins: a long press followed by a drag with custom thresholds, a two-finger swipe, or a gesture that must coexist with a scroll in a specific way. You extend `OneSequenceGestureRecognizer` (or `MultiDragGestureRecognizer` for multi-pointer drags), track pointers in `handleEvent`, and call `resolve(accepted)` or `resolve(rejected)` at the right moment, registering it through `RawGestureDetector`. Smaller variations, like still firing after losing the arena, can override `rejectGesture` on an existing recognizer, but they should be used carefully because they break the expectation that one gesture has one owner.
 
 > [!SENIOR]
-> In a production app, forms are a product of the architecture, not only of widgets. Validation rules belong in plain, unit-tested Dart shared by UI and domain; server-side errors map back to fields by key; field state lives in a view model so it survives configuration changes and is testable without widgets; and analytics on form abandonment tells you which field is hurting conversion. For gestures, the senior concern is consistency and accessibility: every custom gesture needs a non-gesture alternative (a button or a semantics action), because screen reader users cannot perform swipes the way sighted users do.
+> In a production app, forms are a product of the architecture, not only of widgets. Validation rules belong in plain, unit-tested Dart shared by UI and domain; server-side errors map back to fields by key; field state lives in a view model so it can outlive the widget and is testable without it; and analytics on form abandonment tells you which field is hurting conversion. For gestures, the senior concern is consistency and accessibility: every custom gesture needs a non-gesture alternative (a button or a semantics action), because screen reader users cannot perform swipes the way sighted users do.
 
 ### Q14. A checkout screen sometimes submits twice and users are charged twice. How do you prevent it on the client?
 
-Make submission idempotent and single-flight. Disable the button while a request is in flight (`onPressed: null`) and wrap the form in `AbsorbPointer` so the keyboard's done action or a double tap cannot submit again. Keep the in-flight state in the view model, not only in the button, so any trigger checks it. Generate an idempotency key per checkout attempt on the client and send it with the request, so the backend can recognise a retry and not charge twice even if the network retries. Show a clear loading state and handle the result once, checking `mounted` before navigating.
+Make submission idempotent and single-flight. Disable the button while a request is in flight (`onPressed: null`), and have the submit method itself return early while one is running. `AbsorbPointer` stops taps, but not the keyboard's done action or a hardware Enter key. Keep the in-flight state in the view model, not only in the button, so any trigger checks it. Generate an idempotency key per checkout attempt, save it before the first send and reuse the same key on every retry, so the backend does not charge twice. After a timeout the outcome is unknown: show "checking your payment" and ask the server for the status, never "failed, try again" with a new key. Show a clear loading state and handle the result once, checking `mounted` before navigating.
 
 ## Problem solving
 

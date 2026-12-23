@@ -17,9 +17,10 @@ Current platform status (Flutter 3.50):
 |---|---|---|---|
 | iOS | Impeller only | Metal | None; Skia is no longer available on iOS |
 | Android API 29+ with Vulkan | Impeller (default) | Vulkan | Manifest flag or `--no-enable-impeller` |
-| Android without Vulkan or older API levels | Legacy OpenGL ES renderer | OpenGL ES | Automatic fallback |
-| macOS | Impeller (default since 3.47) | Metal | |
-| Windows, Linux | Impeller (default since 3.47) | Platform GPU backends | |
+| Android API 29+ without usable Vulkan | Impeller (automatic fallback) | OpenGL ES | Same as above |
+| Android below API 29 | Skia | OpenGL ES | Not needed; Impeller is not used there |
+| macOS | Impeller (default since 3.47) | Metal | `FLTEnableImpeller` in `Info.plist` or `--no-enable-impeller`, for now |
+| Windows, Linux | Impeller (default since 3.47) | OpenGL (through ANGLE on Windows) | A setting in the native runner or `--no-enable-impeller`, for now |
 | Web | Skia via CanvasKit, or skwasm | WebGL / Wasm | Impeller is not used on the web |
 
 ## How it works under the hood
@@ -74,8 +75,8 @@ The trade-off: Impeller had to re-implement Skia's long tail of features and qui
 ### Backends and current status
 
 - **iOS and macOS**: Metal. On iOS Impeller is the only renderer; the old opt-out no longer exists.
-- **Android**: Vulkan on API 29 and above when the device supports it. Devices without suitable Vulkan support, or on older API levels, fall back automatically to the legacy OpenGL ES renderer. You do not need to configure this.
-- **Desktop**: Impeller is the default on macOS, Windows and Linux since Flutter 3.47.
+- **Android**: Vulkan on API 29 and above when the device supports it. Devices on API 29+ without suitable Vulkan support fall back automatically to Impeller's OpenGL ES backend, and devices below API 29 still use the legacy Skia renderer on OpenGL ES. You do not need to configure this.
+- **Desktop**: Impeller is the default on macOS, Windows and Linux since Flutter 3.47. An opt-out still exists there, but the Flutter docs say it will be removed.
 - **Web**: still Skia, through CanvasKit (Skia compiled to WebAssembly) or skwasm. Impeller does not run on the web.
 
 Opting out on Android, for example while you report a rendering bug:
@@ -121,7 +122,7 @@ Render target switches are among the most expensive operations on mobile GPUs. F
 
 | Widget or setting | Why it may need a layer | Cheaper alternative |
 |---|---|---|
-| `Opacity` over complex children | Children must be composed first, then faded as a group | `FadeTransition` and `AnimatedOpacity` use an opacity layer efficiently; for a single image or colour, apply alpha to the paint (`color.withValues(alpha: ...)`, `Image` `opacity`) |
+| `Opacity` over complex children | Children must be composed first, then faded as a group | For a single image or colour, apply alpha to the paint (`color.withValues(alpha: ...)`, `Image` `opacity`). `FadeTransition` and `AnimatedOpacity` avoid rebuilds and repaints, but pay the same raster cost while partly transparent |
 | `ShaderMask`, `ColorFiltered` | Effect applies to the composited result | Bake the effect into assets, or apply to a single image |
 | `BackdropFilter` | Reads and filters what is behind | Limit the area with a `ClipRect`; avoid animating it |
 | `Clip.antiAliasWithSaveLayer` | Explicit save layer for perfect edges | `Clip.antiAlias` or `Clip.hardEdge` |
@@ -132,12 +133,12 @@ Render target switches are among the most expensive operations on mobile GPUs. F
 
 ### Diagnosing raster jank
 
-A practical workflow, always on a **real device in profile mode** (`flutter run --profile`), never in debug or on an emulator:
+A practical workflow, with every measurement taken on a **real device in profile mode** (`flutter run --profile`), never in debug or on an emulator:
 
 1. **Performance overlay** (`showPerformanceOverlay: true` on the app, or the DevTools toggle) shows the UI and raster graphs live. Red bars in the raster graph point to drawing cost.
 2. **DevTools Performance view**: select a janky frame and inspect the raster thread events in the timeline. Look for unexpectedly long rasterization and many offscreen passes.
-3. **Bisect the widget tree**: framework debug flags such as `debugDisableOpacityLayers`, `debugDisableClipLayers` and `debugDisablePhysicalShapeLayers` (from `package:flutter/rendering.dart`) temporarily turn effects off. If the raster time drops, you found the expensive effect.
-4. **Check images**: DevTools "Highlight oversized images" (`debugInvertOversizedImages`) inverts images decoded far larger than displayed.
+3. **Bisect the widget tree**: framework debug flags such as `debugDisableOpacityLayers`, `debugDisableClipLayers` and `debugDisablePhysicalShapeLayers` (from `package:flutter/rendering.dart`) temporarily turn layer effects off. They work **only in debug builds** (they are read inside asserts), so use them to find which effects are on screen, then remove the suspect in code and compare raster times in profile mode.
+4. **Check images**: DevTools "Highlight oversized images" (`debugInvertOversizedImages`) inverts images decoded far larger than displayed (also debug builds only).
 5. **Use platform GPU tools** for deep dives: Xcode's Metal frame capture on iOS, Android GPU Inspector or Perfetto on Android. Impeller labels its passes, so these tools show which Flutter operation produced which GPU work.
 6. **Fix and re-measure**: remove or shrink the effect, replace `Opacity` with alpha in paints, add `cacheWidth` to images, limit blur area, or move a frequently repainting region behind a `RepaintBoundary` so static content is not re-rasterized.
 
@@ -146,7 +147,7 @@ flowchart TD
   A["Janky frame in profile mode"] --> B{"Which bar is long?"}
   B -->|"UI"| C["Dart cost: build, layout, sync work. See performance topic"]
   B -->|"Raster"| D["Drawing cost"]
-  D --> E["Disable opacity, clip and shape layers one by one"]
+  D --> E["Find effects with debug-build layer flags, confirm in profile"]
   E --> F["Check oversized images"]
   F --> G["Inspect GPU passes with Metal capture or AGI"]
   G --> H["Remove saveLayer sources, limit blurs, resize images"]
@@ -275,7 +276,7 @@ Image.asset(
 );
 
 // Animated fades: FadeTransition updates only the OpacityLayer's alpha each
-// frame; the child is not rebuilt or repainted.
+// frame; the child is not rebuilt or repainted (the raster blend still costs).
 FadeTransition(opacity: animation, child: const ExpensiveCard());
 ```
 
@@ -297,7 +298,9 @@ class Avatar extends StatelessWidget {
         width: 48,
         height: 48,
         fit: BoxFit.cover,
-        cacheWidth: (48 * dpr).round(), // Saves decode time, memory and GPU upload.
+        // Saves decode time, memory and GPU upload. Fine for square or portrait
+        // photos; a wide photo needs cacheHeight instead or `cover` upscales it.
+        cacheWidth: (48 * dpr).round(),
       ),
     );
   }
@@ -308,6 +311,8 @@ class Avatar extends StatelessWidget {
 
 ```dart
 import 'dart:ui' as ui;
+
+import 'package:material_ui/material_ui.dart';
 
 class FrostedBar extends StatelessWidget {
   const FrostedBar({super.key, required this.child});
@@ -349,7 +354,7 @@ class FrostedBar extends StatelessWidget {
 
 ### Q1. What is Impeller and why did Flutter build it?
 
-Impeller is Flutter's own renderer, replacing Skia on mobile and desktop. It was built to remove shader compilation jank: Skia generated and compiled shaders at runtime the first time a drawing combination appeared, causing dropped frames in first-run animations. Impeller precompiles a fixed set of shaders when the engine is built and creates pipeline state up front, so frame times are predictable. It targets Metal and Vulkan directly and is instrumented for platform GPU tools.
+Impeller is Flutter's own renderer, replacing Skia on mobile and desktop. It was built to remove shader compilation jank: Skia generated and compiled shaders at runtime the first time a drawing combination appeared, causing dropped frames in first-run animations. Impeller precompiles a fixed set of shaders when the engine is built and creates pipeline state up front, so frame times are predictable. It targets Metal and Vulkan directly, with an OpenGL ES backend as fallback, and is instrumented for platform GPU tools.
 
 ### Q2. Explain shader compilation jank.
 
@@ -357,7 +362,7 @@ GPUs need compiled shader programs for each kind of drawing. Skia generated new 
 
 ### Q3. What is the current Impeller status per platform?
 
-iOS: Impeller only, on Metal, no opt-out. Android: default on API 29+ devices with Vulkan; devices without Vulkan or on older API levels fall back to the legacy OpenGL ES renderer automatically; you can opt out with the `EnableImpeller` manifest flag or `--no-enable-impeller`. macOS, Windows and Linux: default since 3.47. Web: not used; web renders with CanvasKit or skwasm.
+iOS: Impeller only, on Metal, no opt-out. Android: default on API 29+ devices with Vulkan; API 29+ devices without usable Vulkan fall back automatically to Impeller on OpenGL ES, and devices below API 29 still use Skia; you can opt out with the `EnableImpeller` manifest flag or `--no-enable-impeller`. macOS, Windows and Linux: default since 3.47, with an opt-out that is due to be removed. Web: not used; web renders with CanvasKit or skwasm.
 
 ### Q4. How do you disable Impeller on Android, and when would you?
 
@@ -373,11 +378,11 @@ Run in profile mode on a real device and look at the performance overlay or the 
 
 ### Q7. Walk me through diagnosing raster jank.
 
-Reproduce in profile mode on a low-end device. Confirm the raster bar is the problem. Inspect the frame's raster events in DevTools. Toggle `debugDisableOpacityLayers`, `debugDisableClipLayers` and `debugDisablePhysicalShapeLayers` to see which effect is responsible. Highlight oversized images. For deep cases capture a GPU frame with Xcode or Android GPU Inspector, where Impeller's labels show the expensive pass. Fix by removing save layers, bounding blurs, resizing images, and isolating repainting regions, then re-measure.
+Reproduce in profile mode on a low-end device. Confirm the raster bar is the problem. Inspect the frame's raster events in DevTools. In a debug build, toggle `debugDisableOpacityLayers`, `debugDisableClipLayers` and `debugDisablePhysicalShapeLayers` and highlight oversized images to find suspects (these tools do nothing in profile mode), then remove a suspect in code and compare raster times in profile. For deep cases capture a GPU frame with Xcode or Android GPU Inspector, where Impeller's labels show the expensive pass. Fix by removing save layers, bounding blurs, resizing images, and isolating repainting regions, then re-measure.
 
 ### Q8. Why is Opacity sometimes expensive, and what do you use instead?
 
-`Opacity` applies alpha to its whole subtree as a group, which may need an offscreen layer and recomposition each frame. For a single image or shape, put the alpha in the paint or use `Image`'s `opacity` parameter. For animations, use `FadeTransition` or `AnimatedOpacity`, which only update the `OpacityLayer`'s alpha without rebuilding or repainting the child. And `Opacity` at exactly 0 or 1 is optimized away, so the cost is in the in-between values.
+`Opacity` applies alpha to its whole subtree as a group, which may need an offscreen layer and recomposition each frame. For a single image or shape, put the alpha in the paint or use `Image`'s `opacity` parameter. For animations, use `FadeTransition` or `AnimatedOpacity`, which only update the `OpacityLayer`'s alpha without rebuilding or repainting the child; that saves UI-thread work, while the raster thread still blends the group each frame. And `Opacity` at exactly 0 or 1 is optimized away, so the cost is in the in-between values.
 
 ### Q9. How do custom fragment shaders work in Flutter?
 
@@ -385,7 +390,7 @@ You write GLSL in a `.frag` file using Flutter's runtime effect header, declare 
 
 ### Q10. Does Impeller change anything for app developers?
 
-Mostly no: the framework API is identical. What changes is that first-run jank disappears, SkSL warm-up becomes irrelevant, some rendering edge cases may look slightly different (worth golden tests on real devices), and profiling uses different engine internals. Teams that relied on Skia-only debugging habits need to update their workflow.
+Mostly no: the framework API is identical. What changes is that first-run shader jank disappears, SkSL warm-up becomes irrelevant, some rendering edge cases may look slightly different (worth golden tests on real devices), and profiling uses different engine internals. Teams that relied on Skia-only debugging habits need to update their workflow.
 
 ### Q11. Why does the web still use Skia?
 
@@ -403,9 +408,9 @@ A preview API that exposes Impeller's low-level rendering primitives to Dart: bu
 - The renderer turns the layer tree into GPU commands on the raster thread.
 - Skia compiled shaders at runtime, causing first-run jank; SkSL warm-up was a brittle workaround.
 - Impeller precompiles a fixed shader set and builds pipelines up front: predictable frames.
-- iOS: Impeller only (Metal). Android: Impeller on API 29+ with Vulkan, legacy OpenGL ES fallback, manifest opt-out. Desktop: default since 3.47. Web: Skia (CanvasKit) or skwasm.
+- iOS: Impeller only (Metal). Android: Impeller on API 29+ (Vulkan, else OpenGL ES), Skia below API 29, manifest opt-out. Desktop: default since 3.47. Web: Skia (CanvasKit) or skwasm.
 - `saveLayer` means an offscreen target and costly render target switches; watch `Opacity`, masks, filters and save-layer clips.
 - Diagnose in profile mode on real devices; check which thread is slow before optimizing.
-- Debug layer flags, oversized-image highlighting and platform GPU tools find raster costs.
+- Layer flags and oversized-image highlighting (debug builds only) find suspects; profile mode and platform GPU tools confirm the cost.
 - Fragment shaders are compiled at build time and loaded with `FragmentProgram`.
 - Flutter GPU is a preview, low-level rendering API.

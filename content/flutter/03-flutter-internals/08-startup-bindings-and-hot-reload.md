@@ -82,8 +82,8 @@ class WidgetsFlutterBinding extends BindingBase
 | Mixin | Responsibility | Key members |
 |---|---|---|
 | `GestureBinding` | Receives pointer data from the engine, runs hit tests, dispatches events, owns the gesture arena | `pointerRouter`, `gestureArena`, `hitTestInView` |
-| `SchedulerBinding` | Frame scheduling and phases, transient and post-frame callbacks, task priorities | `scheduleFrame`, `addPostFrameCallback`, `schedulerPhase` |
-| `ServicesBinding` | Platform messaging, system channels, lifecycle state, keyboard, restoration, license registry | `defaultBinaryMessenger`, `lifecycleState`, `restorationManager` |
+| `SchedulerBinding` | Frame scheduling and phases, transient and post-frame callbacks, task priorities, current lifecycle state | `scheduleFrame`, `addPostFrameCallback`, `schedulerPhase`, `lifecycleState` |
+| `ServicesBinding` | Platform messaging, system channels, lifecycle messages, keyboard, restoration, license registry | `defaultBinaryMessenger`, `keyboard`, `restorationManager` |
 | `PaintingBinding` | Image cache and image decoding, system font changes | `imageCache`, `instantiateImageCodecWithSize` |
 | `SemanticsBinding` | Accessibility features and semantics enablement | `accessibilityFeatures`, `ensureSemantics` |
 | `RendererBinding` | Pipeline owners and render views, the render part of `drawFrame`, first frame control | `rootPipelineOwner`, `deferFirstFrame`, `allowFirstFrame` |
@@ -108,7 +108,7 @@ Tests use different bindings: `TestWidgetsFlutterBinding.ensureInitialized()` in
 
 - Plugins and platform channels: `Firebase.initializeApp()`, `SharedPreferences.getInstance()`, `path_provider`, secure storage, reading build flavor info from native code.
 - `SystemChrome.setPreferredOrientations` or `SystemChrome.setSystemUIOverlayStyle` before the first frame.
-- Image cache configuration, licence registration, or anything touching `ServicesBinding.instance`.
+- Image cache configuration, or anything touching `ServicesBinding.instance`.
 - Calling `deferFirstFrame` before `runApp`.
 
 Without it, the first platform call fails with an error telling you the binding has not been initialized, because there is no binary messenger to send the message.
@@ -135,8 +135,12 @@ Future<void> main() async {
 
   runApp(const AppRoot()); // Tree builds; frames are not shown yet.
 
-  await AppBootstrap.loadEssentials(); // Remote config, session restore.
-  binding.allowFirstFrame(); // First frame goes to the engine; splash is removed.
+  try {
+    await AppBootstrap.loadEssentials(); // Remote config, session restore.
+  } finally {
+    // Always release it: if loading throws, the splash must not stay forever.
+    binding.allowFirstFrame(); // First frame goes to the engine; splash is removed.
+  }
 }
 ```
 
@@ -181,7 +185,7 @@ What hot reload does **not** pick up, and why:
 | Change | Why hot reload misses it | What to do |
 |---|---|---|
 | Code in `initState`, constructors of existing objects, or `main()` | That code already ran; reload only rebuilds | Hot restart, or trigger the code path again |
-| Initializers of global variables and static fields | They are treated as state: already initialized values are kept | Hot restart |
+| Initializers of global variables and static fields | They are treated as state: already initialized values are kept (changed `const` values do reload) | Hot restart |
 | Changing an enum to a class or a class to an enum | The VM cannot convert existing instances | Hot restart |
 | Changing generic type parameters of a class | Existing instances' type arguments cannot be migrated | Hot restart |
 | Native code (Kotlin, Swift, Objective-C, Gradle, Podfile, Package.swift, manifest, Info.plist) | Not Dart; needs a native rebuild | Full restart (stop and run again) |
@@ -210,7 +214,7 @@ What hot reload does **not** pick up, and why:
 | Hot reload | Yes | No | No |
 | VM service and service extensions | All, including debug painting and the widget inspector | Enabled for performance tracing: timeline, performance overlay, frame timings | Disabled |
 | Performance | Slow; not representative | Close to release, plus tracing overhead | Fastest |
-| Devices | Simulators, emulators and devices | Real devices only (not simulators or emulators) | Devices and stores |
+| Devices | Simulators, emulators and devices | Real devices (the iOS Simulator cannot run it, and emulator numbers mean nothing) | Devices and stores |
 | Typical use | Development | Measuring performance, DevTools profiling | Shipping |
 | Constant | `kDebugMode` | `kProfileMode` | `kReleaseMode` |
 
@@ -261,12 +265,13 @@ Future<void> main() async {
 
   await SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
-  // Only what the first screen needs blocks the first frame.
+  // Only what the first screen needs blocks the first frame. load() must time out
+  // and fall back to defaults: if it throws here, runApp never runs.
   final config = await AppConfig.load();
 
   runApp(App(config: config));
 
-  // Non-critical work after the first frame is on screen.
+  // Non-critical work after the first frame has been built.
   binding.addPostFrameCallback((_) {
     unawaited(Analytics.start());
     unawaited(RemoteConfig.refreshInBackground());
@@ -320,9 +325,9 @@ import 'dart:isolate';
 
 import 'package:flutter/services.dart';
 
-Future<void> parseInBackground() async {
+Future<ParsedData> parseInBackground() {
   final token = RootIsolateToken.instance!; // Only available on the root isolate.
-  await Isolate.run(() async {
+  return Isolate.run(() async {
     // Gives this isolate a binary messenger so plugins and channels work.
     BackgroundIsolateBinaryMessenger.ensureInitialized(token);
     final raw = await const MethodChannel('com.example/storage').invokeMethod<String>('read');
@@ -334,7 +339,7 @@ Future<void> parseInBackground() async {
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "I changed a constant and hot reload ignored it, so hot reload is broken." Global and static initializers are state that was already initialized; hot reload keeps it. Hot restart reruns `main` and reinitializes globals. Knowing which changes need a restart is the expected answer.
+> "I changed a global variable's initial value and hot reload ignored it, so hot reload is broken." Global and static variables are state that was already initialized; hot reload keeps it. (A changed `const` value does reload, because it is treated as an alias, not as state.) Hot restart reruns `main` and reinitializes globals. Knowing which changes need a restart is the expected answer.
 
 > [!TRAP]
 > "Profile my app in debug mode with DevTools." Debug mode numbers are meaningless for performance: JIT, asserts and debug checks dominate. Use profile mode on a real device.
@@ -378,7 +383,7 @@ Hot reload swaps code into the running isolate and keeps Dart state. Hot restart
 
 ### Q9. Compare debug, profile and release modes.
 
-Debug: JIT, asserts on, all service extensions, hot reload, slow, runs on simulators and emulators. Profile: AOT, asserts off, service protocol kept for tracing and DevTools performance tools, real devices only, used to measure performance. Release: AOT, asserts off, no service protocol, fully optimized and tree shaken, optionally obfuscated, used for shipping. The `kDebugMode`, `kProfileMode` and `kReleaseMode` constants let code branch at compile time.
+Debug: JIT, asserts on, all service extensions, hot reload, slow, runs on simulators and emulators. Profile: AOT, asserts off, service protocol kept for tracing and DevTools performance tools, run on real devices (the iOS Simulator supports only debug), used to measure performance. Release: AOT, asserts off, no service protocol, fully optimized and tree shaken, optionally obfuscated, used for shipping. The `kDebugMode`, `kProfileMode` and `kReleaseMode` constants let code branch at compile time.
 
 ### Q10. What is tree shaking and how does it affect how you write code?
 

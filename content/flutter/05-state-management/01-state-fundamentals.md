@@ -60,13 +60,13 @@ The cost model of `notifyListeners()` is: every listener runs, and every listene
 
 ### InheritedWidget: the foundation
 
-**`InheritedWidget`** makes a value available to every descendant in O(1) and lets descendants subscribe to changes. Every element keeps a map of inherited widgets above it (`_inheritedElements`, keyed by type), so lookup does not walk the tree.
+**`InheritedWidget`** makes a value available to every descendant in O(1) and lets descendants subscribe to changes. Every element has a map of the inherited widgets above it (`_inheritedElements`, keyed by type), so lookup does not walk the tree.
 
 - `context.dependOnInheritedWidgetOfExactType<T>()` returns the nearest `T` *and registers the calling element as a dependent*.
 - `context.getInheritedWidgetOfExactType<T>()` returns it without registering.
 - When the inherited widget is rebuilt with a new instance, the framework calls `updateShouldNotify(oldWidget)`. If it returns `true`, every registered dependent gets `didChangeDependencies` and is marked dirty.
 
-`Theme.of`, `MediaQuery.of`, `Navigator.of` and `Provider.of` are all built on this. `MediaQuery.sizeOf(context)` exists because `MediaQuery` is an `InheritedModel`: it lets dependents subscribe to one aspect (size) instead of the whole object, so a keyboard opening (which changes `viewInsets`) does not rebuild widgets that only read the size.
+`Theme.of`, `MediaQuery.of` and `Provider.of` are all built on this. (`Navigator.of` is not: it walks up the ancestors to find a `NavigatorState` and registers no dependency.) `MediaQuery.sizeOf(context)` exists because `MediaQuery` is an `InheritedModel`: it lets dependents subscribe to one aspect (size) instead of the whole object, so a keyboard opening (which changes `viewInsets`) does not rebuild widgets that only read the size.
 
 `InheritedWidget` is immutable, so it cannot hold changing state by itself. The pattern is to pair it with a `StatefulWidget` that rebuilds it with a new value, or use **`InheritedNotifier<T extends Listenable>`**, which listens to a notifier and notifies dependents whenever the notifier fires. Provider's `ChangeNotifierProvider` is essentially an `InheritedNotifier` plus lifecycle management.
 
@@ -77,7 +77,7 @@ Most modern solutions (Riverpod, BLoC, the official MVVM guide with Result types
 - Change detection is cheap and correct: compare with `==` or even `identical`.
 - No accidental mutation from another part of the app.
 - Easy undo, time-travel debugging, logging of before/after.
-- Safe to send across isolates.
+- Old snapshots stay valid: nothing can change them behind the back of whoever holds them.
 
 The cost is allocation and boilerplate (`copyWith`, `==`, `hashCode`). `freezed` generates these, plus sealed unions and JSON support. With Dart 3 records and sealed classes, small states can be written by hand without codegen.
 
@@ -263,7 +263,7 @@ Widget buildProfile(ProfileState state) => switch (state) {
     };
 ```
 
-The same thing with `freezed` 3 (classes must be declared `abstract` or `sealed`):
+The same thing with `freezed` (since version 3, classes must be declared `abstract` or `sealed`):
 
 ```dart
 @freezed
@@ -287,10 +287,10 @@ sealed class ProfileState with _$ProfileState {
 > Mutating a list inside a `ValueNotifier<List<T>>` does not notify, because the setter compares old and new references. Either assign a new list (`notifier.value = [...notifier.value, item]`) or call `notifyListeners()` from a subclass. The same `==` filter catches people in Riverpod and BLoC: emitting the same mutated instance is ignored.
 
 > [!TRAP]
-> Calling `context.dependOnInheritedWidgetOfExactType` inside `initState` throws, because dependencies cannot be registered before the element is fully mounted. Use `didChangeDependencies`, or read without subscribing.
+> Calling `context.dependOnInheritedWidgetOfExactType` inside `initState` fails a debug assertion, because `initState` runs only once and would not run again when the inherited value changes. Use `didChangeDependencies`, or read without subscribing.
 
 > [!WARNING]
-> Forgetting to dispose a `ChangeNotifier`, `ValueNotifier`, `TextEditingController` or `AnimationController` you created keeps listeners alive and leaks. Notifiers passed in from outside must not be disposed by the widget that received them.
+> Forgetting to dispose a `ChangeNotifier`, `ValueNotifier`, `TextEditingController` or `AnimationController` you created can leak: a running ticker, or anything longer-lived that it registered with, keeps it and its listeners alive. Notifiers passed in from outside must not be disposed by the widget that received them.
 
 - Calling `notifyListeners()` during `build` triggers "setState() or markNeedsBuild() called during build". Schedule it after the frame or restructure so the change happens in an event handler.
 - Deriving state and storing it separately (for example storing `total` next to `items`) creates two sources of truth. Compute derived values in a getter or a selector.
@@ -322,7 +322,7 @@ The trade-off: `ChangeNotifier` is coarse. Every listener reacts to every notifi
 
 ### Q5. Explain how InheritedWidget works and why lookups are O(1).
 
-Each `Element` holds a map from type to the nearest `InheritedElement` above it, built when the element mounts by copying the parent's map and adding itself if it is inherited. `dependOnInheritedWidgetOfExactType<T>` is a hash lookup in that map, then the lookup registers the caller in the inherited element's dependents set.
+Each `Element` holds a map from type to the nearest `InheritedElement` above it, set when the element mounts. Normal elements reuse the parent's map; an inherited element adds itself, and because the map is a persistent (structure-sharing) hash map, that does not copy it. `dependOnInheritedWidgetOfExactType<T>` is a hash lookup in that map, so its cost does not grow with tree depth in practice. The lookup then registers the caller among the inherited element's dependents.
 
 When the inherited widget is replaced, `updateShouldNotify(oldWidget)` decides whether to notify. If it returns `true`, every dependent's `didChangeDependencies` runs and it is marked dirty. This is how `Theme.of(context)` rebuilds exactly the widgets that read the theme. `InheritedModel` refines this with aspects so dependents can subscribe to part of the data, which is why `MediaQuery.sizeOf(context)` is preferred to `MediaQuery.of(context).size`.
 
@@ -334,7 +334,7 @@ When the inherited widget is replaced, `updateShouldNotify(oldWidget)` decides w
 
 ### Q7. Why do most modern solutions prefer immutable state?
 
-Because change detection becomes trivial and reliable. If every change produces a new object, `==` or `identical` tells you whether to rebuild, and selectors can compare slices. It also prevents a class of bugs where one part of the app mutates an object another part is holding, makes logs and devtools show clear before and after states, and makes state safe to pass between isolates.
+Because change detection becomes trivial and reliable. If every change produces a new object, `==` or `identical` tells you whether to rebuild, and selectors can compare slices. It also prevents a class of bugs where one part of the app mutates an object another part is holding, makes logs and devtools show clear before and after states, and lets you keep old states for undo.
 
 The cost is allocations and boilerplate. The allocations are cheap in Dart's generational GC for typical UI state. Boilerplate is handled by `freezed`, or by hand with sealed classes and records for small states. For large collections, use persistent collections or keep the collection in a database and expose a query stream instead.
 
