@@ -1,5 +1,5 @@
 ---
-title: Lists: FlatList, SectionList & FlashList
+title: "Lists: FlatList, SectionList & FlashList"
 summary: How virtualised lists render only a window of rows, how FlatList's mount-and-unmount model differs from FlashList v2's cell recycling, and how to tune, paginate, measure and debug long lists at senior level.
 level: advanced
 tags: [react-native, lists, flatlist, sectionlist, flashlist, virtualisation, performance]

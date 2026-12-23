@@ -1,6 +1,6 @@
 ---
 title: Zustand
-summary: Zustand 5 in React Native from the inside out: the forty-line vanilla store, how the hook subscribes through useSyncExternalStore, selectors and useShallow, actions, persist with MMKV and versioned migrations, immer and devtools middleware, slices versus several stores, scoped stores with Context, use outside React, testing, and how it maps to Riverpod and Cubit.
+summary: "Zustand 5 in React Native from the inside out: the forty-line vanilla store, how the hook subscribes through useSyncExternalStore, selectors and useShallow, actions, persist with MMKV and versioned migrations, immer and devtools middleware, slices versus several stores, scoped stores with Context, use outside React, testing, and how it maps to Riverpod and Cubit."
 level: advanced
 tags: [react-native, zustand, state-management, selectors, persistence, typescript, middleware]
 ---

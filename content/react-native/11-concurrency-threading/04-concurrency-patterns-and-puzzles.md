@@ -1,6 +1,6 @@
 ---
 title: Concurrency Patterns and Puzzles
-summary: Over thirty print-order and render-order puzzles across promises, timers, async functions, React state updates, effects, transitions and worklets, each with a full explanation, plus the concurrency patterns you write by hand in JavaScript: mutexes, semaphores, serial queues and rate limiters.
+summary: "Over thirty print-order and render-order puzzles across promises, timers, async functions, React state updates, effects, transitions and worklets, each with a full explanation, plus the concurrency patterns you write by hand in JavaScript: mutexes, semaphores, serial queues and rate limiters."
 level: advanced
 tags: [react-native, puzzles, event-loop, promises, async-await, react, effects, worklets, mutex, rate-limiting]
 ---

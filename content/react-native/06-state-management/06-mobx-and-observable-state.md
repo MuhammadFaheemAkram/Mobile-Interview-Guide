@@ -1,6 +1,6 @@
 ---
 title: MobX & Observable State
-summary: Transparent reactive state with MobX 7 and 6 on React Native: observables, actions, computed values and reactions, how observer components track reads, MobX-State-Tree, Legend State, and the traps with FlatList, async code and the React Compiler.
+summary: "Transparent reactive state with MobX 7 and 6 on React Native: observables, actions, computed values and reactions, how observer components track reads, MobX-State-Tree, Legend State, and the traps with FlatList, async code and the React Compiler."
 level: advanced
 tags: [react-native, state-management, mobx, mobx-state-tree, legend-state, observables, reactivity]
 ---

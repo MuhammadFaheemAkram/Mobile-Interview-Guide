@@ -1,6 +1,6 @@
 ---
 title: Async Patterns, Cancellation and Races
-summary: Why a single-threaded app still has race conditions, and the patterns that fix them in React Native: effect cleanup, AbortController, latest-only requests, debounce and throttle, deduplication, optimistic updates with rollback, and ordering guarantees.
+summary: "Why a single-threaded app still has race conditions, and the patterns that fix them in React Native: effect cleanup, AbortController, latest-only requests, debounce and throttle, deduplication, optimistic updates with rollback, and ordering guarantees."
 level: advanced
 tags: [react-native, async, cancellation, abortcontroller, race-conditions, debounce, optimistic-updates, react-19]
 ---

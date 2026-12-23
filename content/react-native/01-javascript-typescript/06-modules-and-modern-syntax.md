@@ -1,6 +1,6 @@
 ---
 title: Modules & Modern Syntax
-summary: ES modules versus CommonJS, live bindings and circular imports, how Metro resolves and bundles modules, tree shaking and barrel files, and the modern syntax every React Native codebase uses: destructuring, spread, optional chaining, nullish coalescing, logical assignment and the copy-based array methods.
+summary: "ES modules versus CommonJS, live bindings and circular imports, how Metro resolves and bundles modules, tree shaking and barrel files, and the modern syntax every React Native codebase uses: destructuring, spread, optional chaining, nullish coalescing, logical assignment and the copy-based array methods."
 level: core
 tags: [javascript, typescript, modules, esm, commonjs, metro, syntax, immutability]
 ---

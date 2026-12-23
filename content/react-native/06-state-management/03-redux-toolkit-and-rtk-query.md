@@ -1,6 +1,6 @@
 ---
 title: Redux Toolkit & RTK Query
-summary: Modern Redux in React Native with Redux Toolkit 2 and React-Redux 9: the store and middleware pipeline, slices and Immer, typed hooks, memoised selectors, thunks and the listener middleware, entity adapters, RTK Query caching, tags, optimistic updates and token refresh, persistence with MMKV, and how it all maps to Bloc.
+summary: "Modern Redux in React Native with Redux Toolkit 2 and React-Redux 9: the store and middleware pipeline, slices and Immer, typed hooks, memoised selectors, thunks and the listener middleware, entity adapters, RTK Query caching, tags, optimistic updates and token refresh, persistence with MMKV, and how it all maps to Bloc."
 level: advanced
 tags: [react-native, redux, redux-toolkit, rtk-query, state-management, selectors, immer, typescript]
 ---

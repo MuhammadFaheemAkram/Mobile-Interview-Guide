@@ -1,6 +1,6 @@
 ---
 title: Expo Modules API & Nitro Modules
-summary: The two main alternatives to raw Turbo Native Modules in 2026: Expo's Swift and Kotlin DSL (and its macro-based 2.0 beta) with config plugins for native setup, and Margelo's Nitro Hybrid Objects with statically generated JSI bindings, plus a framework for choosing between all three.
+summary: "The two main alternatives to raw Turbo Native Modules in 2026: Expo's Swift and Kotlin DSL (and its macro-based 2.0 beta) with config plugins for native setup, and Margelo's Nitro Hybrid Objects with statically generated JSI bindings, plus a framework for choosing between all three."
 level: advanced
 tags: [react-native, expo-modules, nitro, config-plugins, swift, kotlin, jsi, native-modules]
 ---
