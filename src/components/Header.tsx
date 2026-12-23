@@ -99,7 +99,7 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
             <Link
               key={platform.id}
               to={`/${platform.id}`}
-              className={`shrink-0 whitespace-nowrap rounded-lg px-2 py-1.5 xl:px-2.5 text-sm font-semibold transition-colors ${
+              className={`shrink-0 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-[13px] font-semibold lg:px-2 lg:text-sm xl:px-2.5 transition-colors ${
                 platform.id === platformId
                   ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
