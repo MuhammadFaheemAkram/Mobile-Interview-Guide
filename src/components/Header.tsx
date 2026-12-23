@@ -89,17 +89,17 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
             <MenuIcon />
           </button>
         )}
-        <Link to="/" aria-label={SITE_NAME} className="flex shrink-0 items-center gap-2.5 rounded-lg pr-2 font-extrabold tracking-tight text-slate-900 dark:text-white">
+        <Link to="/" aria-label={SITE_NAME} className="flex shrink-0 items-center gap-2.5 rounded-lg pr-2 font-extrabold md:pr-0 lg:pr-2 tracking-tight text-slate-900 dark:text-white">
           <LogoMark />
           <span className="hidden sm:inline md:hidden xl:inline">{SITE_NAME}</span>
         </Link>
 
-        <nav className="hidden min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none] md:flex xl:ml-4 xl:gap-1" aria-label="Tracks">
+        <nav className="hidden min-w-0 items-center gap-px overflow-x-auto lg:gap-0.5 [scrollbar-width:none] md:flex xl:ml-4 xl:gap-1" aria-label="Tracks">
           {platforms.map((platform) => (
             <Link
               key={platform.id}
               to={`/${platform.id}`}
-              className={`shrink-0 whitespace-nowrap rounded-lg px-1.5 py-1.5 text-[13px] font-semibold lg:px-2 lg:text-sm xl:px-2.5 transition-colors ${
+              className={`shrink-0 whitespace-nowrap rounded-lg px-1 py-1.5 text-[13px] font-semibold tracking-tight lg:px-2 lg:text-sm lg:tracking-normal xl:px-2.5 transition-colors ${
                 platform.id === platformId
                   ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
