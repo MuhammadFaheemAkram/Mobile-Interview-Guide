@@ -9,7 +9,7 @@ tags: [android, kotlin, design-patterns, structural, adapter, decorator, facade,
 
 **Structural patterns** describe how objects are wrapped and combined into larger structures without every piece knowing about every other. Android is built out of them, and so is every well-organised Android codebase:
 
-- `RecyclerView.Adapter` adapts your data to views, and Retrofit's `CallAdapter` adapts an OkHttp call into a `suspend` function, a `Flow` or an RxJava type. Every third-party SDK you integrate should sit behind an **adapter** of your own.
+- `RecyclerView.Adapter` adapts your data to views, and Retrofit's `CallAdapter` adapts its `Call<T>` into another type, such as an RxJava `Single` or a sealed result. Every third-party SDK you integrate should sit behind an **adapter** of your own.
 - OkHttp interceptors, `ContextWrapper`, Okio's `BufferedSource` and the Compose `Modifier` chain are **decorators**. Caching, logging and metrics around a repository are cleanest as decorators, and Kotlin's class delegation (`by`) makes them cheap to write.
 - A repository is a **facade** over Room, Retrofit and DataStore. CameraX is a facade over Camera2, and WorkManager is a facade over JobScheduler and AlarmManager.
 - `Retrofit.create()` returns a JVM **dynamic proxy**; AIDL generates a **remote proxy** that turns method calls into Binder transactions; `dagger.Lazy` and `by lazy` give **virtual proxies**.
@@ -54,7 +54,7 @@ class LoggingRepository(
 }
 ```
 
-The compiler generates a forwarding method for every interface member you do not override, each one calling the same method on a hidden `$$delegate_0` field. Three consequences matter in interviews:
+The compiler generates a forwarding method for every interface member you do not override, each one calling the same method on a stored delegate: the `inner` field itself here, because it is a `private val`, and otherwise a hidden `$$delegate_0` field. Three consequences matter in interviews:
 
 - **The delegate is fixed at construction.** `by inner` captures the value of the expression once. Delegating to a `var` and reassigning it later does not change where calls go.
 - **There is no "self" call back into the wrapper.** If the inner object's `refresh()` calls its own `article(id)`, it calls the inner `article`, not your decorated one. This is the classic **self problem** of delegation; inheritance would have dispatched to the override. A decorator only sees calls that come through it.
@@ -267,6 +267,8 @@ val retrofit: Retrofit = Retrofit.Builder()
 
 Two design points to say in the interview. Only `IOException` becomes `NetworkError`; deserialisation and programming errors still throw, so they reach crash reporting. And cancellation still works: when the coroutine is cancelled, Retrofit cancels the underlying OkHttp call, which calls `onFailure` with an `IOException`, but the coroutine has already finished with cancellation, so nobody observes a fake `NetworkError`.
 
+One gap to mention: Retrofit gives a 204 a `null` body, so this version reports it as `HttpError(204, "empty body")`. If endpoints return `ApiResult<Unit>`, pass `bodyType` into the call and map an empty 2xx to `Success(Unit)` when the type is `Unit`.
+
 > [!TIP]
 > The factory pattern decides **whether** this adapter applies (by returning `null` for types it does not handle); the adapter does the conversion. Retrofit asks each registered factory in order, so put the most specific factories first.
 
@@ -389,8 +391,10 @@ class CachingArticleRepository(
     }
 
     override suspend fun refresh() {
-        mutex.withLock { cache.clear() }
         inner.refresh()
+        // Clear after the refresh: a read during it may have cached old data. A fetch still
+        // in flight here can store its older result, but for at most one TTL.
+        mutex.withLock { cache.clear() }
     }
 }
 ```
@@ -441,7 +445,6 @@ class OfflineFirstArticleRepository @Inject constructor(
     private val dao: ArticleDao,
     private val api: ArticleApi,              // Retrofit
     private val syncPrefs: SyncPreferences,   // DataStore wrapper
-    private val clock: Clock,
     @IoDispatcher private val io: CoroutineDispatcher,
 ) : ArticleRepository {
 
@@ -460,7 +463,9 @@ class OfflineFirstArticleRepository @Inject constructor(
             dao.upsertAll(changes.items.map { it.toEntity() })
             dao.deleteByIds(changes.deletedIds)
         }
-        syncPrefs.setLastSync(clock.now())
+        // The server's timestamp, not the device clock: a wrong clock, or a change made
+        // while the response was on its way, would be skipped by the next delta.
+        syncPrefs.setLastSync(changes.serverTime)
     }
 }
 ```
@@ -475,6 +480,7 @@ The facade owns the policy (read from the database, refresh with a delta, write 
 Writing a small dynamic proxy is the best way to explain how Retrofit works. This one times every call on any interface:
 
 ```kotlin
+// T must be an interface: a JVM proxy cannot implement a class.
 inline fun <reified T : Any> timed(
     target: T,
     crossinline report: (method: String, nanos: Long) -> Unit,
@@ -517,8 +523,9 @@ class CheckoutViewModel @Inject constructor(
 ) : ViewModel() {
 
     fun pay(order: Order) = viewModelScope.launch {
-        val risk = fraudChecker.get().assess(order) // created here, then cached
-        payments.pay(order, risk)
+        // Created here on first use, then cached. Off the main thread, because it reads files.
+        val checker = withContext(Dispatchers.IO) { fraudChecker.get() }
+        payments.pay(order, checker.assess(order))
     }
 }
 ```
@@ -719,8 +726,9 @@ Other flyweights you meet daily:
 
 ```kotlin
 object Formatters {
-    // Safe to share: immutable.
-    val shortDate: DateTimeFormatter = DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT)
+    // Safe to share: immutable. A localised formatter (ofLocalizedDate) keeps the locale it was
+    // created with, so do not cache that one across a language change.
+    val isoDate: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
 }
 
 // Not safe to share across threads: SimpleDateFormat keeps a mutable Calendar inside.
@@ -782,7 +790,7 @@ The practical takeaway is that `attachBaseContext` is a decoration point: librar
 
 ### Q4. How does `Retrofit.create()` work?
 
-It returns a JVM dynamic proxy. `Proxy.newProxyInstance` generates a class implementing your interface, and every method call goes to Retrofit's `InvocationHandler`. The handler ignores `Object` methods and default interface methods, then loads a `ServiceMethod` for the called `Method`: it parses the HTTP annotations and parameter annotations once, chooses a converter for the body and a call adapter for the return type, and caches the result in a concurrent map. Invoking it builds an OkHttp request from the arguments.
+It returns a JVM dynamic proxy. `Proxy.newProxyInstance` generates a class implementing your interface, and every method call goes to Retrofit's `InvocationHandler`. The handler runs `Object` methods and default interface methods directly; for the rest it loads a `ServiceMethod` for the called `Method`: it parses the HTTP annotations and parameter annotations once, chooses a converter for the body and a call adapter for the return type, and caches the result in a concurrent map. Invoking it builds an OkHttp request from the arguments.
 
 For a `suspend` function, the compiled method has a trailing `Continuation` parameter; Retrofit detects it and awaits the call through its coroutine extension rather than returning a `Call`. `validateEagerly(true)` parses every method at `create()` time, which surfaces annotation mistakes early. Because the interface is used only reflectively, it needs keep rules under R8, which Retrofit ships as consumer rules.
 
@@ -863,7 +871,7 @@ Then add the structural pieces around it as needed: a composite if several vendo
 
 ### Q15. You stack logging, metrics, caching and authentication around a client. In what order, and why?
 
-Order decides what each layer sees, so I decide it per question I want answered. For a repository: metrics outside the cache measure user-perceived latency (hits included), metrics inside measure only backend calls. Logging is usually outermost so every attempt is visible. For HTTP, authentication belongs close to the network (an OkHttp interceptor or `Authenticator`) so every retry gets a fresh token, and a cache must sit outside retry logic so a cached response is not retried.
+Order decides what each layer sees, so I decide it per question I want answered. For a repository: metrics outside the cache measure user-perceived latency (hits included), metrics inside measure only backend calls. Logging is usually outermost so every call is visible, cache hits included; to see each retry, log inside the retry layer. For HTTP, authentication belongs close to the network (an OkHttp interceptor or `Authenticator`) so every retry gets a fresh token, and a cache must sit outside retry logic so a cached response is not retried.
 
 In OkHttp terms: application interceptors run once per call and see the original request; network interceptors run per network attempt, after redirects and the cache, and see the request that actually goes on the wire. Logging as an application interceptor shows one entry per call; as a network interceptor it shows each redirect and the real headers.
 
@@ -935,7 +943,7 @@ class CachingArticleRepositoryTest {
 
 Why this design works: the three `async` blocks start, the first takes the lock and stores the in-flight `Deferred`, and the other two find it and await it. `backgroundScope` stands in for the application scope with no leak between tests. Driving the clock from `testScheduler.currentTime` keeps TTL logic deterministic. Complexity of each lookup is O(1) plus lock contention; the lock is held only for map operations, never across the network call.
 
-A useful extra test: make the fake throw on the first call and verify that the error reaches all waiting callers and that the next call retries (the `finally` block removed the in-flight entry).
+A useful extra test: make the fake throw on the first call and verify that the error reaches all waiting callers and that the next call retries (the `finally` block removed the in-flight entry). For that test, give the decorator its own supervisor, `CoroutineScope(backgroundScope.coroutineContext + SupervisorJob(backgroundScope.coroutineContext.job))`: `runTest` fails the test when a coroutine launched directly in `backgroundScope` fails.
 
 ### Problem 2: Make an analytics pipeline vendor-independent, consent-aware and failure-isolated
 

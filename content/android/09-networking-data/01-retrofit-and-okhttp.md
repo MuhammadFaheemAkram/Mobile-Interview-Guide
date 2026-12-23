@@ -147,14 +147,14 @@ OkHttp keeps a `ConnectionPool` of idle connections for reuse, by default **5 id
 Two practical consequences:
 
 - **Share one `OkHttpClient`** across the app. Each client created with `OkHttpClient()` has its own pool and dispatcher, which throws away connection reuse and multiplies threads. To customise per feature, derive with `client.newBuilder()`: the derived client shares the pool and dispatcher.
-- Connections are tied to the network: when the device switches from Wi-Fi to mobile data, pooled connections may be dead, the first call fails with an `IOException`, and `retryOnConnectionFailure` usually recovers transparently for idempotent requests.
+- Connections are tied to the network: when the device switches from Wi-Fi to mobile data, pooled connections may be dead, the first call fails with an `IOException`, and `retryOnConnectionFailure` usually recovers transparently.
 
 ### Timeouts
 
 | Timeout | Default | Covers |
 | --- | --- | --- |
-| `connectTimeout` | 10 s | TCP connect and TLS handshake |
-| `readTimeout` | 10 s | Maximum time between two reads of the response (not the total) |
+| `connectTimeout` | 10 s | TCP connect only (the TLS handshake is bounded by `readTimeout`) |
+| `readTimeout` | 10 s | Maximum wait for each read from the socket, TLS handshake included (not the total) |
 | `writeTimeout` | 10 s | Maximum time between two writes of the request body |
 | `callTimeout` | 0 (none) | The entire call: DNS, connect, redirects, retries, body |
 | `pingInterval` | 0 (off) | HTTP/2 and WebSocket keep-alive pings |
@@ -195,13 +195,13 @@ sequenceDiagram
   Auth-->>C2: retry with v2, no second refresh
 ```
 
-The rules: serialise refreshes with a lock; inside the lock, compare the token the failed request used with the current one, and if they differ someone already refreshed, so just retry with the current token; perform the refresh **synchronously** with a client that does not have this authenticator (or a request marked to skip it); give up after a retry with a fresh token still gets 401 (count `priorResponse`s); and on a failed refresh, clear the session and route the user to sign in.
+The rules: serialise refreshes with a lock; inside the lock, compare the token the failed request used with the current one, and if they differ someone already refreshed, so just retry with the current token; perform the refresh **synchronously** with a client that does not have this authenticator (or a request marked to skip it); give up after a retry with a fresh token still gets 401 (count the 401s in the `priorResponse` chain); and when the refresh token itself is rejected, clear the session and route the user to sign in. A refresh that fails because of a timeout, no network or a 5xx is not a rejection: the call fails, the user stays signed in.
 
 The deadlock to mention: `authenticate` runs on an OkHttp dispatcher thread that is still counted as a running call for its host. If five calls to `api.example.com` are blocked inside `authenticate`, and the refresh is made with `enqueue` (for example a Retrofit suspend call wrapped in `runBlocking`) to the same host on the same client, the refresh waits for a per-host slot that never frees. A synchronous `execute()` is not limited by the dispatcher, which is one more reason to refresh with a blocking call on a separate client.
 
 ### Retries
 
-OkHttp's own retry (`retryOnConnectionFailure`) covers connection-level failures: a stale pooled connection, an unreachable route with alternatives, some TLS failures. It does **not** retry HTTP errors (500, 503) or read timeouts mid-response. Since a retried request may already have reached the server, it is safe for idempotent requests, and for `POST` only if the server is idempotent (an `Idempotency-Key` header).
+OkHttp's own retry (`retryOnConnectionFailure`) covers connection-level failures: a stale pooled connection, an unreachable route with alternatives, some TLS failures. It does **not** retry read timeouts or HTTP errors such as 500 (the narrow exceptions are one repeat of a 408, and of a 503 that carries `Retry-After: 0`). It does not look at the method: a `POST` sent on a pooled connection that dies before a response arrives is sent again, unless its body is one-shot. Since the first copy may already have reached the server, a `POST` is only safe if the server is idempotent (an `Idempotency-Key` header), or with `retryOnConnectionFailure(false)` on the client that sends it.
 
 Application-level retries (backoff on 503 and 429, honour `Retry-After`) belong either in an application interceptor for a narrow, idempotent set of requests, or better in the repository with coroutines (`retry` with `delay`), where cancellation and backoff are natural and the decision is visible in code. Background retries belong to WorkManager.
 
@@ -226,8 +226,8 @@ For production metrics, an **`EventListener`** receives callbacks for each phase
 ```toml
 [versions]
 retrofit = "3.0.0"
-okhttp = "5.3.1"
-kotlinx-serialization = "1.9.0"
+okhttp = "5.5.1"
+kotlinx-serialization = "1.13.0"
 
 [libraries]
 retrofit = { module = "com.squareup.retrofit2:retrofit", version.ref = "retrofit" }
@@ -328,6 +328,7 @@ interface UserApi {
         @Part avatar: MultipartBody.Part,
     ): UserDto
 
+    @Headers("$NO_AUTH_HEADER: 1")                                      // the URL may point to another host: no token
     @Streaming
     @GET
     suspend fun download(@Url absoluteUrl: String): ResponseBody          // not buffered in memory
@@ -341,7 +342,7 @@ interface UserApi {
 @Serializable data class ProfilePatchDto(val name: String? = null, val bio: String? = null)
 ```
 
-Paths are resolved against the base URL like links in HTML: `"users"` appends to `/v1/`, while `"/users"` would replace the path and drop `/v1`. A `@Url` argument overrides the base URL entirely.
+Paths are resolved against the base URL like links in HTML: `"users"` appends to `/v1/`, while `"/users"` would replace the path and drop `/v1`. An absolute `@Url` argument overrides the base URL entirely, so make sure your auth interceptor does not send the token to that host.
 
 ### Auth interceptor and a concurrency-safe Authenticator
 
@@ -381,7 +382,8 @@ class TokenAuthenticator @Inject constructor(
         // Already retried with a fresh token and still 401: give up, deliver the 401.
         if (response.responseCount() >= 2) return null
 
-        val usedToken = response.request.header("Authorization")?.removePrefix("Bearer ")
+        // No token on the failed request: it opted out, or OkHttp dropped the header on a redirect to another host.
+        val usedToken = response.request.header("Authorization")?.removePrefix("Bearer ") ?: return null
 
         synchronized(lock) {
             val current = store.tokens
@@ -390,12 +392,13 @@ class TokenAuthenticator @Inject constructor(
                 return response.request.withBearer(current.access)
             }
 
-            val refreshToken = current?.refresh ?: run { session.expire(); return null }
+            val refreshToken = current?.refresh ?: return null       // another call already ended the session
 
             // Synchronous call on another client: not limited by the main client's dispatcher.
-            val result = runCatching { authApi.refresh(refreshToken).execute() }.getOrNull()
+            // Offline or timeout is not a rejected session: fail this call as an IOException, stay signed in.
+            val result = runCatching { authApi.refresh(refreshToken).execute() }
+                .getOrElse { throw IOException("token refresh failed", it) }
             return when {
-                result == null -> null                               // network error: surface the 401
                 result.isSuccessful && result.body() != null -> {
                     val body = result.body()!!
                     store.update(Tokens(body.accessToken, body.refreshToken))
@@ -406,7 +409,7 @@ class TokenAuthenticator @Inject constructor(
                     session.expire()                                 // emits to UI: go to sign-in
                     null
                 }
-                else -> null
+                else -> throw IOException("token refresh failed: HTTP ${result.code()}")   // 5xx, 429: stay signed in
             }
         }
     }
@@ -414,8 +417,8 @@ class TokenAuthenticator @Inject constructor(
     private fun Request.withBearer(token: String) =
         newBuilder().header("Authorization", "Bearer $token").build()
 
-    private fun Response.responseCount(): Int =
-        generateSequence(this) { it.priorResponse }.count()
+    private fun Response.responseCount(): Int =             // only 401s: redirects are in the chain too
+        generateSequence(this) { it.priorResponse }.count { it.code == 401 }
 }
 
 interface AuthApi {
@@ -430,7 +433,7 @@ interface AuthApi {
 const val NO_AUTH_HEADER = "X-No-Auth"
 ```
 
-What makes this safe: one lock, a "did someone else already refresh" check by comparing tokens, a synchronous refresh on a separate client (no recursion into this authenticator, no dispatcher deadlock), a retry cap through `priorResponse`, a clear sign-out path on a revoked refresh token, and tokens read from memory rather than from DataStore with `runBlocking` on an OkHttp thread. If the server returns 403 for an expired token instead of 401, the `Authenticator` is never called; that case needs an interceptor.
+What makes this safe: one lock, a "did someone else already refresh" check by comparing tokens, a synchronous refresh on a separate client (no recursion into this authenticator, no dispatcher deadlock), a retry cap through `priorResponse`, a clear sign-out path only when the refresh token is rejected, and tokens read from memory rather than from DataStore with `runBlocking` on an OkHttp thread. If the server returns 403 for an expired token instead of 401, the `Authenticator` is never called; that case needs an interceptor.
 
 ### A bounded retry interceptor for idempotent requests
 
@@ -506,16 +509,15 @@ suspend fun uploadAvatar(api: UserApi, file: File, caption: String, onProgress: 
 }
 
 suspend fun download(api: UserApi, url: String, target: File, onProgress: (Long, Long) -> Unit) {
-    val body = api.download(url) // headers received; the body has not been read yet
     // Reading a streaming body is blocking I/O on the caller's thread, so move it off Main.
     withContext(Dispatchers.IO) {
-        body.use { response ->
+        api.download(url).use { response ->                     // headers received; the body is not read yet
             val total = response.contentLength()
             target.sink().buffer().use { sink ->
                 val source = response.source()
                 var read = 0L
                 while (true) {
-                    ensureActive()                              // stop promptly when cancelled
+                    ensureActive()                              // checked between reads
                     val n = source.read(sink.buffer, 8_192)
                     if (n == -1L) break
                     read += n
@@ -540,12 +542,12 @@ class MetricsEventListener(private val report: (NetworkTiming) -> Unit) : EventL
     private var tlsStart = 0L
     private var tlsMs = -1L
     private var protocol: Protocol? = null
-    private var reused = true                    // stays true unless a new connection is made
+    private var newConnection = false
 
     override fun callStart(call: Call) { callStart = System.nanoTime() }
     override fun dnsStart(call: Call, domainName: String) { dnsStart = System.nanoTime() }
     override fun dnsEnd(call: Call, domainName: String, inetAddressList: List<InetAddress>) { dnsMs = since(dnsStart) }
-    override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) { reused = false }
+    override fun connectStart(call: Call, inetSocketAddress: InetSocketAddress, proxy: Proxy) { newConnection = true }
     override fun secureConnectStart(call: Call) { tlsStart = System.nanoTime() }
     override fun secureConnectEnd(call: Call, handshake: Handshake?) { tlsMs = since(tlsStart) }
     override fun connectionAcquired(call: Call, connection: Connection) { protocol = connection.protocol() }
@@ -556,7 +558,8 @@ class MetricsEventListener(private val report: (NetworkTiming) -> Unit) : EventL
     private fun timing(call: Call, failed: Boolean) = NetworkTiming(
         path = call.request().url.encodedPath,   // never log query strings: they may hold personal data
         totalMs = since(callStart), dnsMs = dnsMs, tlsMs = tlsMs,
-        protocol = protocol?.toString(), reusedConnection = reused, failed = failed,
+        protocol = protocol?.toString(), failed = failed,
+        reusedConnection = protocol != null && !newConnection,   // false for cache hits and failed connects
     )
 
     private fun since(start: Long) = (System.nanoTime() - start) / 1_000_000
@@ -624,7 +627,7 @@ MockWebServer runs a real HTTP server on localhost, so the whole stack (Retrofit
 > **"Retrofit suspend calls must be wrapped in `withContext(Dispatchers.IO)`."** They do not need it: Retrofit enqueues the call on OkHttp's dispatcher threads and converts the body there, then resumes on the caller's dispatcher. Wrapping is harmless but signals a misunderstanding. The exception is reading a `@Streaming` `ResponseBody`, which is blocking I/O on the caller's thread.
 
 > [!TRAP]
-> **"Creating an `OkHttpClient` per request or per repository is fine."** Each client has its own connection pool, dispatcher and thread pool, so you lose connection reuse (extra TLS handshakes on every call) and leak threads. Use one client and `newBuilder()` for variants; derived clients share the pool and dispatcher.
+> **"Creating an `OkHttpClient` per request or per repository is fine."** Each client has its own connection pool, dispatcher and thread pool, so you lose connection reuse (extra TLS handshakes on every call) and pile up idle threads and sockets. Use one client and `newBuilder()` for variants; derived clients share the pool and dispatcher.
 
 > [!WARNING]
 > Refreshing tokens without a lock and a "token changed" check sends N refresh requests when N calls get 401 together. Many auth servers rotate refresh tokens and revoke the family when one is reused, so the second refresh logs the user out. Serialise refreshes and compare tokens.
@@ -642,7 +645,7 @@ MockWebServer runs a real HTTP server on localhost, so the whole stack (Retrofit
 > `HttpLoggingInterceptor` at `BODY` level in release builds logs tokens, personal data and full payloads to logcat, buffers whole bodies in memory and breaks streaming and upload progress. Gate it on debug builds and redact `Authorization` and `Cookie` even there.
 
 > [!TRAP]
-> **"A suspend function returning `User` handles a 204."** A `null` body for a non-null return type throws. Declare `Unit` (2.10+) or `Response<Unit>` for endpoints that return no content, and make the body type nullable only through `Response<T>`.
+> **"A suspend function returning `User` handles a 204."** A `null` body for a non-null return type throws. Declare `Unit` (2.10+) or `Response<Unit>` for endpoints that return no content. Declaring `User?` does not help (Retrofit cannot see Kotlin nullability and throws anyway); read an optional body through `Response<User>`.
 
 > [!TRAP]
 > **"Converter order does not matter."** Factories are asked in order and JSON converters accept every type, so a scalars converter added after the JSON converter is never used. Add specific converters first.
@@ -677,7 +680,7 @@ Retrofit asks each registered factory in order and takes the first that answers.
 
 Retrofit sees the trailing `Continuation` parameter, keeps the declared return type, and awaits the call with `suspendCancellableCoroutine`: it calls `enqueue`, so the request runs on OkHttp's dispatcher threads; it resumes with the body, an `HttpException` for non-2xx, or the `IOException`; and `invokeOnCancellation` cancels the OkHttp call.
 
-So yes, they are main-safe: call them from `Dispatchers.Main` without `withContext(IO)`. Cancellation propagates both ways: cancelling the coroutine (leaving the screen cancels `viewModelScope`) cancels the HTTP call and frees the connection's stream. The one blocking exception is consuming a `@Streaming` body, which happens on the caller's thread.
+So yes, they are main-safe: call them from `Dispatchers.Main` without `withContext(IO)`. Cancellation propagates: cancelling the coroutine (leaving the screen cancels `viewModelScope`) cancels the HTTP call and frees the connection's stream. The one blocking exception is consuming a `@Streaming` body, which happens on the caller's thread.
 
 ### Q5. `suspend fun get(): User` vs `suspend fun get(): Response<User>`: when do you use each?
 
@@ -712,13 +715,13 @@ A client owns its pool and dispatcher. Many clients mean many pools (no reuse ac
 
 ### Q10. Which timeouts exist and which one gives an end-to-end deadline?
 
-`connectTimeout` (TCP and TLS), `readTimeout` and `writeTimeout` (each the maximum gap between I/O operations, 10 seconds by default), and `callTimeout` (the whole call including redirects and retries, disabled by default). Only `callTimeout` bounds the total time.
+`connectTimeout` (the TCP connect), `readTimeout` and `writeTimeout` (each the maximum wait for one I/O operation; the read one also bounds the TLS handshake), all 10 seconds by default, and `callTimeout` (the whole call including redirects and retries, disabled by default). Only `callTimeout` bounds the total time.
 
 In coroutine code, `withTimeout` around the suspend call gives a deadline too, because cancellation cancels the OkHttp call. I set sensible connect and read timeouts globally, a `callTimeout` on interactive endpoints, and longer read and write timeouts on a derived client for uploads and downloads.
 
 ### Q11. How do you implement token refresh when many requests fail with 401 at the same time?
 
-Add the token in an application interceptor; handle 401 in an `Authenticator`. Inside `authenticate`: give up if the response chain shows we already retried with a fresh token; take a lock; compare the token the failed request used with the current stored token, and if it changed, another thread already refreshed, so retry with the current token; otherwise refresh **synchronously** with a separate client that has no authenticator, store the new tokens, and retry. If the refresh token is rejected, clear the session and signal sign-out.
+Add the token in an application interceptor; handle 401 in an `Authenticator`. Inside `authenticate`: give up if the response chain shows we already retried with a fresh token; take a lock; compare the token the failed request used with the current stored token, and if it changed, another thread already refreshed, so retry with the current token; otherwise refresh **synchronously** with a separate client that has no authenticator, store the new tokens, and retry. If the refresh token is rejected, clear the session and signal sign-out; if the refresh fails for any other reason (offline, timeout, 5xx), fail the call but keep the session.
 
 Details that make it production-grade: tokens cached in memory so the OkHttp thread never blocks on disk; refresh not through the main client (recursion and the dispatcher deadlock); proactive refresh in the interceptor when the expiry is known, so most users never see a 401 round trip; and a test with concurrent calls asserting a single refresh.
 
@@ -733,7 +736,7 @@ It is the right cache for resources the server describes well with headers: conf
 
 ### Q13. How would you add retries, and what makes a retry safe?
 
-OkHttp already retries connection-level failures (`retryOnConnectionFailure`). For HTTP-level retries (429, 503 with `Retry-After`, 502 and 504), I retry only idempotent requests (`GET`, `PUT`, `DELETE`) or `POST`s with an idempotency key the server deduplicates, with exponential backoff, jitter and a small cap. A request that reached the server and timed out on the response may have been applied; without idempotency a retry can double-charge or double-post.
+OkHttp already retries connection-level failures (`retryOnConnectionFailure`), for `POST` too, so a create endpoint needs an idempotency key even if I write no retry code. For HTTP-level retries (429, 503 with `Retry-After`, 502 and 504), I retry only idempotent requests (`GET`, `PUT`, `DELETE`) or `POST`s with an idempotency key the server deduplicates, with exponential backoff, jitter and a small cap. A request that reached the server and timed out on the response may have been applied; without idempotency a retry can double-charge or double-post.
 
 Where to put it: a bounded application interceptor is acceptable for a few hundred milliseconds of backoff, but it blocks an OkHttp thread. Usually the repository is the better place (coroutines `delay`, cancellation, visible policy), and WorkManager owns retries that must survive the screen or the process.
 
@@ -757,9 +760,9 @@ Above that, repositories and ViewModels are tested with fake API implementations
 
 ### Q17. A screen shows "Unexpected end of stream" and "connection leaked" warnings in production logs. How do you investigate?
 
-"Connection leaked" means a `Response` or `ResponseBody` was not closed: look for interceptors that call `proceed` twice without closing the first response, manual `ResponseBody` reads without `use`, and early returns in error paths. "Unexpected end of stream" usually means a pooled connection was closed by the server or a middlebox while idle and was reused; OkHttp retries idempotent requests automatically, so it surfaces mostly on `POST`s or when `retryOnConnectionFailure` was disabled.
+"Connection leaked" means a `Response` or `ResponseBody` was not closed: look for interceptors that call `proceed` twice without closing the first response, manual `ResponseBody` reads without `use`, and early returns in error paths. "Unexpected end of stream" usually means a pooled connection was closed by the server or a middlebox while idle and was reused; OkHttp resends most of these automatically, whatever the method, so it surfaces when there is no retry left: `retryOnConnectionFailure` was disabled, the body is one-shot, the fresh connection failed too, or the server cut the response in the middle of the body.
 
-Steps: enable an `EventListener` in a debug build or a sampled production cohort to see `connectionAcquired` for reused connections and `callFailed` reasons; check the server's keep-alive timeout against the client pool's 5 minutes (a server that closes idle connections after, say, 60 seconds can be matched with a shorter pool keep-alive); fix unclosed responses; and make the failing `POST`s idempotent so they can be retried safely.
+Steps: enable an `EventListener` in a debug build or a sampled production cohort to see `connectionAcquired` for reused connections and `callFailed` reasons; check the server's keep-alive timeout against the client pool's 5 minutes (a server that closes idle connections after, say, 60 seconds can be matched with a shorter pool keep-alive); fix unclosed responses; and give `POST`s an idempotency key so a resend is safe.
 
 ### Q18. You lead an app with 15 feature teams calling dozens of APIs. How do you organise the networking layer?
 
@@ -842,8 +845,12 @@ class TokenManager(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HttpException) {
-                if (e.code() == 400 || e.code() == 401) store.update(null) // revoked: sign out
-                null
+                if (e.code() == 400 || e.code() == 401) {
+                    store.update(null) // refresh token rejected: sign out
+                    null
+                } else {
+                    current.access // 5xx, 429: still signed in, try with the old token
+                }
             } catch (e: IOException) {
                 current.access // offline: try with the old token; the server decides
             }
@@ -862,7 +869,7 @@ class AuthorizedApi(private val tokens: TokenManager, private val api: UserApi) 
 }
 ```
 
-Why it works: `Mutex.withLock` serialises refreshes, the double-check inside the lock turns waiting callers into readers of the fresh token, and cancellation is respected (a waiting coroutine that is cancelled leaves the queue). Trade-offs: one subtle issue is that if the coroutine performing the refresh is cancelled (the user leaves the screen), the refresh is abandoned and the next caller starts it again; running the refresh in an application-scoped coroutine (`appScope.async`) shared through a `Deferred` makes it survive individual callers. Proactive refresh complements, not replaces, the `Authenticator`: clocks drift and servers revoke tokens, so a 401 path is still required.
+Why it works: `Mutex.withLock` serialises refreshes, the double-check inside the lock turns waiting callers into readers of the fresh token, and cancellation is respected (a waiting coroutine that is cancelled leaves the queue). Trade-offs: one subtle issue is that if the coroutine performing the refresh is cancelled (the user leaves the screen), the refresh is abandoned and the next caller starts it again, and if the server had already rotated the refresh token, the new one is lost and the user is signed out; running the refresh in an application-scoped coroutine (`appScope.async`) shared through a `Deferred` makes it survive individual callers. Proactive refresh complements, not replaces, the `Authenticator`: clocks drift and servers revoke tokens, so a 401 path is still required, and both paths must share one lock, or a proactive and a reactive refresh can run at the same time and spend the same refresh token twice.
 
 ### Problem 3: Decide where each concern lives
 
@@ -875,7 +882,7 @@ For each requirement, say whether it belongs in an application interceptor, a ne
 | (a) `Accept-Language` | Application interceptor | Once per logical call, applies to all requests |
 | (b) Fix cache headers | Network interceptor | Must rewrite the response before `CacheInterceptor` stores it |
 | (c) TLS timing | `EventListener` | Has `secureConnectStart` and `secureConnectEnd` callbacks per call |
-| (d) Retry `POST /orders` | Repository, with an idempotency key | Not safe to retry blindly; the decision and key belong in domain code |
+| (d) Retry `POST /orders` | Repository, with the same idempotency key as the first attempt | Not safe to retry blindly; the decision and key belong in domain code |
 | (e) Swap token on 401 | `Authenticator` | Called exactly for 401 challenges, integrated with follow-up limits |
 | (f) Offline analytics | WorkManager with a network constraint | Must survive process death and wait for connectivity |
 | (g) Canned debug response | Application interceptor in a debug source set | Can short-circuit without calling `proceed` |
@@ -888,7 +895,7 @@ For each requirement, say whether it belongs in an application interceptor, a ne
 - Return `T` to throw on non-2xx, `Response<T>` to inspect codes, headers and error bodies, `Unit` for empty bodies.
 - Interceptor order: application, retry and follow-up, bridge, cache, connect, network, call server; application interceptors run once per call, network interceptors per attempt and never on cache hits.
 - The dispatcher allows 64 async calls and 5 per host by default; the pool keeps 5 idle connections for 5 minutes; share one client and derive variants with `newBuilder()`.
-- `read` and `write` timeouts are per I/O gap; use `callTimeout` or `withTimeout` for a real deadline.
-- Token refresh: interceptor adds the token, `Authenticator` handles 401 with a lock, a "token changed" check, a synchronous refresh on a separate client, a retry cap and a sign-out path.
+- `read` and `write` timeouts are per I/O operation; use `callTimeout` or `withTimeout` for a real deadline.
+- Token refresh: interceptor adds the token, `Authenticator` handles 401 with a lock, a "token changed" check, a synchronous refresh on a separate client, a retry cap, and sign-out only when the refresh token is rejected.
 - Retry only idempotent requests or ones with idempotency keys; prefer repository-level retries with coroutines and WorkManager for retries that must outlive the screen.
 - Pin keys with backups and a rotation plan, log bodies only in debug with redaction, measure with `EventListener`, test with MockWebServer.

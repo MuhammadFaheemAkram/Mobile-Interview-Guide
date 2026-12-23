@@ -15,7 +15,7 @@ Interviewers ask about this for three reasons:
 2. **Correctness under server evolution**: what happens when the backend adds a field, drops a field, sends `null` for a non-null property, adds an enum value or a new polymorphic type. These are production crash sources, and the answers differ between Gson, Moshi and kotlinx.serialization.
 3. **Choosing a stack**: a senior candidate should be able to say when Ktor is the right call, when Retrofit is, and how to migrate a large app off Gson without a big-bang rewrite.
 
-Versions referred to here: Ktor 3.x (the 3.6 line is current in late 2026), kotlinx.serialization 1.12 (October 2026), Kotlin 2.5.
+Versions referred to here: Ktor 3.x (the 3.6 line is current in late 2026), kotlinx.serialization 1.13 (November 2026), Kotlin 2.5.
 
 ## How it works under the hood
 
@@ -49,11 +49,11 @@ flowchart LR
 ```
 
 - The **request pipeline** turns what you passed to `setBody` into an `OutgoingContent`. `ContentNegotiation` hooks into `Transform` to serialise your `@Serializable` object to JSON.
-- The **send pipeline** and the `HttpSend` plugin are where a request is actually executed. `HttpSend` has its own interceptor chain, which is how retries, redirects and auth re-sends work: an interceptor can call `execute(request)` more than once. It plays the role an OkHttp application interceptor plays.
-- The **receive pipeline** sees the raw `HttpResponse` before the body is read. Response validation (`expectSuccess`) runs here.
+- The **send pipeline** and the `HttpSend` plugin are where a request is actually executed. `HttpSend` has its own interceptor chain, which is how retries, redirects and auth re-sends work: an interceptor can call `execute(request)` more than once. It plays the role an OkHttp application interceptor plays. Response validation (`expectSuccess`) runs here too.
+- The **receive pipeline** sees the raw `HttpResponse` before the body is read. Plugins that observe or replace the response, such as `HttpCache`, hook in here.
 - The **response pipeline** turns bytes into the type you asked for in `body<T>()`. `ContentNegotiation` hooks into `Transform` to decode JSON.
 
-This explains a classic surprise: logging, timeouts and auth all live in different places, so their order in `install` calls matters less than their phases. If you write a plugin with the modern `createClientPlugin` API, you choose hooks (`onRequest`, `transformRequestBody`, `onResponse`, `transformResponseBody`, `on(Send)`) and Ktor maps them to the right phases.
+This explains a classic surprise: logging, timeouts and auth all live in different places, so for most plugins their phases matter more than their order in `install` calls. The exception is the plugins that share the send chain (`HttpTimeout`, `HttpRequestRetry`, `Auth`, your own `on(Send)`): there, the one installed **first** is the outermost. `HttpTimeout` installed before `HttpRequestRetry` limits all attempts together; installed after it, each attempt gets its own timeout. If you write a plugin with the modern `createClientPlugin` API, you choose hooks (`onRequest`, `transformRequestBody`, `onResponse`, `transformResponseBody`, `on(Send)`) and Ktor maps them to the right phases.
 
 ### The core plugins
 
@@ -72,7 +72,7 @@ This explains a classic surprise: logging, timeouts and auth all live in differe
 
 Two defaults surprise people:
 
-- **`expectSuccess` is `false`**. A 404 or 500 does not throw; `body<T>()` then tries to decode an error body as `T` and fails with a serialisation error that hides the real cause. Set `expectSuccess = true` and Ktor throws `RedirectResponseException` (3xx), `ClientRequestException` (4xx) or `ServerResponseException` (5xx), all subclasses of `ResponseException` carrying the response.
+- **`expectSuccess` is `false`**. A 404 or 500 does not throw; `body<T>()` then tries to decode an error body as `T` and fails with a conversion error that hides the real cause. Set `expectSuccess = true` and Ktor throws `RedirectResponseException` (3xx), `ClientRequestException` (4xx) or `ServerResponseException` (5xx), all subclasses of `ResponseException` carrying the response.
 - **Timeouts are infinite unless the engine sets them.** Without `HttpTimeout`, you inherit the engine defaults (OkHttp's 10 seconds for connect, read and write, but CIO and others differ). Configure timeouts in common code so every platform behaves the same.
 
 ### Ktor in Kotlin Multiplatform
@@ -212,7 +212,7 @@ Gson also needs keep rules for every model under R8 (fields are found by reflect
 | Existing Gson | Migrate, model by model | Correctness and R8 risk |
 | GraphQL or gRPC backends | Apollo Kotlin or gRPC/Wire | Covered in the API layer topic |
 
-Retrofit has had a first-party kotlinx.serialization converter (`com.squareup.retrofit2:converter-kotlinx-serialization`) since 2.11, so "Retrofit or kotlinx.serialization" is not a choice you have to make; "Retrofit or Ktor" is.
+Retrofit has had a first-party kotlinx.serialization converter (`com.squareup.retrofit2:converter-kotlinx-serialization`) since 2.10, so "Retrofit or kotlinx.serialization" is not a choice you have to make; "Retrofit or Ktor" is.
 
 ## Code examples
 
@@ -228,6 +228,7 @@ import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logger
 import io.ktor.client.plugins.logging.Logging
+import io.ktor.client.plugins.logging.SIMPLE
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
@@ -260,7 +261,7 @@ fun createApiClient(
     install(HttpTimeout) {
         connectTimeoutMillis = 10_000
         socketTimeoutMillis = 15_000
-        requestTimeoutMillis = 30_000   // whole call, including retries of the body read
+        requestTimeoutMillis = 30_000   // whole call with all retries, because it is installed before HttpRequestRetry
     }
 
     install(HttpRequestRetry) {
@@ -271,7 +272,7 @@ fun createApiClient(
                 response.status.value.let { it == 429 || it in 500..599 }
         }
         retryOnExceptionIf(maxRetries = 3) { request, cause ->
-            request.method == HttpMethod.Get && cause !is kotlinx.coroutines.CancellationException
+            request.method == HttpMethod.Get && cause is kotlinx.io.IOException   // transport failures only
         }
         exponentialDelay()          // 1s, 2s, 4s... with random jitter
     }
@@ -300,6 +301,7 @@ fun androidEngine(okHttpClient: OkHttpClient): HttpClientEngine = OkHttp.create 
 
 ```kotlin
 import io.ktor.client.HttpClient
+import io.ktor.client.call.NoTransformationFoundException
 import io.ktor.client.call.body
 import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.plugins.ServerResponseException
@@ -308,6 +310,8 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.serialization.ContentConvertException
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -352,12 +356,15 @@ suspend fun <T> apiCall(block: suspend () -> T): ApiResult<T> = try {
     ApiResult.Success(block())
 } catch (e: ClientRequestException) {
     // 4xx: try to read the server's error body, but never let that throw
-    val body = runCatching { ApiJson.decodeFromString<ApiErrorBody>(e.response.bodyAsText()) }.getOrNull()
+    val body = runCatching { ApiJson.decodeFromString<ApiErrorBody>(e.response.bodyAsText()) }
+        .getOrElse { if (it is CancellationException) throw it else null }   // bodyAsText() suspends
     ApiResult.HttpError(e.response.status.value, body?.code)
 } catch (e: ServerResponseException) {
     ApiResult.HttpError(e.response.status.value, null)
-} catch (e: kotlinx.serialization.SerializationException) {
+} catch (e: ContentConvertException) {            // Ktor wraps SerializationException in JsonConvertException
     ApiResult.ParseError(e)                       // contract broken: log loudly
+} catch (e: NoTransformationFoundException) {
+    ApiResult.ParseError(e)                       // not JSON at all, for example HTML from a captive portal
 } catch (e: kotlinx.io.IOException) {
     ApiResult.NetworkError(e)                     // no connection, timeout, reset
 }
@@ -370,7 +377,7 @@ sealed interface ApiResult<out T> {
 }
 ```
 
-The `CancellationException` is deliberately not caught: it is not an `IOException` or a `SerializationException`, so cancellation propagates. Catching `Exception` here would swallow it. The API layer topic develops this error model further.
+The `CancellationException` is deliberately not turned into a result: it is none of the caught types, so cancellation propagates. Catching `Exception` here would swallow it. The API layer topic develops this error model further.
 
 For large responses, avoid materialising the body as a `String`: Q16 below shows how to stream and decode element by element.
 
@@ -379,6 +386,7 @@ For large responses, avoid materialising the body as a `String`: Q16 below shows
 ```kotlin
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.call.body
+import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.plugins.auth.Auth
 import io.ktor.client.plugins.auth.providers.BearerTokens
 import io.ktor.client.plugins.auth.providers.bearer
@@ -401,18 +409,20 @@ fun HttpClientConfig<*>.installBearerAuth(store: TokenStore, apiHost: String) {
             // Called lazily the first time a token is needed, then cached by the plugin.
             loadTokens { store.read() }
 
-            // Called after a 401 that carried a WWW-Authenticate: Bearer challenge.
+            // Called after a 401 (see below for the WWW-Authenticate header).
             // The plugin coordinates concurrent 401s so one refresh serves them all.
             refreshTokens {
                 val refresh = oldTokens?.refreshToken ?: run { store.clear(); return@refreshTokens null }
-                val response = client.post("auth/refresh") {
-                    markAsRefreshTokenRequest()     // do not attach the old bearer, do not recurse
-                    setBody(RefreshRequest(refresh))
-                }
-                if (response.status.value == 401) {  // refresh token revoked: sign out
-                    store.clear()
-                    return@refreshTokens null        // original call fails with 401
-                }
+                val response = try {
+                    client.post("auth/refresh") {
+                        markAsRefreshTokenRequest()     // do not attach the old bearer, do not recurse
+                        setBody(RefreshRequest(refresh))
+                    }
+                } catch (e: ClientRequestException) {   // thrown because expectSuccess = true
+                    if (e.response.status.value !in setOf(400, 401)) throw e
+                    store.clear()                       // refresh token rejected: sign out
+                    return@refreshTokens null           // original call fails with 401
+                }                                       // 5xx, timeout, offline: propagates, still signed in
                 val body = response.body<TokenResponse>()
                 BearerTokens(body.accessToken, body.refreshToken).also { store.write(it) }
             }
@@ -424,13 +434,14 @@ fun HttpClientConfig<*>.installBearerAuth(store: TokenStore, apiHost: String) {
 }
 ```
 
-Two production details. First, `refreshTokens` only runs if the 401 response includes a `WWW-Authenticate` header with the `Bearer` scheme; a backend that returns a bare 401 never triggers a refresh, which looks like "refresh is broken". Second, after sign-out you must clear the plugin's cached tokens (`client.authProvider<BearerAuthProvider>()?.clearToken()`), or the next user's requests go out with the previous user's token until a 401 forces a reload.
+Two production details. First, the plugin uses the `WWW-Authenticate` header of the 401 to pick a provider. With a single provider installed, a bare 401 without the header still triggers `refreshTokens`; with several (say `bearer` and `basic`), or with a header that names another scheme, it does not, which looks like "refresh is broken". Second, after sign-out you must clear the plugin's cached tokens (`client.authProvider<BearerAuthProvider>()?.clearToken()`), or the next user's requests go out with the previous user's token until a 401 forces a reload.
 
 ### A custom client plugin
 
 ```kotlin
 import io.ktor.client.plugins.api.Send
 import io.ktor.client.plugins.api.createClientPlugin
+import io.ktor.http.encodedPath
 import io.ktor.util.AttributeKey
 import kotlin.time.TimeSource
 
@@ -450,8 +461,9 @@ val RequestMetrics = createClientPlugin("RequestMetrics", ::RequestMetricsConfig
         }
     }
 
-    // on(Send) wraps the actual network execution, including retries and auth re-sends,
-    // so the timing covers what the user really waited for.
+    // on(Send) wraps the network execution. Install this plugin before HttpRequestRetry and Auth
+    // and it wraps their re-sends too, so the timing covers what the user really waited for.
+    // Installed after them, it reports every attempt separately.
     on(Send) { request ->
         val mark = TimeSource.Monotonic.markNow()
         val path = request.url.encodedPath
@@ -621,7 +633,7 @@ Because `MockEngine` is a real engine, these tests run the full plugin stack (co
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"A 404 throws in Ktor."** It does not by default. `expectSuccess` is `false`, so `body<T>()` tries to decode the error body as `T` and you get a `SerializationException` or `NoTransformationFoundException` that hides the real status. Set `expectSuccess = true` or check `response.status` before calling `body()`.
+> **"A 404 throws in Ktor."** It does not by default. `expectSuccess` is `false`, so `body<T>()` tries to decode the error body as `T` and you get a `JsonConvertException` or `NoTransformationFoundException` that hides the real status. Set `expectSuccess = true` or check `response.status` before calling `body()`.
 
 > [!TRAP]
 > **"Gson respects my Kotlin default values."** Only when every constructor parameter has a default, because then Kotlin generates a no-argument constructor that Gson calls. Otherwise Gson allocates the object with `Unsafe`, skips the constructor, and missing fields become `null` inside non-null properties. The crash appears where the property is used, not where it was parsed.
@@ -645,7 +657,7 @@ Because `MockEngine` is a real engine, these tests run the full plugin stack (co
 > **Changing a `@SerialName` or a sealed subclass name changes the wire format.** If you rely on the default serial name (the fully qualified class name) and move a class to another package during modularisation, every persisted JSON blob and every polymorphic API payload with the old name stops decoding. Always set explicit `@SerialName` values on anything that leaves the process.
 
 > [!WARNING]
-> **Catching `Exception` around a suspending network call swallows `CancellationException`.** The coroutine keeps running after its scope was cancelled and may write stale data to the database. Catch specific types (`IOException`, `ResponseException`, `SerializationException`) or rethrow cancellation.
+> **Catching `Exception` around a suspending network call swallows `CancellationException`.** The coroutine keeps running after its scope was cancelled and may write stale data to the database. Catch specific types (`IOException`, `ResponseException`, `ContentConvertException`) or rethrow cancellation.
 
 > [!WARNING]
 > **The serialization compiler plugin must match the Kotlin version.** A version catalog that bumps Kotlin but pins the serialization plugin to an old version produces confusing build errors. Use the same `kotlin` version reference for both.
@@ -679,7 +691,7 @@ In KMP, common code receives the engine as a parameter or via an `expect` functi
 
 ### Q3. How do Ktor plugins work internally?
 
-A Ktor client call passes through four pipelines: request, send, receive and response. Each pipeline has ordered phases, and plugins intercept phases. `ContentNegotiation` intercepts the request transform phase to serialise bodies and the response transform phase to decode them; response validation runs in the receive pipeline; the `HttpSend` plugin owns an interceptor chain where an interceptor can call `execute(request)` several times, which is how retries, redirects and auth re-sends are implemented.
+A Ktor client call passes through four pipelines: request, send, receive and response. Each pipeline has ordered phases, and plugins intercept phases. `ContentNegotiation` intercepts the request transform phase to serialise bodies and the response transform phase to decode them; the `HttpSend` plugin owns an interceptor chain where an interceptor can call `execute(request)` several times, which is how retries, redirects, auth re-sends and response validation are implemented. In that chain the plugin installed first is the outermost.
 
 The modern way to write one is `createClientPlugin(name, ::Config) { ... }` with hooks such as `onRequest`, `onResponse`, `transformRequestBody`, `transformResponseBody` and `on(Send)`. You think in terms of hooks; Ktor maps them to phases.
 
@@ -689,7 +701,7 @@ Compared with OkHttp: an OkHttp interceptor sees bytes on the wire. A Ktor plugi
 
 By default Ktor does not throw for non-2xx responses. I set `expectSuccess = true`, which makes the client throw `RedirectResponseException` for 3xx, `ClientRequestException` for 4xx and `ServerResponseException` for 5xx. All are `ResponseException` and carry the `HttpResponse`, so I can read the error body.
 
-At the data layer boundary I convert these to a typed result: `HttpError(status, serverCode)`, `NetworkError` for `IOException` (including timeouts), and `ParseError` for `SerializationException`. Reading the error body is itself wrapped in `runCatching` because error bodies are often HTML from a proxy, not JSON.
+At the data layer boundary I convert these to a typed result: `HttpError(status, serverCode)`, `NetworkError` for `IOException` (including timeouts), and `ParseError` for `ContentConvertException` (Ktor wraps the `SerializationException` in it). Reading the error body is itself wrapped in `runCatching` because error bodies are often HTML from a proxy, not JSON.
 
 For custom rules (for example a 200 response with `{"ok": false}`), `HttpResponseValidator { validateResponse { ... } }` lets me throw my own exception centrally instead of checking in every call.
 
@@ -763,17 +775,17 @@ My rule: new code on kotlinx.serialization; a codebase that already uses Moshi c
 
 ### Q12. How does token refresh work with Ktor's Auth plugin, and what goes wrong?
 
-The bearer provider has `loadTokens`, which supplies the initial tokens lazily and caches them, and `refreshTokens`, which runs when a response is 401 with a `WWW-Authenticate: Bearer` challenge. Inside `refreshTokens` I call the refresh endpoint with `markAsRefreshTokenRequest()` so the plugin does not attach the old token or recurse, persist the new tokens, and return them; the plugin then retries the original request. Concurrent 401s are coordinated so a single refresh serves all waiting requests.
+The bearer provider has `loadTokens`, which supplies the initial tokens lazily and caches them, and `refreshTokens`, which runs when a response is 401 (matched by its `WWW-Authenticate` challenge when several providers are installed). Inside `refreshTokens` I call the refresh endpoint with `markAsRefreshTokenRequest()` so the plugin does not attach the old token or recurse, persist the new tokens, and return them; the plugin then retries the original request. Concurrent 401s are coordinated so a single refresh serves all waiting requests.
 
 Things that go wrong in production:
 
-- The backend returns 401 without `WWW-Authenticate`, so refresh never triggers.
-- The refresh token is itself revoked; `refreshTokens` must clear storage and return `null`, and the app must route to sign-in.
+- Several providers are installed and the backend returns 401 without `WWW-Authenticate`, so the plugin cannot choose one and refresh never triggers.
+- The refresh token is itself rejected (400 or 401); `refreshTokens` must clear storage and return `null`, and the app must route to sign-in. A 5xx or a timeout on the refresh call must not do that.
 - After sign-out, the plugin still caches the old tokens. Clear them with `clearToken()` on the `BearerAuthProvider`.
 - `sendWithoutRequest { true }` attaches the bearer to every host, including image CDNs and analytics endpoints. Restrict it to your API host.
 - Tokens stored in plain SharedPreferences. They belong in encrypted storage (the Security topic covers it).
 
-The previous topic shows the same problem solved with an OkHttp `Authenticator` and a mutex; the principles are the same.
+The previous topic shows the same problem solved with an OkHttp `Authenticator` and a lock; the principles are the same.
 
 ### Q13. How do you test a Ktor-based API layer?
 
@@ -787,7 +799,7 @@ For retries and backoff, `runTest` virtual time skips the delays, as long as the
 
 ### Q14. What breaks when you enable R8 on an app that uses JSON serialisation?
 
-With Gson: R8 renames or removes fields that are only accessed by reflection, so JSON keys stop matching and objects come back with `null` fields. You need `@SerializedName` on every field plus keep rules for model classes, or Gson's own consumer rules, and full mode (the default in AGP 9) is stricter about removing no-argument constructors.
+With Gson: R8 renames or removes fields that are only accessed by reflection, so JSON keys stop matching and objects come back with `null` fields. You need `@SerializedName` on every field plus keep rules for model classes, or Gson's own consumer rules, and full mode (the default since AGP 8) is stricter about removing no-argument constructors.
 
 With Moshi reflection: same family of issues, plus `kotlin-reflect` metadata must be kept. With Moshi codegen, generated adapters are looked up by name, so the generated classes need keep rules (shipped by the library).
 
@@ -968,8 +980,8 @@ object FlexibleInstantSerializer : KSerializer<Instant> {
         return when {
             !primitive.isString && primitive.longOrNull != null ->
                 Instant.ofEpochSecond(primitive.longOrNull!!)
-            primitive.isString && primitive.content.all(Char::isDigit) ->
-                Instant.ofEpochSecond(primitive.content.toLong())   // "1767225600" quoted
+            primitive.isString && primitive.longOrNull != null ->
+                Instant.ofEpochSecond(primitive.longOrNull!!)       // "1767225600" quoted
             primitive.isString ->
                 runCatching { Instant.parse(primitive.content) }.getOrElse {
                     throw SerializationException("Unparseable instant: ${primitive.content}", it)
@@ -980,7 +992,7 @@ object FlexibleInstantSerializer : KSerializer<Instant> {
 }
 ```
 
-Throwing `SerializationException` (not `DateTimeParseException`) keeps the error inside the category the API layer already maps to `ParseError`. Each value costs one small `JsonPrimitive` allocation. The real fix is a backend contract change; the serializer is the client's defensive layer until then, and a test with both fixtures documents the legacy behaviour.
+Throwing `SerializationException` (not `DateTimeParseException`) is the contract for a serializer, so every caller that handles malformed JSON handles this too. Each value costs one small `JsonPrimitive` allocation. The real fix is a backend contract change; the serializer is the client's defensive layer until then, and a test with both fixtures documents the legacy behaviour.
 
 ### Problem 3: Find the bugs in this client setup
 
@@ -1006,7 +1018,7 @@ data class Profile(val id: String, val name: String, val badges: List<String> = 
 | --- | --- | --- |
 | New `HttpClient` per call, never closed | No connection reuse, leaked engine threads and pool | Inject one shared client |
 | `json()` with default `Json` | First new server field throws | Shared `Json { ignoreUnknownKeys = true ... }` |
-| `Profile` is not `@Serializable` | `body<Profile>()` fails at runtime with a missing serializer error | Annotate it; add `@SerialName` for snake_case keys |
+| `Profile` is not `@Serializable` | `body<Profile>()` fails at runtime with a missing serializer error | Annotate it (or a DTO, as below); add `@SerialName` for snake_case keys |
 | `expectSuccess` not set | A 404 body is decoded as `Profile` and fails with a misleading serialisation error | `expectSuccess = true` and typed error mapping |
 | Retrying a `POST` five times on 5xx | A "record a profile view" side effect can be counted up to six times | Retry only idempotent methods, or send an idempotency key |
 | `catch (e: Exception)` | Swallows `CancellationException`; also hides every failure as `null` | Catch specific exceptions, return a typed result |
@@ -1034,7 +1046,7 @@ Recording the view becomes a separate, explicitly non-retried call (or a queued 
 - Ktor client is a multiplatform front end over a pluggable engine: OkHttp on Android (reuse your `OkHttpClient` with `preconfigured`), Darwin on iOS, `MockEngine` in tests. Share one client per configuration.
 - Calls pass through request, send, receive and response pipelines; plugins hook into phases, and `HttpSend` interceptors are where retries and auth re-sends happen.
 - Set `expectSuccess = true`, configure `HttpTimeout` in common code, and make `HttpRequestRetry` check the method or an idempotency key.
-- The Auth plugin's bearer provider refreshes on a 401 with a `WWW-Authenticate: Bearer` challenge; restrict `sendWithoutRequest` to your host and clear cached tokens on sign-out.
+- The Auth plugin's bearer provider refreshes on a 401 (the `WWW-Authenticate` header decides when several providers are installed), and only a rejected refresh token signs the user out; restrict `sendWithoutRequest` to your host and clear cached tokens on sign-out.
 - kotlinx.serialization generates descriptors and serializers at compile time: no reflection, Kotlin defaults and nullability honoured, multiplatform and multi-format.
 - For a mobile client use `ignoreUnknownKeys = true`, understand `coerceInputValues`, `explicitNulls` and `encodeDefaults`, and back them with contract tests on real fixtures.
 - Polymorphism uses a class discriminator; protect old app versions from new types with `JsonContentPolymorphicSerializer` or a default deserializer, and set explicit `@SerialName` on everything on the wire.

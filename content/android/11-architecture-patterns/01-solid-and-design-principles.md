@@ -113,6 +113,7 @@ After: each reason to change has its own home, and the ViewModel only coordinate
 ```kotlin
 // Data layer: backend contract changes stay here.
 interface CartRepository {
+    /** Fails only with IOException: the implementation maps Retrofit's HttpException to one. */
     suspend fun cart(id: String): Cart
 }
 
@@ -124,9 +125,15 @@ class ShippingPolicy(private val freeShippingThreshold: Money, private val eligi
 
 // Presentation formatting: locale and design concerns.
 class PriceFormatter(private val locale: Locale) {
-    fun format(money: Money): String =
-        NumberFormat.getCurrencyInstance(locale).apply { currency = Currency.getInstance(money.currency) }
-            .format(money.minorUnits / 100.0)
+    fun format(money: Money): String {
+        val unit = Currency.getInstance(money.currency)
+        val digits = unit.defaultFractionDigits      // GBP 2, JPY 0, KWD 3: never assume 100
+        return NumberFormat.getCurrencyInstance(locale).apply {
+            currency = unit
+            minimumFractionDigits = digits
+            maximumFractionDigits = digits
+        }.format(BigDecimal.valueOf(money.minorUnits, digits))
+    }
 }
 
 // Analytics behind an interface the growth team owns.
@@ -201,7 +208,7 @@ class PaymentProcessor(handlers: Set<PaymentMethodHandler>) {
 }
 ```
 
-With Hilt, each handler is contributed into the set with `@Binds @IntoSet`, so a new payment method is a new class in a new file plus one binding, and nothing existing changes.
+With Hilt, each handler is contributed into the set with `@Binds @IntoSet`, so a new payment method is a new class, one binding and a new `PaymentType` value; the processor and the other handlers do not change.
 
 **Sealed types are the opposite trade-off**, deliberately. A `sealed interface PaymentType` with an exhaustive `when` is closed to new types but open to new **operations**: add a function with a `when`, and the compiler lists every case. Adding a type forces you to edit every `when`, and the compiler finds all of them for you.
 
@@ -286,7 +293,7 @@ abstract class UserRepositoryContract {
     fun `observe emits again after save`() = runTest {
         val repo = createRepository()
         repo.observeUsers().test {                   // Turbine
-            assertEquals(emptyList(), awaitItem())
+            assertEquals(emptyList<User>(), awaitItem())
             repo.save(User("1", "Ada"))
             assertEquals(listOf(User("1", "Ada")), awaitItem())
         }
@@ -369,6 +376,7 @@ interface SessionStore {
 interface Clock { fun now(): Instant }
 
 class IsSessionValidUseCase(private val store: SessionStore, private val clock: Clock) {
+    // Evaluated when the session changes, not when time passes: check again right before using the token.
     operator fun invoke(): Flow<Boolean> =
         store.session.map { s -> s != null && s.expiresAt > clock.now() }
 }
@@ -551,7 +559,7 @@ Inheritance is still right when there is a genuine "is a" relationship with a st
 // Violation: the screen knows the shape of four objects.
 val city = order.customer.address.city.name
 
-// Android version: a Fragment reaching through the Activity into another Fragment's internals.
+// Android version: a Fragment reaching through the Activity into its navigation bar.
 (requireActivity() as MainActivity).bottomNav.menu.findItem(R.id.cart).isEnabled = false
 ```
 
@@ -565,7 +573,7 @@ Chains are fine when they are a **fluent API on one object** (`OkHttpClient.Buil
 
 | Kind of coupling (worst to best) | Android example |
 | --- | --- |
-| Content: reaching into internals | Reflection on a library's private fields (breaks across versions; Android 17 restricts some of this) |
+| Content: reaching into internals | Reflection on a library's private fields (breaks across versions; apps targeting Android 17 can no longer change `static final` fields this way) |
 | Common: shared mutable global state | A `companion object` holding `var currentUser` read by ten screens |
 | Control: passing flags that change behaviour | `fun render(mode: Int)` where `mode` selects one of four layouts |
 | Stamp: passing a whole object to use one field | Passing `User` to a composable that only shows `user.name` (also hurts Compose skipping) |
@@ -616,7 +624,7 @@ when (val result = otpTimer.tryResend()) {
 
 ### Q1. What is SOLID and why should an Android engineer care?
 
-SOLID is five design principles from Robert C. Martin: Single Responsibility, Open/Closed, Liskov Substitution, Interface Segregation and Dependency Inversion. Together they aim for code where a change request lands in one place, new behaviour is added rather than patched in, implementations can be swapped safely, clients see only what they need, and business policy does not depend on frameworks.
+SOLID is five design principles popularised as a set by Robert C. Martin (Open/Closed comes from Bertrand Meyer and substitution from Barbara Liskov): Single Responsibility, Open/Closed, Liskov Substitution, Interface Segregation and Dependency Inversion. Together they aim for code where a change request lands in one place, new behaviour is added rather than patched in, implementations can be swapped safely, clients see only what they need, and business policy does not depend on frameworks.
 
 For Android specifically they address the platform's typical failure modes: god Activities and Fragments, ViewModels full of networking and formatting, `BaseActivity` hierarchies, and domain logic tangled with `Context`. Following them gives code that is testable on the JVM without an emulator, modules that build independently, and teams that can work in parallel without constant merge conflicts.
 
@@ -662,7 +670,7 @@ They are related but independent. DI is the usual way to satisfy DIP at runtime,
 
 The module that **uses** it, typically `:core:domain` or the feature's own API module, not the data module that implements it.
 
-If `UserRepository` lives in `:core:data` alongside `RetrofitUserRepository`, every feature that uses the interface depends on `:core:data` and therefore on Retrofit, Room and everything else there, transitively on its compile classpath. A change in the data module recompiles every feature. And the interface tends to drift towards the implementation's shape (`fun getUserDto()`).
+If `UserRepository` lives in `:core:data` alongside `RetrofitUserRepository`, every feature that uses the interface depends on `:core:data`. It can see every public class there, plus Retrofit and Room types if the module exposes them with `api`, and a change to the data module's public API recompiles every feature. And the interface tends to drift towards the implementation's shape (`fun getUserDto()`).
 
 With the interface in `:core:domain` (pure Kotlin), features depend only on the domain. `:core:data` depends on the domain to implement it. The app module wires them together. Gradle then enforces the rule: a feature cannot import a Retrofit type because it is not on its classpath.
 
@@ -823,8 +831,8 @@ Violations: **DIP** (creates Retrofit, SharedPreferences and Firebase itself, de
 
 ```kotlin
 // Domain abstractions owned by the feature.
-fun interface SearchRepository { suspend fun search(query: String): List<SearchResult> }
-interface SearchHistory { suspend fun save(query: String) }
+fun interface SearchRepository { suspend fun search(query: String): List<SearchResult> }   // HTTP errors arrive as IOException
+interface SearchHistory { suspend fun save(query: String) }   // best effort: does not throw
 fun interface SearchTracker { fun searched(query: String) }
 
 // Pure rule, testable alone.
@@ -849,12 +857,15 @@ class SearchViewModel(
     private val _state = MutableStateFlow<SearchUiState>(SearchUiState.Idle)
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
 
+    private var searchJob: Job? = null
+
     fun search(query: String) {
+        searchJob?.cancel()          // an older search must not overwrite a newer one
         if (!QueryValidator.isValid(query)) {
             _state.value = SearchUiState.Error(R.string.too_short)
             return
         }
-        viewModelScope.launch {
+        searchJob = viewModelScope.launch {
             _state.value = SearchUiState.Loading
             history.save(query)
             _state.value = try {
@@ -938,7 +949,7 @@ class BoundedCache<K, V>(
     fun put(key: K, value: V): Boolean {
         map[key] = value
         while (map.size > maxSize) {
-            val victim = policy.choose(map.keys.asSequence()) ?: run {
+            val victim = policy.choose(map.keys.asSequence().filter { it != key }) ?: run {
                 map.remove(key)          // cannot make room: reject the insert, keep the invariant
                 return false
             }
@@ -958,7 +969,7 @@ class PinningPolicy(private val pinned: Set<String>) : EvictionPolicy<String> {
 val imageCache = BoundedCache<String, Bitmap>(maxSize = 50, policy = PinningPolicy(setOf("logo", "avatar")))
 ```
 
-Now every cache honours `size <= maxSize`. If everything is pinned, `put` returns `false` instead of silently growing, which makes the conflict visible to the caller. In production you would usually bound by bytes (`LruCache` with `sizeOf` returning `bitmap.allocationByteCount`) rather than count, and the same design applies. Complexity: `put` is O(1) amortised for LRU, O(n) in the worst case when the policy must skip many pinned keys.
+Now every cache honours `size <= maxSize`. If every other entry is pinned, `put` returns `false` instead of silently growing, which makes the conflict visible to the caller. In production you would usually bound by bytes (`LruCache` with `sizeOf` returning `bitmap.allocationByteCount`) rather than count, and the same design applies. Complexity: `put` is O(1) amortised for LRU, O(n) in the worst case when the policy must skip many pinned keys.
 
 ### Problem 3: Design notifications so that new channels do not modify existing code
 
@@ -976,19 +987,17 @@ interface UpdateChannel {
     suspend fun deliver(update: OrderUpdate)
 }
 
-class OrderUpdateNotifier(
-    private val channels: Set<UpdateChannel>,
+class OrderUpdateNotifier @Inject constructor(
+    private val channels: Set<@JvmSuppressWildcards UpdateChannel>,
     private val logger: Logger,
 ) {
     suspend fun notify(update: OrderUpdate) = coroutineScope {
         channels.forEach { channel ->
             launch {
-                if (channel.isEnabledFor(update.userId)) {
-                    try {
-                        channel.deliver(update)
-                    } catch (e: IOException) {
-                        logger.warn("channel ${channel.id} failed for ${update.orderId}", e)
-                    }
+                try {
+                    if (channel.isEnabledFor(update.userId)) channel.deliver(update)
+                } catch (e: IOException) {
+                    logger.warn("channel ${channel.id} failed for ${update.orderId}", e)
                 }
             }
         }
@@ -998,7 +1007,10 @@ class OrderUpdateNotifier(
 
 ```kotlin
 // :core:notifications (Android), detail behind the abstraction.
-class PushChannel(private val context: Context, private val prefs: NotificationPrefs) : UpdateChannel {
+class PushChannel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val prefs: NotificationPrefs,
+) : UpdateChannel {
     override val id = "push"
     override suspend fun isEnabledFor(userId: String) =
         NotificationManagerCompat.from(context).areNotificationsEnabled() && prefs.orderPushEnabled()
@@ -1006,7 +1018,7 @@ class PushChannel(private val context: Context, private val prefs: NotificationP
 }
 
 // Next quarter: one new class and one binding; nothing existing changes.
-class InAppBannerChannel(private val bus: InAppMessageBus) : UpdateChannel {
+class InAppBannerChannel @Inject constructor(private val bus: InAppMessageBus) : UpdateChannel {
     override val id = "in_app"
     override suspend fun isEnabledFor(userId: String) = true
     override suspend fun deliver(update: OrderUpdate) = bus.show(update.toBanner())

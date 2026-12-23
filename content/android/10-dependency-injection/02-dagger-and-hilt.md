@@ -229,6 +229,7 @@ Recent release facts worth knowing (from the Dagger and androidx.hilt release no
 | --- | --- |
 | Dagger 2.59 (January 2026) | Hilt Gradle plugin supports AGP 9, and requires AGP 9 and Gradle 9.1+ for plugin users |
 | Dagger 2.60 (June 2026) | Multidex support removed, Hilt's minimum SDK becomes 23; Kotlin updated to 2.3.21 |
+| Dagger 2.61 (late 2026) | Duplicate map multibinding keys, and `@AssistedInject` classes from a library that never ran the processor, are build errors by default |
 | androidx.hilt 1.3.0 (September 2025) | `hiltViewModel()` moved to `hilt-lifecycle-viewmodel-compose` |
 | androidx.hilt 1.4.0 (July 2026) | Current stable; adds `rememberHiltViewModelFactory()` |
 
@@ -240,7 +241,7 @@ Ways to keep Hilt builds fast: use KSP; keep `@Inject` classes in small modules 
 | --- | --- | --- |
 | `[Dagger/MissingBinding] X cannot be provided without an @Inject constructor or an @Provides-annotated method` | Nothing in this component (or its ancestors) knows how to build X | Add `@Inject` to the constructor, a `@Binds` for an interface, or install the module in the right component |
 | `[Dagger/DuplicateBindings] X is bound multiple times` | Two modules provide the same type and qualifier | Remove one, or add a qualifier |
-| `[Dagger/IncompatiblyScopedBindings] ... SingletonComponent scoped with @Singleton may not reference bindings with different scopes` | A narrower-scoped binding (for example `@ActivityScoped`) is used from a wider component | Move the consumer down, change the scope, or inject a `Provider` from the right component |
+| `[Dagger/IncompatiblyScopedBindings] ... SingletonComponent scoped with @Singleton may not reference bindings with different scopes` | A narrower-scoped binding (for example `@ActivityScoped`) is used from a wider component | Move the consumer down, change the scope, or pass the value in when it is needed (a `Provider` does not help: the wider component still has no such binding) |
 | `[Dagger/DependencyCycle] Found a dependency cycle` | A depends on B depends on A | Break the cycle by redesign; `Provider` or `Lazy` only as a last resort |
 | `Hilt Activity must be attached to an @HiltAndroidApp Application` | Application not annotated or not registered in the manifest | Annotate it and set `android:name` |
 | `Hilt Fragments must be attached to an @AndroidEntryPoint Activity` | Host Activity is not a Hilt entry point | Annotate the host |
@@ -255,8 +256,8 @@ Reading a Dagger error is a skill: the message ends with a **dependency trace** 
 
 ```toml
 [versions]
-dagger = "2.60.1"
-ksp = "2.3.9"
+dagger = "2.61"
+ksp = "2.3.15"                  # Dagger needs 2.3.9 or newer
 androidxHilt = "1.4.0"
 
 [libraries]
@@ -310,8 +311,11 @@ import dagger.Provides
 import javax.inject.Inject
 import javax.inject.Qualifier
 import javax.inject.Singleton
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
 
 @Qualifier @Retention(AnnotationRetention.BINARY) annotation class BaseUrl
 
@@ -330,9 +334,11 @@ object NetworkModule {                       // object: @Provides are called sta
 
     @Provides @Singleton
     fun retrofit(client: OkHttpClient, @BaseUrl baseUrl: String): Retrofit =
-        Retrofit.Builder().baseUrl(baseUrl).client(client).build()
+        Retrofit.Builder().baseUrl(baseUrl).client(client)
+            .addConverterFactory(Json.asConverterFactory("application/json".toMediaType()))
+            .build()
 
-    @Provides                                // unscoped: Retrofit caches the proxy anyway
+    @Provides                                // unscoped: a new proxy is cheap, Retrofit itself caches the parsed methods
     fun userApi(retrofit: Retrofit): UserApi = retrofit.create(UserApi::class.java)
 }
 
@@ -630,7 +636,7 @@ interface SessionComponent {
     }
 }
 
-// One instance per signed-in user; gone when the component is dropped
+// One instance per signed-in user; collectable once the component and every screen using it let go
 @SessionScoped
 class InboxRepository @Inject constructor(
     private val userId: UserId,              // from @BindsInstance
@@ -655,7 +661,7 @@ class SessionManager @Inject constructor(
     }
 
     fun logout() {
-        _session.value = null    // every @SessionScoped instance becomes unreachable
+        _session.value = null    // drops the graph; also cancel any session coroutine scope here
     }
 
     fun inbox(): InboxRepository? =
@@ -678,7 +684,9 @@ import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.HiltAndroidApp
+import java.io.IOException
 import javax.inject.Inject
+import retrofit2.HttpException
 
 @HiltWorker
 class SyncWorker @AssistedInject constructor(
@@ -686,8 +694,14 @@ class SyncWorker @AssistedInject constructor(
     @Assisted params: WorkerParameters,
     private val repository: UserRepository,
 ) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result =
-        runCatching { repository.syncAll() }.fold({ Result.success() }, { Result.retry() })
+    override suspend fun doWork(): Result = try {
+        repository.syncAll()
+        Result.success()
+    } catch (e: IOException) {
+        Result.retry()
+    } catch (e: HttpException) {       // not an IOException; runCatching would also swallow cancellation
+        if (e.code() >= 500) Result.retry() else Result.failure()
+    }
 }
 
 @HiltAndroidApp
@@ -713,7 +727,7 @@ class WorkApp : Application(), Configuration.Provider {
 </provider>
 ```
 
-Forgetting the manifest change is the classic bug: WorkManager initialises itself with the default factory, and the worker fails at runtime because it has no no-argument constructor.
+Forgetting the manifest change is the classic bug: WorkManager initialises itself with the default factory, and the worker fails at runtime because that factory can only call a `(Context, WorkerParameters)` constructor.
 
 ### Testing: a global fake module, a test runner and a per-test value
 
@@ -745,9 +759,12 @@ class HiltTestRunner : AndroidJUnitRunner() {
 ```
 
 ```kotlin
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
 import dagger.hilt.android.testing.BindValue
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -772,13 +789,18 @@ class ProfileScreenTest {
 
     @Test fun showsUserName() {
         (repository as FakeUserRepository).emit(User(id = "1", name = "Ada"))
-        composeRule.setContent { ProfileScreen(viewModel = hiltViewModel()) }
+        composeRule.setContent {
+            // The NavHost supplies the route argument that ProfileViewModel reads from SavedStateHandle
+            NavHost(rememberNavController(), startDestination = ProfileRoute(userId = "1")) {
+                composable<ProfileRoute> { ProfileScreen(viewModel = hiltViewModel()) }
+            }
+        }
         composeRule.onNodeWithText("Ada").assertExists()
     }
 }
 ```
 
-The Hilt rule must run first (`order = 0`) so the graph exists before the Activity is launched. ViewModel unit tests do not appear here at all: they construct `ProfileViewModel(SavedStateHandle(...), FakeUserRepository())` directly on the JVM.
+The Hilt rule must run first (`order = 0`) so the graph exists before the Activity is launched. ViewModel unit tests do not appear here at all: they construct `ProfileViewModel(SavedStateHandle(mapOf("userId" to "1")), FakeUserRepository())` directly. This one needs Robolectric only because `toRoute` reads through an Android `Bundle`; a ViewModel that reads plain `SavedStateHandle` keys runs on the bare JVM.
 
 ## Pitfalls and interview traps
 
@@ -792,7 +814,7 @@ The Hilt rule must run first (`order = 0`) so the graph exists before the Activi
 > **Injecting an Activity-scoped object into a ViewModel.** It fails to compile, and that is the point: `ViewModelComponent` is a sibling of `ActivityComponent`, so a ViewModel cannot hold anything that dies with the Activity. If you need Activity-bound behaviour (a permission launcher, a dialog), keep it in the UI layer and send events from the ViewModel.
 
 > [!WARNING]
-> **`@ApplicationContext` versus `@ActivityContext`.** Injecting `@ActivityContext` into a `@Singleton` is rejected by the graph, but an unqualified `Context` parameter in a class that is constructed inside an Activity component and then cached somewhere global still leaks. Always qualify `Context`, and keep the Activity context out of anything that outlives the screen.
+> **`@ApplicationContext` versus `@ActivityContext`.** Injecting `@ActivityContext` into a `@Singleton` is rejected by the graph, and an unqualified `Context` has no Hilt binding at all. But the graph cannot see what you do by hand: an object built with the Activity context and then stored in a static field or a singleton's list still leaks. Keep the Activity context out of anything that outlives the screen.
 
 > [!TRAP]
 > **Reading `@Inject` fields before `super.onCreate`.** Hilt injects Activities inside `super.onCreate` (Fragments in `onAttach`). Accessing an injected field earlier throws `UninitializedPropertyAccessException`.
@@ -830,7 +852,7 @@ Reflection-based DI (Guice, early Dagger 1 in part) discovers and constructs typ
 
 It ties a binding to a component: inside a component annotated with the same scope, the binding is wrapped in a memoising `DoubleCheck` provider, so the component returns one instance for its whole lifetime. Unscoped bindings return a new instance every time.
 
-The instance lives as long as the component instance, nothing more. `@Singleton` is "one per `SingletonComponent`", which in Hilt is one per process because the `Application` creates that component once. A component may only use bindings with its own scope or no scope; a binding with a narrower scope is a compile error.
+The instance lives as long as the component instance, nothing more. `@Singleton` is "one per `SingletonComponent`", which in Hilt is one per process because the `Application` creates that component once. A component may only use bindings with its own scope, an ancestor's scope or no scope; a binding with a narrower scope is a compile error.
 
 > [!SENIOR]
 > Mention the memory and correctness angle: scoping an object keeps it alive for the component's lifetime, so a `@Singleton` holding a large cache is a deliberate memory budget decision. Unscoped is the right default for stateless classes, and `@Reusable` exists for "I do not care about identity, just avoid recreating it too often", using a cheaper `SingleCheck` without locking.
@@ -916,11 +938,11 @@ Beyond that: prefer `@Binds`, keep modules small so a change reprocesses little,
 
 A `@Singleton` binding (or something installed in `SingletonComponent`) depends, directly or transitively, on `LocationPermissionHelper`, which is scoped to the Activity. The parent component cannot see a child's bindings, and even if it could, the singleton would capture a per-Activity object.
 
-The dependency trace at the end of the message shows the chain. Fixes depend on intent: if the singleton only needs data (whether permission is granted), split that out into an app-scoped class that reads the permission state with the application context; if the consumer really is per-screen, move it into `ActivityComponent` or `ViewModelComponent`; if the singleton needs to trigger UI, invert it so the UI layer observes a flow from the singleton and handles the Activity part itself.
+The dependency trace at the end of the message shows the chain. Fixes depend on intent: if the singleton only needs data (whether permission is granted), split that out into an app-scoped class that reads the permission state with the application context; if the consumer really is per-screen, move it into `ActivityComponent` (not `ViewModelComponent`, which cannot see Activity-scoped bindings either); if the singleton needs to trigger UI, invert it so the UI layer observes a flow from the singleton and handles the Activity part itself.
 
 ### Q17. How would you model a logged-in session with Hilt?
 
-Option one is a custom component: `@DefineComponent(parent = SingletonComponent::class)` with a builder taking the user ID via `@BindsInstance`, a `@SessionScoped` annotation, modules `@InstallIn` the session component, and a `@Singleton SessionManager` that builds the component on login and drops it on logout, exposing session objects through an `@EntryPoint`. Session-scoped objects cannot leak into app scope, and logout releases everything at once.
+Option one is a custom component: `@DefineComponent(parent = SingletonComponent::class)` with a builder taking the user ID via `@BindsInstance`, a `@SessionScoped` annotation, modules `@InstallIn` the session component, and a `@Singleton SessionManager` that builds the component on login and drops it on logout, exposing session objects through an `@EntryPoint`. The graph rejects a session-scoped object injected into an app-scoped one, and logout drops the whole set at once, provided no ViewModel or running coroutine still holds a session object.
 
 Option two, often simpler, is no custom component: app-scoped repositories that take the user ID as a parameter or read it from a session flow and clear their state on logout. It has fewer moving parts but relies on discipline. I choose the custom component when there are many session-bound objects or when data isolation between accounts is a hard requirement.
 
@@ -943,7 +965,7 @@ Rules I enforce: `:impl` modules never depend on other `:impl` modules; `Singlet
 
 ### Problem 1: Fix the graph
 
-This Hilt code fails to build with three errors. Identify each and fix the code.
+This Hilt code has three wiring mistakes that fail the build as soon as an entry point needs `SessionTimer`. Identify each and fix the code.
 
 ```kotlin
 interface Clock { fun now(): Long }
@@ -975,7 +997,7 @@ class SessionTimer @Inject constructor(
 
 1. **MissingBinding for `SystemClock`**: `@Binds` maps `Clock` to `SystemClock`, but nothing tells Dagger how to build `SystemClock`. Add `@Inject constructor()`.
 2. **DuplicateBindings for `CoroutineDispatcher`**: two unqualified providers of the same type. Add qualifiers.
-3. **IncompatiblyScopedBindings**: the `@Singleton` `SessionTimer` depends on `@ActivityScoped ScreenTracker`. The singleton must not capture an Activity-bound object. The timer probably needs to notify the UI, so invert the dependency: the timer exposes a flow and the Activity-scoped tracker observes it.
+3. **IncompatiblyScopedBindings**: the `@Singleton` `SessionTimer` depends on `@ActivityScoped ScreenTracker`. The singleton must not capture an Activity-bound object. (Dagger may also report `@ActivityContext Context` as missing here: same mistake, because that binding exists only from `ActivityComponent` down.) The timer probably needs to notify the UI, so invert the dependency: the timer exposes a flow and the Activity-scoped tracker observes it.
 
 ```kotlin
 import android.content.Context

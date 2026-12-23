@@ -133,7 +133,10 @@ class ConnectivityObserver(
     }
 
     override fun onStart(owner: LifecycleOwner) {
-        connectivityManager.registerDefaultNetworkCallback(callback)
+        // No callback arrives when the device is already offline, so report the current state first.
+        onChange(connectivityManager.activeNetwork != null)
+        // Without a Handler the callbacks run on a background thread, and onChange touches views.
+        connectivityManager.registerDefaultNetworkCallback(callback, Handler(Looper.getMainLooper()))
     }
 
     override fun onStop(owner: LifecycleOwner) {
@@ -157,6 +160,8 @@ class NetworkMonitor(private val connectivityManager: ConnectivityManager) {
             override fun onAvailable(network: Network) { trySend(true) }
             override fun onLost(network: Network) { trySend(false) }
         }
+        // The callback stays silent if the device starts offline, so send the current state first.
+        trySend(connectivityManager.activeNetwork != null)
         connectivityManager.registerDefaultNetworkCallback(callback)
         // Called when the collector is cancelled: the observer unregisters itself.
         awaitClose { connectivityManager.unregisterNetworkCallback(callback) }
@@ -210,18 +215,20 @@ When the strategy has dependencies or several methods, an interface injected thr
 
 ```kotlin
 fun interface RetryPolicy {
-    /** Returns the delay before attempt [attempt] (1-based), or null to stop retrying. */
+    /** Returns the delay before retry number [attempt] (1-based), or null to stop retrying. */
     fun delayBefore(attempt: Int, error: Throwable): Duration?
 }
 
 class ExponentialBackoff(
     private val base: Duration = 500.milliseconds,
     private val max: Duration = 30.seconds,
-    private val maxAttempts: Int = 5,
+    private val maxRetries: Int = 5,
     private val random: Random = Random.Default,
 ) : RetryPolicy {
     override fun delayBefore(attempt: Int, error: Throwable): Duration? {
-        if (attempt > maxAttempts || error !is IOException) return null
+        // Retrofit's HttpException is not an IOException: retry only server errors.
+        val transient = error is IOException || (error is HttpException && error.code() >= 500)
+        if (attempt > maxRetries || !transient) return null
         val exp = base * (1 shl (attempt - 1).coerceAtMost(16))
         val capped = minOf(exp, max)
         return capped * random.nextDouble(0.5, 1.0) // jitter avoids synchronised retries
@@ -302,18 +309,21 @@ stateDiagram-v2
     Playing --> Ended: Completed
     Ended --> Playing: Play
     Error --> Preparing: Retry
+    Preparing --> Idle: Release
     Ready --> Idle: Release
     Playing --> Idle: Release
+    Ended --> Idle: Release
+    Error --> Idle: Release
 ```
 
 ```kotlin
 sealed interface PlayerState {
     data object Idle : PlayerState
-    data class Preparing(val mediaId: String) : PlayerState
+    data class Preparing(val mediaId: String, val failures: Int = 0) : PlayerState // carried through retries
     data class Ready(val mediaId: String, val positionMs: Long) : PlayerState
     data class Playing(val mediaId: String, val positionMs: Long) : PlayerState
     data class Ended(val mediaId: String) : PlayerState
-    data class Error(val mediaId: String, val message: String, val attempts: Int) : PlayerState
+    data class Error(val mediaId: String, val message: String, val failures: Int) : PlayerState
 }
 
 sealed interface PlayerEvent {
@@ -336,7 +346,7 @@ fun PlayerState.on(event: PlayerEvent): PlayerState = when (this) {
     }
     is PlayerState.Preparing -> when (event) {
         PlayerEvent.Prepared -> PlayerState.Ready(mediaId, positionMs = 0)
-        is PlayerEvent.Failed -> PlayerState.Error(mediaId, event.message, attempts = 1)
+        is PlayerEvent.Failed -> PlayerState.Error(mediaId, event.message, failures + 1)
         PlayerEvent.Release -> PlayerState.Idle
         else -> this
     }
@@ -358,7 +368,7 @@ fun PlayerState.on(event: PlayerEvent): PlayerState = when (this) {
         else -> this
     }
     is PlayerState.Error -> when (event) {
-        PlayerEvent.Retry -> if (attempts < 3) PlayerState.Preparing(mediaId) else this
+        PlayerEvent.Retry -> if (failures < 3) PlayerState.Preparing(mediaId, failures) else this
         PlayerEvent.Release -> PlayerState.Idle
         else -> this
     }
@@ -482,7 +492,8 @@ class OfflineCacheInterceptor(private val isOnline: () -> Boolean) : Interceptor
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         // Ask the cache layer further down the chain to answer without the network.
-        val adjusted = if (isOnline()) request
+        // A cache miss comes back as a 504. Writes are never cached, so let them fail normally.
+        val adjusted = if (isOnline() || request.method != "GET") request
         else request.newBuilder().cacheControl(CacheControl.FORCE_CACHE).build()
         return chain.proceed(adjusted)
     }
@@ -628,6 +639,8 @@ abstract class SyncWorker<T>(
             Result.success()
         } catch (e: IOException) {
             Result.retry()
+        } catch (e: HttpException) { // Retrofit's, not an IOException
+            if (e.code() >= 500) Result.retry() else Result.failure()
         }
         // CancellationException is not caught: WorkManager stopping the worker must propagate.
     }
@@ -655,6 +668,8 @@ suspend fun <T> runSync(
         ListenableWorker.Result.success()
     } catch (e: IOException) {
         ListenableWorker.Result.retry()
+    } catch (e: HttpException) {
+        if (e.code() >= 500) ListenableWorker.Result.retry() else ListenableWorker.Result.failure()
     }
 }
 
@@ -734,28 +749,33 @@ class CheckoutViewModel(
 
     // The mediator: when the address changes, shipping options reload;
     // when shipping or country changes, available payment methods are filtered.
-    private val shippingOptions: Flow<List<ShippingOption>> = address
+    private val shippingOptions: StateFlow<List<ShippingOption>> = address
         .filterNotNull()
         .map { it.country }
         .distinctUntilChanged()
-        .mapLatest { country -> shipping.optionsFor(country) }
+        .mapLatest { country -> shipping.optionsFor(country) } // handles its own errors, returns a list
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList()) // one load, several collectors
+
+    // Drops a choice that is no longer valid, for the UI and for the payment rules alike.
+    private val validShipping: Flow<ShippingOption?> =
+        combine(selectedShipping, shippingOptions) { chosen, options -> chosen?.takeIf { it in options } }
 
     private val paymentMethods: Flow<List<PaymentMethod>> =
-        combine(address.filterNotNull(), selectedShipping) { addr, option ->
+        combine(address.filterNotNull(), validShipping) { addr, option ->
             payments.available(country = addr.country, cashOnDelivery = option?.allowsCash == true)
         }
 
     val state: StateFlow<CheckoutUiState> =
         combine(
             address,
-            shippingOptions.onStart { emit(emptyList()) },
-            selectedShipping,
+            shippingOptions,
+            validShipping,
             paymentMethods.onStart { emit(emptyList()) },
         ) { addr, options, chosen, methods ->
             CheckoutUiState(
                 address = addr,
                 shippingOptions = options,
-                selectedShipping = chosen?.takeIf { it in options }, // drop a choice that is no longer valid
+                selectedShipping = chosen,
                 paymentMethods = methods,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CheckoutUiState())
@@ -982,7 +1002,7 @@ In app code, lambdas cover "do this later". A full command type is worth it for 
 
 Two stacks. With **command**, each edit is an object with `apply` and `revert`; executing pushes onto the undo stack and clears redo; undo pops, reverts and pushes onto redo. With **memento**, you push snapshots of the whole state and undo restores the previous snapshot.
 
-With immutable state (data classes and persistent collections), memento is simple and very safe: a snapshot is a reference, and structural sharing keeps memory reasonable for small documents. Command wins when state is large (an image or a long document, where snapshots are expensive), when edits must be sent to a server or merged collaboratively (operations are the unit of sync), or when you need a readable history ("Moved shape", "Changed colour"). Either way I cap the history length and clear redo on a new edit.
+With immutable state (data classes and persistent collections), memento is simple and very safe: a snapshot is a reference to an old value, and the parts that did not change are shared, so memory stays reasonable for small documents. Command wins when state is large (an image or a long document, where snapshots are expensive), when edits must be sent to a server or merged collaboratively (operations are the unit of sync), or when you need a readable history ("Moved shape", "Changed colour"). Either way I cap the history length and clear redo on a new edit.
 
 ### Q8. Explain touch event dispatch as a chain of responsibility.
 
@@ -998,7 +1018,7 @@ Predictive back needs to know before the gesture completes whether the app will 
 
 ### Q10. OkHttp interceptors: how is the chain built, and what is the difference between application and network interceptors?
 
-OkHttp builds a list: your application interceptors, then its own retry-and-follow-up, bridge (adds headers like `Content-Length` and handles gzip), cache and connect interceptors, then your network interceptors, then the call-server interceptor. Each interceptor receives a `Chain`, can modify the request, must call `chain.proceed()` exactly once to continue (or return its own response to short-circuit), and can modify the response on the way back.
+OkHttp builds a list: your application interceptors, then its own retry-and-follow-up, bridge (adds headers like `Content-Length` and handles gzip), cache and connect interceptors, then your network interceptors, then the call-server interceptor. Each interceptor receives a `Chain`, can modify the request, calls `chain.proceed()` to continue, and can modify the response on the way back. An application interceptor may short-circuit by returning its own response, or call `proceed()` again to retry (after closing the previous response). A network interceptor must call `proceed()` exactly once.
 
 Application interceptors run once per call, see the request as the app built it, and see the final response even if it came from cache or after redirects. Network interceptors run once per network attempt, are skipped for cache hits, see redirects and retries individually, and see the request as sent on the wire, including headers OkHttp added. Logging that should reflect "what actually went over the network" belongs in network interceptors; adding auth headers to every logical call usually belongs in application interceptors, with token refresh in an `Authenticator`.
 
@@ -1034,7 +1054,7 @@ The benefit is that each variant is testable alone and adding one does not touch
 
 ### Q16. How would you design an offline outbox for user actions using these patterns?
 
-Each user action that must reach the server becomes a **command**: a sealed `PendingAction` (like, comment, delete) serialised to a Room table with an id, payload, created time and attempt count. The UI applies the action optimistically to local state, which is the single source of truth. A WorkManager worker (itself a persisted command with network constraints and backoff) drains the outbox in order: for each action, call the API with an idempotency key, delete the row on success, increment attempts and back off on transient failure, and mark it failed for permanent errors so the UI can show it.
+Each user action that must reach the server becomes a **command**: a sealed `PendingAction` (like, comment, delete) serialised to a Room table with an id, payload, created time and attempt count. The UI applies the action optimistically to local state, which is the single source of truth. A WorkManager worker (itself a persisted command with network constraints and backoff) drains the outbox in order: for each action, call the API with the row's saved id as the idempotency key (the same key on every retry), delete the row on success, increment attempts and back off on transient failure, and mark it failed for permanent errors so the UI can show it.
 
 The worker's per-action handling is a **strategy** keyed by action type. Observers of the outbox table (a Room `Flow`) show "sending" badges. A **state machine** per action (`Pending`, `Sending`, `Failed`, `Sent`) keeps retries and UI consistent.
 
@@ -1061,7 +1081,7 @@ Design the undo and redo engine for a note editor where users apply styles (bold
 
 #### Solution
 
-The document is immutable (`data class Doc(val text: String, val spans: List<StyleSpan>)`), so **memento** is the simplest correct choice: each history entry is a previous `Doc` reference, and structural sharing keeps memory low for notes. Coalescing typing is a decision about **when** to push a snapshot.
+The document is immutable (`data class Doc(val text: String, val spans: List<StyleSpan>)`), so **memento** is the simplest correct choice: each history entry is a previous `Doc` reference. It keeps at most 50 old text strings alive and shares unchanged span lists, which is cheap for notes. Coalescing typing is a decision about **when** to push a snapshot.
 
 ```kotlin
 data class StyleSpan(val start: Int, val end: Int, val style: Style)
@@ -1071,21 +1091,23 @@ data class Doc(val text: String = "", val spans: List<StyleSpan> = emptyList())
 class History(private val limit: Int = 50, private val clock: () -> Long) {
     private val undo = ArrayDeque<Doc>()
     private val redo = ArrayDeque<Doc>()
-    private var lastTypingAt = 0L
+    private var lastTypingAt: Long? = null
 
     /** Records [before] as an undo point, unless this is continued typing. */
     fun record(before: Doc, isTyping: Boolean) {
         val now = clock()
-        val coalesce = isTyping && now - lastTypingAt < 1_000 && undo.isNotEmpty()
-        lastTypingAt = if (isTyping) now else 0L
+        val last = lastTypingAt
+        val coalesce = isTyping && last != null && now - last < 1_000 && undo.isNotEmpty()
+        lastTypingAt = if (isTyping) now else null
         if (coalesce) return
         undo.addLast(before)
         if (undo.size > limit) undo.removeFirst()
         redo.clear()
     }
 
-    fun undo(current: Doc): Doc? = undo.removeLastOrNull()?.also { redo.addLast(current) }
-    fun redo(current: Doc): Doc? = redo.removeLastOrNull()?.also { undo.addLast(current) }
+    // Both end the typing run: the next keystroke must record a new step and clear redo.
+    fun undo(current: Doc): Doc? = undo.removeLastOrNull()?.also { redo.addLast(current); lastTypingAt = null }
+    fun redo(current: Doc): Doc? = redo.removeLastOrNull()?.also { undo.addLast(current); lastTypingAt = null }
 }
 
 class EditorViewModel(
@@ -1094,7 +1116,7 @@ class EditorViewModel(
 ) : ViewModel() {
 
     private val history = History(clock = clock)
-    private val _doc = MutableStateFlow(savedState.get<String>(KEY_TEXT)?.let { Doc(text = it) } ?: Doc())
+    private val _doc = MutableStateFlow(restoreDoc())
     val doc: StateFlow<Doc> = _doc.asStateFlow()
 
     fun onTextChanged(newText: String) = edit(isTyping = true) { it.copy(text = newText) }
@@ -1113,14 +1135,25 @@ class EditorViewModel(
 
     private fun publish(doc: Doc) {
         _doc.value = doc
-        savedState[KEY_TEXT] = doc.text // small input only; spans and history are rebuilt or lost by design
+        // The current document only; the history is lost by design.
+        savedState[KEY_TEXT] = doc.text
+        savedState[KEY_SPANS] = doc.spans.flatMap { listOf(it.start, it.end, it.style.ordinal) }.toIntArray()
     }
 
-    private companion object { const val KEY_TEXT = "doc_text" }
+    private fun restoreDoc() = Doc(
+        text = savedState.get<String>(KEY_TEXT).orEmpty(),
+        spans = savedState.get<IntArray>(KEY_SPANS)?.toList().orEmpty().chunked(3)
+            .map { (start, end, style) -> StyleSpan(start, end, Style.entries[style]) },
+    )
+
+    private companion object {
+        const val KEY_TEXT = "doc_text"
+        const val KEY_SPANS = "doc_spans"
+    }
 }
 ```
 
-Trade-offs to state: memento costs a reference per step thanks to immutability; command would be better for very large documents or collaborative editing, where operations are what you sync. The history is deliberately not saved to `SavedStateHandle` (size limit); in production the document itself is persisted to Room on a debounce, and the saved state only holds the unsaved draft text. Each operation is O(1) apart from the copy the edit itself makes.
+Trade-offs to state: memento keeps one old text string per step, with no copying of unchanged parts; command would be better for very large documents or collaborative editing, where operations are what you sync. The history is deliberately not saved to `SavedStateHandle` (size limit); in production the document itself is persisted to Room on a debounce, and the saved state only holds the unsaved draft. A real editor must also shift span offsets when text is inserted or deleted before them; that belongs in `onTextChanged`. Each history operation is O(1); an edit costs the copy it makes.
 
 ### Problem 2: A deep link router as a chain of responsibility
 
@@ -1146,7 +1179,7 @@ class LegacyLinkHandler : LinkHandler {
     override fun handle(uri: Uri): RouteResult =
         if (uri.path?.startsWith("/p.php") == true) {
             val id = uri.getQueryParameter("id") ?: return RouteResult.NotHandled
-            RouteResult.Rewrite(Uri.parse("https://example.com/products/$id"))
+            RouteResult.Rewrite(Uri.parse("https://example.com/products/${Uri.encode(id)}"))
         } else RouteResult.NotHandled
 }
 
@@ -1196,8 +1229,8 @@ An upload screen has `isUploading`, `isPaused`, `progress`, `error` and `retryCo
 ```kotlin
 sealed interface UploadState {
     data object Idle : UploadState
-    data class Uploading(val fileId: String, val progress: Float) : UploadState
-    data class Paused(val fileId: String, val progress: Float) : UploadState
+    data class Uploading(val fileId: String, val progress: Float, val retries: Int = 0) : UploadState
+    data class Paused(val fileId: String, val progress: Float, val retries: Int = 0) : UploadState
     data class Failed(val fileId: String, val reason: String, val retries: Int) : UploadState
     data class Completed(val fileId: String, val url: String) : UploadState
 }
@@ -1219,15 +1252,15 @@ fun UploadState.on(event: UploadEvent): UploadState = when (this) {
         if (event is UploadEvent.Start) UploadState.Uploading(event.fileId, 0f) else this
     is UploadState.Uploading -> when (event) {
         is UploadEvent.Progressed -> copy(progress = event.progress.coerceIn(progress, 1f)) // never goes backwards
-        UploadEvent.Pause -> UploadState.Paused(fileId, progress)
-        is UploadEvent.Error -> UploadState.Failed(fileId, event.reason, retries = 0)
+        UploadEvent.Pause -> UploadState.Paused(fileId, progress, retries)
+        is UploadEvent.Error -> UploadState.Failed(fileId, event.reason, retries)
         is UploadEvent.Done -> UploadState.Completed(fileId, event.url)
         else -> this
     }
     is UploadState.Paused ->
-        if (event == UploadEvent.Resume) UploadState.Uploading(fileId, progress) else this
+        if (event == UploadEvent.Resume) UploadState.Uploading(fileId, progress, retries) else this
     is UploadState.Failed ->
-        if (event == UploadEvent.Retry && retries < MAX_RETRIES) UploadState.Uploading(fileId, 0f)
+        if (event == UploadEvent.Retry && retries < MAX_RETRIES) UploadState.Uploading(fileId, 0f, retries + 1)
         else this
     is UploadState.Completed -> this // terminal
 }
@@ -1253,7 +1286,7 @@ fun UploadPanel(state: UploadState, onEvent: (UploadEvent) -> Unit) {
 }
 ```
 
-A real retry would also carry the incremented count into the next `Failed` state (track it in `Uploading` too if you need it across attempts). Tests are plain JUnit, table-driven over (state, event, expected):
+The retry count travels through `Uploading` and `Paused` into the next `Failed`, so the limit holds across attempts. Tests are plain JUnit, table-driven over (state, event, expected):
 
 ```kotlin
 class UploadStateMachineTest {
@@ -1265,6 +1298,7 @@ class UploadStateMachineTest {
             Triple(UploadState.Uploading("f", 0.4f), UploadEvent.Pause, UploadState.Paused("f", 0.4f)),
             Triple(UploadState.Paused("f", 0.4f), UploadEvent.Resume, UploadState.Uploading("f", 0.4f)),
             Triple(UploadState.Uploading("f", 0.4f), UploadEvent.Progressed(0.2f), UploadState.Uploading("f", 0.4f)),
+            Triple(UploadState.Failed("f", "timeout", 1), UploadEvent.Retry, UploadState.Uploading("f", 0f, retries = 2)),
             Triple(UploadState.Failed("f", "timeout", 3), UploadEvent.Retry, UploadState.Failed("f", "timeout", 3)),
             Triple(UploadState.Completed("f", "u"), UploadEvent.Start("g"), UploadState.Completed("f", "u")),
         )

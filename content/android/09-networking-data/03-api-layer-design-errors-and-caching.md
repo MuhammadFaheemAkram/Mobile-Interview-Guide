@@ -62,7 +62,7 @@ Failures from a network call fall into a few categories, and each needs differen
 | Connectivity | No network, DNS failure, connection reset, timeout | Yes, with backoff, or when connectivity returns | "You're offline", cached data, retry button |
 | Server (5xx, 429) | 500, 502, 503, 429 Too Many Requests | Yes, honouring `Retry-After` | "Something went wrong, try again" |
 | Client (4xx) | 400 validation, 404, 409 conflict, 422 | No (the same request will fail again) | Field errors, "not found", conflict resolution |
-| Auth | 401 after refresh failed, 403 | No; sign out or show "no access" | Route to sign-in |
+| Auth | 401 after the refresh token was rejected, 403 | No; sign out (401) or show "no access" (403) | Route to sign-in, or a message |
 | Contract | JSON does not match the model | No; it is a bug | Generic error, alert the team |
 | Cancellation | Scope cancelled | Never handled as an error | Nothing |
 
@@ -100,7 +100,7 @@ The fix is an **idempotency key**: the client generates a unique ID for each log
 Backoff rules:
 
 - **Exponential backoff with jitter**: delay = random between 0 and min(cap, base x 2^attempt). Without jitter, thousands of clients that failed at the same moment retry at the same moment, and the backend sees synchronised waves ("thundering herd").
-- **Honour `Retry-After`** on 429 and 503. It is either a number of seconds or an HTTP date.
+- **Honour `Retry-After`** on 429 and 503. It is either a number of seconds or an HTTP date. If it is longer than you are willing to wait, stop and return the error instead of retrying early.
 - **Cap attempts and total time.** A retry loop that runs for minutes while the user stares at a spinner is worse than an error.
 - **Retry in one layer only.** OkHttp's `retryOnConnectionFailure`, a Ktor `HttpRequestRetry`, a repository loop and WorkManager's backoff stacked together turn 3 retries into 3 x 3 x 3 requests.
 - **Do not retry client errors** (4xx except 408 and 429). They will fail again.
@@ -109,7 +109,7 @@ Backoff rules:
 
 There are two different caches, and interviewers like to see that you know which does what.
 
-**The HTTP cache** (OkHttp's `Cache`, Ktor's `HttpCache`) stores responses on disk keyed by URL and obeys HTTP headers. It is transparent to the app: Retrofit calls the same endpoint and sometimes gets a cached response.
+**The HTTP cache** (OkHttp's `Cache` on disk, Ktor's `HttpCache` in memory unless you give it file storage) stores responses keyed by URL and obeys HTTP headers. It is transparent to the app: Retrofit calls the same endpoint and sometimes gets a cached response.
 
 | Header | Meaning for the client |
 | --- | --- |
@@ -194,7 +194,7 @@ What to ask for in an interview design: an opaque cursor in the response (`nextC
 | --- | --- | --- | --- |
 | Polling | Client pulls | Ordinary requests | Simple, wasteful, battery cost; fine with long intervals |
 | Long polling | Server holds request | HTTP | Mostly replaced by SSE |
-| Server-Sent Events | Server to client | One long HTTP response, `text/event-stream` | Automatic resume with `Last-Event-ID`, works through HTTP proxies, `okhttp-sse` or Ktor `SSE` |
+| Server-Sent Events | Server to client | One long HTTP response, `text/event-stream` | Can resume with `Last-Event-ID`, works through HTTP proxies; Ktor `SSE` can reconnect for you, with `okhttp-sse` you reconnect and send the header yourself |
 | WebSocket | Both ways | Upgraded HTTP connection | Chat, live tracking, collaboration; OkHttp `newWebSocket` or Ktor `WebSockets`; you own heartbeats and reconnection |
 | FCM data message | Server to device | Google Play services | Works when the app is not running; the only option for background wake-ups |
 
@@ -365,9 +365,12 @@ The ViewModel maps `ProfileError` to UI text with an exhaustive `when`. When a n
 ```kotlin
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeSource
@@ -383,7 +386,7 @@ interface ProfileRemoteDataSource {
 
 class ProfileRepository(
     private val remote: ProfileRemoteDataSource,
-    private val appScope: CoroutineScope,             // outlives screens, injected
+    private val appScope: CoroutineScope,             // outlives screens, injected, with a SupervisorJob
     private val ttl: Duration = 5.minutes,
 ) {
     private data class Entry(val profile: Profile, val fetchedAt: TimeSource.Monotonic.ValueTimeMark)
@@ -400,17 +403,24 @@ class ProfileRepository(
             }
             // Coalesce: ten screens asking for the same profile share one request.
             inFlight[id] ?: appScope.async {
-                remote.profile(id)
-                    .map { it.toDomain() }
-                    .mapError { it.toProfileError() }
-                    .also { result ->
+                val self = coroutineContext.job
+                var fresh: Profile? = null
+                try {
+                    remote.profile(id)
+                        .map { it.toDomain() }
+                        .mapError { it.toProfileError() }
+                        .also { if (it is DataResult.Success) fresh = it.value }
+                } finally {
+                    // Runs after a crash or cancellation too, or a dead Deferred would be served forever.
+                    withContext(NonCancellable) {
                         mutex.withLock {
-                            if (result is DataResult.Success) {
-                                cache[id] = Entry(result.value, TimeSource.Monotonic.markNow())
+                            if (inFlight[id] === self) {       // false after clear(): do not cache for the next user
+                                inFlight.remove(id)
+                                fresh?.let { cache[id] = Entry(it, TimeSource.Monotonic.markNow()) }
                             }
-                            inFlight.remove(id)
                         }
                     }
+                }
             }.also { inFlight[id] = it }
         }
         return request.await()
@@ -461,6 +471,7 @@ suspend fun <T> retrying(
 
         // Server instruction wins; otherwise "full jitter" exponential backoff.
         val serverDelay = (failure as? NetworkFailure.Http)?.retryAfterSeconds?.seconds
+        if (serverDelay != null && serverDelay > policy.maxDelay) return result   // too long to wait here
         val exponentialCap = minOf(policy.maxDelay, policy.baseDelay * (1 shl attempt))
         val wait = serverDelay ?: (exponentialCap.inWholeMilliseconds * random.nextDouble()).milliseconds
         delay(wait)                              // cancellable; virtual time in runTest
@@ -468,11 +479,13 @@ suspend fun <T> retrying(
 }
 ```
 
-Full jitter (a uniform random delay between zero and the cap) spreads retries from many clients across the whole window. The function is the single retry layer; OkHttp's own retry is limited to connection-level failures and the HTTP client plugin is not installed alongside it.
+Full jitter (a uniform random delay between zero and the cap) spreads retries from many clients across the whole window. The function is the single retry layer; OkHttp's own retry is limited to connection-level failures, and no retry interceptor or Ktor `HttpRequestRetry` is installed alongside it.
 
 ### Idempotency keys for writes
 
 ```kotlin
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import retrofit2.http.Body
 import retrofit2.http.Header
@@ -501,17 +514,25 @@ class CheckoutRepository(
     private val service: OrderService,
     private val pendingStore: PendingOrderStore,
 ) {
+    private val mutex = Mutex()
+
     suspend fun placeOrder(cartId: String, paymentMethodId: String): DataResult<OrderDto, NetworkFailure> {
         // Reuse the key if this cart already has a pending order (double tap, process death).
-        val pending = pendingStore.findByCart(cartId) ?: PendingOrder(
-            localId = UUID.randomUUID().toString(),
-            idempotencyKey = UUID.randomUUID().toString(),
-            request = CreateOrderRequest(cartId, paymentMethodId),
-        ).also { pendingStore.save(it) }
+        val pending = mutex.withLock {                 // two taps must not both find "nothing pending"
+            pendingStore.findByCart(cartId) ?: PendingOrder(
+                localId = UUID.randomUUID().toString(),
+                idempotencyKey = UUID.randomUUID().toString(),
+                request = CreateOrderRequest(cartId, paymentMethodId),
+            ).also { pendingStore.save(it) }
+        }
 
         val result = retrying { safeApiCall { service.createOrder(pending.idempotencyKey, pending.request) } }
-        if (result is DataResult.Success) pendingStore.delete(pending.localId)
-        return result
+        val error = (result as? DataResult.Failure)?.error
+        // Definitive "no" (card declined, validation): the next attempt is a new intent with a new key.
+        // Not 401 (never processed) or 409 (the first attempt may still be running): keep the key.
+        val rejected = error is NetworkFailure.Http && !error.isRetryable() && error.code !in setOf(401, 409)
+        if (result is DataResult.Success || rejected) pendingStore.delete(pending.localId)
+        return result                                  // any other failure: "pending", never "failed"
     }
 }
 
@@ -522,7 +543,7 @@ interface PendingOrderStore {
 }
 ```
 
-Because the key is persisted before the first attempt, a timeout, a retry, a double tap or a restart after process death all send the same key, and the server returns the original order instead of creating a second one.
+Because the key is persisted before the first attempt, a timeout, a retry, a double tap or a restart after process death all send the same key, and the server returns the original order instead of creating a second one. The row is deleted only on a definitive answer, success or rejection; while it exists, the UI shows the order as pending.
 
 ### HTTP cache configuration and conditional requests
 
@@ -645,9 +666,11 @@ class SocketClosedException(code: Int) : IOException("socket closed: $code")
 fun OkHttpClient.socketMessages(url: String): Flow<String> = callbackFlow {
     val socket = newWebSocket(Request.Builder().url(url).build(), object : WebSocketListener() {
         override fun onMessage(webSocket: WebSocket, text: String) {
-            trySend(text)                       // default buffer is 64; add .buffer() if bursts are larger
+            // 64-item buffer full: reconnect and sync instead of losing a message silently.
+            if (trySend(text).isFailure) close(IOException("collector too slow"))
         }
-        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+        // onClosing, not onClosed: onClosed only fires after we close our side too (awaitClose does it).
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             close(SocketClosedException(code))  // ends the flow with an error so retryWhen reconnects
         }
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -657,6 +680,7 @@ fun OkHttpClient.socketMessages(url: String): Flow<String> = callbackFlow {
     awaitClose { socket.close(1000, "collector cancelled") }
 }.retryWhen { cause, attempt ->
     if (cause !is IOException) return@retryWhen false
+    // attempt counts all reconnects of this collection; it does not reset after a healthy connection.
     val cap = minOf(30_000L, 1_000L shl attempt.toInt().coerceAtMost(5))
     delay(Random.nextLong(cap))                  // jittered backoff before reconnecting
     true                                         // the caller syncs missed messages on reconnect
@@ -746,7 +770,7 @@ On 429 and 503 I honour `Retry-After`, which overrides my computed delay. I limi
 
 ### Q7. What is the difference between the HTTP cache and an app-level cache?
 
-The HTTP cache (OkHttp `Cache`, Ktor `HttpCache`) stores whole responses on disk keyed by URL and follows the server's `Cache-Control`, `ETag` and `Last-Modified` headers. It is transparent and great for public, URL-shaped resources: remote config, catalogue pages, images.
+The HTTP cache (OkHttp `Cache` on disk, Ktor `HttpCache` in memory by default) stores whole responses keyed by URL and follows the server's `Cache-Control`, `ETag` and `Last-Modified` headers. It is transparent and great for public, URL-shaped resources: remote config, catalogue pages, images.
 
 An app cache is data I store myself, usually in Room: keyed by domain IDs, queryable, observable with `Flow`, partially updatable, and fully under app control. It is what makes an app work offline and keeps screens consistent when one record changes.
 
@@ -790,7 +814,7 @@ You choose a fetch policy per call: cache first, network first, cache only, netw
 
 ### Q13. WebSocket, SSE, polling or push: how do you choose a realtime channel?
 
-By direction, frequency and app state. If only the server talks (live scores, order status, notifications while in the app), **SSE** is simplest: one HTTP response streamed as events, works through proxies, resumes with `Last-Event-ID`. If both sides talk frequently with low latency (chat typing indicators, live location, collaboration), a **WebSocket**. If updates are rare, **polling** with a long interval or simply refreshing on resume. If the app may not be running, **FCM data messages**, because no socket survives in the background.
+By direction, frequency and app state. If only the server talks (live scores, order status, notifications while in the app), **SSE** is simplest: one HTTP response streamed as events, works through proxies, can resume with `Last-Event-ID`. If both sides talk frequently with low latency (chat typing indicators, live location, collaboration), a **WebSocket**. If updates are rare, **polling** with a long interval or simply refreshing on resume. If the app may not be running, **FCM data messages**, because no socket survives in the background.
 
 The production pattern combines them: a socket or SSE while the app is in the foreground, FCM to wake or notify in the background, and a delta sync after every reconnect because sockets lose messages during gaps. WebSockets also need heartbeats (OkHttp `pingInterval`), reconnection with jittered backoff and message IDs for deduplication.
 
@@ -845,22 +869,24 @@ sealed interface TransferError {
     data object Offline : TransferError
     data class InsufficientFunds(val serverMessage: String?) : TransferError
     data object RecipientUnavailable : TransferError
-    data object OutcomeUnknown : TransferError          // timeout after the request was sent
+    data object OutcomeUnknown : TransferError          // the server may have processed it
     data class Unexpected(val code: String) : TransferError
 }
 
 data class TransferReceipt(val transferId: String)
 
 // Repository maps transport failures to domain errors.
-fun NetworkFailure.toTransferError(requestWasSent: Boolean): TransferError = when (this) {
+// serverMessage is read from the error body, next to errorCode.
+fun NetworkFailure.toTransferError(requestWasSent: Boolean, serverMessage: String?): TransferError = when (this) {
     is NetworkFailure.Connectivity ->
         if (requestWasSent) TransferError.OutcomeUnknown else TransferError.Offline
-    is NetworkFailure.Http -> when (errorCode) {
-        "insufficient_funds" -> TransferError.InsufficientFunds(serverMessage = null)
-        "recipient_unavailable" -> TransferError.RecipientUnavailable
+    is NetworkFailure.Http -> when {
+        errorCode == "insufficient_funds" -> TransferError.InsufficientFunds(serverMessage)
+        errorCode == "recipient_unavailable" -> TransferError.RecipientUnavailable
+        code == 408 || code >= 500 -> TransferError.OutcomeUnknown      // a 504 may hide a completed transfer
         else -> TransferError.Unexpected("http_$code")
     }
-    is NetworkFailure.Contract -> TransferError.Unexpected("contract")
+    is NetworkFailure.Contract -> TransferError.OutcomeUnknown          // 2xx we could not read: it probably went through
 }
 
 // UI state: everything the screen renders.
@@ -897,7 +923,7 @@ fun TransferUiState.withError(error: TransferError): TransferUiState = when (err
 }
 ```
 
-How "request was sent" is known: a connect failure or DNS failure happens before the body is sent (`ConnectException`, `UnknownHostException`), while a read timeout or reset after writing the body is ambiguous. In practice it is safer to treat any failure after the connection was established as unknown. The `OutcomeUnknown` path triggers a status check using the persisted idempotency key (retry with the same key, or a lookup endpoint), and the button stays disabled until it resolves. The exhaustive `when` means a new `TransferError` variant fails compilation until the UI decides how to show it. Cost: a few small types per feature, which is the point: the decisions are written down.
+How "request was sent" is known: a connect failure or DNS failure happens before the body is sent (`ConnectException`, `UnknownHostException`), while a read timeout or reset after writing the body is ambiguous. In practice it is safer to treat any failure after the connection was established as unknown, and the same goes for 5xx answers and for a success response the app cannot parse. The `OutcomeUnknown` path triggers a status check using the persisted idempotency key (retry with the same key, or a lookup endpoint), and the button stays disabled until it resolves. The exhaustive `when` means a new `TransferError` variant fails compilation until the UI decides how to show it. Cost: a few small types per feature, which is the point: the decisions are written down.
 
 ### Problem 2: Cache with stale-while-revalidate semantics
 
@@ -906,14 +932,16 @@ Implement a repository function `observeConfig(): Flow<Config>` that emits the c
 #### Solution
 
 ```kotlin
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlin.time.Duration.Companion.minutes
 
 data class Config(val flags: Map<String, Boolean>)
@@ -934,37 +962,40 @@ interface ConfigApi { suspend fun fetch(etag: String?): DataResult<ConfigFetch, 
 class ConfigRepository(
     private val store: ConfigStore,
     private val api: ConfigApi,
+    private val appScope: CoroutineScope,       // the refresh outlives a collector that leaves
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val refreshMutex = Mutex()
     private val maxAgeMs = 10.minutes.inWholeMilliseconds
 
     fun observeConfig(): Flow<Config> = flow {
-        val current = store.observe().first()
-        if (current == null || now() - current.fetchedAtEpochMs > maxAgeMs) {
-            // Do not block the cached emission: the store's Flow is the output.
-            refreshIfStale(force = current == null)
-        }
-        emitAll(store.observe().filterNotNull().map { it.config })
+        // Do not block the cached emission: refresh on the side, the store's Flow is the output.
+        appScope.launch { refreshIfStale() }
+        emitAll(store.observe().filterNotNull().map { it.config }.distinctUntilChanged())
     }
 
-    private suspend fun refreshIfStale(force: Boolean) = refreshMutex.withLock {
-        // Re-check inside the lock: another collector may have refreshed already.
-        val latest = store.observe().first()
-        val stale = latest == null || now() - latest.fetchedAtEpochMs > maxAgeMs
-        if (!force && !stale) return@withLock
-        when (val result = api.fetch(latest?.etag)) {
-            is DataResult.Success -> when (val fetch = result.value) {
-                is ConfigFetch.Updated -> store.save(StoredConfig(fetch.config, now(), fetch.etag))
-                ConfigFetch.NotModified -> latest?.let { store.save(it.copy(fetchedAtEpochMs = now())) }
+    private suspend fun refreshIfStale() {
+        // Someone is already refreshing: the result reaches every collector through the store.
+        if (!refreshMutex.tryLock()) return
+        try {
+            // Check inside the lock: another collector may have just refreshed.
+            val latest = store.observe().first()
+            if (latest != null && now() - latest.fetchedAtEpochMs <= maxAgeMs) return
+            when (val result = api.fetch(latest?.etag)) {
+                is DataResult.Success -> when (val fetch = result.value) {
+                    is ConfigFetch.Updated -> store.save(StoredConfig(fetch.config, now(), fetch.etag))
+                    ConfigFetch.NotModified -> latest?.let { store.save(it.copy(fetchedAtEpochMs = now())) }
+                }
+                is DataResult.Failure -> Unit   // keep serving the cached value; log the failure
             }
-            is DataResult.Failure -> Unit   // keep serving the cached value; log the failure
+        } finally {
+            refreshMutex.unlock()
         }
     }
 }
 ```
 
-This version refreshes before subscribing to the store, which delays the first emission by one request when the cache is stale. To emit the stale value first, launch the refresh in an injected application scope (`appScope.launch { refreshIfStale(false) }`) and immediately `emitAll` the store flow; the new value arrives through the store when the refresh saves it. That is true stale-while-revalidate. The mutex plus the re-check inside it is a double-checked pattern that turns concurrent refresh attempts into one network call. Failures never terminate the flow because they are values, not exceptions. A 304 only bumps the timestamp, so observers see no new emission (the store's `Flow` should be `distinctUntilChanged` on the config itself).
+The stale value is emitted at once, because the refresh runs beside the flow instead of before it; the new value arrives through the store when the refresh saves it. That is stale-while-revalidate. Awaiting the refresh first would delay the cached emission by one request. `tryLock` plus the age check inside it turns concurrent refresh attempts into one network call. Failures never terminate the flow because they are values, not exceptions; with nothing cached and no network the flow stays silent until a later refresh succeeds, so the screen needs its own loading or offline state. A 304 only bumps the timestamp, and `distinctUntilChanged` on the config hides that from observers.
 
 ### Problem 3: Duplicated posts in an offset-paginated feed
 

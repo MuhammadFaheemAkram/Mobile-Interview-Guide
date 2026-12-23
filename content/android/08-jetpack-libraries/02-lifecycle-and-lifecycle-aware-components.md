@@ -116,7 +116,7 @@ If a class implements both `DefaultLifecycleObserver` and `LifecycleEventObserve
 
 - `ON_CREATE` is dispatched once, when the process starts. `ON_DESTROY` is **never** dispatched, because there is no callback when a process is killed.
 - `ON_START` and `ON_RESUME` are dispatched when the first activity moves through those events.
-- `ON_PAUSE` and `ON_STOP` are dispatched **with a delay** (700 ms in the implementation) after the last activity passes through them. The delay stops a configuration change, where one activity instance is destroyed and another created, from looking like "app went to background and came back".
+- `ON_PAUSE` and `ON_STOP` are dispatched **with a delay** (700 ms in the implementation, counted from the last activity's pause) after the last activity passes through them. The delay stops a configuration change, where one activity instance is destroyed and another created, from looking like "app went to background and came back".
 
 It is initialised through App Startup (`ProcessLifecycleInitializer` inside `InitializationProvider`). If the team disables App Startup's provider in the manifest, `ProcessLifecycleOwner` silently stops working unless it is initialised manually with `AppInitializer`.
 
@@ -127,7 +127,7 @@ sequenceDiagram
   participant P as ProcessLifecycle
   A1->>P: last activity paused, start 700 ms timer
   A1->>P: last activity stopped
-  A2->>P: activity started within 700 ms
+  A2->>P: activity resumed within 700 ms
   P->>P: cancel timer, no ON_PAUSE or ON_STOP sent
 ```
 
@@ -289,7 +289,7 @@ class AppVisibility : DefaultLifecycleObserver {
 
     override fun onStart(owner: LifecycleOwner) { _isForeground.value = true }
 
-    // Arrives about 700 ms after the last activity stops, never during rotation
+    // Arrives about 700 ms after the last activity pauses; a normal rotation is faster than that
     override fun onStop(owner: LifecycleOwner) { _isForeground.value = false }
 }
 ```
@@ -354,11 +354,14 @@ import androidx.lifecycle.switchMap
 class ConnectivityLiveData(context: Context) : LiveData<Boolean>() {
     private val cm = context.getSystemService(ConnectivityManager::class.java)
     private val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = postValue(true)  // binder thread
+        override fun onAvailable(network: Network) = postValue(true)  // not the main thread
         override fun onLost(network: Network) = postValue(false)
     }
 
-    override fun onActive() { cm.registerDefaultNetworkCallback(callback) }
+    override fun onActive() {
+        value = cm.activeNetwork != null   // with no network, no callback fires at registration
+        cm.registerDefaultNetworkCallback(callback)
+    }
     override fun onInactive() { cm.unregisterNetworkCallback(callback) }
 }
 
@@ -370,7 +373,7 @@ class SearchViewModel(private val repo: SearchRepository) : ViewModel() {
 
     // Combine two sources: MediatorLiveData only observes them while it is active
     val showEmptyState = MediatorLiveData<Boolean>().apply {
-        fun update() { value = query.value.orEmpty().isNotBlank() && results.value.isNullOrEmpty() }
+        fun update() { value = query.value.orEmpty().isNotBlank() && results.value?.isEmpty() == true }
         addSource(query) { update() }
         addSource(results) { update() }
     }
@@ -382,7 +385,7 @@ interface SearchRepository { fun search(query: String): LiveData<List<Item>> }
 data class Item(val id: Long, val title: String)
 ```
 
-Note the use of `postValue` from the binder thread in the callback, and that two quick `postValue` calls may deliver only the second, which is fine for connectivity state.
+Note the use of `postValue` in the callback, which runs on a background thread of `ConnectivityManager`, and that two quick `postValue` calls may deliver only the second, which is fine for connectivity state.
 
 ### Migrating a `LiveData` screen to `StateFlow` without a big bang
 
@@ -506,7 +509,7 @@ class PollerTest {
 > **"`observe(this)` in a fragment is fine."** In `onViewCreated`, `this` is the fragment, whose lifecycle outlives the view. Every return from the back stack adds a new observer and the old ones keep touching a destroyed binding. Use `viewLifecycleOwner`; the `FragmentLiveDataObserve` lint check flags this.
 
 > [!TRAP]
-> **"A `SingleLiveEvent` fixes the sticky event problem."** It only works with one observer and can still lose events that arrive while no observer is active. The robust fixes are modelling the event as state that the UI consumes and clears, or a buffered `Channel` exposed with `receiveAsFlow` and collected with lifecycle awareness.
+> **"A `SingleLiveEvent` fixes the sticky event problem."** It only works with one observer, and if several events are set while no observer is active, only the last one is delivered. The robust fixes are modelling the event as state that the UI consumes and clears, or a buffered `Channel` exposed with `receiveAsFlow` and collected with lifecycle awareness.
 
 > [!TRAP]
 > **"`launchWhenStarted` and `repeatOnLifecycle` are the same."** `launchWhenStarted` suspended the coroutine below `STARTED` but kept it alive, so an upstream `callbackFlow` kept running and buffering in the background. `repeatOnLifecycle` cancels the block and starts it again. The `launchWhenX` family is deprecated.
@@ -570,7 +573,7 @@ Anything that updates views, observes `LiveData` for the UI or collects flows in
 
 ### Q7. How does `ProcessLifecycleOwner` work, and why is there a delay?
 
-It aggregates activity lifecycles into one process lifecycle. `ON_CREATE` is sent once at process start. `ON_START` and `ON_RESUME` are sent when the first activity passes through them. `ON_PAUSE` and `ON_STOP` are sent 700 ms after the last activity passes through them, and cancelled if another activity starts within that window. `ON_DESTROY` is never sent.
+It aggregates activity lifecycles into one process lifecycle. `ON_CREATE` is sent once at process start. `ON_START` and `ON_RESUME` are sent when the first activity passes through them. `ON_PAUSE` and `ON_STOP` are sent about 700 ms after the last activity pauses, and cancelled if an activity resumes within that window. `ON_DESTROY` is never sent.
 
 The delay exists for configuration changes and activity transitions: during a rotation the old activity stops before the new one starts, and without the delay the app would report background then foreground in a few milliseconds, triggering session ends, socket disconnects and token refreshes. It is initialised by App Startup, so disabling App Startup's provider disables it.
 
@@ -601,7 +604,7 @@ liveData.postValue(2)
 
 ### Q10. What is the "sticky event" problem with `LiveData`, and how do you solve it?
 
-If a ViewModel exposes `LiveData<String>` for "show this snackbar", the observer gets the current value every time it becomes active again: after rotation, after returning from another screen, after a fragment's view is recreated. The snackbar shows again. Navigation events re-navigate, which is worse.
+If a ViewModel exposes `LiveData<String>` for "show this snackbar", every **new** observer gets the current value: after rotation, and each time a fragment's view is recreated on return from another screen. The snackbar shows again. (An observer that only went to the background and came back does not get a value it has already seen.) Navigation events re-navigate, which is worse.
 
 Historical fixes were the `Event<T>` wrapper with a `hasBeenHandled` flag and `SingleLiveEvent`. Both are fragile: the wrapper is per-value bookkeeping in the UI, `SingleLiveEvent` supports one observer and can drop events. Current guidance is to model it as UI state that the UI consumes and then tells the ViewModel it has handled (`userMessageShown(id)`), or, for fire-and-forget navigation, a buffered `Channel` exposed as `receiveAsFlow()` and collected with `repeatOnLifecycle`.
 
@@ -684,19 +687,27 @@ The product wants a banking-style lock: if the app has been in the background fo
 Use `ProcessLifecycleOwner` for "app visible or not" (it ignores rotations and activity-to-activity transitions thanks to its 700 ms delay), and an injected clock so the rule is testable.
 
 ```kotlin
+import android.os.SystemClock
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlin.time.AbstractLongTimeSource
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.DurationUnit
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
+/** Keeps counting in deep sleep. TimeSource.Monotonic uses System.nanoTime(), which stops there. */
+object SleepAwareTimeSource : AbstractLongTimeSource(DurationUnit.NANOSECONDS) {
+    override fun read(): Long = SystemClock.elapsedRealtimeNanos()
+}
+
 class SessionLock(
     private val timeout: Duration = 2.minutes,
-    private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val timeSource: TimeSource = SleepAwareTimeSource,
 ) : DefaultLifecycleObserver {
 
     private var backgroundMark: TimeMark? = null
@@ -735,11 +746,11 @@ fun `locks after two minutes in background`() {
 }
 ```
 
-Use a monotonic clock, not `System.currentTimeMillis()`, so changing the device time cannot bypass the lock. Trade-off: the camera intent and share sheet open other apps' activities, so the process does go to background; if those flows must not lock, the caller sets a short "expected external flow" flag before launching them. The lock state itself should also be restored as locked after process death, which happens naturally because the initial value is `true`.
+Use a clock based on `elapsedRealtime`: with `System.currentTimeMillis()` changing the device time could bypass the lock, and `System.nanoTime()` (which `TimeSource.Monotonic` uses) stops while the device is in deep sleep, so a phone left in a pocket overnight might not lock. Trade-off: the camera intent and share sheet open other apps' activities, so the process does go to background; if those flows must not lock, the caller sets a short "expected external flow" flag before launching them. The lock state itself should also be restored as locked after process death, which happens naturally because the initial value is `true`.
 
 ### Problem 2: The snackbar that comes back
 
-A legacy fragment shows an error snackbar twice after rotation and three times after returning from a detail screen twice. Code:
+A legacy fragment shows an old error snackbar again after rotation, and after returning from a detail screen twice, one new error triggers three snackbars. Code:
 
 ```kotlin
 class FeedFragment : Fragment(R.layout.feed) {
@@ -762,9 +773,9 @@ Explain both bugs and fix them.
 
 #### Solution
 
-Bug 1, stickiness: `error` holds the last message, and every new or re-activated observer receives it. Rotation creates a new view and a new observer, which gets the old error.
+Bug 1, stickiness: `error` holds the last message, and every new observer receives it. Rotation creates a new view and a new observer, which gets the old error.
 
-Bug 2, wrong owner: `observe(this)` uses the fragment's lifecycle, which survives `onDestroyView`. Each return from the back stack calls `onViewCreated` again and adds another observer; the old ones are still active and reference old views. Two returns mean three observers.
+Bug 2, wrong owner: `observe(this)` uses the fragment's lifecycle, which survives `onDestroyView`. Each return from the back stack calls `onViewCreated` again and adds another observer; the old ones become active again with it and reference old views. Two returns mean three observers, so one new error runs three callbacks.
 
 Fix by modelling the message as state with an explicit acknowledgement, and by collecting with the view lifecycle:
 

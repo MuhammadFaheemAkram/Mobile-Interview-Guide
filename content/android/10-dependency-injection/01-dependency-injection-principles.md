@@ -356,13 +356,14 @@ class SessionManager(private val app: AppContainer) {
     val session: StateFlow<SessionContainer?> = _session.asStateFlow()
 
     fun onLoggedIn(userId: String) {
-        _session.value?.close()
+        onLoggedOut()
         _session.value = SessionContainer(userId, app)
     }
 
     fun onLoggedOut() {
-        _session.value?.close()
-        _session.value = null   // the old graph becomes unreachable and is collected
+        val old = _session.value
+        _session.value = null   // screens let go first, then the old graph is closed and collected
+        old?.close()
     }
 }
 ```
@@ -379,6 +380,9 @@ import androidx.work.CoroutineWorker
 import androidx.work.ListenableWorker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.CancellationException
+import retrofit2.HttpException
+import java.io.IOException
 
 class OrdersFragment(private val repository: OrdersRepository) : Fragment(R.layout.fragment_orders)
 
@@ -397,8 +401,16 @@ class SyncWorker(
     params: WorkerParameters,
     private val repository: OrdersRepository,
 ) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result =
-        runCatching { repository.sync() }.fold({ Result.success() }, { Result.retry() })
+    override suspend fun doWork(): Result = try {
+        repository.sync()
+        Result.success()
+    } catch (e: CancellationException) {
+        throw e                       // stopped by WorkManager, not a failure
+    } catch (e: IOException) {
+        Result.retry()
+    } catch (e: HttpException) {
+        if (e.code() >= 500) Result.retry() else Result.failure()
+    }
 }
 
 class AppWorkerFactory(private val container: AppContainer) : WorkerFactory() {
@@ -411,7 +423,8 @@ class AppWorkerFactory(private val container: AppContainer) : WorkerFactory() {
         else -> null    // null lets WorkManager fall back to its default factory
     }
 }
-// Application implements Configuration.Provider and sets setWorkerFactory(AppWorkerFactory(container))
+// Application implements Configuration.Provider and sets setWorkerFactory(AppWorkerFactory(container)),
+// and the manifest removes WorkManagerInitializer, or the default configuration wins
 ```
 
 Setting the fragment factory after `super.onCreate` is a classic bug: fragments restored after process death are created by the default factory and crash with "could not find Fragment constructor".
@@ -761,7 +774,7 @@ class Container {
             @Suppress("UNCHECKED_CAST")
             return when (definition) {
                 is Factory -> definition.create(this) as T
-                is Single -> (definition.instance ?: synchronized(definition) {
+                is Single -> (definition.instance ?: synchronized(definitions) {   // one lock for the container
                     definition.instance ?: definition.create(this).also { definition.instance = it }
                 }) as T
             }
@@ -787,7 +800,7 @@ fun main() {
 }
 ```
 
-Resolution is O(d) in the depth of the dependency chain plus a hash lookup per node; singletons use double-checked locking so concurrent first access creates one instance. The cycle check works per thread, which is enough because a resolution chain runs on one thread.
+Resolution is O(d) in the depth of the dependency chain plus a hash lookup per node; singletons use double-checked locking so concurrent first access creates one instance. The cycle check works per thread, because a resolution chain runs on one thread. That is only safe with one lock for the whole container: with a lock per definition, two threads that enter a cycle from opposite ends would deadlock before either could detect it.
 
 What compile-time DI does differently: Dagger, Hilt, kotlin-inject and Metro build this graph during compilation. The equivalent of the `No binding` error, the duplicate check and the cycle check run on the whole graph at build time, so a cycle on a rarely used path is found before release rather than by a user. The generated code is a set of direct constructor calls with `DoubleCheck`-style providers for scoped bindings, with no map lookups or casts at runtime. The price is build time and the need for an annotation processor or compiler plugin.
 
@@ -799,14 +812,14 @@ class AnalyticsTracker(private val context: Context) {
 }
 
 class AppContainer {
-    lateinit var tracker: AnalyticsTracker
+    var tracker: AnalyticsTracker? = null
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val container = (application as MyApp).container
-        if (!container::tracker.isInitialized) {
+        if (container.tracker == null) {
             container.tracker = AnalyticsTracker(this)
         }
     }
@@ -821,7 +834,7 @@ Three problems:
 
 1. **Captive dependency and leak**: the app-scoped container holds an `AnalyticsTracker` that captured the first `MainActivity`. After rotation or navigation the Activity is destroyed but stays reachable from the `Application`, with its whole view hierarchy.
 2. **Stale resources**: `getString` on the old Activity context returns strings for the old configuration (locale or night mode changes are not reflected).
-3. **Construction in the wrong place**: a consumer constructs a dependency and writes it into the container, so the container's contents depend on which screen ran first. A Worker or a Service that runs before any Activity will find it uninitialised.
+3. **Construction in the wrong place**: a consumer constructs a dependency and writes it into the container, so the container's contents depend on which screen ran first. A Worker or a Service that runs before any Activity will find it null.
 
 Fix: the container constructs the tracker itself, with the application context, lazily.
 

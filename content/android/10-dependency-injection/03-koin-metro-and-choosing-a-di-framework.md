@@ -39,7 +39,7 @@ Key consequences:
 
 | Property | What it means in practice |
 | --- | --- |
-| Resolution at runtime | A missing definition is a `NoDefinitionFoundException` (or `NoBeanDefFoundException` in older versions) when that code path first runs, not a build error |
+| Resolution at runtime | A missing definition is a `NoDefinitionFoundException` (`NoBeanDefFoundException` in older versions; wrapped in `InstanceCreationException` when it is a nested dependency) when that code path first runs, not a build error |
 | No code generation (DSL) | Near-zero build-time cost, no kapt or KSP, fast incremental builds |
 | Lookup cost per `get()` | A map lookup and a lambda call. Small, but it adds up in deep graphs created on the main thread during startup |
 | Pure Kotlin | Works in common code for Kotlin Multiplatform (Android, iOS, desktop, web) |
@@ -110,10 +110,10 @@ val vm: ItemViewModel = koinViewModel { parametersOf(itemId) }
 
 Koin also offers an annotation layer:
 
-- **Koin Annotations** (KSP): you annotate classes with `@Single`, `@Factory`, `@KoinViewModel`, `@Named` and group them with `@Module` and `@ComponentScan`. A KSP processor generates the DSL modules. It can also run a compile-time configuration check.
+- **Koin Annotations**: you annotate classes with `@Single`, `@Factory`, `@KoinViewModel`, `@Named` and group them with `@Module` and `@ComponentScan`. Originally a KSP processor generated the DSL modules, with an optional compile-time configuration check. That processor is now deprecated in favour of the compiler plugin; the annotations stay.
 - **Koin compiler plugin**: a native K2 compiler plugin (1.x line, released alongside Koin 4.2) that processes the annotations and DSL calls during compilation, so there is no KSP step and no generated sources to manage. It checks the full graph at each entry point such as `startKoin` or `@KoinApplication` and reports missing or mismatched dependencies at build time. Library modules with no entry point get no graph diagnostics of their own.
 
-Both still produce a **runtime registry**. What changes is how definitions are written and when missing bindings are caught. That is the most important nuance in a 2026 Koin discussion: the old line "Koin only fails at runtime" is now only true of the plain DSL without verification.
+Either way you still get a **runtime registry**. What changes is how definitions are written and when missing bindings are caught. That is the most important nuance in a 2026 Koin discussion: the old line "Koin only fails at runtime" is now only true of the plain DSL without verification.
 
 ### `verify()`: checking modules in a unit test
 
@@ -332,6 +332,8 @@ class LegacySettingsActivity : AppCompatActivity() {
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import java.io.IOException
+import retrofit2.HttpException
 
 // Constructor injection works for workers once workManagerFactory() is installed.
 class ProfileSyncWorker(
@@ -339,8 +341,14 @@ class ProfileSyncWorker(
     params: WorkerParameters,
     private val repository: UserRepository,
 ) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result =
-        runCatching { repository.sync() }.fold({ Result.success() }, { Result.retry() })
+    override suspend fun doWork(): Result = try {
+        repository.sync()
+        Result.success()
+    } catch (e: IOException) {
+        Result.retry()
+    } catch (e: HttpException) {       // not an IOException; runCatching would also swallow cancellation
+        if (e.code() >= 500) Result.retry() else Result.failure()
+    }
 }
 ```
 
@@ -368,6 +376,7 @@ class SessionManager : KoinComponent {
 
     fun onLogin(userId: String) {
         // Scope id makes it addressable; qualifier selects the definitions.
+        scope?.close()      // a second login must not leak the old scope; a duplicate id would throw
         scope = getKoin().createScope("session-$userId", named("session"))
     }
 
@@ -383,6 +392,7 @@ class SessionManager : KoinComponent {
 
 ```kotlin
 import androidx.appcompat.app.AppCompatActivity
+import org.koin.android.ext.android.inject
 import org.koin.android.scope.AndroidScopeComponent
 import org.koin.androidx.scope.activityScope
 import org.koin.core.scope.Scope
@@ -410,10 +420,10 @@ class CheckoutActivity : AppCompatActivity(), AndroidScopeComponent {
 import org.koin.core.annotation.ComponentScan
 import org.koin.core.annotation.Factory
 import org.koin.core.annotation.InjectedParam
+import org.koin.core.annotation.KoinViewModel
 import org.koin.core.annotation.Module
 import org.koin.core.annotation.Named
 import org.koin.core.annotation.Single
-import org.koin.android.annotation.KoinViewModel
 
 @Module
 @ComponentScan("com.example.profile")   // picks up annotated classes in this package
@@ -436,7 +446,7 @@ class UserDetailViewModel(
 ) : androidx.lifecycle.ViewModel()
 ```
 
-With the KSP processor you then load the generated module (`startKoin { modules(ProfileModule().module) }`, where `.module` is a generated extension). With the Koin compiler plugin the same annotations are processed by the compiler, and graph checks run at the `startKoin` or `@KoinApplication` entry point.
+With the older, now deprecated KSP processor you load the generated module (`startKoin { modules(ProfileModule().module) }`, where `.module` is a generated extension, and `@KoinViewModel` used to live in `org.koin.android.annotation`). With the Koin compiler plugin there is no `.module` extension: you annotate a class with `@KoinApplication`, call `startKoin<MyKoinApp>()`, and the graph is checked at that entry point.
 
 ### Verifying the graph in a JVM unit test
 
@@ -469,7 +479,7 @@ class KoinGraphTest {
 }
 ```
 
-Run it in CI on every pull request. It catches the most common Koin production crash (a new constructor parameter with no definition) in milliseconds and without an emulator. It does not catch everything: lambda definitions with manual `get()` calls for qualified types, wrong qualifiers, scope mistakes (requesting a `scoped` definition from the root scope), and cycles can still slip through, so keep one instrumented smoke test that launches the main screens.
+Run it in CI on every pull request. It catches the most common Koin production crash (a new constructor parameter with no definition) in milliseconds and without an emulator. It does not catch everything. It matches by type and ignores qualifiers, so a wrong or missing qualifier passes if any definition of that type exists; it never sees the implementation's constructor in `single<UserRepository> { OfflineFirstUserRepository(get(), get()) }`, because the definition's type is the interface; and scope mistakes (a `single` that needs a `scoped` definition) slip through, so keep one instrumented smoke test that launches the main screens.
 
 ### Testing with Koin: replacing definitions
 
@@ -580,7 +590,6 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.ContributesIntoMap
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.MapKey
-import dev.zacsweers.metro.Provider
 import kotlin.reflect.KClass
 
 @MapKey
@@ -593,7 +602,7 @@ class ProfileViewModel(private val repository: UserRepository) : ViewModel()
 
 @Inject
 class GraphViewModelFactory(
-    private val providers: Map<KClass<out ViewModel>, Provider<ViewModel>>,
+    private val providers: Map<KClass<out ViewModel>, () -> ViewModel>,   // Metro prefers () -> T to its Provider<T>
 ) : ViewModelProvider.Factory {
     override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
         val provider = providers[modelClass.kotlin]
@@ -677,7 +686,7 @@ This costs a little boilerplate per feature and buys two things: feature modules
 > **"Koin is not dependency injection, it is a service locator."** The honest answer: Koin's container is a service locator (a registry you query by type), but **how you use it** decides whether your classes see that. With constructor injection and `singleOf(::T)`, classes receive dependencies and never call `get()`; only the composition edges (Activities, composable routes, `startKoin`) touch Koin. Calling `get()` or `inject()` deep inside business classes is the service locator anti-pattern, in Koin or with Hilt's `EntryPoints`.
 
 > [!TRAP]
-> **"Koin only fails at runtime, so it is unsafe."** True for the plain DSL with no checks, but outdated as a blanket statement. `Module.verify()` in a unit test catches missing constructor dependencies before merge, Koin Annotations can run compile-time checks, and the Koin compiler plugin validates the graph at build time. A senior answer says which of these the team uses and what they still miss (qualifiers in lambdas, scope mistakes).
+> **"Koin only fails at runtime, so it is unsafe."** True for the plain DSL with no checks, but outdated as a blanket statement. `Module.verify()` in a unit test catches missing constructor dependencies before merge, and the Koin compiler plugin validates the graph at build time, qualifiers and scopes included. A senior answer says which of these the team uses and what it still misses (`verify()`: qualifiers and scope mistakes; the plugin: modules loaded dynamically after startup).
 
 > [!TRAP]
 > **"Koin is slow."** Resolution is a map lookup plus a lambda call. Early Koin versions had noticeably slower startup with large graphs, and later versions reworked the internals. The real cost is usually **what the definitions do** (building OkHttp, opening a database) on the main thread at startup, which hurts equally with Hilt. Measure with a Macrobenchmark before blaming the framework.
@@ -689,7 +698,7 @@ This costs a little boilerplate per feature and buys two things: feature modules
 > **Using `single` for something with a shorter lifetime.** A `single` holding the current user's cart survives logout, and the next user sees the previous user's data. Per-session state belongs in a scope that is closed on logout, or in a session object that the repository clears explicitly.
 
 > [!TRAP]
-> **Injecting an Activity `Context` into a `single`.** `single { Foo(get()) }` resolving a `Context` from an Activity scope (or capturing one through `parametersOf`) leaks that Activity for the life of the process. Singletons get `androidContext()` (the Application) only.
+> **Injecting an Activity `Context` into a `single`.** A `single` that receives an Activity through `parametersOf(this)`, or through a setter, leaks that Activity for the life of the process. (A root-scope `single` cannot resolve something from an Activity scope: that `get()` fails at runtime.) Singletons get `androidContext()` (the Application) only.
 
 > [!WARNING]
 > **Forgetting `stopKoin()` between tests.** `startKoin` sets a global instance; a second call throws `KoinApplicationAlreadyStartedException`. Use `KoinTestRule` (or `stopKoin()` in `@After`), and in Robolectric tests make sure the test `Application` does not also call `startKoin`.
@@ -718,7 +727,7 @@ The trade-off follows from that. Koin has almost no build-time cost and works in
 
 `scoped` creates one instance per **scope instance**. You create a scope (for a session, an Activity or a flow), resolve scoped definitions from it, and `close()` drops them. Use it for state with a defined lifetime shorter than the process.
 
-`viewModel` (or `viewModelOf`) registers a ViewModel that is created through the owner's `ViewModelProvider`, so it lives in the `ViewModelStore` and survives configuration changes like any other ViewModel. Declaring a ViewModel as `factory` instead is a classic bug: every recomposition or Activity recreation gets a new instance and loses state.
+`viewModel` (or `viewModelOf`) registers a ViewModel that is created through the owner's `ViewModelProvider`, so it lives in the `ViewModelStore` and survives configuration changes like any other ViewModel. What matters is how you fetch it: `koinViewModel()` and `by viewModel()` go through the `ViewModelStore`, while `get()`, `by inject()` or `koinInject()` on the same definition hand you a new instance outside it, which loses its state on recreation and is never cleared.
 
 ### Q3. Is Koin a service locator? Defend your answer.
 
@@ -739,9 +748,9 @@ Three layers.
 
 First, a **`verify()` unit test** on the root module in CI. It reflects over constructor parameters of every definition and checks each type is defined, with `extraTypes` for `Context`, `SavedStateHandle` and `WorkerParameters`, and `injectedParameters` for values passed with `parametersOf`. It runs on the JVM in milliseconds.
 
-Second, **compile-time checks** if the team uses Koin Annotations (KSP configuration check) or the Koin compiler plugin, which validates the full graph at the `startKoin` or `@KoinApplication` entry point during compilation.
+Second, **compile-time checks** with the Koin compiler plugin, which validates the full graph, qualifiers and scopes included, at the `startKoin` or `@KoinApplication` entry point during compilation. (The older KSP processor has a smaller configuration check and is deprecated.)
 
-Third, a small **instrumented smoke test** that launches the main destinations, because neither of the above fully covers lambda definitions with qualified `get()` calls, scope mistakes or runtime parameters.
+Third, a small **instrumented smoke test** that launches the main destinations, because `verify()` misses qualifiers, scope mistakes and definitions typed as an interface, and the plugin cannot see modules loaded after startup or types marked `@Provided`.
 
 The older `checkModules()` started Koin and instantiated every definition, which needed mocks for Android types; `verify()` replaced it for most uses.
 
@@ -765,7 +774,7 @@ The trade-off: `SavedStateHandle` survives process death and needs no extra plum
 
 ### Q7. What are Koin Annotations and the Koin compiler plugin, and why would a team adopt them?
 
-Koin Annotations let you write `@Single`, `@Factory`, `@KoinViewModel`, `@Named` and `@InjectedParam` on classes and group them with `@Module @ComponentScan`. Originally a KSP processor generated the equivalent DSL modules, with an optional compile-time configuration check.
+Koin Annotations let you write `@Single`, `@Factory`, `@KoinViewModel`, `@Named` and `@InjectedParam` on classes and group them with `@Module @ComponentScan`. Originally a KSP processor, now deprecated, generated the equivalent DSL modules, with an optional compile-time configuration check.
 
 The Koin compiler plugin (1.x, released alongside Koin 4.2) moves this into a K2 compiler plugin: no KSP step, no generated source files to manage, and graph validation at compile time for each entry point (`startKoin` or `@KoinApplication`).
 
@@ -888,7 +897,7 @@ I prototype the top choice on one real feature, measure build time and the numbe
 
 ### Problem 1: A Koin graph that crashes only on one screen
 
-This module compiles and the app starts, but opening the order details screen crashes with `NoDefinitionFoundException` for `OrderDetailViewModel`'s dependency. Find the bugs and make the graph safe.
+This module compiles and the app starts, but opening the order details screen crashes with an `InstanceCreationException` for `OrderDetailViewModel`, caused by `NoDefinitionFoundException`. Find the bugs and make the graph safe.
 
 ```kotlin
 val orderModule = module {
@@ -912,8 +921,8 @@ class OrderRepository(
 
 Three problems:
 
-1. `OrderDetailViewModel` is declared as `factory`, so it bypasses the `ViewModelStore`: every request creates a new instance and state is lost on recreation.
-2. `orderId` is a runtime value, but the definition calls `get()` for it, so Koin looks for a `String` definition and fails (or, worse, finds an unrelated qualified `String`).
+1. `OrderDetailViewModel` is declared as `factory`, which hides that it is a ViewModel and invites `get()` or `koinInject()`: each such call creates an instance outside the `ViewModelStore`, and state is lost on recreation. Declare it with `viewModel` and fetch it with `koinViewModel()`.
+2. `orderId` is a runtime value, but the definition calls `get()` for it, so Koin looks for a `String` definition and fails (or, worse, finds an unrelated unqualified `String`).
 3. `named("io")` is requested but never defined in this module. It may exist in another module, or not at all; nothing checks.
 
 Fixed graph and a guard test:
@@ -943,7 +952,7 @@ class OrderModuleTest {
 }
 ```
 
-`verify()` would have caught the `String` parameter immediately. It would **not** reliably catch the missing qualified dispatcher, because the lambda passes a qualifier the reflection-based check cannot see; including the module that owns `named("io")`, or replacing the qualifier with a dedicated type such as `class IoDispatcher(val value: CoroutineDispatcher)`, removes that blind spot. Alternatively, read `orderId` from `SavedStateHandle`, which survives process death and needs no parameter plumbing.
+`verify()` would have caught the `String` parameter immediately, and also the missing dispatcher, but only because no `CoroutineDispatcher` is defined at all. It matches by type and ignores the qualifier the lambda passes, so a dispatcher registered as `named("main")` would hide the bug. Including the module that owns `named("io")`, or replacing the qualifier with a dedicated type such as `class IoDispatcher(val value: CoroutineDispatcher)`, removes that blind spot. Alternatively, read `orderId` from `SavedStateHandle`, which survives process death and needs no parameter plumbing.
 
 ### Problem 2: Design a DI setup for a KMP app with Android and iOS clients
 
@@ -973,7 +982,7 @@ fun initKoin(extra: KoinAppDeclaration = {}) = startKoin {
 // androidMain
 actual val platformModule = module {
     single<SqlDriver> { AndroidSqliteDriver(AppDatabase.Schema, androidContext(), "app.db") }
-    single<SecureStore> { EncryptedPrefsSecureStore(androidContext()) }
+    single<SecureStore> { KeystoreSecureStore(androidContext()) }
 }
 
 // iosMain
@@ -986,9 +995,10 @@ actual val platformModule = module {
 class SharedGraph : KoinComponent {
     val observeUser: ObserveUserUseCase get() = get()
 }
+fun startSharedKoin() { initKoin() }   // Kotlin default arguments are not exported to Swift
 ```
 
-Android calls `initKoin { androidContext(this@App) }` in `Application.onCreate` and uses `koinViewModel()` in Compose. iOS calls `initKoin()` (exported as a top-level function) in the `App` initialiser and reads shared objects through `SharedGraph`, because Swift cannot call Kotlin's reified `get<T>()`. A `verify()` test in `commonTest` (JVM target) guards the shared graph.
+Android calls `initKoin { androidContext(this@App) }` in `Application.onCreate` and uses `koinViewModel()` in Compose. iOS calls `startSharedKoin()` (exported as a top-level function) in the `App` initialiser and reads shared objects through `SharedGraph`, because Swift cannot call Kotlin's reified `get<T>()`. A `verify()` test in the Android unit tests guards the shared graph (`verify()` uses JVM reflection, so it cannot live in `commonTest`).
 
 The second design, with **Metro**, gives compile-time checking on all targets: a `@DependencyGraph(AppScope::class)` in `commonMain`, platform bindings contributed from `androidMain` and `iosMain` binding containers, and a graph factory taking platform objects (`@Provides context: Context` on Android). The cost is a compiler plugin pinned to Kotlin versions in a project that also has to keep Swift export or SKIE interop working on Kotlin upgrades.
 
@@ -1036,9 +1046,9 @@ The reasoning an interviewer wants to hear: separate the urgent, low-risk win (K
 ## Recap
 
 - Koin is a runtime container: DSL definitions in a registry keyed by type, qualifier and scope, resolved by `get()`; near-zero build cost, multiplatform, failures at runtime unless verified.
-- `single`, `factory`, `scoped`, `viewModel` and `worker` define lifetimes; ViewModels must use `viewModel` or `viewModelOf` to live in the `ViewModelStore`.
+- `single`, `factory`, `scoped`, `viewModel` and `worker` define lifetimes; declare ViewModels with `viewModel` or `viewModelOf` and fetch them with `koinViewModel()` or `by viewModel()`, never `get()`, so they live in the `ViewModelStore`.
 - Scopes model shorter lifetimes such as a session or an Activity; close them, and never let a `single` hold scoped or Activity-bound objects.
-- `Module.verify()` in a JVM unit test, Koin Annotations' checks and the Koin compiler plugin move error detection before release; know what each still misses.
+- `Module.verify()` in a JVM unit test and the Koin compiler plugin move error detection before release; know what each still misses.
 - Koin can be used as DI or as a service locator: constructor injection with container calls only at the edges keeps it honest.
 - Metro (stable 1.x since April 2026) is a compiler-plugin DI framework with Dagger-style graphs, Anvil-style contributions, KMP support and Dagger interop; kotlin-inject is a KSP-based 0.x alternative.
 - Hilt remains the default for Android-only apps; Koin and Metro are the main options when code is shared with iOS.

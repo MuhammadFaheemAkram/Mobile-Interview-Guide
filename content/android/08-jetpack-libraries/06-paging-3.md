@@ -66,8 +66,8 @@ sequenceDiagram
   PS-->>Pager: Page items 60 to 79, nextKey 4
   Pager-->>UI: insert page
   Note over PS: data changed, invalidate called
-  Pager->>PS: getRefreshKey with anchorPosition 70
   Pager->>Pager: new PagingSource from factory
+  Pager->>PS: getRefreshKey with old state, anchorPosition 70
   Pager->>PS: load Refresh key near 70
   Pager-->>UI: PagingData generation 2, diffed, scroll position kept
 ```
@@ -109,7 +109,7 @@ For item-keyed sources (cursors), return the key of the item closest to the anch
 | Parameter | Default | What it controls |
 | --- | --- | --- |
 | `pageSize` | Required | Items per append or prepend load. Several screens' worth: too small means many requests |
-| `prefetchDistance` | `pageSize` | How far from the loaded edge an access triggers the next load. Must be greater than zero |
+| `prefetchDistance` | `pageSize` | How far from the loaded edge an access triggers the next load. Zero is allowed only with placeholders enabled |
 | `initialLoadSize` | `pageSize * 3` | First load, enough to fill the screen and some scrolling |
 | `enablePlaceholders` | `true` | Show `null` items for unloaded positions if the source reports counts |
 | `maxSize` | Unbounded | Drop pages far from the viewport once this many items are loaded. Must be at least `pageSize + 2 * prefetchDistance` |
@@ -133,14 +133,14 @@ Every `PagingData` reports `CombinedLoadStates`:
 
 Each `LoadState` is `NotLoading(endOfPaginationReached)`, `Loading` or `Error(error)`. The UI maps `refresh` to a full-screen loader, error or empty state, and `append` to a footer row with a spinner or a retry button. 3.3 added `hasError`, `isIdle` and the `awaitNotLoading()` flow extension.
 
-A common subtlety: with a `RemoteMediator`, `refresh` can be `NotLoading` while the source has already shown cached rows; distinguish "showing cache while the network refresh runs" (`mediator.refresh is Loading`, items present) from "first launch, nothing cached" (`itemCount == 0`).
+A common subtlety: with a `RemoteMediator`, `refresh` can be `Loading` while the source has already shown cached rows; distinguish "showing cache while the network refresh runs" (`mediator.refresh is Loading`, items present) from "first launch, nothing cached" (`itemCount == 0`).
 
 ### Invalidation
 
 Invalidation is the only way data changes reach a paged list:
 
 1. Something calls `pagingSource.invalidate()`. For Room-generated sources this happens automatically when any table the query reads is written, through Room's invalidation tracker. For network sources you call it (pull to refresh via `LazyPagingItems.refresh()` does it for you).
-2. The `Pager` calls `getRefreshKey` on the old source and asks the factory for a **new** source. Returning the same instance throws: a `PagingSource` is single-use.
+2. The `Pager` asks the factory for a **new** source and calls its `getRefreshKey` with the `PagingState` of the old generation. Returning the same instance throws: a `PagingSource` is single-use.
 3. The new generation loads around the refresh key, and the presenter diffs it against the previous list (with your `DiffUtil.ItemCallback` in RecyclerView, by keys in Compose), so unchanged rows do not flicker.
 
 This is why "edit one item in a paged list" is done by **writing to the source of truth and invalidating**, not by mutating the list. It is also why invalidating too often (on every websocket event, say) produces constant reloads and jank: batch writes, or debounce invalidation.
@@ -227,7 +227,7 @@ Use Paging when the list is genuinely large or unbounded, comes from a database 
 
 ```kotlin
 interface SearchApi {
-    @GET("search/repos")
+    @GET("search/repos?sort=stars") // most stars first
     suspend fun search(
         @Query("q") query: String,
         @Query("after") cursor: String?,
@@ -290,7 +290,8 @@ class RepoSearchViewModel @Inject constructor(
         .flatMapLatest { q ->                          // new query: new Pager, old one cancelled
             if (q.isEmpty()) flowOf(PagingData.empty())
             else Pager(
-                config = PagingConfig(pageSize = 30, prefetchDistance = 10, enablePlaceholders = false, maxSize = 300),
+                // No maxSize: pages dropped from the top could not be reloaded with a forward-only cursor.
+                config = PagingConfig(pageSize = 30, prefetchDistance = 10, enablePlaceholders = false),
                 pagingSourceFactory = { RepoSearchPagingSource(api, q) }, // new instance every time
             ).flow
         }
@@ -299,7 +300,8 @@ class RepoSearchViewModel @Inject constructor(
                 .filter { !it.archived }
                 .map { RepoUiModel.Row(it) }
                 .insertSeparators<RepoUiModel.Row, RepoUiModel> { before, after ->
-                    // A header whenever the star bucket changes.
+                    // A header whenever the star bucket changes. Results are sorted by stars, so each
+                    // bucket appears once and its header key is unique.
                     val afterBucket = after?.repo?.starBucket() ?: return@insertSeparators null
                     if (before?.repo?.starBucket() != afterBucket) RepoUiModel.Header(afterBucket) else null
                 }
@@ -372,9 +374,10 @@ Keys must be **unique across the whole list**, including separators, or `LazyCol
 ### Offline-first: Room, a remote keys table and a RemoteMediator
 
 ```kotlin
-@Entity(tableName = "posts", indices = [Index("feedId", "position")])
+// Room 2.x APIs. The key includes feedId, so one post can be in several feeds.
+@Entity(tableName = "posts", primaryKeys = ["feedId", "id"], indices = [Index("feedId", "position")])
 data class PostEntity(
-    @PrimaryKey val id: String,
+    val id: String,
     val feedId: String,
     val position: Int,           // server order, so the local sort matches the backend
     val author: String,
@@ -385,7 +388,7 @@ data class PostEntity(
 data class FeedKeyEntity(
     @PrimaryKey val feedId: String,
     val nextCursor: String?,     // null: end of feed reached
-    val updatedAt: Long,
+    val refreshedAt: Long,       // last full refresh, not the last append
 )
 
 @Dao
@@ -414,7 +417,7 @@ class FeedRemoteMediator(
 
     override suspend fun initialize(): InitializeAction {
         val key = db.feedKeyDao().get(feedId)
-        val fresh = key != null && clock() - key.updatedAt < CACHE_TTL_MS
+        val fresh = key != null && clock() - key.refreshedAt < CACHE_TTL_MS
         // Fresh cache: show it and do not hit the network on start.
         return if (fresh) InitializeAction.SKIP_INITIAL_REFRESH else InitializeAction.LAUNCH_INITIAL_REFRESH
     }
@@ -437,7 +440,11 @@ class FeedRemoteMediator(
                 if (loadType == LoadType.REFRESH) db.postDao().clear(feedId)
                 val start = if (loadType == LoadType.REFRESH) 0 else (db.postDao().maxPosition(feedId) ?: -1) + 1
                 db.postDao().upsertAll(page.items.mapIndexed { i, dto -> dto.toEntity(feedId, start + i) })
-                db.feedKeyDao().upsert(FeedKeyEntity(feedId, page.nextCursor, clock()))
+                // An append must not make an old feed look fresh, so it keeps the refresh time.
+                val refreshedAt =
+                    if (loadType == LoadType.REFRESH) clock()
+                    else db.feedKeyDao().get(feedId)?.refreshedAt ?: clock()
+                db.feedKeyDao().upsert(FeedKeyEntity(feedId, page.nextCursor, refreshedAt))
             }
             MediatorResult.Success(endOfPaginationReached = page.nextCursor == null)
         } catch (e: CancellationException) {
@@ -588,7 +595,7 @@ class FeedRemoteMediatorTest {
 > Duplicate keys crash `LazyColumn` ("Key was already used"). They appear with page-number or offset APIs on live data: an insert at the top shifts the next page by one and the last item of page 1 comes back as the first item of page 2. Use a cursor API, or deduplicate in the mediator by upserting by primary key.
 
 > [!TRAP]
-> **"`getRefreshKey` can just return `null`."** Then every invalidation restarts at the top. With Room, every write to the table invalidates, so a "like" button makes the list jump to the top. Return a key near `state.anchorPosition`, and load around it.
+> **"`getRefreshKey` can just return `null`."** Then every invalidation restarts at the top. A hand-written source that is invalidated on every write then jumps to the top when the user taps "like". (Room's generated source already implements it.) Return a key near `state.anchorPosition`, and load around it.
 
 > [!WARNING]
 > A `RemoteMediator` that inserts rows and writes the next cursor in **separate** transactions can be invalidated between them; the next `APPEND` then reads a stale cursor and loads the same page twice, or skips one. Write items and keys in one `withTransaction` block.
@@ -621,7 +628,7 @@ A detail interviewers like: return `Error` for expected failures (I/O, HTTP), bu
 
 ### Q4. What is invalidation and how does `getRefreshKey` work?
 
-A `PagingSource` represents a snapshot of data. When the data changes, the source is **invalidated** (automatically by Room's invalidation tracker, or manually through `invalidate()` or `refresh()`). The `Pager` then calls `getRefreshKey(state)` on the old source, constructs a **new** source from the factory, and loads it starting from that key. The presenter diffs the new list against the old one.
+A `PagingSource` represents a snapshot of data. When the data changes, the source is **invalidated** (automatically by Room's invalidation tracker, or manually through `invalidate()` or `refresh()`). The `Pager` then constructs a **new** source from the factory, calls its `getRefreshKey(state)` with the old generation's state, and loads from that key. The presenter diffs the new list against the old one.
 
 `getRefreshKey` uses `state.anchorPosition`, the last accessed index, plus the loaded pages to compute a key near the user. For page keys, take the closest page and derive its key from neighbours; for item keys, use the closest item. Returning `null` restarts at the top, which is right for search results and wrong for a feed the user is reading.
 
@@ -687,7 +694,7 @@ For code that consumes a `Pager`, `list.asPagingSourceFactory()` or `flowOfLists
 
 Duplicates: offset or page-number APIs on live data (inserts shift pages), a mediator that appends without upserting by primary key, a cursor read from a stale key because items and keys were written in separate transactions, or a backend that repeats the last cursor. Paging throws if two sequential pages report the same key, so guard against repeated cursors.
 
-Jumping: `getRefreshKey` returning `null` while Room invalidates on every write, unstable keys in the lazy layout (index-based keys), a sort order that is not total (two rows with the same timestamp swap between generations), or a new `Pager` created on recomposition instead of a cached flow.
+Jumping: a hand-written source whose `getRefreshKey` returns `null` while every write invalidates it, unstable keys in the lazy layout (index-based keys), a sort order that is not total (two rows with the same timestamp swap between generations), or a new `Pager` created on recomposition instead of a cached flow.
 
 > [!SENIOR]
 > Tie each symptom to the mechanism (generations, anchor and refresh key, diff by key) and to the fix at the right layer: backend contract (cursor), database (total order, single transaction), ViewModel (one cached pager), UI (stable keys). That is the difference between "I added a distinct" and understanding the system.

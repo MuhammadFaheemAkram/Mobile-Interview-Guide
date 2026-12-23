@@ -27,7 +27,7 @@ The second half of this page is about **where** data should live on Android: int
 
 - **Whole file in memory, loaded lazily.** `getSharedPreferences(name)` starts loading the XML on a background thread, but the first `getString`/`getInt` waits until loading has finished. Called from `Application.onCreate` or an activity, that is disk I/O on the main thread, invisible in the code.
 - **Every write rewrites the whole file.** There are no partial writes. A large preferences file (people store JSON blobs) makes every `apply` expensive.
-- **`commit()` vs `apply()`.** `commit()` writes synchronously on the calling thread and returns a `Boolean`. `apply()` updates the in-memory map immediately and queues the disk write. It looks asynchronous, but the framework waits for queued writes (`QueuedWork.waitToFinish()`) on the main thread when an activity is paused or stopped, a service is stopped and some broadcasts finish. Many queued writes, or a slow disk, block the main thread at exactly those moments: a well-known source of ANRs in Play vitals with `QueuedWork` in the stack.
+- **`commit()` vs `apply()`.** `commit()` writes synchronously on the calling thread and returns a `Boolean`. `apply()` updates the in-memory map immediately and queues the disk write. It looks asynchronous, but the framework waits for queued writes (`QueuedWork.waitToFinish()`) on the main thread when an activity is stopped (`onStop`), and when a service handles a start command or is stopped. Many queued writes, or a slow disk, block the main thread at exactly those moments: a well-known source of ANRs in Play vitals with `QueuedWork` in the stack.
 - **No error signalling.** `apply()` cannot report a failed write. Parse errors on load silently give you an empty map.
 - **No type safety.** `putInt("count")` then `getString("count")` throws `ClassCastException` at runtime.
 - **No consistency.** Two threads doing read-modify-write (`count = get + 1; put(count)`) lose updates; there is no transaction.
@@ -214,7 +214,8 @@ class SettingsRepository(private val context: Context) {
 
     val settings: Flow<UserSettings> = context.settingsStore.data
         .catch { e ->
-            // Disk read errors arrive here; anything else is a bug and must crash
+            // Disk read errors arrive here; anything else is a bug and must crash.
+            // After the fallback the flow completes, so this collector gets no later updates.
             if (e is IOException) emit(emptyPreferences()) else throw e
         }
         .map { p ->
@@ -284,7 +285,10 @@ object AppPreferencesSerializer : Serializer<AppPreferences> {
     }
 }
 
-/** Version 1 stored pinned topics comma-separated in a different field; normalise once. */
+/**
+ * Version 1 files (saved with schemaVersion = 1) could contain duplicate pins; clean them once.
+ * This works only because version 1 wrote its schemaVersion: a file without the field decodes as 2.
+ */
 object PinnedTopicsMigration : DataMigration<AppPreferences> {
     override suspend fun shouldMigrate(currentData: AppPreferences) = currentData.schemaVersion < 2
     override suspend fun migrate(currentData: AppPreferences) =
@@ -316,15 +320,19 @@ suspend fun DataStore<AppPreferences>.togglePinned(topicId: String) = updateData
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import okhttp3.Interceptor
 import okhttp3.Response
+import java.io.IOException
 
 class EnvironmentHolder(store: DataStore<AppEnvironment>, appScope: CoroutineScope) {
     // Eagerly loaded at startup on DataStore's dispatcher, then kept in memory
     val current: StateFlow<AppEnvironment?> = store.data
         .map<AppEnvironment, AppEnvironment?> { it }
+        // Uncaught, a disk read error would fail the coroutine in appScope and crash the app
+        .catch { e -> if (e is IOException) emit(AppEnvironment.DEFAULT) else throw e }
         .stateIn(appScope, SharingStarted.Eagerly, initialValue = null)
 }
 
@@ -447,8 +455,10 @@ suspend fun saveToGallery(context: Context, bitmap: Bitmap, name: String): Uri? 
         }
         val uri = resolver.insert(collection, values) ?: return@withContext null
         try {
-            resolver.openOutputStream(uri)?.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            val written = resolver.openOutputStream(uri)
+                ?.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) } // false if encoding failed
                 ?: error("No output stream for $uri")
+            check(written) { "Could not encode the image" }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 values.clear()
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
@@ -494,7 +504,7 @@ Database exclusions should cover the WAL companion files too (`cache.db-wal`, `c
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"`apply()` is asynchronous, so it can never cause an ANR."** The write is queued, but the framework waits for the queue on the main thread when an activity pauses or stops and when a service stops. Many or large `apply()` calls show up in Play vitals as ANRs inside `QueuedWork.waitToFinish`. Moving to DataStore removes the hidden wait.
+> **"`apply()` is asynchronous, so it can never cause an ANR."** The write is queued, but the framework waits for the queue on the main thread when an activity stops and when a service handles a start command or stops. Many or large `apply()` calls show up in Play vitals as ANRs inside `QueuedWork.waitToFinish`. Moving to DataStore removes the hidden wait.
 
 > [!TRAP]
 > **"I'll create the DataStore where I need it."** A second instance for the same file in the same process makes DataStore throw `IllegalStateException` on read or update. Declare the delegate once at the top level of a file, or provide one instance from DI, and inject it.
@@ -506,7 +516,7 @@ Database exclusions should cover the WAL companion files too (`cache.db-wal`, `c
 > **"DataStore is a good place for the list of cached articles."** DataStore rewrites the whole file on every update and keeps the whole value in memory. It has no queries, no partial updates and no referential integrity. Lists that grow, anything you query or page, and relational data belong in Room.
 
 > [!TRAP]
-> **"`catch` everything on `data` and emit defaults."** Only `IOException` means "could not read the file". Catching every exception also hides bugs in your own mapping and serializer code, and silently resets user settings. Catch `IOException`, use a `CorruptionHandler` for corrupt files, and let everything else crash in testing.
+> **"`catch` everything on `data` and emit defaults."** Only `IOException` means "could not read the file" (`CorruptionException` is a subclass of it). Catching every exception also hides bugs in your own mapping and serializer code, and silently resets user settings. Catch `IOException`, use a `CorruptionHandler` for corrupt files, and let everything else crash in testing.
 
 > [!TRAP]
 > **"`getExternalFilesDir` is safer because it is not internal storage."** It is less protected, not more: historically readable by apps with storage permission, possibly on removable media, and it is not where secrets belong. Internal storage is private to the app's Linux user.
@@ -524,7 +534,7 @@ Database exclusions should cover the WAL companion files too (`cache.db-wal`, `c
 
 ### Q1. What is wrong with `SharedPreferences`?
 
-It looks simple but hides main-thread I/O and has no consistency guarantees. The first read blocks until the XML file is loaded. `commit()` writes synchronously on the caller's thread. `apply()` returns at once, but the framework waits for pending writes on the main thread when activities pause or stop and services stop, which causes ANRs. Every write rewrites the whole file. Errors are swallowed. There is no type safety, so the wrong getter throws `ClassCastException`. Read-modify-write from two threads loses updates. Multi-process mode is deprecated and unreliable.
+It looks simple but hides main-thread I/O and has no consistency guarantees. The first read blocks until the XML file is loaded. `commit()` writes synchronously on the caller's thread. `apply()` returns at once, but the framework waits for pending writes on the main thread when activities stop and when services start or stop, which causes ANRs. Every write rewrites the whole file. Errors are swallowed. There is no type safety, so the wrong getter throws `ClassCastException`. Read-modify-write from two threads loses updates. Multi-process mode is deprecated and unreliable.
 
 None of these are visible in the API, which is why they show up as unexplained ANRs and "my setting reset itself" bug reports rather than as code review comments.
 
@@ -532,7 +542,7 @@ None of these are visible in the API, which is why they show up as unexplained A
 
 `commit()` writes to disk on the calling thread and returns whether it succeeded; it is fine on a background thread when you need the result. `apply()` updates memory immediately and queues the disk write, returning nothing. Use `apply()` from the main thread if you must stay on `SharedPreferences`.
 
-The ANR comes from `QueuedWork`: to avoid losing data when the process is killed after the app leaves the screen, `ActivityThread` calls `QueuedWork.waitToFinish()` on the main thread when handling pause, stop and service stop. If several large files have queued writes, the main thread waits for all of them, and the ANR stack points at Android internals rather than your code.
+The ANR comes from `QueuedWork`: to avoid losing data when the process is killed after the app leaves the screen, `ActivityThread` calls `QueuedWork.waitToFinish()` on the main thread after an activity's `onStop`, after a service's `onStartCommand` and when a service stops. (Waiting at `onPause` applied only to apps targeting Android 2.x, although many articles still repeat it.) If several large files have queued writes, the main thread waits for all of them, and the ANR stack points at Android internals rather than your code.
 
 > [!SENIOR]
 > Explain how you would find it: ANR clusters in Play vitals or Crashlytics with `QueuedWork.waitToFinish` frames, correlated with a feature that writes preferences on every scroll or keystroke. The fix order: stop writing hot values, move the store to DataStore, and audit preference file sizes.
@@ -557,7 +567,7 @@ The practical answer: declare `by preferencesDataStore("settings")` once at the 
 
 ### Q6. How do you handle read errors and corrupted files?
 
-Two different cases. `IOException` while reading (the disk failed) is delivered through the `data` flow; handle it with `catch { if (it is IOException) emit(default) else throw it }` so the UI shows defaults and the app keeps running, without hiding real bugs. A file that is readable but cannot be parsed makes your serializer throw `CorruptionException`; a `ReplaceFileCorruptionHandler { default }` passed to the builder replaces the file with a default value.
+Two different cases. `IOException` while reading (the disk failed) is delivered through the `data` flow; handle it with `catch { if (it is IOException) emit(default) else throw it }` so the UI shows defaults and the app keeps running, without hiding real bugs. The flow completes after that fallback, so a new collection is needed to try reading again. A file that is readable but cannot be parsed makes your serializer throw `CorruptionException`; a `ReplaceFileCorruptionHandler { default }` passed to the builder replaces the file with a default value. `CorruptionException` is itself an `IOException`, so without a handler the `catch` above shows defaults while every later write keeps failing.
 
 Log both, with the file name, because a corruption reset means users lost settings. DataStore 1.3 includes the file path in `CorruptionException` messages, and 1.4.0-alpha fixes a case where serializers that do not flush could leave zero-filled files after power loss.
 
@@ -587,7 +597,7 @@ A rule of thumb: if you would want a `WHERE` clause, it is Room.
 
 Treat the stored file as a contract with every installed version. With Protobuf: add fields with new numbers, never reuse or change a field's number or type, and rely on defaults for missing fields. With kotlinx.serialization JSON: give every new property a default, set `ignoreUnknownKeys = true` so an older app can read a file written by a newer one (downgrades and rollbacks happen), and avoid renaming properties without `@SerialName`.
 
-For changes that need data transformation, keep a `schemaVersion` field and use a `DataMigration` that runs once when the version is old. Never rely on enum ordinals; serialise names or codes.
+For changes that need data transformation, keep a `schemaVersion` field, written to the file from the first release, and use a `DataMigration` that runs once when the version is old. Never rely on enum ordinals; serialise names or codes.
 
 ### Q12. Internal storage, cache, or external app-specific storage: how do you choose?
 
@@ -608,7 +618,7 @@ To let the user pick, use the photo picker (`PickVisualMedia`) for images and vi
 | Auth token | Typed DataStore with `datastore-tink`, excluded from backup | Small, sensitive, must not restore to another device |
 | Theme preference | Preferences DataStore | Small flag, observed by UI |
 | 5,000 cached products | Room | Queried, paged, partially updated |
-| Downloaded episodes | `filesDir` (or `getExternalFilesDir` for size), path in Room | Large files, app-managed, re-downloadable but expensive |
+| Downloaded episodes | `filesDir` (or `getExternalFilesDir` for size), path in Room, excluded from backup | Large files, app-managed, re-downloadable but expensive; over 25 MB the app's cloud backup stops |
 | Thumbnails | `cacheDir` via the image loader's disk cache | Re-creatable, may be cleared |
 | Exported PDF | SAF `ACTION_CREATE_DOCUMENT` or `MediaStore.Downloads` | User owns it, must survive uninstall |
 
@@ -697,12 +707,14 @@ The app supports a debug "environment switcher" (production, staging) stored in 
 Separate loading from reading. Load once in the background at startup and hold the value in memory; make the request path wait in a coroutine where waiting is natural.
 
 ```kotlin
+// AppEnvironment holds the environment's name and its Retrofit baseUrl
 class EnvironmentRepository(
     private val store: DataStore<AppEnvironment>,
     appScope: CoroutineScope,
 ) {
     val environment: StateFlow<AppEnvironment?> = store.data
         .map<AppEnvironment, AppEnvironment?> { it }
+        .catch { e -> if (e is IOException) emit(AppEnvironment.DEFAULT) else throw e } // disk error
         .stateIn(appScope, SharingStarted.Eagerly, null)     // starts reading immediately, off main
 
     /** For suspending callers (repositories) that must not use a default. */
@@ -734,7 +746,7 @@ Design storage for: subscriptions and episode metadata (tens of thousands of row
 | --- | --- | --- | --- |
 | Subscriptions, episodes | Room | Yes | Queried, paged, joined; server can rebuild but re-sync is slow |
 | Playback positions | Room column on episode, written at most every 10 s and on pause | Yes | Throttle writes; one transaction per save; never DataStore (whole-file rewrites) |
-| Downloaded audio | `getExternalFilesDir(DIRECTORY_PODCASTS)` or `filesDir`, path and size in Room | No (exclude) | Gigabytes would exceed the 25 MB backup limit anyway; re-downloadable |
+| Downloaded audio | `getExternalFilesDir(DIRECTORY_PODCASTS)` or `filesDir`, path and size in Room | No (exclude) | Gigabytes would pass the 25 MB limit, and then the app's cloud backup stops completely; re-downloadable |
 | Artwork | Image loader disk cache in `cacheDir` | No | Re-creatable, system may clear under pressure |
 | Settings, Wi-Fi flag | Preferences or typed DataStore | Yes | Small, observed by UI and by WorkManager constraints |
 | OPML export | SAF `ACTION_CREATE_DOCUMENT` | User's file | User owns it, survives uninstall, no permission |

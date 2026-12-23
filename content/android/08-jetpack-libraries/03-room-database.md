@@ -58,7 +58,7 @@ Room 2.7 added the **`SQLiteDriver`** API from `androidx.sqlite`, the basis of K
 | `AndroidSQLiteDriver` | The framework SQLite through the new API | Android-only apps that want the smallest APK |
 | `BundledSQLiteDriver` | SQLite compiled into the app (native library, all platforms) | Same SQLite version everywhere, newer features (JSON functions, `RETURNING`, `UPSERT` syntax), KMP |
 | `NativeSQLiteDriver` | System SQLite on Apple platforms | iOS and macOS targets |
-| `WebWorkerSQLiteDriver` | SQLite WASM in a Web Worker, stored in OPFS | Room 3.0 web targets |
+| `WebWorkerSQLiteDriver` | Sends the work to a Web Worker that you supply (the sample worker runs SQLite WASM and stores the file in OPFS) | Room 3.0 web targets |
 
 Setting a driver with `setDriver(...)` turns off Room's "compatibility mode": calls to `openHelper.writableDatabase` and other `SupportSQLite` APIs then throw. Room 2.8 and 3.0 provide a `sqlite-wrapper` artifact whose `getSupportWrapper()` gives legacy code a `SupportSQLiteDatabase` view over the driver while it is migrated.
 
@@ -106,7 +106,7 @@ A Room transaction groups statements so they commit or roll back together and ho
 
 Two rules that cause production bugs:
 
-1. **Do not block inside a transaction waiting for work on another thread that also needs the database.** In Room 2.x the transaction thread holds the writer connection; a `runBlocking` or `Future.get()` that waits on a DAO call scheduled elsewhere deadlocks. Room's coroutine transaction APIs carry a context element so nested DAO calls from the same coroutine reuse the transaction's connection; leaving that coroutine (for example `launch` in another scope) loses it.
+1. **Do not block inside a transaction waiting for work on another thread that also needs the database.** In Room 2.x the transaction thread holds the writer connection; a `runBlocking` or `Future.get()` that waits on a DAO write scheduled elsewhere deadlocks. Room's coroutine transaction APIs carry a context element so nested DAO calls from the same coroutine reuse the transaction's connection; leaving that coroutine (for example `launch` in another scope) loses it.
 2. **Keep transactions short and free of network I/O.** A transaction that awaits an HTTP call holds the writer and blocks every other write in the app.
 
 ### The invalidation tracker: how `Flow` queries update
@@ -133,12 +133,12 @@ Other details:
 
 - Several writes in one transaction cause one notification, which is another reason to batch writes in a transaction.
 - Writes made outside Room (raw SQL on another connection, another process) are not seen unless they go through Room's tracker. `enableMultiInstanceInvalidation()` broadcasts invalidations between `RoomDatabase` instances of the same file in different processes through a bound service.
-- In Room 2.8+ and 3.0, `db.invalidationTracker.createFlow("Artist")` exposes invalidations as a `Flow<Set<String>>`; Room 3.0 removed the older `InvalidationTracker.Observer` API.
+- In Room 2.7+ and 3.0, `db.invalidationTracker.createFlow("Artist")` exposes invalidations as a `Flow<Set<String>>`; Room 3.0 removed the older `InvalidationTracker.Observer` API.
 
 ### Entities, keys, indices and foreign keys
 
 - **Primary keys**: one column with `@PrimaryKey(autoGenerate = true)` (a `Long` becomes the SQLite `rowid` alias), or composite keys in `@Entity(primaryKeys = [...])`. Server-generated IDs (strings or UUIDs) are fine as primary keys; in an offline-first app you often have both a local and a server ID.
-- **Indices**: `@Entity(indices = [Index("conversationId", "sentAt")])`. Every column used in `WHERE`, `JOIN` or `ORDER BY` on a large table needs one; a composite index serves queries that filter by its leftmost columns.
+- **Indices**: `@Entity(indices = [Index("conversationId", "sentAt")])`. Columns you filter, join or sort by on a large table usually need one, and each index makes writes a little slower; a composite index serves queries that filter by its leftmost columns.
 - **Foreign keys**: `ForeignKey(entity = ..., parentColumns = ..., childColumns = ..., onDelete = ForeignKey.CASCADE)`. SQLite does not index the child column automatically, so Room warns until you add an index; without it every parent delete scans the child table.
 - **`@Embedded`** flattens a nested object's fields into columns (with an optional `prefix`).
 - **Type converters** (`@TypeConverter`, registered with `@TypeConverters`) map unsupported types (`Instant`, enums with stable codes, small value objects) to supported ones. In Room 3.0 they are renamed `@ColumnTypeConverter` and `@ColumnTypeConverters`.
@@ -179,7 +179,7 @@ Destructive fallback: `fallbackToDestructiveMigration(dropAllTables = true)` del
 
 ### Full-text search
 
-`@Fts4` entities create SQLite FTS4 virtual tables, which use an inverted index for word and prefix search (`MATCH 'kot*'`) instead of a full scan with `LIKE '%kot%'`. With `contentEntity = Song::class`, the FTS table is an external-content index over a normal table and Room generates triggers to keep it in sync. Room 3.0 adds `@Fts5` with tokenizer options including trigram, which supports substring search.
+`@Fts4` entities create SQLite FTS4 virtual tables, which use an inverted index for word and prefix search (`MATCH 'kot*'`) instead of a full scan with `LIKE '%kot%'`. With `contentEntity = Song::class`, the FTS table is an external-content index over a normal table and Room generates triggers to keep it in sync. Room 3.0 adds `@Fts5` with tokenizer options including trigram, which supports substring search; on Android it needs `BundledSQLiteDriver`, because the framework SQLite does not guarantee FTS5.
 
 ### Room 3.0 in one table
 
@@ -352,6 +352,7 @@ fun buildChatDatabase(context: Context): ChatDatabase =
 ### Relations: many-to-many with `@Junction`, and a flat projection
 
 ```kotlin
+// Add both entities to @Database(entities = ...); that is a schema change, so bump the version
 @Entity(tableName = "user")
 data class UserEntity(@PrimaryKey val id: String, val displayName: String)
 
@@ -404,7 +405,8 @@ interface ConversationDao {
     )
     fun observeInbox(): Flow<List<InboxRow>>
 
-    @Query("UPDATE conversation SET lastActivityAt = :at WHERE id = :id")
+    // MAX: syncing a page of old messages must not move the time backwards
+    @Query("UPDATE conversation SET lastActivityAt = MAX(lastActivityAt, :at) WHERE id = :id")
     suspend fun touch(id: String, at: Instant)
 }
 ```
@@ -496,6 +498,7 @@ A rename is a good fit for an auto migration, once you tell Room it is a rename 
 )
 @TypeConverters(Converters::class)
 abstract class ChatDatabase : RoomDatabase() {
+    // ConversationEntity.title is now ConversationEntity.name
     @RenameColumn(tableName = "conversation", fromColumnName = "title", toColumnName = "name")
     class RenameTitle : AutoMigrationSpec
 
@@ -507,7 +510,6 @@ abstract class ChatDatabase : RoomDatabase() {
 Migration tests run on a device or emulator with the exported schemas packaged as androidTest assets:
 
 ```kotlin
-import androidx.room.Room
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -549,15 +551,11 @@ class ChatMigrationTest {
 
     @Test
     fun migrateFromOldestToLatest_opensWithRealBuilder() {
-        helper.createDatabase(dbName, 1).close()
-        // Exactly the production configuration: every migration path must exist
-        Room.databaseBuilder(
-            ApplicationProvider.getApplicationContext(),
-            ChatDatabase::class.java,
-            dbName,
-        ).addMigrations(MIGRATION_2_3)
-            .build()
-            .apply { openHelper.writableDatabase.close() }   // forces open and migration
+        helper.createDatabase("chat.db", 1).close()
+        // The production builder itself, so a migration missing from its list fails here
+        val db = buildChatDatabase(ApplicationProvider.getApplicationContext())
+        db.openHelper.writableDatabase   // forces open and migration
+        db.close()
     }
 }
 ```
@@ -618,6 +616,7 @@ dependencies {
 ```
 
 ```kotlin
+import androidx.paging.PagingSource
 import androidx.room3.*
 import androidx.room3.migration.Migration
 import androidx.room3.paging.PagingSourceDaoReturnTypeConverter
@@ -645,8 +644,12 @@ interface MessageDao {
 class Converters {
     @ColumnTypeConverter fun instantToMillis(value: Instant?): Long? = value?.toEpochMilli()
     @ColumnTypeConverter fun millisToInstant(value: Long?): Instant? = value?.let(Instant::ofEpochMilli)
+    // Without these two, Room would fall back to storing the enum's name
+    @ColumnTypeConverter fun statusToCode(status: MessageStatus): String = status.code
+    @ColumnTypeConverter fun codeToStatus(code: String): MessageStatus = MessageStatus.fromCode(code)
 }
 
+// autoMigrations for versions 1 to 4 stay as before, left out here
 @Database(entities = [ConversationEntity::class, MessageEntity::class], version = 5)
 @ColumnTypeConverters(Converters::class)
 abstract class ChatDatabase : RoomDatabase() {
@@ -661,7 +664,7 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
 
 fun buildChatDatabase(context: Context): ChatDatabase =
     Room.databaseBuilder<ChatDatabase>(context, "chat.db")
-        .addMigrations(MIGRATION_4_5)
+        .addMigrations(MIGRATION_4_5)                // plus MIGRATION_2_3, converted the same way
         .setDriver(BundledSQLiteDriver())
         .setQueryCoroutineContext(Dispatchers.IO)    // replaces query and transaction executors
         .build()
@@ -677,7 +680,7 @@ What did not change: entities, `@Query` SQL, `@Upsert`, `@Relation`, auto migrat
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"`@Insert(onConflict = REPLACE)` is an upsert."** SQLite's `REPLACE` deletes the conflicting row and inserts a new one. That fires `ON DELETE CASCADE` on child rows (a re-synced conversation deletes all its messages), fires delete triggers and can change the `rowid` (breaking FTS content links). Use `@Upsert` (Room 2.5+), which inserts or updates in place.
+> **"`@Insert(onConflict = REPLACE)` is an upsert."** SQLite's `REPLACE` deletes the conflicting row and inserts a new one. That fires `ON DELETE CASCADE` on child rows (a re-synced conversation deletes all its messages), fires delete triggers and can change the `rowid`. Use `@Upsert` (Room 2.5+), which inserts or updates in place.
 
 > [!TRAP]
 > **"A `Flow` query emits only when my rows change."** Invalidation is per table. Any write to a table the query reads re-runs the query, and the flow emits even if the result is equal. Add `distinctUntilChanged()`, keep hot queries narrow, and batch writes in transactions so one sync causes one emission.
@@ -734,9 +737,9 @@ For logic that spans several DAOs, use `db.withTransaction { }` in Room 2.x or `
 
 ### Q5. `@Insert(onConflict = REPLACE)` versus `@Upsert`: what is the difference?
 
-`REPLACE` is SQLite's conflict resolution: on a primary key or unique conflict it deletes the existing row and inserts the new one. The delete is real: `ON DELETE CASCADE` foreign keys delete child rows, delete triggers fire, and an `INTEGER PRIMARY KEY` or `rowid` may change. `@Upsert` (Room 2.5+) tries an insert and, on a unique conflict, updates the existing row in place, so children and row identity survive.
+`REPLACE` is SQLite's conflict resolution: on a primary key or unique conflict it deletes the existing row and inserts the new one. The delete is real: `ON DELETE CASCADE` foreign keys delete child rows, delete triggers fire, and an `INTEGER PRIMARY KEY` or `rowid` may change. `@Upsert` (Room 2.5+) tries an insert and, on a conflict, updates the row with the same primary key in place, so children and row identity survive. A conflict on another unique column under a new primary key is therefore not merged: the update matches no row.
 
-A real bug this causes: a sync that re-inserts conversations with `REPLACE` wipes every message in those conversations through the cascade. The Room 3.1 release candidate notes that on SQLite 3.24+ (for example with the bundled driver) `@Upsert` uses the native `INSERT ... ON CONFLICT` syntax.
+A real bug this causes: a sync that re-inserts conversations with `REPLACE` wipes every message in those conversations through the cascade. The Room 3.1 release candidate notes that on SQLite 3.24+ (for example with the bundled driver) `@Upsert` uses the native `INSERT ... ON CONFLICT` syntax, and that secondary-unique conflict then throws.
 
 ### Q6. How do you model relations in Room, and what does each approach cost?
 
@@ -746,7 +749,7 @@ My rule: object graphs for detail screens and writes, flat projections for lists
 
 ### Q7. Walk me through Room migrations. What happens on open when the version changes?
 
-Room reads the stored version and identity hash. If the schema changed but the version did not, it throws ("cannot verify the data integrity"). If the stored version is lower, it finds a chain of migrations from the stored version to the current one, preferring the shortest path, runs them in one transaction, and validates every table, index and view against the compiled schema. A mismatch throws with "Expected" and "Found" details. No path and no destructive fallback means a crash on open.
+Room reads the stored version and identity hash. If the schema changed but the version did not, it throws ("cannot verify the data integrity"). If the stored version is lower, it finds a chain of migrations from the stored version to the current one, taking the longest step available from each version, runs them in one transaction, and validates every table, index and view against the compiled schema. A mismatch throws with "Expected" and "Found" details. No path and no destructive fallback means a crash on open.
 
 Auto migrations diff the exported schemas and handle additions automatically; renames and deletions need an `AutoMigrationSpec` with `@RenameColumn`, `@DeleteColumn` and friends. Manual `Migration` objects are for data changes and type changes, which require the SQLite recreate-table sequence. Both need `exportSchema` and the schema JSON files in git.
 
@@ -783,7 +786,7 @@ Also check what is selected (`SELECT *` with a large text column for a list row)
 
 ### Q12. When do you use type converters, and what do you avoid?
 
-For types SQLite does not store directly but that are single values: `Instant` to epoch millis, `UUID` to string or bytes, enums to stable codes, small value classes. Avoid storing collections or nested objects as JSON through a converter when you will ever filter, sort or join by their contents; that is a separate table. Prefer stable codes over enum names or ordinals: Room stores enums by name by default, so renaming an enum constant silently breaks reading old rows.
+For types SQLite does not store directly but that are single values: `Instant` to epoch millis, `UUID` to string or bytes, enums to stable codes, small value classes. Avoid storing collections or nested objects as JSON through a converter when you will ever filter, sort or join by their contents; that is a separate table. Prefer stable codes over enum names or ordinals: Room stores enums by name by default, so after renaming an enum constant, reading old rows throws.
 
 In Room 3.0 the annotations are `@ColumnTypeConverter` and `@ColumnTypeConverters`, and `@ProvidedColumnTypeConverter` with `addColumnTypeConverter` when the converter needs dependencies.
 
@@ -791,7 +794,7 @@ In Room 3.0 the annotations are `@ColumnTypeConverter` and `@ColumnTypeConverter
 
 For anything beyond tiny tables, FTS: an `@Fts4` (or `@Fts5` in Room 3.0) entity over the searchable columns with `contentEntity` pointing at the real table, so Room keeps the index in sync with triggers. Query with `MATCH`, join back to the content table on `rowid`, and build the match expression from user input by quoting each token and adding `*` for prefix search, so user input is never parsed as FTS syntax.
 
-FTS4 is word and prefix based; it does not find substrings in the middle of words. FTS5 with the trigram tokenizer does, at a larger index size. For ranking, FTS provides `matchinfo` (FTS4) or `bm25` (FTS5). Debounce the query text in the ViewModel and use `flatMapLatest` so old searches are cancelled.
+FTS4 is word and prefix based; it does not find substrings in the middle of words. FTS5 with the trigram tokenizer does, at a larger index size, and on Android it needs the bundled driver. For ranking, FTS provides `matchinfo` (FTS4) or `bm25` (FTS5). Debounce the query text in the ViewModel and use `flatMapLatest` so old searches are cancelled.
 
 ### Q14. What changed in Room 3.0, and why?
 
@@ -806,7 +809,7 @@ In two phases, each shippable. Phase 1 on Room 2.8: move from kapt to KSP; conve
 The schema and the on-disk database do not change, so there is no data migration. The risk is behavioural: threading, transactions and driver differences. I would roll it out behind normal staged rollout with migration tests and a crash and ANR watch, and since the packages differ, a library still on Room 2 can coexist.
 
 > [!SENIOR]
-> Explain the sequencing choice: setting the driver last in phase 1 means every earlier step is a pure refactor that cannot break at runtime, and the one risky switch is isolated in its own release where a regression is easy to attribute.
+> Explain the sequencing choice: setting the driver last in phase 1 means every earlier step is a small refactor on the SQLite stack you already run, and the one risky switch is isolated in its own release where a regression is easy to attribute.
 
 ### Q16. `BundledSQLiteDriver` or the framework SQLite?
 
@@ -826,18 +829,18 @@ One `RoomDatabase` per process on the same file, built with `enableMultiInstance
 
 ### Q19. Design the local database for an offline-first chat app.
 
-Tables: `conversation`, `message`, `user`, `participant` (junction), and an `outbox` (or a status column on `message`) for locally created messages not yet acknowledged. Messages have both a client-generated ID (stable across retries, used for idempotency) and a nullable server ID and server sequence number. Indices: `message(conversationId, sentAt)` for timelines, `message(status)` for the outbox query. A `sync_state` table stores per-conversation cursors.
+Tables: `conversation`, `message`, `user`, `participant` (junction), and an `outbox` (or a status column on `message`) for locally created messages not yet acknowledged. Messages have both a client-generated ID (stable across retries, used for idempotency) and a nullable server ID and server sequence number. Indices: `message(conversationId, serverSequence)` for timelines (the server's order, with unsent messages shown last), `message(status)` for the outbox query. A `sync_state` table stores per-conversation cursors.
 
-The UI reads only from Room: the timeline is a `PagingSource` or a `Flow` of the latest N messages, the inbox is a flat projection. Sync writes server pages in transactions with `@Upsert` and advances the cursor in the same transaction. Sending inserts a `PENDING` message and enqueues a WorkManager job that posts it and marks it `SENT`. For the hot inbox, I would denormalise `unreadCount` and `lastMessagePreview` onto `conversation`, updated in the same transaction as message writes, instead of correlated subqueries per row.
+The UI reads only from Room: the timeline is a `PagingSource` or a `Flow` of the latest N messages, the inbox is a flat projection. Sync writes server pages in transactions with `@Upsert` and advances the cursor in the same transaction. Sending inserts a `PENDING` message and enqueues a WorkManager job that posts each conversation's pending messages in order and marks them `SENT`; a failed message is not overtaken by a later one. For the hot inbox, I would denormalise `unreadCount` and `lastMessagePreview` onto `conversation`, updated in the same transaction as message writes, instead of correlated subqueries per row.
 
 > [!SENIOR]
-> Talk about retention and size: cap messages per conversation locally, delete old media references, `VACUUM` rarely (it rewrites the file), and track database size in analytics. Also mention that the schema is now a public contract with every installed version, so additive changes and feature flags beat destructive redesigns.
+> Talk about retention and size: cap messages per conversation locally, delete old media references, `VACUUM` rarely (it rewrites the file, and may renumber the implicit `rowid`s that an FTS table links to), and track database size in analytics. Also mention that the schema is now a public contract with every installed version, so additive changes and feature flags beat destructive redesigns.
 
 ## Problem solving
 
 ### Problem 1: Split a column without losing data
 
-Version 1 of `contact` has `fullName TEXT NOT NULL`. Version 2 must have `firstName TEXT NOT NULL` and `lastName TEXT` (nullable), and drop `fullName`. Write the migration and its test. Assume the device SQLite may be older than 3.35 (no `DROP COLUMN`).
+Version 1 of `contact` has an integer `id`, `fullName TEXT NOT NULL` and a unique `phone TEXT NOT NULL`. Version 2 must have `firstName TEXT NOT NULL` and `lastName TEXT` (nullable), and drop `fullName`. Write the migration and its test. Assume the device SQLite may be older than 3.35 (no `DROP COLUMN`).
 
 #### Solution
 
@@ -891,7 +894,7 @@ fun migrate1To2_splitsNames() {
 }
 ```
 
-Copy the `CREATE TABLE` from `schemas/.../2.json` so validation passes (column order, `AUTOINCREMENT` and nullability must match). Keep the `id` values so foreign keys from other tables stay valid. Cost is O(n) in rows, in one transaction that Room opens for you. The test covers the edge cases that real data has: single names and stray whitespace. On a newer SQLite (bundled driver), you could add columns, update and `ALTER TABLE ... DROP COLUMN`, but the recreate approach works everywhere.
+Copy the `CREATE TABLE` from `schemas/.../2.json` so validation passes (it compares column names, types, nullability, primary key, foreign keys and indices). Keep the `id` values so foreign keys from other tables stay valid. Cost is O(n) in rows, in one transaction that Room opens for you. The test covers the edge cases that real data has: single names and stray whitespace. On a newer SQLite (bundled driver), you could add columns, update and `ALTER TABLE ... DROP COLUMN`, but the recreate approach works everywhere.
 
 ### Problem 2: The inbox that recomposes on every message
 
@@ -902,7 +905,7 @@ The inbox screen shows 200 conversations with last message and unread count usin
 Three causes: each message insert is its own transaction (one invalidation each), the query re-runs on any change to `message`, and the query does two correlated subqueries per conversation.
 
 1. **Batch writes**: the sync writes each page in one `withTransaction`, so a page of 100 messages causes one invalidation, not 100.
-2. **Denormalise the summary**: add `lastMessagePreview`, `lastActivityAt` and `unreadCount` to `conversation`, maintained in the same transaction as the message writes. The inbox query becomes a plain indexed read of one table and no longer depends on `message` at all, so message writes that do not change the summary do not invalidate it.
+2. **Denormalise the summary**: add `lastMessagePreview`, `lastActivityAt` and `unreadCount` to `conversation`, maintained in the same transaction as the message writes. The inbox query becomes a plain indexed read of one table and no longer depends on `message` at all, so writes that touch only `message` (a delivery status, for example) do not re-run it.
 3. **Stop equal emissions** with `distinctUntilChanged()`, and give the list stable keys so only changed rows recompose.
 
 ```kotlin
@@ -911,11 +914,12 @@ interface InboxDao {
     @Query("SELECT id, title, lastMessagePreview, unreadCount FROM conversation ORDER BY lastActivityAt DESC")
     fun observeInbox(): Flow<List<InboxSummary>>
 
+    // COALESCE keeps the old time when no messages are left
     @Query(
         """
         UPDATE conversation SET
           lastMessagePreview = (SELECT body FROM message WHERE conversationId = :id ORDER BY sentAt DESC LIMIT 1),
-          lastActivityAt = (SELECT MAX(sentAt) FROM message WHERE conversationId = :id),
+          lastActivityAt = COALESCE((SELECT MAX(sentAt) FROM message WHERE conversationId = :id), lastActivityAt),
           unreadCount = (SELECT COUNT(*) FROM message WHERE conversationId = :id AND isRead = 0)
         WHERE id = :id
         """,
@@ -925,10 +929,10 @@ interface InboxDao {
 
 data class InboxSummary(val id: String, val title: String, val lastMessagePreview: String?, val unreadCount: Int)
 
-suspend fun MessageRepository.applyPage(conversationId: String, page: List<MessageEntity>) =
-    db.withTransaction {
-        db.messageDao().upsert(page)
-        db.inboxDao().refreshSummary(conversationId)   // same transaction: one invalidation
+suspend fun ChatDatabase.applyPage(conversationId: String, page: List<MessageEntity>) =
+    withTransaction {
+        messageDao().upsert(page)
+        inboxDao().refreshSummary(conversationId)   // same transaction: one invalidation
     }
 ```
 
@@ -995,7 +999,7 @@ class ContactImporter(private val db: ContactsDatabase) {
 data class ContactRow(val first: String, val last: String?, val phone: String)
 ```
 
-Why not `REPLACE`: it would delete the old row and insert a new one with a new `id`, breaking references and firing cascades. Why not a bare `@Upsert` of new entities: it falls back to an update by primary key, and a new entity's key is `0`, so a phone conflict would not update the existing row. Looking up IDs first makes the upsert target the right row, and doing it inside the same transaction means no other writer can insert the same phone in between.
+Why not `REPLACE`: it would delete the old row and insert a new one with a new `id`, breaking references and firing cascades. Why not a bare `@Upsert` of new entities: it falls back to an update by primary key, and a new entity's key is `0`, so a phone conflict would not update the existing row (from Room 3.1 on SQLite 3.24+ it throws). Looking up IDs first makes the upsert target the right row, and doing it inside the same transaction means no other writer can insert the same phone in between.
 
 Chunks of a few hundred rows keep each transaction short (other writes are not starved), commit progress so a crash loses at most one chunk, and still remove the per-row commit cost that makes naive imports slow. Run it from a `CoroutineWorker` if it must survive leaving the screen. Complexity is O(n log n) for n rows (index lookups and inserts into B-trees). Normalising phones before the lookup is what makes deduplication correct, and deduplicating within the chunk avoids a unique constraint failure when the file itself contains duplicates.
 

@@ -134,7 +134,7 @@ object Hashing {
 }
 
 // 2. Needs a Context: companion getInstance with double-checked locking (Room's classic pattern).
-//    Room 3 lives in the androidx.room3 package; the pattern is the same.
+//    Room 3 (package androidx.room3) also takes a SQLiteDriver via setDriver(...); the pattern is the same.
 @Database(entities = [NoteEntity::class], version = 1)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
@@ -378,7 +378,7 @@ value class Email private constructor(val value: String) {
 }
 
 // Factory function named like the type it returns: the Kotlin convention used by
-// MutableStateFlow(), Channel(), CoroutineScope(), Job(), mutableStateOf().
+// MutableStateFlow(), Channel(), CoroutineScope(), Job().
 fun RetryPolicy(maxAttempts: Int = 3, baseDelayMs: Long = 200): RetryPolicy =
     if (maxAttempts <= 1) NoRetry else ExponentialRetry(maxAttempts, baseDelayMs)
 
@@ -387,14 +387,14 @@ data object NoRetry : RetryPolicy
 data class ExponentialRetry(val maxAttempts: Int, val baseDelayMs: Long) : RetryPolicy
 ```
 
-`Channel(capacity)` is a good real example: the function returns a `RendezvousChannel`, a buffered, conflated or unlimited implementation depending on the arguments, all hidden behind the `Channel` interface.
+`Channel(capacity)` is a good real example: the function picks an internal implementation (a buffered channel, or a conflating one for `CONFLATED` and the drop-on-overflow policies) from its arguments, all hidden behind the `Channel` interface.
 
 ### Abstract factory: Google Play services versus a non-GMS build
 
 An **abstract factory** creates a **family** of related objects that must be consistent with each other. A practical Android case: the same app shipped to Google Play devices and to devices without Google Mobile Services (for example, an AppGallery build using Huawei Mobile Services). Maps, location and push must all come from the same provider family.
 
 ```kotlin
-// :core:platform-api (pure interfaces)
+// :core:platform-api (pure interfaces; LatLng is your own data class, not the Google Maps one)
 interface LocationClient { fun locations(intervalMs: Long): Flow<LatLng> }
 interface PushTokenProvider { suspend fun token(): String }
 interface MapRenderer { @Composable fun Map(markers: List<LatLng>, modifier: Modifier) }
@@ -539,7 +539,7 @@ val syncRequest = PeriodicWorkRequestBuilder<SyncWorker>(1, TimeUnit.HOURS)
     .build()
 ```
 
-Note `Retrofit.Builder().build()` validates (a base URL is required, and it must end in `/`). A good builder's `build()` is where cross-field validation happens, which is something a plain constructor with defaults cannot express as clearly.
+Note `Retrofit.Builder().build()` validates (a base URL is required, and it must end in `/`). A good builder's `build()` is where cross-field validation happens, after every optional setting has been applied. In your own Kotlin class, an `init { require(...) }` block can do the same check.
 
 ### Builder versus named and default arguments
 
@@ -573,7 +573,7 @@ A builder still earns its place when:
 | Situation | Why a builder helps | Example |
 | --- | --- | --- |
 | Called from Java | No named or default arguments in Java (`@JvmOverloads` only helps with trailing defaults) | A library with Java consumers |
-| Validation across fields at the end | `build()` can check combinations | `Retrofit.Builder`, `Room.databaseBuilder` (migrations versus `fallbackToDestructiveMigration`) |
+| Validation across fields at the end | `build()` can check combinations (for a plain Kotlin class, `init { require(...) }` can too) | `Retrofit.Builder`, `Room.databaseBuilder` (migrations versus `fallbackToDestructiveMigration`) |
 | Step-by-step or conditional assembly | Settings added in loops or branches before freezing | Adding interceptors per flavour, building a request with optional headers |
 | Binary-compatible public APIs | Adding a builder method does not break existing callers; adding a constructor parameter changes the JVM signature | SDKs published to other teams |
 | Nested, tree-shaped structures | A DSL reads like the structure | Gradle KTS, `navOptions { }`, `buildList { }`, Compose itself |
@@ -783,9 +783,9 @@ This keeps every step shippable and reviewable, and the team can see progress as
 
 ### Q5. What is the difference between a singleton and a shared instance? Give Android examples.
 
-A **true singleton** represents something that exists once by nature, and creating a second one is a bug or impossible. `Application` is one: the system creates exactly one per process.
+A **true singleton** represents something that exists once by nature, and creating a second one is a bug or impossible. `Application` is one: the system creates exactly one per process. `WorkManager.getInstance(context)` behaves like one too: you choose its configuration, but there is one instance per process.
 
-A **shared instance** is a convenient default you usually use, but more can be created. `Dispatchers.IO` is shared, but you can create your own dispatcher. `WorkManager.getInstance(context)` returns the process instance, but WorkManager can be initialised on demand with a custom configuration. An `OkHttpClient` should be shared, but you can derive variants.
+A **shared instance** is a convenient default you usually use, but more can be created. `Dispatchers.IO` is shared, but you can create your own dispatcher. An `OkHttpClient` should be shared, but you can derive variants.
 
 The distinction matters for design: most of your own "singletons" should be shared instances whose class has a normal constructor, created once by the composition root and creatable fresh in tests. Reserve enforced uniqueness for real process-wide resources.
 
@@ -841,7 +841,7 @@ The trap is that `copy()` is **shallow**. A property holding a `MutableList` or 
 
 ### Q13. Where does Android use object pools, and when should you pool your own objects?
 
-The framework pools objects created at very high frequency on the main thread: `Message.obtain()` (recycled by the `Looper` after dispatch), `MotionEvent.obtain()` and `VelocityTracker.obtain()` with `recycle()`, `TypedArray` (which you must `recycle()` after `obtainStyledAttributes`, or `use { }` on newer APIs). `RecyclerView` is a view pool with `RecycledViewPool`, which nested lists can share. OkHttp's `ConnectionPool` and the threads behind `Dispatchers.IO` pool expensive resources. Image loaders pool bitmaps to reduce allocation of large buffers.
+The framework pools objects created at very high frequency on the main thread: `Message.obtain()` (recycled by the `Looper` after dispatch), `MotionEvent.obtain()` and `VelocityTracker.obtain()` with `recycle()`, `TypedArray` (which you must `recycle()` after `obtainStyledAttributes`, or wrap in core-ktx's `use { }`). `RecyclerView` is a view pool with `RecycledViewPool`, which nested lists can share. OkHttp's `ConnectionPool` and the threads behind `Dispatchers.IO` pool expensive resources. Image loaders pool bitmaps to reduce allocation of large buffers.
 
 For my own objects, I pool only when a profiler shows allocation churn on a hot path (per frame in `onDraw`, per touch event, per item in a tight loop) or when objects are expensive to create. Modern ART's generational concurrent GC makes small short-lived allocations cheap, and pools bring their own bugs: using an object after releasing it, forgetting to release it, and thread-safety issues (`Pools.SimplePool` is not synchronised; `SynchronizedPool` is).
 
@@ -874,7 +874,7 @@ Since API 28 an app can declare an `AppComponentFactory` in the manifest, which 
 
 I separate **what varies** (brand assets, colours, copy, API environment, enabled features, sometimes analytics keys) from what does not (features, domain, data).
 
-Build-time: one product flavour per brand in a `brand` dimension, possibly combined with an `environment` dimension. Each flavour has its own source set with resources (logo, strings, `applicationId`, Firebase config) and a small Kotlin file that binds the brand's implementations.
+Build-time: one product flavour per brand in a `brand` dimension, possibly combined with an `environment` dimension. Each flavour sets its own `applicationId` and has a source set with resources (logo, strings, Firebase config) and a small Kotlin file that binds the brand's implementations.
 
 Runtime structure: a `BrandKit` abstract factory providing the theme family (colours, typography, shapes, logo composable, illustrations), injected at the root and provided to Compose through a `CompositionLocal`; a `BrandConfig` data class (API base URL, support email, feature flags) bound per flavour. Feature code depends only on these interfaces.
 
@@ -956,7 +956,10 @@ class DataStoreSessionRepository(
 object SessionModule {
     @Provides @Singleton
     fun dataStore(@ApplicationContext context: Context): DataStore<Preferences> =
-        PreferenceDataStoreFactory.create { context.preferencesDataStoreFile("session") }
+        PreferenceDataStoreFactory.create(
+            // Imports the old "session" preferences once, so the update does not sign everyone out.
+            migrations = listOf(SharedPreferencesMigration(context, "session")),
+        ) { context.preferencesDataStoreFile("session") }
 
     @Provides @Singleton
     fun session(store: DataStore<Preferences>, @ApplicationScope scope: CoroutineScope): SessionRepository =
@@ -964,7 +967,7 @@ object SessionModule {
 }
 ```
 
-Migration: make the old `SessionManager` delegate to the new repository (bridging until call sites move), then migrate the 40 call sites feature by feature. The `Unknown` state lets the splash screen wait for the first read instead of guessing. For a real auth token, encrypt it (a key in the Android Keystore used to encrypt the DataStore value) because DataStore alone is not encrypted. Tests use a `FakeSessionRepository` backed by a `MutableStateFlow`.
+Migration: make the old `SessionManager` delegate to the new repository (bridging until call sites move), then migrate the 40 call sites feature by feature. In production, also handle an `IOException` from `dataStore.data` (retry or `catch`) and set a `ReplaceFileCorruptionHandler`, because an uncaught read error in the application scope crashes the app. The `Unknown` state lets the splash screen wait for the first read instead of guessing. For a real auth token, encrypt it (a key in the Android Keystore used to encrypt the DataStore value) because DataStore alone is not encrypted. Tests use a `FakeSessionRepository` backed by a `MutableStateFlow`.
 
 ### Problem 2: A notification factory for several channels
 
@@ -1057,7 +1060,7 @@ class NotificationFactory(
 }
 ```
 
-Callers (`FirebaseMessagingService`, Workers, the foreground service) map their payload to an `AppNotification` and call `factory.create(...)`, then post it after checking the `POST_NOTIFICATIONS` permission on API 33+. The sealed model makes the `when` exhaustive, so a new notification type cannot be forgotten, and the factory is unit-testable with Robolectric by asserting on the built `Notification`'s extras.
+Callers (`FirebaseMessagingService`, Workers, the foreground service) map their payload to an `AppNotification` and call `factory.create(...)`, then post it after checking the `POST_NOTIFICATIONS` permission on API 33+. Use `notify(tag, id, ...)` with the channel id as the tag, so equal hash codes of two different types cannot replace each other. The sealed model makes the `when` exhaustive, so a new notification type cannot be forgotten, and the factory is unit-testable with Robolectric by asserting on the built `Notification`'s extras.
 
 Trade-off: a sealed `when` means adding a type edits the factory (closed hierarchy, compiler-checked). If teams added notification types independently from separate modules, I would switch to an open `NotificationRenderer` interface registered per type in a DI multibinding.
 
@@ -1072,7 +1075,7 @@ For each of these, say how you would create it and why: (a) a `Json` instance wi
 | `Json { ignoreUnknownKeys = true }` | DI singleton (`@Singleton @Provides`) or a top-level `val` | Immutable and thread-safe; configuration is an app-wide decision; injection lets tests use strict settings |
 | Postcode `Regex` | `private val` in a companion object or top-level, or `by lazy` | Compiling the pattern costs something, the object is immutable and thread-safe, and it is an implementation detail of the validator, so no DI needed |
 | Room database | DI singleton built with the Application context | One instance per process is required (multiple instances on one file risk inconsistent invalidation); must be replaceable with an in-memory database in tests |
-| `PagingSource` | New instance per load via a factory lambda (`Pager(config) { dao.pagingSource() }`) | Paging invalidates and asks for a **new** `PagingSource` after every data change; reusing one throws |
+| `PagingSource` | New instance per generation via a factory lambda (`Pager(config) { dao.pagingSource() }`) | Paging invalidates and asks for a **new** `PagingSource` after every data change; reusing one throws |
 | `SimpleDateFormat` | Do not share. Use `java.time.format.DateTimeFormatter` (immutable and thread-safe; available via desugaring on older APIs) as a constant | `SimpleDateFormat` is mutable and not thread-safe; sharing it corrupts output under concurrency. If stuck with it, use `ThreadLocal` |
 
 The general rule this shows: **immutable and thread-safe** objects can be shared freely (constants or singletons); **mutable** shared objects need a defined owner and synchronisation; **objects with a lifecycle** (database, paging source) are created by whoever owns that lifecycle; and anything tests need to replace goes through the DI graph.

@@ -43,7 +43,7 @@ For an activity, the mechanism is the non-configuration instance, a hook that pr
 1. On a configuration change, the system destroys and recreates the activity. Before destroying it, `ActivityThread` calls `onRetainNonConfigurationInstance()`. `ComponentActivity` implements it to return an object holding its `ViewModelStore`.
 2. `ActivityThread` keeps that object in the `ActivityClientRecord` while the old activity is destroyed and the new instance is created **in the same process**.
 3. The new activity's `getViewModelStore()` first checks `getLastNonConfigurationInstance()` and adopts the retained store.
-4. When the old activity's lifecycle reaches `ON_DESTROY`, `ComponentActivity` clears the store **only if `isChangingConfigurations()` is false**, which means the activity is really finishing.
+4. When the old activity's lifecycle reaches `ON_DESTROY`, `ComponentActivity` clears the store **only if `isChangingConfigurations()` is false**, which means the activity is finishing or the system destroyed this instance without recreating it at once (the "Don't keep activities" developer option does this).
 
 ```mermaid
 sequenceDiagram
@@ -109,7 +109,7 @@ Hilt hides all of this: `@HiltViewModel` classes are created by a Hilt factory t
 
 - Its context is `SupervisorJob() + Dispatchers.Main.immediate`. `SupervisorJob` so one failed child does not cancel the others; `Main.immediate` so code that starts on the main thread runs without an extra dispatch.
 - It is created lazily and registered as a keyed closeable, so `clear()` cancels it.
-- On platforms without a main dispatcher (some Kotlin Multiplatform targets), it falls back to `EmptyCoroutineContext`.
+- On platforms without a main dispatcher (some Kotlin Multiplatform targets), the dispatcher part falls back to `EmptyCoroutineContext`; the `SupervisorJob` stays.
 - Since Lifecycle 2.8, the scope can be passed to the `ViewModel` constructor, which lets you choose `Dispatchers.Main` instead of `Main.immediate` or pass `backgroundScope` from `runTest` in tests.
 
 Uncaught exceptions in a `launch` inside `viewModelScope` go to the thread's uncaught exception handler and crash the app, because there is no `CoroutineExceptionHandler` installed by default. The Concurrency section covers exception handling.
@@ -376,14 +376,15 @@ NavDisplay(
 ```
 
 ```kotlin
-// Lifecycle 2.11: one ViewModel per pager page, cleared when the page's
-// composition is gone for good, kept across configuration changes.
+// Lifecycle 2.11: one ViewModel per pager page, cleared when the page leaves
+// the composition (also when it is swiped far enough away), kept across
+// configuration changes.
 @Composable
 fun StoriesPager(storyIds: List<String>) {
     val pagerState = rememberPagerState { storyIds.size }
     val provider = rememberViewModelStoreProvider()
     HorizontalPager(state = pagerState) { page ->
-        val owner = rememberViewModelStoreOwner(provider, key = storyIds[page])
+        val owner = rememberViewModelStoreOwner(key = storyIds[page], provider = provider)
         CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
             val vm: StoryViewModel = viewModel(factory = StoryViewModel.factory(storyIds[page]))
             StoryPage(vm)
@@ -490,7 +491,7 @@ class SearchViewModelTest {
 > **"ViewModel survives process death."** It does not. The `ViewModelStore` is retained in process memory across recreation only. After the system kills the process in the background, the ViewModel is new; only what was in `SavedStateHandle` (or on disk) comes back.
 
 > [!TRAP]
-> **"A ViewModel is cleared when its activity's `onDestroy` is called."** Only when the activity is finishing. On a configuration change, `onDestroy` runs but `isChangingConfigurations()` is true and the store is kept. For a fragment, `onDestroyView` never clears it; a fragment on the back stack keeps its ViewModels.
+> **"A ViewModel is cleared when its activity's `onDestroy` is called."** Only when the activity is not being recreated for a configuration change, normally because it is finishing. On a configuration change, `onDestroy` runs but `isChangingConfigurations()` is true and the store is kept. For a fragment, `onDestroyView` never clears it; a fragment on the back stack keeps its ViewModels.
 
 > [!WARNING]
 > **Holding an `Activity`, `View` or activity `Context`** in a ViewModel, directly or through a captured lambda or listener, leaks the whole destroyed view hierarchy after the first rotation, and later calls touch a dead UI. LeakCanary reports it as a leak through the ViewModel's field.
@@ -522,7 +523,7 @@ Through the activity's non-configuration instance. Before a configuration-change
 
 ### Q3. When exactly is a ViewModel cleared?
 
-When its owner is gone for good. For an activity, when it finishes; for a fragment, when it is removed or its host is finishing; for a Navigation `NavBackStackEntry`, when the entry is popped and destroyed; for a Navigation 3 entry with the ViewModel store decorator, when its key leaves the back stack; for an owner created with `rememberViewModelStoreOwner`, when that composable leaves composition permanently. It is not cleared on configuration changes or when a fragment's view is destroyed while it sits on the back stack. On clear, keyed closeables close first (including `viewModelScope`, so coroutines are cancelled), then unkeyed closeables, then `onCleared()`.
+When its owner is gone for good. For an activity, when it is destroyed for any reason other than a configuration change, normally because it finishes; for a fragment, when it is removed or its host is finishing; for a Navigation `NavBackStackEntry`, when the entry is popped and destroyed; for a Navigation 3 entry with the ViewModel store decorator, when its key leaves the back stack; for an owner created with `rememberViewModelStoreOwner`, when that composable leaves composition permanently. It is not cleared on configuration changes or when a fragment's view is destroyed while it sits on the back stack. On clear, keyed closeables close first (including `viewModelScope`, so coroutines are cancelled), then unkeyed closeables, then `onCleared()`.
 
 ### Q4. A ViewModel survives configuration changes. Why do we also need SavedStateHandle?
 
@@ -573,7 +574,7 @@ In Navigation (Nav2), the destination's arguments are the `NavBackStackEntry`'s 
 
 ### Q15. What changed with ViewModel and Kotlin Multiplatform?
 
-Since Lifecycle 2.8, `ViewModel`, `ViewModelStore`, `ViewModelStoreOwner` and `ViewModelProvider` are published as Kotlin Multiplatform artifacts, with `ViewModelProvider.create()` as the common entry point and Android-only factories such as `AndroidViewModelFactory` kept in the Android source set. Lifecycle 2.9 made `SavedStateHandle` and the testing artifacts multiplatform, and 2.11 brought ViewModel Compose and ViewModel Navigation 3 to all KMP targets. In practice a team can write a ViewModel in shared code and use it from Compose Multiplatform screens on Android, desktop and iOS. `viewModelScope` falls back to `EmptyCoroutineContext` where there is no main dispatcher. On iOS with SwiftUI, someone must own a `ViewModelStore` and call `clear()` when the screen goes away, which is usually a small wrapper per screen. I would share ViewModels only when the UI is also shared or the iOS team is happy with Kotlin-first state holders.
+Since Lifecycle 2.8, `ViewModel`, `ViewModelStore`, `ViewModelStoreOwner` and `ViewModelProvider` are published as Kotlin Multiplatform artifacts, with `ViewModelProvider.create()` as the common entry point and Android-only factories such as `AndroidViewModelFactory` kept in the Android source set. Lifecycle 2.9 made `SavedStateHandle` and the testing artifacts multiplatform, and 2.11 brought ViewModel Compose and ViewModel Navigation 3 to all KMP targets. In practice a team can write a ViewModel in shared code and use it from Compose Multiplatform screens on Android, desktop and iOS. `viewModelScope` runs without `Dispatchers.Main.immediate` where there is no main dispatcher. On iOS with SwiftUI, someone must own a `ViewModelStore` and call `clear()` when the screen goes away, which is usually a small wrapper per screen. I would share ViewModels only when the UI is also shared or the iOS team is happy with Kotlin-first state holders.
 
 ### Q16. `onCleared()` versus `addCloseable()`: which do you use for cleanup?
 
@@ -589,7 +590,7 @@ By lifetime and by what kind of state it is. `rememberSaveable` is for small UI 
 
 ### Q19. Design the state handling for a three-step checkout flow that must survive rotation and process death.
 
-I would scope one `CheckoutViewModel` to the checkout navigation graph (or to the flow's parent entry in Navigation 3), so the address, delivery and payment screens share it and it is cleared when the flow is left. It holds the full flow state in a `StateFlow<CheckoutState>`. In `SavedStateHandle` I store only what is needed to rebuild: the cart id, the chosen address id, the chosen delivery option, the current step, and any free text the user typed, using `saved {}` for a small serialisable draft. Prices, availability and the payment session are reloaded from repositories after process death, because they can change and should be revalidated anyway. Sensitive data such as card numbers never goes into saved state; the payment SDK owns that. The order submission itself runs in an application-scoped scope or WorkManager with an idempotency key, so leaving the screen or a process kill during submission does not lose or duplicate the order. Tests cover each step with `ViewModelScenario.recreate()` in the middle of the flow.
+I would scope one `CheckoutViewModel` to the checkout navigation graph (or to the flow's parent entry in Navigation 3), so the address, delivery and payment screens share it and it is cleared when the flow is left. It holds the full flow state in a `StateFlow<CheckoutState>`. In `SavedStateHandle` I store only what is needed to rebuild: the cart id, the chosen address id, the chosen delivery option, the current step, and any free text the user typed, using `saved {}` for a small serialisable draft. Prices, availability and the payment session are reloaded from repositories after process death, because they can change and should be revalidated anyway. Sensitive data such as card numbers never goes into saved state; the payment SDK owns that. The order submission itself runs outside the ViewModel, in WorkManager or an application-scoped scope, with an idempotency key saved to disk before the first request. Leaving the screen does not cancel it, and after a process kill the app checks the order's status or retries with the same key, so the order is neither lost nor duplicated. Tests cover each step with `ViewModelScenario.recreate()` in the middle of the flow.
 
 > [!SENIOR]
 > The senior trade-off to name is revalidation versus restoration: restoring exactly what the user saw after process death is tempting, but stale prices or expired sessions are worse than a short reload. I restore intent (what the user chose) and recompute facts (what it costs now), and I make that rule explicit in the team's architecture guide.
@@ -618,7 +619,7 @@ Explain the behaviour and fix it.
 
 Rotation works because the ViewModel instance is retained in memory. Coming back "after a while" means the system killed the background process; the activity is recreated in a new process with its saved instance state, but this ViewModel saves nothing, so it starts empty. There is also a race: each keystroke launches a new search, and a slow response for an older query can overwrite a newer one.
 
-Fix: keep the query in `SavedStateHandle`, derive the results from it with `flatMapLatest` (cancelling stale searches) and do not save the results, which are reloaded:
+Fix: keep the query in `SavedStateHandle`, derive the results from it with `mapLatest` (cancelling stale searches) and do not save the results, which are reloaded:
 
 ```kotlin
 class SearchViewModel(
@@ -632,6 +633,8 @@ class SearchViewModel(
     val results: StateFlow<List<Product>> = query
         .debounce(300)
         .distinctUntilChanged()
+        // Assumes repo.search handles its own failures: an exception here would
+        // crash viewModelScope. A real screen models an error state as well.
         .mapLatest { q -> if (q.isBlank()) emptyList() else repo.search(q) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -668,7 +671,7 @@ fun Stories(ids: List<String>) {
 There are three fixes, with different lifetimes:
 
 1. **Key per page**: `viewModel(key = "story-${ids[page]}")`. Each page gets its own instance in the screen's store, but they are all cleared only when the screen is popped, so memory grows with every page visited.
-2. **Owner per page (Lifecycle 2.11)**: each page gets its own store that is cleared when the page leaves composition for good, and kept across configuration changes.
+2. **Owner per page (Lifecycle 2.11)**: each page gets its own store that is cleared when the page leaves composition, and kept across configuration changes. Swiping far enough away counts, so coming back to that page loads it again.
 3. **No per-page ViewModel**: one screen ViewModel manages a small window of page states (current, previous, next) and a single player, which is often the best design for media.
 
 ```kotlin
@@ -677,7 +680,7 @@ fun Stories(ids: List<String>) {
     val pager = rememberPagerState { ids.size }
     val provider = rememberViewModelStoreProvider()
     HorizontalPager(state = pager, beyondViewportPageCount = 1) { page ->
-        val owner = rememberViewModelStoreOwner(provider, key = ids[page])
+        val owner = rememberViewModelStoreOwner(key = ids[page], provider = provider)
         CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
             val vm: StoryViewModel = viewModel(factory = StoryViewModel.factory(ids[page]))
             val isCurrent = pager.currentPage == page
@@ -692,14 +695,14 @@ The story id now goes in through the factory, so the ViewModel loads in its cons
 
 ### Problem 3: A leak after rotation
 
-LeakCanary reports `MainActivity` leaked after rotation, with this trace ending in `ProfileViewModel.listener`:
+LeakCanary reports `MainActivity` leaked after rotation, with this trace ending in `ProfileViewModel.listeners`:
 
 ```kotlin
 class ProfileViewModel(private val sdk: AvatarSdk) : ViewModel() {
-    var listener: ((Bitmap) -> Unit)? = null
+    val listeners = mutableListOf<(Bitmap) -> Unit>()
 
     fun loadAvatar() {
-        sdk.load { bitmap -> listener?.invoke(bitmap) }
+        sdk.load { bitmap -> listeners.forEach { it(bitmap) } }
     }
 }
 
@@ -709,7 +712,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         val avatar = findViewById<ImageView>(R.id.avatar)
-        vm.listener = { avatar.setImageBitmap(it) }
+        vm.listeners.add { avatar.setImageBitmap(it) }
         vm.loadAvatar()
     }
 }
@@ -717,7 +720,7 @@ class MainActivity : ComponentActivity() {
 
 #### Solution
 
-The lambda assigned to `listener` captures `avatar`, an `ImageView` whose `context` is the activity. After rotation the old activity is destroyed but the ViewModel is retained, and it still references the lambda, the view and therefore the whole old activity. On top of that, the SDK callback may hold the ViewModel until the load completes, and nothing ever clears the listener, so the new activity's assignment replaces it only by luck of ordering.
+The lambda added to `listeners` captures `avatar`, an `ImageView` whose `context` is the activity. After rotation the old activity is destroyed but the ViewModel is retained, and it still references the lambda, the view and therefore the whole old activity. Nothing ever removes a listener, so every rotation leaks one more activity and the next bitmap is set on every dead `ImageView`. The SDK callback also holds the ViewModel until the load completes, even after the user has left.
 
 Fix: invert the dependency. The ViewModel exposes state; the UI observes it with lifecycle awareness; the SDK callback is bridged into a coroutine that is cancelled with the ViewModel.
 

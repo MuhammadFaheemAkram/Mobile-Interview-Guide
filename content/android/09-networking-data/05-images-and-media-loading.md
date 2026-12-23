@@ -13,7 +13,7 @@ On Android in 2026 almost every app uses a library for images: **Coil 3** (Kotli
 
 What a senior answer covers:
 
-- The request pipeline and where each cache sits, and why the memory cache key contains the target size.
+- The request pipeline and where each cache sits, and why the target size decides whether the memory cache hits.
 - The Bitmap memory formula and how to decode at display size instead of source size.
 - Hardware bitmaps, what they save and what they break.
 - Why a list of images janks or runs out of memory, and how prefetching and cancellation fix it.
@@ -29,7 +29,7 @@ Every modern loader follows the same shape. A request describes *what* (a URL, a
 
 ```mermaid
 flowchart LR
-  R["ImageRequest"] --> K["Build memory cache key: data + size + transformations"]
+  R["ImageRequest"] --> K["Memory cache lookup: data, transformations and size"]
   K --> M{"Memory cache hit?"}
   M -->|"yes"| T["Deliver to target on main thread"]
   M -->|"no"| D{"Disk cache hit?"}
@@ -45,12 +45,12 @@ flowchart LR
 Three points interviewers want to hear:
 
 1. **The memory cache holds decoded bitmaps, the disk cache holds encoded bytes** (by default). A memory hit costs nothing; a disk hit still costs a decode, which for a large JPEG is several milliseconds of CPU.
-2. **The memory cache key includes the size.** A 200 px thumbnail and a 1080 px hero image of the same URL are different entries. Getting the size wrong is the most common reason "the cache does not work".
+2. **A memory hit depends on the size.** Glide puts the exact width and height in the key, so a 200 px thumbnail and a 1080 px hero image of the same URL are two entries. Coil adds the size to the key only when the request has transformations; otherwise it keeps one entry per image and checks that the cached bitmap is large enough. Getting the size wrong is the most common reason "the cache does not work".
 3. **Work is cancellable and bound to a lifecycle.** When a list cell is recycled or a composable leaves composition, the in-flight request is cancelled so it neither wastes bandwidth nor writes an old image into a reused view.
 
 ### Coil 3 internals
 
-Coil is built on coroutines. `ImageLoader.execute` is a suspend function; `enqueue` launches into the loader's scope and returns a `Disposable`. A request goes through an **interceptor chain** (similar to OkHttp's) that ends in the engine: memory cache lookup, then a **Fetcher** (network, file, content URI, resource, asset) that produces a source, then a **Decoder** (`BitmapFactory`, `ImageDecoder` on API 28+, GIF, SVG, video frame) that produces an `Image`.
+Coil is built on coroutines. `ImageLoader.execute` is a suspend function; `enqueue` launches into the loader's scope and returns a `Disposable`. A request goes through an **interceptor chain** (similar to OkHttp's) that ends in the engine: memory cache lookup, then a **Fetcher** (network, file, content URI, resource, asset) that produces a source, then a **Decoder** (`BitmapFactory`, `ImageDecoder` on API 29+, GIF, SVG, video frame) that produces an `Image`.
 
 Key Coil 3 facts, all verifiable in its upgrade guide:
 
@@ -61,12 +61,12 @@ Key Coil 3 facts, all verifiable in its upgrade guide:
 | `Coil` renamed to `SingletonImageLoader`, factory is `SingletonImageLoader.Factory` | Implement it on `Application` to configure the shared loader |
 | `Drawable` replaced by a multiplatform `Image` | Use `asDrawable(resources)` / `asImage()` at the Android boundary |
 | Cache-Control headers not respected by default | Add `coil-network-cache-control` if the server's headers must drive the disk cache |
-| Output dimensions capped at 4096 x 4096 by default (`maxBitmapSize`) | Protects against a 12,000 px panorama decoding into 576 MB |
+| Output dimensions capped at 4096 x 4096 by default (`maxBitmapSize`) | Protects against a 12,000 x 12,000 px image decoding into 576 MB |
 | `rememberAsyncImagePainter` defaults to `Size.ORIGINAL` | Using the painter directly can load full-size images (see traps) |
 
 **Size resolution.** `AsyncImage` resolves the target size from its layout constraints, which is why giving it a bounded size matters. With `Precision.INEXACT` (the default when the size comes from constraints) Coil may serve a request from a cached bitmap that is at least as large as needed, instead of decoding again.
 
-**Default caches.** The memory cache defaults to 20% of the app's available memory (15% on low-RAM devices), based on `ActivityManager.memoryClass`. The disk cache is sized as a percentage of free disk space with a cap. One `ImageLoader` per app is strongly recommended because each loader owns its own memory cache, disk cache and HTTP client.
+**Default caches.** The memory cache defaults to 20% of the app's available memory (15% on low-RAM devices), based on `ActivityManager.memoryClass`. The disk cache is sized as a percentage of free disk space with a cap. One `ImageLoader` per app is strongly recommended because each loader owns its own memory cache (and usually its own HTTP client), and two disk caches must not point at the same directory.
 
 ### Glide internals
 
@@ -249,8 +249,8 @@ import dagger.hilt.android.HiltAndroidApp
 @HiltAndroidApp
 class App : Application(), SingletonImageLoader.Factory {
 
-    // The app's main client, injected so images reuse its connection pool,
-    // interceptors (auth for private CDNs) and certificate pinning.
+    // The app's main client, injected so images reuse its connection pool, interceptors and
+    // certificate pinning. An auth interceptor must check the host, or image CDNs get the token.
     @Inject lateinit var okHttpClient: OkHttpClient
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
@@ -258,8 +258,9 @@ class App : Application(), SingletonImageLoader.Factory {
             .components {
                 add(
                     OkHttpNetworkFetcherFactory(
-                        // newBuilder() shares the pool and dispatcher with the main client
-                        callFactory = { okHttpClient.newBuilder().build() },
+                        // newBuilder() shares the pool and dispatcher with the main client;
+                        // no HTTP cache, because Coil has its own disk cache
+                        callFactory = { okHttpClient.newBuilder().cache(null).build() },
                     ),
                 )
             }
@@ -350,12 +351,14 @@ import androidx.compose.runtime.snapshotFlow
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
+import coil3.size.Precision
+import coil3.size.Scale
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /**
  * Warms the caches for the rows just below the viewport.
- * sizePx must match what AsyncImage resolves for the row, or the memory cache
- * key differs and only the disk cache benefits.
+ * sizePx must match what AsyncImage resolves for the row. If it is smaller, the cached
+ * bitmap is rejected and only the disk cache benefits.
  */
 @Composable
 fun PrefetchBelowViewport(
@@ -369,21 +372,26 @@ fun PrefetchBelowViewport(
     val currentUrls by rememberUpdatedState(urls)
 
     LaunchedEffect(state, sizePx, ahead) {
+        var next = 0   // first index not requested yet
         snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
             .distinctUntilChanged()
             .collect { lastVisible ->
                 val list = currentUrls
-                val from = lastVisible + 1
+                val from = maxOf(lastVisible + 1, next)
                 val to = minOf(lastVisible + ahead, list.lastIndex)
                 for (i in from..to) {
-                    // enqueue: fire and forget; duplicate in-flight requests are cheap
+                    // Fire and forget, once per index: by default Coil does not merge
+                    // two in-flight requests for the same URL
                     loader.enqueue(
                         ImageRequest.Builder(context)
                             .data(list[i])
                             .size(sizePx)
+                            .scale(Scale.FILL)              // what ContentScale.Crop resolves to
+                            .precision(Precision.INEXACT)   // AsyncImage's default
                             .build(),
                     )
                 }
+                next = maxOf(next, to + 1)
             }
     }
 }
@@ -477,8 +485,8 @@ suspend fun ContentResolver.decodeForDisplay(
         // Hardware for pure display; software if we will read pixels (crop, upload, Palette)
         decoder.allocator =
             if (displayOnly) ImageDecoder.ALLOCATOR_HARDWARE else ImageDecoder.ALLOCATOR_SOFTWARE
-        // Allows RGB_565 for opaque images, halving memory
-        decoder.memorySizePolicy = ImageDecoder.MEMORY_POLICY_LOW_RAM
+        // May use RGB_565 for opaque images: half the memory, but not for pixels we crop or upload
+        if (displayOnly) decoder.memorySizePolicy = ImageDecoder.MEMORY_POLICY_LOW_RAM
     }
 }
 ```
@@ -593,6 +601,7 @@ class PlayerConnection(private val context: Context) {
 ### An inline video in Compose with `PlayerSurface`
 
 ```kotlin
+import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -602,10 +611,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 
+@OptIn(UnstableApi::class)   // PlayerSurface is not a stable API; lint fails without the opt-in
 @Composable
 fun InlineVideo(uri: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -643,10 +654,10 @@ This is fine for one video on a screen. A vertical feed should not use it per it
 > **"The image is only 200 KB, so memory is fine."** File size is irrelevant once decoded. Memory is `width x height x bytesPerPixel`. A 200 KB 4000 x 3000 JPEG still costs about 46 MB as `ARGB_8888` if you decode it at full size.
 
 > [!TRAP]
-> **Unbounded constraints in Compose.** `AsyncImage` resolves its size from constraints. Inside a `Row` with `wrapContentWidth`, a horizontally scrolling container, or with no size modifier at all, the constraints can be unbounded and Coil falls back to the original size. Always give images a bounded size or aspect ratio. The same applies to `rememberAsyncImagePainter`, which defaults to `Size.ORIGINAL` in Coil 3.
+> **Unbounded constraints in Compose.** `AsyncImage` resolves its size from constraints. With no size modifier it decodes for the largest space its parent allows. Where a dimension is unbounded (the scroll direction of a list or `horizontalScroll`), Coil cannot use it, and with both unbounded it loads the original size. Always give images a bounded size or aspect ratio. The same applies to `rememberAsyncImagePainter`, which defaults to `Size.ORIGINAL` in Coil 3.
 
 > [!TRAP]
-> **Creating an `ImageLoader` per screen or per composable.** Each loader has its own memory cache, disk cache and HTTP client. Several loaders mean duplicated bitmaps, a disk cache that thrashes and no connection reuse. One loader per app, configured once, injected or obtained through `SingletonImageLoader`.
+> **Creating an `ImageLoader` per screen or per composable.** Each loader has its own memory cache and, unless you share one, its own HTTP client. Several loaders mean duplicated bitmaps and no connection reuse, and two disk caches on one directory corrupt each other. One loader per app, configured once, injected or obtained through `SingletonImageLoader`.
 
 > [!TRAP]
 > **`Glide.with(applicationContext)` in an adapter.** Requests are then tied to the application lifecycle, so they keep running after the screen is gone and are not paused in the background. Use `Glide.with(fragment)` or `Glide.with(view)`.
@@ -658,7 +669,7 @@ This is fine for one video on a screen. A vertical feed should not use it per it
 > **Coil 3 without a network artifact.** Migrating from Coil 2 and forgetting `coil-network-okhttp` (or `coil-network-ktor3`) compiles fine and then every HTTP image silently fails to load. Add a screenshot or integration test that loads a remote image through the real loader.
 
 > [!TRAP]
-> **Prefetching at a different size than the cell.** The memory cache key contains the size. If the prefetch uses 400 px and the cell resolves 216 px, only the disk cache is warmed and the cell still decodes on screen entry. Prefetch with the exact size the UI will request.
+> **Prefetching at a different size than the cell.** If the prefetch uses 216 px and the cell resolves 400 px, only the disk cache is warmed and the cell still decodes on screen entry. In Coil a larger prefetched bitmap is reused but wastes memory; in Glide any size difference is a miss, because the exact size is in the key. Prefetch with the exact size the UI will request.
 
 > [!WARNING]
 > **A player per feed item.** Hardware decoders are limited per device. Creating an `ExoPlayer` in every list item works on a flagship in testing and fails with decoder initialisation errors, black frames or audio from offscreen items on mid-range devices. Use a single player or a small pool and move it between items.
@@ -679,9 +690,9 @@ This is fine for one video on a screen. A vertical feed should not use it per it
 
 ### Q1. Walk me through what happens when you call `AsyncImage` with a URL.
 
-The composable builds an `ImageRequest` with the URL as data and waits for layout to resolve a target size from its constraints. With the size known, Coil builds a memory cache key from the data, the size and any transformations, and checks the memory cache. On a hit, the bitmap is delivered synchronously and no crossfade runs.
+The composable builds an `ImageRequest` with the URL as data and waits for layout to resolve a target size from its constraints. With the size known, Coil looks in the memory cache by data and transformations, and accepts an entry that is large enough for the target. On a hit, the bitmap is delivered synchronously and no crossfade runs.
 
-On a miss, a coroutine on a background dispatcher checks the disk cache, which holds the original encoded bytes. If they are not there, the network fetcher downloads them through OkHttp (or Ktor) and writes them to disk. A decoder then decodes at the target size (sampling down, using `ImageDecoder` on API 28+), applies transformations, stores the result in the memory cache and hands it back to the composable on the main thread, usually as a hardware bitmap.
+On a miss, a coroutine on a background dispatcher checks the disk cache, which holds the original encoded bytes. If they are not there, the network fetcher downloads them through OkHttp (or Ktor) and writes them to disk. A decoder then decodes at the target size (sampling down, using `ImageDecoder` on API 29+), applies transformations, stores the result in the memory cache and hands it back to the composable on the main thread, usually as a hardware bitmap.
 
 If the composable leaves composition first, the coroutine is cancelled and the network call is aborted.
 
@@ -706,12 +717,12 @@ For a new Compose-first app in 2026 I pick Coil. For a large View-based app with
 
 ### Q5. What is in the memory cache key, and why does it matter?
 
-The data (URL or file), the resolved size and the transformations, plus any request extras that affect output. Two requests for the same URL at different sizes are different cache entries.
+The data (URL or file) and the transformations, plus any request extras that affect output, and the size. In Glide the exact size is always part of the key, so two sizes of one URL are two entries. In Coil 3 the size is in the key only when there are transformations; otherwise there is one entry per image, and a hit requires the cached bitmap to be large enough.
 
-It matters because a cache that "does not work" is almost always a key mismatch: a prefetch at one size and a display at another, a transformation instance that does not implement equality, or a URL with a changing signed query parameter. For signed CDN URLs you register a custom key (Coil `Keyer`, Glide `signature` or a custom `ModelLoader`) that strips the volatile part so the same image is not stored many times.
+It matters because a cache that "does not work" is almost always a key or size mismatch: a prefetch at one size and a display at another, a transformation instance that does not implement equality, or a URL with a changing signed query parameter. For signed CDN URLs you set a stable key without the volatile part, so the same image is not stored many times: in Coil `memoryCacheKey` and `diskCacheKey` on the request (a `Keyer` covers only the memory cache), in Glide a `GlideUrl` subclass that overrides `getCacheKey()`.
 
 > [!SENIOR]
-> Mention that Coil can reuse a larger cached bitmap for a smaller request when precision is inexact, so navigating from a detail screen back to a list hits the cache. Glide achieves similar reuse with its own key and `DownsampleStrategy`.
+> Mention that Coil can reuse a larger cached bitmap for a smaller request when precision is inexact, so navigating from a detail screen back to a list hits the cache. Glide does not: a different size misses the memory cache and is decoded again from the original on disk.
 
 ### Q6. Memory cache versus disk cache: what goes where?
 
@@ -723,7 +734,7 @@ Glide can also store transformed results on disk (`DiskCacheStrategy.RESOURCE` o
 
 A `HARDWARE` bitmap (API 26) keeps its pixels only in graphics memory. A normal bitmap has its pixels in native memory and gets uploaded to a GPU texture on first draw, so it exists twice; a hardware bitmap avoids the second copy and the upload, which saves memory and RenderThread time during scrolling.
 
-They are immutable and CPU-unreadable. I disable them for any request whose pixels I read: Palette colour extraction, CPU blur, transformations that read pixels, drawing into a software `Canvas`, or saving the bitmap to a file. In Coil that is `allowHardware(false)` on the request, in Glide `disallowHardwareConfig()`.
+They are immutable and CPU-unreadable. I disable them for any request whose pixels I read: Palette colour extraction, CPU blur, transformations that read pixels, or drawing into a software `Canvas`. In Coil that is `allowHardware(false)` on the request, in Glide `disallowHardwareConfig()`.
 
 ### Q8. Which image formats would you serve, and who decides?
 
@@ -745,7 +756,7 @@ The remaining bug is a row that legitimately has no image: if you skip the load 
 
 ### Q11. How would you implement image prefetching for a feed?
 
-Track the last visible index (`snapshotFlow` on `LazyListState.layoutInfo` in Compose, a scroll listener in `RecyclerView`) and enqueue requests for the next few items at exactly the size the cells will request. Requests are fire and forget; the loader deduplicates, and the results land in the memory and disk caches. Glide has `RecyclerViewPreloader` which does this given a size provider.
+Track the last visible index (`snapshotFlow` on `LazyListState.layoutInfo` in Compose, a scroll listener in `RecyclerView`) and enqueue requests for the next few items at exactly the size the cells will request. Requests are fire and forget, sent once per item: Glide joins identical in-flight loads, while Coil does so only if you opt in to `DeDupeConcurrentRequestStrategy` (3.4+, experimental). The results land in the memory and disk caches. Glide has `RecyclerViewPreloader` which does this given a size provider.
 
 Trade-offs: prefetching too far ahead wastes bandwidth and evicts images the user will scroll back to; on metered or slow connections it competes with visible images. I tie the distance to the fling velocity or keep it small (a screen's worth), and skip it on a metered connection with Data Saver on.
 
@@ -906,36 +917,42 @@ Design:
 
 ```kotlin
 import android.content.Context
+import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.preload.DefaultPreloadManager
 import androidx.media3.exoplayer.source.preload.DefaultPreloadManager.PreloadStatus
 import androidx.media3.exoplayer.source.preload.TargetPreloadStatusControl
 import kotlin.math.abs
 
+// The preload API is marked @UnstableApi, so lint requires the opt-in
+@OptIn(UnstableApi::class)
 class FeedPreloadControl : TargetPreloadStatusControl<Int, PreloadStatus> {
     @Volatile var currentIndex: Int = C.INDEX_UNSET
 
-    override fun getTargetPreloadStatus(rankingData: Int): PreloadStatus? {
+    override fun getTargetPreloadStatus(rankingData: Int): PreloadStatus {
         val distance = rankingData - currentIndex
         return when {
             distance == 1 -> PreloadStatus.specifiedRangeLoaded(5_000L)  // next page: 5 s of media
             distance == -1 -> PreloadStatus.specifiedRangeLoaded(2_000L) // previous page
-            distance == 2 -> PreloadStatus.TRACKS_SELECTED
-            abs(distance) <= 4 -> PreloadStatus.SOURCE_PREPARED
-            else -> null                                                  // outside the window
+            distance == 2 -> PreloadStatus.PRELOAD_STATUS_TRACKS_SELECTED
+            abs(distance) <= 4 -> PreloadStatus.PRELOAD_STATUS_SOURCE_PREPARED
+            else -> PreloadStatus.PRELOAD_STATUS_NOT_PRELOADED            // outside the window
         }
     }
 }
 
+@OptIn(UnstableApi::class)
 class FeedPlayback(context: Context) {
     private val control = FeedPreloadControl()
     private val builder = DefaultPreloadManager.Builder(context, control)
     private val preloadManager = builder.build()
     val player: ExoPlayer = builder.buildExoPlayer().apply {
         repeatMode = Player.REPEAT_MODE_ONE
+        volume = 0f                     // muted until the user turns sound on
     }
     private var items: List<MediaItem> = emptyList()
 
@@ -974,7 +991,7 @@ Trade-offs: a single player means a brief black frame while the surface moves to
 
 ## Recap
 
-- Pipeline: memory cache (decoded, keyed by data plus size plus transformations), then disk cache (encoded bytes), then network, then decode at target size, then transform. Requests are cancellable and lifecycle-bound.
+- Pipeline: memory cache (decoded, looked up by data, transformations and size), then disk cache (encoded bytes), then network, then decode at target size, then transform. Requests are cancellable and lifecycle-bound.
 - Bitmap memory is `width x height x bytesPerPixel`: about 7.9 MiB for 1080 x 1920 and about 46 MiB for a 12 MP photo in `ARGB_8888`. File size is irrelevant.
 - Decode at display size: `inSampleSize` (powers of two), `ImageDecoder.setTargetSize` on API 28+, `BitmapRegionDecoder` for huge images. Give Compose images bounded constraints.
 - Coil 3: coroutines, Compose-first, KMP, one shared `ImageLoader`, network via `coil-network-okhttp` or `coil-network-ktor3`, memory cache 20% of available memory by default. Glide: mature caches, bitmap pool, `RequestManager` lifecycle binding, RecyclerView preloader.

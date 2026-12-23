@@ -56,7 +56,7 @@ Google's offline-first guide names three write strategies:
 
 | Strategy | How it works | Use for | Needs conflict handling |
 | --- | --- | --- | --- |
-| Online-only | Write to the network; on success, write locally; on failure, tell the user | Payments, bookings, anything that must be confirmed now | No |
+| Online-only | Write to the network; on success, write locally; on failure, tell the user (after a timeout the outcome is unknown: check it, don't report a failure) | Payments, bookings, anything that must be confirmed now | No |
 | Queued | Put the write in a queue and send it when online, with backoff | Analytics, logs, non-critical telemetry | Rarely |
 | Lazy | Write locally first, then queue the network write | User content that must not be lost: notes, to-dos, drafts, likes | Yes |
 
@@ -78,7 +78,7 @@ sequenceDiagram
   DB-->>UI: Flow re-emits, note shows as pending
   Repo->>WM: enqueue unique sync work with network constraint
   Note over WM: waits for connectivity, survives process death
-  WM->>DB: read oldest outbox rows
+  WM->>DB: read oldest outbox row, freeze the body to send
   WM->>API: PUT note with idempotency key and base version
   API-->>WM: 200 with new server version
   WM->>DB: one transaction: delete outbox row, store version, mark synced
@@ -89,12 +89,12 @@ Design points that separate a working outbox from a buggy one:
 
 - **Same transaction.** If the note is saved but the outbox insert fails (or the process dies between them), the change is never sent. One transaction makes them atomic.
 - **Client-generated IDs.** Create records with a UUID on the device. The server accepts it as the primary key, so there is no "temporary ID to server ID" remapping across related rows and queued operations.
-- **Idempotency.** Each outbox row carries an idempotency key, so a request that succeeded on the server but whose response was lost is safe to resend.
+- **Idempotency.** Each outbox row carries an idempotency key, so a request that succeeded on the server but whose response was lost is safe to resend. The key belongs to one exact body: a retry repeats the same body, and a newer edit goes out under a new key. A newer body under the old key gets the old stored result back and is silently lost.
 - **Ordering.** Operations on the same entity must be sent in order (create before update before delete). Operations on different entities can usually go in parallel, but a single ordered drain is simpler and fast enough for most apps.
-- **Coalescing.** Ten edits to the same note while offline can become one `PUT` with the final state; a create followed by a delete before sync can cancel out entirely.
-- **Poison messages.** An operation the server permanently rejects (400, 422) must not block the queue forever. Move it to a failed state, surface it to the user, and continue.
+- **Coalescing.** Ten edits to the same note while offline can become one `PUT` with the final state; a create followed by a delete can cancel out entirely, but only if the create was never sent. An operation that may already have reached the server must stay in the queue.
+- **Poison messages.** An operation the server permanently rejects (400, 422) must not block the queue forever. Move it to a failed state, surface it to the user, and continue with unrelated operations. Operations that depend on it (later messages in the same conversation) must not overtake it.
 - **Visibility.** Rows carry a sync status (`SYNCED`, `PENDING`, `FAILED`) so the UI can show a pending indicator and offer retry or discard.
-- **Versioned payloads.** An outbox row written by app version N may be sent by version N+1 after an update. Store a payload version or store the operation as "send the current state of entity X" rather than a frozen request body.
+- **Versioned payloads.** An outbox row written by app version N may be sent by version N+1 after an update. Store a payload version or store the operation as "send the current state of entity X" and freeze the body only when it is first sent.
 
 ### Synchronisation: pull, push and delta
 
@@ -110,7 +110,7 @@ Whatever triggers it, efficient sync is **delta sync**: the client keeps a curso
 flowchart TD
   A["Read stored change token"] --> B["GET changes since token"]
   B -->|"200 with upserts, tombstones, new token"| C["One transaction: apply upserts, apply deletes, save token"]
-  B -->|"410 Gone: token expired"| D["Full resync: fetch snapshot, replace local data, save token"]
+  B -->|"410 Gone: token expired"| D["Full resync: fetch snapshot, replace rows without pending changes, save token"]
   B -->|"network error"| E["Result.retry with backoff"]
   C --> F["hasMore?"]
   F -->|"yes"| B
@@ -120,7 +120,7 @@ flowchart TD
 Two rules keep delta sync correct:
 
 1. **Save the new token in the same transaction as the data.** If the token is saved before the data and the process dies, those changes are skipped forever. If data is saved and the token is not, the next sync re-applies them, which is harmless if upserts are idempotent.
-2. **Push local changes before pulling**, or make sure a pull does not overwrite rows that still have pending local changes. Otherwise the server's older copy replaces the user's unsent edit.
+2. **Push local changes before pulling, and make the pull skip rows that still have pending local changes** (the user can edit between the two). Otherwise the server's older copy replaces the user's unsent edit.
 
 ### Conflict resolution
 
@@ -135,7 +135,7 @@ A conflict happens when two writers change the same data from the same base with
 | User resolution | Show both versions, let the user choose | High-value content | UX cost |
 | CRDTs | Data types designed so concurrent updates merge automatically and deterministically | Collaborative text, counters, sets, multi-device without a central arbiter | Metadata overhead, complexity, tombstone growth |
 
-Google's offline-first guide uses LWW with timestamps, where the server discards writes older than its current state. It is the right default for many apps, with one caveat that interviewers probe: **device clocks are wrong**. They drift, users change them, and two devices can disagree by minutes. Mitigations: use server-assigned timestamps or versions where possible, or a **hybrid logical clock** (physical time combined with a counter that never goes backwards) when ordering must be decided on devices.
+Google's offline-first guide uses LWW with timestamps, where the server discards writes older than its current state. It is the right default for many apps, with one caveat that interviewers probe: **device clocks are wrong**. They drift, users change them, and two devices can disagree by minutes. Mitigations: use server-assigned timestamps or versions where possible, or a **hybrid logical clock** (physical time combined with a counter that never goes backwards) when ordering must be decided on devices. An HLC guarantees that an edit made after seeing another one orders after it; between truly concurrent edits, a fast clock still wins.
 
 **Optimistic concurrency** is the most practical upgrade. Each record has a version (an integer or an ETag). Updates send it (`If-Match: "v7"` or a `baseVersion` field). If the server's version is still 7, it applies the change and returns version 8. If not, it returns 409 Conflict (or 412 Precondition Failed for `If-Match`) with the current server copy, and the client does a three-way merge using the base it stored, its local copy and the server copy.
 
@@ -155,7 +155,7 @@ Libraries such as Automerge and Yjs implement these for documents. On mobile the
 
 Deletes need care in both directions:
 
-- **Local delete while offline**: mark the row as deleted (soft delete, hidden from queries) and queue the delete. Hard-delete only after the server confirms, or the outbox loses the entity's ID and version.
+- **Local delete while offline**: mark the row as deleted (soft delete, hidden from queries) and queue the delete. Hard-delete only after the server confirms, or the outbox loses the entity's ID and version. The exception is a note whose create was never sent.
 - **Remote delete**: the server keeps tombstones for at least as long as a client may stay offline, and delta sync delivers them. A client that comes back after the tombstones expired gets a 410 and does a full resync.
 - **Edit versus delete conflict**: decide the rule explicitly. Many apps let an edit "resurrect" a deleted record; others let the delete win and notify the user.
 
@@ -218,6 +218,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import java.util.UUID
 
 enum class SyncStatus { SYNCED, PENDING, FAILED }
 
@@ -226,7 +227,7 @@ data class NoteEntity(
     @PrimaryKey val id: String,                       // client-generated UUID, also used by the server
     val title: String,
     val body: String,
-    @ColumnInfo(name = "updated_at") val updatedAtMs: Long,      // local edit time, for sorting
+    @ColumnInfo(name = "updated_at") val updatedAtMs: Long,      // last edit time, for sorting only
     @ColumnInfo(name = "server_version") val serverVersion: Long?, // null until first sync
     @ColumnInfo(name = "base_title") val baseTitle: String?,     // last synced values for three-way merge
     @ColumnInfo(name = "base_body") val baseBody: String?,
@@ -242,12 +243,18 @@ data class OutboxEntity(
     @ColumnInfo(name = "entity_id") val entityId: String,
     val op: OutboxOp,
     @ColumnInfo(name = "idempotency_key") val idempotencyKey: String,
-    val attempts: Int = 0,
+    // What the first attempt sent, kept until its outcome is known. Null: never sent.
+    @ColumnInfo(name = "sent_title") val sentTitle: String? = null,
+    @ColumnInfo(name = "sent_body") val sentBody: String? = null,
     @ColumnInfo(name = "created_at") val createdAtMs: Long,
+)
+
+fun newOutboxRow(entityId: String, op: OutboxOp, nowMs: Long) = OutboxEntity(
+    entityId = entityId, op = op, idempotencyKey = UUID.randomUUID().toString(), createdAtMs = nowMs,
 )
 ```
 
-The outbox stores "upsert the current state of note X", not a frozen request body. The worker reads the note when it sends, so coalesced edits and app updates between queueing and sending are handled naturally. Room 3 (stable since July 2026) moves these annotations to the `androidx.room3` package and is coroutine-only; the design is identical.
+A new outbox row says "upsert the current state of note X", not a request body. The worker reads the note when it first sends, so coalesced edits and app updates between queueing and sending are handled naturally. From that moment the row is frozen: a retry sends the same body with the same key until the outcome is known. Room 3 (stable since July 2026) moves these annotations to the `androidx.room3` package and is coroutine-only; the design is identical.
 
 ### DAOs for notes and the outbox
 
@@ -278,13 +285,14 @@ interface NoteDao {
 
 @Dao
 interface OutboxDao {
-    @Query("SELECT * FROM outbox ORDER BY seq LIMIT :limit")
-    suspend fun oldest(limit: Int): List<OutboxEntity>
+    @Query("SELECT * FROM outbox ORDER BY seq LIMIT 1")
+    suspend fun oldest(): OutboxEntity?
 
     @Query("SELECT * FROM outbox WHERE entity_id = :entityId ORDER BY seq")
     suspend fun forEntity(entityId: String): List<OutboxEntity>
 
     @androidx.room.Insert suspend fun insert(op: OutboxEntity)
+    @androidx.room.Update suspend fun update(op: OutboxEntity)
 
     @Query("DELETE FROM outbox WHERE seq = :seq")
     suspend fun delete(seq: Long)
@@ -292,15 +300,15 @@ interface OutboxDao {
     @Query("DELETE FROM outbox WHERE entity_id = :entityId")
     suspend fun deleteForEntity(entityId: String)
 
-    @Query("UPDATE outbox SET attempts = attempts + 1 WHERE seq = :seq")
-    suspend fun incrementAttempts(seq: Long)
+    @Query("DELETE FROM outbox WHERE entity_id = :entityId AND sent_title IS NULL")
+    suspend fun deleteNeverSent(entityId: String)
 
     @Query("SELECT COUNT(*) FROM outbox")
     fun observePendingCount(): Flow<Int>
 }
 ```
 
-The coalescing rules for pending operations on the same entity are applied in the repository's write functions below: an update while an upsert is pending adds nothing (the worker sends the latest state), a delete of a note the server never saw removes both the note and its pending create, and a delete of a synced note replaces any pending upsert with a delete.
+The coalescing rules for pending operations on the same entity are applied in the repository's write functions below: an update while an unsent upsert is pending adds nothing (the worker sends the latest state), a delete of a note that was never sent removes both the note and its pending create, and any other delete replaces unsent upserts with a delete. A row that has been sent at least once is never coalesced away, because the server may have applied it; later operations queue behind it.
 
 ### The offline-first repository
 
@@ -310,13 +318,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
+fun interface SyncRequester { fun requestSync() }
+
 data class Note(val id: String, val title: String, val body: String, val isSynced: Boolean)
 
 fun NoteEntity.asExternalModel() = Note(id, title, body, isSynced = syncStatus == SyncStatus.SYNCED)
 
 class OfflineFirstNotesRepository(
     private val db: NotesDatabase,                 // RoomDatabase with noteDao() and outboxDao()
-    private val syncScheduler: SyncScheduler,
+    private val syncScheduler: SyncRequester,
     private val now: () -> Long = System::currentTimeMillis,
 ) {
     private val notes = db.noteDao()
@@ -332,18 +342,15 @@ class OfflineFirstNotesRepository(
         val noteId = id ?: UUID.randomUUID().toString()
         db.withTransaction {
             val existing = notes.note(noteId)
+            if (existing?.isDeleted == true) return@withTransaction   // a late autosave must not undo a delete
             val updated = (existing ?: NoteEntity(
                 id = noteId, title = title, body = body, updatedAtMs = now(),
                 serverVersion = null, baseTitle = null, baseBody = null,
             )).copy(title = title, body = body, syncStatus = SyncStatus.PENDING, updatedAtMs = now())
             notes.upsert(updated)
-            if (outbox.forEntity(noteId).none { it.op == OutboxOp.UPSERT }) {
-                outbox.insert(
-                    OutboxEntity(
-                        entityId = noteId, op = OutboxOp.UPSERT,
-                        idempotencyKey = UUID.randomUUID().toString(), createdAtMs = now(),
-                    )
-                )
+            // Coalesce only into an upsert that was never sent; a sent one is frozen with its key.
+            if (outbox.forEntity(noteId).none { it.op == OutboxOp.UPSERT && it.sentTitle == null }) {
+                outbox.insert(newOutboxRow(noteId, OutboxOp.UPSERT, now()))
             }
         }
         syncScheduler.requestSync()     // unique work, network constraint: safe to call often
@@ -354,17 +361,13 @@ class OfflineFirstNotesRepository(
     suspend fun delete(id: String) {
         db.withTransaction {
             val existing = notes.note(id) ?: return@withTransaction
-            outbox.deleteForEntity(id)                 // any pending upsert is superseded
-            if (existing.serverVersion == null) {
-                notes.hardDelete(listOf(id))           // the server never saw it: nothing to send
+            if (existing.isDeleted) return@withTransaction
+            outbox.deleteNeverSent(id)                 // unsent upserts are superseded
+            if (existing.serverVersion == null && outbox.forEntity(id).isEmpty()) {
+                notes.hardDelete(listOf(id))           // no create was ever sent: nothing to undo
             } else {
                 notes.upsert(existing.copy(isDeleted = true, syncStatus = SyncStatus.PENDING, updatedAtMs = now()))
-                outbox.insert(
-                    OutboxEntity(
-                        entityId = id, op = OutboxOp.DELETE,
-                        idempotencyKey = UUID.randomUUID().toString(), createdAtMs = now(),
-                    )
-                )
+                outbox.insert(newOutboxRow(id, OutboxOp.DELETE, now()))   // behind any upsert already sent
             }
         }
         syncScheduler.requestSync()
@@ -382,12 +385,17 @@ import androidx.room.withTransaction
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import retrofit2.HttpException
 import java.io.IOException
 
-// Network contract for this example.
+// Network contract for this example. Offline and timeouts throw IOException;
+// any status not modelled below (401, 429, 5xx) throws HttpException.
 interface NotesApi {
     /** PUT /notes/{id} with If-Match: baseVersion (null for create). */
-    suspend fun upsert(note: NoteEntity, baseVersion: Long?, idempotencyKey: String): UpsertResult
+    suspend fun upsert(id: String, title: String, body: String, baseVersion: Long?, idempotencyKey: String): UpsertResult
+    /** An already deleted note counts as Ok. */
     suspend fun delete(id: String, baseVersion: Long, idempotencyKey: String): DeleteResult
     suspend fun changesSince(token: String?): ChangesResult
 }
@@ -395,10 +403,15 @@ interface NotesApi {
 sealed interface UpsertResult {
     data class Ok(val serverVersion: Long) : UpsertResult
     data class Conflict(val server: RemoteNote) : UpsertResult      // 409 or 412 with the server copy
-    data class Rejected(val reason: String) : UpsertResult          // 400 or 422: permanent
+    data object Gone : UpsertResult                                 // 410: the base version was deleted
+    data class Rejected(val reason: String) : UpsertResult          // 400, 403 or 422: permanent
 }
-sealed interface DeleteResult { data object Ok : DeleteResult; data class Conflict(val server: RemoteNote) : DeleteResult }
-data class RemoteNote(val id: String, val title: String, val body: String, val version: Long)
+sealed interface DeleteResult {
+    data object Ok : DeleteResult
+    data class Conflict(val server: RemoteNote) : DeleteResult      // edited since our base version
+    data class Rejected(val reason: String) : DeleteResult
+}
+data class RemoteNote(val id: String, val title: String, val body: String, val version: Long, val updatedAtMs: Long)
 sealed interface ChangesResult {
     data class Page(val upserts: List<RemoteNote>, val deletedIds: List<String>, val nextToken: String, val hasMore: Boolean) : ChangesResult
     data object TokenExpired : ChangesResult                         // 410 Gone
@@ -412,63 +425,117 @@ class NotesSyncWorker(
     private val tokenStore: SyncTokenStore,
 ) : CoroutineWorker(context, params) {
 
+    private val notes = db.noteDao()
+    private val outbox = db.outboxDao()
+
     override suspend fun doWork(): Result = try {
-        pushOutbox()           // push first, so a pull never overwrites unsent edits
-        pullChanges()
+        // The periodic and one-time jobs have different unique names, so they can overlap: take turns.
+        syncLock.withLock {
+            pushOutbox()       // push first, so most conflicts are settled before the pull
+            pullChanges()
+        }
         Result.success()
     } catch (e: CancellationException) {
         throw e                // stopped by the system: WorkManager reschedules
     } catch (e: IOException) {
-        if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
+        retryOrGiveUp()
+    } catch (e: HttpException) {
+        if (e.code() >= 500 || e.code() == 408 || e.code() == 429) retryOrGiveUp() else Result.failure()
     }
 
+    // Giving up loses nothing: the rows stay in the outbox for the next trigger.
+    private fun retryOrGiveUp() = if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
+
     private suspend fun pushOutbox() {
-        val outbox = db.outboxDao()
-        val notes = db.noteDao()
         while (true) {
-            val batch = outbox.oldest(limit = 20)
-            if (batch.isEmpty()) return
-            for (op in batch) {
-                val local = notes.note(op.entityId)
-                if (local == null) { outbox.delete(op.seq); continue }
-                when (op.op) {
-                    OutboxOp.UPSERT -> when (val r = api.upsert(local, local.serverVersion, op.idempotencyKey)) {
-                        is UpsertResult.Ok -> db.withTransaction {
-                            // The user may have edited again while the request was in flight:
-                            // only mark synced if the row is unchanged since we read it.
-                            val current = notes.note(local.id)
-                            val unchanged = current?.updatedAtMs == local.updatedAtMs
-                            notes.upsert(
-                                (current ?: local).copy(
-                                    serverVersion = r.serverVersion,
-                                    baseTitle = local.title, baseBody = local.body,
-                                    syncStatus = if (unchanged) SyncStatus.SYNCED else SyncStatus.PENDING,
-                                )
-                            )
-                            if (unchanged) outbox.delete(op.seq)
-                            // If changed, the outbox row stays and the next loop sends the newer state.
-                        }
-                        is UpsertResult.Conflict -> db.withTransaction {
-                            notes.upsert(resolveConflict(local, r.server))   // keeps PENDING if a merge must be sent
-                            if (notes.note(local.id)?.syncStatus == SyncStatus.SYNCED) outbox.delete(op.seq)
-                        }
-                        is UpsertResult.Rejected -> db.withTransaction {
-                            notes.upsert(local.copy(syncStatus = SyncStatus.FAILED))
-                            outbox.delete(op.seq)                            // poison message: do not block the queue
-                        }
-                    }
-                    OutboxOp.DELETE -> when (val r = api.delete(local.id, local.serverVersion ?: 0, op.idempotencyKey)) {
-                        DeleteResult.Ok -> db.withTransaction {
-                            notes.hardDelete(listOf(local.id))
-                            outbox.delete(op.seq)
-                        }
-                        is DeleteResult.Conflict -> db.withTransaction {
-                            // Policy: a remote edit after our delete resurrects the note.
-                            notes.upsert(r.server.toEntity())
-                            outbox.delete(op.seq)
-                        }
+            val op = claimOldest() ?: return      // one at a time, in order
+            when (op.op) {
+                OutboxOp.UPSERT -> pushUpsert(op)
+                OutboxOp.DELETE -> pushDelete(op)
+            }
+        }
+    }
+
+    // Record what is about to be sent before sending it, so a retry repeats exactly the same request.
+    private suspend fun claimOldest(): OutboxEntity? = db.withTransaction {
+        val op = outbox.oldest()
+        if (op == null || op.op == OutboxOp.DELETE || op.sentTitle != null) return@withTransaction op
+        val note = notes.note(op.entityId) ?: return@withTransaction op
+        op.copy(sentTitle = note.title, sentBody = note.body).also { outbox.update(it) }
+    }
+
+    private suspend fun pushUpsert(op: OutboxEntity) {
+        val id = op.entityId
+        val title = op.sentTitle ?: return outbox.delete(op.seq)    // the note no longer exists
+        val body = op.sentBody.orEmpty()
+        val result = api.upsert(id, title, body, notes.note(id)?.serverVersion, op.idempotencyKey)
+
+        db.withTransaction {
+            // Read again: the user may have edited or deleted the note while the request was in flight.
+            val current = notes.note(id) ?: return@withTransaction outbox.delete(op.seq)
+            when (result) {
+                is UpsertResult.Ok -> {
+                    outbox.delete(op.seq)
+                    // A newer edit has its own row, which the next loop sends on top of this version.
+                    val done = outbox.forEntity(id).isEmpty()
+                    notes.upsert(
+                        current.copy(
+                            serverVersion = result.serverVersion,
+                            baseTitle = title, baseBody = body,      // what the server now has
+                            syncStatus = if (done) SyncStatus.SYNCED else SyncStatus.PENDING,
+                        )
+                    )
+                }
+                is UpsertResult.Conflict -> {
+                    if (current.isDeleted) {
+                        outbox.delete(op.seq)      // the queued delete meets the same conflict and decides
+                    } else {
+                        replaceQueued(resolveConflict(current, result.server))
                     }
                 }
+                UpsertResult.Gone -> {
+                    // Policy: an unsent edit survives a remote delete, so create the note again.
+                    if (current.isDeleted) {
+                        outbox.delete(op.seq)
+                    } else {
+                        replaceQueued(
+                            current.copy(
+                                serverVersion = null, baseTitle = null, baseBody = null,
+                                syncStatus = SyncStatus.PENDING,
+                            )
+                        )
+                    }
+                }
+                is UpsertResult.Rejected -> {
+                    outbox.delete(op.seq)          // poison message: do not block the queue
+                    if (outbox.forEntity(id).isEmpty()) notes.upsert(current.copy(syncStatus = SyncStatus.FAILED))
+                }
+            }
+        }
+    }
+
+    // The merged note replaces everything queued for it. New content, so a new idempotency key.
+    private suspend fun replaceQueued(note: NoteEntity) {
+        notes.upsert(note)
+        outbox.deleteForEntity(note.id)
+        if (note.syncStatus == SyncStatus.PENDING) {
+            outbox.insert(newOutboxRow(note.id, OutboxOp.UPSERT, System.currentTimeMillis()))
+        }
+    }
+
+    private suspend fun pushDelete(op: OutboxEntity) {
+        val note = notes.note(op.entityId)
+        val version = note?.serverVersion
+        // No version: its create was rejected, so the server has nothing to delete.
+        val result = if (version == null) DeleteResult.Ok else api.delete(note.id, version, op.idempotencyKey)
+        db.withTransaction {
+            outbox.delete(op.seq)
+            when (result) {
+                DeleteResult.Ok -> notes.hardDelete(listOf(op.entityId))
+                // Policy: someone else's edit that we had not seen survives our delete.
+                is DeleteResult.Conflict -> notes.upsert(result.server.toEntity())
+                is DeleteResult.Rejected ->
+                    note?.let { notes.upsert(it.copy(isDeleted = false, syncStatus = SyncStatus.FAILED)) }
             }
         }
     }
@@ -480,10 +547,11 @@ class NotesSyncWorker(
                 ChangesResult.TokenExpired -> { fullResync(); return }
                 is ChangesResult.Page -> {
                     db.withTransaction {
-                        val dirty = db.noteDao().idsWithLocalChanges().toSet()
-                        // Never overwrite rows with unsent local edits; the next push resolves them.
-                        db.noteDao().upsertAll(page.upserts.filter { it.id !in dirty }.map { it.toEntity() })
-                        db.noteDao().hardDelete(page.deletedIds.filter { it !in dirty })
+                        val dirty = notes.idsWithLocalChanges().toSet()
+                        // Never touch rows with unsent local changes. Their next push carries the old
+                        // base version, so the server answers Conflict or Gone and nothing is missed.
+                        notes.upsertAll(page.upserts.filter { it.id !in dirty }.map { it.toEntity() })
+                        notes.hardDelete(page.deletedIds.filter { it !in dirty })
                         tokenStore.write(page.nextToken)       // same transaction scope as the data
                     }
                     token = page.nextToken
@@ -493,18 +561,25 @@ class NotesSyncWorker(
         }
     }
 
-    private suspend fun fullResync() { /* fetch snapshot pages, replace synced rows, store new token */ }
+    private suspend fun fullResync() {
+        /* fetch snapshot pages, replace SYNCED rows, delete SYNCED rows missing from it, store new token */
+    }
 
-    companion object { const val MAX_ATTEMPTS = 8 }
+    companion object {
+        const val MAX_ATTEMPTS = 8
+        private val syncLock = Mutex()
+    }
 }
 
 fun RemoteNote.toEntity() = NoteEntity(
-    id = id, title = title, body = body, updatedAtMs = System.currentTimeMillis(),
+    id = id, title = title, body = body, updatedAtMs = updatedAtMs,
     serverVersion = version, baseTitle = title, baseBody = body, syncStatus = SyncStatus.SYNCED,
 )
 
 interface SyncTokenStore { suspend fun read(): String?; suspend fun write(token: String) }
 ```
+
+Two details carry most of the correctness. Every result is applied to a fresh read of the note, never to the copy read before the request, so an edit made in the meantime is not overwritten. And the delete policy is explicit in both directions: a delete never silently discards an edit its author had not seen.
 
 For `tokenStore.write` to be truly atomic with the data, the token must live in the same Room database (a one-row `sync_state` table). Keeping it in DataStore, as NiA does with change list versions, is acceptable when re-applying a page is idempotent, which upserts and deletes by ID are.
 
@@ -538,12 +613,12 @@ fun resolveConflict(local: NoteEntity, server: RemoteNote): NoteEntity {
     } else {
         // Same field edited on both sides. Product decision: keep both versions visible.
         local.copy(
-            body = buildString {
-                append(local.body)
-                append("\n\n--- Conflicting copy from another device ---\n")
-                append(server.body)
-            },
             title = title ?: local.title,
+            body = buildString {
+                append(body ?: local.body)
+                if (title == null) append("\n\n--- Title on the other device: ${server.title} ---")
+                if (body == null) append("\n\n--- Conflicting copy from another device ---\n${server.body}")
+            },
             serverVersion = server.version,
             baseTitle = server.title, baseBody = server.body,
             syncStatus = SyncStatus.PENDING,
@@ -552,7 +627,7 @@ fun resolveConflict(local: NoteEntity, server: RemoteNote): NoteEntity {
 }
 ```
 
-If the merged result differs from the server, it stays `PENDING` and the outbox row is kept, so the next loop sends it with the new base version. If it equals the server copy, the conflict resolved itself.
+If the merged result differs from the server, it stays `PENDING` and gets a new outbox row, so the loop sends it with the new base version and a new key. If it equals the server copy, the conflict resolved itself.
 
 ### Scheduling sync and exposing status
 
@@ -572,15 +647,15 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.concurrent.TimeUnit
 
-class SyncScheduler(context: Context) {
+class SyncScheduler(context: Context) : SyncRequester {
     private val workManager = WorkManager.getInstance(context)
 
     private val constraints = Constraints.Builder()
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
 
-    /** Called after every local write and on app start. Idempotent. */
-    fun requestSync() {
+    /** Called after every local write and on app start. Each call appends a run, so debounce autosave. */
+    override fun requestSync() {
         val request = OneTimeWorkRequestBuilder<NotesSyncWorker>()
             .setConstraints(constraints)
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
@@ -660,23 +735,26 @@ import org.robolectric.RobolectricTestRunner
 
 // Fake network: deterministic, scriptable, records what was sent.
 class FakeNotesApi : NotesApi {
-    val received = mutableListOf<Pair<String, String>>()     // id to idempotency key
-    var serverNotes = mutableMapOf<String, RemoteNote>()
+    private val outcomes = mutableMapOf<String, UpsertResult.Ok>()   // idempotency key to stored result
+    val serverNotes = mutableMapOf<String, RemoteNote>()
     var failNextUpsertWithTimeoutAfterApplying = false
 
-    override suspend fun upsert(note: NoteEntity, baseVersion: Long?, idempotencyKey: String): UpsertResult {
-        val current = serverNotes[note.id]
+    override suspend fun upsert(
+        id: String, title: String, body: String, baseVersion: Long?, idempotencyKey: String,
+    ): UpsertResult {
         // Idempotency first: a replay of an applied request returns the stored outcome.
-        if (received.any { it.second == idempotencyKey }) return UpsertResult.Ok(current!!.version)
+        outcomes[idempotencyKey]?.let { return it }
+        val current = serverNotes[id]
         if (current != null && current.version != baseVersion) return UpsertResult.Conflict(current)
-        received += note.id to idempotencyKey
-        val saved = RemoteNote(note.id, note.title, note.body, (current?.version ?: 0) + 1)
-        serverNotes[note.id] = saved
+        if (current == null && baseVersion != null) return UpsertResult.Gone
+        val saved = RemoteNote(id, title, body, version = (current?.version ?: 0) + 1, updatedAtMs = 0)
+        serverNotes[id] = saved
+        val outcome = UpsertResult.Ok(saved.version).also { outcomes[idempotencyKey] = it }
         if (failNextUpsertWithTimeoutAfterApplying) {
             failNextUpsertWithTimeoutAfterApplying = false
             throw java.net.SocketTimeoutException("response lost")   // the ambiguous case
         }
-        return UpsertResult.Ok(saved.version)
+        return outcome
     }
     override suspend fun delete(id: String, baseVersion: Long, idempotencyKey: String) = DeleteResult.Ok
     override suspend fun changesSince(token: String?) =
@@ -689,7 +767,7 @@ class NotesSyncTest {
     private val db = Room.inMemoryDatabaseBuilder(context, NotesDatabase::class.java).build()
     private val api = FakeNotesApi()
     private val tokens = InMemoryTokenStore()
-    private val repo = OfflineFirstNotesRepository(db, NoopSyncScheduler(context))
+    private val repo = OfflineFirstNotesRepository(db, syncScheduler = { })
 
     private fun worker() = TestListenableWorkerBuilder<NotesSyncWorker>(context)
         .setWorkerFactory(object : WorkerFactory() {
@@ -713,7 +791,7 @@ class NotesSyncTest {
 }
 ```
 
-`InMemoryTokenStore` and `NoopSyncScheduler` are trivial test doubles. The same structure tests conflicts (seed `serverNotes` with a newer version), offline queues (several saves, one worker run), tombstones (a `Page` with `deletedIds`), and token expiry (return `TokenExpired`).
+`InMemoryTokenStore` is a trivial test double. The same structure tests conflicts (seed `serverNotes` with a newer version), offline queues (several saves, one worker run), tombstones (a `Page` with `deletedIds`), and token expiry (return `TokenExpired`). Also edit and delete the note between the lost response and the retry: both must end with the newest state on the server.
 
 ## Pitfalls and interview traps
 
@@ -724,10 +802,10 @@ class NotesSyncTest {
 > **"Save the note, then enqueue the upload."** Two separate steps lose data if the process dies between them, and a plain WorkManager request with the note in its input data duplicates state (and input data is limited to 10 KB). Write the change and an outbox row in one database transaction, and let the worker read the current state when it sends.
 
 > [!TRAP]
-> **"Last write wins by device timestamp is safe."** Device clocks drift and can be changed by the user, so a device set a day ahead wins every conflict for a day. Use server-assigned versions or timestamps, or a hybrid logical clock, and remember that LWW silently discards the losing edit.
+> **"Last write wins by device timestamp is safe."** Device clocks drift and can be changed by the user, so a device set a day ahead wins every conflict for a day. Use server-assigned versions or timestamps (a hybrid logical clock keeps causal order but not fairness between concurrent edits), and remember that LWW silently discards the losing edit.
 
 > [!TRAP]
-> **"Pull then push."** Pulling first can overwrite a local edit that has not been sent yet with the server's older copy. Push pending changes first, or skip rows with pending changes during the pull and let the push resolve them.
+> **"Pull then push."** Pulling first can overwrite a local edit that has not been sent yet with the server's older copy. Push pending changes first, and still skip rows with pending changes during the pull: the user may edit between the two, and the next push resolves them.
 
 > [!TRAP]
 > **"Delete the row when the user deletes it."** A hard delete loses the ID and version the outbox needs, and a remote delete without tombstones never reaches devices that were offline. Soft-delete locally until the server confirms, and have the server keep tombstones for longer than any client stays offline.
@@ -775,7 +853,7 @@ An outbox is a table of pending server operations. When the user changes data, t
 
 It must be transactional because the two writes are one logical event. If the local change commits and the outbox insert does not (crash, process death), the change exists locally but is never sent, and nothing will ever notice. With one transaction, either both exist or neither does. The same reasoning applies on completion: marking synced and deleting the outbox row together prevents a resend or a lost "pending" flag.
 
-Storing "send the current state of X" rather than a frozen request body makes coalescing natural and survives app updates between queueing and sending.
+Storing "send the current state of X" rather than a request body makes coalescing natural and survives app updates between queueing and sending. Once a send is attempted, the body is frozen with its key until the outcome is known, and newer edits queue behind it.
 
 ### Q5. Why use client-generated IDs in an offline-first app?
 
@@ -828,7 +906,7 @@ I would use them for collaborative editing, counters and sets edited on many dev
 
 ### Q11. How do you handle deletes in an offline-first app?
 
-Locally, a delete is a **soft delete**: set `is_deleted`, hide it from queries, queue a delete operation. Hard-delete only after the server confirms, because the outbox needs the ID and version, and the UI may offer undo. If the entity was never synced (no server version), delete it outright and drop its pending create: there is nothing to send.
+Locally, a delete is a **soft delete**: set `is_deleted`, hide it from queries, queue a delete operation. Hard-delete only after the server confirms, because the outbox needs the ID and version, and the UI may offer undo. If its create was never sent, delete it outright and drop the pending create: there is nothing to undo. If a create was attempted and its result is unknown, the server may have it, so the delete is queued behind it.
 
 Remotely, deletes arrive as **tombstones** in delta sync and are applied by ID, skipping rows with pending local edits. The edit-versus-delete conflict needs an explicit rule: either the edit resurrects the record (the server returns 409 to the delete with the newer copy) or the delete wins and the user is told. Tombstone retention defines how long a device can be offline before needing a full resync.
 
@@ -862,7 +940,7 @@ In layers:
 Several things, and I would check them in this order:
 
 1. The pull applied a remote upsert for a row that had a pending local delete, because the pull did not skip rows with pending changes, or pulled before pushing.
-2. The local delete was a hard delete, so the outbox had nothing to send, and the next full or delta sync re-downloaded the note from the server.
+2. The local delete was a hard delete, so the outbox had nothing to send, and the next full or delta sync re-downloaded the note from the server. The subtle version: the delete cancelled a pending create whose response had been lost, although the server had applied it.
 3. Edit-versus-delete conflict policy: another device edited the note after the delete, and the server resolved it as "edit resurrects".
 4. Tombstones expired on the server before this device synced, and a full resync merged instead of replacing local data.
 5. The delete reached the server but its response was lost, the retry used a new idempotency key, and the server treated it as a delete of an already deleted record and returned an error that the client mapped to "restore".
@@ -879,7 +957,7 @@ Not with one request. Options, often combined:
 - **Constraints**: unmetered network and charging for the bulk part, expedited only for the first page.
 - **Database work**: batch inserts in transactions, defer index creation if appropriate, and make sure observers do not re-query after every small transaction (write in larger chunks).
 
-After the snapshot, the stored token switches the app to delta sync.
+After the snapshot, the stored token switches the app to delta sync. That token must be the one issued when the snapshot started, or changes made during the download are missed.
 
 ### Q17. When is offline-first the wrong choice?
 
@@ -906,7 +984,7 @@ The outbox contains operations in order: `CREATE(a)`, `UPDATE(a)`, `UPDATE(b)`, 
 
 #### Solution
 
-Rules per entity, applied in order:
+These rules are only for operations that were never sent (a `CREATE` whose response was lost may exist on the server and cannot be cancelled out). Per entity, applied in order:
 
 | Previous pending | New | Result |
 | --- | --- | --- |
@@ -943,7 +1021,7 @@ fun coalesce(ops: List<Pending>): List<Pending> {
 // Output: DELETE(b)#3, CREATE(c)#6
 ```
 
-`a` disappears (created and deleted offline), `b` becomes a single delete, `c` a single create. Keeping the earliest sequence number per entity preserves relative order between entities, which matters when entities reference each other (a task created after its list). Complexity is O(n log n) for the sort and O(n) for the pass. In the database, the same rules are applied at write time (as the repository's `save` and `delete` do), so the outbox never grows beyond one row per entity.
+`a` disappears (created and deleted offline), `b` becomes a single delete, `c` a single create. Keeping the earliest sequence number is fine while entities are independent. When they reference each other it is not enough: if a task created first is later moved into a list created after it, the coalesced `CREATE(task)` would go out before its list exists. Then order by dependency: create parents first, delete them last. Complexity is O(n log n) for the sort and O(n) for the pass. In the database, the same rules are applied at write time (as the repository's `save` and `delete` do), so the outbox holds one unsent row per entity, plus at most the operations already sent whose result is unknown.
 
 ### Problem 2: Field-level three-way merge with a clear policy
 
@@ -1024,11 +1102,11 @@ Find the problems and describe the fixes.
 | `enqueue` instead of unique work | Ten saves start ten concurrent workers that upload the same items | `enqueueUniqueWork` with `APPEND_OR_REPLACE` or `KEEP` plus a draining loop |
 | No network constraint | Runs offline, fails, burns retries and battery | `setRequiredNetworkType(CONNECTED)` |
 | No idempotency key | A lost response plus retry uploads twice | Persist a key per pending item and send it |
-| `catch (e: Exception)` | Swallows `CancellationException` when WorkManager stops the worker; also retries permanent 4xx failures forever | Rethrow cancellation, classify errors, mark permanent failures as failed and continue |
+| `catch (e: Exception)` | Swallows `CancellationException` when WorkManager stops the worker; also retries permanent 4xx failures again and again | Rethrow cancellation, classify errors, mark permanent failures as failed and continue |
 | One permanent failure blocks the rest | Poison message: nothing after it ever syncs | Per-item outcome, skip failed items |
-| `markSynced` after a slow upload | If the user edited the item during upload, the newer edit is marked synced and never sent | Compare a local revision or `updatedAt` before marking synced |
+| `markSynced` after a slow upload | If the user edited the item during upload, the newer edit is marked synced and never sent | Compare a local revision (or the content sent) before marking synced |
 | Token saved before changes are applied | If the process dies in between, those changes are skipped forever | Apply changes and save token in one transaction |
-| `changesSince` called twice | Two requests, and the second may return a different page than the token saved | Call once, use its changes and token together |
+| `changesSince` called twice | The second call reads the token just saved, so it asks for changes after the delta it should apply: that delta is skipped on every run, even without a crash | Call once, use its changes and token together |
 | Single page only | `hasMore` ignored, large deltas truncated | Loop until `hasMore` is false, saving progress per page |
 | No conflict handling | Server 409s become retries forever | Handle conflict responses with a merge |
 

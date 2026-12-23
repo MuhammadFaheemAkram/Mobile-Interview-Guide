@@ -63,7 +63,7 @@ WorkManager is one option among several. The first question is always **who star
 | WorkManager | Yes | Yes | When constraints and the system allow | Sync, uploads, outbox, cleanup, prefetch |
 | Expedited WorkManager | Yes | Yes | As soon as possible, within quota | Short, user-important work: send a message, apply a purchase |
 | Long-running worker (`setForeground`) | Yes | Yes (restarts) | Now, with a notification | Large uploads or exports that run minutes |
-| User-initiated data transfer job | Yes | Yes | Now, with a notification | Big user-started downloads or uploads (Android 14+, JobScheduler directly) |
+| User-initiated data transfer job | Yes | Yes (after a reboot only with `setPersisted(true)`) | Now, with a notification | Big user-started downloads or uploads (Android 14+, JobScheduler directly) |
 | Foreground service of a type | Yes | No (restart is not guaranteed) | Now, ongoing | Navigation, calls, workouts, media |
 | `AlarmManager` exact alarm | Wakes the app | Must reschedule after reboot | Exact time | Alarm clocks, calendar reminders |
 
@@ -119,9 +119,9 @@ stateDiagram-v2
   CANCELLED --> [*]
 ```
 
-`SUCCEEDED`, `FAILED` and `CANCELLED` are terminal (`WorkInfo.State.isFinished`). **Periodic work never reaches a terminal state on its own**: after each run, success or failure, it goes back to `ENQUEUED` for the next period. Only cancellation ends it. That is why a periodic worker returning `Result.failure()` does not stop the schedule, and why observers of periodic work should watch `ENQUEUED` and `RUNNING` with `outputData` rather than wait for `SUCCEEDED`.
+`SUCCEEDED`, `FAILED` and `CANCELLED` are terminal (`WorkInfo.State.isFinished`). **Periodic work never reaches a terminal state on its own**: after each run, success or failure, it goes back to `ENQUEUED` for the next period. Only cancellation ends it. That is why a periodic worker returning `Result.failure()` does not stop the schedule, and why observers of periodic work should watch `ENQUEUED` and `RUNNING` rather than wait for `SUCCEEDED`. WorkManager also does not save `outputData` for periodic work (it stays empty), so write results to your own database.
 
-When the system stops a running worker (constraints no longer met, quota exhausted, timeout, app moved to Restricted), the work goes back to `ENQUEUED` and runs again later. That is different from `Result.retry()`, which applies the **backoff policy** and increments the run attempt count. Since WorkManager 2.9, `WorkInfo.stopReason` (and `ListenableWorker.stopReason`) tells you which system stop happened, for example `STOP_REASON_CONSTRAINT_CONNECTIVITY`, `STOP_REASON_QUOTA`, `STOP_REASON_TIMEOUT` or (2.10) `STOP_REASON_FOREGROUND_SERVICE_TIMEOUT`.
+When the system stops a running worker (constraints no longer met, quota exhausted, timeout, app moved to Restricted), the work goes back to `ENQUEUED` and runs again later. That is different from `Result.retry()`, which starts a new **backoff** delay from the current time. The run attempt count does not tell them apart: it goes up every time the worker starts, so system stops use up attempts too. Since WorkManager 2.9, `WorkInfo.stopReason` (and `ListenableWorker.stopReason`) tells you which system stop happened, for example `STOP_REASON_CONSTRAINT_CONNECTIVITY`, `STOP_REASON_QUOTA`, `STOP_REASON_TIMEOUT` or (2.10) `STOP_REASON_FOREGROUND_SERVICE_TIMEOUT`.
 
 ### Worker types and threading
 
@@ -132,7 +132,7 @@ When the system stops a running worker (constraints no longer met, quota exhaust
 | `RxWorker` | `fun createWork(): Single<Result>` | Subscribes on the WorkManager executor by default | The subscription is disposed |
 | `ListenableWorker` | `fun startWork(): ListenableFuture<Result>` | Starts on the **main thread** | `onStopped()` |
 
-The default executor is a small fixed thread pool sized from the CPU count, shared by all `Worker` instances, so a blocking `Worker` that waits on the network for minutes occupies a slot others need. `CoroutineWorker` is the default choice in Kotlin: it is cancellation-aware, does not block a thread while waiting for I/O, and composes with suspend APIs from Retrofit and Room. Inside it, use `withContext(Dispatchers.IO)` for blocking calls exactly as anywhere else.
+The default executor allows only a few threads at a time (at most four, depending on the CPU count; since 2.12 they come from `Dispatchers.Default`, before that from its own fixed pool). All `Worker` instances share it, so a blocking `Worker` that waits on the network for minutes occupies a slot others need. `CoroutineWorker` is the default choice in Kotlin: it is cancellation-aware, does not block a thread while waiting for I/O, and composes with suspend APIs from Retrofit and Room. Inside it, use `withContext(Dispatchers.IO)` for blocking calls exactly as anywhere else.
 
 ### Constraints
 
@@ -148,13 +148,13 @@ Constraints are conditions JobScheduler checks before starting the work and keep
 | Device idle | `setRequiresDeviceIdle(true)` (API 23+) | Very deferrable work only; idle may take hours |
 | Content URI triggers | `addContentUriTrigger(uri, triggerForDescendants)` (API 24+) | Run when a `ContentProvider` URI changes, such as new photos |
 
-Expedited work accepts only network and storage constraints, and periodic work cannot have content URI triggers.
+Expedited work accepts only network and storage constraints, and cannot have an initial delay.
 
 ### Retries and backoff
 
-`Result.retry()` reschedules the work with the backoff policy set by `setBackoffCriteria(policy, delay)`. The default is **exponential with a 30-second initial delay**. The delay is clamped to at least 10 seconds and at most 5 hours. `runAttemptCount` (on `WorkerParameters` and `WorkInfo`) counts attempts so you can give up after N tries.
+`Result.retry()` reschedules the work with the backoff policy set by `setBackoffCriteria(policy, delay)`. The default is **exponential with a 30-second initial delay**. The delay is clamped to at least 10 seconds and at most 5 hours. `runAttemptCount` (on `WorkerParameters` and `WorkInfo`) counts attempts so you can give up after N tries. It is 0 on the first run and also counts runs that the system stopped.
 
-The important design decision is **which failures to retry**. A timeout, a 5xx or a 429 is transient: retry. A 400, a 404 or a deserialisation failure is permanent: `Result.failure()` with output data explaining why, otherwise you burn battery and quota retrying a request that can never succeed. A 401 is neither: refresh the token in the networking layer (Retrofit & OkHttp owns that) and only fail if refresh fails.
+The important design decision is **which failures to retry**. A timeout, a 5xx or a 429 is transient: retry. A 400, a 404 or a deserialisation failure is permanent: `Result.failure()` with output data explaining why, otherwise you burn battery and quota retrying a request that can never succeed. A 401 is neither: refresh the token in the networking layer (Retrofit & OkHttp owns that) and only fail if the refresh token itself is rejected; a refresh that hits a timeout or a 5xx is transient.
 
 ### Unique work, tags and ids
 
@@ -172,12 +172,12 @@ The classic bug is scheduling periodic sync in `Application.onCreate` with `enqu
 
 ### Chaining and input merging
 
-`beginWith(a).then(b).then(c).enqueue()` creates dependencies. A request depending on several parents starts only when all succeed, and its input is built by an `InputMerger` from the parents' outputs: `OverwritingInputMerger` (default, later keys win) or `ArrayCreatingInputMerger` (values with the same key become arrays). If a parent fails, every dependent is marked `FAILED`; if a parent is cancelled, dependents are `CANCELLED`. Chains cannot include periodic work.
+`beginWith(a).then(b).then(c).enqueue()` creates dependencies. A request depending on several parents starts only when all succeed, and its input is built by an `InputMerger` from the parents' outputs: `OverwritingInputMerger` (default: if parents output the same key, one value overwrites the other, and with parallel parents you cannot rely on which) or `ArrayCreatingInputMerger` (values with the same key become arrays). If a parent fails, every dependent is marked `FAILED`; if a parent is cancelled, dependents are `CANCELLED`. Chains cannot include periodic work.
 
 ### Periodic work
 
-- Minimum interval is **15 minutes** (`PeriodicWorkRequest.MIN_PERIODIC_INTERVAL_MILLIS`), and the minimum flex window is 5 minutes. Smaller values are silently raised to the minimum.
-- The interval is a **minimum** between runs, not a schedule: the work runs at some point inside the flex window at the end of each period, when constraints and the bucket allow. Over time it drifts.
+- Minimum interval is **15 minutes** (`PeriodicWorkRequest.MIN_PERIODIC_INTERVAL_MILLIS`), and the minimum flex window is 5 minutes. Smaller values are raised to the minimum with only a log warning.
+- The interval is a **minimum** between runs, not a schedule: with a flex window the work is meant to run near the end of the period, without one at any time in it, and only when constraints and the bucket allow. Over time it drifts.
 - `setInitialDelay` delays only the first run. For a "run around 2 am" schedule, compute the initial delay to the next 2 am and use a 24-hour interval, accepting drift; or, since 2.9, use `setNextScheduleTimeOverride(millis)` for precise next-run control, re-setting it each time with `UPDATE`.
 - Periodic work cannot be chained, cannot be expedited and never reaches `SUCCEEDED`.
 
@@ -185,7 +185,7 @@ The classic bug is scheduling periodic sync in `Application.onCreate` with `enqu
 
 Expedited work (WorkManager 2.7+, built on Android 12 expedited jobs) is for work the user cares about **now** but that is short: sending a message, applying a just-made purchase, uploading a single photo the user tapped Share on. JobScheduler starts it as soon as possible, ignores most Doze deferral, and the process gets elevated priority while it runs.
 
-The cost is a **quota** per standby bucket (see the table above). When the app is out of quota, the `OutOfQuotaPolicy` decides: `RUN_AS_NON_EXPEDITED_WORK_REQUEST` downgrades it to regular work, `DROP_WORK_REQUEST` drops it. On Android 11 and below there are no expedited jobs, so WorkManager runs the worker inside a **foreground service**: it calls your `getForegroundInfo()` to build the notification, and a `CoroutineWorker` that does not override it throws on those devices. Even on 12+, the system may call `getForegroundInfo()`, so always implement it for expedited workers.
+The cost is a **quota** per standby bucket (see the table above). When the app is out of quota, the `OutOfQuotaPolicy` decides: `RUN_AS_NON_EXPEDITED_WORK_REQUEST` downgrades it to regular work, `DROP_WORK_REQUEST` drops it. On Android 11 and below there are no expedited jobs, so WorkManager runs the worker inside a **foreground service**: it calls your `getForegroundInfo()` to build the notification, and a `CoroutineWorker` that does not override it throws on those devices. On 12+ WorkManager does not call it for expedited work, so you may skip it only if your `minSdk` is 31 or higher.
 
 ### Long-running workers
 
@@ -199,7 +199,7 @@ For large transfers the user started, Android 14's **user-initiated data transfe
 
 Progress goes through `setProgress(data)` (suspend in `CoroutineWorker`). It is stored separately and is only visible while the work is `RUNNING`.
 
-Observation is through `WorkInfo`: `getWorkInfoByIdFlow(id)`, `getWorkInfosByTagFlow(tag)`, `getWorkInfosForUniqueWorkFlow(name)`, and `getWorkInfosFlow(WorkQuery)` (all since 2.9; LiveData and `ListenableFuture` variants still exist). These flows are backed by Room's invalidation tracker, so they emit after every state change written to the database, from any process start. Finished work is pruned from the database after a retention period (by default about a day, configurable with `keepResultsForAtLeast`), so do not use WorkInfo as a permanent history.
+Observation is through `WorkInfo`: `getWorkInfoByIdFlow(id)`, `getWorkInfosByTagFlow(tag)`, `getWorkInfosForUniqueWorkFlow(name)`, and `getWorkInfosFlow(WorkQuery)` (all since 2.9; LiveData and `ListenableFuture` variants still exist). These flows are backed by Room's invalidation tracker, so they emit after every state change written to the database. Finished work is pruned from the database after a retention period (by default about a day, configurable with `keepResultsForAtLeast`), so do not use WorkInfo as a permanent history.
 
 ### Initialisation, configuration and DI
 
@@ -214,7 +214,7 @@ A worker class name is persisted in the database. **Renaming or moving a worker 
 | 2.9 | Nov 2023 | Flow observation APIs, stop reasons, `setNextScheduleTimeOverride`, `CoroutineWorker` moved into `work-runtime` (`work-runtime-ktx` is empty) |
 | 2.10 | Oct 2024 | `workerCoroutineContext`, `setRequiredNetworkRequest`, trace tags with worker names in `dumpsys jobscheduler`, FGS timeout stop reason |
 | 2.11 | Oct 2025 | `minSdk` 23, remote session timeout for multi-process WorkManager |
-| 2.12 | Sep 2026 | `minSdk` 24, experimental `work-analytics` metrics (`WorkMetricsInfoRepository`), experimental worker and scheduling event listeners, more fields on `WorkInfo` (run attempt and stop reason counts) |
+| 2.12 | Sep 2026 | `minSdk` 24, experimental `work-analytics` metrics (`WorkMetricsInfoRepository`), experimental worker and scheduling event listeners, worker class name on `WorkInfo`. Run attempt and stop reason counts are in `WorkMetricsInfo`, not `WorkInfo` |
 
 ## Code examples
 
@@ -223,7 +223,7 @@ A worker class name is persisted in the database. **Renaming or moving a worker 
 ```toml
 [versions]
 work = "2.12.0"
-hilt = "2.57"
+hilt = "2.61"
 androidx-hilt = "1.3.0"
 
 [libraries]
@@ -311,7 +311,7 @@ class UploadPhotoWorker @AssistedInject constructor(
     }
 
     private fun retryOrFail(e: Exception): Result =
-        if (runAttemptCount < MAX_ATTEMPTS) Result.retry()
+        if (runAttemptCount + 1 < MAX_ATTEMPTS) Result.retry() // 0 on the first run
         else Result.failure(errorData(e.javaClass.simpleName))
 
     private fun errorData(reason: String) = workDataOf(KEY_ERROR to reason)
@@ -351,6 +351,7 @@ class PhotoUploadScheduler @Inject constructor(
 
         // One unique name per photo: tapping Upload twice does not upload twice.
         workManager.enqueueUniqueWork("upload-$photoId", ExistingWorkPolicy.KEEP, request)
+        // If KEEP found unfinished work, this id was never enqueued: observe by name, not by id.
         return request.id
     }
 
@@ -409,7 +410,7 @@ fun exportAlbum(albumId: Long, photoIds: List<Long>) {
     // Each CompressWorker outputs "path"; the merger turns them into a String array.
     val zip = OneTimeWorkRequestBuilder<ZipWorker>()
         .setInputMerger(ArrayCreatingInputMerger::class.java)
-        .setInputData(workDataOf("album_id" to albumId))
+        .setInputData(workDataOf("album_id" to albumId)) // merged too: arrives as a LongArray
         .build()
 
     val upload = OneTimeWorkRequestBuilder<UploadZipWorker>()
@@ -424,7 +425,8 @@ fun exportAlbum(albumId: Long, photoIds: List<Long>) {
 }
 
 class ZipWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    // zipFiles is a plain blocking helper that writes a zip to cacheDir and returns its path.
+    // zipFiles is a plain blocking helper that writes a zip to filesDir and returns its path
+    // (not cacheDir: the upload may wait days for Wi-Fi, and the system can clear the cache).
     override suspend fun doWork(): Result {
         val paths = inputData.getStringArray("path") ?: return Result.failure()
         val zipPath = withContext(Dispatchers.IO) { zipFiles(paths.toList()) }
@@ -433,7 +435,7 @@ class ZipWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
 }
 ```
 
-If any compress step fails, `zip` and `upload` are marked `FAILED` without running. `REPLACE` means a second export of the same album cancels the first chain, which is what a user who tapped Export again expects.
+If any compress step fails, `zip` and `upload` are marked `FAILED` without running. `REPLACE` means a second export of the same album cancels the first chain, which is what a user who tapped Export again expects. The merged paths are also `Data`, so an album of a hundred or so photos can pass the 10 KB limit: for large albums pass a directory or an album id instead.
 
 ### Periodic sync that updates instead of duplicating
 
@@ -466,7 +468,7 @@ class SyncWorker(
     private val syncRepository: SyncRepository, // injected through a WorkerFactory or Hilt
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        // Periodic work never ends in SUCCEEDED: report results through outputData or the database.
+        // Periodic work never ends in SUCCEEDED and keeps no outputData: report results in the database.
         return runCatchingNonCancellation { syncRepository.sync() }
             .fold(
                 onSuccess = { Result.success() },
@@ -505,7 +507,7 @@ class ExportVideoWorker(
         return Result.success()
     }
 
-    // Called by WorkManager for expedited work on Android 11 and below, and in some cases on 12+.
+    // Called by WorkManager for expedited work on Android 11 and below.
     override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfo(progress = 0)
 
     private fun foregroundInfo(progress: Int): ForegroundInfo {
@@ -517,6 +519,7 @@ class ExportVideoWorker(
             .setOngoing(true)
             .addAction(R.drawable.ic_close, "Cancel", cancel)
             .build()
+        // This type exists from API 35; on older versions use another declared type, such as dataSync.
         return ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING)
     }
 
@@ -545,9 +548,10 @@ class ExportVideoWorker(
 ### Expedited work for a message send
 
 ```kotlin
-fun sendMessage(context: Context, localMessageId: Long) {
+// The message is already in Room as PENDING; the worker sends the conversation's pending rows in order.
+fun sendPendingMessages(context: Context, conversationId: Long) {
     val request = OneTimeWorkRequestBuilder<SendMessageWorker>()
-        .setInputData(workDataOf("message_id" to localMessageId))
+        .setInputData(workDataOf("conversation_id" to conversationId))
         // Out of quota: still send, just as regular work.
         .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
         // Only network and storage constraints are allowed with expedited work.
@@ -555,7 +559,9 @@ fun sendMessage(context: Context, localMessageId: Long) {
         .build()
 
     WorkManager.getInstance(context)
-        .enqueueUniqueWork("send-$localMessageId", ExistingWorkPolicy.KEEP, request)
+        // One name per conversation, so a later message cannot overtake an earlier one. APPEND, not KEEP:
+        // KEEP could drop a message added while the worker is finishing.
+        .enqueueUniqueWork("outbox-$conversationId", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
 }
 ```
 
@@ -628,13 +634,13 @@ class UploadPhotoWorkerTest {
 > **"Returning `Result.failure()` stops my periodic work."** Periodic work goes back to `ENQUEUED` after every run whatever the result. Only `cancelUniqueWork` (or cancel by id or tag) ends it.
 
 > [!TRAP]
-> **"`Result.retry()` and a system stop are the same."** A system stop (constraint lost, quota, timeout) reschedules the work without counting it as your retry decision; `retry()` applies backoff and increments `runAttemptCount`. Log `stopReason` to tell them apart in production.
+> **"`Result.retry()` and a system stop are the same."** A system stop (constraint lost, quota, timeout) puts the work back in the queue without starting a new backoff delay; `retry()` starts one. Both use up an attempt, because `runAttemptCount` goes up each time the worker starts, so a tight cap can fail work that never had an error. Log `stopReason` to tell them apart in production.
 
 > [!WARNING]
 > Calling `enqueue()` for periodic work in `Application.onCreate` adds a new periodic request on every cold start. Always use `enqueueUniquePeriodicWork` with `KEEP` or `UPDATE`. The same applies to one-time work started from screens the user can open twice.
 
 > [!TRAP]
-> **"Catch everything in `doWork`."** A `catch (e: Exception)` around suspend calls also catches `CancellationException`, so a worker the system stopped keeps running and may return `Result.success()` for work it did not finish. Rethrow cancellation, and do not use plain `runCatching` around suspend calls.
+> **"Catch everything in `doWork`."** A `catch (e: Exception)` around suspend calls also catches `CancellationException`, so a worker the system stopped runs its error path: it may mark a row as failed or log a false error, although WorkManager ignores its result and will run the work again. Rethrow cancellation, and do not use plain `runCatching` around suspend calls.
 
 > [!WARNING]
 > Renaming, moving or obfuscating a worker class without a keep rule breaks work already in users' databases: the default factory instantiates by the stored class name. WorkManager ships consumer keep rules for `ListenableWorker` subclasses, but a refactor that moves a worker to another package still needs a mapping in a custom `WorkerFactory` for one release.
@@ -679,18 +685,18 @@ When `JobScheduler` decides the job may run, it binds `SystemJobService`; the `P
 
 ### Q4. `Worker` or `CoroutineWorker`, and what thread does each run on?
 
-`Worker.doWork()` is blocking and runs on WorkManager's executor, a small fixed thread pool. When the system stops it, `onStopped()` is called and you must poll `isStopped`. `CoroutineWorker.doWork()` is a suspend function that runs on `Dispatchers.Default` by default (configurable with `workerCoroutineContext` since 2.10); stopping cancels the coroutine, so suspend calls throw `CancellationException` and cleanup happens naturally in `finally`.
+`Worker.doWork()` is blocking and runs on WorkManager's executor, which allows only a few threads at a time. When the system stops it, `onStopped()` is called and you must poll `isStopped`. `CoroutineWorker.doWork()` is a suspend function that runs on `Dispatchers.Default` by default (configurable with `workerCoroutineContext` since 2.10); stopping cancels the coroutine, so suspend calls throw `CancellationException` and cleanup happens naturally in `finally`.
 
 In Kotlin I use `CoroutineWorker` by default: it composes with suspend Retrofit and Room APIs, cancellation is automatic, and it does not hold a pool thread while waiting for I/O. A blocking `Worker` that waits on a slow server occupies one of only a few threads shared by all workers.
 
 ### Q5. What do `Result.success`, `failure` and `retry` mean?
 
-`success(output)` marks the work `SUCCEEDED`, stores output data and unblocks dependents. `failure(output)` marks it `FAILED` and fails every dependent in the chain. `retry()` sends it back to `ENQUEUED` with the backoff policy applied (exponential, 30 seconds by default, clamped between 10 seconds and 5 hours) and increments `runAttemptCount`.
+`success(output)` marks the work `SUCCEEDED`, stores output data and unblocks dependents. `failure(output)` marks it `FAILED` and fails every dependent in the chain. `retry()` sends it back to `ENQUEUED` with the backoff policy applied (exponential, 30 seconds by default, clamped between 10 seconds and 5 hours). `runAttemptCount` goes up each time the worker starts, so the next run sees a higher number.
 
 The design decision is classification: retry transient errors (I/O, timeouts, 5xx, 429), fail permanent ones (4xx, bad input), cap attempts with `runAttemptCount`, and never catch `CancellationException`. For periodic work, none of these ends the schedule.
 
 > [!SENIOR]
-> Say that a system stop is not a retry: the work is rescheduled without backoff and `stopReason` explains it. In production, log `stopReason` and `runAttemptCount` for failed and long-running work; that is how you find out that uploads are dying on `STOP_REASON_QUOTA` in the Rare bucket rather than on server errors.
+> Say that a system stop is not a retry: no new backoff delay starts and `stopReason` explains it, but the next run still counts as another attempt. In production, log `stopReason` and `runAttemptCount` for failed and long-running work; that is how you find out that uploads are dying on `STOP_REASON_QUOTA` in the Rare bucket rather than on server errors.
 
 ### Q6. What constraints are available, and what happens if one stops being met?
 
@@ -706,7 +712,7 @@ Choosing is about user intent: "sync now" pressed twice is `KEEP`; "search with 
 
 ### Q8. Why is the minimum periodic interval 15 minutes, and how precise is periodic work?
 
-It is a platform decision to protect battery: JobScheduler does not allow periodic jobs more often than every 15 minutes, with a minimum flex of 5 minutes, and WorkManager enforces the same values. The interval is the minimum time between runs; the run happens inside the flex window at the end of each period, only when constraints and the standby bucket allow. In Rare or Restricted buckets, or in Doze, a "15 minute" job may run a few times a day.
+It is a platform decision to protect battery: JobScheduler does not allow periodic jobs more often than every 15 minutes, with a minimum flex of 5 minutes, and WorkManager enforces the same values. The interval is the minimum time between runs; with a flex window the run is meant to fall near the end of the period, and it happens only when constraints and the standby bucket allow. In Rare or Restricted buckets, or in Doze, a "15 minute" job may run a few times a day.
 
 If the product needs fresher data, the answer is a push (FCM) that triggers expedited work, not a shorter interval. If it needs a specific time, `setNextScheduleTimeOverride` (2.9+) improves precision but still respects the system; an exact alarm is the only way to hit a wall-clock time.
 
@@ -726,7 +732,7 @@ The foreground service rules still apply: starting it from the background needs 
 
 WorkManager schedules through JobScheduler, so it inherits all of it. In Doze, jobs wait for maintenance windows, which become rarer the longer the device is idle. Buckets ration job runtime: roughly 10 minutes per rolling 4 hours in Working set, per 12 hours in Frequent, per 24 hours in Rare, once a day in Restricted, and since Android 16 even the Active bucket has a runtime quota. Rare and Restricted also disable network for jobs.
 
-Practically: deferrable work is delayed for rarely used apps, charging lifts most limits, and anything user-critical must be triggered by user interaction or a high-priority push rather than a timer. You test with `adb shell am set-standby-bucket` and `adb shell cmd jobscheduler run -f <package> <jobId>` to force a job.
+Practically: deferrable work is delayed for rarely used apps, charging lifts most limits, and anything user-critical must be triggered by user interaction or a high-priority push rather than a timer. You test with `adb shell am set-standby-bucket` and `adb shell cmd jobscheduler run -f <package> <jobId>` to force a job (on Android 14+ add `-n androidx.work.systemjobscheduler`, the namespace WorkManager uses there).
 
 ### Q12. How do you pass data into and out of a worker?
 
@@ -810,7 +816,7 @@ class SyncWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
 2. **5 minutes is silently raised to 15**, and there are no constraints, so it also tries to run without network. Use a realistic interval and `NetworkType.CONNECTED`, plus battery not low.
 3. **`fetchAll` with no paging or delta** inside a worker that may be stopped at any time. Sync incrementally with a stored cursor so a stopped run still makes progress.
 4. **Payload in `Data`**: the JSON passes 10 KB quickly and throws. Also the second worker is unnecessary. Write to Room directly in this worker inside a transaction.
-5. **`catch (e: Exception)` swallows `CancellationException`**: a stopped worker carries on and returns `retry()`. Rethrow cancellation.
+5. **`catch (e: Exception)` swallows `CancellationException`**: a stopped worker runs its error path as if the sync had failed. Rethrow cancellation.
 6. **Retrying every error forever**, including 4xx and parsing errors. Classify errors and cap attempts with `runAttemptCount`.
 
 Corrected core:
@@ -818,24 +824,26 @@ Corrected core:
 ```kotlin
 override suspend fun doWork(): Result {
     return try {
-        val cursor = syncState.cursor()
-        val delta = api.fetchChanges(since = cursor)        // bounded page
-        db.withTransaction {
-            itemDao.upsertAll(delta.items.map { it.toEntity() })
-            syncState.save(delta.nextCursor)
-        }
-        if (delta.hasMore) Result.retry() else Result.success() // or loop with a time budget
+        do {
+            val delta = api.fetchChanges(since = syncState.cursor()) // bounded page
+            db.withTransaction {
+                itemDao.upsertAll(delta.items.map { it.toEntity() })
+                syncState.save(delta.nextCursor)                     // a stopped run resumes here
+            }
+        } while (delta.hasMore)
+        Result.success()
     } catch (e: CancellationException) {
         throw e
     } catch (e: IOException) {
         if (runAttemptCount < 5) Result.retry() else Result.failure()
     } catch (e: HttpException) {
-        if (e.code() >= 500) Result.retry() else Result.failure()
+        val transient = e.code() >= 500 || e.code() == 429
+        if (transient && runAttemptCount < 5) Result.retry() else Result.failure()
     }
 }
 ```
 
-Returning `retry()` for "more pages" works but applies backoff; a loop with a time budget (stop after, say, 5 minutes and let the next periodic run continue) is usually cleaner.
+Each page is committed together with its cursor, so a run the system stops continues from the last page. Returning `retry()` for "more pages" also works, but it applies backoff and uses up attempts. For very large deltas give the loop a time budget (stop after, say, 5 minutes and let the next periodic run continue).
 
 ### Problem 2: Choose the mechanism
 
@@ -875,7 +883,7 @@ class GalleryUploads @Inject constructor(
         dao.insert(UploadRow(photoId, albumId, status = Status.QUEUED, workId = request.id.toString()))
 
         // Same album: append to its chain, so uploads run in order.
-        // APPEND_OR_REPLACE: one failed or cancelled photo does not block the rest of the album.
+        // APPEND_OR_REPLACE: photos queued after a failed or cancelled one start a new chain.
         workManager.enqueueUniqueWork("album-$albumId", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
     }
 
@@ -889,7 +897,7 @@ class GalleryUploads @Inject constructor(
 }
 ```
 
-Trade-offs to state: with plain `APPEND`, cancelling one photo in the middle cancels every photo after it in the chain (dependents of a cancelled work are cancelled), and a failure fails the rest. `APPEND_OR_REPLACE` only helps for work enqueued **after** the failure; work already queued behind a cancelled item is still cancelled. If independent cancellation matters more than strict order, give each photo its own unique name and let the worker enforce order by uploading the oldest pending photo of the album first (a per-album outbox read from Room). That design is more robust and is what I would pick for a production gallery.
+Trade-offs to state: with plain `APPEND`, cancelling one photo in the middle cancels every photo after it in the chain (dependents of a cancelled work are cancelled), and a failure fails the rest. `APPEND_OR_REPLACE` only helps for work enqueued **after** the failure; work already queued behind a cancelled or failed item is still cancelled or failed with it, so this version does not fully meet the "cancel one photo" requirement. The more robust design is a per-album outbox: one worker per album (unique name `album-$albumId`) reads the pending rows from Room in order, uploads them one by one and skips rows marked cancelled. Cancelling a photo is then only a row update (plus stopping the upload if that photo is in flight), and order is kept. That is what I would pick for a production gallery.
 
 ## Recap
 
