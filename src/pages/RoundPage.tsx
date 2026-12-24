@@ -594,8 +594,11 @@ function RoundSummary({ platform, refInfo }: { platform: Platform; refInfo: Topi
   const results = useRounds()[refInfo.topic.id];
   const plan = usePlan();
   const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => title.current?.focus({ preventScroll: true }), []);
-  useEffect(() => window.scrollTo({ top: 0 }), []);
+  useEffect(() => {
+    title.current?.focus({ preventScroll: true });
+    // Never return this: newer Chrome versions answer with a promise, and React would call it as the cleanup.
+    window.scrollTo({ top: 0 });
+  }, []);
   const result = results?.[0];
   const before = results?.[1];
   if (!result) return <RoundReady platform={platform} refInfo={refInfo} other={getActiveRound()} />;
