@@ -1,6 +1,6 @@
 # Tech Interview Guide
 
-A coach for senior interviews, built as a fast static site: https://tech-interview-guide.vercel.app
+A coach for senior interviews, built as a fast static site: https://devguide.vercel.app
 
 Say when your interview is and how many hours you have, and it gives you a list for each day, with the most important work first. Behind it is a full library for mobile, backend and AI engineers: concepts, internals, interview questions with full answers, design patterns, concurrency, testing, CI/CD and system design.
 
