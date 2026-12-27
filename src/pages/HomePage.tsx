@@ -5,6 +5,7 @@ import type { Platform } from '../content/types';
 import { PlanForm } from '../components/PlanForm';
 import { itemPath, itemTitle, PlanItemList } from '../components/PlanItems';
 import { BookIcon, ChecklistIcon, ClockIcon, ChevronRight } from '../components/Icons';
+import { DrillPreview } from '../components/PhoneShowcase';
 import { TrackBadge } from '../components/TrackBadge';
 import { primaryButton, ProgressBar, secondaryButton } from '../components/ui';
 import { duration, plural } from '../lib/day';
@@ -158,7 +159,7 @@ function StartPanel() {
             <ChecklistIcon width={18} height={18} /> Build my interview plan <ChevronRight width={18} height={18} />
           </a>
         </div>
-        <QuestionPreview />
+        <DrillPreview />
       </section>
 
       <section id="build-plan" className="home-plan-section" aria-labelledby="home-plan-title">
@@ -178,42 +179,6 @@ function StartPanel() {
         </div>
       </section>
     </>
-  );
-}
-
-function QuestionPreview() {
-  return (
-    <div className="practice-showcase" aria-label="Example screen from a quick interview drill">
-      <div className="preview-halo" aria-hidden="true" />
-      <div className="preview-float preview-float--model" aria-hidden="true">
-        <span className="preview-float-icon">✦</span>
-        <span><strong>On-device AI</strong><small>Foundation Models</small></span>
-      </div>
-      <div className="phone-shell">
-        <div className="phone-screen">
-          <div className="phone-status">
-            <span>9:41</span>
-            <span className="phone-island"><span className="phone-timer-mark" aria-hidden="true" /> 01:30 <span className="phone-count">04 / 10</span></span>
-            <span className="phone-signal" aria-label="Full signal"><i /><i /><i /><i /></span>
-          </div>
-          <div className="phone-progress" aria-hidden="true">
-            {Array.from({ length: 10 }, (_, index) => <span key={index} className={index < 4 ? 'is-filled' : ''} />)}
-          </div>
-          <div className="phone-question-meta"><span>iOS · AI</span><span>Question 4</span></div>
-          <h2 className="phone-question">How does the Foundation Models framework work on iOS?</h2>
-          <div className="phone-options" aria-label="Example answer choices">
-            <div className="phone-option"><span className="phone-option-letter">A</span><span>The app sends every prompt to a hosted model.</span></div>
-            <div className="phone-option phone-option--selected"><span className="phone-option-letter">B</span><span>A local model, a session for context, and typed output.</span><span className="phone-option-check" aria-label="Selected">✓</span></div>
-            <div className="phone-option"><span className="phone-option-letter">C</span><span>Each app bundles and chooses its own system model.</span></div>
-          </div>
-          <div className="phone-bottom-line" aria-hidden="true" />
-        </div>
-      </div>
-      <div className="preview-float preview-float--privacy" aria-hidden="true">
-        <span className="preview-privacy-mark">✓</span>
-        <span><strong>Privacy first</strong><small>Know when it stays on-device</small></span>
-      </div>
-    </div>
   );
 }
 

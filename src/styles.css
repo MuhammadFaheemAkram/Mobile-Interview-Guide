@@ -35,9 +35,7 @@
   --surface-frost: oklch(0.99 0.008 250 / 92%);
   --surface-phone: oklch(0.97 0.012 278);
   --ink-inverse: oklch(0.99 0.004 250);
-  --answer-correct-bg: oklch(0.95 0.055 155);
   --answer-correct-border: oklch(0.72 0.17 151);
-  --answer-correct-ink: oklch(0.31 0.085 155);
   --shadow-card: 0 18px 48px -36px color-mix(in oklab, var(--ink-strong) 30%, transparent);
   --shadow-float: 0 34px 70px -32px color-mix(in oklab, var(--ink-strong) 38%, transparent);
   color-scheme: light;
@@ -53,9 +51,7 @@
   --surface-card: oklch(0.2 0.028 275);
   --surface-frost: oklch(0.12 0.022 275 / 92%);
   --surface-phone: oklch(0.16 0.03 278);
-  --answer-correct-bg: oklch(0.27 0.06 155);
   --answer-correct-border: oklch(0.53 0.13 151);
-  --answer-correct-ink: oklch(0.9 0.07 155);
   color-scheme: dark;
 }
 html[data-font-size='sm'] {
@@ -819,7 +815,7 @@ pre {
 .practice-showcase {
   position: relative;
   display: grid;
-  min-height: 34rem;
+  padding-block: 2.5rem;
   place-items: center;
   perspective: 1000px;
 }
@@ -834,8 +830,9 @@ pre {
 .phone-shell {
   position: relative;
   z-index: 1;
-  width: min(100%, 19rem);
-  aspect-ratio: 9 / 19.5;
+  display: grid;
+  width: min(100%, 22rem);
+  aspect-ratio: 10 / 17;
   padding: 0.55rem;
   transform: rotate(1.1deg);
   border: 1px solid color-mix(in oklab, var(--ink-strong) 32%, transparent);
@@ -845,10 +842,10 @@ pre {
 }
 .phone-screen {
   position: relative;
-  height: 100%;
-  min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
-  padding: 1.25rem 1.05rem 2rem;
+  padding: 1.25rem 1.25rem 2.1rem;
   border: 1px solid color-mix(in oklab, var(--ink-inverse) 35%, transparent);
   border-radius: 2.55rem;
   background: var(--surface-phone);
@@ -880,9 +877,6 @@ pre {
   border: 2px solid oklch(0.75 0.18 150);
   border-right-color: transparent;
   border-radius: 50%;
-}
-.phone-count {
-  color: color-mix(in oklab, var(--ink-inverse) 72%, transparent);
 }
 .phone-signal {
   display: flex;
@@ -926,62 +920,58 @@ pre {
   color: var(--color-brand-700);
 }
 .phone-question {
-  margin: 1rem 0 1.1rem;
+  margin: 0.8rem 0 0.9rem;
   color: var(--ink-strong);
-  font-size: 1.26rem;
+  font-size: 1.32rem;
   font-weight: 800;
   letter-spacing: -0.045em;
   line-height: 1.22;
 }
-.phone-options {
+.phone-answer {
   display: grid;
-  gap: 0.55rem;
-}
-.phone-option {
-  display: grid;
-  grid-template-columns: 1.45rem minmax(0, 1fr);
-  align-items: start;
-  gap: 0.55rem;
-  min-height: 3.85rem;
-  padding: 0.7rem;
-  border: 1px solid color-mix(in oklab, var(--ink-strong) 8%, transparent);
-  border-radius: 1rem;
-  background: var(--surface-card);
-  color: var(--ink-strong);
-  font-size: 0.76rem;
-  font-weight: 600;
-  line-height: 1.38;
-}
-.phone-option-letter {
-  display: grid;
-  width: 1.4rem;
-  height: 1.4rem;
-  place-items: center;
-  border-radius: 50%;
-  background: color-mix(in oklab, var(--ink-strong) 7%, transparent);
+  gap: 0.6rem;
   color: var(--ink-soft);
-  font-size: 0.65rem;
-  font-weight: 800;
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.55;
 }
-.phone-option--selected {
-  grid-template-columns: 1.45rem minmax(0, 1fr) 1.15rem;
-  border-color: var(--answer-correct-border);
-  background: var(--answer-correct-bg);
-  color: var(--answer-correct-ink);
+.phone-answer p,
+.phone-rate p {
+  margin: 0;
 }
-.phone-option--selected .phone-option-letter,
-.phone-option-check {
-  background: var(--answer-correct-border);
-  color: var(--ink-inverse);
+/* The rating stays at the bottom of the screen, as in the drill. */
+.phone-rate {
+  margin-top: auto;
+  padding-top: 1rem;
 }
-.phone-option-check {
-  display: grid;
-  width: 1.15rem;
-  height: 1.15rem;
-  place-items: center;
-  border-radius: 50%;
+.phone-rate p {
+  color: var(--ink-soft);
   font-size: 0.72rem;
-  font-weight: 900;
+  font-weight: 700;
+  text-align: center;
+}
+.phone-rate div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.45rem;
+  margin-top: 0.5rem;
+}
+.phone-rate div span {
+  padding: 0.75rem 0.2rem;
+  border-radius: 0.8rem;
+  font-size: 0.8rem;
+  font-weight: 800;
+  text-align: center;
+}
+/* The same colors as the buttons in src/pages/DrillPage.tsx. */
+.phone-rate .phone-rate-missed {
+  @apply bg-rose-100 text-rose-900 dark:bg-rose-900/60 dark:text-rose-50;
+}
+.phone-rate .phone-rate-almost {
+  @apply bg-amber-100 text-amber-900 dark:bg-amber-900/60 dark:text-amber-50;
+}
+.phone-rate .phone-rate-got {
+  @apply bg-emerald-100 text-emerald-900 dark:bg-emerald-900/60 dark:text-emerald-50;
 }
 .phone-bottom-line {
   position: absolute;
@@ -1021,16 +1011,15 @@ pre {
   color: var(--ink-soft);
   font-size: 0.66rem;
 }
-.preview-float--model {
-  top: 21%;
-  left: -1.5rem;
+.preview-float--first {
+  top: -1.9rem;
+  left: -3.2rem;
 }
-.preview-float--privacy {
-  right: -1rem;
-  bottom: 14%;
+.preview-float--second {
+  right: -3.2rem;
+  bottom: -1.7rem;
 }
-.preview-float-icon,
-.preview-privacy-mark {
+.preview-float-icon {
   display: grid;
   width: 2.25rem;
   height: 2.25rem;
@@ -1042,7 +1031,7 @@ pre {
   font-size: 1rem;
   font-weight: 900;
 }
-.preview-privacy-mark {
+.preview-float-icon--green {
   background: var(--answer-correct-border);
 }
 
@@ -1359,6 +1348,15 @@ pre {
   outline-offset: 2px;
 }
 
+@media (max-width: 1100px) {
+  .preview-float--first {
+    left: -1.4rem;
+  }
+  .preview-float--second {
+    right: -1.4rem;
+  }
+}
+
 @media (max-width: 760px) {
   .home-hero {
     grid-template-columns: minmax(0, 1fr);
@@ -1369,25 +1367,22 @@ pre {
     gap: 0.9rem;
   }
   .home-headline {
-    max-width: 13ch;
     font-size: clamp(2.8rem, 11vw, 4.1rem);
   }
   .practice-showcase {
-    min-height: 31rem;
+    padding-block: 3rem 2.5rem;
   }
   .phone-shell {
-    width: min(82%, 19rem);
+    width: min(92%, 21rem);
   }
-  .phone-screen {
+  .preview-float--first {
+    left: -1rem;
+  }
+  .preview-float--second {
+    right: -1rem;
+  }
+  .coach-card {
     min-height: 0;
-  }
-  .preview-float--model {
-    top: 18%;
-    left: 0;
-  }
-  .preview-float--privacy {
-    right: 0;
-    bottom: 11%;
   }
   .home-plan-section {
     margin-top: 1.6rem;
@@ -1411,31 +1406,18 @@ pre {
     max-width: 100%;
     font-size: 0.64rem;
   }
-  .practice-showcase {
-    min-height: 29rem;
-  }
   .phone-shell {
-    width: min(84%, 18rem);
     padding: 0.42rem;
   }
   .phone-screen {
-    padding-inline: 0.8rem;
+    padding-inline: 1.05rem;
   }
   .phone-question {
-    font-size: 1.12rem;
-  }
-  .phone-option {
-    font-size: 0.7rem;
+    font-size: 1.2rem;
   }
   .preview-float {
     gap: 0.45rem;
     padding: 0.6rem;
-  }
-  .preview-float--model {
-    left: -0.25rem;
-  }
-  .preview-float--privacy {
-    right: -0.25rem;
   }
 }
 
