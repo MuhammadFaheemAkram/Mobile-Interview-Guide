@@ -7,10 +7,24 @@ tags: [dart, async, future, error-handling, zones, cancellation]
 
 ## Overview
 
-A **`Future<T>`** is a handle to a value of type `T` (or an error) that will be available later. `async` and `await` are syntax that lets you write code against futures as if it were sequential. Interviews probe three areas:
+The crash dashboard lists a `SocketException` from a call that sits inside a `try` block. Offline users see an empty profile page, although their saved profile is on the phone.
+
+```dart
+Future<Profile> loadProfile() async {
+  try {
+    return _api.fetchProfile();
+  } on Exception {
+    return _cache.readProfile();
+  }
+}
+```
+
+One word is missing: `return await`. Without it, the function hands over the unfinished future and leaves the `try` block. When the error arrives, this `catch` is gone and the cache is never read. The analyzer has warned about this line since Dart 3.13, but in this project it was one of 140 warnings.
+
+A **`Future<T>`** is a handle to a value of type `T` (or an error) that will be available later. `async` and `await` let you write code against futures as if it were sequential. Interviews probe three areas:
 
 - **Mechanics**: what `async` really returns, when its body runs, what `await` desugars to.
-- **Errors**: which `try/catch` catches what, why `catchError` blows up with type errors, where unhandled errors go, and how a production app reports them.
+- **Errors**: which `try/catch` catches what, why `catchError` blows up with type errors, and where unhandled errors go.
 - **Coordination**: running futures in parallel, timeouts, cancellation (which Dart does not have built in), and widget lifecycle after an `await`.
 
 ## How it works under the hood
@@ -330,7 +344,7 @@ In a `StatelessWidget` or a free function that receives a `BuildContext`, check 
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> `return future;` inside `try` does **not** catch that future's error. The function returns the pending future and leaves the `try` block before the error exists. Write `return await future;` when the `try/catch` (or `finally`) must cover it.
+> `return future;` inside `try` does **not** catch that future's error. The function returns the pending future and leaves the `try` block before the error exists. Write `return await future;` when the `try/catch` (or `finally`) must cover it. Since Dart 3.13 the analyzer warns about the missing `await` by default (`unawaited_return_in_try_block`).
 
 > [!TRAP]
 > `catchError` on a `Future<T>` must return `FutureOr<T>`. Returning `null` from a handler on a `Future<int>`, or a `String`, is not a compile error (the analyzer warns only when it can see the closure's type) and fails at runtime with an `ArgumentError`. Prefer `try/catch` with `await`, or the typed `onError<E>()` extension.

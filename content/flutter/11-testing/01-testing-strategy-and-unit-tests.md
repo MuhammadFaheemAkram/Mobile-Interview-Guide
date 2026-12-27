@@ -7,9 +7,21 @@ tags: [flutter, testing, unit-tests, mocktail, bloc-test, riverpod, coverage, td
 
 ## Overview
 
+CI reports 300 passing tests, and the booking screen is blank. A customer picks 10:30, someone else takes that slot first, and the list of times disappears with no message. The new state for this case, `SlotTaken`, has its own unit test: the Cubit emits it exactly when it should. The screen does this with it:
+
+```dart
+return switch (state) {
+  BookingLoading() => const CircularProgressIndicator(),
+  BookingReady(:final slots) => SlotList(slots: slots),
+  _ => const SizedBox.shrink(),
+};
+```
+
+`BookingState` is sealed, so without the last case the compiler would have refused to build. No test ever put the state and the screen together, although a widget test for that takes a few lines. What belongs in which layer?
+
 Flutter gives you three test levels out of the box, all with the same `package:flutter_test` vocabulary: **unit tests** for pure Dart logic, **widget tests** for UI in a headless test environment, and **integration tests** on real devices. Golden tests add pixel comparison on top of widget tests.
 
-At senior level the questions are not "how do I write `expect`". They are: what goes in which layer, how do you make async and time-dependent code deterministic, when is a mock the wrong tool, how do you design code so it is testable, and what coverage number actually means. This page covers strategy and unit testing; widget, golden and end-to-end tests have their own pages.
+Senior interviews start from that question. Then they ask how you make async and time-dependent code deterministic, when a mock is the wrong tool, and what a coverage number means. This page covers strategy and unit testing; widget, golden and end-to-end tests have their own pages.
 
 ## How it works under the hood
 

@@ -7,9 +7,25 @@ tags: [dart, memory, garbage-collection, isolates, leaks, devtools, performance]
 
 ## Overview
 
-Dart uses a **tracing, generational garbage collector**. You never free memory yourself; the VM finds objects that are no longer reachable from roots (stacks, globals, handles held by the engine) and reclaims them. Flutter's design leans hard on this: every frame can create thousands of short-lived widget objects, and that is fine because the young-generation collector is built for exactly that pattern.
+The log showed "setState() called after dispose()", so somebody added a check. It has been quiet since then:
 
-Interviewers ask about memory at senior level for three reasons. They want to know you understand **why** Flutter's rebuild model is affordable. They want you to recognize **real leak patterns** (undisposed controllers, listeners on long-lived objects, closures capturing `State`) and fix them with tooling, not guesswork. And in cross-platform roles they ask you to **compare** Dart's GC with ARC on iOS and ART's collector on Android, because those differences shape how you write plugins and FFI code.
+```dart
+void initState() {
+  super.initState();
+  Session.instance.addListener(_onSession);
+}
+
+void _onSession() {
+  if (!mounted) return; // fixes the log
+  setState(() {});
+}
+```
+
+Months later, a heap snapshot taken after opening and closing the chat ten times shows ten `_ChatScreenState` objects. `dispose` ran for all of them, but it never called `removeListener`. The session object lives as long as the app, and its listener list still points to every closed screen. The error was the only visible sign of the leak, and the check removed it.
+
+So why did the garbage collector not help? Dart uses a **tracing, generational** collector. You never free memory yourself; the VM finds objects that are no longer reachable from roots (stacks, globals, handles held by the engine) and reclaims them. Flutter's design leans hard on this: every frame can create thousands of short-lived widget objects, and that is fine because the young-generation collector is built for exactly that pattern.
+
+Senior interviews test three things: **why** Flutter's rebuild model is affordable, how you find **real leaks** (undisposed controllers, forgotten listeners, closures capturing `State`) with tooling, and how Dart's GC **compares** with ARC on iOS and ART on Android, because that shapes plugin and FFI code.
 
 ## How it works under the hood
 

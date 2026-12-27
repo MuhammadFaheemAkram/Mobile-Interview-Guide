@@ -7,9 +7,17 @@ tags: [architecture, dependency-injection, get_it, injectable, riverpod, modular
 
 ## Overview
 
+The rides feature gets one new dependency and one new import, and the change is approved in two minutes:
+
+```dart
+import 'package:feature_profile/feature_profile.dart';
+```
+
+The trip screen needs the driver's photo, and the profile package already has a widget for it. The profile package imported rides months ago, to list past trips. Pub and the compiler accept two packages that depend on each other, so nothing turns red. From that day, neither team can change, test or remove its package without the other one, and there are two folders where there used to be two features. How does the trip screen get the photo without that import?
+
 **Dependency injection (DI)** means a class receives its collaborators from outside instead of creating or looking them up itself. **Modularisation** means splitting an app into packages with explicit, enforced dependencies. The two are linked: DI decides **how objects find each other at runtime**, modularisation decides **which code is allowed to know about which other code at compile time**.
 
-For a senior or lead interview these are the core of "how would you structure a large Flutter codebase?". Expect questions such as "Singleton vs DI, defend your choice", "how would you structure a 50-engineer Flutter codebase?", "how do features navigate to each other without depending on each other?" and "how do you enforce architecture boundaries?". A strong answer covers the runtime wiring (containers, scopes, lifetimes, flavors, test overrides) and the compile-time structure (packages, dependency direction, contracts, tooling, ownership, build times).
+These are the core of the interview question "how would you structure a 50-engineer Flutter codebase?", with follow-ups on singletons versus DI, navigation between features and enforcing boundaries. A strong answer covers the runtime wiring (containers, scopes, lifetimes, flavors, test overrides) and the compile-time structure (packages, dependency direction, contracts, tooling, ownership, build times).
 
 ## How it works under the hood
 

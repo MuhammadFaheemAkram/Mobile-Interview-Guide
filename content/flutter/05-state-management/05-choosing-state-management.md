@@ -7,9 +7,13 @@ tags: [flutter, state-management, architecture, getx, mobx, signals, mvvm, migra
 
 ## Overview
 
-"Which state management do you use and why?" is asked in almost every Flutter interview. A junior answer names a favourite package. A senior answer explains the criteria, compares options honestly, matches the choice to the team and product, and knows how to migrate when the first choice no longer fits.
+A pull request adds Riverpod to an app that already uses Provider and GetX. The description says "Riverpod is better", and the new inbox screen works. After the merge, the tab bar shows 3 unread messages and the inbox shows none.
 
-This topic covers the solutions not covered in their own topics (GetX, MobX, signals, and the Flutter team's official MVVM architecture), then gives a comparison table, a decision framework, and a migration playbook.
+The tab bar still reads the old GetX controller. The new screen reads its own provider. Each loads the messages once and then changes its own copy. Two questions would have stopped this in review: "Which problem of ours does the new package solve?" and "Who owns the messages now?"
+
+"Which state management do you use and why?" is the interview form of the same questions. A junior answer names a favourite package. A senior answer explains the criteria, matches the choice to the team and product, and knows how to migrate when it no longer fits.
+
+This topic covers GetX, MobX, signals and the Flutter team's official MVVM architecture, then gives a comparison table, a decision framework, and a migration playbook.
 
 ## How it works under the hood
 

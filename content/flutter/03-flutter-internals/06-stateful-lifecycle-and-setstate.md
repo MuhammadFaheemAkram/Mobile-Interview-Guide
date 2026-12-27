@@ -7,9 +7,22 @@ tags: [flutter, stateful-widget, lifecycle, setstate, app-lifecycle, restoration
 
 ## Overview
 
-The `State` lifecycle is asked in almost every Flutter interview, from junior to staff. At senior level the question is not "list the methods" but "what is safe to do in each, what does `setState` actually do, why did this controller leak, why did this callback fire after the screen closed, and how do you survive the OS killing the app".
+Tapping the search field on a product screen sends 24 identical requests before anyone has typed a letter. The server log shows them all within half a second, while the keyboard slides up.
 
-This topic covers three lifecycles that are often confused:
+```dart
+@override
+void didChangeDependencies() {
+  super.didChangeDependencies();
+  final width = MediaQuery.of(context).size.width;
+  _loadProducts(columns: width > 600 ? 3 : 2);
+}
+```
+
+The request had been moved here from `initState`, because `MediaQuery.of(context)` throws there in debug mode. But `initState` runs once, and `didChangeDependencies` runs again whenever an inherited value that the screen uses changes. `MediaQuery.of` listens to everything, including the space that the keyboard takes. This `State` sits above the `Scaffold` that it builds, so it is told about that space on every frame of the animation.
+
+At senior level, listing the methods is the easy part. The question is what is safe to do in each and how often it runs, why a controller leaks, and why a callback fires after the screen closed.
+
+Three lifecycles are often confused:
 
 1. The **widget `State` lifecycle**: one `State` object attached to one element.
 2. The **app lifecycle**: the whole app moving between foreground, background and hidden, via `AppLifecycleListener` or `WidgetsBindingObserver`.

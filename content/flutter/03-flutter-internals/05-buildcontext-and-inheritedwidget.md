@@ -7,14 +7,26 @@ tags: [flutter, buildcontext, inheritedwidget, inheritedmodel, provider, riverpo
 
 ## Overview
 
-`BuildContext` and `InheritedWidget` are the plumbing behind `Theme.of(context)`, `MediaQuery.sizeOf(context)`, `Navigator.of(context)`, Provider and the way Riverpod finds its container. Interviewers use them to check whether you understand **how data flows down the tree and how rebuilds are triggered**, which is the foundation of every state management library.
+The basket screen reads its `Basket` from Provider without trouble, but the promo code sheet that it opens fails with a `ProviderNotFoundException`.
 
-The key facts:
+```dart
+// Inside a button on BasketScreen, below ChangeNotifierProvider<Basket>
+onPressed: () => showModalBottomSheet<void>(
+  context: context,
+  builder: (_) => const PromoCodeForm(), // calls context.read<Basket>()
+),
+```
 
-- A `BuildContext` **is** the element for the widget currently building.
+The sheet lies on top of the basket screen, but in the widget tree it is not inside it. A sheet is a new route, so above it are only the navigator and the app, and the provider sits inside another route. The button's `context` can see the basket. The sheet's own context, ignored here as `_`, cannot.
+
+The same rule decides what `Theme.of(context)`, `MediaQuery.sizeOf(context)`, Provider and Riverpod's container lookup find. The key facts:
+
+- A `BuildContext` **is** the element for the widget currently building, and it only sees what is above it.
 - An `InheritedWidget` makes a value available to its whole subtree, found in **constant time**.
 - Looking a value up with `dependOn...` **subscribes** the caller to changes; other lookups do not.
 - Since Flutter 3.7, a context can tell you whether it is still in the tree with `context.mounted`.
+
+Behind these facts is one idea: **how data flows down the tree and how rebuilds are triggered**. Every state management library builds on it.
 
 ## How it works under the hood
 

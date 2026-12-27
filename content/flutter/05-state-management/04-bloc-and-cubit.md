@@ -7,14 +7,26 @@ tags: [flutter, state-management, bloc, cubit, streams, testing]
 
 ## Overview
 
-**BLoC** (Business Logic Component) was introduced by Google engineers in 2018 with a simple rule: business logic is a pure Dart component whose inputs are a stream of events and whose output is a stream of states. The UI only adds events and renders states. That separation made logic reusable between Flutter and AngularDart at the time, and it is why BLoC still appeals to large teams: there is one way to do things, and every state transition is observable.
+You open a saved playlist with two songs and add a third. The header still says "2 songs". Leave the screen, come back, and it says 3. The cubit even creates a new state object:
+
+```dart
+// PlaylistState extends Equatable, props => [songs]
+void add(Song song) {
+  state.songs.add(song);
+  emit(PlaylistState(state.songs));
+}
+```
+
+`emit` skips a state that equals the current one. Only the very first `emit` always goes through, and here that one loaded the playlist. Now both states hold the same list, which the first line has already changed, so both contain three songs. Nothing is emitted, and no widget rebuilds. Emitting a new list, `[...state.songs, song]`, fixes it.
+
+**BLoC** (Business Logic Component) was introduced by Google engineers in 2018 with a simple rule: business logic is a pure Dart component whose inputs are a stream of events and whose output is a stream of states. The UI only adds events and renders states. That let Flutter and AngularDart share logic. It still appeals to large teams because there is one way to do things, and every state transition is observable.
 
 The `bloc` and `flutter_bloc` packages (version 9 line in 2026) are the standard implementation. They offer two classes:
 
 - **`Cubit<State>`**: state changes through plain method calls that `emit` new states.
 - **`Bloc<Event, State>`**: state changes in response to **events** handled by `on<Event>` handlers, with configurable concurrency per event type.
 
-Interviewers ask about BLoC for its internals (it is built on streams), for when to choose Cubit vs Bloc, for event transformers, and for how it scales in big codebases.
+Interviewers ask when to choose Cubit or Bloc, how event transformers work, and how the pattern scales in big codebases.
 
 ## How it works under the hood
 

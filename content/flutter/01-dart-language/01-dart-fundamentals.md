@@ -7,13 +7,22 @@ tags: [dart, compilation, jit, aot, type-system, const, operators, libraries]
 
 ## Overview
 
-Dart is a client-optimized, object-oriented, garbage-collected language with a **sound static type system**. It was designed around three goals that map directly onto Flutter's needs:
+The same tap on the same order, from the same Dart code, reaches the server like this:
+
+```text
+phone  GET /orders/1789345678901234567  200
+web    GET /orders/1789345678901234700  404
+```
+
+The API sends the id as a JSON number and the model stores it as an `int`. On the phone, an `int` has 64 bits. In a web build compiled to JavaScript, it is a JavaScript number, which is exact only up to 2^53, so the last digits were lost while the JSON was being read. The analyzer has nothing to report, and small test ids such as 42 work everywhere. Even a word as simple as `int` depends on what Dart was compiled to.
+
+Dart is a client-optimized, object-oriented, garbage-collected language with a **sound static type system**. It has several compilers because it was designed around three goals:
 
 - **Fast development cycles**: a JIT compiler and VM that support stateful hot reload.
 - **Fast production apps**: an AOT compiler that produces native machine code with predictable startup and no warm-up.
-- **One language for UI**: a syntax that reads well as a declarative tree, plus collection `if`/`for`, cascades and named parameters that make widget code compact.
+- **One language for UI**: collection `if`/`for`, cascades and named parameters keep widget trees compact.
 
-Interviewers use fundamentals to calibrate you. A junior answer lists keywords. A senior answer explains *why* `const` widgets skip rebuild work, why `identical(1, 1.0)` is `false` on a phone but `true` in a JavaScript web build, and why `_private` is a library boundary rather than a class boundary.
+A junior answer lists keywords. A senior answer explains *why* `const` widgets skip rebuild work, why `identical(1, 1.0)` is `false` on a phone but `true` in a JavaScript web build, and why `_private` is a library boundary.
 
 ## How it works under the hood
 

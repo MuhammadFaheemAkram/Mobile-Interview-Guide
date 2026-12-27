@@ -7,11 +7,15 @@ tags: [system-design, architecture, api-design, versioning, feature-flags, inter
 
 ## Overview
 
-A **mobile system design round** gives you a product prompt ("Design Instagram's feed", "Design a ride-hailing app", "Design offline notes") and 45 to 60 minutes. You are expected to design the **client**: its modules, data flow, local storage, networking, realtime, background work, performance and rollout, plus the **contract** with the backend. You are not expected to design sharded databases or Kafka topologies, but you must know enough about the backend to argue for the API you want.
+Near the end of a ride-hailing design, the candidate says: "Then the app moves to `/v2/rides` and we delete the old endpoint." The interviewer nods and asks: "Six percent of our riders still open a version from last spring. What do they see tomorrow morning?"
 
-Interviewers use this round to answer one question: can this person own a large mobile surface end to end, make decisions with incomplete information, and explain the cost of each decision? Senior candidates are expected to produce a sound design with clear trade-offs. Staff candidates are expected to also shape the problem, anticipate organisational and operational issues, and leave the interviewer with a plan that would survive production.
+They see an error when they ask for a ride. The old endpoint has to stay until very few people use it, because nobody can change an app that is already on a phone. A version header, tolerant parsing and a screen that asks for an update only help if they were in the version from last spring. That is why this page treats old versions as part of the design, long before the wrap-up.
 
-This page gives you a repeatable framework, the decisions that come up in almost every prompt (API style, pagination, versioning, flags, forced updates), and a checklist you can run in your head during the round. The case studies in this section apply it.
+A **mobile system design round** gives you a product prompt ("Design Instagram's feed", "Design offline notes") and 45 to 60 minutes. You design the **client**: its modules, data flow, local storage, networking, realtime, background work, performance and rollout, plus the **contract** with the backend. You are not expected to design sharded databases, but you must know enough about the backend to argue for the API you want.
+
+Interviewers want to know: can this person own a large mobile surface end to end, decide with incomplete information, and explain the cost of each decision? Staff candidates are also expected to shape the problem and to anticipate organisational and operational issues.
+
+Below you will find a repeatable framework, the decisions that come up in almost every prompt (API style, pagination, versioning, flags, forced updates), and a checklist to run in your head. The case studies in this section apply it.
 
 ## How it works under the hood
 

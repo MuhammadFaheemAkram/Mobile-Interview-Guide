@@ -7,6 +7,17 @@ tags: [flutter, platform-channels, pigeon, ffi, ffigen, jnigen, platform-views]
 
 ## Overview
 
+A tester opens the document scanner, changes their mind and presses back. The app shows "Scanning" and stays there. No crash, no exception, nothing in the crash reports. The Android side looks complete:
+
+```kotlin
+"scan" -> scanner.start(
+    onDone = { text -> result.success(text) },
+    onError = { e -> result.error("scan_failed", e.message, null) },
+)
+```
+
+The scanner SDK has a third callback, `onCancel`, and nobody passed one. Nobody replied to Dart either, so the `await` never finishes, and the `finally` that hides the spinner never runs. A channel call has no timeout of its own. Every path through the native code must answer, and answer once.
+
 Flutter draws its own pixels, but battery level, location, Bluetooth, payments SDKs and the camera all live in the host platform. **Platform integration** is the set of mechanisms Dart uses to reach that native world. Today there are four layers, from oldest to newest:
 
 | Mechanism | Style | Typical use |
@@ -16,7 +27,7 @@ Flutter draws its own pixels, but battery level, location, Bluetooth, payments S
 | `dart:ffi` | Direct synchronous calls into C ABI | C/C++ libraries: crypto, image codecs, SQLite, ML runtimes |
 | FFIgen / JNIgen | Generated Dart bindings over FFI and JNI | Calling Apple (Objective-C, `@objc` Swift) and Android (Java/Kotlin) APIs directly from Dart |
 
-Interviewers ask about this because it is where Flutter apps break in production: threading bugs, missing plugin registrations in secondary engines, slow serialisation of large payloads, and platform views that tank scroll performance. A senior answer explains the cost model of each option and when to pick which.
+Interviewers also ask about threading, missing plugins in secondary engines, large payloads and slow platform views. A senior answer explains the cost of each option and when to pick which.
 
 ## How it works under the hood
 

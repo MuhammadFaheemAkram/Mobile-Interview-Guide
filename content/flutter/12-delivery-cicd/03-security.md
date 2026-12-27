@@ -7,9 +7,19 @@ tags: [flutter, security, secure-storage, oauth, pkce, certificate-pinning, app-
 
 ## Overview
 
-A mobile app runs on a device you do not control, in the hands of users who may be attackers. They can unpack the binary, read every string, attach a debugger, hook functions with tools like Frida, proxy the network, and run the app on a rooted or jailbroken device. Mobile security is therefore about **limiting what a compromised client can do**, protecting the user's data at rest and in transit, and making the server the place where trust decisions are made.
+Finding 1 of the penetration test is two commands long:
 
-Senior interviews test whether you reason from a threat model instead of reciting a checklist: which assets matter, who the attackers are, which controls actually help, and what each control costs in complexity and operational risk.
+```text
+$ unzip -q app-release.apk -d out
+$ strings out/lib/arm64-v8a/libapp.so | grep tr_live
+tr_live_9f2c41d07be3
+```
+
+That is the key for a paid translation service. The team is surprised. The key was never in the repository, CI passes it with `--dart-define`, and the build is obfuscated. All of that is true, and none of it helps. The key is a constant in the compiled Dart code, and obfuscation renames classes and methods, not strings. Anyone who downloads the app can now translate at the company's cost. Which design never puts it on the phone?
+
+A mobile app runs on a device you do not control, in the hands of users who may be attackers. They can unpack the binary, attach a debugger, hook functions with tools like Frida, proxy the network, and use a rooted or jailbroken device. Mobile security is therefore about **limiting what a compromised client can do**, protecting the user's data at rest and in transit, and making the server the place where trust decisions are made.
+
+Senior interviews test whether you reason from a threat model: which assets matter, who the attackers are, which controls help, and what each one costs.
 
 ## How it works under the hood
 

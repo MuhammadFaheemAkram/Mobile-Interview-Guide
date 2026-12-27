@@ -7,13 +7,22 @@ tags: [flutter, performance, devtools, rendering, jank, impeller]
 
 ## Overview
 
+A three-day plan to rewrite the product list comes with evidence: a frame chart full of red bars, recorded with `flutter run`. A colleague asks for one more recording, with `flutter run --profile` on the cheapest phone in the office.
+
+```text
+debug,   new phone      build 34 ms   raster  5 ms
+profile, cheap phone    build  6 ms   raster 29 ms
+```
+
+The slow `build` existed only in the debug version, which no customer runs. The stutter that customers reported came from drawing: every card had a blurred panel. The rewrite would have changed the widgets and kept the blur.
+
 Flutter performance work comes down to one question: **did each frame finish in time?** At 60 Hz the budget is **16.6 ms** per frame, at 90 Hz 11.1 ms, at 120 Hz **8.3 ms**. Miss it and the user sees **jank**: a dropped or late frame during a scroll, animation or gesture.
 
 Senior interviews go beyond "use `const`". They expect you to:
 
 - Explain the rendering pipeline and which thread does what.
-- Diagnose a janky screen methodically with DevTools in profile mode, and say whether it is UI-thread or raster-thread bound.
-- Pick the right fix: smaller rebuilds, fewer repaints, no offscreen layers, smaller images, work moved off the UI isolate.
+- Diagnose a janky screen in profile mode, and say whether it is UI-thread or raster-thread bound.
+- Pick the fix that matches: smaller rebuilds, fewer repaints, no offscreen layers, smaller images, or work moved off the UI isolate.
 - Protect performance over time with measurements in CI.
 
 ## How it works under the hood

@@ -7,9 +7,20 @@ tags: [flutter, navigation, go_router, deep-links, router, add-to-app]
 
 ## Overview
 
+The order screen has worked for a year, because everybody opens it from the order list. Then marketing puts a link to it in an e-mail. Customers who tap that link get the app, and in the app a plain grey page.
+
+```dart
+GoRoute(
+  path: '/orders/:id',
+  builder: (context, state) => OrderScreen(order: state.extra! as Order),
+),
+```
+
+The list passes the whole order in `extra`. A link carries only the URL, so `extra` is null and the `!` throws. Grey is what a release build paints where a widget failed to build. The id was in the path all along, and nothing read it. A screen that has an address must be able to open from the address alone.
+
 Navigation in Flutter has two layers. **Navigator 1.0** is an imperative stack of routes: push and pop. The **Router API** (often called Navigator 2.0) is declarative: the app state produces a list of pages, and the URL or the OS can change that state. `go_router`, maintained by the Flutter team, sits on top of the Router API and gives you URL-based routing, nested navigation, redirects and deep linking without writing a `RouterDelegate` yourself.
 
-Interviews go beyond "how do I push a screen". A senior candidate is expected to explain why the declarative API exists, design bottom navigation that preserves each tab's stack, implement auth guards that react to logout, set up verified deep links on Android and iOS, handle predictive back, integrate Flutter screens into a native app, and organise routes in a modular codebase so features stay decoupled.
+Senior candidates are expected to explain why the declarative API exists, keep each tab's stack alive, write auth guards that react to logout, set up verified deep links, and organise routes so that features stay decoupled.
 
 ## How it works under the hood
 

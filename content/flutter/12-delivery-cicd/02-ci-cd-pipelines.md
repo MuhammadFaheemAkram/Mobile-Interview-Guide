@@ -7,9 +7,11 @@ tags: [flutter, ci-cd, github-actions, codemagic, fastlane, shorebird, release, 
 
 ## Overview
 
-A mobile pipeline is harder than a web one. You build for two platforms with different toolchains (one of them only on macOS), sign with credentials that must never leak, upload to two stores with review processes, and you **cannot roll back** a binary once users installed it. A good pipeline makes releases boring: every merge is analysed and tested in minutes, every release candidate is built, signed and distributed the same way, and production rollouts are gradual and reversible through flags.
+At 09:20 the product manager writes: "5.2 crashes when I open my orders. Please roll back to 5.1." The backend team did exactly that with the server last week, and it took four minutes. The app is different. The rollout on Google Play can stop at 20 percent, but those phones keep 5.2, because neither store sends an old version back to a device. Even the old code needs a new build with a higher version number, and a review. The manager asks the right question: "What should we have had ready yesterday?"
 
-Senior interviews ask you to design such a pipeline end to end, explain where time goes and how to cut it, how to handle signing and secrets, and how release trains, staged rollouts and code push fit together.
+The answer is most of this page. You build for two platforms with different toolchains (one only on macOS), sign with credentials that must never leak, upload to two stores with reviews, and you **cannot roll back** a binary once users installed it. A good pipeline makes releases boring: every merge is analysed and tested in minutes, every release candidate is built, signed and distributed the same way, and production rollouts are gradual and reversible through flags.
+
+Senior interviews ask you to design such a pipeline, cut its running time, handle signing and secrets, and explain how release trains, staged rollouts and code push fit together.
 
 ## How it works under the hood
 

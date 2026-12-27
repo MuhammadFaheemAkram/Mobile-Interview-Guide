@@ -7,6 +7,15 @@ tags: [dart, streams, async, rxdart, bloc]
 
 ## Overview
 
+The header of a chat screen says "Connecting" for ten minutes, while new messages keep arriving below it. The log shows that the connection was never in doubt:
+
+```text
+10:02:11.040  socket connected, status event sent
+10:02:11.380  chat screen opened, listening to status
+```
+
+The status came from a `StreamController.broadcast()`. When the event was sent, nobody was listening, so it was dropped. The screen subscribed 340 ms later and waited for a second event that a healthy connection never sends. On a slower network the order can change, and the bug disappears. The code never said what a late listener should get.
+
 A **`Stream<T>`** is an asynchronous sequence of events: zero or more data events, possibly error events, and at most one done event. Where a `Future` answers "what is the result?", a stream answers "what keeps happening?": location updates, socket messages, text field changes, download progress, database queries that re-emit on change.
 
 | | One value | Many values |
@@ -14,7 +23,7 @@ A **`Stream<T>`** is an asynchronous sequence of events: zero or more data event
 | **Synchronous** | `T` | `Iterable<T>` (pull: the consumer calls `moveNext`) |
 | **Asynchronous** | `Future<T>` | `Stream<T>` (push: the producer emits when ready) |
 
-Interviewers use streams to check whether you understand subscription lifecycles (the source of many leaks), backpressure, the difference between single-subscription and broadcast, and whether you reach for RxDart and BLoC with a reason or out of habit.
+Interviewers use streams to check subscription lifecycles (the source of many leaks), backpressure, single-subscription versus broadcast, and whether you add RxDart for a reason.
 
 ## How it works under the hood
 

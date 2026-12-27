@@ -7,9 +7,19 @@ tags: [flutter, offline-first, sync, outbox, drift, conflict-resolution, backgro
 
 ## Overview
 
-An **offline-first** app treats the network as an optimisation, not a requirement. Reads come from a local database, writes go to the local database first, and a sync engine reconciles with the server whenever it can. The user never waits for the network to see their own change, and the app keeps working in a tunnel, a lift, or a country with patchy coverage.
+Inside a lift, a courier corrects the delivery note: "Gate code 4471". The app has no signal, but it saves the text and shows it. The doors open, the phone reconnects, and the note on the screen changes back to the old code.
 
-This is a favourite senior and system design topic because it touches everything: data modelling, concurrency, idempotency, conflict resolution, background execution limits on iOS and Android, and testing. Ride-hailing, delivery, field-service, notes and messaging apps all need some version of it.
+```dart
+for (final note in page.notes) {
+  await db.into(db.notes).insertOnConflictUpdate(note.toCompanion());
+}
+```
+
+The sync pulled the latest notes before it had sent the courier's edit, and the server's copy was still the old one. This loop wrote it over the only text that was right. The missing question is one line long: does this note have a change that the server has not seen? The apply step in the sync service below asks it.
+
+An **offline-first** app treats the network as an optimisation, not a requirement. Reads come from a local database, writes go to the local database first, and a sync engine reconciles with the server whenever it can. The user never waits for the network to see their own change.
+
+It is a favourite system design topic because it touches data modelling, concurrency, idempotency, conflict resolution, background limits and testing. Ride-hailing, field-service, notes and messaging apps all need some version of it.
 
 Core principles:
 

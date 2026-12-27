@@ -7,13 +7,26 @@ tags: [dart, async, event-loop, microtasks, scheduler]
 
 ## Overview
 
-Every Dart isolate runs your code on **one thread**, driven by an **event loop**. There is no preemption: a function runs to completion, then the loop picks the next piece of work. Asynchrony in Dart is not parallelism. It is a way of splitting work into pieces and letting the loop interleave them.
+After a tap on Export the screen freezes for a second, then the share sheet opens. Nobody has ever seen the spinner that the code asks for.
+
+```dart
+Future<void> _export() async {
+  setState(() => _exporting = true);
+  final pdf = buildPdf(orders); // 900 ms of Dart code
+  setState(() => _exporting = false);
+  _share(pdf);
+}
+```
+
+"Make it async" is the usual first answer, but it already is. The word `async` moves nothing to the background, and without an `await` this function runs from top to bottom in one go. `setState` only asks for a new frame. That frame has to wait until the function returns, and by then `_exporting` is `false` again.
+
+Every Dart isolate runs your code on **one thread**, driven by an **event loop**. There is no preemption: a function runs to completion, then the loop picks the next piece of work. Asynchrony splits work into pieces and lets the loop interleave them. Parallelism needs a second isolate.
 
 Interviewers ask about this for three reasons:
 
-- "What is the print order?" puzzles are the fastest way to tell whether a candidate understands `Future`, `await` and microtasks or has only used them.
-- Real bugs come from it: state that changes between two `await`s, a `setState` after dispose, a UI that freezes because a microtask loop never yields.
-- Flutter frames are scheduled on the same loop. If you block it, you drop frames. If you understand it, you can explain jank, `addPostFrameCallback` and why `Future.delayed(Duration.zero)` "fixes" some layout bugs.
+- "What is the print order?" puzzles quickly show who understands `Future`, `await` and microtasks.
+- Real bugs come from it: state that changes between two `await`s, or a microtask loop that never yields.
+- Flutter frames run on the same loop, which explains jank, `addPostFrameCallback` and why `Future.delayed(Duration.zero)` "fixes" some layout bugs.
 
 ## How it works under the hood
 

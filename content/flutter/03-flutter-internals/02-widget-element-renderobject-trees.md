@@ -7,7 +7,17 @@ tags: [flutter, widgets, elements, render-objects, reconciliation, internals]
 
 ## Overview
 
-"Everything is a widget" is the first thing people learn about Flutter, and it is only a third of the truth. Flutter keeps several parallel trees:
+Two engineers disagree about a delivery clock that calls `setState` every second. One wants to replace it with a custom painter: "We build a new `Text` every second. That is 3,600 text objects an hour, created and thrown away." The other logs the `Text`, its element and its render object:
+
+```text
+12:00:01  widget 51833  element 20417  render object 77120
+12:00:02  widget 90266  element 20417  render object 77120
+12:00:03  widget 14952  element 20417  render object 77120
+```
+
+The widget is new each time, so the first engineer is right about that. The element and the object that lays out and paints the text are still the ones from the first second. To settle the argument, you must know which objects survive a rebuild, and what makes Flutter throw them away.
+
+"Everything is a widget" is only a third of the truth. Flutter keeps several parallel trees:
 
 1. **Widget tree**: immutable, cheap configuration objects you create in `build`.
 2. **Element tree**: the live, mutable instantiation of those widgets. It holds tree position, `State`, inherited dependencies and the link to render objects.
@@ -15,7 +25,7 @@ tags: [flutter, widgets, elements, render-objects, reconciliation, internals]
 4. **Layer tree**: what painting produces and the raster thread consumes.
 5. **Semantics tree**: what accessibility services see.
 
-Senior interviews use this topic to check whether you can reason about *why* state is kept or lost, *why* rebuilding is cheap, and *what* actually happens when a widget's type or key changes. If you can walk through `updateChild` and `Widget.canUpdate` out loud, most keys and state-management questions become easy.
+If you can walk through `updateChild` and `Widget.canUpdate` out loud, most questions about keys and lost state become easy.
 
 ## How it works under the hood
 

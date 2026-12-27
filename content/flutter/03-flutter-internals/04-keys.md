@@ -7,9 +7,21 @@ tags: [flutter, keys, globalkey, elements, lists, state]
 
 ## Overview
 
-A **key** is an identity hint for the element tree. When a parent rebuilds, Flutter matches each new widget against the existing elements to decide what to keep. Without keys it matches by **type and position**. With keys it matches by **type and key**, so an element (and its `State`) can follow its widget when siblings are reordered, inserted or removed.
+Omar, Maria and Lea book a flight, and Omar drops out. After his card is removed, the first card is titled "Maria", but its passport field still shows Omar's number.
 
-Most widgets never need a key. The cases that do are exactly the ones interviewers ask about: reorderable or dismissible lists of stateful items, `AnimatedSwitcher` children of the same type, forms you validate from outside, preserving scroll position across tabs, and moving a subtree to a new parent without losing state.
+```dart
+Column(
+  children: [
+    for (final p in passengers) PassengerCard(passenger: p),
+  ],
+)
+```
+
+The title comes from the widget, and the typed number lives in the card's `State`. Flutter compared the new list with the old one by position: a `PassengerCard` was first and still is, so the first `State` stayed and now belongs to Maria. The one it threw away was the last, Lea's. One argument fixes it: `key: ValueKey(p.id)`.
+
+A **key** is an identity hint for the element tree. When a parent rebuilds, Flutter matches each new widget against the existing elements. Without keys it matches by **type and position**. With keys it matches by **type and key**, so an element (and its `State`) can follow its widget when siblings are reordered, inserted or removed.
+
+Most widgets never need a key. Interviewers ask about the cases that do: reorderable or dismissible lists of stateful items, `AnimatedSwitcher` children of the same type, forms you validate from outside, preserving scroll position across tabs, and moving a subtree to a new parent without losing state.
 
 ## How it works under the hood
 

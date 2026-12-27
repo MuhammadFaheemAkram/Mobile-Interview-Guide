@@ -7,15 +7,27 @@ tags: [flutter, layout, constraints, painting, layers, scheduler, rendering]
 
 ## Overview
 
-Every Flutter frame runs the same pipeline: **build**, **layout**, **compositing bits**, **paint**, **composite**, **semantics**. The previous topic covered how widgets and elements reconcile during build. This topic covers what happens next in the render tree and the scheduler that drives it all.
+The design shows a square avatar placeholder, 48 by 48. On the phone it is a teal bar across the whole screen. The developer checks the numbers in the code, and they are correct:
 
-Senior interviews probe this area for three reasons:
+```dart
+ListView(
+  children: [
+    Container(width: 48, height: 48, color: Colors.teal),
+  ],
+)
+```
+
+The console shows no warning. The height of 48 was accepted and the width of 48 was ignored. A vertical `ListView` gives each child a height without a limit, but only one legal width: its own. The `Container` asked for a size that its parent did not allow. Wrap it in an `Align` and the square is back.
+
+That conversation between parent and child is the layout phase. Every Flutter frame runs the same pipeline: **build**, **layout**, **compositing bits**, **paint**, **composite**, **semantics**. This topic covers what happens after build.
+
+Interviewers ask about it for three reasons:
 
 - **Layout errors** are the most common Flutter crashes in development ("unbounded height", "RenderFlex overflowed"), and the fix only makes sense once you know the constraint protocol.
 - **Performance** answers depend on knowing which phase is expensive and how relayout and repaint boundaries limit the damage.
 - **Timing bugs** ("I need the size of this widget", "show a dialog after build") are solved with the scheduler phases and post-frame callbacks.
 
-The single sentence to remember, from the Flutter documentation: **constraints go down, sizes go up, parent sets position.**
+The sentence to remember, from the Flutter documentation: **constraints go down, sizes go up, parent sets position.**
 
 ## How it works under the hood
 

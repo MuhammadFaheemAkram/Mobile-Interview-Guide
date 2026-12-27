@@ -7,12 +7,28 @@ tags: [flutter, state-management, riverpod, dependency-injection, async, testing
 
 ## Overview
 
-**Riverpod** is a reactive caching and dependency injection framework by the author of Provider. It keeps Provider's idea (expose objects, rebuild dependents when they change) but moves the state out of the widget tree into a **`ProviderContainer`**. Providers are declared as top-level, immutable objects and resolved by identity, not by type. That gives:
+The search screen never gets past its grey placeholders, whatever the connection. The server has answered every request:
+
+```text
+10:14:02.110  GET /products?category=shoes  200
+10:14:02.305  GET /products?category=shoes  200
+10:14:02.498  GET /products?category=shoes  200
+```
+
+One line in `build` keeps this going:
+
+```dart
+final products = ref.watch(productsProvider(ProductFilter(category: 'shoes')));
+```
+
+`ProductFilter` is a plain class without its own `==`. Each build creates a filter that is equal to no other, so Riverpod treats it as a new key and starts a new provider in the loading state. When the answer comes, the widget rebuilds with another new filter, and the loop starts again.
+
+**Riverpod** is a reactive caching and dependency injection framework by the author of Provider. It keeps Provider's idea but moves the state out of the widget tree into a **`ProviderContainer`**. Providers are declared as top-level, immutable objects and resolved by identity, not by type. That gives:
 
 - **Compile safety**: if you can reference a provider, it exists. No `ProviderNotFoundException`.
-- **No `BuildContext` dependency**: providers read other providers through `ref`, so repositories, services and logic can be wired without widgets.
+- **No `BuildContext` dependency**: providers read other providers through `ref`.
 - **Many providers of the same type**: each provider is its own object.
-- **First-class async**: `FutureProvider`, `AsyncNotifier` and `AsyncValue` model loading, data and error with refresh semantics.
+- **First-class async**: `FutureProvider`, `AsyncNotifier` and `AsyncValue` model loading, data and error.
 - **Overrides**: any provider can be replaced in tests, for flavors, or in a subtree.
 
 Riverpod 3 (released 2025, current line through 2026) simplified the API (one `Notifier` type, one `Ref` type), added automatic retry, pauses listeners for widgets that are not visible, and introduced experimental offline persistence and mutations.

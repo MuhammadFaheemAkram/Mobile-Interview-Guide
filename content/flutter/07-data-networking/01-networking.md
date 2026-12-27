@@ -7,7 +7,16 @@ tags: [flutter, networking, dio, http, json, websockets, graphql, interceptors]
 
 ## Overview
 
-Every production app has a networking layer, and its quality shows up everywhere: in crash rates, in how gracefully the app handles a flaky train connection, in how easy features are to test. Senior interviews go beyond "how do you call an API" to how you design the client: where auth headers come from, what happens when ten requests hit a 401 at once, how errors reach the UI, how you parse a 5 MB JSON payload without jank, and how you test all of it.
+On a train, somebody opens the orders tab just before a tunnel. Four minutes later the phone has full signal again, and the spinner is still turning.
+
+```dart
+final dio = Dio(BaseOptions(baseUrl: 'https://api.example.com'));
+final response = await dio.get<List<dynamic>>('/orders');
+```
+
+The request had left the phone. In the tunnel the connection died, and no message about that reached the app. To a client that only waits, a dead connection looks the same as a slow server, and `dio` sets no time limit unless you do. No error means no error message and no Retry button.
+
+Timeouts are the first decision in a networking layer. Senior interviews go on from there: where auth headers come from, what happens when ten requests hit a 401 at once, which requests are safe to retry, how errors reach the UI, and how you parse a 5 MB JSON payload without jank.
 
 Two packages dominate:
 

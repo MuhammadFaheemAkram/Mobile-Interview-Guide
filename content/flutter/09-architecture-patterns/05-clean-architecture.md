@@ -7,11 +7,19 @@ tags: [architecture, clean-architecture, layers, repository, use-case, dart]
 
 ## Overview
 
-**Clean Architecture** is a way of organising code so that business rules do not depend on frameworks, databases, UI or vendors. Robert Martin popularised it, building on older ideas (hexagonal architecture, onion architecture). The core idea fits in one sentence: **source-code dependencies point inward, toward the business rules**.
+"It is only a rename, ten minutes," says the developer when the backend team changes `fare_amount` to `fare_minor`. A search of the app then finds the old name in thirteen widgets, two blocs and an export.
 
-In Flutter it usually means three layers: **presentation** (widgets plus view models or blocs), **domain** (entities, use cases, repository interfaces) and **data** (repository implementations, API clients, local storage, DTOs). The Flutter team's own architecture guide describes a very similar shape: a UI layer, a data layer and an optional domain layer.
+```dart
+Text('PKR ${ride['fare_amount'] / 100}')
+```
 
-Senior interviews do not ask you to draw the concentric circles. They ask you to justify each layer, to explain the dependency rule with real imports, to walk a feature through every layer, and above all to say **when clean architecture is ceremony** that slows a team down.
+The compiler can't help, because the name is only a string in a map. All thirteen widgets get fixed. A fourteenth, the receipt, lives in another package that nobody searched. There `ride['fare_amount']` is now `null`, and dividing it by 100 throws while the screen is building. The bug is one line, but the cause is a design in which every widget knows what the server calls things.
+
+**Clean Architecture** organises code so that business rules do not depend on frameworks, databases, UI or vendors. Robert Martin popularised it, building on older ideas (hexagonal and onion architecture). The core idea fits in one sentence: **source-code dependencies point inward, toward the business rules**.
+
+In Flutter it usually means three layers: **presentation** (widgets plus view models or blocs), **domain** (entities, use cases, repository interfaces) and **data** (repository implementations, API clients, local storage, DTOs). The Flutter team's own guide describes a similar shape: a UI layer, a data layer and an optional domain layer.
+
+Senior interviews ask you to justify each layer, to explain the dependency rule with real imports, and above all to say **when clean architecture is ceremony** that slows a team down.
 
 ## How it works under the hood
 

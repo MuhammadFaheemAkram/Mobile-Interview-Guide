@@ -7,9 +7,13 @@ tags: [flutter, architecture, engine, embedder, threads, rendering]
 
 ## Overview
 
-Flutter is a UI toolkit that **owns its own rendering**. It does not wrap the platform's buttons, lists and text fields. Instead it asks the operating system for a surface, then draws every pixel of the UI itself with its own renderer. That single decision explains most of what makes Flutter different: near-identical UI across platforms, no bridge to native widgets on the hot path, and a framework that is "just Dart" all the way down to the paint calls.
+On the first day in a Flutter team, an Android developer looks for the "Buy" button in Android Studio's Layout Inspector. The screen has a title, a long list and the button. The view tree shows almost nothing: a `FlutterView`, and inside it one surface to draw on. No text views, no list, no button. "So where is the button?"
 
-Interviewers open with this topic for two reasons. First, it shows whether you understand *why* Flutter behaves the way it does (consistent UI, platform views being expensive, accessibility needing a separate semantics tree). Second, the layer and thread model is the foundation for every performance answer you will give later: you cannot explain UI jank versus raster jank without knowing which thread does what.
+It exists only in Dart. Android sees one rectangle and does not know what is painted in it. Two questions follow. How does TalkBack read the button aloud? Why does a real Google map on the same screen cost extra?
+
+Flutter is a UI toolkit that **owns its own rendering**. It asks the operating system for a surface, then draws every pixel of the UI itself. That single decision explains most of what makes Flutter different: near-identical UI across platforms, no bridge to native widgets on the hot path, and a framework that is "just Dart" all the way down to the paint calls.
+
+The price is that platform views are expensive and accessibility needs a separate semantics tree. The layer and thread model is also the foundation for every performance answer: you cannot explain UI jank versus raster jank without knowing which thread does what.
 
 At senior level you are expected to:
 

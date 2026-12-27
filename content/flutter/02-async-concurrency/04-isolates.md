@@ -7,9 +7,21 @@ tags: [dart, isolates, concurrency, performance, ffi]
 
 ## Overview
 
-An **isolate** is Dart's unit of parallelism: an independent worker with its **own heap, its own event loop and its own thread** while it runs. Isolates do not share mutable memory. They communicate only by sending messages through ports. This design removes data races and locks from ordinary Dart code, at the price of copying data between isolates.
+An accountant opens the monthly export and finds zero tax on every order. The same orders show the right tax in the app. A week earlier, the export had moved to a background isolate because it froze the screen, and the freeze did go away.
 
-Every Flutter app starts with one isolate, the **root** or UI isolate, which runs `main`, builds widgets and handles input. Anything CPU-heavy on that isolate competes with frame production. Interviews test whether you know when an isolate actually helps, how data moves between isolates and what it costs, how to build a long-lived worker, and the platform limitations.
+```dart
+class Tax {
+  static double rate = 0; // set from the server at start-up
+}
+
+final csv = await Isolate.run(() => buildCsv(orders)); // reads Tax.rate
+```
+
+A static variable belongs to one isolate. The worker started with its own `Tax.rate`, still at its first value of `0`. Nothing crashed and nothing was logged. The fix is to pass the rate in with the orders.
+
+An **isolate** is Dart's unit of parallelism: an independent worker with its **own heap, its own event loop and its own thread** while it runs. Isolates share no mutable memory and communicate only by sending messages through ports. This removes data races and locks from ordinary Dart code, at the price of copying data.
+
+Every Flutter app starts with one, the **root** or UI isolate, which runs `main`, builds widgets and handles input. CPU-heavy work there competes with frame production. Interviews test when an isolate actually helps, what moving data costs, how to build a long-lived worker, and the platform limitations.
 
 ## How it works under the hood
 
