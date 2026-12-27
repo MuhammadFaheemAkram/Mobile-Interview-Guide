@@ -1,7 +1,7 @@
 /** Weak spots: the sections of a track where the reader's drill answers keep going wrong. */
 import type { Platform, Section } from '../content/types';
 import { dayOf } from './day';
-import type { DrillCard, DrillResult } from './storage';
+import type { DrillCard, DrillResult, DrillState } from './storage';
 
 /** Fewer answers than this say nothing about a section yet. */
 export const ENOUGH_ANSWERS = 5;
@@ -32,11 +32,11 @@ export interface WeakSection {
   got: number;
 }
 
-/** Weakest first. Empty until there are enough answers to judge by. */
-export function weakSections(platform: Platform, cards: Record<string, DrillCard>): WeakSection[] {
+/** Weakest first, from spoken and quick answers together. Empty until there are enough answers to judge by. */
+export function weakSections(platform: Platform, ...states: DrillState[]): WeakSection[] {
   const bySection = new Map<string, Record<DrillResult, number>>();
   let answers = 0;
-  for (const card of Object.values(cards)) {
+  for (const card of states.flatMap(({ cards }) => Object.values(cards))) {
     const [track, slug] = card.topic.split('/');
     if (track !== platform.id) continue;
     answers += 1;

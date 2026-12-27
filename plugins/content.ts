@@ -10,10 +10,12 @@
  *   short plain-text excerpt. A platform's index loads only when search needs it, so it never
  *   weighs on the first page load and adding a platform does not slow down search on the others.
  *
- * - `virtual:drill`: three loaders per platform for the quick drill. `critical` holds the critical
+ * - `virtual:drill`: six loaders per platform for the quick drill. `critical` holds the critical
  *   questions with their answers, so that list works offline after one download. `all` lists every
  *   question without its answer; the drill reads those answers from the topic files. `followUps` holds
- *   what an interviewer asks after each critical question, from each track's `_follow-ups.yaml`.
+ *   what an interviewer asks after each critical question, from each track's `_follow-ups.yaml`. `quiz`,
+ *   `code` and `points` hold the quick quiz, the code questions and the checklists of the spoken drill,
+ *   from `_quiz.yaml` and `_code.yaml`.
  *
  * - `virtual:paths`: the career paths from `content/_paths` with all their stages. Loads only where a path is shown.
  *
@@ -34,6 +36,7 @@ import type { Root, RootContent, Heading } from 'mdast';
 import { COMPARED, splitComparison, type ComparedId, type ComparisonMeta, type SourceQuestion } from '../src/content/compare';
 import { questionId, questionNumber, REVISION_PAGE_QUESTIONS, shortNodes, splitQuestions } from '../src/content/parts';
 import { readPaths } from './paths';
+import { readQuiz, type TrackQuiz } from './quiz';
 
 const MANIFEST_ID = 'virtual:content-manifest';
 const SEARCH_ID = 'virtual:search-index';
@@ -96,8 +99,10 @@ export interface PlatformMeta {
   accent: string;
   status: 'ready' | 'planned';
   sections: SectionMeta[];
-  /** Critical questions, most important first: the question's id and its topic's id without the track. */
-  critical: [id: string, topic: string][];
+  /** Critical questions, most important first: the question's id, its topic's id without the track, and 1 if it has a quick quiz. */
+  critical: [id: string, topic: string, quiz?: 1][];
+  /** Code questions: the id and its topic's id without the track. */
+  code: [id: string, topic: string][];
   /** Pages with a job of their own in a plan. */
   pages: { cases: string[]; mobile?: string[]; rapid?: string; puzzles?: string; stories?: string };
 }
@@ -296,7 +301,7 @@ export type Content = ReturnType<typeof scan>;
 export function scan(root: string) {
   const contentDir = path.join(root, 'content');
   const platformsFile = path.join(contentDir, 'platforms.json');
-  const declared: Omit<PlatformMeta, 'sections' | 'critical' | 'pages'>[] = fs.existsSync(platformsFile)
+  const declared: Omit<PlatformMeta, 'sections' | 'critical' | 'code' | 'pages'>[] = fs.existsSync(platformsFile)
     ? JSON.parse(fs.readFileSync(platformsFile, 'utf8'))
     : [];
 
@@ -304,6 +309,7 @@ export function scan(root: string) {
   const bodies = new Map<string, string>();
   const critical = new Map<string, CriticalQuestion[]>();
   const followUps = new Map<string, FollowUpEntry[]>();
+  const quizzes = new Map<string, TrackQuiz>();
   // Finds a question by its topic and its words. Splitting a page is done once, and only for pages that are named.
   const pages = new Map<string, ReturnType<typeof splitQuestions>>();
   const find = (track: string, topic: string, text: string): FollowUpRow | undefined => {
@@ -383,11 +389,16 @@ export function scan(root: string) {
     const list = found.filter((question) => question !== undefined);
     critical.set(platform.id, list);
     followUps.set(platform.id, readFollowUps(platformDir, (topic, text) => find(platform.id, topic, text)));
+    const quick = readQuiz(platformDir, platform.id, (topic, text) => find(platform.id, topic, text));
+    quizzes.set(platform.id, quick);
+    const asked = new Set(quick.quiz.map(({ id }) => id));
+    const local = (topic: string) => topic.slice(platform.id.length + 1);
     const page = (pattern: RegExp) => sections.flatMap((section) => section.topics).find((topic) => pattern.test(topic.slug))?.id;
     return {
       ...platform,
       sections,
-      critical: list.map((question) => [question.id, question.topic.slice(platform.id.length + 1)]),
+      critical: list.map(({ id, topic }) => (asked.has(id) ? [id, local(topic), 1] : [id, local(topic)])),
+      code: quick.code.map(({ id, topic }) => [id, local(topic)]),
       pages: {
         cases: (marks.cases ?? []).map((id) => `${platform.id}/${id}`),
         mobile: marks.mobile?.map((id) => `${platform.id}/${id}`),
@@ -413,7 +424,7 @@ export function scan(root: string) {
     docs.push({ id: `${id}#title`, topic: id, heading: item.title, anchor: '', text: `Career path. ${item.summary}` });
   }
 
-  return { platforms, docs, bodies, critical, followUps, comparisons, paths };
+  return { platforms, docs, bodies, critical, followUps, quizzes, comparisons, paths };
 }
 
 export function contentPlugin(): Plugin {
@@ -472,11 +483,15 @@ export function contentPlugin(): Plugin {
           readyIds()
             .map((platformId) => `  ${JSON.stringify(platformId)}: () => import(${JSON.stringify(`${DRILL_ID}/${name}-${platformId}`)})`)
             .join(',\n');
-        return `export const critical = {\n${loaders('critical')}\n};\nexport const all = {\n${loaders('questions')}\n};\nexport const followUps = {\n${loaders('follow-ups')}\n};`;
+        return `export const critical = {\n${loaders('critical')}\n};\nexport const all = {\n${loaders('questions')}\n};\nexport const followUps = {\n${loaders('follow-ups')}\n};\nexport const quiz = {\n${loaders('quiz')}\n};\nexport const code = {\n${loaders('code')}\n};\nexport const points = {\n${loaders('points')}\n};`;
       }
       if (id.startsWith(resolved(`${DRILL_ID}/follow-ups-`))) {
         const platformId = id.slice(resolved(`${DRILL_ID}/follow-ups-`).length);
         return `export default ${JSON.stringify(data().followUps.get(platformId) ?? [])};`;
+      }
+      for (const part of ['quiz', 'code', 'points'] as const) {
+        const prefix = resolved(`${DRILL_ID}/${part}-`);
+        if (id.startsWith(prefix)) return `export default ${JSON.stringify(data().quizzes.get(id.slice(prefix.length))?.[part] ?? [])};`;
       }
       if (id.startsWith(resolved(`${DRILL_ID}/critical-`))) {
         const platformId = id.slice(resolved(`${DRILL_ID}/critical-`).length);

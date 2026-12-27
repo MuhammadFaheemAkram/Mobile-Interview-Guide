@@ -7,11 +7,14 @@ Interview plans and career paths for engineers, built as a fast static site: htt
 ## Short on time
 
 - **Plan by days left:** from one day to a month or more. If the hours don't fit, the least important work is dropped, and the plan says what. Mobile plans include system design, for the app and its server together, and what interviewers ask about AI.
-- **Must-know topics and critical questions:** about 25 topics and 100 questions for most tracks (13 and 60 for system design), ranked, with a ★ wherever they appear.
+- **Must-know topics and critical questions:** about 25 topics and 100 questions for most tracks (13 and 60 for system design), ranked, with a ◆ wherever they appear.
 - **Short and full versions:** every topic has a short version of a few minutes, cut from the same page: overview, traps, critical questions and recap.
-- **Quick drill:** ten questions, one at a time, with a 90-second timer. Missed questions return at the end of the round and again the next day.
+- **Quick quiz:** 639 of the 660 critical questions have four options, marked at once, with the reason for every option. Ten take a few minutes.
+- **Code questions:** 158 snippets that ask "What does this print?" or "Tap the line with the bug".
+- **Spoken drill:** ten questions, one at a time, with a 90-second timer. A checklist of three to five points scores the answer to a critical question. Whatever is missed, here or in the quiz, returns at the end of the round and again the next day.
+- **Stars and readiness:** up to three stars for each topic with critical questions, and a score out of 100 for each track. The last star needs an answer said out loud.
 - **Follow-up questions:** after a critical question, on its page or in the drill, open the two or three an interviewer would ask next.
-- **Weak spots:** the drill shows which sections you keep missing, with one button to drill them.
+- **Weak spots:** the drill shows which sections you keep missing, with a quiz and a spoken drill for them.
 - **Share ten questions:** a link opens the same ten questions for a friend, with no account.
 - **One question, four platforms:** 12 questions answered side by side for iOS, Android, Flutter and React Native, for lead roles and for anyone changing platform.
 - **Timed design round:** 45 minutes, six steps and one of 13 cases. The sample answer stays hidden while you type notes, then you score yourself against what a mid-level, senior and staff answer covers.
@@ -106,7 +109,7 @@ To start a new track, add its entry to `content/platforms.json` and its folders 
 
 ### Must-know marks
 
-`content/<track>/_must-know.yaml` holds each track's ranked topics, ranked critical questions and two design cases. The AI track's file also lists the pages that mobile plans take from it. `_follow-ups.yaml` next to it holds what an interviewer asks after each critical question, and `content/_compare/` the pages that compare four platforms. Design cases in `content/system-design/` open as timed rounds. See [docs/content-guide.md](docs/content-guide.md#must-know-marks).
+`content/<track>/_must-know.yaml` holds each track's ranked topics, ranked critical questions and two design cases. The AI track's file also lists the pages that mobile plans take from it. `_quiz.yaml` next to it holds the quick quiz and the checklist of each critical question, and `_code.yaml` the code questions; a track without them simply has no quiz. `_follow-ups.yaml` holds what an interviewer asks after each critical question, and `content/_compare/` the pages that compare four platforms. Design cases in `content/system-design/` open as timed rounds. See [docs/content-guide.md](docs/content-guide.md#must-know-marks).
 
 ## Deploy
 
@@ -134,9 +137,10 @@ The workflow builds with `BASE_PATH=/<repository-name>/` so links work under the
 - Topic files are loaded with `import.meta.glob`, so each topic becomes its own chunk.
 - Markdown is rendered with `react-markdown` and `remark-gfm`, plus small plugins in `src/markdown/remark.ts` for callouts, question cards and collapsible solutions.
 - Code is highlighted with Prism; Mermaid loads only on pages that contain a diagram.
+- `plugins/quiz.ts` reads the quizzes, checklists and code questions. Each track's lists load when its drill is opened.
 - `plugins/paths.ts` reads the career paths. Their stages are one chunk that loads only where a path is shown.
 - `plugins/pages.tsx` writes a ready-made HTML file for every address after the build, with its own title, description, link preview and text, plus `sitemap.xml` and `robots.txt`.
-- Plans, career paths and drill scheduling are plain functions in `src/lib/plan.ts`, `src/lib/path.ts` and `src/lib/storage.ts`. Everything a reader does stays in their browser.
+- Plans, career paths and drill scheduling are plain functions in `src/lib/plan.ts`, `src/lib/path.ts`, `src/lib/quick.ts`, `src/lib/score.ts` and `src/lib/storage.ts`. Everything a reader does stays in their browser.
 - A small service worker, generated at build time from `plugins/sw.template.js`, caches pages as they are opened.
 
 ```
@@ -147,7 +151,7 @@ src/
   markdown/               renderer, remark plugins, code blocks, diagrams
   components/             header, sidebar, search, plan form and lists
   pages/                  home, plan, career paths, drill, timed round, must-know, progress, track, section and topic pages
-  lib/                    router, local storage, plan and drill logic
+  lib/                    router, local storage, plan, drill and score logic
 plugins/                  content scanner, ready-made pages and service worker template
 content/                  all guide content
 docs/content-guide.md     how to write content

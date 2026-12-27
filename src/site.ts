@@ -18,7 +18,7 @@ export const pageText = {
   },
   progress: {
     title: 'Save and restore your progress',
-    description: 'Save your finished topics, drill answers, plan and career path to a file, and restore them on another phone or computer.',
+    description: 'Save your finished topics, quiz and drill answers, plan and career path to a file, and restore them on another phone or computer.',
   },
   compare: {
     title: 'One question, four platforms',
@@ -30,8 +30,8 @@ export const pageText = {
     description: `Someone sent you ten ${track} interview questions. Answer each one out loud in 90 seconds, then check yourself. No account needed.`,
   }),
   drill: (track: string) => ({
-    title: `${track} quick drill`,
-    description: `Ten ${track} interview questions, one at a time, with a 90-second timer. The questions you miss come back.`,
+    title: `${track} quiz and quick drill`,
+    description: `Test yourself on ${track} interview questions: a quick quiz marked at once, code questions where you find the bug, and a spoken drill with a checklist. Earn stars for each topic and a readiness score.`,
   }),
   round: {
     title: 'Timed system design round',

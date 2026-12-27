@@ -3,7 +3,7 @@ import { all, critical, followUps } from 'virtual:drill';
 import { findPlatform, findTopic, loadTopicBody } from '../content';
 import { questionId, splitQuestions } from '../content/parts';
 import { today } from './day';
-import { dueCards, forgetCards, getDone, getDrill, type DrillState } from './storage';
+import { dueCards, forgetCards, getDone, getDrill, getQuick, type DrillState } from './storage';
 import type { PlanItem } from './plan';
 import { firstTry, missedDays, WEAK_SHOWN, weakSections } from './weak';
 
@@ -18,10 +18,11 @@ export interface DrillQuestion {
   answer: string;
 }
 
-/** What to drill: the critical list, everything, one section, today's questions from the plan, the weak spots, or a set someone shared. */
+/** What to drill: the critical list, everything, one section, one topic, today's questions from the plan, the weak spots, or a set someone shared. */
 export type DrillSet =
   | { kind: 'critical' | 'all' | 'due' | 'weak' }
   | { kind: 'section'; slug: string }
+  | { kind: 'topic'; topic: string }
   | { kind: 'plan'; item: PlanItem }
   | { kind: 'shared'; ids: string[] };
 
@@ -92,7 +93,7 @@ async function loadAll(track: string): Promise<{ id: string; topic: string }[]> 
   return rows.flatMap(([topic, questions]) => questions.map(([id]) => ({ id, topic })));
 }
 
-function shuffle<T>(items: T[]): T[] {
+export function shuffle<T>(items: T[]): T[] {
   const copy = [...items];
   for (let i = copy.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -142,7 +143,7 @@ export async function pickRound(track: string, set: DrillSet, size = ROUND): Pro
 async function pickIds(track: string, set: DrillSet, size: number): Promise<{ id: string; topic: string }[]> {
   const state = getDrill();
   const now = today();
-  const inSet = (topic: string) => set.kind !== 'section' || topic.startsWith(`${track}/${set.slug}/`);
+  const inSet = (topic: string) => (set.kind === 'section' ? topic.startsWith(`${track}/${set.slug}/`) : set.kind === 'topic' ? topic === set.topic : true);
   const due = dueCards(state, track)
     .filter(([, card]) => inSet(card.topic))
     .map(([id, card]) => ({ id, topic: card.topic }));
@@ -159,7 +160,7 @@ async function pickIds(track: string, set: DrillSet, size: number): Promise<{ id
 
   if (set.kind === 'weak') {
     const platform = findPlatform(track);
-    const slugs = (platform ? weakSections(platform, state.cards) : []).slice(0, WEAK_SHOWN).map(({ section }) => section.slug);
+    const slugs = (platform ? weakSections(platform, state, getQuick()) : []).slice(0, WEAK_SHOWN).map(({ section }) => section.slug);
     const sectionOf = (topic: string) => slugs.indexOf(topic.split('/')[1]);
     // One from each section in turn, so the weakest doesn't fill the round alone.
     const inTurn = (items: { id: string; topic: string }[]) => {
@@ -197,8 +198,9 @@ async function pickIds(track: string, set: DrillSet, size: number): Promise<{ id
     const every = (await loadAll(track)).filter(({ topic }) => inSet(topic) && !topic.includes('/rapid-fire'));
     add(due, Math.ceil(size / 2));
     const fresh = shuffle(every).filter(({ id }) => (state.cards[id]?.at ?? 0) < (now - 1) * 86_400_000);
-    // Critical questions of a section come before the rest of it.
-    const first = set.kind === 'section' ? list.filter(({ id, topic }) => inSet(topic) && !state.cards[id]) : [];
+    // Critical questions of a section or topic come before the rest of it.
+    // On a single topic they always come first, because its last star asks for them.
+    const first = set.kind === 'all' ? [] : list.filter(({ id, topic }) => inSet(topic) && (set.kind === 'topic' || !state.cards[id]));
     add(first, Math.max(picked.length, Math.ceil(size * 0.6)));
     add(fresh.sort(byNeed(state)));
     add(shuffle(every));

@@ -66,5 +66,5 @@ export function ProgressBar({ value, max, label }: { value: number; max: number;
 }
 
 export function MustKnowChip({ children = 'Must know' }: { children?: ReactNode }) {
-  return <span className="chip bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100">★ {children}</span>;
+  return <span className="chip bg-amber-100 text-amber-900 dark:bg-amber-900/50 dark:text-amber-100">◆ {children}</span>;
 }

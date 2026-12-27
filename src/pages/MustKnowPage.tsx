@@ -52,9 +52,12 @@ export function MustKnowPage({ platform }: { platform: Platform }) {
       <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
         A senior interviewer is likely to ask these, and a weak answer can cost you the round. Both lists run from most to least important, so start at the top and stop where your time ends.
       </p>
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-        <Link to={`/${platform.id}/drill?set=critical`} className={primaryButton}>
-          Drill ten of them
+      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+        <Link to={`/${platform.id}/drill?quiz=mix`} className={primaryButton}>
+          Quick quiz on ten of them
+        </Link>
+        <Link to={`/${platform.id}/drill?set=critical`} className={secondaryButton}>
+          Say ten out loud
         </Link>
         {!plan && (
           <Link to={`/plan?track=${platform.id}`} className={secondaryButton}>

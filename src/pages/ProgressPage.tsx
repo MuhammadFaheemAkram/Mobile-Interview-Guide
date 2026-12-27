@@ -4,10 +4,12 @@ import { primaryButton, secondaryButton } from '../components/ui';
 import { dayLabel, dayOf, isoDay, plural, today } from '../lib/day';
 import { usePageMeta } from '../lib/meta';
 import { pageText } from '../site';
-import { createBackup, readBackup, restoreBackup, useBuilds, useDone, useDrill, useMyPath, usePlan, useRounds, type Backup } from '../lib/storage';
+import { createBackup, readBackup, restoreBackup, useBuilds, useDone, useDrill, useMyPath, usePlan, useQuick, useRounds, type Backup } from '../lib/storage';
 
-function describe(backup: Pick<Backup, 'done' | 'drill' | 'plan' | 'rounds' | 'path' | 'builds'>): string {
-  const parts = [plural(Object.keys(backup.done).length, 'topic') + ' done', plural(Object.keys(backup.drill.cards).length, 'drill answer')];
+function describe(backup: Pick<Backup, 'done' | 'drill' | 'quiz' | 'plan' | 'rounds' | 'path' | 'builds'>): string {
+  const parts = [plural(Object.keys(backup.done).length, 'topic') + ' done', plural(Object.keys(backup.drill.cards).length, 'spoken answer')];
+  const marked = Object.keys(backup.quiz?.cards ?? {}).length;
+  if (marked) parts.push(plural(marked, 'quiz answer'));
   const practised = Object.values(backup.rounds ?? {}).reduce((sum, list) => sum + list.length, 0);
   if (practised) parts.push(plural(practised, 'design round'));
   const projects = Object.keys(backup.builds ?? {}).length;
@@ -24,6 +26,7 @@ export function ProgressPage() {
   usePageMeta('/progress', pageText.progress.title, pageText.progress.description);
   const done = useDone();
   const drill = useDrill();
+  const quiz = useQuick();
   const plan = usePlan();
   const rounds = useRounds();
   const path = useMyPath();
@@ -31,7 +34,7 @@ export function ProgressPage() {
   const input = useRef<HTMLInputElement>(null);
   const [found, setFound] = useState<Backup | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const empty = Object.keys(done).length === 0 && Object.keys(drill.cards).length === 0 && Object.keys(rounds).length === 0 && Object.keys(builds).length === 0 && !plan && !path;
+  const empty = Object.keys(done).length === 0 && Object.keys(drill.cards).length === 0 && Object.keys(quiz.cards).length === 0 && Object.keys(rounds).length === 0 && Object.keys(builds).length === 0 && !plan && !path;
 
   const save = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(createBackup())], { type: 'application/json' }));
@@ -62,13 +65,13 @@ export function ProgressPage() {
         There is no account. Your progress stays in this browser, so a new phone or a cleared browser starts empty. Save a copy now and then, and restore it anywhere.
       </p>
       <p className="mt-6 font-bold text-slate-900 dark:text-white">
-        {empty ? 'Nothing to save on this device yet.' : `On this device: ${describe({ done, drill, plan, rounds, path, builds })}.`}
+        {empty ? 'Nothing to save on this device yet.' : `On this device: ${describe({ done, drill, quiz, plan, rounds, path, builds })}.`}
       </p>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <section className="card flex flex-col p-5">
           <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Save a copy</h2>
-          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Downloads one small file with your finished topics, drill answers, design rounds, plan, career path and reading settings.</p>
+          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Downloads one small file with your finished topics, quiz and drill answers, design rounds, plan, career path and reading settings.</p>
           <button type="button" className={`${primaryButton} mt-auto`} disabled={empty} onClick={save}>
             Save progress
           </button>

@@ -140,7 +140,7 @@ export function Sidebar({ platform, activeSection, activeTopic, onNavigate }: Si
                             {topic.title}
                             {topic.mustKnow && (
                               <span className="ml-1 text-amber-600 dark:text-amber-400" title="Must know">
-                                <span aria-hidden="true">★</span>
+                                <span aria-hidden="true">◆</span>
                                 <span className="sr-only"> (must know)</span>
                               </span>
                             )}

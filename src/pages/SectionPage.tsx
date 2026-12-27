@@ -3,7 +3,9 @@ import { levelLabel } from '../content';
 import type { Platform, Section } from '../content/types';
 import { Link } from '../lib/router';
 import { usePageMeta } from '../lib/meta';
-import { setView, useDone, useView } from '../lib/storage';
+import { trackStars } from '../lib/score';
+import { setView, useDone, useDrill, useQuick, useView } from '../lib/storage';
+import { Stars } from '../components/Stars';
 import { MustKnowChip, secondaryButton } from '../components/ui';
 import { duration } from '../lib/day';
 import { CheckIcon, ChevronRight, ClockIcon, QuestionIcon } from '../components/Icons';
@@ -15,6 +17,7 @@ export function SectionPage({ platform, section }: { platform: Platform; section
   const next = platform.sections[index + 1];
 
   const view = useView();
+  const stars = trackStars(platform, useDrill(), useQuick());
   const full = section.topics.reduce((sum, topic) => sum + topic.minutes, 0);
   const short = section.topics.reduce((sum, topic) => sum + (topic.short ?? topic.minutes), 0);
   usePageMeta(`/${section.id}`, `${section.title} · ${platform.name}`, section.summary);
@@ -38,7 +41,7 @@ export function SectionPage({ platform, section }: { platform: Platform; section
         </div>
       )}
 
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
         <div className="grid grid-cols-2 gap-1 rounded-2xl bg-slate-200/70 p-1 dark:bg-slate-800 sm:min-w-[22rem]" role="group" aria-label="Open topics in">
           {(['short', 'full'] as const).map((value) => (
             <button
@@ -54,9 +57,14 @@ export function SectionPage({ platform, section }: { platform: Platform; section
             </button>
           ))}
         </div>
+        {section.topics.some((topic) => stars.has(topic.id)) && (
+          <Link to={`/${platform.id}/drill?quiz=section&of=${section.slug}`} className={secondaryButton}>
+            Quiz this section
+          </Link>
+        )}
         {section.topics.some((topic) => topic.questions > 0) && (
           <Link to={`/${platform.id}/drill?set=section&of=${section.slug}`} className={secondaryButton}>
-            Drill this section
+            Say it out loud
           </Link>
         )}
       </div>
@@ -75,6 +83,7 @@ export function SectionPage({ platform, section }: { platform: Platform; section
                 {topic.summary && <span className="mt-1 block text-sm leading-relaxed text-slate-600 dark:text-slate-400">{topic.summary}</span>}
                 <span className="mt-2.5 flex flex-wrap items-center gap-3 text-xs font-semibold text-slate-500 dark:text-slate-400">
                   {topic.mustKnow && <MustKnowChip />}
+                  {stars.has(topic.id) && <Stars count={stars.get(topic.id)!} size={15} />}
                   <span className={`chip chip-${topic.level}`}>{levelLabel[topic.level] ?? topic.level}</span>
                   <span className="inline-flex items-center gap-1">
                     <ClockIcon width={14} height={14} /> {topic.short !== undefined ? `${topic.short} min short, ${topic.minutes} min full` : `${topic.minutes} min`}

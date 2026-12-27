@@ -458,6 +458,212 @@ pre {
 }
 
 /* ---------------------------------------------------------------------------------------------
+ * Quick quiz, code questions, stars and readiness
+ * ------------------------------------------------------------------------------------------- */
+
+.quiz-option {
+  @apply flex w-full gap-3.5 rounded-2xl border-2 border-slate-200 bg-white px-4 py-3.5 text-left leading-snug text-slate-900 dark:border-slate-700 dark:bg-panel-dark dark:text-slate-100;
+}
+.quiz-option--open {
+  @apply min-h-14 font-semibold transition hover:border-brand-400 active:scale-[0.99] dark:hover:border-brand-500;
+}
+.quiz-option__mark {
+  @apply flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-sm font-extrabold text-slate-600 dark:bg-slate-800 dark:text-slate-300;
+}
+.quiz-option--open:hover .quiz-option__mark {
+  @apply bg-brand-600 text-white;
+}
+.quiz-option__tag {
+  @apply mb-1 block text-sm font-extrabold;
+}
+.quiz-option__why {
+  @apply mt-1.5 block font-normal leading-relaxed text-slate-700 dark:text-slate-300;
+}
+.quiz-option--right {
+  @apply border-emerald-500 bg-emerald-50 dark:border-emerald-500 dark:bg-emerald-950/50;
+}
+.quiz-option--right .quiz-option__mark {
+  @apply bg-emerald-600 text-white;
+}
+.quiz-option--right .quiz-option__tag {
+  @apply text-emerald-800 dark:text-emerald-300;
+}
+.quiz-option--picked {
+  @apply border-rose-400 bg-rose-50 dark:border-rose-500 dark:bg-rose-950/40;
+}
+.quiz-option--picked .quiz-option__mark {
+  @apply bg-rose-600 text-white;
+}
+.quiz-option--picked .quiz-option__tag {
+  @apply text-rose-800 dark:text-rose-300;
+}
+
+/* Says how it went and leads on, within reach of a thumb. */
+.quiz-bar {
+  @apply sticky bottom-0 z-10 -mx-4 flex items-center gap-4 border-t border-slate-200 bg-paper/95 px-4 pt-3 backdrop-blur dark:border-slate-800 dark:bg-paper-dark/95 sm:-mx-8 sm:px-8;
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+.quiz-bar--right {
+  @apply border-emerald-300 bg-emerald-50/95 dark:border-emerald-800 dark:bg-emerald-950/95;
+}
+.quiz-bar--wrong {
+  @apply border-rose-300 bg-rose-50/95 dark:border-rose-900 dark:bg-rose-950/95;
+}
+.quiz-bar__verdict {
+  @apply flex min-w-0 flex-1 items-center gap-3 text-lg font-extrabold leading-tight text-slate-900 dark:text-white;
+}
+.quiz-bar__icon {
+  @apply flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white;
+}
+.quiz-bar--right .quiz-bar__icon {
+  @apply bg-emerald-600;
+}
+.quiz-bar--wrong .quiz-bar__icon {
+  @apply bg-rose-600;
+}
+
+.round-mark {
+  @apply flex h-4 max-w-9 flex-1 items-center justify-center rounded-full bg-slate-200 text-white dark:bg-slate-800;
+}
+.round-mark--now {
+  @apply bg-brand-300 dark:bg-brand-600;
+}
+.round-mark--right {
+  @apply bg-emerald-600;
+}
+.round-mark--wrong {
+  @apply bg-rose-600;
+}
+
+/* Code that wraps on a phone, with a number for each line. */
+.code-lines {
+  @apply my-0;
+}
+.code-lines__list {
+  @apply py-2 font-mono leading-relaxed text-slate-800 dark:text-slate-200;
+  font-size: max(0.8rem, calc(var(--reading-size) * 0.8));
+}
+.code-line {
+  @apply flex items-start gap-3 border-l-4 border-transparent py-0.5 pl-2 pr-3;
+}
+.code-lines__number {
+  @apply w-5 shrink-0 select-none text-right tabular-nums text-slate-500 dark:text-slate-400;
+}
+.code-lines .code-lines__text {
+  @apply block min-w-0 flex-1 whitespace-pre-wrap;
+  overflow-wrap: anywhere;
+}
+.code-line--pick {
+  @apply cursor-pointer py-1.5 hover:bg-slate-200/60 dark:hover:bg-slate-800/70;
+}
+.code-line--pick:focus-visible {
+  @apply ring-inset ring-offset-0;
+}
+.code-line.is-selected {
+  @apply border-brand-500 bg-brand-100/80 dark:border-brand-400 dark:bg-brand-900/60;
+}
+.code-line.is-bug {
+  @apply border-emerald-600 bg-emerald-100 dark:border-emerald-500 dark:bg-emerald-950;
+}
+.code-line.is-miss {
+  @apply border-rose-500 bg-rose-100 dark:border-rose-500 dark:bg-rose-950/70;
+}
+.code-line__tag {
+  @apply mt-0.5 inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 font-sans text-xs font-bold leading-5 text-white;
+}
+.is-bug .code-line__tag {
+  @apply bg-emerald-700;
+}
+.is-miss .code-line__tag {
+  @apply bg-rose-700;
+}
+.code-fix .code-lines {
+  @apply mt-2;
+}
+.code-fix .code-lines__number,
+.code-fix .code-block__bar {
+  display: none;
+}
+
+.stars {
+  @apply inline-flex items-center gap-0.5;
+}
+.star {
+  fill: transparent;
+  stroke: theme('colors.slate.400');
+  stroke-width: 1.7;
+  stroke-linejoin: round;
+}
+.dark .star {
+  stroke: theme('colors.slate.500');
+}
+.star--on,
+.dark .star--on {
+  fill: theme('colors.amber.400');
+  stroke: theme('colors.amber.600');
+}
+
+.readiness-ring {
+  @apply relative inline-grid shrink-0 place-items-center;
+}
+.readiness-ring svg {
+  transform: rotate(-90deg);
+}
+.readiness-ring circle {
+  fill: none;
+  stroke-width: 10;
+}
+.readiness-ring__track {
+  @apply stroke-slate-200 dark:stroke-slate-800;
+}
+.readiness-ring__value {
+  stroke-linecap: round;
+}
+.readiness-ring__number {
+  @apply absolute text-3xl font-extrabold tabular-nums tracking-tight text-slate-900 dark:text-white;
+}
+
+/* Small movements that say "that counted". Nobody who asked for less motion gets them. */
+@media (prefers-reduced-motion: no-preference) {
+  .quiz-option--right .quiz-option__mark,
+  .quiz-bar__icon {
+    animation: quiz-pop 360ms cubic-bezier(0.2, 1.6, 0.4, 1) both;
+  }
+  .quiz-option--picked {
+    animation: quiz-shake 320ms ease both;
+  }
+  .quiz-option__why {
+    animation: quiz-reveal 260ms ease both;
+  }
+  .star--new {
+    animation: quiz-pop 520ms cubic-bezier(0.2, 1.8, 0.4, 1) both;
+  }
+  .readiness-ring__value {
+    transition: stroke-dashoffset 700ms ease;
+  }
+}
+@keyframes quiz-pop {
+  from {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+}
+@keyframes quiz-shake {
+  25% {
+    transform: translateX(-5px);
+  }
+  60% {
+    transform: translateX(4px);
+  }
+}
+@keyframes quiz-reveal {
+  from {
+    transform: translateY(-4px);
+    opacity: 0;
+  }
+}
+
+/* ---------------------------------------------------------------------------------------------
  * One question, four platforms
  * ------------------------------------------------------------------------------------------- */
 

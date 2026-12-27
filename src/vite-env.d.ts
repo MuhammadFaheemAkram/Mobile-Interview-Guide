@@ -23,6 +23,12 @@ declare module 'virtual:drill' {
   export const all: Record<string, () => Promise<{ default: unknown }>>;
   /** What an interviewer asks after each critical question, one lazy loader per platform. */
   export const followUps: Record<string, () => Promise<{ default: unknown }>>;
+  /** The quick quiz: four options for most critical questions, one lazy loader per platform. */
+  export const quiz: Record<string, () => Promise<{ default: unknown }>>;
+  /** Code questions, one lazy loader per platform. */
+  export const code: Record<string, () => Promise<{ default: unknown }>>;
+  /** The points of each spoken answer, one lazy loader per platform. */
+  export const points: Record<string, () => Promise<{ default: unknown }>>;
 }
 
 declare module 'virtual:search-index' {

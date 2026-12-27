@@ -3,15 +3,19 @@ import { COMPARED } from '../content/compare';
 import type { Platform } from '../content/types';
 import { Link } from '../lib/router';
 import { usePageMeta } from '../lib/meta';
-import { dueCards, resetProgress, useDone, useDrill, useLastRead, usePlan } from '../lib/storage';
+import { MAX_STARS, trackStars } from '../lib/score';
+import { dueCards, resetProgress, useDone, useDrill, useLastRead, usePlan, useQuick } from '../lib/storage';
 import { plural } from '../lib/day';
 import { CheckIcon, ChevronRight } from '../components/Icons';
+import { ReadinessPanel } from '../components/Readiness';
+import { Stars } from '../components/Stars';
 import { TrackBadge } from '../components/TrackBadge';
 
 export function PlatformPage({ platform }: { platform: Platform }) {
   const done = useDone();
   const lastRead = useLastRead();
   const drill = useDrill();
+  const quick = useQuick();
   const plan = usePlan();
   const stats = platformStats(platform);
   usePageMeta(`/${platform.id}`, `${platform.name} interview guide`, `${platform.tagline}. ${stats.topics} topics and ${stats.questions.toLocaleString('en')} interview questions with answers.`);
@@ -41,7 +45,9 @@ export function PlatformPage({ platform }: { platform: Platform }) {
     );
   }
 
-  const due = dueCards(drill, platform.id).length;
+  const due = dueCards(drill, platform.id).length + dueCards(quick, platform.id).length;
+  const stars = trackStars(platform, drill, quick);
+  const started = Object.values(quick.cards).some((card) => card.topic.startsWith(`${platform.id}/`)) || Object.values(drill.cards).some((card) => card.topic.startsWith(`${platform.id}/`));
   const mustKnow = platform.sections.flatMap((section) => section.topics).filter((topic) => topic.mustKnow);
   const rounds = roundsOf(platform).length;
   const coach: [to: string, title: string, text: string][] = [
@@ -50,7 +56,7 @@ export function PlatformPage({ platform }: { platform: Platform }) {
       ? ['/plan', "Today's plan", 'Your list for the days left before the interview.']
       : [`/plan?track=${platform.id}`, 'Make a plan', 'Say how many days you have and get a list for each one.'],
     [`/${platform.id}/must-know`, 'What you must know', `${mustKnow.length} topics and ${platform.critical.length} questions, most important first.`],
-    [`/${platform.id}/drill`, 'Quick drill', due > 0 ? `${plural(due, 'question is', 'questions are')} back today.` : 'Ten questions out loud, 90 seconds each. Misses come back.'],
+    [`/${platform.id}/drill`, 'Quick drill', due > 0 ? `${plural(due, 'question is', 'questions are')} back today.` : 'Tap the right answer, find the bug, or say it out loud. Earn stars and a readiness score.'],
   ];
 
   return (
@@ -82,6 +88,8 @@ export function PlatformPage({ platform }: { platform: Platform }) {
           </Link>
         ))}
       </div>
+
+      {started && <ReadinessPanel platform={platform} className="mt-4" />}
 
       {comparisons.length > 0 && COMPARED.some(([id]) => id === platform.id) && (
         <p className="mt-5 leading-relaxed text-slate-600 dark:text-slate-400">
@@ -138,6 +146,8 @@ export function PlatformPage({ platform }: { platform: Platform }) {
         {platform.sections.map((section, index) => {
           const sectionDone = section.topics.filter((topic) => done[topic.id]).length;
           const questions = section.topics.reduce((sum, topic) => sum + topic.questions, 0);
+          const earned = section.topics.reduce((sum, topic) => sum + (stars.get(topic.id) ?? 0), 0);
+          const starsOf = section.topics.filter((topic) => stars.has(topic.id)).length * MAX_STARS;
           return (
             <div key={section.id} className="card flex flex-col p-5">
               <Link to={`/${section.id}`} className="group">
@@ -158,17 +168,18 @@ export function PlatformPage({ platform }: { platform: Platform }) {
                         {topic.title}
                         {topic.mustKnow && (
                           <span className="ml-1.5 text-amber-600 dark:text-amber-400" title="Must know">
-                            <span aria-hidden="true">★</span>
+                            <span aria-hidden="true">◆</span>
                             <span className="sr-only"> (must know)</span>
                           </span>
                         )}
                       </span>
+                      {(stars.get(topic.id) ?? 0) > 0 && <Stars count={stars.get(topic.id)!} size={14} className="mt-1 shrink-0" />}
                     </Link>
                   </li>
                 ))}
               </ul>
               <p className="mt-auto pt-4 text-xs font-semibold text-slate-400">
-                {sectionDone}/{section.topics.length} done · {questions} questions
+                {sectionDone}/{section.topics.length} done · {questions} questions{earned > 0 && ` · ${earned} of ${starsOf} stars`}
               </p>
             </div>
           );

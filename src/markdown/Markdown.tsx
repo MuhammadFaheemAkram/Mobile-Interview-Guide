@@ -42,7 +42,7 @@ function QuestionCard({ number, critical, children }: { number: number; critical
       <summary>
         <span className="qa__title">
           {title}
-          {critical && <span className="qa__mark">★ Critical</span>}
+          {critical && <span className="qa__mark">◆ Critical</span>}
         </span>
         <span className="qa__toggle" aria-hidden="true" />
       </summary>

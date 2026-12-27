@@ -44,8 +44,10 @@ export interface Platform {
   accent: string;
   status: 'ready' | 'planned';
   sections: Section[];
-  /** Critical questions, most important first: the question's id and its topic's id without the track. */
-  critical: [id: string, topic: string][];
+  /** Critical questions, most important first: the question's id, its topic's id without the track, and 1 if it has a quick quiz. */
+  critical: [id: string, topic: string, quiz?: 1][];
+  /** Code questions: the id and its topic's id without the track. */
+  code: [id: string, topic: string][];
   /** Pages with a job of their own in a plan. */
   pages: { cases: string[]; mobile?: string[]; rapid?: string; puzzles?: string; stories?: string };
 }

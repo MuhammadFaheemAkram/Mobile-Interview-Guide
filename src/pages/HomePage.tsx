@@ -13,7 +13,8 @@ import { duration, plural } from '../lib/day';
 import { usePageMeta } from '../lib/meta';
 import { planStatus, type Plan } from '../lib/plan';
 import { Link, navigate } from '../lib/router';
-import { dueCards, startPlan, useDone, useDrill, useLastRead, useMyPath, usePlan } from '../lib/storage';
+import { readiness } from '../lib/score';
+import { dueCards, startPlan, useDone, useDrill, useLastRead, useMyPath, usePlan, useQuick } from '../lib/storage';
 
 const HOME_FEATURES: { title: string; text: string; icon: ReactNode }[] = [
   {
@@ -22,8 +23,8 @@ const HOME_FEATURES: { title: string; text: string; icon: ReactNode }[] = [
     icon: <BookIcon width={20} height={20} />,
   },
   {
-    title: 'Misses come back',
-    text: 'The drill brings a missed question back at the end of the round and again the next day, until you have it.',
+    title: 'Answer, don’t only read',
+    text: 'Quick quizzes and code questions are marked at once. What you miss comes back the next day, and topics have stars to earn.',
     icon: <ClockIcon width={20} height={20} />,
   },
   {
@@ -289,6 +290,7 @@ function TrackCard({ platform, done }: { platform: Platform; done: Record<string
   const stats = platformStats(platform);
   const ready = platform.status === 'ready' && stats.topics > 0;
   const completed = platform.sections.flatMap((section) => section.topics).filter((topic) => done[topic.id]).length;
+  const { score } = readiness(platform, useDrill(), useQuick());
   const link = 'inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-bold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-900/40';
 
   return (
@@ -304,7 +306,7 @@ function TrackCard({ platform, done }: { platform: Platform; done: Record<string
       {ready && (
         <>
           <p className="mt-3 text-sm font-semibold text-slate-500 dark:text-slate-400">
-            {stats.topics} topics · {stats.questions.toLocaleString()} questions{completed > 0 && ` · ${completed} done`}
+            {stats.topics} topics · {stats.questions.toLocaleString()} questions{completed > 0 && ` · ${completed} done`}{score > 0 && ` · readiness ${score}`}
           </p>
           <div className="track-card-actions -mx-3 mt-auto flex flex-wrap pt-3">
             <Link to={`/${platform.id}/must-know`} className={link}>Must know</Link>

@@ -14,6 +14,7 @@ import { itemPath, itemTitle } from '../components/PlanItems';
 import { MustKnowChip, primaryButton, secondaryButton } from '../components/ui';
 import { plural } from '../lib/day';
 import { CheckIcon, ChevronDown, ChevronLeft, ChevronRight, ClockIcon, EyeOffIcon, QuestionIcon } from '../components/Icons';
+import { TestYourself } from '../components/TestYourself';
 import { Markdown } from '../markdown/lazy';
 
 interface TocItem {
@@ -398,6 +399,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
                 <CheckIcon width={18} height={18} />
                 {isDone ? 'Marked as done' : 'Mark as done'}
               </button>
+              <TestYourself refInfo={refInfo} />
               <NextUp topicId={topic.id} />
 
               <JoinedLinks refInfo={refInfo} />

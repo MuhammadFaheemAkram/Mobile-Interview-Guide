@@ -182,6 +182,8 @@ export interface DrillCard {
   first?: DrillResult;
   /** Days on which the first answer was a miss. Missing on older cards. */
   misses?: number;
+  /** Points ticked in the checklist of that first answer, and how many there were. Only on spoken answers that have one. */
+  points?: [said: number, of: number];
 }
 
 export interface DrillState {
@@ -204,36 +206,66 @@ export function getDrill() {
 const GOT_IT_GAPS = [4, 10, 21, 45];
 
 /** Missed comes back tomorrow, almost in two days, and correct answers after longer and longer gaps. */
-export function recordAnswer(id: string, topic: string, result: DrillResult) {
+function withAnswer(previous: DrillState, id: string, topic: string, result: DrillResult, points?: [number, number]): DrillState {
   const now = today();
   const active = plan.get();
   const interview = active && topic.startsWith(`${active.track}/`) && active.interview > now ? active.interview : undefined;
-  drill.set((previous) => {
-    const old = previous.cards[id];
-    const sameDay = old !== undefined && now === dayOf(old.at);
-    const streak = result !== 'got' ? 0 : sameDay ? Math.max(1, old.streak) : (old?.streak ?? 0) + 1;
-    let due = now + (result === 'missed' ? 1 : result === 'almost' ? 2 : GOT_IT_GAPS[Math.min(streak, GOT_IT_GAPS.length) - 1]);
-    // Missed earlier today and right at the end of the round: still worth one look tomorrow.
-    if (result === 'got' && sameDay && old.result !== 'got') due = now + 1;
-    if (interview !== undefined && due >= interview) {
-      // Nothing is scheduled for the interview day or later. A weak answer moves to the day before.
-      due = result !== 'got' && interview - 1 > now ? interview - 1 : 0;
-    }
-    const first = sameDay ? firstTry(old) : result;
-    const misses = (old ? missedDays(old) : 0) + (!sameDay && result === 'missed' ? 1 : 0);
-    const log = Object.fromEntries(Object.entries(previous.log).filter(([day]) => Number(day) > now - 60));
-    log[now] = (log[now] ?? 0) + 1;
-    return { cards: { ...previous.cards, [id]: { topic, result, at: Date.now(), due, streak, first, misses } }, log };
-  });
+  const old = previous.cards[id];
+  const sameDay = old !== undefined && now === dayOf(old.at);
+  const streak = result !== 'got' ? 0 : sameDay ? Math.max(1, old.streak) : (old?.streak ?? 0) + 1;
+  let due = now + (result === 'missed' ? 1 : result === 'almost' ? 2 : GOT_IT_GAPS[Math.min(streak, GOT_IT_GAPS.length) - 1]);
+  // Missed earlier today and right at the end of the round: still worth one look tomorrow.
+  if (result === 'got' && sameDay && old.result !== 'got') due = now + 1;
+  if (interview !== undefined && due >= interview) {
+    // Nothing is scheduled for the interview day or later. A weak answer moves to the day before.
+    due = result !== 'got' && interview - 1 > now ? interview - 1 : 0;
+  }
+  const first = sameDay ? firstTry(old) : result;
+  const misses = (old ? missedDays(old) : 0) + (!sameDay && result === 'missed' ? 1 : 0);
+  const log = Object.fromEntries(Object.entries(previous.log).filter(([day]) => Number(day) > now - 60));
+  log[now] = (log[now] ?? 0) + 1;
+  const card: DrillCard = { topic, result, at: Date.now(), due, streak, first, misses };
+  const kept = sameDay ? old.points : points;
+  if (kept) card.points = kept;
+  return { cards: { ...previous.cards, [id]: card }, log };
 }
+
+/** An answer said out loud, with the points the reader ticked if it had a checklist. */
+export function recordAnswer(id: string, topic: string, result: DrillResult, points?: [number, number]) {
+  drill.set((previous) => withAnswer(previous, id, topic, result, points));
+}
+
+const without = (ids: string[]) => (previous: DrillState): DrillState => {
+  const cards = { ...previous.cards };
+  ids.forEach((id) => delete cards[id]);
+  return { ...previous, cards };
+};
 
 /** Drops history of questions that no longer exist. */
 export function forgetCards(ids: string[]) {
-  drill.set((previous) => {
-    const cards = { ...previous.cards };
-    ids.forEach((id) => delete cards[id]);
-    return { ...previous, cards };
-  });
+  drill.set(without(ids));
+}
+
+export function forgetQuick(ids: string[]) {
+  quick.set(without(ids));
+}
+
+/**
+ * Quick questions: the quiz and the code questions, which the site marks. They have a store of their
+ * own because picking an answer proves less than saying one, so plans count spoken answers only.
+ */
+const quick = createStore<DrillState>('mig.quiz', { cards: {}, log: {} });
+
+export function useQuick() {
+  return quick.use();
+}
+
+export function getQuick() {
+  return quick.get();
+}
+
+export function recordQuick(id: string, topic: string, right: boolean) {
+  quick.set((previous) => withAnswer(previous, id, topic, right ? 'got' : 'missed'));
 }
 
 /** Questions of a track that should come back today, the oldest first. */
@@ -418,6 +450,8 @@ export interface Backup {
   done: Record<string, number>;
   lastRead: Record<string, string>;
   drill: DrillState;
+  /** Missing in files saved before the quick quiz existed. */
+  quiz?: DrillState;
   plan: Plan | null;
   /** Missing in files saved before the timed round existed. */
   rounds?: RoundHistory;
@@ -435,6 +469,7 @@ export function createBackup(): Backup {
     done: done.get(),
     lastRead: lastRead.get(),
     drill: drill.get(),
+    quiz: quick.get(),
     plan: plan.get(),
     rounds: rounds.get(),
     path: myPath.get(),
@@ -459,6 +494,7 @@ const isCard = (value: unknown): value is DrillCard =>
   isResult(value.result) &&
   (value.first === undefined || isResult(value.first)) &&
   (value.misses === undefined || isNumber(value.misses)) &&
+  (value.points === undefined || (Array.isArray(value.points) && value.points.length === 2 && value.points.every(isNumber))) &&
   isNumber(value.at) &&
   isNumber(value.due) &&
   isNumber(value.streak);
@@ -529,6 +565,7 @@ export function readBackup(text: string): Backup | null {
   }
   if (!isRecord(data) || data.app !== 'interview-guide' || data.version !== 1) return null;
   const state = isRecord(data.drill) ? data.drill : {};
+  const quizState = isRecord(data.quiz) ? data.quiz : {};
   const settings = isRecord(data.settings) ? data.settings : {};
   return {
     app: 'interview-guide',
@@ -537,6 +574,7 @@ export function readBackup(text: string): Backup | null {
     done: pick(data.done, isNumber),
     lastRead: pick(data.lastRead, (value): value is string => typeof value === 'string'),
     drill: { cards: pick(state.cards, isCard), log: pick(state.log, isNumber) },
+    quiz: { cards: pick(quizState.cards, isCard), log: pick(quizState.log, isNumber) },
     plan: isPlan(data.plan) ? data.plan : null,
     rounds: pick(data.rounds, (value): value is RoundResult[] => Array.isArray(value) && value.length > 0 && value.every(isRound)),
     path: isMyPath(data.path) ? data.path : null,
@@ -558,13 +596,15 @@ export function restoreBackup(backup: Backup) {
     return next;
   });
   lastRead.set((here) => ({ ...backup.lastRead, ...here }));
-  drill.set((here) => {
+  const joined = (saved: DrillState | undefined) => (here: DrillState) => {
     const cards = { ...here.cards };
-    for (const [id, card] of Object.entries(backup.drill.cards)) if (!cards[id] || card.at > cards[id].at) cards[id] = card;
+    for (const [id, card] of Object.entries(saved?.cards ?? {})) if (!cards[id] || card.at > cards[id].at) cards[id] = card;
     const log = { ...here.log };
-    for (const [day, count] of Object.entries(backup.drill.log)) log[day] = Math.max(count, log[day] ?? 0);
+    for (const [day, count] of Object.entries(saved?.log ?? {})) log[day] = Math.max(count, log[day] ?? 0);
     return { cards, log };
-  });
+  };
+  drill.set(joined(backup.drill));
+  quick.set(joined(backup.quiz));
   rounds.set((here) => {
     const next = { ...here };
     for (const [topic, saved] of Object.entries(backup.rounds ?? {})) {
