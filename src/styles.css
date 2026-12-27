@@ -1341,6 +1341,15 @@ pre {
   color: var(--ink-inverse);
 }
 
+/* Dark mode: the deep blue and the light phone bar are unreadable on a dark page. */
+.dark :is(.section-eyebrow, .home-fact-mark, .home-benefit-icon, .phone-question-meta span:first-child),
+.dark .wide-feature:not(.wide-feature--night, .wide-feature--spotlight) .wide-feature-arrow {
+  color: var(--color-brand-200);
+}
+.dark .phone-island {
+  background: oklch(0.08 0.015 275);
+}
+
 @media (max-width: 760px) {
   .home-hero {
     grid-template-columns: minmax(0, 1fr);
