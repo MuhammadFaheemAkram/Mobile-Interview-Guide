@@ -217,7 +217,7 @@ Application-level retries (backoff on 503 and 429, honour `Retry-After`) belong 
 
 ### Certificate pinning (brief)
 
-`CertificatePinner` makes OkHttp reject TLS connections whose certificate chain does not include one of the given **SPKI SHA-256 hashes** for a host. It defends against a compromised or mis-issued CA, at the operational cost of bricking networking if certificates rotate without the app knowing. Always pin at least two keys (current and backup), preferably intermediate or your own CA keys rather than the leaf, and have a kill switch or a release plan. The platform alternative is a `<pin-set>` with an expiration in the network security config. On Android 17, Certificate Transparency checks are on by default for apps targeting API 37. Android Security owns the full discussion.
+`CertificatePinner` makes OkHttp reject TLS connections whose certificate chain does not include one of the given **SPKI SHA-256 hashes** for a host. It defends against a compromised or mis-issued CA, at the operational cost of bricking networking if certificates rotate without the app knowing. By default don't pin: Google advised on 10 December 2026 to drop pinning, and to avoid pinning root or intermediate certificates, because certificate authorities are changing their keys for post-quantum security. If a rule demands it, pin public keys you control plus at least one backup, with an expiry and a way to turn it off. The platform alternative is a `<pin-set>` with an expiration in the network security config. On Android 17, Certificate Transparency checks are on by default for apps targeting API 37. Android Security owns the full discussion.
 
 ### Logging and observability
 
@@ -664,7 +664,7 @@ MockWebServer runs a real HTTP server on localhost, so the whole stack (Retrofit
 > Forgetting to `close()` a `Response` (in an interceptor that inspects and then retries, or when reading a `ResponseBody` manually) leaks the connection; OkHttp logs "A connection to ... was leaked" and the pool slowly runs out. Use `use { }` on bodies and close responses you discard.
 
 > [!TRAP]
-> **"Certificate pinning is a free security win."** A pin on a leaf certificate breaks every installed app version when the certificate rotates. Pin keys you control (with a backup pin), plan rotation and an escape hatch, and remember that on Android 17 Certificate Transparency is already on by default for apps targeting 37.
+> **"Certificate pinning is a free security win."** A pin on a leaf certificate breaks every installed app version when the certificate rotates. A pin on a CA's intermediate breaks when the CA changes it. By default don't pin. If a rule demands it, pin keys you control (with a backup pin), plan rotation and an escape hatch, and remember that on Android 17 Certificate Transparency is already on by default for apps targeting 37.
 
 ## Interview questions
 
@@ -760,7 +760,7 @@ Download: `@Streaming` with `ResponseBody`, then copy `body.source()` to a file 
 
 Pinning makes the client accept a server only if its certificate chain contains a public key whose SHA-256 hash is in a pin list (`CertificatePinner` in OkHttp, or `<pin-set>` in the network security config). It protects against attacks with certificates mis-issued by a trusted CA or a user-installed CA.
 
-The risk is operational: if the server's keys change to ones not pinned, every installed app version loses connectivity until users update. Mitigations: pin intermediate or own CA keys rather than leaves, always include backup pins, use the network security config's `expiration`, coordinate rotation with the backend, and consider whether Certificate Transparency (on by default for apps targeting Android 17) plus the platform trust store already meets the threat model. Android Security goes deeper.
+The risk is operational: if the server's keys change to ones not pinned, every installed app version loses connectivity until users update. So by default I don't pin. Certificate Transparency (on by default for apps targeting Android 17) and the platform trust store cover most of the threat, and Google advises against pinning since December 2026, because CAs are changing their keys for post-quantum security. If a rule or contract demands it, I pin public keys we control plus a backup, never a CA's intermediate, use the network security config's `expiration`, coordinate rotation with the backend, and plan how to turn it off. Android Security goes deeper.
 
 ### Q16. How do you test networking code?
 
@@ -908,4 +908,4 @@ For each requirement, say whether it belongs in an application interceptor, a ne
 - `read` and `write` timeouts are per I/O operation; use `callTimeout` or `withTimeout` for a real deadline.
 - Token refresh: interceptor adds the token, `Authenticator` handles 401 with a lock, a "token changed" check, a synchronous refresh on a separate client, a retry cap, and sign-out only when the refresh token is rejected.
 - Retry only idempotent requests or ones with idempotency keys; prefer repository-level retries with coroutines and WorkManager for retries that must outlive the screen.
-- Pin keys with backups and a rotation plan, log bodies only in debug with redaction, measure with `EventListener`, test with MockWebServer.
+- Don't pin by default; if a rule demands it, pin your own keys with a backup, an expiry and a rotation plan. Log bodies only in debug with redaction, measure with `EventListener`, test with MockWebServer.

@@ -455,7 +455,7 @@ The business case is real. Laws such as the European Accessibility Act now apply
 I use OWASP MASVS as the checklist structure and focus on what the client actually controls.
 
 - **Data at rest**: tokens and secrets in the Keychain with an appropriate accessibility class such as `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`; sensitive files with Data Protection; nothing sensitive in `UserDefaults`, logs, screenshots in the app switcher or crash reports.
-- **Data in transit**: App Transport Security without broad exceptions; certificate or public key pinning only where the risk justifies it, with backup pins and a remote way to disable it.
+- **Data in transit**: App Transport Security without broad exceptions; no pinning by default, and where a contract or regulator demands it, your own public keys with a backup pin and a remote way to disable it.
 - **Authentication**: biometrics through `LocalAuthentication` backed by a Keychain item with access control, never a boolean in memory; short-lived access tokens and refresh handled carefully.
 - **Integrity**: App Attest and DeviceCheck verified on the server for high-value actions. Jailbreak checks are a weak signal, not a defence.
 - **Input**: deep links and universal links treated as untrusted input, with no sensitive action executed directly from a link.

@@ -57,7 +57,7 @@ Keychain items are shared only through **keychain access groups** (`keychain-acc
 
 **CryptoKit** (iOS 13+) gives safe, Swift-native primitives: `SHA256`, `HMAC`, `AES.GCM`, `ChaChaPoly`, `P256`/`Curve25519` signing and key agreement, and `HKDF`. Its API makes the common mistakes hard: authenticated encryption by default, random nonces, no raw ECB mode.
 
-`SecureEnclave.P256.Signing.PrivateKey` and `SecureEnclave.P256.KeyAgreement.PrivateKey` create keys **inside** the Secure Enclave. The app only gets an opaque `dataRepresentation`, an encrypted blob only that device's enclave can use, which you store in the Keychain. Signing requests go into the enclave, optionally gated by biometrics through the key's access control. This is how you build device binding: the server stores the public key and later verifies signatures, so a copied refresh token alone is not enough.
+`SecureEnclave.P256.Signing.PrivateKey` and `SecureEnclave.P256.KeyAgreement.PrivateKey` create keys **inside** the Secure Enclave. The app only gets an opaque `dataRepresentation`, an encrypted blob only that device's enclave can use, which you store in the Keychain. Since iOS 26 the same namespace also has post-quantum keys: `MLDSA65` and `MLDSA87` for signing, `MLKEM768` and `MLKEM1024` for key exchange. Signing requests go into the enclave, optionally gated by biometrics through the key's access control. This is how you build device binding: the server stores the public key and later verifies signatures, so a copied refresh token alone is not enough.
 
 ### App Transport Security
 
@@ -84,15 +84,17 @@ Normal TLS trusts any certificate that chains to one of the roots in the device'
 | --- | --- | --- |
 | Leaf certificate | The exact server certificate | Breaks on every renewal; avoid |
 | Leaf public key (SPKI hash) | The server's key | Survives renewal if the key is reused; breaks if ops generate a new key |
-| Intermediate or CA public key | Your CA's issuing key | Survives leaf rotation; breaks if you change CA |
-| Several pins including a backup | Current plus a pre-generated backup key or second CA | Safe rotation path |
+| Intermediate or CA public key | Your CA's issuing key | Survives leaf rotation; breaks if you change CA, or if the CA changes its key, as many do now; avoid |
+| Several pins including a backup | Your current key plus your pre-generated backup key | Safe rotation path |
 
 Two implementations:
 
 1. **`NSPinnedDomains`** in `Info.plist` (iOS 14+): ATS enforces pins on SPKI SHA-256 hashes (`NSPinnedCAIdentities` or `NSPinnedLeafIdentities`). No code, and it covers every `URLSession` request to that domain, but changing pins needs an app update. Test `WKWebView` separately: it has had bugs where these pins were ignored.
-2. **`URLSessionDelegate`**: handle the server trust challenge, run normal evaluation, then compare the chain's keys against pins. More code, but pins can be logged, reported, or relaxed by a signed remote config.
+2. **`URLSessionDelegate`**: handle the server trust challenge, run normal evaluation, then compare the chain's keys against pins. More code, but failures can be reported, and pins can expire or be switched off by a signed remote config.
 
 Pinning protects users from interception. It does not stop someone from reverse engineering your API on their own jailbroken device, because they can disable pinning there.
+
+**By default, don't pin.** Google advised on 10 December 2026 to drop pinning, and to avoid pinning root or intermediate certificates, because certificate authorities are changing their keys for post-quantum security. If a rule or a contract demands it, pin public keys you control plus at least one backup, with an expiry, and a plan to turn it off. `NSPinnedDomains` has no expiry date, so an expiry and an off switch need the delegate.
 
 ### Data Protection classes for files
 
@@ -131,7 +133,9 @@ sequenceDiagram
   Server->>Server: "Verify signature and increasing counter"
 ```
 
-Use it on high-value endpoints (sign-up, login, promo redemption, payouts), roll it out gradually because attestation calls are rate-limited, handle unsupported devices and simulators, and treat failures as risk signals.
+Use it on high-value endpoints (sign-up, login, promo redemption, payouts), roll it out gradually because attestation calls are rate-limited, handle unsupported devices and simulators, and treat failures as risk signals. It also works on macOS 27.
+
+From iOS 27 the authenticator data also carries the bundle version and a **launch validation category**, so the server can spot an App Store app that claims to be a TestFlight build. Your server can also send the stored receipt to Apple and get a **fraud metric**: roughly how many keys that device attested in the last 30 days. It finds one phone attesting for many fake accounts. Apple advises not to block on it alone.
 
 **DeviceCheck** (`DCDevice`) is older and simpler: the app gets a token, and your server can read and set **two bits per device** with Apple that survive reinstalls, for example "this device already claimed the free trial".
 
@@ -304,14 +308,14 @@ struct DeviceKey {
         <dict>
             <key>NSIncludesSubdomains</key>
             <true/>
-            <key>NSPinnedCAIdentities</key>
+            <key>NSPinnedLeafIdentities</key>
             <array>
-                <!-- Current issuing CA key -->
+                <!-- Our server's key pair; certificate renewals reuse it -->
                 <dict>
                     <key>SPKI-SHA256-BASE64</key>
                     <string>r/mIkG3eEpVdm+u/ko/cwxzOMo1bk4TyHIlByibiA5E=</string>
                 </dict>
-                <!-- Backup: a second CA we can switch to without an app update -->
+                <!-- Our offline backup key: the server can switch without an app update -->
                 <dict>
                     <key>SPKI-SHA256-BASE64</key>
                     <string>YLh1dUR9y6Kja30RrAn7JKnbQG/uEtLMkBgFF2Fuihg=</string>
@@ -322,7 +326,7 @@ struct DeviceKey {
 </dict>
 ```
 
-The pin values here are placeholders. Compute real ones from your CA's certificate with `openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64`.
+The pin values here are placeholders. Compute the first from your server's certificate with `openssl x509 -pubkey -noout | openssl pkey -pubin -outform der | openssl dgst -sha256 -binary | base64`. For the backup, which has no certificate yet, start with `openssl pkey -in backup.key -pubout -outform der` and the same last two steps.
 
 ### Public-key pinning in a URLSessionDelegate
 
@@ -334,10 +338,12 @@ import Security
 final class PinningDelegate: NSObject, URLSessionDelegate, Sendable {
     private let pinnedHosts: Set<String>
     private let pins: Set<String> // base64 SHA-256 of SubjectPublicKeyInfo
+    private let pinsExpire: Date  // from then on, only the system's normal checks
 
-    init(pinnedHosts: Set<String>, pins: Set<String>) {
+    init(pinnedHosts: Set<String>, pins: Set<String>, pinsExpire: Date) {
         self.pinnedHosts = pinnedHosts
         self.pins = pins
+        self.pinsExpire = pinsExpire
     }
 
     func urlSession(
@@ -347,6 +353,7 @@ final class PinningDelegate: NSObject, URLSessionDelegate, Sendable {
         let space = challenge.protectionSpace
         guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
               pinnedHosts.contains(space.host),
+              Date.now < pinsExpire,
               let trust = space.serverTrust
         else { return (.performDefaultHandling, nil) }
 
@@ -379,7 +386,7 @@ final class PinningDelegate: NSObject, URLSessionDelegate, Sendable {
         case (kSecAttrKeyTypeRSA as String, 2048):
             header = [0x30, 0x82, 0x01, 0x22, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86,
                       0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x82, 0x01, 0x0f, 0x00]
-        case (kSecAttrKeyTypeRSA as String, 4096): // common for CA keys
+        case (kSecAttrKeyTypeRSA as String, 4096):
             header = [0x30, 0x82, 0x02, 0x22, 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86,
                       0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00, 0x03, 0x82, 0x02, 0x0f, 0x00]
         case (kSecAttrKeyTypeECSECPrimeRandom as String, 256):
@@ -399,7 +406,11 @@ final class PinningDelegate: NSObject, URLSessionDelegate, Sendable {
 // Usage: the session retains its delegate until invalidated.
 let session = URLSession(
     configuration: .default,
-    delegate: PinningDelegate(pinnedHosts: ["api.example.com"], pins: ["r/mIkG3e..."]),
+    delegate: PinningDelegate(
+        pinnedHosts: ["api.example.com"],
+        pins: ["r/mIkG3e...", "YLh1dUR9..."], // our server key and our backup key
+        pinsExpire: Date(timeIntervalSince1970: 1_830_211_200) // 31 December 2027
+    ),
     delegateQueue: nil
 )
 ```
@@ -591,7 +602,7 @@ In UIKit, do the same in `sceneWillResignActive(_:)` by adding a cover view and 
 > "Pinning protects our API from scrapers." Pinning protects legitimate users on hostile networks. The scraper controls their own device and disables pinning, or calls the API from a script with no pinning at all. API abuse is handled by authentication, rate limits, App Attest and server-side anomaly detection.
 
 > [!WARNING]
-> Pinning only the leaf certificate, with no backup pin and no way to relax it, has taken real apps offline on certificate renewal day for every installed version at once. Pin CA or intermediate keys, include a backup, agree a rotation runbook with the backend team, and make pinning failures visible in telemetry.
+> Pinning only the leaf certificate, with no backup pin and no way to relax it, has taken real apps offline on certificate renewal day for every installed version at once. A pin on the CA's intermediate fails the same way when the CA changes it. By default don't pin. If a rule demands it, pin your own keys plus a backup, set an expiry, agree a rotation runbook with the backend team, and make pinning failures visible in telemetry.
 
 > [!TRAP]
 > "Our logs are private because `os_log` redacts." Only dynamic strings and objects are private by default. A developer who adds `privacy: .public` to debug an issue and forgets to remove it leaks data into every sysdiagnose. Review logging in code review like any other data flow, and ban `print` in release code with a lint rule.
@@ -618,7 +629,7 @@ Store the secret as a Keychain item with an access control created with `kSecAtt
 
 ### Q5. What is the Secure Enclave and when do you use it directly?
 
-It is a separate secure coprocessor with its own boot and memory encryption. It stores keys that never leave it, performs biometric matching, and protects Data Protection class keys. You use it directly through CryptoKit's `SecureEnclave.P256` types or `kSecAttrTokenIDSecureEnclave` in `SecKeyCreateRandomKey` when you need a **non-exportable private key**: device binding, signing requests or challenges, or a key that unwraps local data only after biometrics. You store the encrypted key blob in the Keychain and send the public key to your server. Limits: P-256 keys in the classic APIs, no export or backup (a new device needs a new key and re-enrolment), and the simulator is no substitute for testing on a real device.
+It is a separate secure coprocessor with its own boot and memory encryption. It stores keys that never leave it, performs biometric matching, and protects Data Protection class keys. You use it directly through CryptoKit's `SecureEnclave.P256` types or `kSecAttrTokenIDSecureEnclave` in `SecKeyCreateRandomKey` when you need a **non-exportable private key**: device binding, signing requests or challenges, or a key that unwraps local data only after biometrics. You store the encrypted key blob in the Keychain and send the public key to your server. The enclave's only elliptic curve is P-256. Since iOS 26, CryptoKit also offers post-quantum enclave keys, ML-DSA-65 and 87 and ML-KEM-768 and 1024. Limits: no export or backup (a new device needs a new key and re-enrolment), and the simulator is no substitute for testing on a real device.
 
 ### Q6. What does App Transport Security enforce, and how do you handle a domain that cannot meet it?
 
@@ -626,9 +637,9 @@ ATS requires HTTPS with TLS 1.2 or later, forward-secret ciphers and strong cert
 
 ### Q7. Should your app use certificate pinning? How would you implement it?
 
-It depends on the threat model. Pinning protects users against interception through a rogue or user-installed root CA, which matters for banking, health and high-value accounts. Its cost is outage risk on certificate changes.
+By default no. Pinning protects users against interception through a rogue or user-installed root CA. Its cost is an outage of every installed version when a pinned key changes. Google advised on 10 December 2026 to drop pinning, and to avoid pinning root or intermediate certificates, because certificate authorities are changing their keys for post-quantum security. Apple also says to avoid it in most cases.
 
-If yes: I pin **SPKI hashes of the CA or intermediate keys**, with at least one backup pin (a second CA or a pre-generated key), agreed with the backend and infrastructure teams in a rotation runbook. The simplest implementation is `NSPinnedDomains` in `Info.plist` (iOS 14+), which ATS enforces for every request to that domain. When I need telemetry or a remote relaxation path, I use a `URLSessionDelegate` that runs normal trust evaluation first and then checks the chain's public keys against the pin set, reporting failures. I never replace normal evaluation with pin checks alone.
+If a rule or a contract demands it, for example in banking: I pin **SPKI hashes of keys we control**, the server's key pair and at least one backup pair kept offline, agreed with the backend and infrastructure teams in a rotation runbook. The simplest implementation is `NSPinnedDomains` in `Info.plist` (iOS 14+), which ATS enforces for every request to that domain. It has no expiry, though. For an expiry date, telemetry or a remote off switch, I use a `URLSessionDelegate` that runs normal trust evaluation first and then checks the chain's public keys against the pin set, reporting failures. I never replace normal evaluation with pin checks alone.
 
 ### Q8. Explain Data Protection classes and a bug they can cause.
 
@@ -640,7 +651,7 @@ As a gate, not very; as a signal, moderately. Checks for known files, sandbox es
 
 ### Q10. What is App Attest and how does the server use it?
 
-App Attest lets the app create a hardware-backed key in the Secure Enclave and get Apple to attest that the key belongs to a genuine instance of your app (by App ID) on a genuine device. The server sends a one-time challenge, the app calls `attestKey` with its hash, and the server verifies Apple's certificate chain, the App ID hash, the challenge and stores the public key. Later requests carry **assertions**, signatures over a hash of the request with an increasing counter, which the server verifies to block replay. I enable it on high-value endpoints, roll it out gradually because of rate limits, handle unsupported cases, and treat failure as a risk signal. DeviceCheck is different: two bits per device stored by Apple for flags like "trial used".
+App Attest lets the app create a hardware-backed key in the Secure Enclave and get Apple to attest that the key belongs to a genuine instance of your app (by App ID) on a genuine device. The server sends a one-time challenge, the app calls `attestKey` with its hash, and the server verifies Apple's certificate chain, the App ID hash, the challenge and stores the public key. Later requests carry **assertions**, signatures over a hash of the request with an increasing counter, which the server verifies to block replay. From iOS 27 the data also names the bundle version and the launch validation category, and macOS 27 is supported. For fraud, the server can ask Apple roughly how many keys a device attested in 30 days. I enable it on high-value endpoints, roll it out gradually because of rate limits, handle unsupported cases, and treat failure as a risk signal. DeviceCheck is different: two bits per device stored by Apple for flags like "trial used".
 
 ### Q11. How do you keep sensitive data out of logs and crash reports?
 
@@ -733,21 +744,21 @@ Your app pins the SPKI hash of your current intermediate CA through `NSPinnedDom
 
 #### Solution
 
-1. **Now**: get the new CA's intermediate public key (or generate the CSR key in advance), compute its SPKI hash, and ship an app version that pins **both** the old and new intermediate keys.
-2. **Monitor adoption**: track the share of active users on versions that include the new pin, through analytics by app version.
-3. **Enforce a minimum version** a few weeks before the switch for versions that only pin the old CA: a soft update prompt first, then a hard gate served by remote config, with a fallback message.
-4. **Switch**: infrastructure deploys certificates from the new CA. Versions with both pins keep working.
-5. **Clean up**: in a later release, remove the old pin and add the next backup pin, so there is always a spare.
-6. **Safety net**: telemetry for pin failures by version and a delegate-based or remotely configurable escape hatch for emergencies, because `NSPinnedDomains` alone cannot be changed without an update.
+1. **Now**: ask whether a rule still demands the pin. If not, ship a version without it and go on with step 2. If yes, don't pin the new intermediate, because that CA can change it too. Generate two key pairs yourselves, one for the server and an offline backup, and get a certificate for the first from the **current** CA. Old versions still work, as long as the same intermediate signs it: check that first. Then ship a version that pins only your two keys, through `NSPinnedLeafIdentities`.
+2. **Monitor adoption**: track the share of active users on versions without the old pin, through analytics by app version.
+3. **Enforce a minimum version** a few weeks before the switch for versions that still pin the old CA: a soft update prompt first, then a hard gate served by remote config, with a fallback message.
+4. **Switch**: infrastructure deploys a certificate from the new CA for the **same** server key. Versions that pin your keys keep working.
+5. **Later rotations**: move the server to the backup key when you decide to, and add the next backup pin in the following release, so there is always a spare.
+6. **Safety net**: telemetry for pin failures by version, and a delegate-based version with an expiry date and a remote off switch, because `NSPinnedDomains` alone cannot be changed without an update.
 
 ## Recap
 
 - Start from a threat model; the platform gives sandboxing, code signing, Data Protection and the Secure Enclave, and the server owns trust.
 - Secrets go in the Keychain with the right accessibility; nothing secret in plists, `UserDefaults`, the bundle or logs.
 - Biometrics protect secrets only through `SecAccessControl` such as `.biometryCurrentSet`, never through an `evaluatePolicy` boolean.
-- CryptoKit for primitives; Secure Enclave keys for non-exportable device binding.
+- CryptoKit for primitives; Secure Enclave keys for non-exportable device binding, P-256 or, since iOS 26, post-quantum.
 - ATS on by default; narrow per-domain exceptions only.
-- Pin CA or intermediate SPKI hashes with backups, via `NSPinnedDomains` or a `URLSessionDelegate`, with a rotation runbook.
+- By default don't pin. If a rule demands it, pin SPKI hashes of keys you control plus a backup, with a rotation runbook. `NSPinnedDomains` needs no code; an expiry and an off switch need a `URLSessionDelegate`.
 - Data Protection classes control availability while locked; background code needs a less strict class.
 - Jailbreak detection and obfuscation are signals and speed bumps; App Attest and DeviceCheck feed server risk decisions.
 - `os.Logger` redacts dynamic strings by default; cover screens before the app switcher snapshot.

@@ -886,7 +886,7 @@ No. Bytecode can be disassembled and strings are readable. Keep secrets server-s
 
 ### Q166. Security: Should you pin certificates?
 
-When the threat model justifies it (finance, health), with backup pins and a rotation plan, because a wrong pin bricks networking until a store update ships. Otherwise rely on standard TLS.
+By default no: rely on standard TLS. A wrong pin bricks networking until a store update ships, and certificate authorities are changing their keys. If a rule or contract demands it, pin public keys you control plus a backup, with an expiry and a rotation plan.
 
 ### Q167. Security: How do you protect high-value APIs from tampered apps?
 

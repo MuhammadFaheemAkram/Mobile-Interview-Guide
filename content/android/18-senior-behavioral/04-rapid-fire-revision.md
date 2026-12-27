@@ -509,7 +509,7 @@ Explicit and `FLAG_IMMUTABLE` by default (a mutability flag is required since AP
 
 ### Q63. Fundamentals: Deep link or App Link?
 
-A custom scheme or unverified web link can be claimed by any app. An App Link uses `autoVerify` and an `assetlinks.json` on your HTTPS domain with the Play app signing certificate fingerprint; on Android 12+ unverified web links open in the browser.
+A custom scheme or unverified web link can be claimed by any app. An App Link uses `autoVerify` and an `assetlinks.json` on your HTTPS domain with every app signing fingerprint that Play Console lists; on Android 12+ unverified web links open in the browser.
 
 ### Q64. Fundamentals: What does package visibility restrict?
 
@@ -1136,7 +1136,7 @@ In the Android Keystore: on devices with a TEE or StrongBox the keys are hardwar
 
 ### Q217. Security: How do you secure network traffic?
 
-HTTPS only (cleartext is blocked by default since target API 28), a network security config for trust and debug overrides, certificate pinning with backup pins and a rotation plan where the risk justifies it, and Certificate Transparency, on by default for apps targeting Android 17.
+HTTPS only (cleartext is blocked by default since target API 28), a network security config for trust and debug overrides, and Certificate Transparency, on by default for apps targeting Android 17. No certificate pinning by default; if a rule demands it, pin keys you control plus a backup, with an expiry.
 
 ### Q218. Security: How do you know the request comes from your genuine app?
 

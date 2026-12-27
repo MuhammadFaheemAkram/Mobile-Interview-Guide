@@ -56,7 +56,7 @@ A Flutter release build contains AOT-compiled Dart code plus assets. Strings, UR
 TLS is the baseline. On top of it:
 
 - **Platform network config**: Android's Network Security Configuration and iOS App Transport Security block cleartext traffic and can restrict trusted certificate authorities. They apply to native networking stacks. Dart's `dart:io` `HttpClient` has its own TLS stack, so platform config does not apply to it automatically; packages like `cupertino_http` and `cronet_http` route Dart HTTP through the native stacks and inherit platform settings.
-- **Certificate pinning**: the app accepts only specific certificates or public keys for your domains, defeating attackers who install a custom root CA. Pinning the **public key (SPKI hash)** of your CA or intermediate, with backup pins, is more robust than pinning a leaf certificate. Its big cost is operational: if certificates rotate unexpectedly and the pins do not match, every installed version of the app loses network access until users update.
+- **Certificate pinning**: the app accepts only specific certificates or public keys for your domains, defeating attackers who install a custom root CA. **By default, don't pin.** Google advised on 10 December 2026 to drop pinning, and to avoid pinning root or intermediate certificates, because certificate authorities are changing their keys for post-quantum security. If a rule or a contract demands it, pin public keys you control plus at least one backup, with an expiry, and a plan to turn it off. The big cost of pinning is operational: if the server's key changes and no pin matches, every installed version of the app loses network access until users update.
 
 ### App attestation
 
@@ -179,7 +179,7 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
 
-/// Trust only our CA certificates bundled as assets, not the device trust store.
+/// Trust only our own private CAs, bundled as assets, not the device trust store.
 Future<http.Client> pinnedClient() async {
   final context = SecurityContext(withTrustedRoots: false);
   for (final asset in ['assets/certs/primary_ca.pem', 'assets/certs/backup_ca.pem']) {
@@ -195,7 +195,7 @@ Future<http.Client> pinnedClient() async {
 }
 ```
 
-This pins to your own CA set, which survives leaf certificate rotation. If you use `cupertino_http` or `cronet_http`, configure pinning natively instead: `NSPinnedDomains` in `Info.plist` on iOS and a `pin-set` with an expiration date in Android's network security config.
+This fits a server whose certificate comes from a private CA that you run, so you control both CA keys, and it survives leaf certificate rotation. Don't bundle a public CA's root or intermediate: that CA can change it without asking you. If you use `cupertino_http` or `cronet_http`, configure pinning natively instead: `NSPinnedDomains` in `Info.plist` on iOS and a `pin-set` with an expiration date in Android's network security config, with your own server key and a backup key.
 
 ### Blocking screenshots on Android
 
@@ -309,7 +309,7 @@ DeepLinkAction? parseDeepLink(Uri uri) {
 > "We use certificate pinning, so our API is protected from abuse." Pinning protects users from interception on hostile networks. It does not stop an attacker from calling your API from their own script, or from disabling pinning on their own rooted device with a hooking tool. API abuse is handled server-side: authentication, rate limiting, attestation and anomaly detection.
 
 > [!WARNING]
-> Pinning to a leaf certificate without backup pins and without a plan for rotation has caused real outages where every installed version of an app stopped working at once. Pin to CA or intermediate keys, include backup pins, set expirations where the platform supports them, and have a remote way to relax pinning.
+> Pinning to a leaf certificate without backup pins and without a plan for rotation has caused real outages where every installed version of an app stopped working at once. A pin on a public CA's intermediate fails the same way when the CA changes it. By default don't pin. If a rule demands it, pin keys you control, include a backup, set expirations where the platform supports them, and have a remote way to turn pinning off.
 
 > [!TRAP]
 > "`debugPrint` is stripped in release, so logging tokens is fine during development." `print` and `debugPrint` still run in release builds, and Android logs can be read over USB or by privileged apps. Use a logger that drops sensitive levels in release and never logs tokens, passwords, full card numbers, precise locations or personal data.
@@ -341,7 +341,9 @@ No. dart-define values are compile-time constants embedded in the snapshot. They
 
 ### Q6. Should you implement certificate pinning?
 
-It depends on the threat model and the team's operational maturity. Pinning protects users against interception through a compromised or user-installed CA, which matters for banking, health and high-value accounts. Its cost is outage risk: a mismatch after certificate rotation breaks every installed version until users update. If I implement it, I pin **public keys of the CA or intermediate**, include backup pins, coordinate certificate changes with the backend team through a runbook, use platform configuration where possible (`NSPinnedDomains`, Android network security config with an expiration), and keep a remote kill switch. For many consumer apps, TLS plus platform defaults plus server-side controls is the better trade-off.
+By default no. Pinning protects users against interception through a compromised or user-installed CA. Its cost is outage risk: a mismatch after a key change breaks every installed version until users update. Google advised on 10 December 2026 to drop pinning, and to avoid pinning root or intermediate certificates, because certificate authorities are changing their keys for post-quantum security.
+
+If a rule or a contract demands it, for example in banking, I pin **public keys that we control**, include a backup, coordinate certificate changes with the backend team through a runbook, use platform configuration where possible (`NSPinnedDomains`, Android network security config with an expiration), and keep a remote kill switch. For most apps, TLS plus platform defaults plus server-side controls is the better trade-off.
 
 ### Q7. What are Play Integrity and App Attest, and how do you use them?
 
@@ -376,7 +378,7 @@ Classify data first: what is personal, what is sensitive. Then: a logging facade
 - Nothing in the binary is secret, including dart-define values and obfuscated code.
 - Keychain and Keystore through `flutter_secure_storage` for small secrets; access tokens in memory.
 - Valuable third-party keys stay on the backend behind an authenticated proxy.
-- Pin CA or intermediate public keys with backups and a remote kill switch, or not at all.
+- By default don't pin. If a rule demands it, pin public keys you control plus a backup, with an expiry and a remote kill switch.
 - Play Integrity and App Attest are server-side risk signals, not absolute gates.
 - OAuth 2 with PKCE in the system browser; refresh rotation and single-flight refresh.
 - Bind biometrics to OS-protected keys for anything valuable.

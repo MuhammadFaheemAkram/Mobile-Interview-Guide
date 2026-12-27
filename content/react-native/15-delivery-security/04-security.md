@@ -26,7 +26,7 @@ Two other wrong beliefs are common: that Hermes bytecode hides secrets, and that
 Storage libraries, environment configuration and update channels each have their own topic.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** the platform side is what you already know: the same Keychain, Secure Enclave and ATS. The application layer differs. A Flutter release build ships Dart compiled to machine code, which is harder (not impossible) to read. A React Native release build ships Hermes bytecode, with a readable string table and public disassemblers. Treat the JS bundle like a web page's source.
+> **Coming from Flutter or iOS:** the platform side is what you already know: the same Keychain, Secure Enclave and ATS. The application layer differs. A Flutter release build ships Dart compiled to machine code, which is harder (not impossible) to read. A React Native release build ships Hermes bytecode, with a readable string table and public decompilers. Treat the JS bundle like a web page's source.
 
 ## How it works under the hood
 
@@ -65,7 +65,7 @@ Anyone can download an APK (or decrypt an IPA from a jailbroken device), unzip i
 
 1. **The string table.** Every string literal in your code (API base URLs, keys, feature flag names, error messages, GraphQL queries) is stored in a table. Running `strings` on the file shows most of them in seconds.
 2. **Function and property names.** Minification shortens local variable names, but object property names, many function names and module paths survive.
-3. **The program logic.** Tools such as `hermes-dec` disassemble the bytecode and produce pseudo-code. It is not valid JavaScript yet and does not rebuild loops and conditions, but a motivated reader can follow the logic. Tools lag behind new bytecode versions, which is a delay, not protection.
+3. **The program logic.** Tools such as `hermes-dec` disassemble the bytecode and produce pseudo-code. In 2026 some community decompilers go further and rebuild loops, conditions, classes and async functions as readable JavaScript. Tools can lag behind new bytecode versions, which is a delay, not protection.
 
 The conclusion is not "React Native is insecure". Native binaries are also readable with Ghidra, Hopper or jadx. The conclusion is that **the bundle cannot hold secrets**, and any check that runs only on the client can be removed.
 
@@ -119,7 +119,7 @@ Then:
 There are two ways to "protect with Face ID":
 
 1. **Boolean gate.** Call `LocalAuthentication.authenticateAsync()` and, if it returns `success: true`, read the token from storage. An attacker with Frida hooks the function to return success. The token was readable all along.
-2. **Key-bound access.** Store the secret with an access control that requires biometry (`requireAuthentication: 'biometry'` in `expo-secure-store`, `true` before SDK 59, or an access control such as `BIOMETRY_CURRENT_SET` in `react-native-keychain`). The operating system releases the item only after a successful biometric check, inside the Secure Enclave or Keystore. Hooking JavaScript does not help, because the data never left the secure hardware without the check.
+2. **Key-bound access.** Store the secret with an access control that requires biometry (`requireAuthentication: true` in `expo-secure-store`, `'biometry'` from SDK 59, which is in beta, or an access control such as `BIOMETRY_CURRENT_SET` in `react-native-keychain`). The operating system releases the item only after a successful biometric check, inside the Secure Enclave or Keystore. Hooking JavaScript does not help, because the data never left the secure hardware without the check.
 
 For high-value actions (payments, changing a payout account) the strongest pattern is a **server challenge signed by a hardware-backed key** that requires biometry. The server verifies the signature with the public key registered at enrolment. This also proves the request came from the enrolled device.
 
@@ -137,7 +137,7 @@ React Native's `fetch` and `XMLHttpRequest` (and so axios) run on the platform s
 
 Normal TLS trusts any certificate signed by any CA in the device's trust store. **Pinning** adds a check: the server's certificate chain must contain a key you expect. It defends against a rogue or compromised CA and against a user-installed proxy CA on that device.
 
-Pin the **public key** (the SHA-256 hash of the Subject Public Key Info, SPKI), not the whole certificate, because a certificate can be renewed with the same key. Always ship **at least two pins**: the current key and a backup key whose private half is stored offline. Pin intermediate CA keys only if you accept that a CA change breaks the app.
+Pin the **public key** (the SHA-256 hash of the Subject Public Key Info, SPKI), not the whole certificate, because a certificate can be renewed with the same key. Always ship **at least two pins**: the current key and a backup key whose private half is stored offline. Don't pin a CA's root or intermediate keys, because the CA can change them without asking you.
 
 Options in React Native:
 
@@ -153,7 +153,7 @@ Two traps specific to React Native:
 - Pinning covers only traffic that goes through the platform stack your configuration touches. Native SDKs (analytics, payments, maps) that bring their own HTTP clients are **not** pinned by a JS library. WebViews are not pinned either. Expo replaces the global `fetch` with its own implementation since SDK 56, and the library's README does not mention it, so prove coverage with a deliberately wrong pin on both platforms.
 - With Expo development builds, the dev client's network inspector can interfere with pinning on iOS; test pinning in a release-like build.
 
-**Should you pin at all?** It is a trade-off. Pinning protects against a narrow but real threat, and it can **brick the app** if your server key changes without a matching release. Many large apps now rely on standard validation instead, helped by Certificate Transparency, which Apple platforms enforce for publicly trusted certificates and Android enables by default for apps targeting Android 17. A senior answer: pin when the threat model includes targeted interception (banking, payments, health, enterprise apps in hostile networks), pin public keys with a backup, set an expiry so an old app fails open rather than failing forever, monitor pin failures, and have a runbook for rotation. Otherwise rely on TLS plus ATS and network security config.
+**Should you pin at all?** By default, no. Pinning protects against a narrow but real threat, and it can **brick the app** if your server key changes without a matching release. Google advised on 10 December 2026 to drop pinning, and to avoid pinning root or intermediate certificates, because certificate authorities are changing their keys for post-quantum security. Many large apps now rely on standard validation instead, helped by Certificate Transparency, which Apple platforms enforce for publicly trusted certificates and Android enables by default for apps targeting Android 17. A senior answer: rely on TLS plus ATS and network security config. If a rule or a contract demands pinning, as in some banking and enterprise apps, pin public keys you control with a backup, set an expiry so an old app fails open rather than failing forever, monitor pin failures, and have a runbook for rotation and for turning it off.
 
 > [!WARNING]
 > Pinning does not stop someone who controls the device. With a rooted or jailbroken phone, Frida scripts disable pinning in one command. Pinning protects honest users on hostile networks; it is not anti-reverse-engineering.
@@ -257,7 +257,7 @@ The **OWASP Mobile Application Security Verification Standard** is the reference
 | MASVS-STORAGE | 2 | Secure storage for sensitive data, no leaks to logs, backups or the clipboard |
 | MASVS-CRYPTO | 2 | Platform crypto or vetted libraries, keys in Keychain or Keystore, no hard-coded keys |
 | MASVS-AUTH | 3 | Server-side auth, OAuth with PKCE, biometrics bound to keys, step-up for sensitive actions |
-| MASVS-NETWORK | 2 | TLS everywhere, ATS and network security config, pinning where the threat model needs it |
+| MASVS-NETWORK | 2 | TLS everywhere, ATS and network security config, pinning only where a rule demands it |
 | MASVS-PLATFORM | 3 | Safe deep links and IPC, WebView hardening, protecting sensitive UI |
 | MASVS-CODE | 4 | Up-to-date platform and dependencies, input validation, safe update mechanism |
 | MASVS-RESILIENCE | 4 | Integrity, anti-tampering, anti-static and anti-dynamic analysis (for high-risk apps) |
@@ -339,7 +339,7 @@ const VAULT_KEY = 'vault.paymentSecret';
 // Hooking JavaScript cannot skip this, because the check happens in secure hardware.
 export async function saveVaultSecret(secret: string): Promise<void> {
   await SecureStore.setItemAsync(VAULT_KEY, secret, {
-    requireAuthentication: 'biometry', // before SDK 59: true
+    requireAuthentication: true, // from SDK 59 (beta): 'biometry'
     authenticationPrompt: 'Confirm to unlock payments',
     keychainAccessible: SecureStore.WHEN_PASSCODE_SET_THIS_DEVICE_ONLY,
   });
@@ -348,7 +348,7 @@ export async function saveVaultSecret(secret: string): Promise<void> {
 export async function readVaultSecret(): Promise<string | null> {
   try {
     return await SecureStore.getItemAsync(VAULT_KEY, {
-      requireAuthentication: 'biometry',
+      requireAuthentication: true,
       authenticationPrompt: 'Confirm to unlock payments',
     });
   } catch {
@@ -563,7 +563,7 @@ The private key stays in CI secrets. The device embeds the certificate and refus
 > "Pinning makes our API impossible to reverse engineer." Pinning stops a network attacker. Anyone who owns the device disables it with Frida, then watches every request. Protect the API with server-side auth, rate limiting and attestation.
 
 > [!TRAP]
-> "We pinned the leaf certificate." When the certificate renews, every installed app fails to connect until users update. Pin SPKI hashes, include a backup key, set an expiry and keep a rotation runbook.
+> "We pinned the leaf certificate." When the certificate renews, every installed app fails to connect until users update. By default don't pin. If a rule demands it, pin SPKI hashes of keys you control, include a backup key, set an expiry and keep a rotation runbook.
 
 > [!TRAP]
 > "Biometric login means the token is protected." Only if the storage item requires biometry. A JavaScript `if (success)` gate is bypassed by hooking one function.
@@ -589,13 +589,13 @@ The private key stays in CI secrets. The device embeds the certificate and refus
 
 Not inherently. The operating system protections are the same: the sandbox, code signing, the Keychain and Keystore, ATS, network security config. Security comes from how you use them.
 
-The differences are practical. The JavaScript bundle is easier to read than compiled Swift or Kotlin, even as Hermes bytecode, because the string table is plain and disassemblers exist. The npm dependency tree is large and runs code at install time, which widens the supply chain. OTA updates add a code delivery channel that must be protected. And React Native teams often come from the web and bring habits like `.env` files and `localStorage`-style storage.
+The differences are practical. The JavaScript bundle is easier to read than compiled Swift or Kotlin, even as Hermes bytecode, because the string table is plain and decompilers exist. The npm dependency tree is large and runs code at install time, which widens the supply chain. OTA updates add a code delivery channel that must be protected. And React Native teams often come from the web and bring habits like `.env` files and `localStorage`-style storage.
 
 So my answer is: same platform, different risk profile. I would never put secrets or trust decisions in the client in either stack, and in React Native I pay extra attention to bundle contents, dependency hygiene and OTA signing.
 
 ### Q2. Does Hermes bytecode protect our code and secrets?
 
-No. Hermes compiles JavaScript to bytecode ahead of time for startup speed and lower memory, not for secrecy. String literals sit in a string table that `strings` reveals, many property and function names survive, and tools such as `hermes-dec` disassemble the bytecode and produce pseudo-code. Decompilers lag behind new bytecode versions for a while, which slows people down but is not protection.
+No. Hermes compiles JavaScript to bytecode ahead of time for startup speed and lower memory, not for secrecy. String literals sit in a string table that `strings` reveals, many property and function names survive, and tools such as `hermes-dec` disassemble the bytecode and produce pseudo-code. Newer decompilers even rebuild loops and conditions as readable JavaScript. They can lag behind new bytecode versions, which slows people down but is not protection.
 
 So anything in the bundle is public: URLs, keys, flag names, GraphQL documents, business rules. If something must stay secret, it stays on the server. If the business wants to slow down cloning or tampering, we can add obfuscation and runtime protection, with eyes open about the cost.
 
@@ -613,11 +613,13 @@ If the provider offers a public or publishable key designed for clients (Stripe 
 
 ### Q5. Should our app use certificate pinning?
 
-It depends on the threat model, and I would say so explicitly. Pinning defends against interception through a rogue or compromised certificate authority, or a proxy CA installed on that device. It matters for banking, payments, health and enterprise apps used on untrusted networks. It does not stop a device owner, who can disable it with Frida.
+By default no. Google advised on 10 December 2026 to drop pinning, and to avoid pinning root or intermediate certificates, because certificate authorities are changing their keys for post-quantum security.
 
-The cost is operational risk: if the server key changes and the app does not know the new pin, every installed version fails to connect, and you cannot fix it without a store release. So if we pin, I pin SPKI hashes with at least one backup key whose private part is stored offline, set an expiry so very old builds fail open instead of failing forever, monitor pin failures, and agree a rotation runbook with the backend and security teams.
+Pinning defends against interception through a rogue or compromised certificate authority, or a proxy CA installed on that device. It does not stop a device owner, who can disable it with Frida.
 
-If the threat model does not justify that, I rely on TLS, ATS, Android's network security config, plus the Certificate Transparency checks that Apple platforms enforce and Android 17 turns on by default for apps that target it.
+The cost is operational risk: if the server key changes and the app does not know the new pin, every installed version fails to connect, and you cannot fix it without a store release. So I pin only if a rule or a contract demands it, for example in banking. Then I pin SPKI hashes of keys we control, with at least one backup key whose private part is stored offline, set an expiry so very old builds fail open instead of failing forever, monitor pin failures, and agree with the backend and security teams how we rotate and how we turn it off.
+
+Otherwise I rely on TLS, ATS, Android's network security config, plus the Certificate Transparency checks that Apple platforms enforce and Android 17 turns on by default for apps that target it.
 
 ### Q6. How would you implement pinning in a React Native app?
 
@@ -643,7 +645,7 @@ async function unlockWallet() {
 
 Three things. The token is in AsyncStorage, which is not secure storage, so anyone with file access reads it without any biometric check. The biometric result is a boolean returned to JavaScript, so on a compromised device hooking `authenticateAsync` to return success bypasses it. And the token is passed as a navigation param, which can end up in navigation state persistence, logs or analytics screen tracking.
 
-The fix is to store the token in the Keychain or Keystore with an access control that requires biometry (`requireAuthentication: 'biometry'` in `expo-secure-store`, or a biometric access control in `react-native-keychain`), read it inside the data layer and keep it in memory, and pass only an identifier through navigation. For payments, I would go further and sign a server challenge with a biometric-protected hardware key.
+The fix is to store the token in the Keychain or Keystore with an access control that requires biometry (`requireAuthentication: true` in `expo-secure-store`, `'biometry'` from SDK 59, or a biometric access control in `react-native-keychain`), read it inside the data layer and keep it in memory, and pass only an identifier through navigation. For payments, I would go further and sign a server challenge with a biometric-protected hardware key.
 
 ### Q8. How useful is jailbreak and root detection?
 
@@ -803,10 +805,10 @@ export async function claimPromo(code: string): Promise<void> {
 ## Recap
 
 - The client is not a trust boundary. Authorisation and secrets live on the server; the client protects user data and supplies signals.
-- Hermes bytecode is a performance feature. Its string table and disassemblers make the bundle readable, so nothing secret ships in it, including `.env` and `EXPO_PUBLIC_` values.
+- Hermes bytecode is a performance feature. Its string table and public decompilers make the bundle readable, so nothing secret ships in it, including `.env` and `EXPO_PUBLIC_` values.
 - Tokens go in the Keychain or Keystore through `expo-secure-store` or `react-native-keychain`, with device-only accessibility. Access tokens in memory, refresh tokens rotated.
 - Biometrics must be bound to the stored secret or a hardware key, not a JavaScript boolean.
-- TLS everywhere through ATS and Android network security config. Pin SPKI hashes with a backup and expiry only when the threat model needs it, and remember native SDKs and WebViews are separate.
+- TLS everywhere through ATS and Android network security config. By default don't pin. If a rule demands it, pin SPKI hashes of your own keys with a backup and an expiry, and remember native SDKs and WebViews are separate.
 - Obfuscation and root detection raise cost and produce signals; App Attest and Play Integrity let the server decide.
 - Deep links and WebView messages are untrusted input: allow-list, validate, confirm before acting.
 - OTA is a code delivery channel: CI-only publishing and update code signing.

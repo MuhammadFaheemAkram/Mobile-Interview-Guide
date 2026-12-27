@@ -1128,8 +1128,8 @@
     - "The simple way is `NSPinnedDomains` in `Info.plist`, with hashes of public keys"
     - "In code: run the normal trust check first, then compare the key's hash and cancel on a mismatch"
     - "The main risk: the server changes its key, and installed apps can't connect until they update"
-    - "Pin the public key rather than the certificate, and ship a backup pin"
-    - "Have a remote off switch that isn't behind the pinned server"
+    - "By default don't pin; if a rule demands it, pin public keys you control plus a backup"
+    - "Have an expiry, and a remote off switch that isn't behind the pinned server"
   ask: "The app pins one hash: the public key of the server's own certificate. Which change on the server cuts off every installed copy of the app?"
   right:
     text: "The team creates a new key pair and gets a certificate for it"

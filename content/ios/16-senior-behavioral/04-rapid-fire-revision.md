@@ -678,7 +678,7 @@ Use `CodingKeys` for renamed fields, decoder strategies such as `convertFromSnak
 
 ### Q106. Networking: How do you implement certificate pinning?
 
-Declaratively with `NSPinnedDomains` in the App Transport Security settings, or by validating the server trust in a `URLSessionDelegate` challenge. Pin public keys, ship a backup pin, and keep a remote way to disable pinning.
+Declaratively with `NSPinnedDomains` in the App Transport Security settings, or by validating the server trust in a `URLSessionDelegate` challenge. By default don't pin. If a rule demands it, pin public keys you control, ship a backup pin, set an expiry, and keep a remote way to disable pinning.
 
 ### Q107. Data: What are the Core Data threading rules?
 

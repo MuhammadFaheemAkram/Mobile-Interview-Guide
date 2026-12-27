@@ -103,7 +103,7 @@ A **deep link** opens a specific screen from a URL. **Android App Links** and **
 
 With the Flutter flag enabled, the embedding passes the incoming URL to the Router as a new route information, so go_router handles it like any navigation, including redirects. Recent Flutter versions enable the flag by default; set it explicitly, and turn it off if a plugin such as `app_links` handles links instead, otherwise both will react.
 
-Common failures: the Play App Signing certificate fingerprint missing from `assetlinks.json` (the store-signed app has a different key from your upload key), the AASA file served with a redirect or wrong content type, and caching by Apple's CDN delaying changes.
+Common failures: a Play App Signing fingerprint missing from `assetlinks.json` (the store-signed app has a different key from your upload key, and with hybrid signing more than one; list all that Play Console shows), the AASA file served with a redirect or wrong content type, and caching by Apple's CDN delaying changes.
 
 ### PopScope and predictive back
 
@@ -594,7 +594,7 @@ With deep linking enabled, the OS delivers `/trips/42/receipt` to the router, wh
 - `StatefulShellRoute.indexedStack` gives each tab its own navigator and preserved state; `parentNavigatorKey` covers the shell.
 - Guards live in `redirect`, re-run with `refreshListenable`; compose small guard functions.
 - Routes must work from path and query parameters; `extra` is only a cache.
-- Verified links: `assetlinks.json` with the Play signing key fingerprint, apple-app-site-association plus Associated Domains.
+- Verified links: `assetlinks.json` with every Play signing key fingerprint, apple-app-site-association plus Associated Domains.
 - `PopScope` with `canPop` and `onPopInvokedWithResult` supports predictive back.
 - Add-to-App: initial route or a Pigeon call to `router.go`, results through a host API, `FlutterEngineGroup` for many screens.
 - Modular apps: features export routes, share only locations or typed routes, and the app composes them.

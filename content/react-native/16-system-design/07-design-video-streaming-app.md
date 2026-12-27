@@ -434,7 +434,7 @@ The playback API counts active sessions by heartbeat. A new grant over the plan'
 
 - Tokens in secure storage (`expo-secure-store` or `react-native-keychain`); grants and licence tokens only in memory.
 - No secrets in the JS bundle: Hermes bytecode is not encryption and is easy to inspect.
-- Certificate pinning is usually unnecessary for video segments (they are public bytes protected by DRM) but reasonable for the account and playback APIs, with backup pins and a remote kill switch.
+- No certificate pinning by default, and never for video segments (they are public bytes protected by DRM). If a studio's contract demands it for the account and playback APIs, pin your own keys, with a backup pin, an expiry and a remote kill switch.
 - Profiles for children enforce maturity ratings server-side; the client only hides what the server already filters.
 - QoE events carry a session ID and device class, not personal data; follow the regional consent rules for analytics.
 

@@ -546,7 +546,7 @@ The business case is real: laws such as the European Accessibility Act apply to 
 I use OWASP MASVS as the structure and focus on what the client controls.
 
 - **Data at rest**: tokens encrypted with keys in the Android Keystore (hardware-backed where available), not plain SharedPreferences; EncryptedSharedPreferences is deprecated, so new code uses Tink or DataStore with Keystore-backed encryption. Nothing sensitive in logs, backups (`dataExtractionRules`) or recent-apps screenshots (`FLAG_SECURE` where needed).
-- **Data in transit**: a network security config with cleartext disabled; Certificate Transparency is on by default for apps targeting Android 17; pinning only where the risk justifies it, with backup pins and a way to rotate.
+- **Data in transit**: a network security config with cleartext disabled; Certificate Transparency is on by default for apps targeting Android 17; no pinning by default, and where a contract or regulator demands it, your own keys with a backup pin, an expiry and a way to rotate.
 - **Components**: every exported Activity, Service, Receiver and Provider reviewed, `PendingIntent` mutability explicit, intents from outside treated as untrusted, deep links never trigger sensitive actions directly.
 - **Authentication**: Credential Manager and passkeys where possible, `BiometricPrompt` bound to a Keystore key with a `CryptoObject` rather than a boolean.
 - **Integrity**: Play Integrity verdicts checked on the server for high-value actions. Root detection is a weak signal, not a defence.

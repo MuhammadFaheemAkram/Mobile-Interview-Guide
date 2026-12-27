@@ -398,7 +398,7 @@ Technicians and their supervisors need to trust the app. The UI makes sync state
 - **MDM**: managed app configuration, remote wipe, no backups of the database to personal cloud storage.
 - **Least data**: sync scope limited to assigned jobs and needed reference data; evict completed jobs after a retention window.
 - **Audit trail**: append-only status events and signatures with a report hash; server-side verification.
-- **Transport**: TLS everywhere; certificate pinning considered for high-risk customers, with a rotation plan.
+- **Transport**: TLS everywhere; certificate pinning only if a customer's contract demands it, with a backup key and a rotation plan.
 - **Secrets**: no API keys in the bundle; uploads through short-lived presigned URLs requested by the sync engine.
 
 ### Testing

@@ -367,10 +367,12 @@ Anything in the JS bundle is public. Hermes bytecode is not encryption: decompil
 
 ### Certificate pinning without an outage
 
+The default is not to pin. Google advised on 10 December 2026 to drop pinning, and to avoid pinning root or intermediate certificates, because certificate authorities are changing their keys for post-quantum security. This design assumes that a partner contract demands it.
+
 `fetch` in React Native uses OkHttp on Android and the iOS URL loading system, so pinning must be configured in the native layer, which `react-native-ssl-public-key-pinning` does from JS at startup.
 
 - Pin **public key hashes (SPKI)**, not certificates, so certificate renewals with the same key do not break the app.
-- Pin **at least two keys**: the current one and a backup key that is created and kept offline.
+- Pin **at least two keys that you control**: the current server key and a backup key that is created and kept offline. Never a CA's intermediate.
 - Pin only **your own API domains**, not third-party SDK domains you do not control.
 - Have a **remote kill switch** (delivered through a channel that does not depend on the failing pin, for example a signed config file on another domain, or the next signed OTA update) and a **pin expiry** policy so an old app version does not become a brick when keys rotate.
 - Report pin failures to monitoring: a spike means either an attack or a mis-rotation.
@@ -871,11 +873,12 @@ import * as AppIntegrity from '@expo/app-integrity';
 import { Platform } from 'react-native';
 
 export async function initialiseNetworkSecurity() {
-  // Two SPKI hashes: the live key and an offline backup key. Our API domains only.
+  // Two SPKI hashes of our own keys: the live one and an offline backup. Our API domains only.
   await initializeSslPinning({
     'api.wallet.example': {
       includeSubdomains: true,
       publicKeyHashes: ['LIVE_KEY_SHA256_BASE64=', 'BACKUP_KEY_SHA256_BASE64='],
+      expirationDate: '2027-12-31', // then old versions stop pinning instead of failing
     },
   });
 
@@ -999,7 +1002,7 @@ export function WalletTopUp({ amount, createTopUp, onProcessing, onUnconfirmed }
 > **Unsigned OTA updates in a payments app.** Whoever controls the update channel controls the money flow on every device. Require code signing, restricted publishing and staged rollouts.
 
 > [!WARNING]
-> **Pinning a single certificate with no backup and no kill switch.** The next certificate rotation bricks every installed version.
+> **Pinning a single certificate with no backup and no kill switch.** The next certificate rotation bricks every installed version. By default don't pin; if a contract demands it, pin your own key plus a backup, with an expiry.
 
 Other common misses:
 
@@ -1048,7 +1051,9 @@ That it is not safe. Hermes bytecode is a compact format for fast startup, not e
 
 ### Q8. How would you implement certificate pinning without risking an outage?
 
-Pin in the native networking layer, because React Native's `fetch` uses OkHttp and the iOS URL loading system; `react-native-ssl-public-key-pinning` configures that from JS at startup. Pin public key hashes rather than certificates, so renewals with the same key keep working. Always pin at least two keys: the live one and an offline backup, so a compromise or rotation can move to the backup without an app release. Pin only our own API domains, not third-party SDKs. Report pin failures to monitoring. And have an escape hatch: a pin expiry policy and a remote rotation mechanism delivered over a signed channel that does not depend on the failing pin, so an old app version that cannot update does not become unusable. I test rotation in staging before every certificate change.
+First I'd ask whether we must, because the default today is not to pin: Google advises against it since December 2026, as certificate authorities are changing their keys for post-quantum security.
+
+If a contract demands it, pin in the native networking layer, because React Native's `fetch` uses OkHttp and the iOS URL loading system; `react-native-ssl-public-key-pinning` configures that from JS at startup. Pin public key hashes rather than certificates, so renewals with the same key keep working. Always pin at least two keys that we control: the live one and an offline backup, so a compromise or rotation can move to the backup without an app release. Pin only our own API domains, not third-party SDKs. Report pin failures to monitoring. And have an escape hatch: a pin expiry policy and a remote rotation mechanism delivered over a signed channel that does not depend on the failing pin, so an old app version that cannot update does not become unusable. I test rotation in staging before every certificate change.
 
 ### Q9. Should the app refuse to run on a rooted or jailbroken device?
 

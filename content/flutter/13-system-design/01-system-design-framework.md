@@ -227,7 +227,7 @@ Every realtime design needs: authentication on connect, heartbeats, reconnect wi
 ### Step 9: Security and privacy
 
 - Tokens in Keychain or Keystore (through `flutter_secure_storage` or native code), short-lived access tokens, refresh tokens rotated.
-- TLS everywhere; certificate pinning only with a rotation plan (pin the public key of an intermediate or keep backup pins, and a remote kill switch).
+- TLS everywhere; certificate pinning only if a rule demands it, with a rotation plan (public keys you control plus a backup, an expiry and a remote kill switch).
 - Encrypt local databases holding sensitive data (SQLCipher), protect files with iOS data protection classes.
 - Never ship secrets in the binary; assume it will be decompiled.
 - Minimise data collection, strip EXIF location before upload where appropriate, follow App Store privacy labels and Google Play data safety rules.

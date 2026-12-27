@@ -1459,11 +1459,11 @@
 
 - delivery-security/security: "Should our app use certificate pinning?"
   points:
-    - "It depends on the threat: useful for banking, payments and health"
+    - "By default no: use it only if a rule or contract demands it, for example in banking"
     - "It protects against a bad certificate authority or a proxy on that phone"
     - "It doesn't stop the owner of the phone, who can switch it off with Frida"
     - "The risk: if the server key changes, installed apps can't connect"
-    - "So pin the public key, add an offline backup key, an expiry date and a plan"
+    - "If you must: pin public keys you control, with an offline backup, an expiry date and a plan"
   ask: "Your app pins the public key of the API server. The key leaks, and the server needs a new one today. What should already be in the installed app, so that it can still connect safely?"
   right:
     text: "A second pin, for a backup key that is stored offline"

@@ -316,7 +316,7 @@ Every realtime client needs: authentication on connect, heartbeats (OkHttp's `pi
 ### Step 9: Security and privacy
 
 - Tokens and keys protected by the **Android Keystore**: a hardware-backed AES key wraps the data you store (Tink or your own AES-GCM over DataStore); `EncryptedSharedPreferences` is deprecated. Keys used by background work must not require an unlocked device.
-- **Network Security Config**: no cleartext, debug-only user CAs, pinning only with backup pins and a rotation plan. Apps targeting API 37 get Certificate Transparency checks by default.
+- **Network Security Config**: no cleartext, debug-only user CAs, pinning only if a rule demands it, with keys you control, a backup pin, an expiry and a rotation plan. Apps targeting API 37 get Certificate Transparency checks by default.
 - **Play Integrity API** on high-value actions so the server can tell a genuine app on a genuine device from a script; treat it as a risk signal, not a lock.
 - No secrets in the APK: anything in it can be extracted after R8. Proxy third-party keys through your backend.
 - Exported components locked down (`android:exported`, signature permissions), `PendingIntent` immutable unless it must be mutable, `FLAG_SECURE` on sensitive screens, backup rules (`dataExtractionRules`) excluding tokens and databases that hold secrets.

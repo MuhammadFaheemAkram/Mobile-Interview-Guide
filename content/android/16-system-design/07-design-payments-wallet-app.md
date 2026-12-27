@@ -271,16 +271,16 @@ What each tool protects, stated honestly:
 | Network security config pins, CT on Android 17 | Interception through a user-added or mis-issued CA | Attacks on the device itself; bad pins cause outages |
 | Root, hook and overlay signals | Raise risk score, step up or limit | Determined attackers patch client checks; never a hard boundary |
 
-**Device binding** after login: fetch a single-use challenge; generate an EC P-256 Keystore key (StrongBox first, TEE fallback) with that attestation challenge, per-use `BIOMETRIC_STRONG` authentication, invalidation on new enrolment and unlocked device required; send the public key, attestation chain and a Play Integrity token. The server validates the chain to a Google root, checks challenge, package, signing digest, security level, boot state, patch level and revocation, and stores the device. The app registers a second key at the same time, without user authentication, for calls that must work in the background, such as token refresh. Later sensitive requests carry a signature over the body including a fresh challenge. That is **possession plus inherence in one gesture**, which is how a wallet meets strong customer authentication, and the server, not the client, decides the action was authenticated.
+**Device binding** after login: fetch a single-use challenge; generate an EC P-256 Keystore key (StrongBox first, TEE fallback) with that attestation challenge, per-use `BIOMETRIC_STRONG` authentication, invalidation on new enrolment and unlocked device required; send the public key, attestation chain and a Play Integrity token. The server validates the chain to a Google root, reads the attestation extension nearest to that root, checks challenge, package, signing digest, security level, boot state, patch level and revocation, and stores the device. The app registers a second key at the same time, without user authentication, for calls that must work in the background, such as token refresh. Later sensitive requests carry a signature over the body including a fresh challenge. That is **possession plus inherence in one gesture**, which is how a wallet meets strong customer authentication, and the server, not the client, decides the action was authenticated.
 
 > [!NOTE]
-> Users without a Class 3 biometric still need to pay. Offer a second key whose use requires `AUTH_DEVICE_CREDENTIAL` (PIN, pattern or password) and register it at a lower trust tier, so the risk engine applies tighter limits or extra step-up. Android 17 also brings hardware-backed ML-DSA keys; post-quantum signing is a server roadmap item first, and the device binding protocol should carry an algorithm field so a second key type can be added without a new endpoint.
+> Users without a Class 3 biometric still need to pay. Offer a second key whose use requires `AUTH_DEVICE_CREDENTIAL` (PIN, pattern or password) and register it at a lower trust tier, so the risk engine applies tighter limits or extra step-up. Android 17 also brings hardware-backed ML-DSA keys, and Google now advises them where the hardware supports them. The server has to verify both types first, so the device binding protocol should carry an algorithm field. P-256 stays valid for the rest, and it is the only curve that StrongBox supports.
 
 **Tokens**: access token in memory only; refresh token encrypted with an AES-256-GCM Keystore key and stored in DataStore (security-crypto's `EncryptedSharedPreferences` is deprecated; Tink with a Keystore-wrapped keyset is the library option). Refresh calls are signed by the second device key, the one that needs no biometric (the per-use key would put a prompt on every refresh), so a stolen refresh token is useless elsewhere.
 
 **Backups**: Keystore keys are never backed up, so restored ciphertext cannot be decrypted. Exclude the token store, the database and the binding record from cloud backup and device-to-device transfer with `dataExtractionRules` (API 31+) and `fullBackupContent` for older levels, and treat "binding record present, key missing" as "re-bind this device".
 
-**Pinning**: pin SPKI hashes of your intermediate CA plus a backup from another CA in `network_security_config.xml`, with a `pin-set` expiration date so an old app version fails open rather than bricking. Android 17 enforces Certificate Transparency by default for apps targeting it, which covers much of what pinning used to be justified by. Report pin failures to a telemetry endpoint outside the pinned domain.
+**Pinning**: the default is not to pin. Google advised on 10 December 2026 to drop pinning, and to avoid pinning root or intermediate certificates, because certificate authorities are changing their keys for post-quantum security. This design assumes that a partner contract demands it, so it pins SPKI hashes of two keys we control, the server's and an offline backup, in `network_security_config.xml`. The `pin-set` has an expiration date, so an old app version fails open rather than bricking, and there is a plan to remove the pins. Android 17 enforces Certificate Transparency by default for apps targeting it, which covers much of what pinning used to be justified by. Report pin failures to a telemetry endpoint outside the pinned domain.
 
 ### Android-specific threats: overlays, accessibility and screen capture
 
@@ -419,7 +419,7 @@ flowchart TD
 | Biometric binding | Keystore key requiring `BIOMETRIC_STRONG` per use, used through a `CryptoObject` | Plain `BiometricPrompt` success callback is a boolean an attacker can hook |
 | Key storage | StrongBox if present, TEE otherwise, security level reported by attestation | Requiring StrongBox excludes many devices |
 | Integrity | Play Integrity labels and client signals feed risk tiers | Blocking on root or on missing strong integrity locks out real users and is bypassed |
-| Pinning | Intermediate SPKI plus backup, expiration date, remote config, CT on | Leaf pinning breaks on every renewal |
+| Pinning | Only if a contract demands it: our own key plus backup, expiration date, CT on | Pins on a CA's intermediate break when the CA changes it |
 | Background reconciliation | WorkManager unique work plus `ON_START` | A foreground service is overkill and draws policy scrutiny |
 | Offline | Read-only history and balance | Offline payments need stored value and on-device risk models |
 | Card data | Provider SDK, Google Pay tokens, push provisioning | Own card form puts app and backend in full PCI scope |
@@ -461,8 +461,8 @@ class DeviceKeyStore(private val context: Context) {
         } catch (e: StrongBoxUnavailableException) {
             generate(alias, serverChallenge, strongBox = false)    // TEE fallback
         }
-        // Leaf certificate holds the public key and the attestation extension;
-        // the server validates the chain up to a Google attestation root.
+        // Leaf first. The server validates the chain up to a Google attestation root
+        // and trusts only the attestation extension nearest to that root.
         return keyStore.getCertificateChain(alias).map { it as X509Certificate }
     }
 
@@ -472,7 +472,7 @@ class DeviceKeyStore(private val context: Context) {
 
     private fun generate(alias: String, challenge: ByteArray, strongBox: Boolean) {
         val builder = KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_SIGN)
-            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
+            .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1")) // the StrongBox curve
             .setDigests(KeyProperties.DIGEST_SHA256)
             .setUserAuthenticationRequired(true)
             .setInvalidatedByBiometricEnrollment(true)   // new fingerprint or face kills the key
@@ -496,7 +496,7 @@ class DeviceKeyStore(private val context: Context) {
 }
 ```
 
-The server, not the app, parses the attestation extension: it checks the challenge, the package name and signing certificate digest, `attestationSecurityLevel` (TEE or StrongBox), verified boot state and the OS patch level, and rejects chains whose certificates appear on Google's attestation revocation list.
+The server, not the app, parses the attestation extension, the one nearest to the root: it checks the challenge, the package name and signing certificate digest, `attestationSecurityLevel` (TEE or StrongBox), verified boot state and the OS patch level, and rejects chains whose certificates appear on Google's attestation revocation list.
 
 ### Signing with `BiometricPrompt` and a `CryptoObject`
 
@@ -827,7 +827,7 @@ class ReconcileTransfersWorker @AssistedInject constructor(
         <domain includeSubdomains="true">api.wallet.example</domain>
         <!-- After this date pinning is disabled (fail open) so an old install cannot brick. -->
         <pin-set expiration="2027-12-31">
-            <!-- Intermediate CA SPKI, then a backup key from a different CA. -->
+            <!-- Our server key (renewals reuse it), then our offline backup key. -->
             <pin digest="SHA-256">7HIpactkIAq2Y49orFOOQKurWxmmSFZhBCoQYcRhJ3Y=</pin>
             <pin digest="SHA-256">YLh1dUR9y6Kja30RrAn7JKnbQG/uEtLMkBgFF2Fuihg=</pin>
         </pin-set>
@@ -877,7 +877,7 @@ If two secure screens can be composed at once (a card screen under a reveal shee
 > **Gating the app on `MEETS_STRONG_INTEGRITY`.** It needs a recent security patch and hardware-backed signals, so it excludes real customers on older phones. Use verdicts as risk tiers and let the server decide per action.
 
 > [!WARNING]
-> **Leaf pins with no backup, no expiration and no remote update.** On renewal day every installed version stops talking to the API. Pin intermediates plus a backup, set `pin-set expiration`, keep signed remote pins.
+> **Pins with no backup, no expiration and no way to turn them off.** When the key changes, every installed version stops talking to the API. By default don't pin. If a contract demands it, pin your own key plus a backup, never the CA's intermediate, and set `pin-set expiration`.
 
 > [!WARNING]
 > **Relying on file-based encryption for "encrypted at rest".** Credential-encrypted storage is readable from first unlock until reboot, including while the screen is locked. Encrypt the history database with a key that requires an unlocked device.
@@ -907,7 +907,7 @@ Because then the only output is a callback in our process. On a rooted device or
 
 ### Q5. TEE or StrongBox, and what does key attestation tell the server?
 
-Both keep the private key out of the app process. StrongBox is a separate secure element with its own CPU and storage, more resistant to physical and side-channel attacks, but slower, not on every device and with fewer algorithms. I request StrongBox, fall back to the TEE on `StrongBoxUnavailableException`, and let attestation tell the server which one it got. Attestation is a certificate chain from the key up to a Google root whose leaf carries an extension: security level, key properties such as authentication requirements, the attestation challenge, the app's package and signing certificate, verified boot state and OS patch level. The server can then set limits by security level instead of trusting the app's claim.
+Both keep the private key out of the app process. StrongBox is a separate secure element with its own CPU and storage, more resistant to physical and side-channel attacks, but slower, not on every device and with fewer algorithms. I request StrongBox, fall back to the TEE on `StrongBoxUnavailableException`, and let attestation tell the server which one it got. Attestation is a certificate chain from the key up to a Google root, with an extension that describes the key. The server trusts only the copy nearest to the root and reads from it: security level, key properties such as authentication requirements, the attestation challenge, the app's package and signing certificate, verified boot state and OS patch level. The server can then set limits by security level instead of trusting the app's claim.
 
 ### Q6. How do you use Play Integrity without locking out real users?
 
@@ -954,6 +954,6 @@ First, client or server: dashboards by version code show whether only the new re
 - Device binding: EC P-256 Keystore key, StrongBox when available, per-use `BIOMETRIC_STRONG`, invalidated on enrolment, attested to the server.
 - Biometrics only count through a `CryptoObject`; Play Integrity and root or overlay signals are risk inputs, never app-start gates.
 - Android threats are overlays, accessibility abuse, screen capture and scam calls: mitigate locally, report the rest.
-- Pin intermediates with a backup and an expiration; CT is on by default for apps targeting Android 17.
+- Don't pin by default; if a contract demands it, pin your own key plus a backup, with an expiration. CT is on by default for apps targeting Android 17.
 - Encrypted Room history with an "as of" time, wiped on logout; no money movement offline.
 - Money UX: show what is signed, explain definitive failures, never show a false failure, always give a receipt.

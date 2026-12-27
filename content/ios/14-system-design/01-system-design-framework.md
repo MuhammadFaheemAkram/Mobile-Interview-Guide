@@ -329,7 +329,7 @@ Every realtime client needs: authentication on connect, application-level heartb
 
 - Tokens and keys in the **Keychain** with the right accessibility: `kSecAttrAccessibleAfterFirstUnlock` when extensions or background tasks need them, `WhenUnlocked` otherwise; `ThisDeviceOnly` variants for keys that must not reach another device through a backup.
 - **Data protection classes** on files and databases: `NSFileProtectionComplete` for sensitive data that background work never touches, `CompleteUntilFirstUserAuthentication` (the default) when it does.
-- **App Transport Security** on; certificate pinning only with backup pins, a rotation plan and a remote kill switch.
+- **App Transport Security** on; certificate pinning only if a rule demands it, with keys you control, a backup pin, an expiry and a remote kill switch.
 - **App Attest** (`DCAppAttestService`) for high-value actions so the server can tell a genuine app instance from a script.
 - Never ship secrets in the binary; proxy third-party API keys through your backend.
 - **Privacy manifest** (`PrivacyInfo.xcprivacy`) with required-reason APIs declared, App Tracking Transparency before any cross-app tracking, accurate privacy labels, data minimisation, EXIF location stripped before upload where appropriate.

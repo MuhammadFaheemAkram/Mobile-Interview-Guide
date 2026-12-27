@@ -121,7 +121,7 @@ The Android Keystore holds **keys, not data**. Keys are generated inside a Trust
 | --- | --- | --- |
 | API | `setItemAsync`, `getItemAsync`, `deleteItemAsync` (plus blocking `setItem` and `getItem`), key and string value | `setGenericPassword` and `getGenericPassword` (username and password pair per service), internet credentials |
 | iOS options | `keychainAccessible`, `keychainService`, `accessGroup`, `requireAuthentication` | Accessible, access control flags, access group, authentication prompts |
-| Android | Values in SharedPreferences encrypted with a Keystore key; `requireAuthentication` (`'biometry'` or `'deviceCredentials'`, booleans deprecated since SDK 59) maps to user authentication on the key | Keystore-backed ciphers with selectable storage types |
+| Android | Values in SharedPreferences encrypted with a Keystore key; `requireAuthentication` (`true`; from SDK 59, in beta, `'biometry'` or `'deviceCredentials'`, with booleans deprecated) maps to user authentication on the key | Keystore-backed ciphers with selectable storage types |
 | Biometrics | `requireAuthentication` and `canUseBiometricAuthentication()` | Fine-grained access control and security level checks |
 | Setup | Config plugin (`faceIDPermission`, `configureAndroidBackup`) | Native install, manual `NSFaceIDUsageDescription` |
 
@@ -292,7 +292,7 @@ import * as SecureStore from 'expo-secure-store';
 export async function saveQuickUnlockSecret(secret: string) {
   if (!SecureStore.canUseBiometricAuthentication()) return false;
   await SecureStore.setItemAsync('quickUnlock', secret, {
-    requireAuthentication: 'biometry',                // iOS: current biometry set; Android: user auth on the key
+    requireAuthentication: true,                      // iOS: current biometry set; Android: user auth on the key
     authenticationPrompt: 'Unlock with biometrics',
   });
   return true;
@@ -302,7 +302,7 @@ export async function readQuickUnlockSecret(): Promise<string | null> {
   try {
     // Shows the system biometric prompt.
     return await SecureStore.getItemAsync('quickUnlock', {
-      requireAuthentication: 'biometry',              // before SDK 59: true
+      requireAuthentication: true,                    // from SDK 59 (beta): 'biometry'
       authenticationPrompt: 'Unlock with biometrics',
     });
   } catch {
@@ -590,7 +590,7 @@ On iOS, the app container (files, MMKV, SQLite, `UserDefaults`) is deleted, but 
 
 The biometric check must protect a secret, not just show a prompt. A design that calls a local authentication API and then reads the token from ordinary storage can be bypassed on a compromised device by skipping the check.
 
-So I store a secret (a refresh token or a key that unlocks the local session) with access control that requires biometrics: `requireAuthentication: 'biometry'` (`true` before SDK 59) in `expo-secure-store` or access control flags in `react-native-keychain`. Reading it triggers the system prompt, and the OS releases the secret only after successful authentication. With "current biometry set" semantics, enrolling a new fingerprint invalidates the item, which is what a bank wants: someone who adds their own face to the phone cannot unlock the app.
+So I store a secret (a refresh token or a key that unlocks the local session) with access control that requires biometrics: `requireAuthentication: true` (`'biometry'` from SDK 59) in `expo-secure-store` or access control flags in `react-native-keychain`. Reading it triggers the system prompt, and the OS releases the secret only after successful authentication. With "current biometry set" semantics, enrolling a new fingerprint invalidates the item, which is what a bank wants: someone who adds their own face to the phone cannot unlock the app.
 
 Fallbacks: if the read fails (cancelled, locked out, invalidated), go to password login and offer to re-enrol. On the server side, the refresh token stays revocable and bound to the device, so losing the phone means revoking the session, not trusting local storage forever.
 

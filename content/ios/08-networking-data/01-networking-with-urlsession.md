@@ -126,7 +126,7 @@ A 304 Not Modified is handled inside `URLSession`: you receive a 200 with the ca
 
 Authentication challenges arrive at `urlSession(_:didReceive:)` (session level, for server trust, client certificates, NTLM and Negotiate) or `urlSession(_:task:didReceive:)` (task level, for HTTP Basic and Digest). The async variant returns `(URLSession.AuthChallengeDisposition, URLCredential?)`. Most apps only handle **server trust**, for certificate pinning, and send bearer tokens in a header rather than through the challenge system.
 
-**Certificate pinning**, in short: you constrain which keys can authenticate your server, either declaratively with `NSPinnedDomains` in `Info.plist` (iOS 14+, SPKI SHA-256 hashes for leaf or CA identities) or in code by evaluating `SecTrust` in the server-trust challenge. Pin the public key (SPKI), not the certificate, always ship a backup pin, and have a rotation plan. The security topic covers it in full.
+**Certificate pinning**, in short: you constrain which keys can authenticate your server, either declaratively with `NSPinnedDomains` in `Info.plist` (iOS 14+, SPKI SHA-256 hashes for leaf or CA identities) or in code by evaluating `SecTrust` in the server-trust challenge. By default don't pin. If a rule demands it, pin public keys (SPKI) you control, not the certificate and not a CA's intermediate, always ship a backup pin, and have an expiry and a rotation plan. The security topic covers it in full.
 
 ### Background sessions
 
@@ -508,7 +508,9 @@ URLSession negotiates HTTP/2 through ALPN and switches to HTTP/3 after the serve
 
 Two options. Declarative: `NSPinnedDomains` under `NSAppTransportSecurity` in `Info.plist` (iOS 14+), listing SPKI SHA-256 hashes for leaf or CA identities per domain; the system enforces it for URLSession (test `WKWebView` separately, because developers have reported pins being ignored there). Programmatic: implement the server-trust challenge, evaluate `SecTrust` with the default policy first, then compare the hash of the server's public key against your pinned set, and call `.cancelAuthenticationChallenge` on mismatch.
 
-The risks are operational. If the server rotates its key and the app does not know the new pin, every installed version loses connectivity until users update. Mitigate by pinning the public key rather than the certificate, shipping at least one backup pin for a key held offline, pinning an intermediate CA when your certificate provider is stable, monitoring failures through telemetry, and having a remote kill switch that is itself not behind the pinned endpoint. Pinning also blocks debugging proxies, so teams usually disable it in debug builds only.
+The risks are operational. If the server rotates its key and the app does not know the new pin, every installed version loses connectivity until users update. So by default I don't pin. Google advised on 10 December 2026 to drop pinning, and to avoid pinning root or intermediate certificates, because certificate authorities are changing their keys for post-quantum security.
+
+If a rule or a contract demands it, mitigate by pinning public keys you control rather than certificates, shipping at least one backup pin for a key held offline, setting an expiry in the delegate, monitoring failures through telemetry, and having a remote kill switch that is itself not behind the pinned endpoint. Pinning also blocks debugging proxies, so teams usually disable it in debug builds only.
 
 ### Q15. How would you measure and improve network performance of an app in production?
 

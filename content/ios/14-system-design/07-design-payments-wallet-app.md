@@ -255,7 +255,7 @@ This gives **two factors in one action**, which is how a wallet meets strong cus
 
 **Tokens**: short-lived access token in memory, refresh token in the Keychain with `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (so background refresh works) and rotated on every use. Refresh requests are signed by a second Secure Enclave key that needs no biometric match (the payment key would show Face ID on every refresh and cannot work in the background), so a stolen refresh token alone is useless on another device.
 
-**Pinning**: pin the SPKI hash of your intermediate CA plus a backup, never only the leaf. The declarative `NSPinnedDomains` in Info.plist (iOS 14+) with `NSPinnedCAIdentities` needs no code, but its pins change only with an app update. A remote way to add pins (signed config) needs the delegate version, which is what this wallet uses. Either way, have a plan for the day a CA rotates.
+**Pinning**: the default is not to pin. Google advised on 10 December 2026 to drop pinning, and to avoid pinning root or intermediate certificates, because certificate authorities are changing their keys for post-quantum security. This design assumes that a partner contract demands it, so it pins the hashes of two public keys we control: the server's, which renewals reuse, and an offline backup. The declarative `NSPinnedDomains` in Info.plist (iOS 14+) with `NSPinnedLeafIdentities` needs no code, but its pins change only with an app update. A remote way to add pins, let them expire or turn them off (signed config) needs the delegate version, which is what this wallet uses. Either way, have a plan for the day the server key changes.
 
 **Other client hygiene**:
 
@@ -383,7 +383,7 @@ flowchart TD
 - Reliability: share of transfers that enter `unknown`, time to resolve `unknown`, reconciliation outcomes (completed, never received, failed), duplicate-key 422s (should be zero).
 - Security: App Attest failures by app version, pinning failures by network and country, integrity signal rates, step-up rates and pass rates.
 - Never log personal or financial data in client telemetry; use IDs and enums.
-- Alerts: spikes in `unknown` (payments backend degraded), pinning failures (CA change or interception), step-up failure rate (broken challenge flow).
+- Alerts: spikes in `unknown` (payments backend degraded), pinning failures (server key change or interception), step-up failure rate (broken challenge flow).
 
 ### Rollout and feature flags
 
@@ -398,7 +398,7 @@ flowchart TD
 | --- | --- | --- |
 | Device binding | Secure Enclave key with biometric access control | Biometric boolean from `LAContext` alone is bypassable |
 | Integrity | Signals to risk engine | Hard blocking on jailbreak loses real users and is bypassed by attackers |
-| Pinning | Intermediate public key plus backup, in a delegate with a signed remote pin set | `NSPinnedDomains` needs no code but cannot be updated remotely; leaf pinning breaks when a renewal changes the key |
+| Pinning | Only if a contract demands it: our own key plus backup, in a delegate with a signed remote pin set | `NSPinnedDomains` needs no code but cannot be updated remotely; a pin on the CA's intermediate breaks when the CA changes it |
 | Offline | Read-only history and balance | Offline transfers need stored value on device and offline risk models |
 | Retries | Same idempotency key, reconcile unknowns | Blind retries risk duplicates; no retries cause false failures |
 | Card data | Provider SDK and Apple Pay tokens | Own card form puts the app and backend in full PCI scope |
@@ -668,7 +668,7 @@ import Foundation
 import Security
 
 /// Pins SHA-256 hashes of public keys anywhere in the validated chain
-/// (pin the intermediate CA plus a backup, never only the leaf).
+/// (our server key and our offline backup, never a CA's intermediate).
 final class PinningDelegate: NSObject, URLSessionDelegate, Sendable {
     private let pinnedKeyHashes: Set<String>
 
@@ -830,7 +830,7 @@ The app switcher shows the live screen while the scene is only inactive, and the
 > **Creating the idempotency key in the HTTP layer.** A key generated per request protects only transport retries in the same process. The key belongs to the user's intent and must be persisted before the first attempt so a relaunch can reuse it.
 
 > [!WARNING]
-> **Pinning the leaf certificate with no backup and no remote update.** The day the certificate is renewed with a new key, every installed app version stops working and the fix needs a release that users cannot download through a broken app's in-app flow. Pin intermediates plus a backup, and keep a signed remote pin set.
+> **Pinning with no backup and no remote update.** The day the pinned key changes, at your renewal or at the CA, every installed app version stops working and the fix needs a release that users cannot download through a broken app's in-app flow. By default don't pin. If a contract demands it, pin your own key plus a backup, and keep a signed remote pin set that can also expire or turn pinning off.
 
 > [!WARNING]
 > **Crashing or refusing to start on jailbreak detection.** False positives lock out real customers, and attackers patch the check out in minutes. Send signals to the risk engine and adapt limits.
@@ -867,7 +867,9 @@ Because it only returns a boolean inside our process. On a jailbroken device, or
 
 ### Q6. How would you do certificate pinning without causing an outage?
 
-Pin public key hashes, not certificates, and pin the intermediate CA plus at least one backup key from a different CA, not only the leaf. The declarative `NSPinnedDomains` in Info.plist is simplest, but its pins change only with an app update. For a wallet I would use a `URLSessionDelegate` that first runs normal trust evaluation and then requires a pinned key in the chain, because it can read a remotely updatable, signed pin set, so we can add a new CA before rotating. Report pinning failures to a telemetry endpoint so we see interception or misconfiguration by country and network. And agree the rotation process with the infrastructure team in advance, because the failure mode of bad pinning is every installed app version going dark at once.
+First I'd ask whether we must pin, because the default today is not to: Google advised on 10 December 2026 to drop pinning, and to avoid pinning root or intermediate certificates, because certificate authorities are changing their keys for post-quantum security.
+
+If a contract demands it, pin hashes of public keys we control: the server's key, which renewals reuse, and at least one offline backup. The declarative `NSPinnedDomains` in Info.plist is simplest, but its pins change only with an app update. For a wallet I would use a `URLSessionDelegate` that first runs normal trust evaluation and then requires a pinned key in the chain, because it can read a remotely updatable, signed pin set with an expiry, so we can add a key before rotating or turn pinning off. Report pinning failures to a telemetry endpoint so we see interception or misconfiguration by country and network. And agree the rotation process with the infrastructure team in advance, because the failure mode of bad pinning is every installed app version going dark at once.
 
 ### Q7. Should the app refuse to run on a jailbroken device?
 
@@ -908,7 +910,7 @@ First, check whether it is client or server: dashboards by app version show whet
 - Timeouts are `unknown`, never `failed`; reconcile by key on launch, foreground and connectivity changes.
 - Device binding: Secure Enclave P-256 key with `.biometryCurrentSet` plus App Attest; signatures over canonical bytes with a server challenge.
 - Client security checks are signals for the risk engine; only server-verified proofs count.
-- Pin intermediate public keys with backups and a remote, signed pin set.
+- Don't pin by default; if a contract demands it, pin your own public key plus a backup, with an expiry and a remote, signed pin set.
 - Apple Pay and provider SDKs keep card data out of scope; credit the wallet only after the provider confirms.
 - Generic, server-driven step-up that retries the same key with a proof.
 - Encrypted offline history with an "as of" time; no offline money movement.

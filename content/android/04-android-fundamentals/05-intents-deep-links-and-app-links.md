@@ -163,7 +163,7 @@ Three things are often called "deep links". They differ in who can claim them an
 | Web link (unverified) | `https://shop.example.com/product/42` in a filter without verification | Any app | On Android 12+, opens in the **browser** by default unless the user enables the link for your app in settings |
 | Android App Link (verified) | same URL, filter with `android:autoVerify="true"` and a matching `assetlinks.json` | Only the app whose signing certificate the domain lists | Opens straight in your app, no dialog. Falls back to the website when not installed |
 
-**Verification.** For each filter with `autoVerify="true"`, `ACTION_VIEW`, categories `DEFAULT` and `BROWSABLE`, and `http`/`https` schemes, the system's domain verification agent fetches `https://<host>/.well-known/assetlinks.json` (after install and periodically). The file must be served over HTTPS with `application/json`, with **no redirects**, and must list your package name and the SHA-256 fingerprint of the certificate that signs the APK **on users' devices**. With Play App Signing that is Google's app signing key, not your upload key: copy the snippet from Play Console, App signing. Since Android 12, each host is verified independently (before 12, one failing host made the whole app unverified), and unverified web links go to the browser instead of showing a chooser.
+**Verification.** For each filter with `autoVerify="true"`, `ACTION_VIEW`, categories `DEFAULT` and `BROWSABLE`, and `http`/`https` schemes, the system's domain verification agent fetches `https://<host>/.well-known/assetlinks.json` (after install and periodically). The file must be served over HTTPS with `application/json`, with **no redirects**, and must list your package name and the SHA-256 fingerprint of the certificate that signs the APK **on users' devices**. With Play App Signing that is Google's app signing key, not your upload key: copy the snippet from Play Console, App signing. With hybrid signing, the default for new apps, list every fingerprint shown there. Since Android 12, each host is verified independently (before 12, one failing host made the whole app unverified), and unverified web links go to the browser instead of showing a chooser.
 
 ```mermaid
 sequenceDiagram
@@ -585,7 +585,7 @@ adb shell pm set-app-links --package com.example.shop 0 all
 > **"`resolveActivity()` returning null means no app can handle it."** On Android 11+ it may only mean the handler is not visible to you. Launch and catch `ActivityNotFoundException`, or declare the intent in `<queries>` if you truly need to query (for example to show or hide a button).
 
 > [!TRAP]
-> **"`autoVerify` plus the manifest is enough for App Links."** Verification also needs `assetlinks.json` on every host, served over HTTPS without redirects, listing the fingerprint of the key that signs the APK on devices. With Play App Signing that is Google's key, not your upload key, which is the most common reason links work in debug and fail in production.
+> **"`autoVerify` plus the manifest is enough for App Links."** Verification also needs `assetlinks.json` on every host, served over HTTPS without redirects, listing the fingerprint of every key that signs the APK on devices. With Play App Signing those are the keys that Play Console shows, not your upload key, which is the most common reason links work in debug and fail in production.
 
 > [!TRAP]
 > **"Intent filters protect my activity."** Filters only decide implicit resolution. An exported activity can be started by any app with an explicit intent naming it. Protection is `exported="false"`, a permission on the component, or validation of the caller and input.
@@ -677,7 +677,7 @@ An **Android App Link** is a web link whose filter has `android:autoVerify="true
 
 First check what the device thinks: `adb shell pm get-app-links <package>` shows each host and its state. Then check the usual causes in order:
 
-1. **Fingerprint**: with Play App Signing, the APK on devices is signed by Google's app signing key. The `assetlinks.json` must contain that SHA-256, copied from Play Console, not the upload key's fingerprint. Debug builds use the debug key, which is why they may work against a staging file.
+1. **Fingerprint**: with Play App Signing, the APK on devices is signed by Google's app signing key. The `assetlinks.json` must contain every app signing SHA-256 that Play Console lists (hybrid signing has more than one), not the upload key's fingerprint. Debug builds use the debug key, which is why they may work against a staging file.
 2. **Hosting**: HTTPS only, `Content-Type: application/json`, status 200 with **no redirects** (a `www` redirect or a CDN rule that redirects to a login page breaks it), and the file must exist on every host listed in `autoVerify` filters, including subdomains.
 3. **Manifest**: filter has `VIEW`, `DEFAULT`, `BROWSABLE`, `http` or `https` scheme and `autoVerify="true"`; unrelated schemes in the same filter can make verification ambiguous.
 4. **Re-verify**: `adb shell pm verify-app-links --re-verify <package>` after fixing the server.
@@ -945,7 +945,7 @@ Each `PendingIntent` differs by data URI and request code, so tokens never merge
 - An intent is resolved by `system_server`, not your app: explicit intents name a component, implicit intents go through action, category and data tests, with `CATEGORY_DEFAULT` added by `startActivity`.
 - Package visibility (Android 11+) filters queries, not launches: launch and catch `ActivityNotFoundException`, declare `<queries>` only when you must query.
 - `PendingIntent` is a token that runs as your uid. Identity is operation, request code and `filterEquals` (not extras). Default to `FLAG_IMMUTABLE` with explicit components.
-- Custom schemes can be claimed by any app; verified App Links need `autoVerify`, an `assetlinks.json` with the Play app signing fingerprint, HTTPS and no redirects. Unverified web links open in the browser on Android 12+.
+- Custom schemes can be claimed by any app; verified App Links need `autoVerify`, an `assetlinks.json` with every Play app signing fingerprint, HTTPS and no redirects. Unverified web links open in the browser on Android 12+.
 - Dynamic App Links (Android 15+) let the server narrow which paths open the app; the manifest must stay broad.
 - Handle links in `onCreate` only when `savedInstanceState == null`, and in `onNewIntent` for `singleTop`; parse into typed targets, validate, build a synthetic back stack, and gate on auth.
 - Intent redirection is the top intent vulnerability: do not forward nested intents, use `PendingIntent` or `IntentSanitizer`, and keep components unexported.

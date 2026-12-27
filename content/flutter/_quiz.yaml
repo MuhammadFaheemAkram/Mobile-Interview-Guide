@@ -1621,20 +1621,20 @@
 
 - delivery-cicd/security: "Should you implement certificate pinning?"
   points:
-    - "It depends on the threat model and on how well the team runs certificates"
-    - "It protects against a compromised or user-installed CA; useful for banking and health"
+    - "By default no: Google advises against it, because CAs are changing their keys"
+    - "It protects against a compromised or user-installed CA"
     - "The risk is an outage: a wrong pin stops every installed version"
-    - "Pins the public keys of the CA or intermediate, with backup pins and a runbook"
-    - "Has an expiry or a kill switch; for many apps, plain TLS is the better trade"
-  ask: "A banking app must pin its connection. The server's certificate and key are replaced every few months. What do you pin to avoid an outage?"
+    - "If a rule demands it: pins public keys the team controls, plus a backup"
+    - "Has an expiry, a runbook and a kill switch; for most apps, plain TLS is the better trade"
+  ask: "A contract demands that a banking app pins its connection. The certificate comes from a public authority (CA) and is replaced every few months. What do you pin to avoid an outage?"
   right:
-    text: "The public keys of the CA or intermediate, with a backup key"
-    why: "The server's certificate can change under the same CA and still match. The backup covers a change of CA."
+    text: "Your server's public key, which renewals reuse, and a backup key"
+    why: "You control both keys. A new certificate for the same key still matches, even from another CA, and the backup covers a new key."
   wrong:
     - text: "The server's own certificate, because only it proves your server"
       why: "It is the strictest pin, but each renewal then breaks all installed versions until people update."
-    - text: "The server's public key, because it stays the same after a renewal"
-      why: "It stays the same only if the key is reused. Here the key changes too, so every old version stops working."
+    - text: "The public key of the CA's intermediate, because it rarely changes"
+      why: "The CA can change it without asking you, and many do now for post-quantum security. Then every old version stops working."
     - text: "The whole certificate chain, so that any change is noticed"
       why: "The more you pin, the more normal changes break the app. One replaced certificate would be enough."
 

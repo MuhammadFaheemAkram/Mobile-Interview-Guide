@@ -101,7 +101,7 @@ Facts worth knowing:
 
 ### Key attestation
 
-Key attestation lets a server verify that a key was generated in secure hardware on a genuine device, and learn facts about that device. When you pass `setAttestationChallenge(challenge)`, `getCertificateChain(alias)` returns a chain whose leaf contains a **key description extension** with:
+Key attestation lets a server verify that a key was generated in secure hardware on a genuine device, and learn facts about that device. When you pass `setAttestationChallenge(challenge)`, `getCertificateChain(alias)` returns a chain with a **key description extension** that holds:
 
 - the challenge you sent (proves freshness),
 - the attestation security level (software, TEE or StrongBox),
@@ -109,7 +109,7 @@ Key attestation lets a server verify that a key was generated in secure hardware
 - the **root of trust**: verified boot state (Verified, SelfSigned, Unverified, Failed) and whether the bootloader is locked,
 - the OS version and patch levels, and the attesting application's package name and signing certificate digest.
 
-The server verifies the chain up to a **Google attestation root**, checks revocation against Google's published status list, and checks the challenge and fields. In February 2026 Google introduced a new attestation root (an ECDSA P-384 key) alongside the old one, and from 10 April 2026 devices using Remote Key Provisioning chain only to the new root. A verifier that hard-coded the old root rejects most modern devices. Keep **both** roots, because factory-provisioned devices still chain to the old one. Chains for post-quantum keys end at a third root, an ML-DSA-87 key.
+The server verifies the chain up to a **Google attestation root**, checks revocation against Google's published status list, and checks the challenge and fields. It must not assume that the extension is in the leaf: only the one nearest to the root comes from secure hardware, and an attacker can extend the chain with a false one. In February 2026 Google introduced a new attestation root (an ECDSA P-384 key) alongside the old one, and devices that use Remote Key Provisioning have moved to it. A verifier that hard-coded the old root rejects them. Keep **both** roots, because factory-provisioned devices still chain to the old one. Chains for post-quantum keys end at a third root, an ML-DSA-87 key.
 
 Key attestation is what Play Integrity builds on for its device verdicts on Android 13+, and you can use it directly when you need device binding without Google Play (for example on devices without Play services, or for enterprise apps).
 
@@ -155,8 +155,8 @@ Normal TLS accepts any certificate that chains to a trusted root. Pinning narrow
 | --- | --- | --- |
 | Leaf certificate | Nothing | Every renewal; avoid |
 | Leaf public key (SPKI hash) | Renewals that reuse the key | Ops generate a new key, which automated renewal often does |
-| Intermediate CA key | Leaf rotation | You change CA or the CA rotates its intermediate |
-| Several pins: current plus backup key or second CA | Planned rotation | Only if all pinned keys change at once |
+| Intermediate CA key | Leaf rotation | You change CA, or the CA changes its intermediate, as many do now; avoid |
+| Several pins: your current key plus your backup key | Planned rotation | Only if all pinned keys change at once |
 
 Two ways to pin:
 
@@ -171,7 +171,7 @@ The real risk of pinning is **bricking**: if the server's key changes and no pin
 
 On Android 16 apps could opt in with `<certificateTransparency enabled="true"/>`. For apps targeting **Android 17 (API 37)**, CT is **enabled by default** for TLS connections that use the platform trust; apps can opt out per domain with `enabled="false"`. Android 17 also enables Encrypted Client Hello (ECH) for apps targeting 37, which hides the server name from passive observers when both the app's networking library and the server support it.
 
-What this means in an interview: CT removes much of the "rogue CA" risk that justified pinning for ordinary apps. Pinning still has a place in high-risk apps (banking, payments, enterprise) but its operational risk should be weighed against what CT already gives you. Private PKI endpoints (internal CAs, some IoT backends) usually have no SCTs. CT is off by default for a config whose trust anchors include `user` or a bundled `@raw` CA, unless you enable it explicitly; still test those endpoints when you raise `targetSdk` to 37.
+What this means in an interview: CT removes much of the "rogue CA" risk that justified pinning, so **by default don't pin**. Google advised on 10 December 2026 to drop pinning, and to avoid pinning root or intermediate certificates, because certificate authorities are changing their keys for post-quantum security. If a rule or a contract demands it, as in some banking apps, pin public keys you control plus at least one backup, with an expiry, and a plan to turn it off. Private PKI endpoints (internal CAs, some IoT backends) usually have no SCTs. CT is off by default for a config whose trust anchors include `user` or a bundled `@raw` CA, unless you enable it explicitly; still test those endpoints when you raise `targetSdk` to 37.
 
 ### Play Integrity API
 
@@ -211,7 +211,7 @@ Two request types:
 - **Standard requests**: call `prepareIntegrityToken` ahead of time, then request tokens with a `requestHash` of the action. Low latency (Play caches device evaluation), designed for frequent calls, built-in replay protection. The default choice.
 - **Classic requests**: one call with a server-generated `nonce`, higher latency, for rare, very high-value actions where you want the server to mint the nonce.
 
-Both share a default daily quota per app (Google documents 10,000 requests per day, raisable on request), so call it on valuable actions (sign-up, login, payment, promo redemption), not on every screen.
+By default an app gets 10,000 token requests a day, shared by classic requests and standard token **preparations**. Decryptions on Google's servers have their own 10,000. You can ask for more, but call it on valuable actions (sign-up, login, payment, promo redemption), not on every screen.
 
 The **remediation dialogs** (`showDialog` with `GET_LICENSED` since Play Integrity library 1.3.0, and `GET_INTEGRITY` or `GET_STRONG_INTEGRITY` since 1.5.0) let you ask Play to help the user fix a fixable problem (outdated Play services, app sideloaded) instead of just blocking.
 
@@ -519,9 +519,9 @@ The caller initialises the cipher with the key first (`cipher.init(Cipher.DECRYP
         <domain includeSubdomains="true">api.example.com</domain>
         <!-- After this date the pins stop applying instead of bricking old versions -->
         <pin-set expiration="2027-12-31">
-            <!-- Current intermediate CA public key -->
+            <!-- Key pair our servers use now; certificate renewals reuse it -->
             <pin digest="SHA-256">REPLACE_WITH_BASE64_SPKI_HASH_1=</pin>
-            <!-- Backup key generated offline, not yet in use -->
+            <!-- Our backup key pair, kept offline, not yet in use -->
             <pin digest="SHA-256">REPLACE_WITH_BASE64_SPKI_HASH_2=</pin>
         </pin-set>
     </domain-config>
@@ -653,7 +653,7 @@ class DeviceKey(private val alias: String = "device_binding") {
 }
 ```
 
-On supported Android 17 devices the same pattern can use a post-quantum key: `KeyPairGenerator.getInstance("ML-DSA-65", "AndroidKeyStore")` with a `KeyGenParameterSpec` for `PURPOSE_SIGN`. Keep EC as the fallback, because most of the installed base does not support ML-DSA, and your server must verify both (and trust the ML-DSA-87 attestation root for the new keys).
+On supported Android 17 devices the same pattern can use a post-quantum key: `KeyPairGenerator.getInstance("ML-DSA-65", "AndroidKeyStore")` with a `KeyGenParameterSpec` for `PURPOSE_SIGN`. Keep EC as the fallback, because most of the installed base does not support ML-DSA, and your server must verify both (and trust the ML-DSA-87 attestation root for the new keys). For older devices Google now advises P-384 or RSA 2048+. The samples here use P-256 (`secp256r1`), which is still valid, because it is the only curve that StrongBox supports.
 
 ### Passkey sign-in with Credential Manager
 
@@ -710,13 +710,16 @@ class SignInWithCredentials(private val api: AuthApi) {
     "target": {
       "namespace": "android_app",
       "package_name": "com.example.wallet",
-      "sha256_cert_fingerprints": ["APP_SIGNING_KEY_SHA256_FROM_PLAY_CONSOLE"]
+      "sha256_cert_fingerprints": [
+        "APP_SIGNING_KEY_SHA256_FROM_PLAY_CONSOLE",
+        "ML_DSA_APP_SIGNING_KEY_SHA256_FROM_PLAY_CONSOLE"
+      ]
     }
   }
 ]
 ```
 
-Use the **app signing key** fingerprint from Play Console, not your upload key, or verification fails for Play-installed builds.
+Use the **app signing key** fingerprints from Play Console, not your upload key, or verification fails for Play-installed builds. With hybrid signing there are several: list every one that Play Console shows (the new classical key, the post-quantum key and, after an upgrade, the old classical key).
 
 ## Pitfalls and interview traps
 
@@ -730,7 +733,7 @@ Use the **app signing key** fingerprint from Play Console, not your upload key, 
 > **"We hide the API key in the NDK, so it is secret."** Native code is readable with `strings`, a disassembler or a debugger at runtime. Anything in the APK is public. Restrict identifying keys at the provider and keep authorising secrets behind your backend.
 
 > [!TRAP]
-> **"Pin the leaf certificate."** It breaks on every renewal. Pin public keys (SPKI hashes) of an intermediate or of your own keys, always with a backup pin, and add an expiration or a kill switch. On Android 17 targets, explain why Certificate Transparency reduces the need for pinning in ordinary apps.
+> **"Pin the leaf certificate."** It breaks on every renewal. "Pin the intermediate" is no longer a good answer either, because CAs are changing those keys. By default don't pin, and explain what Certificate Transparency already covers on Android 17. If a rule demands it, pin public keys you control plus at least one backup, with an expiry, and a plan to turn it off.
 
 > [!TRAP]
 > **"Play Integrity returned true, so the request is safe."** The client never sees a verdict it can trust: the token goes to your server, which decodes it and checks the package name, the request hash, the timestamp and each verdict. An app that calls the API and branches locally is trivially patched.
@@ -739,7 +742,7 @@ Use the **app signing key** fingerprint from Play Console, not your upload key, 
 > **Keystore keys disappear.** After a restore to a new device, a lock-screen removal, a biometric enrolment change or some OEM updates, decryption fails. If the app crashes instead of resetting the encrypted data and asking the user to sign in again, you ship a crash loop to every migrating user. Exclude encrypted files from backup and test the failure path.
 
 > [!WARNING]
-> **A pinning change can take every installed version offline.** If ops rotate the server key or switch CA without the app's backup pin matching, no old version can reach the API and cannot download a fix either. Treat pins as a contract between the mobile and infrastructure teams, with expiry dates in the config.
+> **A pinning change can take every installed version offline.** If the server gets a key that matches neither pin, for example from an automated renewal, no old version can reach the API and cannot download a fix either. Treat pins as a contract between the mobile and infrastructure teams, with expiry dates in the config.
 
 > [!WARNING]
 > **`debuggable`, `usesCleartextTraffic="true"` or a `<certificates src="user"/>` in `base-config`** shipped to production undo most network protections. Put proxy trust in `<debug-overrides>` only, and add a CI check on the merged release manifest.
@@ -774,11 +777,11 @@ The **TEE** is an isolated execution environment on the main SoC (usually TrustZ
 
 ### Q4. What is key attestation, and how should a server verify it?
 
-When a key is generated with `setAttestationChallenge(challenge)`, the Keystore returns a certificate chain whose leaf describes the key and the device: the challenge, the security level (TEE or StrongBox), the key's authorisations, the verified boot state and bootloader lock status, OS and patch levels, and the calling app's package and signing certificate digest.
+When a key is generated with `setAttestationChallenge(challenge)`, the Keystore returns a certificate chain with an extension that describes the key and the device: the challenge, the security level (TEE or StrongBox), the key's authorisations, the verified boot state and bootloader lock status, OS and patch levels, and the calling app's package and signing certificate digest.
 
-The server must: verify every signature up to a Google attestation root; check the revocation status list; compare the challenge to the one it issued (freshness); require hardware security level, a locked bootloader with verified boot, and the expected package and signing digest; then store the public key for later request signatures.
+The server must: verify every signature up to a Google attestation root; check the revocation status list; read the attestation extension nearest to the root and ignore any later one, because an attacker can extend the chain; compare the challenge to the one it issued (freshness); require hardware security level, a locked bootloader with verified boot, and the expected package and signing digest; then store the public key for later request signatures.
 
-A 2026 detail: Google introduced a new ECDSA P-384 attestation root in February 2026, and from April 2026 devices with Remote Key Provisioning chain only to it. Verifiers must trust both the new and the old root.
+A 2026 detail: Google introduced a new ECDSA P-384 attestation root in February 2026, and devices with Remote Key Provisioning have moved to it. Verifiers must trust both the new and the old root.
 
 > [!SENIOR]
 > Explain when to use attestation directly versus Play Integrity: attestation works without Play services and gives you the raw facts, but you own parsing, root management and revocation; Play Integrity is simpler and adds app and licensing verdicts, but depends on Google Play and has quotas.
@@ -799,11 +802,13 @@ Biometric sensors are classed by spoof and imposter acceptance rates: **Class 3*
 
 ### Q7. How do you implement certificate pinning without taking the app offline? Should you pin at all?
 
-What to pin: public key hashes (SPKI SHA-256), never whole leaf certificates; ideally your intermediate CA's key or your own leaf keys with a pre-generated backup key kept offline. How: `<pin-set>` in the network security config (covers all clients including WebView, supports `expiration`) or OkHttp's `CertificatePinner` (allows remote configuration, reporting and a kill switch).
+By default I don't pin. Google advised on 10 December 2026 to drop pinning, and to avoid pinning root or intermediate certificates, because certificate authorities are changing their keys for post-quantum security.
+
+If a rule or a contract demands it, I pin public key hashes (SPKI SHA-256) of keys we control: the server's key pair, which renewals reuse, and a backup pair kept offline. How: `<pin-set>` in the network security config (covers all clients including WebView, supports `expiration`) or OkHttp's `CertificatePinner` (allows remote configuration, reporting and a kill switch).
 
 Rollout safety: always at least two pins; an expiration date so old versions eventually stop pinning instead of breaking; monitoring of pin failures by app version; a runbook with the infrastructure team so certificate rotation checks the pins first.
 
-Whether to pin: pinning protects against a mis-issued or rogue-CA certificate and against users who install interception CAs. For apps targeting Android 17, Certificate Transparency is on by default and user CAs are already untrusted, so for an ordinary consumer app the remaining benefit is small and the operational risk is real. I pin for banking, payments or regulated apps where a compliance standard expects it, and I document the rotation process.
+What it adds: pinning protects against a mis-issued or rogue-CA certificate and against users who install interception CAs. For apps targeting Android 17, Certificate Transparency is on by default and user CAs are already untrusted, so the remaining benefit is small and the operational risk is real. That is why I pin only where a compliance standard or a contract expects it, and I document the rotation and how we turn it off.
 
 > [!SENIOR]
 > A senior answer quantifies the blast radius: a wrong pin fails 100% of traffic for every installed version that cannot update. That is why expiry, backup keys and ownership matter more than the pinning code.
@@ -885,7 +890,9 @@ Finally: automated checks in CI (Lint security rules, dependency vulnerability s
 
 Android 17 adds hardware-backed ML-DSA (ML-DSA-65 and ML-DSA-87) signing keys in the Keystore on supported devices, through the standard `KeyPairGenerator`, `KeyFactory` and `Signature` APIs, and APK signature scheme v3.2 adds support for signing APKs with ML-DSA alongside classical keys. Android 17 also enables Encrypted Client Hello for apps targeting 37 when the networking library and server support it.
 
-What a team should do now: nothing drastic on the client, because TLS key exchange upgrades come from the platform and server, and ML-DSA devices are a small share of the installed base. What is worth doing: make the server's device-binding and signature verification **algorithm-agile** (store the algorithm with each public key, accept EC and ML-DSA), avoid hard-coding curves in protocols, inventory long-lived signing keys and data that must stay confidential for many years ("harvest now, decrypt later"), and follow the signing key guidance in the Signing, App Bundles & Play Delivery topic when Play offers post-quantum app signing.
+What a team should do now: use ML-DSA for new Keystore signing keys where the hardware supports it, which Google now advises, and a classical key elsewhere. Google names P-384 or RSA 2048+ for older devices. P-256 stays valid, and it is the only curve that StrongBox supports. TLS key exchange upgrades come from the platform and the server.
+
+So first make the server's device-binding and signature verification **algorithm-agile** (store the algorithm with each public key, accept EC and ML-DSA), avoid hard-coding curves in protocols. Then inventory long-lived signing keys and data that must stay confidential for many years ("harvest now, decrypt later"), and register every fingerprint of the app signing keys: Play already gives new apps a hybrid key with ML-DSA by default, and an existing app gets one through a key upgrade.
 
 ## Problem solving
 
@@ -897,7 +904,7 @@ Requirements: the app stores a refresh token; a copied token must not work from 
 
 Design:
 
-1. **Enrolment** after first login: the server sends a challenge; the app creates an EC P-256 signing key in the Keystore (StrongBox if available) with `setAttestationChallenge`, sends the attestation chain; the server verifies it (both Google roots, hardware security level, locked bootloader, package and signing digest) and stores the public key against the session.
+1. **Enrolment** after first login: the server sends a challenge; the app creates an EC P-256 signing key in the Keystore (StrongBox if available) with `setAttestationChallenge`, sends the attestation chain; the server verifies it (Google roots, the extension nearest to the root, hardware security level, locked bootloader, package and signing digest) and stores the public key against the session.
 2. **Storage**: the refresh token is encrypted with Tink (keyset wrapped by a Keystore key) in private storage, excluded from backup.
 3. **Every token refresh** carries a signature over `(refreshToken hash, timestamp, server nonce)` made with the device key. A copied token without the hardware key is rejected.
 4. **Transfers** use a second key that requires `AUTH_BIOMETRIC_STRONG or AUTH_DEVICE_CREDENTIAL` with timeout 0: the app shows `BiometricPrompt` with a `CryptoObject(Signature)`, signs the transfer payload (amount, payee, idempotency key), and the server verifies the signature. A thief with the unlocked phone still needs the user's biometric or PIN for each transfer.
@@ -940,11 +947,11 @@ Trade-offs: device binding means a new phone always needs a fresh enrolment (usu
 
 #### Solution
 
-1. **Decide and document**: pin because the compliance standard requires it; record which domains, which keys, who owns rotation.
-2. **Choose pins**: the SPKI hash of the current intermediate CA plus a second CA's key (or a backup key pair your team generated and stored offline). Never only the leaf.
+1. **Decide and document**: the default is not to pin, so pin only because the compliance standard requires it; record which domains, which keys, who owns rotation, and how pinning is turned off.
+2. **Choose pins**: the SPKI hashes of two key pairs your team generated: the server's, which renewals must reuse, and a backup stored offline. Not the CA's intermediate, because the CA can change it without asking you.
 3. **Ship in report-only mode first**: for one or two releases, evaluate pins in an OkHttp network interceptor or event listener without failing the request, and send mismatches to observability tagged with app version, carrier and Wi-Fi or mobile. Wrong or incomplete pins show up here. (Proxies that intercept TLS with a user-installed CA already fail before pinning, unless your config trusts user CAs.)
-4. **Enforce with safety valves**: either `<pin-set expiration="...">` about a year ahead, which cannot be switched off remotely, or OkHttp's `CertificatePinner` behind a remote kill switch read from a config channel that is not pinned (or is pinned with an independent CA). Do not combine them: the XML pins would ignore the switch. Track pin failure rate per version on the release dashboard with an alert.
-5. **Rotation runbook**: before any certificate or CA change, the infra team checks the new chain against the shipped pins in CI (a script that fetches the chain from staging and compares hashes). New pins ship at least one release cycle before the server switches.
+4. **Enforce with safety valves**: either `<pin-set expiration="...">` about a year ahead, which cannot be switched off remotely, or OkHttp's `CertificatePinner` behind a remote kill switch read from a config channel that is not pinned (or is pinned with a separate key). Do not combine them: the XML pins would ignore the switch. Track pin failure rate per version on the release dashboard with an alert.
+5. **Rotation runbook**: before any certificate, key or CA change, the infra team checks the new chain against the shipped pins in CI (a script that fetches the chain from staging and compares hashes). New pins ship at least one release cycle before the server switches.
 6. **Raise `targetSdk` to 37** in the same quarter, so Certificate Transparency is enforced by default, and test that every endpoint delivers SCTs.
 
 Trade-off to state: report-only and expiry dates weaken the guarantee for a while, but an outage of every installed version is a worse security outcome (users move to less secure channels) and a business incident.
@@ -970,9 +977,9 @@ The key insight for the interviewer is that the app never decides, and that the 
 - Threat model first: the platform protects apps from each other and protects a locked phone; the device owner and scripted clients are stopped only by server-side enforcement.
 - The Keystore keeps keys in KeyMint (TEE) or StrongBox; authorisations such as user authentication are enforced in hardware; keys are never backed up and can disappear, so always have a recovery path.
 - `security-crypto` is deprecated: use Tink with a Keystore-wrapped keyset (envelope encryption) or DataStore with `datastore-tink`, with associated data and backup exclusions.
-- Key attestation proves a key lives in secure hardware on a verified device; verifiers must trust both the old and the 2026 P-384 Google roots (plus the ML-DSA root for post-quantum keys).
+- Key attestation proves a key lives in secure hardware on a verified device; verifiers read the extension nearest to the root, and must trust both the old and the 2026 P-384 Google roots (plus the ML-DSA root for post-quantum keys).
 - Network security config: no cleartext (target 28+), no user CAs (target 24+), CT on by default for target 37, debug trust only in `<debug-overrides>`.
-- Pin SPKI hashes with a backup pin, an expiration or kill switch, and an owner; weigh pinning against what CT already gives.
+- By default don't pin: CT covers much of the risk, and CAs are changing their keys. If a rule demands it, pin keys you control plus a backup, with an expiration, an owner and a way to turn it off.
 - Play Integrity tokens are verified on the server with per-action policy; standard requests by default; roll out in monitor mode; root detection is a signal, never a gate.
 - Audit exported components, use signature permissions, immutable `PendingIntent`s and `FileProvider`; harden WebViews with `WebViewAssetLoader` and origin-restricted message listeners.
 - Nothing in the APK is secret; R8 only raises cost; authorising keys live behind your backend.

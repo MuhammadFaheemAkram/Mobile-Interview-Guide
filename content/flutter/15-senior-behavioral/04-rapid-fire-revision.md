@@ -517,7 +517,7 @@ Not in the app. Anything in the binary, including `--dart-define` values, can be
 
 ### Q115. What are the trade-offs of certificate pinning?
 
-It blocks man-in-the-middle attacks with rogue certificates, but a certificate rotation without updated pins locks users out. Pin public keys, include backup pins, and have a remote way to update or disable pinning.
+It blocks man-in-the-middle attacks with rogue certificates, but a certificate rotation without updated pins locks users out. By default don't pin. If a rule demands it, pin public keys you control, include a backup and an expiry, and have a remote way to update or disable pinning.
 
 ### Q116. Does obfuscation secure the app?
 
