@@ -74,7 +74,7 @@ The iOS track has seventeen sections, numbered 00 to 16. They build on each othe
 | 13 | Build, Release, Security & CI/CD | Build settings, SPM, signing, TestFlight, phased release, Keychain, privacy, pipelines | Deep dive, design |
 | 14 | Mobile System Design | A design framework plus full case studies | System design |
 | 15 | Problem Solving & Live Coding | Swift algorithm problems, output puzzles, UIKit and SwiftUI live-coding tasks | Live coding |
-| 16 | Senior, Leadership & Behavioral | Leadership questions, STAR stories, rapid-fire revision | Behavioral, all |
+| 16 | Senior, Leadership & Behavioral | Leadership questions, STAR stories, AI in interviews, rapid-fire revision | Behavioral, all |
 
 If you interview for a cross-platform lead role, read the Flutter track's Platform Integration section alongside sections 03 and 09 here, because embedding and native-interop questions sit on the boundary between tracks.
 

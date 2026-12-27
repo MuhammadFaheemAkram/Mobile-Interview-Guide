@@ -77,7 +77,7 @@ The track has nineteen sections, numbered 00 to 18. They build on each other: th
 | 15 | Release, CI/CD, Security & Accessibility | Environments and signing, CI/CD with EAS, fastlane and GitHub Actions, OTA updates, security, accessibility, localisation, observability | Deep dive, design |
 | 16 | Mobile System Design | A design framework plus full senior case studies | System design |
 | 17 | Problem Solving & Live Coding | JavaScript problems, output prediction, hooks problems, timed React Native exercises | Live coding |
-| 18 | Senior, Leadership & Behavioral | Senior engineering questions, STAR stories, rapid-fire revision | Behavioral, all |
+| 18 | Senior, Leadership & Behavioral | Senior engineering questions, STAR stories, AI in interviews, rapid-fire revision | Behavioral, all |
 
 If you interview for a cross-platform lead role, read the Flutter track's Platform Integration section and the iOS track's Concurrency section alongside sections 03, 08 and 11 here. Questions about bridging, threading and embedding sit on the boundary between the tracks, and comparing the three models clearly is a strong senior signal.
 

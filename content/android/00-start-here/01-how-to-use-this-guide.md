@@ -80,7 +80,7 @@ The Android track has nineteen sections, numbered 00 to 18. They build on each o
 | 15 | Release, CI/CD & Security | Signing and App Bundles, Play delivery, CI/CD pipelines, staged rollouts, security, accessibility and localisation, observability and Android vitals | Deep dive, design |
 | 16 | Mobile System Design | A design framework for Android plus full case studies: chat, feed, ride-hailing, offline notes, video, payments, an image loader, a super-app platform | System design |
 | 17 | Problem Solving & Live Coding | Kotlin algorithm problems, output-prediction puzzles in Kotlin and Java, timed Android live-coding exercises | Live coding |
-| 18 | Senior, Leadership & Behavioral | Senior engineering questions, STAR stories, a rapid-fire revision sheet | Behavioral, all |
+| 18 | Senior, Leadership & Behavioral | Senior engineering questions, STAR stories, AI in interviews, a rapid-fire revision sheet | Behavioral, all |
 
 Section 02 exists because Java still appears in Android loops even though new code is Kotlin. Interviewers use it to check that you can read and safely change the Java that remains in most large codebases, and that you understand the JVM concepts both languages share: the memory model, `equals` and `hashCode`, erasure and threads.
 

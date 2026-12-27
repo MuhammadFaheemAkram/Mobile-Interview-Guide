@@ -68,7 +68,7 @@ The Flutter track has sixteen sections, numbered 00 to 15. They are ordered so t
 | 12 | Build, Release & CI/CD | Build modes, flavors, signing, pipelines, code push, security, observability | Deep dive, design |
 | 13 | Mobile System Design | A design framework plus full case studies | System design |
 | 14 | Problem Solving & Live Coding | Dart problems, output puzzles, Flutter live-coding tasks | Live coding |
-| 15 | Senior, Leadership & Behavioral | Leadership questions, STAR stories, rapid-fire revision | Behavioral, all |
+| 15 | Senior, Leadership & Behavioral | Leadership questions, STAR stories, AI in interviews, rapid-fire revision | Behavioral, all |
 
 The iOS, Android and React Native tracks follow the same idea with their own sections. If you interview for a cross-platform lead role, read the Platform Integration section here alongside the native tracks, because Add-to-App and native interop questions sit on the boundary.
 
