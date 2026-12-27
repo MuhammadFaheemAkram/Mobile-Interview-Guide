@@ -155,7 +155,7 @@ When an ANR fires, the system asks the app's runtime to dump all Java thread sta
 
 The dump is a snapshot taken **after** the timeout, not at the moment the problem started. That has consequences:
 
-- **The main thread is often in `nativePollOnce`** (idle in the Looper). That means the slow message already finished before the dump. The culprit was earlier, or the ANR was a broadcast or service ANR caused by a slow message that has since completed. Look at other threads, at "Cpu usage" in the report, and at your own breadcrumbs.
+- **The main thread is often in `nativePollOnce`** (idle in the Looper). Often the slow message finished just before the dump, or the ANR was a broadcast or service ANR caused by a slow message that has since completed. It can also mean that the whole phone was overloaded, so the thread got no CPU time. Look at other threads, at "Cpu usage" in the report, and at your own breadcrumbs.
 - **Blocked on a monitor**: the stack shows `waiting to lock <0x0a1b2c3d> held by thread 47`. Find thread 47 in the same dump; its stack shows what it does while holding the lock (usually I/O or network). The fix is to stop holding that lock across slow work, or stop the main thread from needing it.
 - **In a binder call**: the main thread's top frames are `BinderProxy.transactNative`. The app waited for another process (a system service or another app's provider). Identify which interface from the frames below.
 - **In your code, Running**: a genuine long computation on the main thread. Rare in practice but easy to fix.
@@ -419,7 +419,7 @@ class AnrReporter(
 }
 ```
 
-The signature includes the "waiting to lock" line without its address and thread id, so contention ANRs on the same code cluster together. When the main thread is in `nativePollOnce`, flag the report separately: it means the culprit had already finished when the dump was taken.
+The signature includes the "waiting to lock" line without its address and thread id, so contention ANRs on the same code cluster together. When the main thread is in `nativePollOnce`, flag the report separately: the main thread was idle when the dump was taken, so its stack doesn't show the culprit.
 
 ### StrictMode wired for a team
 
@@ -486,7 +486,7 @@ object StrictModeRegistry {
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> **"The main thread is in `nativePollOnce`, so the ANR is a system bug."** The dump is taken after the timeout. An idle main thread means the slow work already finished, or the ANR type was a broadcast or service timeout caused by earlier slow messages. Look at the ANR type, other threads, CPU usage in the report and your breadcrumbs.
+> **"The main thread is in `nativePollOnce`, so the ANR is a system bug."** The dump is taken after the timeout. An idle main thread often means the slow work already finished, or the ANR type was a broadcast or service timeout caused by earlier slow messages. An overloaded phone is possible too, but it is the last thing to blame. Look at the ANR type, other threads, CPU usage in the report and your breadcrumbs.
 
 > [!TRAP]
 > **"`apply()` is asynchronous, so SharedPreferences cannot cause ANRs."** The framework waits for pending `apply()` writes on the main thread when an activity stops, a service handles a command or a service stops. Slow storage plus many writes produces ANRs whose stacks show `QueuedWork.waitToFinish`. Move to DataStore or write less often.
@@ -576,7 +576,7 @@ First the ANR type and timestamp, because that tells me which callback or event 
 - `Blocked`, `waiting to lock <0x...> held by thread N`: find thread N's stack and see what it does while holding the lock.
 - In `BinderProxy.transactNative`: a cross-process call. Identify the service and move the call off the main thread or cache its result.
 - In `QueuedWork.waitToFinish`: pending `SharedPreferences.apply()` writes.
-- In `nativePollOnce`: idle at dump time. The culprit already finished, so I look at CPU usage, other threads and breadcrumbs.
+- In `nativePollOnce`: idle at dump time. Often the culprit just finished, but the phone may be overloaded or another thread responsible, so I look at CPU usage, other threads and breadcrumbs.
 
 Then I group by signature across many reports, because one trace can be misleading but a cluster of 300 with the same top frames is a cause.
 
@@ -729,6 +729,6 @@ Cost: one system call and a small read per launch, off the main thread. The trad
 - JankStats in production with state tags (screen, interaction) tells you where users see jank; aggregate in the app and sample.
 - Common jank causes: main-thread work, inflation or first composition, layout storms, image decode, waiting on locks or binder, GC churn, uncompiled code, CPU starvation, GPU-heavy layers. "Only the first time" points at compilation and cold caches.
 - ANR types: input (5 s, the only user-perceived type), broadcast (10 s for foreground-priority intents, 60 s otherwise), service (20 s foreground, 200 s background), foreground service start (5 s), jobs. Background ANRs usually kill the process silently.
-- ANR traces are taken after the timeout: `nativePollOnce` means the culprit already finished; `waiting to lock ... held by thread N` means find thread N; `QueuedWork.waitToFinish` means `SharedPreferences.apply()`.
+- ANR traces are taken after the timeout: `nativePollOnce` means the main thread was idle by then, often because the culprit just finished; `waiting to lock ... held by thread N` means find thread N; `QueuedWork.waitToFinish` means `SharedPreferences.apply()`.
 - User-perceived ANR rate thresholds: 0.47% overall, 8% per device model. Review by device model.
 - StrictMode belongs in debug builds and CI with `penaltyListener`, signatures and an allow-list. Design rules (no locks across I/O, lock-free reads on the main thread) prevent more ANRs than any profiler.

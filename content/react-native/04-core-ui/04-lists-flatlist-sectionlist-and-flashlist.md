@@ -508,7 +508,7 @@ A virtualised list renders only the rows near the viewport and represents the re
 
 ### Q2. How does FlatList decide which rows to render?
 
-It is built on `VirtualizedList`, which keeps a **render window**: a contiguous range of indices that are mounted, measured in viewport lengths by `windowSize` (default 21: the screen plus ten above and ten below). On scroll, it reads the offset, computes which indices should be in the window from known row offsets, renders new rows in batches of `maxToRenderPerBatch` with low priority, and unmounts rows that left the window. Spacer views stand in for everything outside.
+It is built on `VirtualizedList`, which keeps a **render window**: a contiguous range of indices that are mounted, measured in viewport lengths by `windowSize` (default 21: the screen plus ten above and ten below). On scroll, it reads the offset, computes which indices should be in the window from known row offsets, renders new rows in batches of `maxToRenderPerBatch` with low priority, and unmounts rows that left the window, except the first `initialNumToRender` rows, which stay so that a jump to the top is fast. Spacer views stand in for everything outside.
 
 Row offsets come from measuring each cell after it mounts, unless you provide `getItemLayout`. `initialNumToRender` controls the first batch, which matters for time to first content. The design deliberately keeps scrolling on the UI thread and rendering on the JS thread, so scrolling is always smooth but content can lag behind: that lag is the blank area you see on a fast fling.
 

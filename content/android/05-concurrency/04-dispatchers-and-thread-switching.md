@@ -541,7 +541,7 @@ class SettingsDataSource(private val file: File, private val io: CoroutineDispat
 
 ### Q10. Should you wrap Retrofit or Room suspend calls in `withContext(Dispatchers.IO)`?
 
-No. Retrofit's suspend support enqueues the call on OkHttp's dispatcher threads and suspends until the callback fires, so the calling thread is never blocked. Room generates suspend DAO methods that run on Room's own background executor or coroutine context. Both are main-safe.
+No. Retrofit's suspend support enqueues the call on OkHttp's dispatcher threads and suspends until the callback fires, so the calling thread doesn't wait for the network. Only a large request body can cost it time, because the converter may serialise it there, unless it uses `withStreaming()` (Retrofit 2.12 and newer). Room generates suspend DAO methods that run on Room's own background executor or coroutine context. Both are main-safe.
 
 Wrapping them adds two dispatches and, worse, teaches the team that suspend functions might block, which erodes the main-safety convention. Where you do need a switch is around the work you do with the result: parsing a large payload, mapping thousands of rows, writing a file.
 

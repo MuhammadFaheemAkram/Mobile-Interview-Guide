@@ -554,7 +554,7 @@ They are expensive to create and safe to share, so there should be one per proce
 
 In current FastAPI I write a dependency with `scope="lifespan"`. The code before `yield` runs at start-up, the code after it at shutdown. Endpoints get it like any other dependency, with the right type, and tests can override it. The older way is a lifespan function that puts the object on `app.state`, and it is still fine.
 
-I avoid creating them at import time. Then every import of the module, also in a test or a migration script, opens connections.
+I avoid creating them at import time. Then every import of the module, also in a test or a migration script, creates them, needs their settings and may load a big model.
 
 And I remember that "per process" means each worker has its own copy. For an ML model of 2 GB, four workers need about 8 GB.
 

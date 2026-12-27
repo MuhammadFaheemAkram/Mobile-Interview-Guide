@@ -134,7 +134,7 @@ Now only push is left. You hand a message to Apple (**APNs**) or Google (**FCM**
 | Fact | iOS (APNs) | Android (FCM) |
 | --- | --- | --- |
 | Size | 4 KB | 4 KB |
-| Phone is offline | Keeps only the newest one per app | Keeps up to 100. Over that, drops all and tells the app |
+| Phone is offline | Keeps only one per app, usually the newest | Keeps up to 100. Over that, drops all and tells the app |
 | Wake the app quietly | Low priority. Apple advises at most two or three an hour | A data message. High priority must lead to a visible notification |
 | User stopped the app | After a force quit, quiet pushes don't arrive | After a force stop, nothing arrives |
 
@@ -247,7 +247,7 @@ So both sides send something small on a timer. The phone learns quickly that it 
 
 ### Q4. Why can't you rely on push notifications to deliver data?
 
-Because neither Apple nor Google promises delivery. If an iPhone is offline, only the newest push for the app is kept. Android keeps up to 100 and drops all of them when there are more. The user can switch notifications off, or stop the app by hand. Quiet pushes on iOS are limited to a few an hour.
+Because neither Apple nor Google promises delivery. If an iPhone is offline, only one push for the app is kept, usually the newest. Android keeps up to 100 and drops all of them when there are more. The user can switch notifications off, or stop the app by hand. Quiet pushes on iOS are limited to a few an hour.
 
 So I treat it as a hint. It may tell the app where to look, and it may show a short text. The data comes from a call with a cursor. If the push never arrives, the next open of the app brings everything. The test is simple: switch push off and check that the app is still correct, only later.
 
