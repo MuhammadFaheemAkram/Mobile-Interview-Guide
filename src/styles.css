@@ -911,13 +911,6 @@ pre {
   font-size: 0.66rem;
   font-variant-numeric: tabular-nums;
 }
-.phone-timer-mark {
-  width: 0.72rem;
-  height: 0.72rem;
-  border: 2px solid oklch(0.75 0.18 150);
-  border-right-color: transparent;
-  border-radius: 50%;
-}
 .phone-signal {
   display: flex;
   align-items: end;
@@ -967,52 +960,60 @@ pre {
   letter-spacing: -0.045em;
   line-height: 1.22;
 }
-.phone-answer {
+.phone-stages {
   display: grid;
-  gap: 0.6rem;
-  color: var(--ink-soft);
-  font-size: 0.88rem;
-  font-weight: 500;
-  line-height: 1.55;
-  text-wrap: pretty;
-}
-.phone-answer p,
-.phone-rate p {
+  gap: 0.45rem;
   margin: 0;
+  padding: 0;
+  list-style: none;
 }
-/* The rating stays at the bottom of the screen, as in the drill. */
-.phone-rate {
-  margin-top: auto;
-  padding-top: 1rem;
+.phone-stage {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid color-mix(in oklab, var(--ink-strong) 8%, transparent);
+  border-radius: 0.95rem;
+  background: var(--surface-card);
 }
-.phone-rate p {
+.phone-stage strong,
+.phone-stage small {
+  display: block;
+}
+.phone-stage strong {
+  color: var(--ink-strong);
+  font-size: 0.82rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.phone-stage small {
+  margin-top: 0.08rem;
+  color: var(--ink-soft);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+.phone-stage-mark {
+  display: grid;
+  width: 1.6rem;
+  height: 1.6rem;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in oklab, var(--ink-strong) 9%, transparent);
   color: var(--ink-soft);
   font-size: 0.72rem;
-  font-weight: 700;
-  text-align: center;
-}
-.phone-rate div {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0.45rem;
-  margin-top: 0.5rem;
-}
-.phone-rate div span {
-  padding: 0.75rem 0.2rem;
-  border-radius: 0.8rem;
-  font-size: 0.8rem;
   font-weight: 800;
-  text-align: center;
 }
-/* The same colors as the buttons in src/pages/DrillPage.tsx. */
-.phone-rate .phone-rate-missed {
-  @apply bg-rose-100 text-rose-900 dark:bg-rose-900/60 dark:text-rose-50;
+.phone-stage--done .phone-stage-mark {
+  background: var(--answer-correct-border);
+  color: var(--ink-inverse);
 }
-.phone-rate .phone-rate-almost {
-  @apply bg-amber-100 text-amber-900 dark:bg-amber-900/60 dark:text-amber-50;
+.phone-stage--current {
+  border-color: var(--color-brand-500);
 }
-.phone-rate .phone-rate-got {
-  @apply bg-emerald-100 text-emerald-900 dark:bg-emerald-900/60 dark:text-emerald-50;
+.phone-stage--current .phone-stage-mark {
+  background: var(--color-brand-600);
+  color: var(--ink-inverse);
 }
 .phone-bottom-line {
   position: absolute;
@@ -1418,6 +1419,10 @@ pre {
   }
   .phone-shell {
     width: min(92%, 21rem);
+  }
+  /* Four stages fill the smaller phone. */
+  .phone-stage:nth-child(n + 5) {
+    display: none;
   }
   .preview-float--first {
     left: -1rem;

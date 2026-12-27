@@ -5,7 +5,7 @@ import type { Platform } from '../content/types';
 import { MyPathPanel } from '../components/MyPath';
 import { PlanForm } from '../components/PlanForm';
 import { itemPath, itemTitle, PlanItemList } from '../components/PlanItems';
-import { DrillPreview } from '../components/PhoneShowcase';
+import { PathPreview } from '../components/PhoneShowcase';
 import { BookIcon, ChecklistIcon, ClockIcon, ChevronRight, PathIcon } from '../components/Icons';
 import { TrackBadge } from '../components/TrackBadge';
 import { primaryButton, ProgressBar, secondaryButton } from '../components/ui';
@@ -196,7 +196,7 @@ function StartPanel() {
             </Link>
           </div>
         </div>
-        <DrillPreview />
+        <PathPreview />
       </section>
 
       <section id="build-plan" className="home-plan-section" aria-labelledby="home-plan-title">
