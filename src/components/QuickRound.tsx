@@ -119,7 +119,7 @@ function OptionCard({ option, letter, output, state, picked, onPick }: { option:
     );
   }
   return (
-    <div className={`quiz-option quiz-option--${state}`}>
+    <div className={`quiz-option quiz-option--${state}`} data-picked={picked || undefined}>
       <span className="quiz-option__mark" aria-hidden="true">
         {state === 'right' ? <CheckIcon width={16} height={16} strokeWidth={3.5} /> : state === 'picked' ? <CloseIcon width={16} height={16} strokeWidth={3.5} /> : letter}
       </span>
@@ -172,7 +172,7 @@ function BugAnswer({ question, line }: { question: Extract<QuickQuestion, { kind
         <ul className="mt-2 space-y-2.5">
           {fine.map((item) => (
             <li key={item.line} className="flex gap-3 leading-relaxed text-slate-700 dark:text-slate-300">
-              <span className="shrink-0 font-bold tabular-nums text-slate-900 dark:text-white">Line {item.line}</span>
+              <span className="w-14 shrink-0 font-bold tabular-nums text-slate-900 dark:text-white">Line {item.line}</span>
               <span>
                 <InlineCode text={item.why} />
               </span>
@@ -185,7 +185,7 @@ function BugAnswer({ question, line }: { question: Extract<QuickQuestion, { kind
 }
 
 /** One mark for each question of the round, so the bar shows how it went and not only how far. */
-function RoundBar({ results, size, returning }: { results: boolean[]; size: number; returning: boolean }) {
+function RoundBar({ results, size, position }: { results: boolean[]; size: number; position: number }) {
   const right = results.filter(Boolean).length;
   return (
     <div
@@ -200,7 +200,7 @@ function RoundBar({ results, size, returning }: { results: boolean[]; size: numb
       {Array.from({ length: size }, (_, index) => {
         const result = results[index];
         return (
-          <span key={index} className={`round-mark ${result === undefined ? (index === results.length && !returning ? 'round-mark--now' : '') : result ? 'round-mark--right' : 'round-mark--wrong'}`} aria-hidden="true">
+          <span key={index} className={`round-mark ${result === undefined ? (index === position ? 'round-mark--now' : '') : result ? 'round-mark--right' : 'round-mark--wrong'}`} aria-hidden="true">
             {result === undefined ? null : result ? <CheckIcon width={11} height={11} strokeWidth={4} /> : <CloseIcon width={11} height={11} strokeWidth={4} />}
           </span>
         );
@@ -223,6 +223,7 @@ export function QuickRound({ platform, set }: { platform: Platform; set: QuickSe
   const [before, setBefore] = useState<{ score: number; stars: Map<string, number> } | null>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const verdict = useRef<HTMLParagraphElement>(null);
+  const body = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -274,7 +275,12 @@ export function QuickRound({ platform, set }: { platform: Platform; set: QuickSe
     if (position > 0) title.current?.focus({ preventScroll: true });
   }, [position]);
   useEffect(() => {
-    if (pick) verdict.current?.focus({ preventScroll: true });
+    if (!pick) return;
+    verdict.current?.focus({ preventScroll: true });
+    // The reasons push the reader's own answer down. Bring it back above the bar, because its reason matters most.
+    const card = body.current?.querySelector('[data-picked]')?.getBoundingClientRect();
+    const hidden = card ? card.bottom + 110 - window.innerHeight : 0;
+    if (hidden > 0) window.scrollBy({ top: hidden, behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }, [pick]);
 
   useEffect(() => {
@@ -324,7 +330,7 @@ export function QuickRound({ platform, set }: { platform: Platform; set: QuickSe
   return (
     <div className="mx-auto flex min-h-[calc(100dvh-var(--header-h))] max-w-3xl flex-col px-4 pt-5 sm:px-8 sm:pt-8">
       <div className="flex items-center gap-4">
-        <RoundBar results={first} size={size} returning={returning} />
+        <RoundBar results={first} size={size} position={position} />
         <Link to={`/${platform.id}/drill`} className="-my-2 inline-flex min-h-11 items-center text-sm font-semibold text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white">
           Stop
         </Link>
@@ -334,7 +340,7 @@ export function QuickRound({ platform, set }: { platform: Platform; set: QuickSe
         {ref && ` · ${ref.topic.title}`}
       </p>
 
-      <div className="flex-1 pb-6">
+      <div ref={body} className="flex-1 pb-6">
         <h1 ref={title} tabIndex={-1} className={`mt-4 text-[1.35rem] leading-snug !outline-none !ring-0 sm:text-2xl sm:leading-snug ${heading}`}>
           <InlineCode text={question.ask} />
         </h1>

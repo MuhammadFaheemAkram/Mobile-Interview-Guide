@@ -529,10 +529,10 @@ pre {
   @apply bg-brand-300 dark:bg-brand-600;
 }
 .round-mark--right {
-  @apply bg-emerald-600;
+  @apply bg-emerald-600 dark:bg-emerald-600;
 }
 .round-mark--wrong {
-  @apply bg-rose-600;
+  @apply bg-rose-600 dark:bg-rose-600;
 }
 
 /* Code that wraps on a phone, with a number for each line. */

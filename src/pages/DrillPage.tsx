@@ -80,6 +80,7 @@ function DrillStart({ platform }: { platform: Platform }) {
   const seen = platform.critical.filter(([id]) => drill.cards[id]).length;
   const planItem = plan?.track === platform.id ? plan.days.find((day) => day.day === today())?.items.find((item) => item.kind === 'drill') : undefined;
   const planLeft = planItem && plan ? (planItem.count ?? 0) - drillProgress(plan, planItem, drill) : 0;
+  const started = [drill, quick].some(({ cards }) => Object.values(cards).some((card) => card.topic.startsWith(`${platform.id}/`)));
   const quizzes = platform.critical.filter(([, , quiz]) => quiz).length + platform.code.length;
   const inSection = (topic: string) => topic.startsWith(`${section}/`);
   const sectionQuiz = platform.critical.some(([, topic, quiz]) => quiz && inSection(topic)) || platform.code.some(([, topic]) => inSection(topic));
@@ -102,7 +103,7 @@ function DrillStart({ platform }: { platform: Platform }) {
       <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">Quick drill</h1>
       <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">Answer first, read later. What you miss comes back at the end of the round, and again tomorrow.</p>
 
-      <ReadinessPanel platform={platform} className="mt-7" />
+      {started && <ReadinessPanel platform={platform} className="mt-7" />}
 
       {quizzes > 0 && (
         <section className="mt-9" aria-labelledby="tap-heading">
@@ -128,6 +129,9 @@ function DrillStart({ platform }: { platform: Platform }) {
           ))}
         </ul>
       </section>
+
+      {/* An empty score says little to a new reader, so the ways to start come first. */}
+      {!started && <ReadinessPanel platform={platform} className="mt-9" />}
 
       <section className="card mt-9 p-5">
         <label htmlFor="drill-section" className="block text-lg font-extrabold text-slate-900 dark:text-white">
