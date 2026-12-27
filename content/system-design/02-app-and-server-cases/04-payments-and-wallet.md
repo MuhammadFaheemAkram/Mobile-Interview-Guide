@@ -15,9 +15,18 @@ joins:
 
 > "Design a wallet app: people add money with a card, send money to friends, and see their balance and history."
 
-A payment has three endings: yes, no, and **I don't know**. The third one decides this case.
+"When a transfer gets no answer, the app asks the server about it," says the candidate. "If it hears 404, nothing happened, and Ana can send her 20 euros again." The interviewer writes four lines on the board:
 
-A phone sends "20 euros to Ben", and the answer gets lost. If the app says "Failed, try again", people pay twice. If it says "Sent", it may be a lie. So "unknown" needs its own state, its own screen, and a way out.
+```text
+09:14:02  transfer K1   arrives at a slow server
+09:14:12  status of K1  404
+09:14:15  transfer K2   completed, 20 euros
+09:14:16  transfer K1   completed, 20 euros
+```
+
+The 404 was true for four seconds.
+
+A payment has three endings: yes, no, and **I don't know**. The third one decides this case. If the app says "Failed, try again", people pay twice. If it says "Sent", it may be a lie. So "unknown" needs its own state, its own screen, and a way out.
 
 It can happen twice in one payment: between the app and your server, and between your server and the card provider. Both need a key made before the first try, and a question that is safe to ask.
 

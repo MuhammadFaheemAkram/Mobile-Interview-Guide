@@ -7,13 +7,22 @@ tags: [system-design, sync, offline, conflicts, postgres]
 
 ## Overview
 
-Two copies of the same data, one on a phone and one on a server. Both change while they can't talk. Sync is how they agree again.
+A hotel manager deletes an old supplier on a phone, and it's gone from the website too. On Friday, somebody takes the tablet from the stock room, still sees the supplier, and corrects its phone number. A minute later, the supplier is back on every screen.
+
+```text
+GET /changes?after=40    200  []
+PUT /suppliers/s_12      201  Created
+```
+
+The server had really removed the row. So it had nothing to tell the tablet, and the edit looked like a new supplier.
+
+Sync is how two copies of the same data agree again, after both have changed while they couldn't talk.
 
 One idea carries it: **the server writes every change into one numbered list, and each phone remembers how far it has read.** That number is the cursor. "Give me everything after 5" answers a phone that was away for a second and one that was away for a week, with the same call.
 
 Everything else on this page protects that sentence. Deletes must be in the list too. The numbers must appear in the right order. And a change that a user made offline must not be overwritten while we read.
 
-The other direction, from the phone to the server, is an outbox: a local table of unsent changes, saved in the same transaction as the change itself. [Safe Retries](/system-design/building-blocks/safe-retries) covers how to send it.
+From the phone to the server, changes use an outbox: a local table of unsent changes, saved in the same transaction as the change itself. [Safe Retries](/system-design/building-blocks/safe-retries) covers how to send it.
 
 ## The numbered list
 

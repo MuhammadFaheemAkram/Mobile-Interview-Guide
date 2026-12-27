@@ -7,11 +7,22 @@ tags: [system-design, queues, outbox, background-jobs, offline]
 
 ## Overview
 
+"214 entries waiting", says a birdwatching app for the third day. The phone is at home, on good Wi-Fi. Nothing is wrong with 213 of them:
+
+```text
+1    change sighting 12   404 deleted on the website, try 391
+2    new sighting         waiting
+...
+214  new sighting         waiting
+```
+
+The sender starts at the top, gets a no, waits, and starts at the top again. It treats a final no like a bad network.
+
 A queue lets you say **"I have it"** before you can say "it's done". The first sentence is fast and needs one safe write. The second can take seconds, or a tunnel, or a night.
 
 Both sides of your system need that sentence. The server says it to the phone: your order is saved, the receipt will follow. The phone says it to the user: your message is saved, it will go out when there is a network.
 
-So there are two queues in most designs, and mobile engineers know one of them well. The phone's **outbox** is a queue. It has the same four problems as a queue with a big name on the server: work arrives twice, in the wrong order, never succeeds, or comes faster than it leaves.
+So most designs have two queues, and mobile engineers know one of them well: the phone's **outbox**. It has the same four problems as a queue with a big name on the server: work arrives twice, in the wrong order, never succeeds, or comes faster than it leaves.
 
 Learn the four once, and you can answer for both sides.
 

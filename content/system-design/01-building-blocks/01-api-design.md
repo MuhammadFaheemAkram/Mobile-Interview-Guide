@@ -7,7 +7,13 @@ tags: [system-design, api, pagination, versioning, errors]
 
 ## Overview
 
-You can deploy the server ten times a day. You can't deploy the phones. Once an app is out, some people will run that exact version for a year. It will keep calling you with the contract you wrote on the day it shipped.
+An online furniture shop adds one new order status, `returned`. The deploy goes well, and no log shows an error. The next evening, customers call. They have waited at home all day for a sofa that was already back in the shop, because their app said "On the way". It was last winter's version, with this line:
+
+```kotlin
+val title = if (order.status == "delivered") "Delivered" else "On the way"
+```
+
+You can deploy the server ten times a day. You can't deploy the phones. Some people will run that exact version for a year, with the contract you wrote on the day it shipped.
 
 That is the one idea of this page: **an API for an app is a promise to every version you ever released**. The app needs calls that fit its screens and errors that it can act on. The server needs the freedom to change everything behind the line.
 

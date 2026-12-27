@@ -7,9 +7,17 @@ tags: [system-design, realtime, websocket, sse, push]
 
 ## Overview
 
-The server knows something new, and the phone doesn't yet. How does it find out?
+A café app says "We're making your coffee". The cup has been on the counter for twelve minutes, and the phone was online all the time. Nothing in the server log looks wrong:
 
-One idea makes this block simple: **a live path carries speed, not truth.** The truth is in the database, and the phone gets it with a call that it can repeat. A socket, a stream and a push are only faster ways to hear "look again". Then each of them may break, and the only damage is a delay.
+```text
+08:30:00.1  GET /orders/77     200, status "making"
+08:30:00.3  order 77 is ready  0 phones watching
+08:30:00.6  socket open        watching order 77
+```
+
+The app loaded the order first and connected second. The news fell between the two.
+
+So how does a phone find out that the server knows something new? One idea makes this simple: **a live path carries speed, not truth.** The truth is in the database, and the phone gets it with a call that it can repeat. A socket, a stream and a push are only faster ways to hear "look again". Then each of them may break, and the only damage is a delay.
 
 Candidates who miss this build a socket that must never fail. On a phone it fails many times a day: in a lift, at a change from Wi-Fi to mobile, and each time the user looks at another app.
 

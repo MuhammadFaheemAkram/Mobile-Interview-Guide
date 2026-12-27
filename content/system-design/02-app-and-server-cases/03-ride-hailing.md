@@ -16,6 +16,8 @@ joins:
 
 > "Design a ride-hailing service like Uber: a rider asks for a ride, a nearby driver takes it, and the rider watches the car arrive on a map."
 
+A rider cancels, because a bus has come. She is sitting in it when her phone says "Your driver is here". The driver had tapped Arrived in an underground car park, just before she cancelled, and the tap went out half a minute later. The driver's app had sent the new status, and the server had simply saved it.
+
 Two kinds of data cross the line between the phones and the server, and they need opposite rules.
 
 The **trip** is rare and precious. Two cars for one tap, or two riders for one driver, is a real problem on a real street. The server owns the trip, and both phones only show a copy.

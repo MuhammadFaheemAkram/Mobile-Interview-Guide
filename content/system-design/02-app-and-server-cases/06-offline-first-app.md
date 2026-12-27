@@ -15,6 +15,8 @@ joins:
 
 > "Design an app for field technicians. They fill in job reports all day without a network, take photos, and the office changes the same jobs in the meantime."
 
+Sara is in a basement and types 14 May as the next visit. The office has just written 2 June in the same field. At 16:40, her phone finds a network. In one design it downloads first, and her date disappears. In another it uploads first, and the office's date disappears. Both show "Synced", and nobody is told.
+
 Offline storage is the easy half. The hard half is the minute when the network comes back, and eight hours of work meet eight hours of changes from the office.
 
 One idea decides this case: **keep what the server said and what I changed in two separate places**. The screen shows my changes on top of the server's copy. A download can then replace the server's copy and never touch my work. A change leaves the phone only when the server has given an answer about that one change.

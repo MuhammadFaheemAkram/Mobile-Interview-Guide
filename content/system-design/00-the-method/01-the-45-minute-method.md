@@ -9,11 +9,11 @@ tags: [system-design, interview, framework, trade-offs]
 
 > "Design an app that lets people track their parcels, and tell them when something changes."
 
-One sentence, 45 minutes. A mobile engineer is tempted to draw screens and a repository. A backend engineer is tempted to draw a load balancer. A senior person is asked for the part in between: **one system, where the phone and the server each keep a promise to the other**.
+Two candidates get this question. One draws screens and a local database, the other services and a queue. Both hear: "The push about parcel 7 never arrived. How does the phone find out?" Neither can say. In both drawings, the line between the phone and the server only says "API".
 
-That is the idea of this whole section. Your platform's own system design pages go deep into the app, and the Python pages go deep into the server. Here you practise the joined answer.
+That line is the idea of this whole section: **one system, where the phone and the server each keep a promise to the other**. Your platform's pages go deep into the app, the Python pages into the server. Here you join them.
 
-The method has six steps. They always come in the same order, so your head is free for the hard part.
+The six steps always come in the same order.
 
 | Step | Clock | You finish with |
 | --- | --- | --- |

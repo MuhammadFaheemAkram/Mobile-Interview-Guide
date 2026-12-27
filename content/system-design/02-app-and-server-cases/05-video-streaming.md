@@ -15,6 +15,8 @@ joins:
 
 > "Design a video app: creators upload from their phone, subscribers watch on any device and any network, and they can download for a flight."
 
+Every long film stops shortly after two hours, with "This video can't be played". The testers never saw it, with their clips of three minutes. The server had signed the film's address for two hours, as if one check at the start were enough. The phone keeps asking for the next few seconds, until one request gets a 403.
+
 There is no video stream. There are many small files.
 
 The server cuts each film into pieces of a few seconds, in several qualities, and writes a list of them. **The server only offers. The phone chooses**, piece by piece, because only the phone knows its network, its screen and how much it has saved up.

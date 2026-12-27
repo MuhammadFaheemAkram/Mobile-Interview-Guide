@@ -7,7 +7,15 @@ tags: [system-design, caching, http, cdn, redis]
 
 ## Overview
 
-Between a price in the database and the same price on a screen, there are often four copies: in Redis, in a CDN (servers near the user that keep public files), on the phone's disk, and in the phone's memory. Each copy makes the app faster. Each one can be wrong.
+For ten minutes around noon, a clinic's app showed the wrong emergency number. The team corrected the database, deleted the key in Redis and purged the CDN. A freshly installed app showed the right number. The next morning, patients still called the wrong one. Their phones had received it with this line:
+
+```http
+Cache-Control: max-age=86400
+```
+
+For one day, the phone doesn't have to ask.
+
+Between a price in the database and the same price on a screen, there are often four copies: in Redis, in a CDN (servers near the user that keep public files), on the phone's disk, and in the phone's memory. Each makes the app faster, and each can be wrong.
 
 One idea orders them all: **the closer a copy is to the screen, the faster it is, and the less you can correct it.** The server can delete a key in Redis at once. It can ask a CDN to forget something. It can't reach into a phone.
 

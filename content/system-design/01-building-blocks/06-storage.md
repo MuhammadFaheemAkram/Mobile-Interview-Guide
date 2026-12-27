@@ -7,11 +7,13 @@ tags: [system-design, storage, postgres, sqlite, files]
 
 ## Overview
 
+Overnight, a phone runs out of space. In the morning, its insurance app opens normally, and every claim is there. But six photos of a broken ceiling are grey boxes, marked "Waiting for upload". To make room, the system had emptied the app's cache folder. The other photos are safe on the server. These six existed nowhere else, and the ceiling is already repaired.
+
 A design has at least eight places to put data: four on the phone, four on the server. Candidates name products. A senior answer names **owners**.
 
 The idea: **for every fact, one place is right, and all others are copies.** Once you know which one is right, the rest follows: which copies may be thrown away, who wins when two disagree, and where a delete has to start.
 
-On the phone this has a twist. Most of what it holds is a copy of the server. But a photo that isn't uploaded yet, or an edit in the outbox, exists only there. For that moment, the phone is the owner, and it must be treated like one.
+On the phone this has a twist. Most of what it holds is a copy of the server. But for a photo that isn't uploaded yet, or an edit in the outbox, the phone is the owner, and it must be treated like one.
 
 ## Where things live
 

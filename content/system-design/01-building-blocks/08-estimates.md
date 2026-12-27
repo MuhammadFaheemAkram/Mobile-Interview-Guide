@@ -7,6 +7,15 @@ tags: [system-design, estimates, capacity, battery, interview]
 
 ## Overview
 
+The candidate is quick: "30,000 phones ask once a minute if there is news. That's 500 small requests a second, so one small service is enough." The number is right, and the interviewer nods. "And what does it cost the phone?"
+
+```text
+server  30,000 phones / 60 s         = 500 requests a second
+phone   1,440 pings a day x 5 s      = 2 hours of awake radio
+```
+
+The ping is nothing for the server. But after each one, the radio of the phone stays awake for some seconds, here five.
+
 Nobody hires you for multiplication. The interviewer wants to hear the sentence **after** the number: "so one database is enough", or "so photos can't come from our servers".
 
 An estimate that doesn't end with "so" is wasted time. One that ends with it can remove half of the boxes from your drawing.
@@ -15,8 +24,6 @@ Joined designs need two kinds of arithmetic, and most people only do the first:
 
 - **The server** asks: what do all people together do in **one second**?
 - **The phone** asks: what does one person's app do in **one whole day**?
-
-A design can look free on one side and be terrible on the other. A small ping each minute is nothing for a server. It can keep a phone's radio awake for two hours a day.
 
 You need about three minutes, a few round numbers, and the courage to say "I assume".
 
