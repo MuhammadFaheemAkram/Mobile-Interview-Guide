@@ -1,0 +1,150 @@
+title: Senior Flutter engineer
+goal: Build Flutter apps, up to senior level
+group: Mobile
+from: [flutter, ios, android, react-native, backend, new]
+summary: >-
+  Dart, the three trees and state management, from how they work inside to how you lead with them. For native engineers who move
+  to Flutter, and for Flutter engineers who want to reach senior level.
+outcome:
+  - Build, test and release one app for both stores
+  - Explain how a widget becomes pixels, and use it to fix a slow screen
+  - Hold a senior Flutter interview, from the event loop to designing a whole app
+gaps:
+  - Your first steps in programming. The pages assume that you know variables, functions, lists and classes.
+  - Native iOS and Android in depth. Real apps need some of it, and both have their own path here.
+  - Flutter for games and embedded devices.
+next: [ai-in-mobile-apps, mobile-lead]
+stages:
+  - stage: flutter-dart
+    title: Dart and async work
+    why: Dart runs your code on one thread with an event loop. That one fact explains most freezes and most puzzles.
+    know:
+      flutter: You write this every day. Read the short versions, and open the full page where you hesitate.
+      mobile: Swift and Kotlin engineers read Dart on the first day. Isolates, which share no memory, are the real change.
+      backend: Dart looks like Java with null safety. The event loop is close to Node or asyncio.
+      new: Type every example yourself and change something in it. This stage will take you longer than the hours say.
+    topics:
+      - flutter/dart-language/dart-fundamentals
+      - flutter/dart-language/null-safety
+      - flutter/dart-language/classes-constructors-modifiers
+      - flutter/dart-language/records-patterns-sealed
+      - flutter/async-concurrency/event-loop-and-microtasks
+      - flutter/async-concurrency/futures-and-async-await
+      - flutter/async-concurrency/streams
+      - flutter/async-concurrency/isolates
+    more:
+      - flutter/dart-language
+      - flutter/async-concurrency
+    build: Write a small expense tracker as plain Dart classes with tests, and no screen yet.
+    ready: You can put the output of a small program with futures and microtasks in the right order.
+  - stage: flutter-inside
+    title: How Flutter draws
+    why: Widgets are only descriptions. When you know the elements and render objects behind them, slow screens stop being a mystery.
+    know:
+      flutter: Say the three trees out loud without notes. If you can't, this stage is for you.
+      mobile: SwiftUI and Compose share the idea of a cheap description. Here you can read the whole machine in the source code.
+    topics:
+      - flutter/flutter-internals/architecture-overview
+      - flutter/flutter-internals/widget-element-renderobject-trees
+      - flutter/flutter-internals/build-layout-paint-pipeline
+      - flutter/flutter-internals/keys
+      - flutter/flutter-internals/buildcontext-and-inheritedwidget
+      - flutter/flutter-internals/stateful-lifecycle-and-setstate
+    more:
+      - flutter/flutter-internals
+    build: Break something on purpose. Build a list that loses its state when the order changes, then fix it with keys.
+    ready: You can explain what happens between setState and the next frame.
+  - stage: flutter-screens
+    title: Screens, state and navigation
+    why: Teams argue about state management more than about anything else. You learn enough of each option to choose calmly.
+    know:
+      flutter: Read about the state library you don't use. Interviewers often ask for the comparison.
+      mobile: MVVM thinking carries over. Learn how layout constraints travel, because it differs from Auto Layout and XML.
+    topics:
+      - flutter/ui-layout/layout-system
+      - flutter/ui-layout/scrolling-and-slivers
+      - flutter/state-management/state-fundamentals
+      - flutter/state-management/riverpod
+      - flutter/state-management/bloc-and-cubit
+      - flutter/state-management/choosing-state-management
+      - flutter/navigation/navigation-and-routing
+    more:
+      - flutter/ui-layout
+      - flutter/state-management
+      - flutter/navigation
+    build: Build the tracker's screens, once with Riverpod and one of them again with Bloc.
+    ready: You can recommend a state library to a team and say what it will cost them.
+  - stage: flutter-data
+    title: Data and the native side
+    why: An app needs a network, a database and sooner or later something that only the platform can do.
+    know:
+      ios: The iOS half of a plugin is your home ground. Look at the Dart side and at threads between the two.
+      android: The Android half of a plugin is your home ground. Look at the Dart side and at threads between the two.
+      flutter: Platform channels are where Flutter engineers get asked for native knowledge. Don't skip them.
+      react-native: Native modules carry over as an idea. The generated code and the thread rules are different.
+    topics:
+      - flutter/data-networking/networking
+      - flutter/data-networking/local-storage-and-caching
+      - flutter/data-networking/offline-first-and-sync
+      - flutter/platform-integration/platform-channels-and-native-interop
+      - flutter/platform-integration/packages-plugins-and-dependencies
+    more:
+      - flutter/platform-integration
+    build: Make the tracker work without a network, and read the battery level through a platform channel you wrote.
+    ready: You can say what survives when the app is closed in the middle of a sync.
+  - stage: flutter-architecture
+    title: Architecture and tests
+    why: Structure is what lets five people change one app in the same week.
+    know:
+      mobile: Clean layers and dependency injection are the same ideas. Widget tests are faster than any UI test you know.
+      backend: Layers and dependency injection carry over. The screen's lifecycle is the new constraint.
+    topics:
+      - flutter/architecture-patterns/clean-architecture
+      - flutter/architecture-patterns/dependency-injection-and-modularization
+      - flutter/testing/testing-strategy-and-unit-tests
+      - flutter/testing/widget-and-golden-tests
+      - flutter/testing/integration-and-e2e-tests
+    more:
+      - flutter/architecture-patterns
+    build: Split the tracker into packages, and test one screen with fake data and a golden picture.
+    ready: You can defend your structure, and say when a simpler one would be better.
+  - stage: flutter-release
+    title: Fast, safe and released
+    why: One codebase still means two stores, two signing systems and many kinds of phones.
+    know:
+      flutter: Pick the parts your team does for you today, such as flavors or the pipeline.
+      mobile: You know one store well. Learn the other one's signing and review.
+    topics:
+      - flutter/performance/performance-optimization
+      - flutter/performance/memory-and-app-size
+      - flutter/delivery-cicd/build-modes-flavors-and-config
+      - flutter/delivery-cicd/ci-cd-pipelines
+      - flutter/delivery-cicd/security
+      - flutter/delivery-cicd/observability-and-release-quality
+    more:
+      - flutter/ui-layout/accessibility-and-localization
+    build: Profile the tracker on a real phone, remove the slowest frame, and send it to both test tracks from one pipeline.
+    ready: You can read a frame chart and say which thread is late.
+  - stage: flutter-senior
+    title: Design and lead
+    why: At senior level the hardest questions are about whole apps, trade-offs and people.
+    know:
+      flutter: You have the stories already. Write three down with your own part in them and a number.
+      mobile: Your design experience counts in full. Be ready to say when Flutter is the wrong choice.
+      new: Read these as stories about real apps. Apply for junior roles first, and come back when you have shipped something.
+    topics:
+      - flutter/system-design/system-design-framework
+      - system-design/the-method/the-45-minute-method
+      - system-design/app-and-server-cases/ride-hailing
+      - system-design/app-and-server-cases/chat-app
+      - flutter/problem-solving/dart-coding-problems
+      - flutter/senior-behavioral/senior-engineering-questions
+      - flutter/senior-behavioral/behavioral-star
+      - flutter/senior-behavioral/ai-in-flutter-work
+    more:
+      - system-design/building-blocks
+      - flutter/system-design
+      - flutter/problem-solving
+      - flutter/senior-behavioral/rapid-fire-revision
+    build: Do one timed design round a week for a month, and write down where you got stuck.
+    ready: You can design an app for a million people and say what you would build first with three engineers.

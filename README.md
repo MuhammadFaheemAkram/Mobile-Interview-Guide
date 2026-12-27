@@ -1,8 +1,8 @@
-# Tech Interview Guide
+# Dev Guide
 
-A coach for senior interviews, built as a fast static site: https://devguide.vercel.app
+Interview plans and career paths for engineers, built as a fast static site: https://devguide.vercel.app
 
-Say when your interview is and how many hours you have, and it gives you a list for each day, with the most important work first. Behind it is a full library for mobile, backend and AI engineers: concepts, internals, interview questions with full answers, design patterns, concurrency, testing, CI/CD and system design.
+**Interview coming up?** Say when your interview is and how many hours you have, and it gives you a list for each day, with the most important work first. Behind it is a full library for mobile, backend and AI engineers: concepts, internals, interview questions with full answers, design patterns, concurrency, testing, CI/CD and system design.
 
 ## Short on time
 
@@ -16,6 +16,17 @@ Say when your interview is and how many hours you have, and it gives you a list 
 - **One question, four platforms:** 12 questions answered side by side for iOS, Android, Flutter and React Native, for lead roles and for anyone changing platform.
 - **Timed design round:** 45 minutes, six steps and one of 13 cases. The sample answer stays hidden while you type notes, then you score yourself against what a mid-level, senior and staff answer covers.
 - **Save and restore:** progress moves to another phone or computer in one small file.
+
+## Career paths
+
+For the next months instead of the next interview.
+
+- **Ten ready-made paths:** from mobile to AI engineer, from backend to AI engineer, AI features in mobile apps, agents and MCP, Python backend, senior iOS, Android, Flutter and React Native, and mobile lead with system design.
+- **Five questions, your own path:** what you work with, where you want to go, what you can do already, hours a week and how deep. Fixed rules in the browser, no account.
+- **Honest stages:** each one says why it is there, what you can skim with your background, how long the reading takes, what to build and when to move on. Each path also says what the guide doesn't cover.
+- **Shared progress:** a topic you finish counts in every path and in your interview plan.
+
+## Tracks
 
 ### Mobile
 
@@ -89,6 +100,10 @@ The full format, including callouts (`> [!TRAP]`, `> [!SENIOR]`, ...), diagrams 
 
 To start a new track, add its entry to `content/platforms.json` and its folders under `content/<track-id>/`.
 
+### Career paths
+
+`content/_paths/` holds one YAML file per path, and `_stages.yaml` the stages that several paths share. A path only names topics that exist; counts and hours come from the pages. See [docs/content-guide.md](docs/content-guide.md#career-paths).
+
 ### Must-know marks
 
 `content/<track>/_must-know.yaml` holds each track's ranked topics, ranked critical questions and two design cases. The AI track's file also lists the pages that mobile plans take from it. `_follow-ups.yaml` next to it holds what an interviewer asks after each critical question, and `content/_compare/` the pages that compare four platforms. Design cases in `content/system-design/` open as timed rounds. See [docs/content-guide.md](docs/content-guide.md#must-know-marks).
@@ -119,8 +134,9 @@ The workflow builds with `BASE_PATH=/<repository-name>/` so links work under the
 - Topic files are loaded with `import.meta.glob`, so each topic becomes its own chunk.
 - Markdown is rendered with `react-markdown` and `remark-gfm`, plus small plugins in `src/markdown/remark.ts` for callouts, question cards and collapsible solutions.
 - Code is highlighted with Prism; Mermaid loads only on pages that contain a diagram.
+- `plugins/paths.ts` reads the career paths. Their stages are one chunk that loads only where a path is shown.
 - `plugins/pages.tsx` writes a ready-made HTML file for every address after the build, with its own title, description, link preview and text, plus `sitemap.xml` and `robots.txt`.
-- Plans and drill scheduling are plain functions in `src/lib/plan.ts` and `src/lib/storage.ts`. Everything a reader does stays in their browser.
+- Plans, career paths and drill scheduling are plain functions in `src/lib/plan.ts`, `src/lib/path.ts` and `src/lib/storage.ts`. Everything a reader does stays in their browser.
 - A small service worker, generated at build time from `plugins/sw.template.js`, caches pages as they are opened.
 
 ```
@@ -130,7 +146,7 @@ src/
   content/                manifest types, topic loading, short versions
   markdown/               renderer, remark plugins, code blocks, diagrams
   components/             header, sidebar, search, plan form and lists
-  pages/                  home, plan, drill, timed round, must-know, progress, track, section and topic pages
+  pages/                  home, plan, career paths, drill, timed round, must-know, progress, track, section and topic pages
   lib/                    router, local storage, plan and drill logic
 plugins/                  content scanner, ready-made pages and service worker template
 content/                  all guide content

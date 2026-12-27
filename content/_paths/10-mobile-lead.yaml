@@ -1,0 +1,138 @@
+title: Mobile lead and system design
+goal: Lead a mobile team and design whole systems
+group: Backend and system design
+from: [ios, android, flutter, react-native]
+summary: >-
+  For senior mobile engineers who want to lead. You learn to design the app and its server in one answer, to structure a codebase
+  for many people, and to talk about risk, releases and people.
+outcome:
+  - Design an app and its server together in 45 minutes, with numbers
+  - Set the structure, release process and quality bar for a team
+  - Hold a lead or staff interview, on your own platform and across platforms
+gaps:
+  - Managing people as a full-time job, such as hiring plans, pay and performance reviews.
+  - Building the server yourself. The Python backend path does that.
+next: [mobile-to-ai-engineer, python-backend, ai-in-mobile-apps]
+stages:
+  - design-method
+  - stage: lead-cases
+    title: Real systems, app and server
+    why: The same few problems return in every design round. After five cases you recognise them.
+    know:
+      mobile: You have built parts of these. Start each case with a timed round before you read the answer.
+    topics:
+      - system-design/app-and-server-cases/chat-app
+      - system-design/app-and-server-cases/social-feed
+      - system-design/app-and-server-cases/offline-first-app
+      - system-design/app-and-server-cases/payments-and-wallet
+      - system-design/app-and-server-cases/ride-hailing
+    more:
+      - system-design/app-and-server-cases
+      - system-design/more-cases
+    build: Do one timed round a week, and score yourself against the senior and staff lists.
+    ready: Your score on a new case is at senior level in two rounds out of three.
+  - stage: lead-structure
+    title: A codebase for many people
+    why: A lead decides where code goes, so that teams don't wait for each other.
+    know:
+      mobile: You know the patterns. Now you need the reasons, the costs and a way to move a living app towards them.
+    topics:
+      - for: ios
+        topic: ios/architecture-patterns/dependency-injection-and-modularization
+      - for: ios
+        topic: ios/architecture-patterns/coordinators-viper-and-clean-architecture
+      - for: android
+        topic: android/build-and-modularization/modularization-strategies
+      - for: android
+        topic: android/architecture-patterns/clean-architecture-and-modern-app-architecture
+      - for: flutter
+        topic: flutter/architecture-patterns/dependency-injection-and-modularization
+      - for: flutter
+        topic: flutter/architecture-patterns/clean-architecture
+      - for: react-native
+        topic: react-native/architecture-patterns/dependency-injection-and-modularisation
+      - for: react-native
+        topic: react-native/architecture-patterns/app-architecture-mvvm-and-clean-architecture
+      - system-design/app-and-server-cases/super-app
+    build: Write a two-page proposal to split one part of your app. Name the cost, the first small step and what would make you stop.
+    ready: Two colleagues who disagree with you can still repeat your reasons.
+  - stage: lead-release
+    title: Releases that don't hurt
+    why: A lead owns the bad day too. You need a pipeline, numbers to watch and a calm way back.
+    know:
+      mobile: You have lived through a bad release. Turn what you learned into a rule the team can follow.
+    topics:
+      - for: ios
+        topic: ios/delivery-cicd/ci-cd-with-xcode-cloud-and-fastlane
+      - for: ios
+        topic: ios/delivery-cicd/observability-and-release-quality
+      - for: ios
+        topic: ios/delivery-cicd/security
+      - for: android
+        topic: android/delivery-and-security/ci-cd-pipelines
+      - for: android
+        topic: android/delivery-and-security/release-management-and-staged-rollouts
+      - for: android
+        topic: android/delivery-and-security/android-security
+      - for: flutter
+        topic: flutter/delivery-cicd/ci-cd-pipelines
+      - for: flutter
+        topic: flutter/delivery-cicd/observability-and-release-quality
+      - for: flutter
+        topic: flutter/delivery-cicd/security
+      - for: react-native
+        topic: react-native/delivery-security/ci-cd-with-eas-fastlane-and-github-actions
+      - for: react-native
+        topic: react-native/delivery-security/ota-updates-and-release-strategy
+      - for: react-native
+        topic: react-native/delivery-security/security
+      - system-design/more-cases/feature-flags-and-experiments
+    build: Write your team's release checklist with a number that stops a rollout, and who may press stop.
+    ready: You can say within an hour of a release whether it is healthy.
+  - stage: lead-agents
+    title: A team that works with coding agents
+    why: >-
+      Code arrives faster than anyone can read it now. A lead decides what an agent may do, who owns the result and which checks run
+      before a person looks.
+    know:
+      mobile: Your review rules and your pipeline carry over. What changes is that reading, not typing, becomes the slow part.
+    topics:
+      - ai-engineering/working-with-coding-agents/what-a-harness-is
+      - ai-engineering/working-with-coding-agents/checks-that-correct-the-agent
+      - ai-engineering/working-with-coding-agents/leading-a-team-that-uses-agents
+      - for: ios
+        topic: ios/senior-behavioral/ai-in-ios-work
+      - for: android
+        topic: android/senior-behavioral/ai-in-android-work
+      - for: flutter
+        topic: flutter/senior-behavioral/ai-in-flutter-work
+      - for: react-native
+        topic: react-native/senior-behavioral/ai-in-react-native-work
+    more:
+      - ai-engineering/working-with-coding-agents
+    build: Write your team's rules for coding agents on one page. Name what they may touch, who signs the change and what you measure for four weeks.
+    ready: You can say who is responsible when a change that nobody typed breaks the app.
+  - stage: lead-people
+    title: Judgement and people
+    why: Lead interviews ask what you did when people disagreed. Good stories need preparing, like code.
+    know:
+      mobile: You have the stories. What is usually missing is your own part, the result and what you would change.
+    topics:
+      - for: ios
+        topic: ios/senior-behavioral/senior-engineering-questions
+      - for: ios
+        topic: ios/senior-behavioral/behavioral-star
+      - for: android
+        topic: android/senior-behavioral/senior-engineering-questions
+      - for: android
+        topic: android/senior-behavioral/behavioral-star
+      - for: flutter
+        topic: flutter/senior-behavioral/senior-engineering-questions
+      - for: flutter
+        topic: flutter/senior-behavioral/behavioral-star
+      - for: react-native
+        topic: react-native/senior-behavioral/senior-engineering-questions
+      - for: react-native
+        topic: react-native/senior-behavioral/behavioral-star
+    build: Write five stories of ten lines each about a conflict, a failure, a hard decision, someone you helped and something you stopped.
+    ready: You can answer any people question with one of the five, in two minutes.

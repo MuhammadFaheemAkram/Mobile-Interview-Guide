@@ -1,0 +1,164 @@
+title: Python backend engineer
+goal: Build backends with Python
+group: Backend and system design
+from: [ios, android, flutter, react-native, backend, new]
+summary: >-
+  From the first line of Python to a service that runs in production, with FastAPI, SQLAlchemy and Postgres. Good for mobile
+  engineers who want to own both sides, and for anyone who wants to work on servers.
+outcome:
+  - Build, test and deploy a FastAPI service with Postgres on your own
+  - Explain what happens when two requests change the same row, and when one of them is slow
+  - Take part in a senior backend interview, from Python internals to system design
+gaps:
+  - Cloud providers in depth. You learn containers and one Linux server, not every AWS or Google Cloud service.
+  - Django in depth. One page compares it with FastAPI.
+  - Data science with notebooks.
+next: [mobile-to-ai-engineer, backend-to-ai-engineer]
+stages:
+  - stage: python-language
+    title: Python, properly
+    why: Python looks simple and has a few sharp edges. Many interview questions and many bugs sit on those edges.
+    know:
+      mobile: You know closures, generics, async and await. The new things are names that share objects, dynamic types and how imports work.
+      backend: You know services. If Python is your daily language, mark this stage as known.
+      new: Type every example yourself and change something in it. This stage will take you longer than the hours say.
+    topics:
+      - for: mobile
+        topic: python/start-here/python-for-swift-kotlin-and-dart-engineers
+      - python/python-language/syntax-numbers-and-strings
+      - python/python-language/names-objects-and-mutability
+      - python/python-language/lists-tuples-dicts-and-sets
+      - python/python-language/control-flow-comprehensions-and-pattern-matching
+      - python/python-language/functions-arguments-and-closures
+      - python/python-language/classes-inheritance-and-mro
+      - python/python-language/dataclasses-enums-and-value-types
+      - python/python-language/exceptions-and-error-handling
+      - python/type-hints/type-hints-fundamentals
+      - python/tooling-and-packaging/environments-dependencies-and-uv
+    more:
+      - python/python-language
+      - python/advanced-python
+      - python/type-hints
+    build: Write a command-line expense tracker that saves to a file. Use type hints, dataclasses and your own exceptions.
+    ready: You can explain why a list as a default argument surprises people.
+  - stage: python-apis
+    title: Web APIs with FastAPI
+    why: This is the daily work. You build endpoints that check their input, know who is asking and fail in a clear way.
+    know:
+      mobile: You have used hundreds of APIs from the other side. Build the one you always wished for, with good errors and paging.
+      backend: HTTP is the same everywhere. Look at dependency injection and Pydantic, which shape how a FastAPI service is built.
+    topics:
+      - python/web-apis-and-fastapi/http-and-rest-api-design
+      - python/web-apis-and-fastapi/fastapi-fundamentals
+      - python/web-apis-and-fastapi/pydantic-validation-and-serialisation
+      - python/web-apis-and-fastapi/dependency-injection-in-fastapi
+      - python/web-apis-and-fastapi/errors-middleware-and-lifespan
+      - python/web-apis-and-fastapi/authentication-and-authorisation
+      - python/web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits
+    more:
+      - python/web-apis-and-fastapi
+    build: Turn the tracker into an API with sign-in, paging and errors that an app can show to a person.
+    ready: You can say what a client should do with each status code your API returns.
+  - stage: python-databases
+    title: Databases with SQLAlchemy and Postgres
+    why: Slow and wrong services are often a database problem, and interviewers like to go deep here.
+    know:
+      mobile: Core Data, Room or Drift gave you objects over tables. New is many users writing at the same moment.
+      backend: Transactions and indexes carry over. The session and its loading rules are the part that surprises people.
+      new: Draw your tables on paper first. Two hours here save two days later.
+    topics:
+      - python/databases-and-sqlalchemy/relational-modelling-and-postgres-types
+      - python/databases-and-sqlalchemy/the-sql-behind-the-orm
+      - python/databases-and-sqlalchemy/engine-models-and-mappings
+      - python/databases-and-sqlalchemy/the-session-and-unit-of-work
+      - python/databases-and-sqlalchemy/relationships-and-loading-strategies
+      - python/databases-and-sqlalchemy/queries-with-select
+      - python/databases-and-sqlalchemy/transactions-isolation-and-locking
+      - python/databases-and-sqlalchemy/indexes-and-query-performance
+      - python/databases-and-sqlalchemy/migrations-with-alembic
+    more:
+      - python/databases-and-sqlalchemy
+    build: Move the tracker to Postgres with migrations. Load it with 100,000 rows and make the slowest query fast.
+    ready: You can read a query plan and find an N+1 problem in a log.
+  - stage: python-async
+    title: Concurrency and asyncio
+    why: One blocking line can stop a whole service. The GIL and the event loop are at the top of this guide's Python must-know list.
+    know:
+      mobile: The main thread rule is the same rule. Never block the thread that serves everybody, which here is the event loop.
+      backend: Compare it with the threads or goroutines you know. The limits are different, so the habits are too.
+    topics:
+      - python/concurrency/choosing-a-concurrency-model
+      - python/runtime-internals/the-gil-and-free-threaded-python
+      - python/concurrency/the-event-loop-and-coroutines
+      - python/concurrency/tasks-taskgroups-and-cancellation
+      - python/concurrency/mixing-sync-and-async-code
+      - python/databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools
+    more:
+      - python/concurrency
+      - python/runtime-internals
+    build: Fetch exchange rates from three sources at once, with a time limit, and answer even when one of them fails.
+    ready: You can look at an endpoint and point at the line that blocks.
+  - stage: python-quality
+    title: Tests and a codebase that can grow
+    why: Anyone can write the first endpoint. The job is changing the fiftieth without breaking the others.
+    know:
+      mobile: MVVM and clean architecture carry over. Keep the rules away from the framework, as you do in an app.
+      backend: The ideas are the same. Look at how pytest fixtures and dependency overrides replace what you use today.
+    topics:
+      - python/testing/pytest-fundamentals
+      - python/testing/mocks-fakes-and-test-doubles
+      - python/testing/testing-fastapi-and-the-database
+      - python/architecture-and-design-patterns/layered-and-clean-architecture
+      - python/architecture-and-design-patterns/structuring-a-large-fastapi-codebase
+    more:
+      - python/testing
+      - python/architecture-and-design-patterns
+      - python/tooling-and-packaging
+    build: Give the tracker tests that run against a real database, then move one business rule out of an endpoint.
+    ready: You can change the database code, and only the database tests need to change.
+  - stage: python-operations
+    title: Redis, workers and a real server
+    why: A service is finished when it runs somewhere, survives a bad day and tells you what went wrong.
+    know:
+      mobile: Release trains and crash reports carry over. You can ship a fix in minutes here, so small and frequent wins.
+      backend: Mostly familiar. Check that your habits for secrets, health checks and logs still hold.
+    topics:
+      - python/caching-queues-and-integration/redis-and-caching
+      - python/caching-queues-and-integration/background-jobs-and-workers
+      - python/caching-queues-and-integration/calling-external-services-reliably
+      - python/delivery-and-operations/docker-for-python-services
+      - python/delivery-and-operations/ci-cd-pipelines
+      - python/delivery-and-operations/deploying-to-a-linux-server
+      - python/delivery-and-operations/configuration-and-secrets
+      - python/delivery-and-operations/logging-metrics-and-tracing
+      - python/delivery-and-operations/api-security
+    more:
+      - python/caching-queues-and-integration
+      - python/delivery-and-operations
+      - python/performance
+    build: Deploy the tracker to a small server behind Nginx, with a monthly report made by a worker and a pipeline that runs your tests.
+    ready: You can roll back a bad release, and you have done it once on purpose.
+  - stage: python-senior
+    title: System design and senior interviews
+    why: At senior level the question changes from "can you build it?" to "can we trust your judgement?".
+    know:
+      mobile: You know the client side of every one of these systems. Say so, because few backend candidates do.
+      backend: Practise with a clock. Most people know enough and run out of time.
+      new: Read these as stories about real systems. Apply for junior roles first, and come back when you have shipped something.
+    topics:
+      - python/system-design/system-design-framework
+      - python/system-design/design-a-url-shortener
+      - python/system-design/design-a-payments-and-wallet-service
+      - python/system-design/design-a-notification-service
+      - python/problem-solving/python-live-coding-exercises
+      - python/senior-and-behavioural/senior-engineering-questions
+      - python/senior-and-behavioural/behavioural-questions-with-star
+    more:
+      - python/system-design
+      - python/problem-solving
+      - system-design/the-method/the-45-minute-method
+      - system-design/building-blocks
+      - ai-engineering/working-with-coding-agents/the-ai-assisted-coding-round
+      - python/senior-and-behavioural/rapid-fire-revision
+    build: Design one system a day for a week, out loud and in 45 minutes. Write down where you got stuck.
+    ready: You can design a service, name what breaks first and say what you would do about it.

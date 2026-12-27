@@ -1,0 +1,113 @@
+title: Agents and MCP
+goal: Build agents and MCP servers
+group: Into AI
+from: [ios, android, flutter, react-native, backend]
+summary: >-
+  For engineers who want assistants that do things, not only answer. You go from one tool call to an MCP server, then to agents with
+  limits, approvals and tests.
+outcome:
+  - Write an MCP server that a real assistant can use, with sign-in and tests
+  - Build an agent with limits for steps, time and money, and say when a fixed workflow is better
+  - Explain what a hostile text could make your agent do, and why the damage stays small
+gaps:
+  - Search over large document collections has its own stage in the AI engineer paths.
+  - Every framework on the market. You learn the loop itself, and two frameworks as examples.
+next: [mobile-to-ai-engineer, backend-to-ai-engineer]
+stages:
+  - python-basics
+  - stage: calls-for-agents
+    title: One good model call
+    why: An agent is this one call, again and again. If the call is weak, twenty of them are worse.
+    know:
+      mobile: Errors and retries work like in your networking layer. New are the token limits and a history that you send again each time.
+      backend: Errors and rate limits work like with any external API. New are the token limits and a history that you send again each time.
+    topics:
+      - ai-engineering/how-models-work/what-a-language-model-does
+      - ai-engineering/how-models-work/tokens-and-context-windows
+      - ai-engineering/calling-models/your-first-model-calls
+      - ai-engineering/calling-models/messages-roles-and-conversation-state
+      - ai-engineering/calling-models/errors-retries-timeouts-and-rate-limits
+      - ai-engineering/prompting/prompt-fundamentals
+      - ai-engineering/structured-output/structured-output-with-pydantic
+    more:
+      - ai-engineering/start-here/ai-words-in-plain-english
+      - ai-engineering/prompting/system-prompts-and-templates
+      - ai-engineering/calling-models/choosing-a-model
+      - ai-engineering/calling-models/tokens-cost-and-budgets
+    build: Write a command-line chat that keeps its history, prints the cost of each turn and survives a timeout.
+    ready: You can say what is in the request on the tenth turn, and what it costs.
+  - stage: tools-and-mcp
+    title: Tools and MCP
+    why: >-
+      Tools are how a model reaches the world, and MCP lets many assistants share them. A good tool is a small, clear interface for a
+      reader who can't ask you questions.
+    know:
+      mobile: A tool call is a callback with a schema. The model asks, your code decides and runs it.
+      backend: A tool is an endpoint whose caller can be fooled. Validate, authorise and log as if it came from outside.
+    topics:
+      - ai-engineering/tool-calling/tool-calling-fundamentals
+      - ai-engineering/tool-calling/designing-good-tools
+      - ai-engineering/tool-calling/running-tools-in-production
+      - ai-engineering/tool-calling/model-context-protocol
+      - ai-engineering/tool-calling/building-an-mcp-server
+    build: Write an MCP server for something you use every week, such as your notes or your issue tracker. Give it one tool that reads and one that writes.
+    ready: An assistant you didn't write can use your server, and asks before it changes anything.
+  - stage: agents
+    build: Connect your agent to your own MCP server and give it a task with at least four steps. A person approves before it changes anything.
+  - stage: agent-context
+    title: Context, plans and more than one agent
+    why: >-
+      Long tasks fail because the model loses the thread. You learn what to keep in view, how to plan, and when a second agent helps
+      more than it costs.
+    know:
+      mobile: Managing context is like managing memory on a phone. What you keep has a price, so you decide what to drop.
+      backend: Handing work to a second agent is like splitting a service. Reading in parallel is easy, writing in parallel isn't.
+    topics:
+      - ai-engineering/prompting/context-engineering
+      - ai-engineering/agents/planning-and-reflection
+      - ai-engineering/agents/multi-agent-systems
+      - ai-engineering/agents/agent-frameworks-compared
+      - ai-engineering/agents/pydantic-ai-in-practice
+    more:
+      - ai-engineering/agents/langgraph-in-practice
+    build: Write your agent again with one framework, and note what it gave you and what it hid.
+    ready: You can say why your agent is one agent and not three.
+  - stage: coding-agents
+    title: The agent in your editor
+    why: >-
+      A coding agent is the agent you can watch every day. The rules, tools and checks around it decide how good it is, and the same
+      ideas make your own agents reliable.
+    know:
+      mobile: You know what a good build setup gives a new colleague. An agent needs the same things, only written down.
+      backend: Linters, tests and CI are the checks an agent learns from. Look at which ones answer in seconds.
+    topics:
+      - ai-engineering/working-with-coding-agents/what-a-harness-is
+      - ai-engineering/working-with-coding-agents/instruction-files-skills-and-hooks
+      - ai-engineering/working-with-coding-agents/checks-that-correct-the-agent
+      - ai-engineering/working-with-coding-agents/long-and-risky-tasks
+    more:
+      - ai-engineering/working-with-coding-agents
+    build: Pick one repository. Write a short instruction file, add one check with an error message that says how to fix the problem, and compare the agent before and after on the same three tasks.
+    ready: You can say which mistakes your agent now fixes by itself, and which keys it can never reach.
+  - stage: safe-agents
+    title: Safe, tested and watched
+    why: An agent that acts can do harm. Small rights, tests that repeat and a trace of every step keep the worst day small.
+    know:
+      mobile: Think of app permissions. Ask for the smallest right, at the moment it is needed, and explain why.
+      backend: Least privilege, audit logs and budgets carry over. Assume that the model will follow a bad instruction one day.
+    topics:
+      - ai-engineering/safety-and-security/prompt-injection
+      - ai-engineering/safety-and-security/securing-agents-and-tools
+      - ai-engineering/safety-and-security/red-teaming-an-ai-feature
+      - ai-engineering/evals/why-evals-and-how-to-start
+      - ai-engineering/production/observability
+      - ai-engineering/production/cost-control
+      - ai-engineering/system-design/design-a-coding-assistant
+    more:
+      - ai-engineering/safety-and-security/owasp-top-10-for-llm-and-agents
+      - ai-engineering/production/testing-ai-code
+      - ai-engineering/patterns-and-architecture/anti-patterns
+      - ai-engineering/system-design/design-a-voice-booking-agent
+      - ai-engineering/problem-solving/live-coding-exercises
+    build: Run the same ten tasks five times each and count how often the agent succeeds every time. Then hide a bad instruction in a document it reads.
+    ready: You can show the success rate, the cost per solved task and the log of one failure.

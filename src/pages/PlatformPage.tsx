@@ -1,4 +1,4 @@
-import { comparisons, platformStats, findTopic, roundsOf } from '../content';
+import { comparisons, paths, platformStats, findTopic, roundsOf } from '../content';
 import { COMPARED } from '../content/compare';
 import type { Platform } from '../content/types';
 import { Link } from '../lib/router';
@@ -89,6 +89,22 @@ export function PlatformPage({ platform }: { platform: Platform }) {
           <Link to="/compare" className="font-bold text-brand-700 underline decoration-2 underline-offset-4 dark:text-brand-300">
             See {comparisons.length} questions answered for all four platforms
           </Link>
+        </p>
+      )}
+
+      {paths.some((path) => path.tracks[0] === platform.id) && (
+        <p className="mt-3 leading-relaxed text-slate-600 dark:text-slate-400">
+          No interview date, but a goal? Follow a career path:{' '}
+          {paths
+            .filter((path) => path.tracks[0] === platform.id)
+            .map((path, index, list) => (
+              <span key={path.slug}>
+                <Link to={`/paths/${path.slug}`} className="font-bold text-brand-700 underline decoration-2 underline-offset-4 dark:text-brand-300">
+                  {path.title}
+                </Link>
+                {index < list.length - 2 ? ', ' : index === list.length - 2 ? ' or ' : '.'}
+              </span>
+            ))}
         </p>
       )}
 

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { platforms } from '../content';
+import { findPath, paths, platforms } from '../content';
 import { Link } from '../lib/router';
-import { setFontSize, setTheme, useFontSize, usePlan, useTheme, type FontSize } from '../lib/storage';
+import { setFontSize, setTheme, useFontSize, useMyPath, usePlan, useTheme, type FontSize } from '../lib/storage';
 import { SITE_NAME } from '../site';
-import { ChecklistIcon, LogoMark, MenuIcon, MoonIcon, SearchIcon, SunIcon, TextSizeIcon } from './Icons';
+import { ChecklistIcon, LogoMark, MenuIcon, MoonIcon, PathIcon, SearchIcon, SunIcon, TextSizeIcon } from './Icons';
 
 interface HeaderProps {
   platformId?: string;
@@ -86,6 +86,7 @@ function TextSizeMenu() {
 export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
   const theme = useTheme();
   const plan = usePlan();
+  const path = findPath(useMyPath()?.slug);
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
   return (
@@ -106,7 +107,7 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
             <Link
               key={platform.id}
               to={`/${platform.id}`}
-              className={`guide-track-nav-link shrink-0 whitespace-nowrap rounded-lg px-1 py-1.5 text-[13px] font-semibold tracking-tight lg:px-2 lg:text-sm lg:tracking-normal xl:px-2.5 transition-colors ${platform.id === platformId ? 'is-active' : ''}`}
+              className={`guide-track-nav-link shrink-0 whitespace-nowrap rounded-lg px-1 py-1.5 text-[13px] font-semibold tracking-tight lg:px-1.5 lg:text-sm lg:tracking-normal xl:px-2 2xl:px-2.5 transition-colors ${platform.id === platformId ? 'is-active' : ''}`}
             >
               {platform.name}
             </Link>
@@ -114,6 +115,16 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
         </nav>
 
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          {paths.length > 0 && (
+            <Link
+              to={path ? `/paths/${path.slug}` : '/paths'}
+              aria-label={path ? 'My career path' : 'Career paths'}
+              className={`guide-header-plan ${onMenu ? 'hidden lg:inline-flex' : 'inline-flex'} h-10 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-sm font-bold`}
+            >
+              <PathIcon width={18} height={18} />
+              <span className="max-[419px]:hidden md:max-xl:hidden">{path ? 'My path' : 'Paths'}</span>
+            </Link>
+          )}
           <Link
             to="/plan"
             className="guide-header-plan inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-sm font-bold"
@@ -124,12 +135,12 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
           <button
             type="button"
             onClick={onSearch}
-            className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200 sm:w-44 md:w-auto lg:w-40 xl:w-56"
+            className="flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-500 hover:border-slate-300 hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:border-slate-600 dark:hover:text-slate-200 sm:w-40 md:w-auto lg:w-32 xl:w-44 2xl:w-56"
             aria-label="Search"
           >
             <SearchIcon width={18} height={18} />
             <span className="hidden sm:inline md:hidden lg:inline">Search</span>
-            <kbd className="ml-auto hidden rounded-md border border-slate-200 px-1.5 font-sans text-[11px] font-semibold text-slate-400 dark:border-slate-700 sm:inline md:hidden lg:inline">
+            <kbd className="ml-auto hidden rounded-md border border-slate-200 px-1.5 font-sans text-[11px] font-semibold text-slate-400 dark:border-slate-700 sm:inline md:hidden xl:inline">
               {isMac ? '⌘K' : 'Ctrl K'}
             </kbd>
           </button>

@@ -1,5 +1,6 @@
-import manifest, { comparisons as comparisonList } from 'virtual:content-manifest';
+import manifest, { comparisons as comparisonList, paths as pathList } from 'virtual:content-manifest';
 import type { ComparisonMeta } from './compare';
+import type { PathSummary } from './paths';
 import type { Platform, Section, Topic, TopicRef } from './types';
 
 export const platforms = manifest as Platform[];
@@ -68,6 +69,13 @@ export function findComparison(slug: string | undefined): ComparisonMeta | undef
 /** Comparison pages with an answer built from this topic. */
 export function comparisonsOf(topicId: string): ComparisonMeta[] {
   return comparisons.filter((page) => Object.values(page.from).some((sources) => sources.some(([topic]) => topic === topicId)));
+}
+
+/** Career paths, in the order of their files. */
+export const paths = pathList as PathSummary[];
+
+export function findPath(slug: string | undefined): PathSummary | undefined {
+  return paths.find((path) => path.slug === slug);
 }
 
 /** Design cases of a track that open as a timed round, in track order. */

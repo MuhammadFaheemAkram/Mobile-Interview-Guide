@@ -6,6 +6,7 @@
  * and no level-1 headings.
  * Checks every `_must-know.yaml` and `_follow-ups.yaml`: each topic and question they name must exist, word for word.
  * Checks every page in `_compare`: its parts, its table and the questions it is built from.
+ * Checks every career path in `_paths`: its texts, and that each topic, section, stage and path it names exists.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -221,6 +222,61 @@ function checkRound(file) {
   for (const name of STEP_NAMES) if (!all.some((line) => line.startsWith(`- **${name}:**`))) report(`no point for the step "${name}"`);
 }
 
+const PATH_BACKGROUNDS = { ios: 'mobile', android: 'mobile', flutter: 'mobile', 'react-native': 'mobile', backend: 'backend', new: 'new' };
+function checkPaths(dir) {
+  const load = (name) => parseYaml(fs.readFileSync(path.join(dir, name), 'utf8')) ?? {};
+  const files = fs.readdirSync(dir).filter((name) => name.endsWith('.yaml'));
+  const slugOf = (name) => name.replace(/^\d+-/, '').replace(/\.yaml$/, '');
+  const slugs = files.filter((name) => !name.startsWith('_')).map(slugOf);
+  const shared = files.includes('_stages.yaml') ? load('_stages.yaml') : {};
+  const sections = new Set();
+  for (const track of fs.readdirSync(root, { withFileTypes: true })) {
+    if (!track.isDirectory() || track.name.startsWith('_')) continue;
+    for (const folder of fs.readdirSync(path.join(root, track.name), { withFileTypes: true })) if (folder.isDirectory()) sections.add(`${track.name}/${folder.name.replace(/^\d+-/, '')}`);
+  }
+  const isTopic = (id) => typeof id === 'string' && id.split('/').length === 3 && Boolean(questionsOf(id.split('/')[0], id.split('/').slice(1).join('/')));
+  const expand = (names) => [names].flat().flatMap((name) => Object.keys(PATH_BACKGROUNDS).filter((id) => id === name || PATH_BACKGROUNDS[id] === name));
+  const known = (name) => name in PATH_BACKGROUNDS || Object.values(PATH_BACKGROUNDS).includes(name);
+  const used = new Set();
+  const text = (value) => typeof value === 'string' && value.trim().length > 0;
+
+  for (const name of files) {
+    if (name.startsWith('_')) continue;
+    const report = (message) => problems.push(`_paths/${name}: ${message}`);
+    const data = load(name);
+    for (const field of ['title', 'goal', 'group', 'summary']) if (!text(data[field])) report(`has no ${field} text`);
+    for (const field of ['from', 'outcome', 'gaps', 'next', 'stages']) if (!Array.isArray(data[field]) || !data[field].length) report(`"${field}" needs a list`);
+    for (const line of [...(data.outcome ?? []), ...(data.gaps ?? [])]) if (!text(line)) report('a line under "outcome" or "gaps" is not text. Put a line that contains a colon in double quotes.');
+    for (const from of data.from ?? []) if (!known(from)) report(`no background "${from}"`);
+    for (const slug of data.next ?? []) if (!slugs.includes(slug) || slug === slugOf(name)) report(`"next" names no other path "${slug}"`);
+    const seen = new Map();
+    const keys = new Set();
+    for (const entry of data.stages ?? []) {
+      const key = typeof entry === 'string' ? entry : entry.stage;
+      if (typeof entry === 'string' && !shared[entry]) report(`no shared stage "${entry}" in _stages.yaml`);
+      if (keys.has(key)) report(`the stage "${key}" is there twice`);
+      keys.add(key);
+      used.add(key);
+      const stage = { ...shared[key], ...(typeof entry === 'string' ? {} : entry) };
+      const say = (message) => report(`stage "${key}": ${message}`);
+      for (const field of ['title', 'why', 'ready', ...('build' in stage ? ['build'] : [])]) if (!text(stage[field])) say(`has no ${field} text`);
+      for (const [from, note] of Object.entries(stage.know ?? {})) if (!known(from) || !text(note)) say(`the note under "know" for "${from}" can't be used`);
+      if (!stage.topics?.length) say('has no topics');
+      for (const item of stage.topics ?? []) {
+        const id = item.topic ?? item;
+        if (!isTopic(id)) say(`no topic "${id}"`);
+        for (const from of item.for ? [item.for].flat() : []) if (!known(from)) say(`no background "${from}"`);
+        for (const from of expand(item.for ?? data.from ?? [])) {
+          if (seen.has(`${from} ${id}`)) say(`"${id}" is also in the stage "${seen.get(`${from} ${id}`)}"`);
+          seen.set(`${from} ${id}`, key);
+        }
+      }
+      for (const id of stage.more ?? []) if (!isTopic(id) && !sections.has(id)) say(`no topic or section "${id}"`);
+    }
+  }
+  for (const key of Object.keys(shared)) if (!used.has(key)) problems.push(`_paths/_stages.yaml: no path uses the stage "${key}"`);
+}
+
 walk(root);
 for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
   if (!entry.isDirectory()) continue;
@@ -229,6 +285,8 @@ for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
 }
 const compared = path.join(root, '_compare');
 if (fs.existsSync(compared)) for (const name of fs.readdirSync(compared)) if (name.endsWith('.md')) checkComparison(path.join(compared, name));
+const careers = path.join(root, '_paths');
+if (fs.existsSync(careers)) checkPaths(careers);
 if (problems.length) {
   console.error(problems.join('\n'));
   console.error(`\n${problems.length} problem(s) in ${topics} topics.`);

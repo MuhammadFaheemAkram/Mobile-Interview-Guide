@@ -1,0 +1,98 @@
+title: From mobile to AI engineer
+goal: Become an AI engineer
+group: Into AI
+featured: true
+from: [ios, android, flutter, react-native]
+summary: >-
+  For engineers who build apps and want to build AI products. You keep what you know about users, networks and releases, and add
+  Python, model calls, search over your own data, agents and proof that it all works.
+outcome:
+  - Build an AI feature from the app's screen to the server, and explain every part of it
+  - Say how good it is, what one answer costs and what happens when the model is wrong
+  - Show one finished project with numbers, and hold your ground in an AI engineering interview
+gaps:
+  - Training models from scratch and the maths behind it. That is the work of a machine learning engineer, a different job.
+  - Python for data science, such as notebooks and large pandas work.
+  - A certificate. What counts here is the project you can show.
+next: [agents-and-mcp, ai-in-mobile-apps, mobile-lead]
+stages:
+  - ai-map
+  - python-basics
+  - stage: small-service
+    title: A small service of your own
+    why: >-
+      A provider key must never sit inside an app, so every AI feature needs a server. You build a small one with FastAPI and
+      Postgres, and it carries the rest of this path.
+    know:
+      mobile: You have used hundreds of APIs from the other side. HTTP, status codes, tokens and paging are familiar, so spend your time on the database.
+    topics:
+      - python/web-apis-and-fastapi/fastapi-fundamentals
+      - python/web-apis-and-fastapi/pydantic-validation-and-serialisation
+      - python/web-apis-and-fastapi/authentication-and-authorisation
+      - python/databases-and-sqlalchemy/engine-models-and-mappings
+      - python/databases-and-sqlalchemy/the-session-and-unit-of-work
+      - python/databases-and-sqlalchemy/queries-with-select
+      - python/testing/pytest-fundamentals
+      - python/delivery-and-operations/docker-for-python-services
+    more:
+      - python/web-apis-and-fastapi/http-and-rest-api-design
+      - python/web-apis-and-fastapi/dependency-injection-in-fastapi
+      - python/databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools
+      - python/databases-and-sqlalchemy/migrations-with-alembic
+      - python/databases-and-sqlalchemy/indexes-and-query-performance
+      - python/testing/testing-fastapi-and-the-database
+      - python/delivery-and-operations/deploying-to-a-linux-server
+    build: Turn the review script into a service that stores reviews and help articles in Postgres, with sign-in, three tests and a Dockerfile.
+    ready: You can start the service with one command, and a test fails when you break it.
+  - model-calls
+  - typed-output-and-tools
+  - search-and-rag
+  - evals
+  - agents
+  - ai-production
+  - stage: ai-in-the-app
+    title: Put it in the user's hand
+    why: >-
+      This is where your background counts most. Many AI features fail on the screen, with ten silent seconds and no way to correct
+      a mistake, and you have solved problems like that for years.
+    know:
+      mobile: Optimistic updates, local caches and resuming after a locked phone are your home ground. Read for what streaming and uncertainty add.
+    topics:
+      - ai-engineering/ai-products/designing-ai-features-users-trust
+      - ai-engineering/calling-models/streaming-responses
+      - ai-engineering/ai-products/chat-in-mobile-apps
+      - ai-engineering/open-models-and-fine-tuning/on-device-ai-for-mobile
+    more:
+      - ai-engineering/ai-products/voice-and-realtime
+      - ai-engineering/ai-products/building-a-business-chatbot
+      - ai-engineering/ai-products/automations-and-integrations
+      - ai-engineering/open-models-and-fine-tuning/open-weight-models
+    build: Give the assistant a chat screen on your own platform. Stream the answer, show its sources, and survive a lost connection.
+    ready: A friend can use it on a phone without you explaining anything.
+  - stage: ai-interviews
+    title: Design it, show it, talk about it
+    why: >-
+      Now you turn the project into a story. AI design rounds follow the same shape as the ones you know, with a quality target and
+      a price added.
+    know:
+      mobile: Your years count here. Shipping to millions of phones is proof of judgement, so say it first and add the AI work to it.
+    topics:
+      - ai-engineering/system-design/ai-system-design-framework
+      - ai-engineering/system-design/design-a-customer-support-assistant
+      - ai-engineering/system-design/design-a-personal-assistant-app
+      - ai-engineering/senior-and-career/freelance-and-portfolio-projects
+      - ai-engineering/problem-solving/take-home-projects
+      - ai-engineering/working-with-coding-agents/the-ai-assisted-coding-round
+      - ai-engineering/senior-and-career/senior-ai-engineering-questions
+      - ai-engineering/senior-and-career/behavioural-questions-with-star
+    more:
+      - system-design/the-method/the-45-minute-method
+      - ai-engineering/system-design
+      - ai-engineering/patterns-and-architecture
+      - ai-engineering/problem-solving
+      - ai-engineering/how-models-work/machine-learning-essentials
+      - ai-engineering/working-with-coding-agents
+      - ai-engineering/senior-and-career/the-customer-case-round
+      - ai-engineering/senior-and-career/rapid-fire-revision
+    build: Write a README with the question set, the score, the cost of one answer and what is still missing. Record a two-minute demo.
+    ready: You can answer "you come from mobile, why should we trust you with AI?" in one minute, with a number in it.

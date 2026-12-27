@@ -95,6 +95,13 @@ export const ChecklistIcon = (p: IconProps) => (
     <path d="M4 6.5l1.5 1.5L8 5M4 16.5l1.5 1.5L8 15M12 7h8M12 17h8" />
   </Icon>
 );
+export const PathIcon = (p: IconProps) => (
+  <Icon {...p}>
+    <circle cx="6" cy="19" r="2.5" />
+    <circle cx="18" cy="5" r="2.5" />
+    <path d="M8.5 19H16a3.5 3.5 0 000-7H8a3.5 3.5 0 010-7h7.5" />
+  </Icon>
+);
 export const BookIcon = (p: IconProps) => (
   <Icon {...p}>
     <path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2V5z" />

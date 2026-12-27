@@ -2,6 +2,8 @@ import { splitPage } from '../lib/splitPage';
 
 // Each of these loads when it is first opened, so the first page stays light.
 export const PlanPage = splitPage(() => import('./PlanPage').then((module) => module.PlanPage));
+export const PathsIndexPage = splitPage(() => import('./PathsPage').then((module) => module.PathsIndexPage));
+export const PathPage = splitPage(() => import('./PathsPage').then((module) => module.PathPage));
 export const DrillPage = splitPage(() => import('./DrillPage').then((module) => module.DrillPage));
 export const MustKnowPage = splitPage(() => import('./MustKnowPage').then((module) => module.MustKnowPage));
 export const ComparePage = splitPage(() => import('./ComparePage').then((module) => module.ComparePage));
@@ -14,6 +16,7 @@ export function preloadPage(segments: string[]): Promise<unknown> {
   const [first, second] = segments;
   if (segments.length === 1 && first === 'plan') return PlanPage.preload();
   if (segments.length === 1 && first === 'progress') return ProgressPage.preload();
+  if (first === 'paths') return segments.length === 2 ? PathPage.preload() : PathsIndexPage.preload();
   if (first === 'compare') return segments.length === 2 ? ComparePage.preload() : CompareIndexPage.preload();
   if (segments.length === 2 && (second === 'drill' || second === 'shared')) return DrillPage.preload();
   if (segments.length === 2 && second === 'round') return RoundPage.preload();

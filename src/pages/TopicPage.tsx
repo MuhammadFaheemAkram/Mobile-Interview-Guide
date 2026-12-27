@@ -9,6 +9,7 @@ import { prerenderedArticle } from '../lib/prerendered';
 import { rememberTopic, setPractice, setView, toggleDone, useDone, useDrill, usePlan, usePractice, useView, type TopicView } from '../lib/storage';
 import { FollowUpContext } from '../components/FollowUps';
 import { JoinedLinks, TryRound } from '../components/Joined';
+import { PathNext } from '../components/MyPath';
 import { itemPath, itemTitle } from '../components/PlanItems';
 import { MustKnowChip, primaryButton, secondaryButton } from '../components/ui';
 import { plural } from '../lib/day';
@@ -179,15 +180,15 @@ function ViewSwitch({ topic, view, onChange }: { topic: TopicRef['topic']; view:
   );
 }
 
-/** For readers with a plan: what comes next, so they never have to go back and look. */
-function PlanNext({ topicId }: { topicId: string }) {
+/** For readers with a plan or a career path: what comes next, so they never have to go back and look. The interview comes first. */
+function NextUp({ topicId }: { topicId: string }) {
   const plan = usePlan();
   const done = useDone();
   const drill = useDrill();
-  if (!plan) return null;
+  if (!plan) return <PathNext topicId={topicId} />;
   const { current, open, daysLeft } = planStatus(plan, done, drill);
   const here = current?.items.some((item) => item.topic === topicId) || current?.carry === `read:${topicId}`;
-  if (!here || daysLeft < 1) return null;
+  if (!here || daysLeft < 1) return <PathNext topicId={topicId} />;
   const next = open.find((item) => item.topic !== topicId);
   return (
     <div className="mt-6 flex flex-col gap-3 rounded-2xl bg-slate-100 p-5 dark:bg-slate-900 sm:flex-row sm:items-center">
@@ -397,7 +398,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
                 <CheckIcon width={18} height={18} />
                 {isDone ? 'Marked as done' : 'Mark as done'}
               </button>
-              <PlanNext topicId={topic.id} />
+              <NextUp topicId={topic.id} />
 
               <JoinedLinks refInfo={refInfo} />
               {compared.length > 0 && (

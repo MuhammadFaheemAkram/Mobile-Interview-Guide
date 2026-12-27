@@ -1,18 +1,19 @@
 import type { ReactNode } from 'react';
-import { comparisons, findPlatform, findTopic, platformGroups, platformStats, roundsOf, roundTracks } from '../content';
+import { comparisons, findPath, findPlatform, findTopic, paths, platformGroups, platforms, platformStats, roundsOf, roundTracks } from '../content';
 import { COMPARED } from '../content/compare';
 import type { Platform } from '../content/types';
+import { MyPathPanel } from '../components/MyPath';
 import { PlanForm } from '../components/PlanForm';
 import { itemPath, itemTitle, PlanItemList } from '../components/PlanItems';
-import { BookIcon, ChecklistIcon, ClockIcon, ChevronRight } from '../components/Icons';
 import { DrillPreview } from '../components/PhoneShowcase';
+import { BookIcon, ChecklistIcon, ClockIcon, ChevronRight, PathIcon } from '../components/Icons';
 import { TrackBadge } from '../components/TrackBadge';
 import { primaryButton, ProgressBar, secondaryButton } from '../components/ui';
 import { duration, plural } from '../lib/day';
 import { usePageMeta } from '../lib/meta';
 import { planStatus, type Plan } from '../lib/plan';
 import { Link, navigate } from '../lib/router';
-import { dueCards, startPlan, useDone, useDrill, useLastRead, usePlan } from '../lib/storage';
+import { dueCards, startPlan, useDone, useDrill, useLastRead, useMyPath, usePlan } from '../lib/storage';
 
 const HOME_FEATURES: { title: string; text: string; icon: ReactNode }[] = [
   {
@@ -37,6 +38,7 @@ export function HomePage() {
   const lastRead = useLastRead();
   const plan = usePlan();
   const activePlan = plan && findPlatform(plan.track) ? plan : null;
+  const onPath = findPath(useMyPath()?.slug) !== undefined;
   usePageMeta('/');
   const resume = Object.values(lastRead)
     .map((id) => findTopic(id))
@@ -45,7 +47,10 @@ export function HomePage() {
 
   return (
     <div className="guide-surface guide-surface--home mx-auto max-w-6xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
-      {activePlan ? <TodayPanel plan={activePlan} /> : <StartPanel />}
+      {activePlan && <TodayPanel plan={activePlan} />}
+      {onPath && <MyPathPanel />}
+      {!activePlan && <StartPanel />}
+      {!onPath && paths.length > 0 && <PathsTeaser />}
 
       {resume.length > 0 && (
         <section className="home-section mt-12">
@@ -71,7 +76,7 @@ export function HomePage() {
       )}
 
       <section className="home-section mt-16" aria-labelledby="explore-heading">
-        <p className="section-eyebrow">A library for the whole interview</p>
+        <p className="section-eyebrow">A library behind every plan and path</p>
         <h2 id="explore-heading" className="home-section-title">Or look something up</h2>
         <p className="home-section-intro">Every track, with concepts, internals, full answers and system design.</p>
         {platformGroups.map((group) => (
@@ -114,6 +119,33 @@ export function HomePage() {
   );
 }
 
+/** For readers without a date: the main path in full, the others by name. */
+function PathsTeaser() {
+  const main = paths.find((path) => path.featured) ?? paths[0];
+  return (
+    <section id="career-paths" className="home-section mt-16" aria-labelledby="paths-heading">
+      <p className="section-eyebrow">No interview date?</p>
+      <h2 id="paths-heading" className="home-section-title">Follow a career path.</h2>
+      <p className="home-section-intro max-w-3xl">For the next months instead of the next interview. Each path puts topics in order, says why each stage is there, and has you build something real.</p>
+      <WideCard className="mt-6" to={`/paths/${main.slug}`} title={main.title} tone="spotlight">
+        {main.summary} {plural(main.stages, 'stage')}, about {duration(main.minutes)} of reading.
+      </WideCard>
+      <ul className="path-chips">
+        {paths
+          .filter((path) => path !== main)
+          .map((path) => (
+            <li key={path.slug}>
+              <Link to={`/paths/${path.slug}`}>{path.title}</Link>
+            </li>
+          ))}
+      </ul>
+      <Link to="/paths" className="home-plan-link">
+        <PathIcon width={18} height={18} /> Answer five questions, get your path <ChevronRight width={18} height={18} />
+      </Link>
+    </section>
+  );
+}
+
 function WideCard({
   to,
   title,
@@ -143,21 +175,26 @@ function StartPanel() {
     <>
       <section className="home-hero" aria-labelledby="home-title">
         <div className="home-hero-copy">
-          <p className="home-eyebrow"><span className="home-eyebrow-orbit" aria-hidden="true">✦</span> iOS · Android · Flutter · React Native · and more</p>
+          <p className="home-eyebrow"><span className="home-eyebrow-orbit" aria-hidden="true">✦</span> Interview plans and career paths</p>
           <h1 id="home-title" className="home-headline">
             Interview coming up?<br />Start with <span className="home-headline-accent">what matters.</span>
           </h1>
           <p className="home-lede">
-            Say when it is and how much time you have. You get a list for today, with the topics and questions a senior interviewer is most likely to ask at the top.
+            Say when it is and how much time you have. You get a list for today, with the topics and questions a senior interviewer is most likely to ask at the top. No date yet? Follow a career path instead, for example from mobile to AI engineer.
           </p>
           <div className="home-facts" aria-label="Guide highlights">
-            <span><span className="home-fact-mark" aria-hidden="true">✦</span> 7 technology tracks</span>
+            <span><span className="home-fact-mark" aria-hidden="true">✦</span> {platforms.length} tracks, {paths.length} career paths</span>
             <span><span className="home-fact-mark" aria-hidden="true">✓</span> No sign-up</span>
             <span><span className="home-fact-mark" aria-hidden="true">⌁</span> Built for your phone</span>
           </div>
-          <a className="home-plan-link" href="#build-plan">
-            <ChecklistIcon width={18} height={18} /> Build my interview plan <ChevronRight width={18} height={18} />
-          </a>
+          <div className="home-actions">
+            <a className="home-plan-link" href="#build-plan">
+              <ChecklistIcon width={18} height={18} /> Build my interview plan <ChevronRight width={18} height={18} />
+            </a>
+            <Link className="home-plan-link home-plan-link--quiet" to="/paths">
+              <PathIcon width={18} height={18} /> Find my career path <ChevronRight width={18} height={18} />
+            </Link>
+          </div>
         </div>
         <DrillPreview />
       </section>

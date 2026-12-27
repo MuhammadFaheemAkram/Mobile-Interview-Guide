@@ -1,0 +1,152 @@
+title: Senior React Native engineer
+goal: Build React Native apps, up to senior level
+group: Mobile
+from: [react-native, ios, android, flutter, backend, new]
+summary: >-
+  TypeScript, React and the New Architecture from how they work inside to how you lead with them. For native, Flutter and web
+  engineers who move to React Native, and for those who want to reach senior level with it.
+outcome:
+  - Build, test and release one app for both stores, with Expo or without it
+  - Explain what runs on which thread, and use it to fix a slow screen
+  - Hold a senior React Native interview, from hooks to designing a whole app
+gaps:
+  - Your first steps in programming. The pages assume that you know variables, functions, lists and classes.
+  - React for the web, although most of the React pages apply there too.
+  - Native iOS and Android in depth. Both have their own path here.
+next: [ai-in-mobile-apps, mobile-lead]
+stages:
+  - stage: rn-typescript
+    title: JavaScript and TypeScript
+    why: The language has old corners that interviewers love. TypeScript removes some of them, not all.
+    know:
+      react-native: You write this every day. Read the short versions, and open the full page where you hesitate.
+      mobile: Closures, async and types carry over. Coercion, `this` and one thread with an event loop are new.
+      backend: If you write Node, mark this stage as known. Otherwise look at the event loop first.
+      new: Type every example yourself and change something in it. This stage will take you longer than the hours say.
+    topics:
+      - for: [ios, android, flutter]
+        topic: react-native/start-here/react-native-for-ios-and-flutter-engineers
+      - react-native/javascript-typescript/values-types-and-coercion
+      - react-native/javascript-typescript/scope-closures-and-this
+      - react-native/javascript-typescript/event-loop-microtasks-and-timers
+      - react-native/javascript-typescript/promises-and-async-await
+      - react-native/javascript-typescript/typescript-essentials
+    more:
+      - react-native/javascript-typescript
+    build: Write a small expense tracker as plain TypeScript with tests, and no screen yet.
+    ready: You can put the output of a small program with promises and timers in the right order.
+  - stage: rn-react
+    title: React and hooks
+    why: Many React Native bugs are React bugs. Stale closures and needless renders cause more trouble than anything native.
+    know:
+      react-native: Check effects and memoization honestly. Most teams carry a few wrong habits.
+      mobile: State that drives the screen is familiar from SwiftUI, Compose or Flutter. Hooks and their rules are new.
+    topics:
+      - react-native/react-fundamentals/components-jsx-and-props
+      - react-native/react-fundamentals/state-and-the-render-cycle
+      - react-native/react-fundamentals/useeffect-and-the-component-lifecycle
+      - react-native/react-fundamentals/reconciliation-keys-and-fiber
+      - react-native/react-fundamentals/memoization-and-the-react-compiler
+      - react-native/react-fundamentals/custom-hooks-and-rules-of-hooks
+    more:
+      - react-native/react-fundamentals
+    build: Write three custom hooks for the tracker, each with a test, and delete one effect you don't need.
+    ready: You can say why a component rendered, and whether it matters.
+  - stage: rn-inside
+    title: How React Native works
+    why: The New Architecture changed the answers to the classic questions. Many candidates still give the old ones.
+    know:
+      react-native: If you learned it with the bridge, start with what replaced it.
+      mobile: Real native views sit under your components. Your native knowledge explains things that others only guess.
+    topics:
+      - react-native/architecture/how-react-native-works
+      - react-native/architecture/the-legacy-bridge-and-the-new-architecture
+      - react-native/architecture/jsi-and-hermes
+      - react-native/architecture/turbomodules-and-codegen
+      - react-native/concurrency-threading/threading-model-js-ui-and-background-threads
+    more:
+      - react-native/architecture
+      - react-native/concurrency-threading
+      - react-native/native-integration
+    build: Write one small native module, call it from TypeScript, and draw which thread each step runs on.
+    ready: You can explain JSI to a native engineer in two minutes.
+  - stage: rn-screens
+    title: Screens, state and data
+    why: This is the daily work, and long lists, forms and server data are where apps feel cheap or solid.
+    know:
+      react-native: Read about the state library you don't use. Interviewers often ask for the comparison.
+      mobile: Flexbox and FlashList replace what you know. Keeping server data apart from app state is worth the time.
+    topics:
+      - react-native/core-ui/styling-and-flexbox-layout
+      - react-native/core-ui/lists-flatlist-sectionlist-and-flashlist
+      - react-native/navigation/react-navigation-fundamentals
+      - react-native/state-management/state-management-landscape-and-choosing
+      - react-native/state-management/tanstack-query-and-server-state
+      - react-native/networking-data/networking-and-api-layer
+      - react-native/networking-data/storage-asyncstorage-mmkv-and-secure-storage
+    more:
+      - react-native/core-ui
+      - react-native/navigation
+      - react-native/state-management
+      - react-native/networking-data
+      - react-native/animations-gestures
+    build: Build the tracker's screens with a list of 5,000 rows, saved data and a server that is sometimes down.
+    ready: You can say which data belongs in a store and which doesn't.
+  - stage: rn-quality
+    title: Speed, structure and tests
+    why: React Native gets blamed for slow apps that are slow for ordinary reasons. You learn to find the reason.
+    know:
+      mobile: Profiling and clean layers carry over. The tools have other names.
+      backend: Layers carry over. A dropped frame is the new kind of failure.
+    topics:
+      - react-native/performance-debugging/rendering-performance-and-re-renders
+      - react-native/performance-debugging/startup-time-bundle-size-and-memory
+      - react-native/architecture-patterns/app-architecture-mvvm-and-clean-architecture
+      - react-native/testing/component-testing-with-react-native-testing-library
+      - react-native/testing/test-strategy-mocking-and-ci
+    more:
+      - react-native/performance-debugging
+      - react-native/architecture-patterns
+      - react-native/testing
+    build: Measure the tracker's start on a cheap Android phone, make it faster, and add one end-to-end test.
+    ready: You can show the number before and after your change.
+  - stage: rn-release
+    title: Build and release
+    why: Updates over the air are a superpower with rules. One wrong update can break every installed app.
+    know:
+      react-native: Pick the parts your team does for you today, such as config plugins or signing.
+      mobile: You know the stores. Over-the-air updates and runtime versions are new.
+    topics:
+      - react-native/expo-tooling/expo-vs-bare-cng-and-config-plugins
+      - react-native/delivery-security/build-configuration-environments-and-signing
+      - react-native/delivery-security/ci-cd-with-eas-fastlane-and-github-actions
+      - react-native/delivery-security/ota-updates-and-release-strategy
+      - react-native/delivery-security/security
+    more:
+      - react-native/expo-tooling
+      - react-native/delivery-security
+    build: Send the tracker to both test tracks from a pipeline, then fix a typo with an update over the air.
+    ready: You can say which changes may go over the air and which need a new build.
+  - stage: rn-senior
+    title: Design and lead
+    why: At senior level the hardest questions are about whole apps, trade-offs and people.
+    know:
+      react-native: You have the stories already. Write three down with your own part in them and a number.
+      mobile: Your design experience counts in full. Be ready to say when React Native is the wrong choice.
+      new: Read these as stories about real apps. Apply for junior roles first, and come back when you have shipped something.
+    topics:
+      - react-native/system-design/system-design-framework
+      - system-design/the-method/the-45-minute-method
+      - system-design/app-and-server-cases/social-feed
+      - system-design/app-and-server-cases/chat-app
+      - react-native/problem-solving/react-hooks-coding-problems
+      - react-native/senior-behavioral/senior-engineering-questions
+      - react-native/senior-behavioral/behavioral-star
+      - react-native/senior-behavioral/ai-in-react-native-work
+    more:
+      - system-design/building-blocks
+      - react-native/system-design
+      - react-native/problem-solving
+      - react-native/senior-behavioral/rapid-fire-revision
+    build: Do one timed design round a week for a month, and write down where you got stuck.
+    ready: You can design an app for a million people and say what you would build first with three engineers.

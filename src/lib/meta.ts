@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { DEFAULT_DESCRIPTION, SITE_NAME, SITE_URL } from '../site';
+import { DEFAULT_DESCRIPTION, HOME_TITLE, SITE_NAME, SITE_URL } from '../site';
 
 function setMeta(selector: string, value: string) {
   document.head.querySelector(selector)?.setAttribute('content', value);
@@ -11,9 +11,9 @@ function setMeta(selector: string, value: string) {
  */
 export function usePageMeta(path: string, title?: string, description: string = DEFAULT_DESCRIPTION) {
   useEffect(() => {
-    document.title = title ? `${title} · ${SITE_NAME}` : SITE_NAME;
+    document.title = title ? `${title} · ${SITE_NAME}` : HOME_TITLE;
     setMeta('meta[name="description"]', description);
-    setMeta('meta[property="og:title"]', title ?? SITE_NAME);
+    setMeta('meta[property="og:title"]', title ?? HOME_TITLE);
     setMeta('meta[property="og:description"]', description);
     setMeta('meta[property="og:url"]', SITE_URL + path);
     document.head.querySelector('link[rel="canonical"]')?.setAttribute('href', SITE_URL + path);

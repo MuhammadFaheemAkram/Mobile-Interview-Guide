@@ -5,6 +5,7 @@ import { useSyncExternalStore, type ComponentPropsWithRef, type MouseEvent } fro
  * only add weight:
  *   /                              home
  *   /plan, /progress               the reader's plan, and progress backup
+ *   /paths, /paths/:path           career paths and the questions that find one
  *   /compare, /compare/:page       one question answered for four platforms
  *   /:platform                     platform overview
  *   /:platform/drill               quick drill

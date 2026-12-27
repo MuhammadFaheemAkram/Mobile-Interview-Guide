@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { dayOf, today } from './day';
 import { buildPlan, respread, type Plan, type PlanInput } from './plan';
+import { backgroundOf, type Background } from '../content/paths';
 import type { RoundCount } from '../content/rounds';
 import { firstTry, missedDays } from './weak';
 
@@ -280,6 +281,60 @@ export function deletePlan() {
   plan.set(null);
 }
 
+// ---- Career path ----------------------------------------------------------------------------
+
+/** The reader's answers. The path itself comes from the content, so it grows with the guide. */
+export interface PathChoice {
+  slug: string;
+  from: Background;
+  /** Hours a week. */
+  hours: number;
+  /** Counts the topics for going deeper too. */
+  deep: boolean;
+  /** Ids of stages the reader can do already. */
+  known: string[];
+}
+
+export interface MyPath extends PathChoice {
+  version: 1;
+  started: number;
+}
+
+const myPath = createStore<MyPath | null>('mig.path', null);
+
+export function useMyPath() {
+  return myPath.use();
+}
+
+export function startPath(choice: PathChoice) {
+  myPath.set({ version: 1, started: Date.now(), ...choice });
+  void navigator.storage?.persist?.().catch(() => false);
+}
+
+export function updatePath(change: Partial<PathChoice>) {
+  myPath.set((previous) => (previous ? { ...previous, ...change } : previous));
+}
+
+export function leavePath() {
+  myPath.set(null);
+}
+
+/** Finished projects by stage id. They stay when the reader changes path, like finished topics. */
+const builds = createStore<Record<string, number>>('mig.builds', {});
+
+export function useBuilds() {
+  return builds.use();
+}
+
+export function setBuild(stage: string, on: boolean) {
+  builds.set((previous) => {
+    const next = { ...previous };
+    if (on) next[stage] = Date.now();
+    else delete next[stage];
+    return next;
+  });
+}
+
 // ---- Timed design round ---------------------------------------------------------------------
 
 /** A round that is going on. It survives a reload, so nobody loses 30 minutes of notes. */
@@ -366,6 +421,9 @@ export interface Backup {
   plan: Plan | null;
   /** Missing in files saved before the timed round existed. */
   rounds?: RoundHistory;
+  /** Missing in files saved before career paths existed. */
+  path?: MyPath | null;
+  builds?: Record<string, number>;
   settings: { fontSize?: string; theme?: string; view?: string; practice?: boolean };
 }
 
@@ -379,6 +437,8 @@ export function createBackup(): Backup {
     drill: drill.get(),
     plan: plan.get(),
     rounds: rounds.get(),
+    path: myPath.get(),
+    builds: builds.get(),
     settings: { fontSize: fontSize.get(), theme: theme.get() ?? undefined, view: view.get(), practice: practice.get() },
   };
 }
@@ -413,6 +473,18 @@ const isRound = (value: unknown): value is RoundResult =>
   isCount(value.of) &&
   Array.isArray(value.notes) &&
   value.notes.every((note) => typeof note === 'string');
+
+const isMyPath = (value: unknown): value is MyPath =>
+  isRecord(value) &&
+  value.version === 1 &&
+  typeof value.slug === 'string' &&
+  backgroundOf(String(value.from)) !== undefined &&
+  isNumber(value.hours) &&
+  value.hours > 0 &&
+  typeof value.deep === 'boolean' &&
+  isNumber(value.started) &&
+  Array.isArray(value.known) &&
+  value.known.every((id) => typeof id === 'string');
 
 function isPlan(value: unknown): value is Plan {
   return (
@@ -467,6 +539,8 @@ export function readBackup(text: string): Backup | null {
     drill: { cards: pick(state.cards, isCard), log: pick(state.log, isNumber) },
     plan: isPlan(data.plan) ? data.plan : null,
     rounds: pick(data.rounds, (value): value is RoundResult[] => Array.isArray(value) && value.length > 0 && value.every(isRound)),
+    path: isMyPath(data.path) ? data.path : null,
+    builds: pick(data.builds, isNumber),
     settings: {
       fontSize: ['sm', 'md', 'lg', 'xl'].includes(String(settings.fontSize)) ? String(settings.fontSize) : undefined,
       theme: ['light', 'dark'].includes(String(settings.theme)) ? String(settings.theme) : undefined,
@@ -501,6 +575,13 @@ export function restoreBackup(backup: Backup) {
   });
   const current = plan.get();
   if (backup.plan && (!current || backup.plan.created > current.created)) plan.set(backup.plan);
+  builds.set((here) => {
+    const next = { ...here };
+    for (const [id, at] of Object.entries(backup.builds ?? {})) next[id] = Math.max(at, next[id] ?? 0);
+    return next;
+  });
+  const walked = myPath.get();
+  if (backup.path && (!walked || backup.path.started > walked.started)) myPath.set(backup.path);
   // Settings only fill gaps: the reader may have set this screen up already.
   const { settings } = backup;
   const unset = (key: string) => {

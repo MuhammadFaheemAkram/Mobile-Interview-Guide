@@ -1,15 +1,19 @@
 import { useRef, useState } from 'react';
-import { findPlatform } from '../content';
+import { findPath, findPlatform } from '../content';
 import { primaryButton, secondaryButton } from '../components/ui';
 import { dayLabel, dayOf, isoDay, plural, today } from '../lib/day';
 import { usePageMeta } from '../lib/meta';
 import { pageText } from '../site';
-import { createBackup, readBackup, restoreBackup, useDone, useDrill, usePlan, useRounds, type Backup } from '../lib/storage';
+import { createBackup, readBackup, restoreBackup, useBuilds, useDone, useDrill, useMyPath, usePlan, useRounds, type Backup } from '../lib/storage';
 
-function describe(backup: Pick<Backup, 'done' | 'drill' | 'plan' | 'rounds'>): string {
+function describe(backup: Pick<Backup, 'done' | 'drill' | 'plan' | 'rounds' | 'path' | 'builds'>): string {
   const parts = [plural(Object.keys(backup.done).length, 'topic') + ' done', plural(Object.keys(backup.drill.cards).length, 'drill answer')];
   const practised = Object.values(backup.rounds ?? {}).reduce((sum, list) => sum + list.length, 0);
   if (practised) parts.push(plural(practised, 'design round'));
+  const projects = Object.keys(backup.builds ?? {}).length;
+  if (projects) parts.push(plural(projects, 'project'));
+  const path = findPath(backup.path?.slug);
+  if (path) parts.push(`the path "${path.title}"`);
   const track = backup.plan ? findPlatform(backup.plan.track)?.name : undefined;
   if (backup.plan && track) parts.push(`a plan for ${track} on ${dayLabel(backup.plan.interview)}`);
   return `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`;
@@ -22,10 +26,12 @@ export function ProgressPage() {
   const drill = useDrill();
   const plan = usePlan();
   const rounds = useRounds();
+  const path = useMyPath();
+  const builds = useBuilds();
   const input = useRef<HTMLInputElement>(null);
   const [found, setFound] = useState<Backup | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const empty = Object.keys(done).length === 0 && Object.keys(drill.cards).length === 0 && Object.keys(rounds).length === 0 && !plan;
+  const empty = Object.keys(done).length === 0 && Object.keys(drill.cards).length === 0 && Object.keys(rounds).length === 0 && Object.keys(builds).length === 0 && !plan && !path;
 
   const save = () => {
     const url = URL.createObjectURL(new Blob([JSON.stringify(createBackup())], { type: 'application/json' }));
@@ -56,20 +62,20 @@ export function ProgressPage() {
         There is no account. Your progress stays in this browser, so a new phone or a cleared browser starts empty. Save a copy now and then, and restore it anywhere.
       </p>
       <p className="mt-6 font-bold text-slate-900 dark:text-white">
-        {empty ? 'Nothing to save on this device yet.' : `On this device: ${describe({ done, drill, plan, rounds })}.`}
+        {empty ? 'Nothing to save on this device yet.' : `On this device: ${describe({ done, drill, plan, rounds, path, builds })}.`}
       </p>
 
       <div className="mt-6 grid gap-4 sm:grid-cols-2">
         <section className="card flex flex-col p-5">
           <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Save a copy</h2>
-          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Downloads one small file with your finished topics, drill answers, design rounds, plan and reading settings.</p>
+          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Downloads one small file with your finished topics, drill answers, design rounds, plan, career path and reading settings.</p>
           <button type="button" className={`${primaryButton} mt-auto`} disabled={empty} onClick={save}>
             Save progress
           </button>
         </section>
         <section className="card flex flex-col p-5">
           <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">Restore a copy</h2>
-          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Adds a saved file to what is here. Finished topics and answers from both are kept. There is one plan at a time, so the newer one stays.</p>
+          <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-600 dark:text-slate-400">Adds a saved file to what is here. Finished topics and answers from both are kept. There is one plan and one career path at a time, so the newer one stays.</p>
           <input ref={input} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-hidden="true" onChange={(event) => {
             void choose(event.target.files?.[0]);
             // So picking the same file again still counts as a change.
@@ -91,6 +97,11 @@ export function ProgressPage() {
             {plan && found.plan && found.plan.created > plan.created && (
               <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
                 Its plan is newer, so it takes the place of your plan for {findPlatform(plan.track)?.name ?? plan.track}.
+              </p>
+            )}
+            {path && found.path && found.path.started > path.started && found.path.slug !== path.slug && (
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                Its career path is newer, so it takes the place of "{findPath(path.slug)?.title ?? path.slug}".
               </p>
             )}
             <div className="mt-4 flex flex-wrap gap-3">

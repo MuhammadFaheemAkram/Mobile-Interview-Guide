@@ -811,6 +811,46 @@ pre {
 .dark .home-plan-link {
   color: var(--color-brand-200);
 }
+.home-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.75rem;
+}
+.home-plan-link--quiet {
+  background: color-mix(in oklab, var(--surface-card) 72%, var(--glow-lilac));
+}
+.my-path {
+  margin-top: 1.5rem;
+  padding: clamp(1.2rem, 2.5vw, 1.8rem);
+}
+.path-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.path-chips a {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  padding: 0.45rem 0.95rem;
+  border: 1px solid color-mix(in oklab, var(--ink-strong) 13%, transparent);
+  border-radius: 0.85rem;
+  background: var(--surface-card);
+  color: var(--ink-strong);
+  font-size: 0.92rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+.path-chips a:hover {
+  border-color: color-mix(in oklab, var(--color-brand-500) 45%, var(--glow-lilac));
+  color: var(--color-brand-700);
+}
+.dark .path-chips a:hover {
+  color: var(--color-brand-200);
+}
 
 .practice-showcase {
   position: relative;
@@ -1406,6 +1446,12 @@ pre {
 }
 
 @media (max-width: 430px) {
+  .home-actions {
+    flex-direction: column;
+  }
+  .home-actions .home-plan-link + .home-plan-link {
+    margin-top: 0.7rem;
+  }
   .home-eyebrow {
     max-width: 100%;
     font-size: 0.64rem;

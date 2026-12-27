@@ -1,8 +1,10 @@
 /** Name and address of the site. Used by the pages and by the build, so a move means one change here. */
-export const SITE_NAME = 'Tech Interview Guide';
+export const SITE_NAME = 'Dev Guide';
+/** Title of the home page, where the name alone would say too little. */
+export const HOME_TITLE = 'Dev Guide: interview plans and career paths';
 export const SITE_URL = 'https://devguide.vercel.app';
 export const DEFAULT_DESCRIPTION =
-  'Prepare for a senior interview in the days you have. Daily plans, must-know topics, critical questions and a quick drill for iOS, Android, Flutter, React Native, system design, Python and AI engineering.';
+  'Prepare for a senior interview in the days you have, or follow a career path over the next months. Daily plans, must-know topics and a quick drill for iOS, Android, Flutter, React Native, system design, Python and AI engineering.';
 
 /** Title and description of the pages that aren't topics, sections or tracks. */
 export const pageText = {
@@ -10,9 +12,13 @@ export const pageText = {
     title: 'Interview plan by days left',
     description: 'Say when your interview is and how many hours you have. You get a list for each day, with the most important topics and questions first.',
   },
+  paths: {
+    title: 'Career paths',
+    description: 'Learn in a good order over the next months: from mobile to AI engineer, to a Python backend, to senior level on iOS, Android, Flutter or React Native, or to leading a team. Answer five questions and get your own path.',
+  },
   progress: {
     title: 'Save and restore your progress',
-    description: 'Save your finished topics, drill answers and plan to a file, and restore them on another phone or computer.',
+    description: 'Save your finished topics, drill answers, plan and career path to a file, and restore them on another phone or computer.',
   },
   compare: {
     title: 'One question, four platforms',

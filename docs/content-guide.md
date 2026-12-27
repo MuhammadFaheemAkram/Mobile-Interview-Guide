@@ -195,6 +195,45 @@ joins:                                             # optional: the same case in 
 
 `npm run check:content` names every missing part.
 
+## Career paths
+
+Each file in `content/_paths/` is one path under `/paths/<name>`. The number prefix sets the order.
+
+```yaml
+title: From mobile to AI engineer
+goal: Become an AI engineer            # the answer to "Where do you want to go?"
+group: Into AI                         # heading on the list of paths
+from: [ios, android, flutter, react-native]   # who it is for; the first one is shown until the reader chooses
+summary: ...
+outcome: [...]                         # what the reader can do at the end
+gaps: [...]                            # what the guide doesn't cover
+next: [agents-and-mcp]                 # paths that go well after this one
+stages:
+  - ai-map                             # a stage from _stages.yaml, as it is
+  - stage: evals                       # the same, with some fields replaced
+    build: ...
+  - stage: small-service               # a stage of this path only
+    title: A small service of your own
+    why: ...                           # why the stage is there
+    know:                              # what a reader can skim, by background or group
+      mobile: ...
+    topics:                            # counted in the hours
+      - python/web-apis-and-fastapi/fastapi-fundamentals
+      - for: mobile                    # only for some backgrounds
+        topic: python/start-here/python-for-swift-kotlin-and-dart-engineers
+    more: [python/testing]             # to go deeper; `track/section` means the rest of that section
+    build: ...                         # a small project
+    ready: ...                         # how a reader knows the stage is finished
+```
+
+- Backgrounds are `ios`, `android`, `flutter`, `react-native`, `backend` and `new`. `mobile` stands for the first four.
+- A path never copies text from a topic. If it needs something the guide doesn't have, write the topic first or name it under `gaps`.
+- Keep the normal topics to what a reader needs to move on, and put the rest under `more`.
+- A stage's key is stored with the reader's finished projects, so don't rename it.
+- A background needs to be able to finish the path: don't add `new` to a path that starts with a service.
+- `npm run check:content` names every topic, section, stage and path that doesn't exist.
+- The featured path has its own preview picture, `public/previews/path-<name>.png`.
+
 ## Short versions
 
 The short version of a topic is cut from the page itself: Overview, Pitfalls and interview traps, its critical questions, and Recap. System design cases also keep their requirements, their architecture and what each level covers. So keep those headings, and write the overview and recap so they stand alone. Pages with 100 questions or more are revision pages and have no short version.

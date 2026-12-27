@@ -6,6 +6,14 @@ declare module 'virtual:content-manifest' {
   export default platforms;
   /** Pages that answer one question for four platforms. */
   export const comparisons: unknown;
+  /** A summary of each career path. */
+  export const paths: unknown;
+}
+
+declare module 'virtual:paths' {
+  /** Career paths with all their stages. */
+  const paths: unknown;
+  export default paths;
 }
 
 declare module 'virtual:drill' {

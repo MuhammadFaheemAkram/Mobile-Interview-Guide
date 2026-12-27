@@ -1,0 +1,166 @@
+title: Senior Android engineer
+goal: Build Android apps, up to senior level
+group: Mobile
+from: [android, ios, flutter, react-native, backend, new]
+summary: >-
+  Kotlin, coroutines and Jetpack Compose from how they work inside to how you lead with them. For engineers who move to Android
+  from another platform, and for Android engineers who want to reach senior level.
+outcome:
+  - Build, test and release a native Android app on your own
+  - Explain what the system does to your app when memory runs low or the screen turns
+  - Hold a senior Android interview, from structured concurrency to designing a whole app
+gaps:
+  - Your first steps in programming. The pages assume that you know variables, functions, lists and classes.
+  - Games, Android Auto, Wear OS and work inside the operating system.
+next: [ai-in-mobile-apps, mobile-lead]
+stages:
+  - stage: android-kotlin
+    title: Kotlin
+    why: Kotlin's null safety, sealed classes and scope functions are in every line you will read.
+    know:
+      android: You write this every day. Read the short versions, and open the full page where you hesitate.
+      mobile: Swift and Dart engineers will feel at home within days. Look at sealed classes, scope functions and inline functions.
+      backend: From Java it is a small step. Null safety and extension functions change how you write.
+      new: Type every example yourself and change something in it. This stage will take you longer than the hours say.
+    topics:
+      - android/kotlin-language/kotlin-fundamentals-and-null-safety
+      - android/kotlin-language/classes-objects-data-sealed-and-value-classes
+      - android/kotlin-language/functions-lambdas-and-inline-functions
+      - android/kotlin-language/extensions-scope-functions-and-dsls
+      - android/kotlin-language/collections-and-sequences
+    more:
+      - android/kotlin-language
+      - android/java-for-android
+    build: Write a small expense tracker as plain Kotlin classes with tests, and no screen yet.
+    ready: You can read someone else's Kotlin without looking up a keyword.
+  - stage: android-system
+    title: How Android treats your app
+    why: The system can end your process at any moment. Many strange Android bugs start with someone who forgot that.
+    know:
+      android: Process death and task launch modes are where experienced people still slip. Test yourself there.
+      mobile: This is the biggest difference from iOS and Flutter. Activities, configuration changes and process death have no exact twin.
+    topics:
+      - android/android-fundamentals/application-and-process-model
+      - android/android-fundamentals/activity-lifecycle-tasks-and-back-stack
+      - android/android-fundamentals/configuration-changes-and-process-death
+      - android/android-fundamentals/intents-deep-links-and-app-links
+      - android/jetpack-libraries/viewmodel-and-savedstatehandle
+      - android/runtime-and-memory/memory-leaks-and-leakcanary
+    more:
+      - android/android-fundamentals
+      - android/runtime-and-memory
+      - android/jetpack-libraries/lifecycle-and-lifecycle-aware-components
+    build: Give the tracker one screen that keeps its state when the phone turns and when the system ends the process.
+    ready: You can say what survives a rotation, what survives process death and why.
+  - stage: android-coroutines
+    title: Coroutines and Flow
+    why: Structured concurrency is number one on this guide's Android must-know list, and Flow carries the data of modern apps.
+    know:
+      android: If you use coroutines daily, check exceptions, supervision and cancellation. That is where rounds are lost.
+      mobile: Async and await carry over. Scopes, dispatchers and hot flows are Kotlin's own.
+      backend: Compare it with threads and executors. Cancelling and failing together is the new idea.
+    topics:
+      - android/concurrency/builders-scopes-and-structured-concurrency
+      - android/concurrency/dispatchers-and-thread-switching
+      - android/concurrency/jobs-cancellation-and-timeouts
+      - android/concurrency/exception-handling-and-supervision
+      - android/concurrency/flow-fundamentals-and-operators
+      - android/concurrency/stateflow-sharedflow-and-hot-flows
+    more:
+      - android/concurrency
+    build: Load exchange rates in the background, cancel when the screen closes, and show old values while new ones load.
+    ready: You can predict what happens to the other children when one coroutine fails.
+  - stage: android-compose
+    title: Jetpack Compose
+    why: New screens are written in Compose. Knowing when it draws again is the difference between smooth and slow.
+    know:
+      android: If you come from XML views, forget updating widgets and think in state.
+      mobile: SwiftUI, Flutter and React share the idea. Stability, skipping and effect handlers are the parts to learn.
+    topics:
+      - android/jetpack-compose/compose-mental-model-and-runtime
+      - android/jetpack-compose/state-snapshots-and-state-hoisting
+      - android/jetpack-compose/recomposition-stability-and-skipping
+      - android/jetpack-compose/side-effects-and-effect-handlers
+      - android/jetpack-compose/lazy-lists-and-scrolling-performance
+      - android/jetpack-compose/navigation-in-compose
+    more:
+      - android/jetpack-compose
+      - android/view-system
+    build: Build the tracker's screens in Compose, with a list of 5,000 rows that scrolls without a stutter.
+    ready: You can find a needless recomposition and explain the cause.
+  - stage: android-data
+    title: Data that survives
+    why: People expect the app to work in a lift and to remember everything afterwards.
+    know:
+      android: Look closely at conflicts and at work that must finish. Many experienced engineers guess here.
+      mobile: The API layer and offline ideas carry over. Room, Hilt and WorkManager are the tools every team expects.
+    topics:
+      - android/networking-data/retrofit-and-okhttp
+      - android/jetpack-libraries/room-database
+      - android/networking-data/offline-first-and-sync
+      - android/jetpack-libraries/workmanager-and-background-work
+      - android/dependency-injection/dagger-and-hilt
+    more:
+      - android/networking-data
+      - android/jetpack-libraries
+      - android/dependency-injection
+    build: Make the tracker work without a network, and sync with WorkManager when it comes back.
+    ready: You can say who wins when the phone and the server changed the same row.
+  - stage: android-architecture
+    title: Architecture and tests
+    why: Structure is what lets five people change one app in the same week.
+    know:
+      mobile: MVVM and clean layers are the same ideas. Learn the names Android teams use, such as UDF and convention plugins.
+      backend: Layers and dependency injection carry over. The screen's lifecycle is the new constraint.
+    topics:
+      - android/architecture-patterns/clean-architecture-and-modern-app-architecture
+      - android/architecture-patterns/mvi-and-unidirectional-data-flow
+      - android/build-and-modularization/modularization-strategies
+      - android/testing/testing-strategy-junit-and-mockk
+      - android/testing/testing-coroutines-and-flow
+    more:
+      - android/architecture-patterns
+      - android/build-and-modularization
+      - android/testing
+    build: Split the tracker into feature modules and test one ViewModel without a device.
+    ready: You can defend your modules, and say when one module would be better.
+  - stage: android-release
+    title: Fast, safe and released
+    why: Work counts when it is in the store and stays healthy on cheap phones too.
+    know:
+      android: Pick the parts your team does for you today, such as baseline profiles or the pipeline.
+      mobile: Staged rollouts and crash reports carry over. Many more kinds of devices are the new problem.
+    topics:
+      - android/performance/startup-performance-and-baseline-profiles
+      - android/performance/jank-rendering-and-anrs
+      - android/delivery-and-security/signing-app-bundles-and-play-delivery
+      - android/delivery-and-security/android-security
+      - android/delivery-and-security/release-management-and-staged-rollouts
+    more:
+      - android/performance
+      - android/delivery-and-security
+    build: Measure the tracker's start on the slowest phone you can find, make it faster, and send it to a test track.
+    ready: You can find a slow frame with a tool and not by guessing.
+  - stage: android-senior
+    title: Design and lead
+    why: At senior level the hardest questions are about whole apps, trade-offs and people.
+    know:
+      android: You have the stories already. Write three down with your own part in them and a number.
+      mobile: Your design experience counts in full. Only the platform answers change.
+      new: Read these as stories about real apps. Apply for junior roles first, and come back when you have shipped something.
+    topics:
+      - android/system-design/system-design-framework
+      - system-design/the-method/the-45-minute-method
+      - system-design/app-and-server-cases/chat-app
+      - system-design/app-and-server-cases/social-feed
+      - android/problem-solving/kotlin-coding-problems
+      - android/senior-behavioral/senior-engineering-questions
+      - android/senior-behavioral/behavioral-star
+      - android/senior-behavioral/ai-in-android-work
+    more:
+      - system-design/building-blocks
+      - android/system-design
+      - android/problem-solving
+      - android/senior-behavioral/rapid-fire-revision
+    build: Do one timed design round a week for a month, and write down where you got stuck.
+    ready: You can design an app for a million people and say what you would build first with three engineers.

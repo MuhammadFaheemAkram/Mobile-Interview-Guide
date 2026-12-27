@@ -1,0 +1,205 @@
+# Stages that more than one path uses. A path names a stage by its key and can replace any of its fields.
+# A tick on a project counts in every path that shares the stage. See "Career paths" in docs/content-guide.md.
+
+ai-map:
+  title: See what you already have
+  why: >-
+    AI work feels like a new profession until you see how much of it you do already. This stage gives you the map, the words
+    and the one idea that everything else stands on.
+  know:
+    mobile: Slow networks, loading and error states, staged rollouts and caching all carry over. Nothing here asks for maths.
+    backend: Timeouts, retries, queues, caching and staged rollouts all carry over. Nothing here asks for maths.
+  topics:
+    - ai-engineering/start-here/ai-engineering-for-app-and-backend-engineers
+    - ai-engineering/start-here/ai-words-in-plain-english
+    - ai-engineering/how-models-work/what-a-language-model-does
+  more:
+    - ai-engineering/start-here/how-to-use-this-guide
+    - ai-engineering/how-models-work/how-models-are-trained
+  ready: You can explain to a colleague what a model does, and name three things it must never decide alone.
+
+python-basics:
+  title: The Python you need
+  why: >-
+    Most AI samples and tools use Python, and so do many interviews. You need enough to read a service and write a clean one, not every corner
+    of the language.
+  know:
+    mobile: You know closures, optionals, generics, async and await. Read these pages for the syntax and the surprises, not for the ideas.
+    backend: You know classes, exceptions and HTTP from your own language. Read these pages for the syntax and the surprises.
+  topics:
+    - for: mobile
+      topic: python/start-here/python-for-swift-kotlin-and-dart-engineers
+    - python/python-language/names-objects-and-mutability
+    - python/python-language/lists-tuples-dicts-and-sets
+    - python/python-language/functions-arguments-and-closures
+    - python/python-language/exceptions-and-error-handling
+    - python/type-hints/type-hints-fundamentals
+    - python/tooling-and-packaging/environments-dependencies-and-uv
+    - python/concurrency/the-event-loop-and-coroutines
+  more:
+    - python/python-language/control-flow-comprehensions-and-pattern-matching
+    - python/python-language/dataclasses-enums-and-value-types
+    - python/python-language/modules-packages-and-imports
+    - python/advanced-python/context-managers
+    - python/advanced-python/iterators-and-generators
+    - python/concurrency/tasks-taskgroups-and-cancellation
+  build: Write a script that reads a CSV file of app reviews, groups them by rating and app version, and prints a short report. Use type hints and uv.
+  ready: You can read an `async def` function with type hints and say what it returns and what can go wrong.
+
+model-calls:
+  title: Call a model and write a good prompt
+  why: >-
+    Everything later is built from this one request. Learn what it costs, how it fails and how to say clearly what you want
+    before you add search or tools.
+  know:
+    mobile: Errors, retries and timeouts work like in any networking layer. New are the token limits, the price of each call and an answer that varies.
+    backend: Errors, retries and rate limits work like with any external API. New are the token limits, the price of each call and an answer that varies.
+  topics:
+    - ai-engineering/how-models-work/tokens-and-context-windows
+    - ai-engineering/how-models-work/hallucinations-and-other-limits
+    - ai-engineering/calling-models/your-first-model-calls
+    - ai-engineering/calling-models/messages-roles-and-conversation-state
+    - ai-engineering/calling-models/choosing-a-model
+    - ai-engineering/calling-models/tokens-cost-and-budgets
+    - ai-engineering/calling-models/errors-retries-timeouts-and-rate-limits
+    - ai-engineering/prompting/prompt-fundamentals
+    - ai-engineering/prompting/examples-and-step-by-step-reasoning
+    - ai-engineering/prompting/context-engineering
+  more:
+    - ai-engineering/how-models-work/reasoning-models-and-thinking
+    - ai-engineering/how-models-work/inside-a-transformer
+    - ai-engineering/calling-models/images-documents-and-audio
+    - ai-engineering/calling-models/one-interface-several-providers
+    - ai-engineering/prompting/system-prompts-and-templates
+    - ai-engineering/prompting/prompts-for-common-tasks
+    - ai-engineering/prompting/debugging-and-improving-prompts
+  build: Add an endpoint that drafts a reply to an app review. Log the tokens, the cost and the time of every call, and set a spending cap.
+  ready: You can say what one request costs, what happens when the model is down, and why the same prompt gave two answers.
+
+typed-output-and-tools:
+  title: Typed output, tools and MCP
+  why: >-
+    A model becomes useful in a product when it returns data your code can check and asks for functions your code controls. MCP
+    is the standard way to offer those functions to any assistant.
+  know:
+    mobile: Decoding JSON into a type and a delegate that calls you back are the same ideas. The new part is that a valid shape can still hold a wrong value.
+    backend: You validate input every day. Now you validate the output of your own component too.
+  topics:
+    - ai-engineering/structured-output/structured-output-with-pydantic
+    - ai-engineering/structured-output/designing-schemas-for-models
+    - ai-engineering/tool-calling/tool-calling-fundamentals
+    - ai-engineering/tool-calling/designing-good-tools
+    - ai-engineering/tool-calling/model-context-protocol
+    - ai-engineering/tool-calling/building-an-mcp-server
+  more:
+    - ai-engineering/structured-output/extraction-pipelines
+    - ai-engineering/structured-output/classification-and-routing
+    - ai-engineering/tool-calling/running-tools-in-production
+  build: Turn each review into a typed ticket with topic, severity and app version. Then write a small MCP server that lets an assistant look a ticket up.
+  ready: You can draw the round trip of a tool call and say which side runs the function.
+
+search-and-rag:
+  title: Answers from your own documents
+  why: >-
+    A model doesn't know your help pages, your policies or yesterday's release. Finding the right passages first, and answering
+    only from them, is a very common first AI project at work.
+  know:
+    mobile: You have built search screens and cached lists. Ranking by meaning, and measuring whether the search found the right thing, will be new.
+    backend: Postgres, indexes and background jobs carry over. Vectors, approximate search and measuring the search on its own will be new.
+  topics:
+    - ai-engineering/embeddings-and-search/embeddings-explained
+    - ai-engineering/embeddings-and-search/pgvector-with-sqlalchemy
+    - ai-engineering/embeddings-and-search/keyword-and-hybrid-search
+    - ai-engineering/rag/rag-fundamentals
+    - ai-engineering/rag/loading-and-chunking-documents
+    - ai-engineering/rag/building-a-rag-service
+    - ai-engineering/rag/grounding-citations-and-abstaining
+    - ai-engineering/rag/evaluating-and-debugging-rag
+  more:
+    - ai-engineering/embeddings-and-search
+    - ai-engineering/rag
+  build: Load the help pages of an app you know, answer questions from them with a link to the source, and say "I don't know" when nothing fits.
+  ready: You can take a wrong answer and show whether the search or the model caused it.
+
+evals:
+  title: Prove that it works
+  why: >-
+    This is what separates a demo from a product, and few candidates can talk about it. You learn to say "94 of
+    100 cases" where others say "it looks good".
+  know:
+    mobile: Think of the crash-free rate. You track a number, group the failures and compare two releases.
+    backend: Think of a load test. You need a fixed set of cases, a score and a limit that stops a bad release.
+  topics:
+    - ai-engineering/evals/why-evals-and-how-to-start
+    - ai-engineering/evals/building-a-test-set
+    - ai-engineering/evals/code-based-graders
+    - ai-engineering/evals/llm-as-a-judge
+    - ai-engineering/evals/evals-in-ci-and-production
+  more:
+    - ai-engineering/evals/metrics-and-statistics
+  build: Collect 30 real questions with the answer you expect, score every change against them, and write down one change that made things worse.
+  ready: You can say how good your assistant is as a number, and how you got it.
+
+agents:
+  title: Agents that finish a task
+  why: >-
+    An agent chooses its own next step. That is powerful and expensive, so you learn first when a fixed workflow is the better
+    answer, then how to build a loop with limits.
+  know:
+    mobile: A coordinator with fixed screens is a workflow. An event loop where each event decides the next one is an agent.
+    backend: A job with fixed steps is a workflow. Retries, idempotency and saved state matter here even more than in a normal job.
+  topics:
+    - ai-engineering/agents/workflows-or-agents
+    - ai-engineering/agents/workflow-patterns
+    - ai-engineering/agents/building-an-agent-loop
+    - ai-engineering/agents/memory-and-long-conversations
+    - ai-engineering/agents/human-approval-and-durable-execution
+    - ai-engineering/evals/evaluating-agents
+  more:
+    - ai-engineering/agents
+  build: Let the assistant handle one ticket from start to finish. It looks things up and drafts the answer, and a person approves before anything is sent.
+  ready: You can name the limits of your agent for steps, time and money, and what it does when it hits one.
+
+ai-production:
+  title: Ship it safely
+  why: >-
+    Real users bring long waits, big bills and text that tries to take control of the model. This stage is where your experience
+    with releases pays off.
+  know:
+    mobile: Feature flags, staged rollouts and crash reports become flags, staged rollouts and traces for prompts and models.
+    backend: Monitoring, budgets and least privilege carry over. Prompt injection has no complete fix, so the design has to limit the harm.
+  topics:
+    - ai-engineering/production/architecture-of-an-ai-feature
+    - ai-engineering/production/latency
+    - ai-engineering/production/cost-control
+    - ai-engineering/production/observability
+    - ai-engineering/production/releasing-and-changing-models
+    - ai-engineering/safety-and-security/prompt-injection
+    - ai-engineering/safety-and-security/securing-agents-and-tools
+    - ai-engineering/safety-and-security/red-teaming-an-ai-feature
+    - ai-engineering/safety-and-security/privacy-and-data-handling
+  more:
+    - ai-engineering/production
+    - ai-engineering/safety-and-security
+  build: Add a daily spending limit, a trace for each request, and five attacks such as "ignore your rules" as automatic tests.
+  ready: You can explain what a fooled model could do in your system, and why it isn't much.
+
+design-method:
+  title: Think in systems, not screens
+  why: >-
+    From senior level on, people ask how the app and its server work together. The method and the building blocks are the same
+    whether the system holds a model or not.
+  know:
+    mobile: You know what the app does when the network fails. New is saying why the server is built that way, with numbers.
+    backend: You know queues, caches and databases. New is planning for a phone that is offline, old or killed in the middle of a request.
+  topics:
+    - system-design/the-method/the-45-minute-method
+    - system-design/building-blocks/api-design
+    - system-design/building-blocks/safe-retries
+    - system-design/building-blocks/sync
+    - system-design/building-blocks/real-time-and-push
+    - system-design/building-blocks/caching
+  more:
+    - system-design/building-blocks
+  build: Take a feature you shipped and draw it again in 45 minutes, app and server together. Mark the first thing that breaks with ten times the users.
+  ready: You can lead a 45-minute design talk without waiting for the next question.

@@ -14,10 +14,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
-import { DEFAULT_DESCRIPTION, pageText, SITE_NAME, SITE_URL } from '../src/site';
+import { DEFAULT_DESCRIPTION, HOME_TITLE, pageText, SITE_NAME, SITE_URL } from '../src/site';
 import { remarkCallouts, remarkCollapsibles, remarkHeadingIds } from '../src/markdown/remark';
 import { CompareTable } from '../src/components/CompareTable';
 import { COMPARED, splitComparison } from '../src/content/compare';
+import { knowNote, stageTopics } from '../src/content/paths';
 import type { Content, FollowUpRow, PlatformMeta, TopicMeta } from './content';
 
 interface Page {
@@ -169,6 +170,20 @@ function pagesOf(content: Content, base: string): Page[] {
           </li>
         ))}
       </ul>
+      {content.paths.list.length > 0 && (
+        <>
+          <h2>
+            <a href={link('/paths')}>{pageText.paths.title}</a>
+          </h2>
+          <ul>
+            {content.paths.list.map((path) => (
+              <li key={path.slug}>
+                <a href={link(`/paths/${path.slug}`)}>{path.title}</a>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </Listing>,
   );
   render({ path: '/plan', ...pageText.plan, image: image() }, <Listing title={pageText.plan.title} text={pageText.plan.description} />);
@@ -178,6 +193,66 @@ function pagesOf(content: Content, base: string): Page[] {
   const joinedBy = (id: string) => [...topicsById.values()].filter(({ topic }) => topic.joins?.includes(id));
   /** Links between a joined case and the pages it joins, both ways. */
   const related = (topic: TopicMeta) => [...(topic.joins ?? []).flatMap((id) => topicsById.get(id) ?? []), ...joinedBy(topic.id)];
+
+  if (content.paths.list.length) {
+    const picture = '/previews/paths.png';
+    render(
+      { path: '/paths', ...pageText.paths, image: picture },
+      <Listing title={pageText.paths.title} text={pageText.paths.description}>
+        <ul>
+          {content.paths.list.map((path) => (
+            <li key={path.slug}>
+              <a href={link(`/paths/${path.slug}`)}>{path.title}</a>: {path.summary}
+            </li>
+          ))}
+        </ul>
+      </Listing>,
+    );
+    for (const path of content.paths.list) {
+      const from = path.from[0];
+      render(
+        { path: `/paths/${path.slug}`, title: path.title, description: path.summary, image: path.featured ? `/previews/path-${path.slug}.png` : picture },
+        <Listing title={path.title} text={path.summary}>
+          <h2>Where you end up</h2>
+          <ul>
+            {path.outcome.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          {path.stages.map((stage, index) => (
+            <section key={stage.id}>
+              <h2>
+                {index + 1}. {stage.title}
+              </h2>
+              <p>{stage.why}</p>
+              {knowNote(stage, from) && <p>{knowNote(stage, from)}</p>}
+              <ul>
+                {stageTopics(stage, from).map((id) => (
+                  <li key={id}>
+                    <a href={link(`/${id}`)}>{topicsById.get(id)?.topic.title}</a>
+                  </li>
+                ))}
+              </ul>
+              {stage.build && (
+                <p>
+                  <strong>Build it:</strong> {stage.build}
+                </p>
+              )}
+              <p>
+                <strong>Move on when:</strong> {stage.ready}
+              </p>
+            </section>
+          ))}
+          <h2>What this guide doesn't cover</h2>
+          <ul>
+            {path.gaps.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </Listing>,
+      );
+    }
+  }
 
   const markdown = components(base);
   const comparisons = content.comparisons.list;
@@ -394,7 +469,7 @@ function pagesOf(content: Content, base: string): Page[] {
 }
 
 function headTags(page: Page): string {
-  const title = page.title ? `${page.title} · ${SITE_NAME}` : SITE_NAME;
+  const title = page.title ? `${page.title} · ${SITE_NAME}` : HOME_TITLE;
   const url = SITE_URL + page.path;
   const meta = (key: 'name' | 'property', name: string, content: string) => `<meta ${key}="${name}" content="${escapeHtml(content)}" />`;
   return [
@@ -403,7 +478,7 @@ function headTags(page: Page): string {
     page.unlisted ? '<meta name="robots" content="noindex" />' : `<link rel="canonical" href="${url}" />`,
     meta('property', 'og:type', page.path.split('/').length === 4 ? 'article' : 'website'),
     meta('property', 'og:site_name', SITE_NAME),
-    meta('property', 'og:title', page.title ?? SITE_NAME),
+    meta('property', 'og:title', page.title ?? HOME_TITLE),
     meta('property', 'og:description', page.description),
     page.unlisted ? '' : meta('property', 'og:url', url),
     meta('property', 'og:image', SITE_URL + page.image),

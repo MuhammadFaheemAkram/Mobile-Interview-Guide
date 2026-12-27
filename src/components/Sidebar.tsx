@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Platform } from '../content/types';
 import { Link } from '../lib/router';
-import { roundTracks } from '../content';
-import { useDone } from '../lib/storage';
+import { findPath, paths, roundTracks } from '../content';
+import { useDone, useMyPath } from '../lib/storage';
 import { CheckIcon, ChevronDown } from './Icons';
 
 interface SidebarProps {
@@ -17,6 +17,7 @@ const shortcut =
 
 export function Sidebar({ platform, activeSection, activeTopic, onNavigate }: SidebarProps) {
   const done = useDone();
+  const path = findPath(useMyPath()?.slug);
   const [open, setOpen] = useState<Record<string, boolean>>(() =>
     activeSection ? { [activeSection]: true } : {},
   );
@@ -78,6 +79,11 @@ export function Sidebar({ platform, activeSection, activeTopic, onNavigate }: Si
         {roundTracks.includes(platform) && (
           <Link to={`/${platform.id}/round`} onClick={onNavigate} className={`${shortcut} col-span-2`}>
             Timed design round
+          </Link>
+        )}
+        {paths.length > 0 && (
+          <Link to={path ? `/paths/${path.slug}` : '/paths'} onClick={onNavigate} className={`${shortcut} col-span-2 lg:hidden`}>
+            {path ? 'My career path' : 'Career paths'}
           </Link>
         )}
       </div>

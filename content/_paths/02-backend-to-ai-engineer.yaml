@@ -1,0 +1,90 @@
+title: From backend to AI engineer
+goal: Become an AI engineer
+group: Into AI
+from: [backend]
+summary: >-
+  For engineers who build services in any language and want to build AI products. The server side is yours already, so the time goes
+  into model calls, search, evals and agents.
+outcome:
+  - Add an AI feature to a real service without hurting its cost, speed or safety
+  - Measure search and answers separately, and stop a bad change before release
+  - Lead an AI system design round from the quality target to the rollout
+gaps:
+  - Training models from scratch and the maths behind it. That is the work of a machine learning engineer, a different job.
+  - The screens. If your product needs a chat screen, the page about chat in mobile apps is a good first read.
+next: [agents-and-mcp]
+stages:
+  - ai-map
+  - stage: python-service
+    title: Python services, if you come from another language
+    why: >-
+      Much AI work happens in Python, and this guide uses FastAPI and Pydantic. If that is your daily work already, mark this stage as known and
+      move on.
+    know:
+      backend: Everything but the syntax will feel familiar. Spend your time on asyncio, because one blocking call stops every other request.
+    topics:
+      - python/python-language/functions-arguments-and-closures
+      - python/type-hints/type-hints-fundamentals
+      - python/tooling-and-packaging/environments-dependencies-and-uv
+      - python/concurrency/the-event-loop-and-coroutines
+      - python/concurrency/mixing-sync-and-async-code
+      - python/web-apis-and-fastapi/fastapi-fundamentals
+      - python/web-apis-and-fastapi/pydantic-validation-and-serialisation
+      - python/databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools
+    more:
+      - python/python-language/names-objects-and-mutability
+      - python/runtime-internals/the-gil-and-free-threaded-python
+      - python/databases-and-sqlalchemy/the-session-and-unit-of-work
+      - python/web-apis-and-fastapi/dependency-injection-in-fastapi
+      - python/testing/testing-fastapi-and-the-database
+    build: Write a small service that stores support questions and help articles in Postgres, with tests.
+    ready: You can say which line in an endpoint would block the event loop.
+  - stage: model-calls
+    build: Add an endpoint that drafts an answer to a support question. Log the tokens, the cost and the time of every call, and set a spending cap.
+  - stage: typed-output-and-tools
+    build: Turn each question into a typed ticket with topic and severity. Then write a small MCP server that lets an assistant look a ticket up.
+  - stage: search-and-rag
+    build: Load the help pages of a product you know, answer questions from them with a link to the source, and say "I don't know" when nothing fits.
+  - evals
+  - agents
+  - stage: ai-production
+    topics:
+      - ai-engineering/production/architecture-of-an-ai-feature
+      - ai-engineering/production/latency
+      - ai-engineering/production/caching
+      - ai-engineering/production/cost-control
+      - ai-engineering/production/observability
+      - ai-engineering/production/releasing-and-changing-models
+      - ai-engineering/production/deploying-ai-services
+      - ai-engineering/safety-and-security/prompt-injection
+      - ai-engineering/safety-and-security/securing-agents-and-tools
+      - ai-engineering/safety-and-security/red-teaming-an-ai-feature
+      - ai-engineering/safety-and-security/privacy-and-data-handling
+  - stage: ai-design-backend
+    title: Design it and talk about it
+    why: >-
+      AI design rounds follow the shape you know, with a quality target and a price added. Your advantage is that you already think
+      about load and failure.
+    know:
+      backend: Queues, limits, tenants and failover are the same. Practise saying the eval plan before anyone asks.
+    topics:
+      - ai-engineering/system-design/ai-system-design-framework
+      - ai-engineering/system-design/design-enterprise-document-search
+      - ai-engineering/system-design/design-an-llm-gateway
+      - ai-engineering/system-design/design-an-evaluation-system
+      - ai-engineering/patterns-and-architecture/structuring-an-ai-codebase
+      - ai-engineering/problem-solving/take-home-projects
+      - ai-engineering/working-with-coding-agents/the-ai-assisted-coding-round
+      - ai-engineering/senior-and-career/senior-ai-engineering-questions
+      - ai-engineering/senior-and-career/behavioural-questions-with-star
+    more:
+      - ai-engineering/system-design
+      - ai-engineering/patterns-and-architecture
+      - ai-engineering/problem-solving
+      - ai-engineering/open-models-and-fine-tuning
+      - ai-engineering/how-models-work/machine-learning-essentials
+      - ai-engineering/working-with-coding-agents
+      - ai-engineering/senior-and-career/the-customer-case-round
+      - ai-engineering/senior-and-career/rapid-fire-revision
+    build: Write a README with the question set, the score, the cost of one answer and what is still missing.
+    ready: You can defend every box in your drawing with a number.

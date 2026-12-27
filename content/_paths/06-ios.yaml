@@ -1,0 +1,154 @@
+title: Senior iOS engineer
+goal: Build iOS apps, up to senior level
+group: Mobile
+from: [ios, android, flutter, react-native, backend, new]
+summary: >-
+  Swift, SwiftUI and UIKit from how they work inside to how you lead with them. For engineers who move to iOS from another
+  platform, and for iOS engineers who want to reach senior level.
+outcome:
+  - Build, test and release a native iOS app on your own
+  - Explain what happens under Swift, SwiftUI and the app lifecycle when something goes wrong
+  - Hold a senior iOS interview, from ARC and actors to designing a whole app
+gaps:
+  - Your first steps in programming. The pages assume that you know variables, functions, lists and classes.
+  - Games, Vision Pro and Apple Watch apps.
+next: [ai-in-mobile-apps, mobile-lead]
+stages:
+  - stage: ios-swift
+    title: Swift and its memory
+    why: Value types, protocols and ARC decide how everything else on the platform behaves.
+    know:
+      ios: You write this every day. Read the short versions, and open the full page where you hesitate.
+      mobile: Optionals and closures look like Kotlin or Dart. Value types and reference counting, with no garbage collector, are the real change.
+      backend: Generics and closures carry over. Reference counting instead of a garbage collector is the real change.
+      new: Type every example in a playground and change something in it. This stage will take you longer than the hours say.
+    topics:
+      - ios/swift-language/value-and-reference-types
+      - ios/swift-language/optionals-enums-and-pattern-matching
+      - ios/swift-language/closures-and-functions
+      - ios/swift-language/protocols-and-protocol-oriented-programming
+      - ios/swift-language/error-handling-and-typed-throws
+      - ios/memory-management/arc-and-reference-counting
+      - ios/memory-management/retain-cycles-and-leak-debugging
+    more:
+      - ios/swift-language
+      - ios/memory-management
+    build: Write a small expense tracker as plain Swift types with tests, and no screen yet.
+    ready: You can look at a closure and say whether it leaks.
+  - stage: ios-ui
+    title: SwiftUI and UIKit
+    why: New screens are written in SwiftUI, and most real apps still hold a lot of UIKit. Senior engineers move between the two.
+    know:
+      ios: You probably know one of the two much better. Spend the time on the other.
+      mobile: Compose, Flutter and React taught you state that drives the screen. View identity and UIKit's lifecycle are new.
+    topics:
+      - ios/swiftui/state-and-data-flow
+      - ios/swiftui/view-identity-lifetime-and-rendering
+      - ios/swiftui/observation-framework
+      - ios/swiftui/navigation-in-swiftui
+      - ios/swiftui/lists-animations-and-performance
+      - ios/uikit/view-controller-lifecycle-and-containment
+      - ios/uikit/table-and-collection-views
+      - ios/swiftui/uikit-and-swiftui-interop
+    more:
+      - ios/swiftui
+      - ios/uikit
+      - ios/reactive-programming
+    build: Give the tracker its screens in SwiftUI, with one list in UIKit inside it.
+    ready: You can say why a view was drawn again, and stop it when it shouldn't be.
+  - stage: ios-concurrency
+    title: Concurrency
+    why: Senior iOS interviews spend a lot of time here, and Swift 6 checks your answers at compile time.
+    know:
+      ios: If you grew up with GCD, start with async and await and come back to queues for old code.
+      mobile: Coroutines or futures gave you async and await. Actors and Sendable are Swift's own answer to data races.
+      backend: Async and await carry over. Actors replace most of the locks you would reach for.
+    topics:
+      - ios/concurrency/async-await-and-tasks
+      - ios/concurrency/structured-concurrency-and-task-groups
+      - ios/concurrency/actors-and-isolation
+      - ios/concurrency/sendable-and-swift-6-data-race-safety
+      - ios/concurrency/gcd-queues-and-qos
+      - ios/concurrency/thread-safety-and-synchronization
+    more:
+      - ios/concurrency
+    build: Load exchange rates in the background, cancel when the screen closes, and turn on complete concurrency checking.
+    ready: You can explain a data race warning from Swift 6 and fix it without silencing it.
+  - stage: ios-data
+    title: Network, storage and the system around the app
+    why: Users notice when data is lost or stale. iOS also decides when your app may run at all.
+    know:
+      ios: Look closely at offline sync and background limits. Many experienced engineers guess here.
+      mobile: The API layer and caching carry over. Background rules are stricter than on Android.
+    topics:
+      - ios/networking-data/networking-with-urlsession
+      - ios/networking-data/api-layer-design-and-codable
+      - ios/networking-data/storage-options-caching-and-keychain
+      - ios/networking-data/swiftdata
+      - ios/networking-data/offline-first-and-sync
+      - ios/app-platform/app-and-scene-lifecycle
+      - ios/app-platform/background-execution
+    more:
+      - ios/networking-data
+      - ios/app-platform
+    build: Make the tracker work without a network and sync when it comes back.
+    ready: You can say what survives when iOS ends your app in the background.
+  - stage: ios-architecture
+    title: Architecture and tests
+    why: Structure is what lets five people change one app in the same week.
+    know:
+      mobile: MVVM and dependency injection are the same ideas. Learn the names iOS teams use, such as coordinators and TCA.
+      backend: Layers and dependency injection carry over. The screen's lifecycle is the new constraint.
+    topics:
+      - ios/architecture-patterns/mvc-mvp-and-mvvm
+      - ios/architecture-patterns/coordinators-viper-and-clean-architecture
+      - ios/architecture-patterns/dependency-injection-and-modularization
+      - ios/testing/unit-testing-with-xctest-and-swift-testing
+      - ios/testing/mocking-dependency-injection-and-async-tests
+    more:
+      - ios/architecture-patterns
+      - ios/testing
+    build: Split the tracker into two modules and test one screen's logic without starting the app.
+    ready: You can defend your structure, and say when a simpler one would be better.
+  - stage: ios-release
+    title: Fast, safe and released
+    why: Work counts when it is in the store and stays healthy there.
+    know:
+      ios: Pick the parts your team does for you today, such as signing or the pipeline.
+      mobile: Staged releases and crash reports carry over. Signing and review work differently here.
+    topics:
+      - ios/performance/performance-and-instruments
+      - ios/delivery-cicd/build-configuration-schemes-and-signing
+      - ios/delivery-cicd/ci-cd-with-xcode-cloud-and-fastlane
+      - ios/delivery-cicd/security
+      - ios/delivery-cicd/observability-and-release-quality
+    more:
+      - ios/performance
+      - ios/delivery-cicd
+      - ios/swiftui/accessibility-and-localization
+    build: Measure the tracker's launch with Instruments, make it faster, and send a build to TestFlight from a pipeline.
+    ready: You can find a slow screen with a tool and not by guessing.
+  - stage: ios-senior
+    title: Design and lead
+    why: At senior level the hardest questions are about whole apps, trade-offs and people.
+    know:
+      ios: You have the stories already. Write three down with your own part in them and a number.
+      mobile: Your design experience counts in full. Only the platform answers change.
+      new: Read these as stories about real apps. Apply for junior roles first, and come back when you have shipped something.
+    topics:
+      - ios/system-design/system-design-framework
+      - system-design/the-method/the-45-minute-method
+      - system-design/app-and-server-cases/chat-app
+      - system-design/app-and-server-cases/social-feed
+      - ios/problem-solving/swift-coding-problems
+      - ios/senior-behavioral/senior-engineering-questions
+      - ios/senior-behavioral/behavioral-star
+      - ios/senior-behavioral/ai-in-ios-work
+    more:
+      - system-design/building-blocks
+      - ios/system-design
+      - ios/objective-c
+      - ios/problem-solving
+      - ios/senior-behavioral/rapid-fire-revision
+    build: Do one timed design round a week for a month, and write down where you got stuck.
+    ready: You can design an app for a million people and say what you would build first with three engineers.

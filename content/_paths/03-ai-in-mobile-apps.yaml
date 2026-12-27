@@ -1,0 +1,116 @@
+title: AI features in mobile apps
+goal: Add AI features to the apps I build
+group: Into AI
+from: [ios, android, flutter, react-native]
+summary: >-
+  For engineers who stay in mobile and want to own the AI features in their app. You learn enough about models to make good
+  decisions, and a lot about screens, streaming, on-device models and privacy.
+outcome:
+  - Choose between a model on the phone, a model on the server and no model at all
+  - Build a chat or summary feature that feels fast and admits when it is unsure
+  - Talk with the backend team about cost, limits and safety as an equal
+gaps:
+  - The samples for the server side are in Python. You can read them with app experience, but this path doesn't teach the language.
+  - Training your own model for the phone.
+next: [mobile-to-ai-engineer, mobile-lead]
+stages:
+  - ai-map
+  - stage: model-basics-for-apps
+    title: What a model costs and where it fails
+    why: >-
+      Product people will ask you why it is slow, why it is wrong and what it costs. These pages give you the answers before you
+      write a line of app code.
+    know:
+      mobile: Treat the model like an API that is slow, paid by the word and sometimes wrong. Your habits for bad networks fit well.
+    topics:
+      - ai-engineering/how-models-work/tokens-and-context-windows
+      - ai-engineering/how-models-work/hallucinations-and-other-limits
+      - ai-engineering/calling-models/your-first-model-calls
+      - ai-engineering/calling-models/errors-retries-timeouts-and-rate-limits
+      - ai-engineering/prompting/prompt-fundamentals
+      - ai-engineering/structured-output/structured-output-with-pydantic
+    more:
+      - ai-engineering/calling-models/choosing-a-model
+      - ai-engineering/calling-models/tokens-cost-and-budgets
+      - ai-engineering/calling-models/images-documents-and-audio
+      - ai-engineering/tool-calling/tool-calling-fundamentals
+    build: Pick one feature of your app and write one page about it. What would the model do, what must it never do, and what would a thousand uses cost?
+    ready: You can say no to a bad AI idea, and give a better one.
+  - stage: ai-screens
+    title: Screens people trust
+    why: >-
+      The model is the same for everybody. What people remember is whether they saw progress, could undo it and knew where the
+      answer came from.
+    know:
+      mobile: You know optimistic updates, background work and push. Read for events that resume, half-finished Markdown and honest wording.
+    topics:
+      - ai-engineering/ai-products/designing-ai-features-users-trust
+      - ai-engineering/calling-models/streaming-responses
+      - ai-engineering/ai-products/chat-in-mobile-apps
+      - ai-engineering/production/latency
+    more:
+      - ai-engineering/ai-products/voice-and-realtime
+      - ai-engineering/calling-models/messages-roles-and-conversation-state
+    build: Build one streaming screen with a stop button, sources and a retry. Lock the phone in the middle of an answer and make it come back right.
+    ready: Your screen still makes sense after ten seconds of silence, a lost connection and a wrong answer.
+  - stage: on-device
+    title: Models on the phone
+    why: >-
+      A model on the phone is private, free per use and works offline. It is also small, and it isn't on every device, so you need
+      a plan for both cases.
+    know:
+      mobile: Memory, battery, app size and old devices are your subjects. They decide more here than the quality of the model.
+    topics:
+      - ai-engineering/open-models-and-fine-tuning/on-device-ai-for-mobile
+      - ai-engineering/open-models-and-fine-tuning/open-weight-models
+    more:
+      - ai-engineering/open-models-and-fine-tuning/serving-models
+    build: Add one small on-device feature, such as a summary or a title, with a fallback for phones that don't support it.
+    ready: You can draw which requests stay on the phone, which go to the server and why.
+  - stage: safe-ai-apps
+    title: Private, safe and measured
+    why: >-
+      An app holds people's messages, photos and health data. You need to know what leaves the phone, what a hostile text can do and
+      how you would notice that quality fell.
+    know:
+      mobile: Secure storage, permissions and staged rollouts carry over. Old app versions never update, so keep prompts on the server.
+    topics:
+      - ai-engineering/safety-and-security/privacy-and-data-handling
+      - ai-engineering/safety-and-security/prompt-injection
+      - ai-engineering/evals/why-evals-and-how-to-start
+      - ai-engineering/production/releasing-and-changing-models
+    more:
+      - ai-engineering/evals/building-a-test-set
+      - ai-engineering/production/cost-control
+      - ai-engineering/production/observability
+      - ai-engineering/safety-and-security/responsible-ai-and-regulation
+      - ai-engineering/safety-and-security/guardrails-and-moderation
+      - ai-engineering/safety-and-security/red-teaming-an-ai-feature
+    build: Write 20 test cases for your feature and run them before each release. Add a switch that turns the feature off from the server.
+    ready: You can answer "what data leaves the phone?" in two sentences.
+  - stage: ai-app-design
+    title: Design the whole feature
+    why: >-
+      The last step joins the app, the server and the model in one drawing. It also prepares you for a design round that asks
+      for an AI feature.
+    know:
+      mobile: Start from the phone, as you always do. Offline, sync and safe retries matter more here, because each answer costs money.
+    topics:
+      - system-design/the-method/the-45-minute-method
+      - system-design/building-blocks/safe-retries
+      - ai-engineering/production/architecture-of-an-ai-feature
+      - ai-engineering/system-design/ai-system-design-framework
+      - ai-engineering/system-design/design-a-personal-assistant-app
+      - for: ios
+        topic: ios/senior-behavioral/ai-in-ios-work
+      - for: android
+        topic: android/senior-behavioral/ai-in-android-work
+      - for: flutter
+        topic: flutter/senior-behavioral/ai-in-flutter-work
+      - for: react-native
+        topic: react-native/senior-behavioral/ai-in-react-native-work
+    more:
+      - ai-engineering/system-design/design-a-voice-booking-agent
+      - ai-engineering/system-design/design-a-customer-support-assistant
+    build: Draw your feature with what runs where, what it costs and what the user sees when each part fails.
+    ready: You can present the drawing to the backend team, and they have nothing to add about the app.

@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState } from 'react';
-import { comparisons, findComparison, findPlatform, findSection, findTopic, roundTracks } from './content';
+import { comparisons, findComparison, findPath, findPlatform, findSection, findTopic, paths, roundTracks } from './content';
 import { useRoute } from './lib/router';
 import { Header } from './components/Header';
 import { Sidebar } from './components/Sidebar';
@@ -10,7 +10,7 @@ import { PlatformPage } from './pages/PlatformPage';
 import { SectionPage } from './pages/SectionPage';
 import { TopicPage } from './pages/TopicPage';
 import { NotFound } from './pages/NotFound';
-import { CompareIndexPage, ComparePage, DrillPage, MustKnowPage, PlanPage, ProgressPage, RoundPage } from './pages/split';
+import { CompareIndexPage, ComparePage, DrillPage, MustKnowPage, PathPage, PathsIndexPage, PlanPage, ProgressPage, RoundPage } from './pages/split';
 
 export default function App() {
   const route = useRoute();
@@ -43,6 +43,8 @@ export default function App() {
   if (route.segments.length === 0) page = <HomePage />;
   else if (route.path === '/plan') page = <PlanPage />;
   else if (route.path === '/progress') page = <ProgressPage />;
+  else if (route.path === '/paths' && paths.length > 0) page = <PathsIndexPage />;
+  else if (route.segments.length === 2 && platformId === 'paths' && findPath(sectionSlug)) page = <PathPage key={sectionSlug} slug={sectionSlug} />;
   else if (route.path === '/compare' && comparisons.length > 0) page = <CompareIndexPage />;
   else if (route.segments.length === 2 && comparison) page = <ComparePage key={comparison.slug} page={comparison} />;
   else if (!platform) notFound = true;

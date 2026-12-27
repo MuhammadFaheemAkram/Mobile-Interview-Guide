@@ -1,10 +1,10 @@
 /**
  * Build-time content scanner.
  *
- * Reads every Markdown file under `content/` and exposes three virtual modules:
+ * Reads every Markdown file under `content/` and exposes four virtual modules:
  *
  * - `virtual:content-manifest`: platforms, sections and topic metadata, with the must-know marks from
- *   each track's `_must-know.yaml`, and the list of pages in `content/_compare`. Small, loaded up front, drives navigation, progress and plans.
+ *   each track's `_must-know.yaml`, the list of pages in `content/_compare` and a summary of each career path. Small, loaded up front, drives navigation, progress and plans.
  * - `virtual:search-index`: a tiny module with one loader per platform. Each loader imports
  *   `virtual:search-index/search-<platform>`, which holds one entry per heading of that platform with a
  *   short plain-text excerpt. A platform's index loads only when search needs it, so it never
@@ -14,6 +14,8 @@
  *   questions with their answers, so that list works offline after one download. `all` lists every
  *   question without its answer; the drill reads those answers from the topic files. `followUps` holds
  *   what an interviewer asks after each critical question, from each track's `_follow-ups.yaml`.
+ *
+ * - `virtual:paths`: the career paths from `content/_paths` with all their stages. Loads only where a path is shown.
  *
  * Topic bodies are not part of any module. The app imports them one by one with
  * `import.meta.glob`, so each topic is its own small chunk.
@@ -31,10 +33,12 @@ import GithubSlugger from 'github-slugger';
 import type { Root, RootContent, Heading } from 'mdast';
 import { COMPARED, splitComparison, type ComparedId, type ComparisonMeta, type SourceQuestion } from '../src/content/compare';
 import { questionId, questionNumber, REVISION_PAGE_QUESTIONS, shortNodes, splitQuestions } from '../src/content/parts';
+import { readPaths } from './paths';
 
 const MANIFEST_ID = 'virtual:content-manifest';
 const SEARCH_ID = 'virtual:search-index';
 const DRILL_ID = 'virtual:drill';
+const PATHS_ID = 'virtual:paths';
 const resolved = (id: string) => '\0' + id;
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?/;
@@ -403,7 +407,13 @@ export function scan(root: string) {
     for (const [track, name] of COMPARED) docs.push({ id: `${id}#${track}`, topic: id, heading: name, anchor: '', text: text(parts.answers[track]) });
   }
 
-  return { platforms, docs, bodies, critical, followUps, comparisons };
+  const paths = readPaths(contentDir, platforms.flatMap((platform) => platform.sections.flatMap((section) => section.topics)));
+  for (const item of paths.list) {
+    const id = `paths/${item.slug}`;
+    docs.push({ id: `${id}#title`, topic: id, heading: item.title, anchor: '', text: `Career path. ${item.summary}` });
+  }
+
+  return { platforms, docs, bodies, critical, followUps, comparisons, paths };
 }
 
 export function contentPlugin(): Plugin {
@@ -427,16 +437,17 @@ export function contentPlugin(): Plugin {
       root = config.root;
     },
     resolveId(id) {
-      if (id === MANIFEST_ID || [SEARCH_ID, DRILL_ID].some((name) => id === name || id.startsWith(`${name}/`))) return resolved(id);
+      if (id === MANIFEST_ID || id === PATHS_ID || [SEARCH_ID, DRILL_ID].some((name) => id === name || id.startsWith(`${name}/`))) return resolved(id);
       return null;
     },
     load(id) {
       if (id === resolved(MANIFEST_ID)) {
-        return `export default ${JSON.stringify(data().platforms)};\nexport const comparisons = ${JSON.stringify(data().comparisons.list)};`;
+        return `export default ${JSON.stringify(data().platforms)};\nexport const comparisons = ${JSON.stringify(data().comparisons.list)};\nexport const paths = ${JSON.stringify(data().paths.summaries)};`;
       }
+      if (id === resolved(PATHS_ID)) return `export default ${JSON.stringify(data().paths.list)};`;
       if (id === resolved(SEARCH_ID)) {
         // One lazy loader per platform that has content, so search downloads only what it needs.
-        const ids = data().comparisons.list.length ? [...readyIds(), 'compare'] : readyIds();
+        const ids = [...readyIds(), ...(data().comparisons.list.length ? ['compare'] : []), ...(data().paths.list.length ? ['paths'] : [])];
         const entries = ids.map((platformId) => `  ${JSON.stringify(platformId)}: () => import(${JSON.stringify(`${SEARCH_ID}/search-${platformId}`)})`);
         return `export const loaders = {\n${entries.join(',\n')}\n};`;
       }
