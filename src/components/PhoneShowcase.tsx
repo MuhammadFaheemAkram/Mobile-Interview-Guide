@@ -46,6 +46,7 @@ export function DrillPreview() {
       <div className="phone-answer">
         <p>I know nothing about the payment. It may have never arrived, or it's done and the answer was lost.</p>
         <p>Then the app sends the same request again, with the same key and the same body.</p>
+        <p>Either way there is one payment.</p>
       </div>
       <div className="phone-rate">
         <p>How close was your answer?</p>

@@ -815,7 +815,7 @@ pre {
 .practice-showcase {
   position: relative;
   display: grid;
-  padding-block: 2.5rem;
+  padding-block: 2.75rem;
   place-items: center;
   perspective: 1000px;
 }
@@ -832,7 +832,7 @@ pre {
   z-index: 1;
   display: grid;
   width: min(100%, 22rem);
-  aspect-ratio: 10 / 17;
+  aspect-ratio: 10 / 16;
   padding: 0.55rem;
   transform: rotate(1.1deg);
   border: 1px solid color-mix(in oklab, var(--ink-strong) 32%, transparent);
@@ -997,6 +997,8 @@ pre {
   box-shadow: var(--shadow-card);
   backdrop-filter: blur(18px);
   color: var(--ink-strong);
+  /* Level, so the small words stay sharp on the tilted phone. */
+  transform: rotate(-1.1deg);
 }
 .preview-float strong,
 .preview-float small {
@@ -1012,12 +1014,12 @@ pre {
   font-size: 0.66rem;
 }
 .preview-float--first {
-  top: -1.9rem;
+  top: -2.4rem;
   left: -3.2rem;
 }
 .preview-float--second {
   right: -3.2rem;
-  bottom: -1.7rem;
+  bottom: -2.2rem;
 }
 .preview-float-icon {
   display: grid;
@@ -1367,10 +1369,11 @@ pre {
     gap: 0.9rem;
   }
   .home-headline {
+    max-width: 6.9em;
     font-size: clamp(2.8rem, 11vw, 4.1rem);
   }
   .practice-showcase {
-    padding-block: 3rem 2.5rem;
+    padding-block: 3.5rem 3rem;
   }
   .phone-shell {
     width: min(92%, 21rem);
