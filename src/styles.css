@@ -827,6 +827,10 @@ pre {
   margin-top: 1.5rem;
   padding: clamp(1.2rem, 2.5vw, 1.8rem);
 }
+/* The welcome text is centred against the phone, so it can reach the top of its row. */
+.my-path + .home-hero {
+  margin-top: 2.5rem;
+}
 .path-chips {
   display: flex;
   flex-wrap: wrap;
