@@ -393,11 +393,6 @@
     - async-concurrency/event-loop-and-microtasks: "Since the UI isolate now runs on the platform main thread, does anything change for Dart developers?"
     - platform-integration/platform-channels-and-native-interop: "Can you use platform channels from a background isolate?"
     - platform-integration/platform-channels-and-native-interop: "You need to stream 60 frames per second of sensor data from native to Dart. How do you design it?"
-- architecture-patterns/dependency-injection-and-modularization: "get_it or Riverpod for DI?"
-  then:
-    - architecture-patterns/creational-patterns: "Service locator or dependency injection? Defend your choice."
-    - state-management/riverpod: "Providers are global variables. Isn't that global state?"
-    - architecture-patterns/dependency-injection-and-modularization: "How do you test widgets and view models with DI in place?"
 - architecture-patterns/dependency-injection-and-modularization: "How would you structure a 50-engineer Flutter codebase?"
   then:
     - architecture-patterns/dependency-injection-and-modularization: "How do you enforce architecture boundaries?"
@@ -492,3 +487,8 @@
     - dart-language/dart-fundamentals: "What is the difference between top-level, static and instance members, and when are they initialized?"
     - dart-language/null-safety: "What does `!` do and when is it acceptable?"
     - dart-language/null-safety: "How do you model \"not loaded yet\" versus \"loaded but empty\" without `null` ambiguity?"
+- senior-behavioral/ai-in-flutter-work: "How do you use AI coding tools in your work, and how do you check what they write?"
+  then:
+    - senior-behavioral/senior-engineering-questions: "What code review standards do you set, and how do you keep reviews fast?"
+    - senior-behavioral/senior-engineering-questions: "How do you measure engineering quality on a mobile team?"
+    - senior-behavioral/ai-in-flutter-work: "How do you use on-device AI from a Flutter app?"

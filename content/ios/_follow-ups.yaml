@@ -449,11 +449,6 @@
     - swiftui/uikit-and-swiftui-interop: "Why don't my custom environment values reach a SwiftUI view inside a `UIHostingController`?"
     - swiftui/uikit-and-swiftui-interop: "How do you handle navigation when a SwiftUI screen inside UIKit needs to open a UIKit screen?"
     - swiftui/uikit-and-swiftui-interop: "What are common memory and lifecycle bugs at the interop boundary?"
-- networking-data/storage-options-caching-and-keychain: "What belongs in UserDefaults, and what does not?"
-  then:
-    - networking-data/storage-options-caching-and-keychain: "How does UserDefaults work under the hood?"
-    - networking-data/storage-options-caching-and-keychain: "How do you share data between an app and its widget or extensions?"
-    - delivery-cicd/security: "What goes into a privacy manifest and what happens if an SDK lacks one?"
 - swift-language/method-dispatch-and-compiler-performance: "What effect do `final`, `private` and whole-module optimisation have on dispatch?"
   then:
     - swift-language/method-dispatch-and-compiler-performance: "What do `@inlinable`, `@usableFromInline` and `@frozen` do?"
@@ -499,3 +494,8 @@
     - app-platform/push-notifications: "Describe the lifecycle of a device token."
     - app-platform/push-notifications: "What does \"APNs is best effort\" mean for your design?"
     - app-platform/push-notifications: "How do you debug \"notifications don't arrive\"?"
+- senior-behavioral/ai-in-ios-work: "How do you use AI coding tools in your work, and how do you check what they write?"
+  then:
+    - concurrency/sendable-and-swift-6-data-race-safety: "When is `@unchecked Sendable` honest, and when is it a lie?"
+    - senior-behavioral/senior-engineering-questions: "What code review standards do you set, and how do you keep reviews fast?"
+    - senior-behavioral/ai-in-ios-work: "What can Apple's on-device model do for an iOS app, and when would you not use it?"

@@ -26,6 +26,7 @@ topics:
   - networking-data/offline-first-and-sync
   - swift-language/generics-opaque-and-existential-types
   - swift-language/method-dispatch-and-compiler-performance
+  - senior-behavioral/ai-in-ios-work
 questions:
   - memory-management/arc-and-reference-counting: "Explain strong, weak and unowned. When do you use each?"
   - swift-language/value-and-reference-types: "What is the difference between a struct and a class in Swift?"
@@ -67,6 +68,7 @@ questions:
   - system-design/system-design-framework: "Draw the client architecture you would start from."
   - swift-language/method-dispatch-and-compiler-performance: "What kinds of method dispatch does Swift use?"
   - app-platform/background-execution: "What happens to your app when the user goes to the home screen?"
+  - senior-behavioral/ai-in-ios-work: "How do you use AI coding tools in your work, and how do you check what they write?"
   - senior-behavioral/senior-engineering-questions: "Crash-free sessions dropped from 99.8 to 98.9 percent the day after a release. Walk me through the first 24 hours."
   - concurrency/async-await-and-tasks: "What is the difference between `Task {}` and `Task.detached {}`?"
   - swiftui/state-and-data-flow: "What is the difference between `@State` and `@Binding`?"
@@ -117,7 +119,6 @@ questions:
   - uikit/views-layers-and-rendering: "Walk through the render loop. Where can a frame be late?"
   - reactive-programming/combine-fundamentals: "Explain `receive(on:)` versus `subscribe(on:)`."
   - swiftui/uikit-and-swiftui-interop: "How do you show a SwiftUI view inside a UIKit app?"
-  - networking-data/storage-options-caching-and-keychain: "What belongs in UserDefaults, and what does not?"
   - swift-language/method-dispatch-and-compiler-performance: "What effect do `final`, `private` and whole-module optimisation have on dispatch?"
   - app-platform/deep-links-extensions-and-widgets: "What is the difference between a custom URL scheme and a universal link?"
   - system-design/system-design-framework: "How do you roll out a risky change when you cannot roll back the binary?"

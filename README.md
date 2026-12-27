@@ -6,7 +6,7 @@ Say when your interview is and how many hours you have, and it gives you a list 
 
 ## Short on time
 
-- **Plan by days left:** from one day to a month or more. If the hours don't fit, the least important work is dropped, and the plan says what. Mobile plans include system design, for the app and its server together.
+- **Plan by days left:** from one day to a month or more. If the hours don't fit, the least important work is dropped, and the plan says what. Mobile plans include system design, for the app and its server together, and what interviewers ask about AI.
 - **Must-know topics and critical questions:** about 25 topics and 100 questions for most tracks (13 and 60 for system design), ranked, with a ★ wherever they appear.
 - **Short and full versions:** every topic has a short version of a few minutes, cut from the same page: overview, traps, critical questions and recap.
 - **Quick drill:** ten questions, one at a time, with a 90-second timer. Missed questions return at the end of the round and again the next day.
@@ -21,10 +21,10 @@ Say when your interview is and how many hours you have, and it gives you a list 
 
 | Track | Status |
 | --- | --- |
-| Flutter | Ready: 16 sections, 70 topics, about 980 interview questions |
-| iOS (Swift, SwiftUI, UIKit, Objective-C) | Ready: 17 sections, 86 topics, about 1,450 interview questions |
-| Android (Kotlin, Java, Coroutines, Compose) | Ready: 19 sections, 114 topics, about 2,250 interview questions |
-| React Native (TypeScript, React, New Architecture, Expo) | Ready: 19 sections, 95 topics, about 1,960 interview questions |
+| Flutter | Ready: 16 sections, 71 topics, about 980 interview questions |
+| iOS (Swift, SwiftUI, UIKit, Objective-C) | Ready: 17 sections, 87 topics, about 1,450 interview questions |
+| Android (Kotlin, Java, Coroutines, Compose) | Ready: 19 sections, 115 topics, about 2,250 interview questions |
+| React Native (TypeScript, React, New Architecture, Expo) | Ready: 19 sections, 96 topics, about 1,960 interview questions |
 
 ### System design
 
@@ -42,7 +42,7 @@ Say when your interview is and how many hours you have, and it gives you a list 
 
 | Track | Status |
 | --- | --- |
-| AI Engineering (LLM APIs, agents, MCP, RAG, evals, production, safety) | Ready: 18 sections, 111 topics, about 1,480 interview questions |
+| AI Engineering (LLM APIs, agents, coding agents, MCP, RAG, evals, production, safety) | Ready: 19 sections, 120 topics, about 1,590 interview questions |
 
 ## Reading features
 
@@ -91,7 +91,7 @@ To start a new track, add its entry to `content/platforms.json` and its folders 
 
 ### Must-know marks
 
-`content/<track>/_must-know.yaml` holds each track's ranked topics, ranked critical questions and two design cases. `_follow-ups.yaml` next to it holds what an interviewer asks after each critical question, and `content/_compare/` the pages that compare four platforms. Design cases in `content/system-design/` open as timed rounds. See [docs/content-guide.md](docs/content-guide.md#must-know-marks).
+`content/<track>/_must-know.yaml` holds each track's ranked topics, ranked critical questions and two design cases. The AI track's file also lists the pages that mobile plans take from it. `_follow-ups.yaml` next to it holds what an interviewer asks after each critical question, and `content/_compare/` the pages that compare four platforms. Design cases in `content/system-design/` open as timed rounds. See [docs/content-guide.md](docs/content-guide.md#must-know-marks).
 
 ## Deploy
 

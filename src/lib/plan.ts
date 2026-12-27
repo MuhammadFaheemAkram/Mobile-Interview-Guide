@@ -2,7 +2,7 @@
  * Plan by days left. Everything here is plain arithmetic on the manifest: which pieces fit the hours
  * the reader has, most important first, and on which day each one goes.
  */
-import { findPlatform, joinedBy, mustKnowTopics, topicsOf } from '../content';
+import { findPlatform, findTopic, joinedBy, mustKnowTopics, topicsOf } from '../content';
 import type { Platform, Topic } from '../content/types';
 import { today } from './day';
 import type { DrillState } from './storage';
@@ -111,6 +111,7 @@ export interface PlanInput {
 const shortMinutes = (topic: Topic) => topic.short ?? topic.minutes;
 
 const SYSTEM_DESIGN = 'system-design';
+const AI_TRACK = 'ai-engineering';
 
 /** What a mobile plan takes from the System Design track. */
 interface Design {
@@ -139,6 +140,12 @@ export function designFor(platform: Platform): Design | undefined {
   const own = new Map([...joined].map(([id, topic]) => [topic.id, id]));
   const more = topicsOf(track).map((ref) => ref.topic).filter((topic) => topic.round && !own.has(topic.id));
   return { method, blocks, more, joined, own };
+}
+
+/** Pages of the AI track that a mobile plan takes too, most important first. The track's `_must-know.yaml` lists them. */
+export function aiPagesFor(platform: Platform): Topic[] {
+  if (platform.group !== 'Mobile') return [];
+  return (findPlatform(AI_TRACK)?.pages.mobile ?? []).flatMap((id) => findTopic(id)?.topic ?? []);
 }
 
 /** The design cases to practise, the likelier one first. */
@@ -190,6 +197,7 @@ function candidatesFor(platform: Platform, design: Design | undefined, shape: Pl
   const methodWithCase = method.map((item): Candidate => ({ ...item, extra: true, withCase: true }));
   const methodFull = design ? [upgrade(design.method)] : [];
   const blocks = design?.blocks ?? [];
+  const ai = aiPagesFor(platform);
   const more = (design?.more ?? []).map((topic): Candidate => ({ ...read(topic, true), spare: true }));
 
   let list: Candidate[];
@@ -208,7 +216,7 @@ function candidatesFor(platform: Platform, design: Design | undefined, shape: Pl
       ...outline(second),
       ...puzzles,
       ...drill(70, 100),
-      ...(minutesPerDay >= 240 ? blocks.map((topic) => read(topic, true)) : []),
+      ...(minutesPerDay >= 240 ? [...ai.slice(0, 1), ...blocks, ...ai.slice(1)].map((topic) => read(topic, true)) : []),
       ...must.map((topic) => upgrade(topic, true)),
     ];
   } else if (shape === 'weeks') {
@@ -219,13 +227,14 @@ function candidatesFor(platform: Platform, design: Design | undefined, shape: Pl
       ...method,
       ...practice(first),
       ...blocks.slice(0, 4).map((topic) => read(topic)),
+      ...ai.slice(0, 2).map((topic) => read(topic)),
       ...others.map((topic) => read(topic)),
-      ...blocks.slice(4).map((topic) => read(topic)),
+      ...[...blocks.slice(4), ...ai.slice(2)].map((topic) => read(topic)),
       ...puzzles,
       ...practice(second),
       ...methodFull,
       ...must.map((topic) => upgrade(topic)),
-      ...[...blocks, ...others].map((topic) => upgrade(topic, true)),
+      ...[...blocks, ...ai, ...others].map((topic) => upgrade(topic, true)),
       ...more,
     ];
   } else {
@@ -237,9 +246,9 @@ function candidatesFor(platform: Platform, design: Design | undefined, shape: Pl
       ...practice(first),
       ...practice(second),
       ...puzzles,
-      ...[...blocks, ...others].map((topic) => read(topic)),
+      ...[...blocks, ...ai, ...others].map((topic) => read(topic)),
       ...methodFull,
-      ...[...must, ...blocks, ...others].map((topic) => upgrade(topic)),
+      ...[...must, ...blocks, ...ai, ...others].map((topic) => upgrade(topic)),
       ...more,
     ];
   }
@@ -414,6 +423,10 @@ function readingOrder(platform: Platform, design: Design | undefined, shape: Pla
     design.own.forEach((own, id) => position.set(id, position.get(own)!));
     design.more.forEach((topic, index) => position.set(topic.id, last + (index + 1) / 100));
   }
+  // Pages from the AI track follow the platform's own page about AI, in its last section.
+  const senior = platform.sections[platform.sections.length - 1];
+  const own = senior?.topics.find((topic) => /^ai-in-/.test(topic.slug)) ?? senior?.topics[0];
+  aiPagesFor(platform).forEach((topic, index) => position.set(topic.id, (own ? position.get(own.id)! : position.size) + (index + 1) / 100));
   if (shape === 'month') {
     ordered.sort((a, b) => position.get(a.id)! - position.get(b.id)!);
   } else if (shape === 'weeks') {
@@ -422,7 +435,10 @@ function readingOrder(platform: Platform, design: Design | undefined, shape: Pla
     for (const section of platform.sections) {
       best.set(section.slug, Math.min(...section.topics.map((topic) => topic.mustKnow ?? 900)));
     }
-    const sectionOf = (topic: Topic) => (topic.id.startsWith(`${platform.id}/`) ? topic.id.split('/')[1] : SYSTEM_DESIGN);
+    const sectionOf = (topic: Topic) => {
+      const [track, section] = topic.id.split('/');
+      return track === platform.id ? section : track === AI_TRACK ? senior.slug : SYSTEM_DESIGN;
+    };
     ordered.sort((a, b) => best.get(sectionOf(a))! - best.get(sectionOf(b))! || position.get(a.id)! - position.get(b.id)!);
   } else {
     // A must-know number counts inside its own track, so pages from another one come after.

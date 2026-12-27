@@ -492,8 +492,8 @@
     - kotlin-language/delegation-and-delegated-properties: "What happens if a `lazy` initializer throws? What if it reads its own property?"
     - kotlin-language/delegation-and-delegated-properties: "What does a delegated property cost at runtime? When does it matter?"
     - kotlin-language/delegation-and-delegated-properties: "Why is `by lazy { findViewById(...) }` in a Fragment a bug? How do you hold view references safely?"
-- jetpack-libraries/room-database: "How does Room know when to re-emit a `Flow` query?"
+- senior-behavioral/ai-in-android-work: "How do you use AI coding tools in your work, and how do you check what they write?"
   then:
-    - jetpack-libraries/room-database: "How does threading work in Room?"
-    - jetpack-libraries/room-database: "What does `@Transaction` do, and when must you use it?"
-    - jetpack-libraries/room-database: "A query on a large table is slow. How do you investigate?"
+    - build-and-modularization/r8-shrinking-and-app-size: "Your app crashes only in release after enabling R8. How do you debug it?"
+    - senior-behavioral/senior-engineering-questions: "What code review standards do you set, and how do you keep reviews fast?"
+    - senior-behavioral/ai-in-android-work: "How would you use Gemini Nano in an Android app, and what happens on phones without it?"

@@ -26,6 +26,7 @@ topics:
   - delivery-cicd/security
   - data-networking/offline-first-and-sync
   - delivery-cicd/ci-cd-pipelines
+  - senior-behavioral/ai-in-flutter-work
 questions:
   - flutter-internals/widget-element-renderobject-trees: "What are the three main trees in Flutter and why are there three?"
   - flutter-internals/stateful-lifecycle-and-setstate: "List the StatefulWidget lifecycle methods in order."
@@ -67,6 +68,7 @@ questions:
   - dart-language/records-patterns-sealed: "How does exhaustiveness checking work with sealed classes?"
   - senior-behavioral/behavioral-star: "Tell me about a time you disagreed with a teammate on a technical decision."
   - async-concurrency/futures-and-async-await: "How do you run several futures in parallel and collect their results?"
+  - senior-behavioral/ai-in-flutter-work: "How do you use AI coding tools in your work, and how do you check what they write?"
   - flutter-internals/widget-element-renderobject-trees: "How does Flutter decide whether to reuse an element when a parent rebuilds?"
   - flutter-internals/widget-element-renderobject-trees: "Why is rebuilding widgets cheap if it happens so often?"
   - flutter-internals/stateful-lifecycle-and-setstate: "When is didUpdateWidget called, and what is a common bug around it?"
@@ -107,7 +109,6 @@ questions:
   - flutter-internals/build-layout-paint-pipeline: "What is a relayout boundary and when is a render object one?"
   - platform-integration/platform-channels-and-native-interop: "What is Pigeon and why use it over hand-written channels?"
   - platform-integration/platform-channels-and-native-interop: "On which thread do channel handlers run, and how do you move work off it?"
-  - architecture-patterns/dependency-injection-and-modularization: "get_it or Riverpod for DI?"
   - architecture-patterns/dependency-injection-and-modularization: "How would you structure a 50-engineer Flutter codebase?"
   - architecture-patterns/dependency-injection-and-modularization: "How do features navigate to each other without depending on each other?"
   - testing/testing-strategy-and-unit-tests: "What is the difference between a mock, a stub and a fake?"

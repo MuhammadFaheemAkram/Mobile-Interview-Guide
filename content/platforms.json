@@ -51,7 +51,7 @@
     "id": "ai-engineering",
     "name": "AI Engineering",
     "group": "AI",
-    "tagline": "Calling models, prompts, structured output, tools and MCP, agents, RAG, evals, production, safety and AI system design",
+    "tagline": "Calling models, prompts, structured output, tools and MCP, agents, coding agents, RAG, evals, production, safety and AI system design",
     "accent": "#8B5CF6",
     "status": "ready"
   }

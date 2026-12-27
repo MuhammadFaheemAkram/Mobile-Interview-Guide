@@ -26,6 +26,7 @@ topics:
   - react-fundamentals/reconciliation-keys-and-fiber
   - javascript-typescript/typescript-essentials
   - architecture-patterns/app-architecture-mvvm-and-clean-architecture
+  - senior-behavioral/ai-in-react-native-work
 questions:
   - architecture/how-react-native-works: "Explain, end to end, how React Native puts a component on the screen."
   - architecture/the-legacy-bridge-and-the-new-architecture: "Name the parts of the New Architecture and what each replaces."
@@ -67,6 +68,7 @@ questions:
   - senior-behavioral/behavioral-star: "Opening: Tell me about yourself."
   - react-fundamentals/component-patterns-and-error-boundaries: "What does an error boundary catch, and what does it not catch?"
   - native-integration/turbo-native-modules-in-practice: "Walk me through creating a Turbo Native Module from scratch."
+  - senior-behavioral/ai-in-react-native-work: "How do you use AI coding tools in your work, and how do you check what they write?"
   - react-fundamentals/state-and-the-render-cycle: "What does \"state is a snapshot\" mean?"
   - react-fundamentals/state-and-the-render-cycle: "What is batching, and how did React 18 change it for React Native?"
   - javascript-typescript/scope-closures-and-this: "What is a closure? Give a practical example."
@@ -109,7 +111,6 @@ questions:
   - testing/component-testing-with-react-native-testing-library: "What is the difference between `getBy`, `queryBy` and `findBy`?"
   - concurrency-threading/offloading-work-worklets-and-background-tasks: "How does `expo-background-task` work, and what are its limits?"
   - javascript-typescript/typescript-essentials: "What is structural typing? How does it differ from Swift and Dart?"
-  - javascript-typescript/typescript-essentials: "`interface` or `type`? What are the real differences?"
   - react-fundamentals/reconciliation-keys-and-fiber: "What is reconciliation?"
   - senior-behavioral/behavioral-star: "Failure: Tell me about a decision that turned out to be wrong."
   - architecture-patterns/app-architecture-mvvm-and-clean-architecture: "Why validate API responses at runtime in a TypeScript app?"

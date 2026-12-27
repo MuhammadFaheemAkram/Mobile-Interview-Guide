@@ -308,11 +308,6 @@
     - embeddings-and-search/choosing-a-vector-database: "What do dedicated vector databases do better than Postgres?"
     - embeddings-and-search/choosing-a-vector-database: "How do you keep a separate vector store consistent with the main database?"
     - embeddings-and-search/choosing-a-vector-database: "(Senior) Search got slower after 18 months on pgvector. Walk me through your analysis."
-- open-models-and-fine-tuning/when-to-fine-tune: "Explain SFT, DPO and RFT."
-  then:
-    - how-models-work/how-models-are-trained: "How does DPO differ from RLHF?"
-    - open-models-and-fine-tuning/lora-and-training-data: "How do you build a good training dataset?"
-    - open-models-and-fine-tuning/when-to-fine-tune: "How do you prove that the tuned model is better?"
 - senior-and-career/senior-ai-engineering-questions: "How do you prove that an AI feature brings value?"
   then:
     - production/cost-control: "What is cost per successful task, and why do you use it?"
@@ -348,11 +343,6 @@
     - calling-models/streaming-responses: "Which transport do you choose between your backend and the app?"
     - calling-models/streaming-responses: "How do you handle an error in the middle of the stream?"
     - calling-models/streaming-responses: "You must check answers for forbidden content. How does that work with streaming?"
-- rag/loading-and-chunking-documents: "How do you know that your chunking is bad?"
-  then:
-    - rag/loading-and-chunking-documents: "What is parent-child retrieval?"
-    - rag/advanced-rag: "Explain contextual retrieval."
-    - rag/loading-and-chunking-documents: "(Senior) You found a better chunk size. How do you bring it into production?"
 - how-models-work/what-a-language-model-does: "Why can the same prompt give two different answers?"
   then:
     - production/releasing-and-changing-models: "Should you always pin a model version?"
@@ -373,16 +363,6 @@
     - production/releasing-and-changing-models: "What is the difference between shadow and canary?"
     - production/releasing-and-changing-models: "How do you handle conversations that are open while you switch models?"
     - production/releasing-and-changing-models: "The new model is better on average, but a group of customers hates it. What do you do?"
-- rag/rag-fundamentals: "How many chunks do you send?"
-  then:
-    - embeddings-and-search/reranking-and-query-rewriting: "What is reranking, and why not use the better model for the whole search?"
-    - rag/grounding-citations-and-abstaining: "Two retrieved documents contradict each other. What should happen?"
-    - rag/rag-long-context-or-fine-tuning: "How do you find out whether a long prompt hurts quality in your case?"
-- embeddings-and-search/keyword-and-hybrid-search: "Why merge by rank and not by score?"
-  then:
-    - embeddings-and-search/keyword-and-hybrid-search: "How do you choose the weights and the pool size in RRF?"
-    - embeddings-and-search/keyword-and-hybrid-search: "A user searches for \"E24\" and gets E21. How do you investigate?"
-    - embeddings-and-search/keyword-and-hybrid-search: "How do you prove to a client that hybrid search was worth it?"
 - evals/evals-in-ci-and-production: "How do you put evals into a CI pipeline?"
   then:
     - evals/metrics-and-statistics: "Your new prompt scores 3 points higher. Do you ship it?"
@@ -468,11 +448,6 @@
     - rag/grounding-citations-and-abstaining: "How would you show citations in a mobile app?"
     - rag/grounding-citations-and-abstaining: "(Senior) The quote check removes 8% of all statements. What do you do?"
     - rag/evaluating-and-debugging-rag: "Faithfulness is 98%, and the client still finds wrong answers. Explain."
-- open-models-and-fine-tuning/when-to-fine-tune: "How much data do you need?"
-  then:
-    - open-models-and-fine-tuning/lora-and-training-data: "How do you build a good training dataset?"
-    - open-models-and-fine-tuning/lora-and-training-data: "How do you notice overfitting, and what do you do?"
-    - open-models-and-fine-tuning/when-to-fine-tune: "How do you prove that the tuned model is better?"
 - agents/workflows-or-agents: "A client says \"I want an AI agent\". What do you do?"
   then:
     - senior-and-career/freelance-and-portfolio-projects: "How do you explain to a client that it will make mistakes?"
@@ -483,18 +458,43 @@
     - calling-models/one-interface-several-providers: "A client insists: \"No vendor lock-in.\" How do you respond?"
     - senior-and-career/senior-ai-engineering-questions: "Two engineers disagree: one wants a framework, the other plain code. How do you settle it?"
     - production/releasing-and-changing-models: "A provider announces the retirement of your model in 60 days. What is your plan?"
-- structured-output/structured-output-with-pydantic: "Structured output or tool calling: which one?"
-  then:
-    - structured-output/structured-output-with-pydantic: "How does constrained decoding work?"
-    - structured-output/structured-output-with-pydantic: "Does a strict format make answers worse?"
-    - tool-calling/running-tools-in-production: "Strict mode already gives valid arguments. Why validate again?"
-- rag/loading-and-chunking-documents: "How do you handle tables?"
-  then:
-    - rag/loading-and-chunking-documents: "How do you process scanned documents?"
-    - rag/rag-long-context-or-fine-tuning: "When do you use text-to-SQL, and how do you make it safe?"
-    - evals/code-based-graders: "How do you grade SQL that a model wrote?"
 - how-models-work/hallucinations-and-other-limits: "(Senior) A client asks for a guarantee that the bot never gives a wrong answer. What do you say?"
   then:
     - how-models-work/hallucinations-and-other-limits: "(Senior) When is it acceptable to ship a feature that sometimes hallucinates?"
     - senior-and-career/freelance-and-portfolio-projects: "How do you write acceptance criteria for something that is sometimes wrong?"
     - system-design/design-a-customer-support-assistant: "A customer posts a screenshot: the bot promised a refund that we don't give. What now?"
+- working-with-coding-agents/what-a-harness-is: "What is a harness, and how is it different from the agent?"
+  then:
+    - working-with-coding-agents/what-a-harness-is: "What is the difference between a guide and a sensor? Which one do you build first?"
+    - working-with-coding-agents/what-a-harness-is: "What matters more, the model or the harness?"
+    - working-with-coding-agents/what-a-harness-is: "A stronger model arrives. What do you change in your harness?"
+- working-with-coding-agents/the-ai-assisted-coding-round: "The assistant gives you 200 lines in one answer. What do you do?"
+  then:
+    - working-with-coding-agents/the-ai-assisted-coding-round: "The interviewer points at a line you didn't write and asks why it's there. You don't know. What now?"
+    - working-with-coding-agents/the-ai-assisted-coding-round: "Why don't you let the agent do the whole task and review it at the end?"
+    - working-with-coding-agents/the-ai-assisted-coding-round: "To stop two syncs at once, the assistant adds \"if a sync is running, return\". Is that enough?"
+- working-with-coding-agents/what-a-harness-is: "A coding agent makes the same mistake for the second time. What do you do?"
+  then:
+    - working-with-coding-agents/instruction-files-skills-and-hooks: "Instruction file, skill or hook: how do you decide?"
+    - working-with-coding-agents/instruction-files-skills-and-hooks: "Your AGENTS.md says \"never edit generated files\", and the agent did it anyway. Why, and what do you do?"
+    - working-with-coding-agents/checks-that-correct-the-agent: "What does a good error message for an agent look like?"
+- system-design/design-an-evaluation-system: "How do you decide whether version B of an assistant is better than version A?"
+  then:
+    - system-design/design-an-evaluation-system: "A pull request fails the eval gate, and the author says \"that's just noise\". Who decides?"
+    - system-design/design-an-evaluation-system: "How do you know that your evaluation system itself is right?"
+    - system-design/design-an-evaluation-system: "(Senior) Your offline score has climbed for three months, and complaints have climbed too. What do you conclude?"
+- working-with-coding-agents/checks-that-correct-the-agent: "An agent made the tests pass by weakening a test. How do you prevent that?"
+  then:
+    - working-with-coding-agents/checks-that-correct-the-agent: "The agent wrote the code and the tests. What are these tests worth?"
+    - working-with-coding-agents/checks-that-correct-the-agent: "What can automated checks not see, and who looks at it?"
+    - working-with-coding-agents/checks-that-correct-the-agent: "All checks were green, and the agent's change still broke checkout for some users. What do you do?"
+- safety-and-security/red-teaming-an-ai-feature: "What is red teaming for an AI feature, and what do you deliver?"
+  then:
+    - safety-and-security/red-teaming-an-ai-feature: "How do you decide what to attack in a chat assistant?"
+    - safety-and-security/red-teaming-an-ai-feature: "Nothing worked in 100 attempts. Can we tell the client it is secure?"
+    - safety-and-security/red-teaming-an-ai-feature: "How does a finding become a regression test?"
+- working-with-coding-agents/leading-a-team-that-uses-agents: "How do you measure whether coding agents help your team?"
+  then:
+    - working-with-coding-agents/leading-a-team-that-uses-agents: "What do published studies say about the productivity of AI coding tools?"
+    - working-with-coding-agents/leading-a-team-that-uses-agents: "After two months with agents, bugs in production have doubled. What do you do?"
+    - working-with-coding-agents/leading-a-team-that-uses-agents: "Your manager wants to cut the team from six to four, because the agents write the code. What do you say?"

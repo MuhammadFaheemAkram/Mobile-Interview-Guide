@@ -410,11 +410,6 @@
     - start-here/react-native-for-ios-and-flutter-engineers: "What bugs does TypeScript's structural typing produce that a Swift engineer would not expect?"
     - javascript-typescript/typescript-advanced-types-for-react: "What are branded types, and when are they worth it?"
     - javascript-typescript/typescript-essentials: "Show where TypeScript is unsound, and how you would protect a codebase from it."
-- javascript-typescript/typescript-essentials: "`interface` or `type`? What are the real differences?"
-  then:
-    - javascript-typescript/typescript-advanced-types-for-react: "How do you type navigation params in React Navigation, and what does the type system not protect you from?"
-    - javascript-typescript/typescript-advanced-types-for-react: "How do you model a screen's loading, error and data state in TypeScript?"
-    - javascript-typescript/typescript-advanced-types-for-react: "When do advanced types become a liability, and how do you keep them under control in a team?"
 - react-fundamentals/reconciliation-keys-and-fiber: "What is reconciliation?"
   then:
     - react-fundamentals/reconciliation-keys-and-fiber: "Why do lists need keys, and why is the index a bad key?"
@@ -499,3 +494,8 @@
     - react-fundamentals/memoization-and-the-react-compiler: "Does the React Compiler fix context re-renders?"
     - state-management/context-and-usereducer-at-scale: "A team uses Context and `useReducer` for all global state. When would you recommend moving to a library?"
     - react-fundamentals/context: "Your team uses one large `AppContext` for user, theme, cart, flags and connectivity. How would you migrate it without a big-bang rewrite?"
+- senior-behavioral/ai-in-react-native-work: "How do you use AI coding tools in your work, and how do you check what they write?"
+  then:
+    - architecture-patterns/app-architecture-mvvm-and-clean-architecture: "Why validate API responses at runtime in a TypeScript app?"
+    - senior-behavioral/senior-engineering-questions: "What code review standards do you set for a React Native team, and how do you keep reviews fast?"
+    - senior-behavioral/ai-in-react-native-work: "What are your options for on-device AI in a React Native app?"

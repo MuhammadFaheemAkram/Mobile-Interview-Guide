@@ -207,6 +207,8 @@ The short version of a topic is cut from the page itself: Overview, Pitfalls and
 4. Add a 1200 by 630 preview picture as `public/previews/<track-id>.png`.
 5. Run `npm run dev` and open the track.
 
-## System design in mobile plans
+## System design and AI in mobile plans
 
 A plan for a track in the `Mobile` group also takes pages from the System Design track. Where a case there lists the platform's own case under `joins`, the plan uses the joined case and leaves the platform's page out, so nobody gets the same case twice. A new mobile case that has a joined twin needs its line under `joins`.
+
+It also takes a few pages from the AI Engineering track, listed under `mobile` in `content/ai-engineering/_must-know.yaml`, most important first. They follow the platform's own page about AI.

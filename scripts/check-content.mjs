@@ -100,7 +100,7 @@ function checkMustKnow(track) {
     }
   }
   const marks = parseYaml(fs.readFileSync(file, 'utf8')) ?? {};
-  for (const id of [...(marks.topics ?? []), ...(marks.cases ?? [])]) if (!files.has(id)) report(`no topic "${id}"`);
+  for (const id of [...(marks.topics ?? []), ...(marks.cases ?? []), ...(marks.mobile ?? [])]) if (!files.has(id)) report(`no topic "${id}"`);
   const seen = new Set();
   for (const entry of marks.questions ?? []) {
     const [id, text] = Object.entries(entry)[0];

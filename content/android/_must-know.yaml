@@ -26,6 +26,7 @@ topics:
   - delivery-and-security/android-security
   - performance/startup-performance-and-baseline-profiles
   - kotlin-language/classes-objects-data-sealed-and-value-classes
+  - senior-behavioral/ai-in-android-work
 questions:
   - concurrency/builders-scopes-and-structured-concurrency: "What is structured concurrency?"
   - jetpack-libraries/viewmodel-and-savedstatehandle: "How does a ViewModel survive a configuration change?"
@@ -67,6 +68,7 @@ questions:
   - concurrency/threads-looper-handler-and-the-main-thread: "Explain Looper, MessageQueue, Handler and Message, and how they work together."
   - system-design/system-design-framework: "Draw the client architecture you would start from."
   - architecture-patterns/clean-architecture-and-modern-app-architecture: "What does \"single source of truth\" mean in the data layer?"
+  - senior-behavioral/ai-in-android-work: "How do you use AI coding tools in your work, and how do you check what they write?"
   - jetpack-compose/recomposition-stability-and-skipping: "Why is `List<T>` treated as unstable, and what should you do about it?"
   - jetpack-compose/compose-mental-model-and-runtime: "What are the three phases of a Compose frame, and why does it matter which phase reads state?"
   - jetpack-libraries/viewmodel-and-savedstatehandle: "When exactly is a ViewModel cleared?"
@@ -126,7 +128,6 @@ questions:
   - performance/startup-performance-and-baseline-profiles: "Why is the first launch after an install or update usually the slowest?"
   - build-and-modularization/gradle-kts-and-version-catalogs: "What is the difference between `implementation` and `api`?"
   - kotlin-language/kotlin-fundamentals-and-null-safety: "`lateinit` or `lazy`: how do you choose?"
-  - jetpack-libraries/room-database: "How does Room know when to re-emit a `Flow` query?"
 cases:
   - system-design/design-chat-messaging-app
   - system-design/design-news-feed-app

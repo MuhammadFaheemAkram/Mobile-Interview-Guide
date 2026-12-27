@@ -95,7 +95,7 @@ export interface PlatformMeta {
   /** Critical questions, most important first: the question's id and its topic's id without the track. */
   critical: [id: string, topic: string][];
   /** Pages with a job of their own in a plan. */
-  pages: { cases: string[]; rapid?: string; puzzles?: string; stories?: string };
+  pages: { cases: string[]; mobile?: string[]; rapid?: string; puzzles?: string; stories?: string };
 }
 
 /** One critical question with its answer, as the drill needs it. */
@@ -112,6 +112,8 @@ interface MustKnow {
   topics?: string[];
   questions?: Record<string, string>[];
   cases?: string[];
+  /** Only in the AI track: its pages that a mobile plan takes too. */
+  mobile?: string[];
 }
 
 /** One follow-up: the question's id, its topic without the track, its number there and its words. */
@@ -384,6 +386,7 @@ export function scan(root: string) {
       critical: list.map((question) => [question.id, question.topic.slice(platform.id.length + 1)]),
       pages: {
         cases: (marks.cases ?? []).map((id) => `${platform.id}/${id}`),
+        mobile: marks.mobile?.map((id) => `${platform.id}/${id}`),
         rapid: page(/^rapid-fire/),
         puzzles: page(/^(output-prediction-puzzles|find-the-bug)$/),
         stories: page(/^behaviou?ral-(star|questions-with-star)$/),

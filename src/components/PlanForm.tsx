@@ -114,7 +114,7 @@ export function PlanForm({ initial = {}, fixedTrack = false, submitLabel, onSubm
           {days === undefined
             ? 'Pick your interview and the day it is on. You get a list for today straight away.'
             : `Interview on ${dayLabel(today() + days)}. ${SHAPE_TEXT[shapeOf(days)]}`}
-          {days !== undefined && withDesign && ' System design, for the app and its server together, is part of it as far as the hours allow.'}
+          {days !== undefined && withDesign && ' System design, for the app and its server together, and what interviewers ask about AI are part of it as far as the hours allow.'}
         </p>
       </div>
     </form>

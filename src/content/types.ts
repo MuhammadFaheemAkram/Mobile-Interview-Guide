@@ -47,7 +47,7 @@ export interface Platform {
   /** Critical questions, most important first: the question's id and its topic's id without the track. */
   critical: [id: string, topic: string][];
   /** Pages with a job of their own in a plan. */
-  pages: { cases: string[]; rapid?: string; puzzles?: string; stories?: string };
+  pages: { cases: string[]; mobile?: string[]; rapid?: string; puzzles?: string; stories?: string };
 }
 
 export interface SearchDoc {
