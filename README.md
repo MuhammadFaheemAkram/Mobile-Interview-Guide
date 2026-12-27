@@ -52,17 +52,17 @@ For the next months instead of the next interview.
 | --- | --- |
 | Python (asyncio, FastAPI, SQLAlchemy, Postgres) | Ready: 17 sections, 104 topics, about 1,480 interview questions |
 
-### DevOps and cloud
-
-| Track | Status |
-| --- | --- |
-| DevOps & Cloud (Linux, networking, containers, CI/CD, Kubernetes, Terraform, AWS, observability, reliability) | Ready: 14 sections, 73 topics, about 990 interview questions |
-
 ### AI
 
 | Track | Status |
 | --- | --- |
 | AI Engineering (LLM APIs, agents, coding agents, MCP, RAG, evals, production, safety) | Ready: 19 sections, 120 topics, about 1,590 interview questions |
+
+### DevOps and cloud
+
+| Track | Status |
+| --- | --- |
+| DevOps & Cloud (Linux, networking, containers, CI/CD, Kubernetes, Terraform, AWS, observability, reliability) | Ready: 14 sections, 73 topics, about 990 interview questions |
 
 ## Reading features
 

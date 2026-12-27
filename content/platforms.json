@@ -48,19 +48,19 @@
     "status": "ready"
   },
   {
-    "id": "devops",
-    "name": "DevOps & Cloud",
-    "group": "DevOps and cloud",
-    "tagline": "Linux, networking, containers, CI/CD, Kubernetes, Terraform, AWS, observability and keeping systems alive",
-    "accent": "#E11D74",
-    "status": "ready"
-  },
-  {
     "id": "ai-engineering",
     "name": "AI Engineering",
     "group": "AI",
     "tagline": "Calling models, prompts, structured output, tools and MCP, agents, coding agents, RAG, evals, production, safety and AI system design",
     "accent": "#8B5CF6",
+    "status": "ready"
+  },
+  {
+    "id": "devops",
+    "name": "DevOps & Cloud",
+    "group": "DevOps and cloud",
+    "tagline": "Linux, networking, containers, CI/CD, Kubernetes, Terraform, AWS, observability and keeping systems alive",
+    "accent": "#E11D74",
     "status": "ready"
   }
 ]
