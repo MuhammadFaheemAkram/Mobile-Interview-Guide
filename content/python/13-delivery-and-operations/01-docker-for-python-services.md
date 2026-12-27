@@ -68,7 +68,7 @@ The first process in a container has process id 1, and Linux treats PID 1 in a s
 
 `docker stop` sends `SIGTERM` to PID 1, waits 10 seconds, then sends `SIGKILL`. Two common mistakes follow:
 
-- **Shell form.** `CMD uvicorn shop.main:app` starts `/bin/sh -c "..."`. The shell is PID 1 and your server is its child. The shell doesn't pass the signal on, so Uvicorn never hears about the shutdown.
+- **Shell form.** `CMD uvicorn shop.main:app` starts `/bin/sh -c "..."`. On a Debian base, the shell is PID 1 and your server is its child. The shell doesn't pass the signal on, so Uvicorn never hears about the shutdown.
 - **A plain script.** A worker script with no signal handler, running as PID 1, ignores `SIGTERM`.
 
 Both end in the same way: ten seconds of waiting, then a hard kill in the middle of requests or jobs.
@@ -294,7 +294,7 @@ services:
       POSTGRES_DB: shop
     volumes: ["pgdata:/var/lib/postgresql"]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d shop"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d shop"]
       interval: 2s
       timeout: 3s
       retries: 15
@@ -441,11 +441,11 @@ If a secret was ever in an image, deleting the tag is not enough. I treat it as 
 
 137 is 128 plus 9, so the process got `SIGKILL`. There are two usual senders. One is the kernel, because the container passed its memory limit. The other is `docker stop` after the waiting time.
 
-`docker inspect` shows `OOMKilled`. If it is true, I look at the memory over time. A slow climb is a leak. A sudden jump is one large request or a job that loads a whole file. A high level from the start is often too many workers: each one is a full copy of the app.
+`docker inspect` shows `OOMKilled`. False isn't proof, so I also search the host's kernel log for `Memory cgroup out of memory`. If it was memory, I look at the memory over time. A slow climb is a leak. A sudden jump is one large request or a job that loads a whole file. A high level from the start is often too many workers: each one is a full copy of the app.
 
 Then I fix that cause and set the limit with some room. I would not simply double it, because a leak only takes longer to reach the new limit.
 
-If `OOMKilled` is false and it happens during deploys, it is the signal problem. A clean stop after `SIGTERM` gives 0 or 143.
+If both say no and it happens during deploys, it is the signal problem. A clean stop after `SIGTERM` gives 0 or 143.
 
 ### Q10. How do you know that the image you tested is the one in production?
 
@@ -535,7 +535,7 @@ On the first start Postgres creates its data folder, which takes a few seconds. 
 
 Fix the order with facts:
 
-- Give `db` a `healthcheck` with `pg_isready`.
+- Give `db` a `healthcheck` with `pg_isready -h 127.0.0.1`. Without `-h` it can say yes to the temporary server of the first start.
 - Use `depends_on` with `condition: service_healthy`.
 - Run migrations in a separate one-time service, and let the API wait for `service_completed_successfully`.
 
