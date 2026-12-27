@@ -7,9 +7,17 @@ tags: [ai, embeddings, similarity, search]
 
 ## Overview
 
-Walk into a library. Cookbooks stand near other cookbooks, and books about gardens stand near books about plants. Nobody compared the titles letter by letter. Somebody placed the books **by meaning**, so close on the shelf means close in topic.
+After a small release, a library's search box answers every question with the wrong pages. Someone types "how do I renew my card" and gets this:
 
-An **embedding** does the same for text. A model reads a piece of text and returns a list of numbers, for example 1,536 of them. The list is a position on a very large map. Texts with a similar meaning get positions that are close together.
+```text
+1  Story time for small children   0.09
+2  Parking behind the town hall    0.09
+3  Concerts in June                0.08
+```
+
+The release brought a new embedding model for the questions, while the 4,000 pages in the database still had the numbers of the old model. Both models return 1,536 numbers per text, so the database compared them without complaint. Why do two lists of the same length have nothing to do with each other?
+
+An **embedding** is a list of numbers that a model returns for a piece of text. The list is a position on a very large map. Texts with a similar meaning get positions that are close together, as cookbooks stand near other cookbooks on a library shelf. Each model draws its own map, so a position on one map means nothing on another.
 
 That gives software a new ability. A reader types "how do I keep my tomatoes alive in winter", and you can find the page called "Protecting plants from frost", although the two share no important word.
 

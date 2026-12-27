@@ -7,9 +7,16 @@ tags: [ai, rag, retrieval, embeddings, prompts]
 
 ## Overview
 
-A language school gets the same questions every day: "Can I cancel?", "Do I get a certificate?", "What if I miss a lesson?" The answers are in the school's rules, spread over forty pages. A chat model has never seen those pages. Ask it, and it will describe the rules of a typical school, politely and wrongly.
+A student asks the assistant of a language school: "My teacher was ill on Tuesday. Do I get anything back?" The assistant answers that the rules say nothing about this. They do, on page 12. A developer spends an afternoon on the instructions to the model, and the answer stays the same. Then somebody logs what the model received:
 
-**Retrieval-augmented generation**, or **RAG**, fixes that with a simple idea:
+```text
+sent:      Missed lessons, Illness and certificates, Change of teacher
+not sent:  Lessons cancelled by the school   (place 5, we send 3)
+```
+
+The right rule was never in front of the model, and no instruction can repair that.
+
+A chat model has never seen the forty pages of rules of this school. Asked without them, it describes the rules of a typical school, politely and wrongly. **Retrieval-augmented generation**, or **RAG**, fixes that with a simple idea:
 
 1. **Retrieve:** search your documents for the few passages that fit the question.
 2. **Augment:** put those passages into the prompt.
@@ -19,7 +26,7 @@ It is an open-book exam. The student doesn't learn the book by heart. They find 
 
 The name comes from a research paper of 2020. Today people use it for any system that searches first and answers second, whatever the search is.
 
-RAG is one of the most common topics in AI interviews, because so many products need it: support bots, document search, assistants for staff. A beginner says "chunks, embeddings, vector database, model". A stronger candidate explains where it fails and how they would find out.
+RAG is one of the most common topics in AI interviews, because so many products need it. A beginner says "chunks, embeddings, vector database, model". A stronger candidate explains where it fails and how they would find out.
 
 ## How it works under the hood
 

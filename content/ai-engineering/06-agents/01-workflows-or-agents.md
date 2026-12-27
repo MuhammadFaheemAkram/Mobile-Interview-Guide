@@ -7,12 +7,17 @@ tags: [ai, agents, workflows, architecture, cost]
 
 ## Overview
 
-Think of two ways to send a driver across a city.
+A phone repair shop has 52 repairs ready on a busy Friday. Every evening, an AI agent writes to the customers: "Tell everyone whose phone is ready. Be friendly." On Saturday, 14 of them have heard nothing, and no alarm went off. The log says:
 
-- You give a **route**: left, right, second door, ring the bell. Every trip is the same. It is quick and easy to check. If the road is closed, the driver is stuck.
-- You give a **goal**: "get this parcel to Mrs Novak today". The driver looks at the traffic, calls the customer and tries a neighbour. This handles surprises, but you don't know in advance what will happen or how long it takes.
+```text
+run 318   status: limit   steps: 40   ready: 52   messages sent: 38
+```
 
-In AI systems the first is a **workflow**: your code fixes the steps, and a language model does the work inside some of them. The second is an **agent**: the model chooses the next step itself, in a loop, by asking for **tools** (functions of yours that it may request, see the Tool Calling Fundamentals topic).
+This agent makes one tool call per step: two to find the repairs, then one per message, until its limit of 40. But the steps were known in advance: read the list, let the model write a text, send it. A loop in ordinary code would have sent all 52.
+
+That loop would be a **workflow**: your code fixes the steps, and a language model does the work inside some of them. In an **agent**, the model chooses the next step itself, in a loop, by asking for **tools** (functions of yours that it may request, see the Tool Calling Fundamentals topic).
+
+Think of a driver. With a fixed route, every trip is the same and easy to check, but a closed road stops them. With a goal, "get this parcel to Mrs Novak today", they call the customer or try a neighbour. This handles surprises, but you don't know in advance how long it takes.
 
 The test is one question: **who decides what happens next, your code or the model?**
 

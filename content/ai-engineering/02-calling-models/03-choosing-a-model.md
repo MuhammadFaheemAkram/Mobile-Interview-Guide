@@ -7,9 +7,17 @@ tags: [ai, models, pricing, evaluation]
 
 ## Overview
 
-A small company needs to move parcels. It could buy a bicycle, a van or a truck. Nobody asks "which vehicle is the best?". They ask how heavy the parcels are, how fast they must arrive and what a trip may cost.
+A property manager cuts the bill for a language model from $100 to $5 a month, and the office has more work than before. The model sorts 10,000 messages from tenants. The switch to a smaller one was tested with five messages, and both models got all five right. After a month:
 
-Language models are the same. Each provider sells a small, a middle and a large one, and prices differ by up to a factor of 80 between the smallest and the largest in December 2026. The largest is usually the most capable, but for sorting emails you would pay for power you don't use.
+```text
+         model bill   in the wrong folder
+before   $100         300 of 10,000
+after    $5           1,000 of 10,000
+```
+
+Somebody must move 700 more messages. At one minute each, that is nearly 12 hours a month, to save $95. The team had compared the price of a call, and never the price of a mistake.
+
+Each provider sells a small, a middle and a large model, and prices differ by up to a factor of 80 between the smallest and the largest in December 2026. The largest is usually the most capable, but for sorting messages you may pay for power you don't use. It is like choosing between a bicycle, a van and a truck: first ask how heavy the parcels are.
 
 Interviewers ask "how would you choose a model?" because the answer shows how you work. A weak answer names a favourite. A strong answer goes: **requirements, a shortlist, a test on our own data, a decision that is written down, and a date to check it again.**
 

@@ -7,13 +7,19 @@ tags: [ai, architecture, reliability, fastapi, postgres]
 
 ## Overview
 
-A travel agency adds a question box to its app: "Can I change my flight to Lisbon, and what does it cost?" The model call itself is one line of code. It works in a demo after an hour.
+In a travel agency's app, a customer types: "Can I change my flight to Lisbon, and what does it cost?" Asked to draw what happens next, a candidate needs ten seconds:
 
-Then the real questions come. Who may ask? Where do the fare rules come from? What does the user see during 12 seconds of waiting? What if the model invents a price? What if the provider is down on Saturday morning?
+```text
+App  ->  model  ->  answer
+```
 
-The answers to these questions are the **architecture**: the parts around the model call, and what each part is responsible for. In a finished feature, the model call is a very small part of the code.
+Two questions follow. "This customer has asked 900 questions since lunch. Which box says no?" And: "The model writes 40 euros. The fare rules say 75. Which box notices?" Neither box is in the drawing.
 
-Interviewers ask about it because it shows whether you have run such a feature or only tried one. The request usually sounds like this: "Draw how a request goes through your system." This topic gives you a picture you can draw in two minutes and defend for twenty.
+The model call itself is one line of code, and it works in a demo after an hour. The **architecture** is the parts around that call, and what each part is responsible for. In a finished feature, the model call is a very small part of the code.
+
+And there are more questions. Where do the fare rules come from? What does the user see during 12 seconds of waiting? What if the provider is down on Saturday morning?
+
+Interviewers ask because the answers show whether you have run such a feature or only tried one. This topic gives you a picture you can draw in two minutes and defend for twenty.
 
 ## How it works under the hood
 

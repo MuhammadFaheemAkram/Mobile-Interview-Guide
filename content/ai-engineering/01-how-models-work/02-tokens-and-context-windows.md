@@ -7,7 +7,16 @@ tags: [ai, tokens, bpe, context-window, cost]
 
 ## Overview
 
-A taxi charges by kilometre, not by "trip". A language model charges and counts by **token**, not by word, message or page. A token is a small piece of text: often a whole short word, sometimes a part of a word, sometimes only a comma.
+A clinic's chat assistant gets slower and more expensive the longer a patient talks to it, although the questions don't get longer. Two lines from the log of one conversation:
+
+```text
+turn  1   "Are you open on Saturday?"   input:  1,300 tokens
+turn 40   "And on Sunday?"              input: 16,900 tokens
+```
+
+The last question is the shorter one, and its input is 13 times as long. The model keeps nothing between two calls, so the app sends the whole conversation again each time: the instructions, plus 39 earlier questions and answers of about 400 tokens each.
+
+A language model counts and charges by **token**, as a taxi charges by kilometre. A token is a small piece of text: often a whole short word, sometimes a part of a word, sometimes only a comma.
 
 The **context window** is the maximum number of tokens a model can work with in one call. Think of a desk of fixed size. Your instructions, the documents, the old messages, the new question **and** the answer must all lie on it. When the desk is full, something has to go.
 
@@ -18,7 +27,7 @@ These two ideas decide:
 - how much of a conversation or a document the model can see
 - why an answer is cut off in the middle
 
-Interviewers ask about tokens in the first ten minutes, because someone who has run a real feature knows the numbers. A good candidate can estimate tokens on paper, and also knows that a window being **large** doesn't mean that filling it is a good idea.
+Interviewers ask about tokens early, because someone who has run a real feature knows the numbers. A good candidate can estimate tokens on paper, and also knows that a **large** window is no reason to fill it.
 
 ## How it works under the hood
 

@@ -7,11 +7,19 @@ tags: [ai, prompting, instructions]
 
 ## Overview
 
-Imagine a new temporary worker on their first morning at a school office. They are clever, fast and polite. They know nothing about your school. You leave this note on the desk: "Write to the parents about the trip."
+On Friday at 09:00, nine children arrive at school for the museum trip, and the bus has been gone for half an hour. Their parents did read the reminder. The school office had sent it the day before, straight from a language model:
 
-They will write something. It will be too long, it will invent a time, and it won't mention the packed lunch, because you didn't.
+```text
+Prompt:  Write to the parents about Friday's trip. Friendly and short.
 
-A **prompt** is that note. It is all the text you send to a language model: instructions, background, data and the question. The model knows a lot about the world and nothing about your situation, except what is in the prompt.
+Answer:  Dear parents, a quick reminder that our trip is this Friday. Please
+         make sure your child is on time and wears comfortable shoes. We
+         look forward to a wonderful day!
+```
+
+The letter contains no mistake. School normally starts at 09:00, so for these families that was "on time". The model had never heard of the bus at 08:30, and the letter gives no sign that a fact is missing.
+
+A **prompt** is all the text you send to a language model: instructions, background, data and the question. Think of a note for a clever new worker on their first morning. The model knows a lot about the world and nothing about your situation, except what is in the prompt.
 
 Prompting is therefore mostly clear writing. Interviewers still ask about it, for good reasons:
 

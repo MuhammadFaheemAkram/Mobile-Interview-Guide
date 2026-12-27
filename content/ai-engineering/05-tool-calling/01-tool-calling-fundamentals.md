@@ -7,13 +7,21 @@ tags: [ai, tools, function-calling, agents]
 
 ## Overview
 
-A language model only produces text. It can't look into a library's catalogue, reserve a book or know what time it is.
+A library adds its first function, `find_book`, to its chat assistant. Small talk still works, but many questions about a book now get an empty answer. There is no error, and the catalogue's log shows no search. A developer prints the raw response:
 
-**Tool calling** (also called function calling) closes that gap. You describe some functions to the model. When it needs one, it doesn't answer the user. It returns a structured request: "please call `find_book` with title `Dune`". **Your code** runs the function and sends the result back. Then the model continues.
+```text
+stop reason:  tool use
+text:         ""
+call:         id=c1  find_book {"title": "Dune"}
+```
 
-Think of a librarian who works only by phone. They can ask a colleague: "Please check shelf 4." The colleague decides whether to do it, does it, and reports back.
+The model had done its part. It asked for a search and stopped to wait for the result. The app looked only for text, so nobody ran the search and nobody answered the model.
 
-Interviewers ask about this because almost every useful AI product is built on it: chatbots that book, assistants that search, agents that work through a task. The key sentence, which many candidates miss: **the model never runs anything. It asks, and your code acts.** All safety, permissions and error handling live on your side.
+A language model only produces text. It can't look into a catalogue, reserve a book or know what time it is. **Tool calling** (also called function calling) closes that gap. You describe some functions to the model. When it needs one, it returns a structured request. **Your code** runs the function and sends the result back. Then the model continues.
+
+Think of a librarian who works only by phone. They can ask a colleague to check shelf 4. The colleague decides whether to do it, does it, and reports back.
+
+Almost every useful AI product is built on this: chatbots that book, assistants that search, agents that work through a task. The key sentence, which many candidates miss: **the model never runs anything. It asks, and your code acts.** All safety, permissions and error handling live on your side.
 
 ## How it works under the hood
 

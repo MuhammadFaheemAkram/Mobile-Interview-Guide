@@ -7,13 +7,23 @@ tags: [ai, agents, tools, python, testing]
 
 ## Overview
 
-A secretary at a school gets a message at 7:10: "Ms Lind is ill today." They look up her lessons, then who is free in those hours, then who can teach the subject. If nobody can, they look for another solution. Each step depends on the last one, and they stop when the plan is complete or when it's time to ask the head.
+"Write a small agent without a framework," says the interviewer. Ten minutes later the candidate has a loop that works:
 
-An **agent loop** is the program that lets a language model work like this. The model asks for a **tool** (one of your functions), your code runs it and adds the result to the history, and the model decides again.
+```python
+while True:
+    reply = model(history)
+    if not reply.calls:
+        return reply.text
+    history += [reply, *run_tools(reply.calls)]
+```
+
+Then the interviewer changes one thing: the school's timetable tool now returns an empty list for every question. "When does this function return?" The candidate says: "When the model gives up." So the model decides how long you pay. The next question is about line 3. A reply that was cut off in the middle of a sentence has no calls either, and half an answer goes out as a finished one.
+
+An **agent loop** is the program that lets a language model work step by step. The model asks for a **tool** (one of your functions), your code runs it and adds the result to the history, and the model decides again. A school secretary works like this when a teacher is ill: look up the lessons, see who is free, and ask the head if nobody is.
 
 The Tool Calling Fundamentals topic shows the basic loop in about 25 lines. This topic adds everything around it: what if the model never stops, a tool hangs, the same call comes back ten times, or the bill grows?
 
-"Write a small agent without a framework" is a popular interview task, because it's short and shows quickly who has run one for real. The happy path is easy. The points are in the **ways to stop**.
+Writing this loop is a popular interview task, because it's short and shows quickly who has run an agent for real. The happy path is easy. The points are in the **ways to stop**.
 
 ## How it works under the hood
 

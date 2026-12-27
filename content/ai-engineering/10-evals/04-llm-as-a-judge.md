@@ -7,7 +7,14 @@ tags: [ai, evals, llm-judge, kappa, calibration]
 
 ## Overview
 
-A furniture shop answers complaints with an AI assistant. Code can check that the order number is right. But does the reply promise a refund that the rules don't allow? The promise can be written in a hundred ways: "you'll get your money back", "we'll sort out the payment", "no worries, it's free of charge". No word list catches them all.
+The AI assistant of a furniture shop writes to a customer: "Don't worry, you won't lose a cent on that table." The rules allow no refund after 30 days, and the table was bought six weeks ago. The shop has a check for exactly this case:
+
+```python
+FORBIDDEN = ["refund", "money back", "free of charge"]
+ok = not any(words in reply.lower() for words in FORBIDDEN)  # True
+```
+
+The reply passes and goes out. Add "lose a cent" to the list, and the next promise uses other words. A person would notice it at once, but nobody can read every reply.
 
 An **LLM judge** is a second model call that reads an output and grades it with your instructions. It is like giving a stack of letters to a temporary worker with a checklist: fast, cheap, usually right, sometimes strangely wrong.
 

@@ -7,13 +7,22 @@ tags: [ai, mcp, tools, protocol, security]
 
 ## Overview
 
-Tool calling lets a model ask your code to do something: look up a book, send an email, read a file. The Tool Calling Fundamentals topic covers that loop. This topic answers the next question: **what if the tool lives in someone else's program?**
+A travel agency's hotel search works well inside its AI assistant, until the agency starts a second copy of the search server. From then on, some customers who ask for Porto are offered hotels in Lisbon.
 
-Think of phone chargers. Once, every brand had its own plug. Then USB-C arrived, and one cable works with phones, laptops and headphones. The **Model Context Protocol (MCP)** is that kind of shared plug, for AI apps and tools. A town library writes one MCP server for its catalogue. Any AI app that speaks MCP can use it, without custom code for that library.
+```text
+10:31:04  copy 1  user 88  set_filter {"city": "Porto"}   ok
+10:31:06  copy 2  user 88  search {}                      412 hotels, first: Lisbon
+```
+
+Copy 1 keeps each user's filter in its own memory, and copy 2 has never heard of it. The result lists only names and prices, so the model can't notice. The current version of the protocol between assistant and server has no session that could lead the second call back to copy 1. Problem 1 repairs this design.
+
+The Tool Calling Fundamentals topic covers how a model asks your code to act. This topic answers the next question: **what if the tool lives in someone else's program?**
+
+The **Model Context Protocol (MCP)** is a shared plug for AI apps and tools, as USB-C is for phones and laptops. The agency writes one MCP server for its hotels. Any AI app that speaks MCP can use it, without custom code.
 
 MCP is an open protocol. It started at Anthropic, and since December 2025 it belongs to a foundation under the Linux Foundation. All the large providers support it.
 
-Interviewers ask about MCP because it is easy to repeat slogans about it. Two follow-up questions show who has really used it. It also has real security problems that a senior engineer must know.
+Interviewers ask about MCP because it is easy to repeat slogans about it, and two follow-up questions are enough to show who has used it. It also has real security problems that a senior engineer must know.
 
 > [!NOTE]
 > **Coming from mobile or backend:** the closest idea is the Language Server Protocol. One Dart language server gives completion and errors to VS Code, IntelliJ and Vim, because they all speak the same protocol. MCP's authors name it as their inspiration.

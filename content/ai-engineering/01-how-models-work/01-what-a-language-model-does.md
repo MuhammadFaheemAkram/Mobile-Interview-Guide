@@ -7,9 +7,17 @@ tags: [ai, llm, sampling, temperature, softmax]
 
 ## Overview
 
-The keyboard on your phone suggests the next word while you type. A **large language model** (LLM) does the same job, but it learned from a huge amount of text, and it looks at the whole conversation, not only the last few words.
+The summary of a long complaint takes almost 13 seconds, so a team spends two days cutting the prompt in half. This is the result:
 
-That is the core of it. The model gets some text and answers one question: **what probably comes next?** Then your text plus that small piece goes in again, and the model answers the same question again. A long answer is this step repeated hundreds of times.
+```text
+         prompt         answer       first words   finished
+before   6,000 tokens   600 tokens   0.6 s         12.6 s
+after    3,000 tokens   600 tokens   0.4 s         12.4 s
+```
+
+Two days of work saved 0.2 seconds. The model reads the tokens of a prompt together, but it writes the answer one token at a time, and each one waits for the one before. An answer of 300 tokens would have nearly halved the time.
+
+That one-at-a-time loop is the core of a **large language model** (LLM). It works like the keyboard on your phone, which suggests the next word while you type. But it learned from a huge amount of text, and it looks at the whole conversation. It answers one question: **what probably comes next?** Then your text plus that small piece goes in again, hundreds of times for a long answer.
 
 Four words you need from the start:
 

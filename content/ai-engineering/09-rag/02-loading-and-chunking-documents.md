@@ -7,14 +7,21 @@ tags: [ai, rag, chunking, documents, pdf, metadata]
 
 ## Overview
 
-A delivery company has a handbook for its drivers: a PDF with fees, rules for damaged parcels and break times. The company wants a bot that answers drivers' questions from it.
+A driver has a parcel of 24 kg for a village outside the city, and asks the company's bot for the extra fee. The bot says 4 euros. The drivers' handbook, a PDF, says 6.50. This is the passage that the model received:
 
-Before any search can work, the PDF must become a list of short, clean texts. That is done in two steps:
+```text
+Over 20 kg 4.00 6.50
+Fragile 2.00 2.00
+```
+
+Which number is for the city, and which for the villages around it? The table in the PDF has a header, but it stayed behind in the piece of text before this one. The bot found the right row and had no way to read it.
+
+Before any search can work, a file like this handbook must become a list of short, clean texts. That is done in two steps:
 
 - **Loading:** get the text out of the file, in the right order, without rubbish.
 - **Chunking:** cut the text into passages, called **chunks**, that are small enough to be about one thing and complete enough to be understood alone.
 
-It sounds like boring preparation. In practice it decides the quality of the whole system. If the fee table turned into a row of loose numbers, no embedding model, reranker or prompt can bring the meaning back.
+It sounds like boring preparation. In practice it decides the quality of the whole system. Once a table is a row of loose numbers, no embedding model, reranker or prompt can bring the meaning back.
 
 Interviewers like the question "how would you chunk this?", because there is no fixed answer. They want to hear that you look at the documents, that you know what gets damaged, and that you measure.
 

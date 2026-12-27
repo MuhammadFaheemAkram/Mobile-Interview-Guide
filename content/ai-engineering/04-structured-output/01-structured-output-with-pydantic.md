@@ -7,13 +7,24 @@ tags: [ai, structured-output, pydantic, json, validation]
 
 ## Overview
 
-Ask a driver of a delivery company to describe a problem, and you may get: "Yeah, the box for number 12 was a bit crushed, lady signed anyway, around 3 I think". A person understands it. A database doesn't. So companies use **forms**: parcel number, condition (tick one box), signed yes or no, time.
+A customer says that nobody signed for her parcel. The delivery company's database says that somebody did. The driver's note was: "Box for number 12 a bit crushed, lady took it, around 3 I think." A language model had turned it into this:
 
-A language model is the same. It normally answers with free text. **Structured output** gives the model a form to fill in, so that your code receives named fields with known types.
+```json
+{
+  "parcel": "P-12",
+  "condition": "damaged",
+  "signed": true,
+  "delivered_on": "2027-01-19"
+}
+```
+
+Every field has the right name and the right type, so the program saved it. But the note mentions no signature and no date. Both fields were required, with no way to say "not stated", so the model had to write something, and it wrote something likely.
+
+A language model normally answers with free text. A person understands the driver's note, a database doesn't. **Structured output** gives the model a form to fill in, so that your code receives named fields with known types.
 
 The form is described by a **JSON Schema**: a standard way to say "an object with a text field `parcel`, a field `condition` that is one of a few fixed words, and so on". In Python you rarely write it by hand. You write a **Pydantic** model, and the library produces the schema and later checks the answer. Pydantic itself is covered in the Python track.
 
-This is the bridge between AI and normal software. Without it, every feature ends in fragile text parsing. Interviewers ask about it for a second reason: many people believe that once the output matches the schema, it is correct. It isn't, and what you do about that is the interesting part.
+This is the bridge between AI and normal software. Without it, every feature ends in fragile text parsing. Interviewers ask about it for a second reason: many people believe that once the output matches the schema, it is correct. What you do about the difference is the interesting part.
 
 ## How it works under the hood
 

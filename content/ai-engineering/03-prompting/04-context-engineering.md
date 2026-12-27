@@ -7,18 +7,24 @@ tags: [ai, context, prompting, agents, tokens]
 
 ## Overview
 
-Imagine a clinic where a different doctor covers every appointment. Each doctor is skilled, but has never met the patient. You have one page to brief them. If you leave out the allergy, they make a mistake. If you hand over 400 pages of files, they miss the allergy on page 212.
+At the end of a long chat, a travel agency's assistant recommends a lovely hotel room: third floor, no lift. The customer's first message had been: "My father is coming with us. He can't climb stairs." In the app, everyone can still scroll up and read it. The model can't:
 
-A language model is that doctor. It remembers nothing between calls. Everything it knows about your user, your rules and the task so far has to be in the text you send. That text is the **context**. It is measured in **tokens** (pieces of words, roughly four English characters each), and the most a model can handle at once is its **context window**.
+```python
+reply = ask_model(instructions=RULES, messages=history[-20:])
+```
 
-**Context engineering** is the work of choosing what goes into that window on each call, in what form and in what order.
+There were 26 messages, and the code sends the last 20. The obvious repair is to send everything, every time. That helps this customer. But every later question gets slower and more expensive, and the one important sentence lies under pages of old search results.
+
+A language model remembers nothing between calls. Everything it knows about your user, your rules and the task so far has to be in the text you send. That text is the **context**. It is measured in **tokens** (pieces of words, roughly four English characters each), and the most a model can handle at once is its **context window**.
+
+**Context engineering** is the work of choosing what goes into that window on each call, in what form and in what order. It is like briefing a new doctor before each appointment: leave out the allergy and they make a mistake, hand over 400 pages and they miss it on page 212.
 
 How does it differ from prompt engineering?
 
 - **Prompt engineering** asks: how do I word the instructions?
 - **Context engineering** asks: of everything I could send, what should the model see right now?
 
-For one short request the two are almost the same. It changes in a long chat, or in an agent: a model that works in a loop and calls your functions, called **tools**. There, the instructions are a small part of the text. Most of it is history, documents and tool results that your code put there. Interviewers ask about this topic because most "the model got confused" bugs live in that larger part.
+For one short request the two are almost the same. It changes in a long chat, or in an agent: a model that works in a loop and calls your functions, called **tools**. There, most of the text is history, documents and tool results that your code put there. Interviewers ask about this topic because most "the model got confused" bugs live in that part.
 
 ## How it works under the hood
 
