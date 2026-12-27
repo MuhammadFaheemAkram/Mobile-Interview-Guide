@@ -50,12 +50,17 @@ const WITH_ROOM = [
   { bar: 'hidden xl:block', menu: 'xl:hidden', more: 'hidden xl:inline' },
 ];
 const IN_BAR = ALWAYS_IN_BAR + WITH_ROOM.length;
+/** While the open track is one from the menu, its name needs the room of the last ones in the bar. */
+const TIGHT = [WITH_ROOM[1], { bar: 'hidden', menu: '', more: 'hidden' }];
+
+const placeOf = (id?: string) => platforms.findIndex((platform) => platform.id === id);
+const roomRules = (platformId?: string) => (placeOf(platformId) >= IN_BAR ? TIGHT : WITH_ROOM);
 
 /** The tracks that don't fit in the bar. Shows the name of the open one. */
 function MoreTracks({ platformId }: { platformId?: string }) {
   const { open, setOpen, ref } = useMenu();
   if (platforms.length <= ALWAYS_IN_BAR) return null;
-  const roomFor = (id: string) => WITH_ROOM[platforms.findIndex((platform) => platform.id === id) - ALWAYS_IN_BAR];
+  const roomFor = (id: string) => roomRules(platformId)[placeOf(id) - ALWAYS_IN_BAR];
   const current = platforms.slice(ALWAYS_IN_BAR).find((platform) => platform.id === platformId);
   const room = current && roomFor(current.id);
 
@@ -177,7 +182,7 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
             <Link
               key={platform.id}
               to={`/${platform.id}`}
-              className={`guide-track-nav-link shrink-0 whitespace-nowrap rounded-lg px-1 py-1.5 text-[13px] font-semibold tracking-tight lg:px-1.5 lg:text-sm lg:tracking-normal xl:px-2 2xl:px-2.5 transition-colors ${platform.id === platformId ? 'is-active' : ''} ${WITH_ROOM[index - ALWAYS_IN_BAR]?.bar ?? ''}`}
+              className={`guide-track-nav-link shrink-0 whitespace-nowrap rounded-lg px-1 py-1.5 text-[13px] font-semibold tracking-tight lg:px-1.5 lg:text-sm lg:tracking-normal xl:px-2 2xl:px-2.5 transition-colors ${platform.id === platformId ? 'is-active' : ''} ${roomRules(platformId)[index - ALWAYS_IN_BAR]?.bar ?? ''}`}
             >
               {platform.name}
             </Link>
