@@ -7,15 +7,25 @@ tags: [android, kotlin, architecture, clean-architecture, layers, use-cases, mod
 
 ## Overview
 
-Two bodies of guidance shape how Android apps are structured today:
+A pull request adds a Mute button to a chat screen, and with it this class and a test:
 
-1. **Google's guide to app architecture**: a UI layer, an optional domain layer and a data layer, built on separation of concerns, driving UI from data models, a single source of truth and unidirectional data flow. **Now in Android** (NiA) is the reference app that applies it.
-2. **Clean Architecture** (Robert C. Martin): concentric layers where source-code dependencies only point inwards, towards business rules, so frameworks, UI and databases are details that can change without touching the core.
+```kotlin
+class MuteChatUseCase @Inject constructor(private val chats: ChatRepository) {
+    suspend operator fun invoke(chatId: String) = chats.mute(chatId)
+}
+```
 
-They overlap heavily, and most production Android apps are a blend. Interviewers ask about them to see whether you can explain **why** layers exist (testability, change isolation, parallel work, build speed), where you draw the boundaries in a real app, when a use case is useful and when it is ceremony, and, at lead level, how you introduce and evolve an architecture across many teams without stopping feature work.
+The first reviewer writes: "Please delete it. It only forwards a call." The second answers: "Please keep it. In this app, ViewModels never touch repositories." Both have a team rule on their side, and neither has said what the class protects. If a mute must also be refused in announcement channels, the class has a job. Today it has none. Every layer on this page has to pass the same test: which decision lives here?
+
+Two bodies of guidance shape how Android apps are structured:
+
+1. **Google's guide to app architecture**: a UI layer, an optional domain layer and a data layer, built on separation of concerns, a single source of truth and unidirectional data flow. **Now in Android** (NiA) is the reference app that applies it.
+2. **Clean Architecture** (Robert C. Martin): concentric layers where source-code dependencies only point inwards, towards business rules, so frameworks, UI and databases can change without touching the core.
+
+Most production apps blend the two. Interviewers want to hear **why** layers exist (testability, change isolation, parallel work, build speed), where you draw the boundaries, and, at lead level, how you evolve an architecture across many teams without stopping feature work.
 
 > [!NOTE]
-> Screen-level patterns (MVVM, MVI) are in **MVC, MVP & MVVM** and **MVI & Unidirectional Data Flow**. Gradle module mechanics are in **Modularization Strategies** and **Build Variants, Flavors & Convention Plugins**. Offline sync in depth is in **Offline-First & Sync**. This page is about layers, boundaries and how architecture is governed.
+> Screen-level patterns are in **MVC, MVP & MVVM** and **MVI & Unidirectional Data Flow**. Gradle module mechanics are in **Modularization Strategies** and **Build Variants, Flavors & Convention Plugins**. Offline sync is in **Offline-First & Sync**. This page is about layers, boundaries and how architecture is governed.
 
 ## How it works under the hood
 

@@ -7,15 +7,33 @@ tags: [android, kotlin, activity, lifecycle, tasks, back-stack, launch-modes, pr
 
 ## Overview
 
-An `Activity` is the component the system uses to put a window on screen and to route user navigation into your app. The system, not your code, decides when an activity is created, paused, stopped and destroyed. Your code only reacts through callbacks. Almost every classic Android bug lives in the gap between "what I assumed the system would do" and "what it actually did": a camera left open in `onPause`, a duplicate screen after tapping a notification twice, a back press that skips a confirmation dialog, a form that loses its content after the app comes back from the background.
+Someone taps a notification for parcel 71, later one for parcel 88, and both times the right parcel opens. In the evening the phone switches to dark mode, and the screen jumps back to parcel 71.
 
-Interviewers ask about this topic for three reasons:
+```kotlin
+// ParcelActivity, android:launchMode="singleTop"
+override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    viewModel.open(intent.getStringExtra("parcelId"))
+    setContent { ParcelScreen(viewModel) }
+}
 
-- To check that you know **what each callback guarantees**, in particular which ones may never be called and where the process can be killed.
-- To check that you understand **tasks and the back stack** as a system feature that spans apps, so you can reason about launch modes, intent flags and deep links instead of trying flags until it works.
-- To check that you are current: **predictive back** (callbacks registered ahead of time instead of `onBackPressed`), **multi-resume** in multi-window, and **edge-to-edge** being mandatory for apps that target recent API levels.
+override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    viewModel.open(intent.getStringExtra("parcelId"))
+}
+```
 
-Even in a single-activity, Compose-first app, the activity lifecycle is still the root of every other lifecycle you use: `ViewModel`, `lifecycleScope`, `repeatOnLifecycle`, Compose `LocalLifecycleOwner` and fragments all derive from it.
+The second tap reused the activity, so only `onNewIntent` ran. Dark mode destroyed the activity and created it again, and `onCreate` read the activity's stored intent, which was still the first one. The missing call is `setIntent(intent)`. It repairs this case, but not process death: there the system starts the activity from the first intent again, so the parcel ID belongs in saved state too.
+
+An `Activity` is the component the system uses to put a window on screen and to route navigation into your app. The system, not your code, decides when it is created, paused, stopped and destroyed. Many classic Android bugs come from a wrong assumption about that.
+
+Interviewers check three things:
+
+- **What each callback guarantees**, which ones may never be called and where the process can be killed.
+- **Tasks and the back stack** as a system feature that spans apps, so you can reason about launch modes, intent flags and deep links.
+- Whether you are current: **predictive back** (callbacks registered ahead of time instead of `onBackPressed`), **multi-resume** in multi-window, and mandatory **edge-to-edge** for apps that target recent API levels.
+
+Even in a single-activity, Compose-first app, the activity lifecycle is the root of the others you use: `ViewModel`, `lifecycleScope`, `repeatOnLifecycle`, Compose `LocalLifecycleOwner` and fragments all derive from it.
 
 ## How it works under the hood
 

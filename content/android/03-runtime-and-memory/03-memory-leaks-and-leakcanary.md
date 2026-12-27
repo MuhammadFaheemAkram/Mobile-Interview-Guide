@@ -7,13 +7,27 @@ tags: [android, kotlin, memory-leak, leakcanary, shark, heap-dump, profiler, lif
 
 ## Overview
 
+Shoppers go from a product to a related product, and from there to the next. After nine products the app is slow, and LeakCanary reports fragment views that should be gone. The ticket is closed with a comment: "Not a leak. The fragments are on the back stack, so they are supposed to be alive."
+
+```kotlin
+class ProductFragment : Fragment(R.layout.fragment_product) {
+    private lateinit var binding: FragmentProductBinding
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        binding = FragmentProductBinding.bind(view)
+    }
+}
+```
+
+The comment is right about the fragments and wrong about the leak. When a fragment goes on the back stack, its view is destroyed, and going back builds a new one. The `binding` field still holds the old view tree, for every product in the chain.
+
 A memory leak on Android is an object whose lifecycle has ended (a destroyed `Activity`, a `Fragment` view after `onDestroyView`, a cleared `ViewModel`) that is still reachable from a GC root, so the garbage collector cannot free it. ART is a tracing collector, so cycles are never the problem. The problem is always a **long-lived holder** pointing at a **short-lived object**.
 
-Leaks matter more than their size suggests. A leaked `Activity` holds its window, its whole view or composition tree, its resources and every bitmap those views reference. Each rotation or re-entry can leak another copy. The result is high memory, more frequent collections, `OutOfMemoryError` on low-end devices, more background kills, and from Android 17 kills by the new memory limiter, which targets exactly this kind of steady growth.
+Leaks matter more than their size suggests. A leaked `Activity` holds its window, its whole view or composition tree and every bitmap those views reference, and each rotation can leak another copy. The result is more frequent collections, `OutOfMemoryError` on low-end devices, more background kills, and from Android 17 kills by the new memory limiter, which targets this kind of steady growth.
 
-Interviewers ask about leaks because the answer shows whether you understand lifecycles and ownership, not just APIs. A junior answer lists "static context, handlers, listeners". A senior answer explains the reference chain for each, reads a LeakCanary trace fluently, knows how LeakCanary and its heap analyser Shark work, and describes how to stop leaks from coming back across a team.
+A junior answer lists "static context, handlers, listeners". A senior answer explains the reference chain for each, reads a LeakCanary trace fluently, knows how its heap analyser Shark works, and describes how to stop leaks from coming back across a team.
 
-This topic builds on Garbage Collection & the Memory Model (GC roots, reference types). Lifecycle details for Activities and Fragments are in the Android Fundamentals section; coroutine scopes are in Coroutines on Android.
+This topic builds on Garbage Collection & the Memory Model (GC roots, reference types). Activity and Fragment lifecycles are in the Android Fundamentals section; coroutine scopes are in Coroutines on Android.
 
 ## How it works under the hood
 

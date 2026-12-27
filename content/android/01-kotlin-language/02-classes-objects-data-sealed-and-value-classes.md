@@ -7,12 +7,25 @@ tags: [android, kotlin, classes, data-class, sealed, value-class, enum, companio
 
 ## Overview
 
+An interviewer writes five lines and asks what the last one prints.
+
+```kotlin
+data class Photo(val id: Long, var caption: String)
+
+val photo = Photo(7, "")
+val selected = hashSetOf(photo)
+photo.caption = "Beach"
+println(photo in selected)
+```
+
+"`true`, it is the same object." It prints `false`. The word `data` generated a `hashCode` from both properties. The set filed the photo under the old hash, and now looks for it under the new one. In a gallery app, this is the photo that you tick, give a caption, and then cannot untick.
+
 Kotlin gives you more kinds of class than Java did, and each one encodes a design decision: `data class` for values compared by content, `sealed` for a closed set of alternatives, `enum` for a fixed set of instances, `object` for a single instance, `value class` for a type-safe wrapper with no allocation. Choosing the right one is most of domain modelling in an Android app: UI state, events, API results, IDs, money.
 
 Interviewers ask about classes for three reasons:
 
-- **Generated code.** What does `data` generate, and what does it not? Why is `copy` shallow? When is a value class boxed? Where does a companion object live in bytecode?
-- **Correctness traps.** Initialisation order with open members, mutable data classes as map keys, `toString` leaking secrets, persisting enum ordinals.
+- **Generated code.** What does `data` not generate? Why is `copy` shallow? When is a value class boxed? Where does a companion object live in bytecode?
+- **Correctness traps.** Initialisation order with open members, `toString` leaking secrets, persisting enum ordinals.
 - **Modelling.** Sealed interface or enum? Abstract class or interface? Why are classes final by default? A senior candidate is expected to defend a choice with trade-offs.
 
 Functions and lambdas, extensions, generics and delegation have their own topics in this section. The Java interop annotations (`@JvmStatic`, `@JvmField`, `@JvmOverloads`) belong to the Java for Android section and only appear here where they explain the bytecode.

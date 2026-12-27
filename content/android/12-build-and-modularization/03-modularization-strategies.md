@@ -7,11 +7,23 @@ tags: [android, gradle, modularization, architecture, feature-modules, dynamic-f
 
 ## Overview
 
-Modularization means splitting one Gradle module (`:app` with everything in it) into many: feature modules, core modules, API modules, test helpers. Done well it gives three things a large team needs: **faster builds** (smaller compilation units, parallelism, cache hits, compile avoidance), **ownership** (a team owns `:feature:checkout` and its reviewers), and **encapsulation** enforced by the compiler (`internal` and module dependencies, not code review alone).
+The team spent three months turning one Gradle module into 41. Then a developer adds one flag to `FeatureFlags`, a data class in `:core:common`, and presses Run:
 
-Done badly it gives the opposite: hundreds of tiny modules with configuration overhead, a `:core:common` that everything depends on and that recompiles the world, and feature modules that depend on each other in a web.
+```text
+> Task :core:common:compileDebugKotlin
+> Task :feature:cart:compileDebugKotlin
+> Task :feature:search:compileDebugKotlin
+  (35 more compile tasks)
+BUILD SUCCESSFUL in 2m 06s
+```
 
-Interviewers ask about it in senior and lead rounds and in the "design a super-app" system design question. They want the mechanism behind the build speed claim, a clear rule set for the dependency graph, a concrete answer for navigation and DI across modules, an honest view of dynamic feature modules, and a migration plan that does not stop feature work.
+Before the split, the same edit took just as long. Every feature reads its flags from this class, so one new property changes a public signature that they all use. Kotlin recompiles only the files that use it, but the tasks of 38 modules still have to run. A change to a private function in `:feature:cart` compiles one module. Which changes stop at a module's border, and which cross it, decides whether the work pays off.
+
+Modularization means splitting one Gradle module (`:app` with everything in it) into many: feature modules, core modules, API modules, test helpers. Done well it gives a large team **faster builds** (smaller compilation units, parallelism, cache hits, compile avoidance), **ownership** (a team owns `:feature:checkout` and its reviewers), and **encapsulation** enforced by the compiler (`internal` and module dependencies, not code review alone).
+
+Done badly it gives hundreds of tiny modules with configuration overhead, and features that depend on each other in a web.
+
+Interviewers ask about it in senior and lead rounds and in "design a super-app". They want the mechanism behind the build speed claim, clear rules for the dependency graph, a concrete answer for navigation and DI across modules, an honest view of dynamic feature modules, and a migration plan that does not stop feature work.
 
 Gradle basics (`implementation` versus `api`, configuration cache) belong to "Gradle, KTS & Version Catalogs"; convention plugins to "Build Variants, Flavors & Convention Plugins"; signing and Play delivery mechanics to the Release section.
 
@@ -22,7 +34,7 @@ Gradle basics (`implementation` versus `api`, configuration cache) belong to "Gr
 "Modules make builds faster" is only true for specific reasons. Knowing them lets you design modules that actually help.
 
 1. **Compile avoidance.** When a module changes, Gradle checks whether its **ABI** (public and protected signatures, inline function bodies, constants) changed. If only a private implementation changed, dependents do not recompile. Kotlin's incremental compilation uses classpath snapshots for the same purpose. So a change inside `:feature:search:impl` recompiles one module; the same change in a monolith recompiles one large unit, with more files affected.
-2. **Fan-out.** The cost of a change is the module plus everything that depends on it and must recompile. A leaf feature module has a fan-out near zero. A `:core:model` used by 80 modules, edited in a way that changes its ABI, recompiles 80 modules.
+2. **Fan-out.** The cost of a change is the module plus everything that depends on it and must recompile. A leaf feature module has a fan-out near zero. A `:core:model` used by 80 modules, edited in a way that changes its ABI, runs the compile tasks of 80 modules again. Inside each module, Kotlin's incremental compilation recompiles only the files that the change affects.
 3. **Parallelism.** Gradle runs tasks of independent modules in parallel (`org.gradle.parallel=true`). A monolith's `compileDebugKotlin` is one task on one worker; 40 independent modules can use every core. A long dependency **chain** limits this: the critical path through the graph sets the minimum build time.
 4. **Build cache.** Task outputs are cached by inputs. With many modules, most are unchanged after a pull and come from the local or remote cache. In a monolith one changed file invalidates the single big compile task.
 5. **Non-transitive R classes.** Since AGP 8.0, `android.nonTransitiveRClass` is on by default: each module's `R` contains only its own resources. A resource change no longer regenerates and recompiles every downstream `R`.

@@ -7,14 +7,24 @@ tags: [android, kotlin, configuration-changes, process-death, savedstatehandle, 
 
 ## Overview
 
-Two events destroy your activity without the user asking for it:
+"I filled in the whole page, my bank called, and when I came back everything was empty." The new driver was on step 3 of the sign-up. After the call the app still opened on step 3, with nine blank fields and no crash in the reports. The tester could not repeat it: they rotated the phone on that step many times, and every field kept its text.
 
-- A **configuration change**: the device configuration the activity was built for (size, orientation, locale, font scale, dark theme, density, keyboard) changes. By default the system destroys and recreates the activity so it can reload resources for the new configuration. Your process stays alive.
-- **Process death**: the system kills your process while the app is in the background, to reclaim memory. When the user returns, the system starts a new process and recreates the activity they were on, as if nothing happened. Nothing in memory survived.
+```kotlin
+class SignUpViewModel : ViewModel() {
+    val form = MutableStateFlow(SignUpForm())
+}
+```
 
-Both are invisible on a developer's high-end phone that never rotates and has plenty of RAM, and both are common in production: on tablets, foldables, desktop windows and Chromebooks the window size changes constantly, and on low-memory devices background processes die within minutes. That is why interviewers use this topic to separate engineers who have shipped to millions of devices from those who have not.
+Rotation destroys the activity and keeps this object. During the call, the system needed memory and killed the whole process. It had saved which screen was open, but nobody had asked it to save the form.
 
-A strong answer covers four things: **what triggers recreation and how to opt out** (including the Android 17 changes), **where each kind of state must live** to survive which event, **the limits** of the saved state Bundle, and **how to test** process death, because "Don't keep activities" alone does not test it.
+So two events can destroy your activity without the user asking for it:
+
+- A **configuration change**: the size, orientation, locale, font scale, dark theme, density or keyboard changes. By default the system destroys and recreates the activity so it can load resources for the new configuration. Your process stays alive.
+- **Process death**: the system kills your process in the background to reclaim memory. When the user returns, it starts a new process and recreates the activity they were on. Nothing in memory survived.
+
+Both are easy to miss on a developer's phone with plenty of RAM, and both are common in production: window sizes change constantly on tablets, foldables and Chromebooks, and low-memory devices kill background processes within minutes.
+
+A strong answer covers four things: **what triggers recreation and how to opt out** (including the Android 17 changes), **where each kind of state must live**, **the limits** of the saved state Bundle, and **how to test** process death, because "Don't keep activities" alone does not test it.
 
 ## How it works under the hood
 

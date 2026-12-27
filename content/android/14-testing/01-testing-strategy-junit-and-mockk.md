@@ -7,9 +7,23 @@ tags: [android, kotlin, testing, junit, mockk, fakes, truth, assertk, viewmodel]
 
 ## Overview
 
-Testing questions in a senior Android interview are rarely "what does `@Before` do". They are about **judgement**: what you test at which level, why your tests survive refactors, how you keep a suite of thousands of tests fast and trustworthy, and how you test the hard parts (ViewModels, coroutines, time, Android framework classes). The tools (JUnit, MockK, Truth, Turbine, Robolectric, the Compose test rule) matter because they shape those decisions.
+A parcel goes to the customer's old address, although they changed it in the app and saw "Saved". The code has a test for exactly this, and it is green:
 
-This page covers the foundation: the shape of an Android test suite, how local and instrumented tests actually run, JUnit 4 and JUnit 5/6 on Android, test doubles and the "fakes over mocks" approach used by Now in Android, MockK in depth, assertion libraries, testing a ViewModel, naming and structure, and flaky tests.
+```kotlin
+val repo = mockk<AddressRepository>(relaxUnitFun = true)
+val viewModel = AddressViewModel(current = Address("Mill Street 4"), repo)
+
+viewModel.onStreetChange("Park Road 9")
+viewModel.save()
+
+coVerify { repo.save(any()) }
+```
+
+`save()` passed the address that the screen was opened with. The mock accepted it, and `any()` accepts everything. The test proves that a function was called. Nobody asked what was stored. With a small fake repository that keeps the address, the test can read it back, and it fails on the first run.
+
+Testing questions in a senior Android interview are about this kind of **judgement**: what you test at which level, why your tests survive refactors, how you keep thousands of tests fast and trustworthy, and how you test the hard parts (ViewModels, coroutines, time, Android framework classes).
+
+This page covers the foundation: the shape of an Android test suite, how local and instrumented tests run, JUnit 4 and JUnit 5/6 on Android, test doubles and the "fakes over mocks" approach used by Now in Android, MockK in depth, assertion libraries, testing a ViewModel, naming and structure, and flaky tests.
 
 Neighbouring topics own the rest: *Testing Coroutines & Flow* (runTest, dispatchers, Turbine), *Robolectric & Integration Tests* (Room, WorkManager, MockWebServer, Hilt), *Compose UI Tests & Espresso*, and *Screenshot Tests & Test Infrastructure* (Paparazzi, Roborazzi, coverage, test fixtures in modular apps).
 

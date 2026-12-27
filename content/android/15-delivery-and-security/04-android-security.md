@@ -7,12 +7,20 @@ tags: [android, kotlin, security, keystore, strongbox, key-attestation, tink, ne
 
 ## Overview
 
-Android gives every app a strong base: a Linux user per app, SELinux on every process, verified boot, file-based encryption of user data and a hardware-backed Keystore that keeps private keys out of reach of the operating system itself. Most Android security incidents therefore come from the app, not the platform: a token in plain `SharedPreferences`, an `android:exported="true"` activity that forwards an attacker's `Intent`, a WebView with a JavaScript bridge loading arbitrary URLs, an API key in `BuildConfig`, a debug network config shipped to production, or a business rule enforced only on the client.
+A banking app always opens on its PIN screen. A security tester types one command and is looking at the transfer form, with no PIN:
+
+```text
+adb shell am start -n com.example.bank/.TransferActivity
+```
+
+The manifest says `android:exported="true"` for that activity. Nobody decided that. The activity has an intent filter, and before target SDK 31 that alone exported it. With 31 the build failed until the manifest gave a value, and somebody wrote `true` to make the error go away. Every app on the phone can open the form in the same way, and only the first screen checks the PIN.
+
+Android gives every app a strong base: a Linux user per app, SELinux on every process, verified boot, file-based encryption of user data and a hardware-backed Keystore that keeps private keys out of reach of the operating system itself. Most Android security incidents therefore come from the app, not the platform: an exported screen, a token in plain `SharedPreferences`, a WebView with a JavaScript bridge loading arbitrary URLs, an API key in `BuildConfig`, a debug network config shipped to production, or a business rule enforced only on the client.
 
 Interviewers use this topic to separate engineers who know a list of APIs from engineers who can **threat model**: who attacks, what they control, what they want, what the platform already guarantees, and where an extra control pays for itself. At senior level you are also expected to know the 2025 and 2026 changes: `security-crypto` (`EncryptedSharedPreferences`) is deprecated, Certificate Transparency is on by default for apps targeting Android 17, Play Integrity verdicts on Android 13+ rely on hardware-backed signals and a recent security patch for strong integrity, the key attestation root changed in 2026, and the Keystore supports post-quantum ML-DSA keys on supported Android 17 devices.
 
 > [!NOTE]
-> Neighbouring topics own the details of some areas mentioned here: intents, PendingIntent and App Links (Intents, Deep Links & App Links), runtime permissions (Permissions & Privacy), DataStore encryption wiring (DataStore & Storage Options), R8 configuration (R8, Shrinking & App Size), and signing keys and APK signature schemes (Signing, App Bundles & Play Delivery). This page covers the security reasoning and the parts those pages leave out.
+> Neighbouring topics own the details of some areas mentioned here: intents, PendingIntent and App Links (Intents, Deep Links & App Links), runtime permissions (Permissions & Privacy), DataStore encryption wiring (DataStore & Storage Options), R8 configuration (R8, Shrinking & App Size), and signing keys and APK signature schemes (Signing, App Bundles & Play Delivery).
 
 ## How it works under the hood
 

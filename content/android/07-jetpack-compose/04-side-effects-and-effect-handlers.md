@@ -7,19 +7,30 @@ tags: [android, kotlin, compose, side-effects, launchedeffect, disposableeffect,
 
 ## Overview
 
-A side effect is anything a composable does that is visible outside the composable's own output: starting a coroutine, registering a listener, logging analytics, navigating, showing a snackbar, writing to a non-Compose object. Composable bodies must not do any of these directly, because Compose gives no guarantee about how often, in what order, or whether a composition's results are kept at all.
+The analytics dashboard says that a buyer opens the checkout fourteen times before paying. The product manager wants to know what scares people away. Nothing does.
 
-Effect handlers are the controlled way to do it. They run **after** a composition has been successfully applied, they are tied to the lifetime of a call site in the composition, and most of them have **keys** that decide when the effect restarts.
+```kotlin
+@Composable
+fun CheckoutScreen(uiState: CheckoutUiState, analytics: Analytics) {
+    LaunchedEffect(uiState) { analytics.log("checkout_viewed") }
+    // address, promo code, Pay button
+}
+```
 
-Interviewers like this topic because the bugs are subtle and common in real code:
+Every letter typed into the promo code field makes a new `uiState`, and a new key restarts the effect. Changing the key to `Unit` looks like the whole fix, until someone rotates the phone and is counted twice. To choose well, you need to know what an effect is tied to and what makes it start again.
 
-- an effect that captures a stale callback because it should not restart but did not use `rememberUpdatedState`;
-- an effect that restarts on every state emission because it was keyed on the wrong thing;
-- a coroutine launched straight from the composable body that runs on every recomposition;
+A side effect is anything a composable does that is visible outside its own output: starting a coroutine, registering a listener, logging analytics, navigating, showing a snackbar. Composable bodies must not do this directly, because Compose gives no guarantee about how often, in what order, or whether a composition's results are kept at all.
+
+Effect handlers are the controlled way. They run **after** a composition has been successfully applied, they are tied to the lifetime of a call site, and most have **keys** that decide when they restart.
+
+Interviewers like the other bugs in this family too:
+
+- an effect that captures a stale callback because it did not use `rememberUpdatedState`;
+- a coroutine launched straight from the composable body, on every recomposition;
 - navigation triggered from state that fires again after returning to the screen;
 - a listener registered in `remember` that is never unregistered.
 
-A senior answer explains the mechanism (effects are `RememberObserver` objects stored in the slot table), not just the API list, and knows where the boundary with the ViewModel lies: effects connect composition to the outside world; business logic still belongs in the ViewModel.
+A senior answer explains the mechanism (effects are `RememberObserver` objects stored in the slot table) and the boundary with the ViewModel: effects connect composition to the outside world; business logic still belongs in the ViewModel.
 
 ## How it works under the hood
 

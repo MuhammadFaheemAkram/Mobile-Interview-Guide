@@ -7,11 +7,21 @@ tags: [android, kotlin, workmanager, background-work, jobscheduler, doze, corout
 
 ## Overview
 
+A two-star review says: "My 08:00 pill reminder came at 08:35 on Monday. On Tuesday it came when I picked up the phone."
+
+```kotlin
+val reminder = PeriodicWorkRequestBuilder<ReminderWorker>(1, TimeUnit.DAYS)
+    .setInitialDelay(untilEight)
+    .build()
+```
+
+The developer cannot reproduce it. On their desk the reminder comes at almost exactly 08:00 every day, because the test phone is plugged into a USB cable. A phone that lies still on a bedside table, unplugged and with the screen off, enters Doze, and WorkManager's jobs wait for the next maintenance window. The next day is counted from the last run, so one late morning also delays the following one. The code does what WorkManager promises: the work runs. A time was never part of the promise.
+
 WorkManager is the Jetpack library for **persistent, deferrable, guaranteed** background work: work that must eventually run even if the user leaves the app, the process dies or the phone reboots. You describe the work (a `Worker` class), its conditions (constraints such as "on unmetered network"), and its policy (unique, chained, periodic, expedited). WorkManager stores that description in its own database and hands it to the platform scheduler, which is `JobScheduler` on every API level WorkManager now supports.
 
-It is not a thread pool and not a way to "keep the app alive". It does not run work at an exact time, and it does not bypass Doze or standby buckets: it is the polite citizen that the platform's power management is built around.
+It is not a thread pool and not a way to "keep the app alive", and it does not bypass Doze or standby buckets: the platform's power management is built around work that can wait.
 
-Interviewers ask about it for three reasons. First, background execution is the area where Android differs most from iOS and from a naive mental model, and a decade of restrictions (Doze, App Standby Buckets, background service limits, FGS start limits, job quotas) has made "just start a service" wrong. Second, WorkManager is the default answer for sync, uploads, outboxes and cleanup, so candidates are expected to know its semantics: what survives what, how retries and unique work behave, what periodic work cannot do. Third, at senior level the question becomes design: pick the right mechanism for each feature, keep work idempotent, observe it in production and test it.
+Interviewers ask about it for three reasons. First, a decade of restrictions (Doze, App Standby Buckets, background service limits, FGS start limits, job quotas) has made "just start a service" wrong. Second, WorkManager is the default answer for sync, uploads, outboxes and cleanup, so you are expected to know what survives what and how retries, unique work and periodic work behave. Third, at senior level the question becomes design: pick the right mechanism for each feature, keep work idempotent, observe it in production and test it.
 
 Neighbouring topics own the rest: typed foreground services in depth are in Services & Foreground Services, `CoroutineWorker` as one coroutine scope among many in Coroutines on Android, the outbox pattern in Offline-First & Sync, and battery profiling in Memory, Battery & Network Performance.
 

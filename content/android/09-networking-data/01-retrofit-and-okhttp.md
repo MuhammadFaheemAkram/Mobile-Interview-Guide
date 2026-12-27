@@ -7,13 +7,23 @@ tags: [android, kotlin, networking, retrofit, okhttp, interceptors, http, corout
 
 ## Overview
 
-Retrofit and OkHttp are the default HTTP stack on Android. **OkHttp** is the HTTP client: it owns sockets, TLS, HTTP/1.1 and HTTP/2, connection pooling, caching, redirects, retries on connection failure and the **interceptor chain**. **Retrofit** sits on top: you declare an interface with annotations (`@GET`, `@Path`, `@Body`), and Retrofit generates an implementation at runtime that builds OkHttp `Request`s, converts bodies with a converter (kotlinx.serialization, Moshi, Gson) and adapts the result to the return type you declared (a `suspend` function, `Call<T>`, `Response<T>`, RxJava types, or a custom adapter's type).
+Every morning the app asks the same customers to sign in again. The auth server's log shows why:
 
-Interviewers ask about this stack in nearly every Android loop because it is where theory meets production. The basic questions check that you can define a service and handle errors. The senior questions go under the hood: how does an interface become an implementation (dynamic proxies), what is the order of interceptors, why do application and network interceptors see different things, what limits concurrency (the dispatcher's 64 and 5), how do you refresh an expired token when ten requests fail at once without refreshing ten times or deadlocking, and what happens to a request when the coroutine that started it is cancelled.
+```text
+08:02:11.210  POST /auth/refresh  token=A  200  issued B
+08:02:11.214  POST /auth/refresh  token=A  401  A was already used
+08:02:11.214  session revoked
+```
 
-Current versions, December 2026: Retrofit **3.0** (May 2025) moved from OkHttp 3.14 to OkHttp 4.12, so Retrofit now brings a transitive Kotlin dependency; its API is the same as 2.x. OkHttp **5** has been stable since July 2025 (separate JVM and Android artifacts, `mockwebserver3`, Happy Eyeballs, a Kotlin `Request` constructor, and in later 5.x releases the `QUERY` method, Zstandard support and `Request.toCurl()`). Many apps declare OkHttp 5 explicitly next to Retrofit 3; check the OkHttp changelog for any API your code relies on.
+The home screen sends four requests. The access token expired overnight, so all four get a 401, and each one starts its own refresh. This server accepts a refresh token once and treats a second use as theft. Four correct requests signed the user out. Something in the client has to let one call refresh and make the others wait for its result.
 
-Ktor client and serialisation choices are in Ktor Client & kotlinx.serialization, error modelling and app-level caching in API Layer Design, Errors & Caching, and pinning and the network security config in depth in Android Security.
+Retrofit and OkHttp are the default HTTP stack on Android. **OkHttp** is the HTTP client: it owns sockets, TLS, HTTP/1.1 and HTTP/2, connection pooling, caching, redirects, retries on connection failure and the **interceptor chain**. **Retrofit** sits on top: you declare an annotated interface, and Retrofit generates an implementation at runtime that builds OkHttp `Request`s, converts bodies (kotlinx.serialization, Moshi, Gson) and adapts the result to the return type you declared (a `suspend` function, `Call<T>`, `Response<T>`, RxJava types or your own).
+
+Senior questions go under the hood: how an interface becomes an implementation, why application and network interceptors see different things, what limits concurrency (the dispatcher's 64 and 5), and what happens to a request when its coroutine is cancelled.
+
+Current versions, December 2026: Retrofit **3.0** (May 2025) moved from OkHttp 3.14 to 4.12, so it brings a transitive Kotlin dependency; its API is the same as 2.x. OkHttp **5** has been stable since July 2025 (separate JVM and Android artifacts, `mockwebserver3`, Happy Eyeballs, a Kotlin `Request` constructor, and later the `QUERY` method, Zstandard and `Request.toCurl()`). Many apps declare OkHttp 5 next to Retrofit 3; check its changelog for APIs you rely on.
+
+Neighbouring topics: Ktor Client & kotlinx.serialization, API Layer Design, Errors & Caching, and Android Security for pinning.
 
 ## How it works under the hood
 

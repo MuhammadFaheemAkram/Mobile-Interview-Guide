@@ -7,11 +7,23 @@ tags: [android, kotlin, coroutines, stateflow, sharedflow, statein, sharein, eve
 
 ## Overview
 
-A cold `Flow` runs its producer once per collector and stops when the collector stops. Apps also need streams that exist **independently** of who is listening: the current UI state of a screen, the logged-in user, a stream of push events. Those are **hot flows**.
+Type a wrong PIN and a message appears. Type another wrong PIN and nothing happens, so people tap the button again and report that it is broken.
 
-kotlinx.coroutines has two hot flow types. `SharedFlow` broadcasts values to every active collector, with a configurable replay cache and buffer. `StateFlow` is a specialised `SharedFlow` that always has exactly one current value, skips equal values and gives late collectors the latest value at once. Two operators turn cold flows into hot ones: `stateIn` and `shareIn`, controlled by a `SharingStarted` policy.
+```kotlin
+val error = MutableStateFlow<String?>(null)
 
-This is the core of modern Android state management: the ViewModel exposes a `StateFlow<UiState>`, the UI collects it with lifecycle awareness. Interviewers probe the details because they cause real bugs: why `WhileSubscribed(5000)`, why `tryEmit` returns `false`, why a value set twice is only delivered once, why `_state.value = _state.value.copy(...)` loses updates under concurrency, and how to model "show a snackbar once".
+fun submit(pin: String) {
+    if (!vault.accepts(pin)) error.value = "Wrong PIN"
+}
+```
+
+The unit test passes, because after each attempt `error.value` is "Wrong PIN". The screen collects the flow, and a `StateFlow` does not deliver a value that equals the current one. It answers "what is true now?", and the second mistake changed nothing about that. The page returns to this question under **one-off events**.
+
+A cold `Flow` runs its producer once per collector and stops when the collector stops. **Hot flows** exist **independently** of who is listening: the UI state of a screen, the logged-in user, a stream of push events.
+
+kotlinx.coroutines has two. `SharedFlow` broadcasts values to every active collector, with a configurable replay cache and buffer. `StateFlow` is a specialised `SharedFlow` that always has exactly one current value, skips equal values and gives late collectors the latest value at once. `stateIn` and `shareIn` turn cold flows into hot ones, controlled by a `SharingStarted` policy.
+
+In modern Android the ViewModel exposes a `StateFlow<UiState>` and the UI collects it with lifecycle awareness. Interviewers ask why `WhileSubscribed(5000)`, why `tryEmit` returns `false`, and why `_state.value = _state.value.copy(...)` loses updates under concurrency.
 
 ## How it works under the hood
 

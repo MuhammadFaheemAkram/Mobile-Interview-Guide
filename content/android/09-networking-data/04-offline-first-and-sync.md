@@ -7,13 +7,22 @@ tags: [android, kotlin, offline-first, sync, room, workmanager, outbox, conflict
 
 ## Overview
 
-An **offline-first** app performs its core functions without a network connection. Its local database is the **single source of truth**: the UI only ever reads from it, network responses are written into it, and user changes are written to it first and pushed to the server later. The network becomes a way of keeping the local copy up to date, not something every screen waits on.
+A couple share a shopping list. One of them has set the phone's clock a day ahead to collect a bonus in a game, and then adds "milk". The other changes it to "oat milk". After the next sync it says "milk" again, on both phones, all day long.
 
-Google's architecture guidance makes this the recommended shape for the data layer, and Now in Android is the reference sample. It is also one of the most common senior interview themes, because it combines everything: Room and `Flow`, WorkManager and background limits, API contracts, idempotency, conflict resolution, and UX for "saved but not yet synced".
+```kotlin
+fun resolve(local: Item, remote: Item) =
+    if (local.editedAt >= remote.editedAt) local else remote
+```
 
-Interviewers ask questions such as: "The user edits a note on the subway. What happens, step by step, until the server has it?", "Two devices edit the same record offline. Who wins?", "How do you sync 50,000 records without downloading everything every time?", and "How would you test this?". A good answer separates the read path, the write path and synchronisation, and is explicit about the consistency the product needs.
+The rule is "the last edit wins", but `editedAt` comes from the phone that made the edit. A phone whose clock already shows tomorrow always looks like the last editor. Nothing fails and nothing is logged; one person's changes just disappear. What should decide instead of the clock is a question for you and the backend team.
 
-Related topics: Room and WorkManager mechanics live in section 08, the network-side contracts (idempotency keys, ETags, pagination) in the previous topic, and the full offline notes case study in section 16.
+An **offline-first** app performs its core functions without a network connection. Its local database is the **single source of truth**: the UI only ever reads from it, network responses are written into it, and user changes are written to it first and pushed to the server later. The network keeps the local copy up to date, and no screen waits on it.
+
+Google's architecture guidance recommends this shape for the data layer, and Now in Android is the reference sample. It is a common senior interview theme because it combines Room and `Flow`, WorkManager and background limits, API contracts, idempotency, conflict resolution, and UX for "saved but not yet synced".
+
+Expect "The user edits a note on the subway. What happens, step by step, until the server has it?" and "How do you sync 50,000 records without downloading everything every time?". A good answer separates the read path, the write path and synchronisation, and is explicit about the consistency the product needs.
+
+Room and WorkManager mechanics live in section 08, the network-side contracts (idempotency keys, ETags, pagination) in the previous topic, and the full offline notes case study in section 16.
 
 ## How it works under the hood
 

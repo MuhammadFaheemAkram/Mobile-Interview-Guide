@@ -7,11 +7,24 @@ tags: [android, kotlin, dependency-injection, dagger, hilt, ksp, scopes, multibi
 
 ## Overview
 
-**Dagger** is a compile-time dependency injection framework. You describe bindings with annotations; an annotation processor (KSP or kapt) validates the whole graph during the build and generates plain Kotlin-compatible Java code that calls constructors directly. There is no reflection and no lookup at runtime.
+The product screen says "Added to cart", and the badge in the toolbar still shows 0. Both ViewModels get the same class from Hilt, so a developer logs the object behind each one:
+
+```text
+CartStore@4f1a  add(coffee)  items=1
+CartStore@9c02  badge        items=0
+```
+
+```kotlin
+class CartStore @Inject constructor() { /* a MutableStateFlow of items */ }
+```
+
+There are two carts. Without a scope annotation, Hilt builds a new `CartStore` for every request, and the build is green because nothing is missing. `@Singleton` on the class repairs the badge. Then comes the interview question: single inside what?
+
+**Dagger** is a compile-time dependency injection framework. You describe bindings with annotations; an annotation processor (KSP or kapt) validates the whole graph during the build and generates plain Java code that calls constructors directly. There is no reflection and no lookup at runtime.
 
 **Hilt** is Dagger with Android conventions on top: a fixed set of components that match Android lifecycles, a Gradle plugin that rewrites your Activities and Fragments so they can be injected, automatic aggregation of modules from every Gradle module, and Jetpack integrations for ViewModels, WorkManager and testing. It is the DI framework Google's Android guidance recommends, and most Android job descriptions that mention DI mean Hilt.
 
-Interviewers use this topic to separate people who copy annotations from people who understand the graph. Typical probes: `@Provides` versus `@Binds` and why one is cheaper; what a scope annotation actually does; subcomponents versus component dependencies; why `@Singleton` on a class sometimes does nothing; how Hilt injects an Activity it does not construct; how you replace a module in a test; and how to read a `[Dagger/MissingBinding]` error.
+Other typical probes: `@Provides` versus `@Binds` and why one is cheaper; subcomponents versus component dependencies; how Hilt injects an Activity it does not construct; how you replace a module in a test; and how to read a `[Dagger/MissingBinding]` error.
 
 The principles behind DI (constructor injection, scopes as lifetimes, composition root) are in "Dependency Injection Principles". Koin, Metro and choosing between frameworks are in the next page.
 

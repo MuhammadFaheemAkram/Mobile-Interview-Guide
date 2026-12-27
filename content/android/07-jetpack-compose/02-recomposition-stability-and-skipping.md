@@ -7,18 +7,31 @@ tags: [android, kotlin, compose, recomposition, stability, strong-skipping, perf
 
 ## Overview
 
-Recomposition is Compose re-running composable functions so the UI matches new state. Skipping is Compose deciding that a composable's inputs have not changed, so its previous output can be reused without running it. Stability is the property of a type that tells the compiler whether "equal now" means "equal later", which is what makes skipping safe.
+Twelve football matches are on a live scores screen. One team scores, and Layout Inspector counts a recomposition for all twelve rows.
 
-Interviewers ask about this because it is where Compose performance problems come from, and because the rules changed. Before Kotlin 2.0.20, a single unstable parameter (a `List`, a class from a data module, a `var` property) made a composable impossible to skip, and teams spent weeks adding `@Immutable` and kotlinx immutable collections everywhere. Strong skipping mode, on by default since Kotlin 2.0.20 (the Compose compiler has shipped with Kotlin since 2.0.0), made every restartable composable skippable and memoized lambdas automatically. Many interview answers in circulation are still pre-2024 answers.
+```kotlin
+// :core:model, a module without the Compose compiler
+data class Match(val id: Long, val teams: String, val score: String)
 
-A senior answer separates three questions that people blur together:
+// :feature:scores, gets a new list from the socket after every goal
+@Composable
+fun MatchRow(match: Match) { /* ... */ }
+```
 
-- **What invalidates a scope?** A snapshot state write that a scope read, a new parameter value from a parent, a `CompositionLocal` change.
-- **Can the invalidated function skip?** That depends on whether it is restartable and skippable, and on how its parameters compare (`equals` for stable types, `===` for unstable ones under strong skipping).
-- **Does it matter?** Recomposition is only one of three phases. Many "too much recomposition" problems are better fixed by deferring a read to layout or draw, and many "unstable" warnings cost nothing at all.
+Eleven matches are equal to the old ones, and strong skipping is on, so why did their rows run? Because Compose did not call `equals`. It cannot trust a class that its compiler never saw, so it compared instances with `===`, and every match was a new object.
+
+Recomposition is Compose re-running composable functions so the UI matches new state. Skipping is reusing a composable's previous output because its inputs have not changed. Stability is the property of a type that tells the compiler whether "equal now" means "equal later", which makes skipping safe.
+
+The rules changed. Before Kotlin 2.0.20, a single unstable parameter (a `List`, a class from a data module, a `var` property) made a composable impossible to skip. Strong skipping mode, on by default since then (the Compose compiler has shipped with Kotlin since 2.0.0), made every restartable composable skippable and memoized lambdas automatically. Many interview answers in circulation are older than that.
+
+A senior answer separates three questions:
+
+- **What invalidates a scope?** A write to snapshot state that it read, a new parameter value, a `CompositionLocal` change.
+- **Can the invalidated function skip?** That depends on whether it is restartable, and on how its parameters compare.
+- **Does it matter?** Many "too much recomposition" problems are better fixed by deferring a read to layout or draw, and many "unstable" warnings cost nothing.
 
 > [!NOTE]
-> This page assumes the runtime basics from the Compose mental model topic: the compiler plugin, the `Composer` parameter, groups, the slot table and positional memoization. Snapshot internals are covered in the state topic and effects in the side effects topic; here we only use them.
+> This page assumes the runtime basics from the Compose mental model topic. Snapshot internals are covered in the state topic and effects in the side effects topic.
 
 ## How it works under the hood
 

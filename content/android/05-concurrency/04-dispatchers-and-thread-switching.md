@@ -7,19 +7,30 @@ tags: [android, kotlin, coroutines, dispatchers, withContext, limitedParallelism
 
 ## Overview
 
+A chat server needs photos one at a time, in the order the user picked them. The Android developer says the app does exactly that:
+
+```kotlin
+private val oneByOne = Dispatchers.IO.limitedParallelism(1)
+
+photos.forEach { photo ->
+    scope.launch(oneByOne) { api.upload(photo) }
+}
+```
+
+The backend developer opens the server log: five uploads at once, and photo 4 finished before photo 1. The dispatcher did its job. It runs one piece of code at a time, but `api.upload` is a suspending Retrofit call. While it waits for the server it occupies no thread, so the next coroutine starts. Only OkHttp's own limit of five calls per host stopped the rest.
+
 A coroutine does not own a thread. Each time it resumes after a suspension, something has to decide **which thread runs the next piece of the state machine**. That something is the `ContinuationInterceptor` in the coroutine context, and in practice it is always a `CoroutineDispatcher`.
 
-kotlinx.coroutines ships five you use daily: `Dispatchers.Default` for CPU work, `Dispatchers.IO` for blocking I/O, `Dispatchers.Main` and `Dispatchers.Main.immediate` for the UI thread, and `Dispatchers.Unconfined` for special cases. On top of them you build your own with `limitedParallelism` or from a Java `Executor`. You move between them with `withContext`, and for flows with `flowOn`.
+kotlinx.coroutines ships five you use daily: `Dispatchers.Default` for CPU work, `Dispatchers.IO` for blocking I/O, `Dispatchers.Main` and `Dispatchers.Main.immediate` for the UI thread, and `Dispatchers.Unconfined` for special cases. You build your own with `limitedParallelism` or from a Java `Executor`. You move between them with `withContext`, and for flows with `flowOn`.
 
-Interviewers ask about dispatchers because the answers expose whether you understand the runtime or just the API. Typical probes:
+Interviewers ask about dispatchers to see whether you understand the runtime or just the API:
 
 - "Does `withContext(Dispatchers.IO)` from `Dispatchers.Default` switch threads?" (Usually not.)
-- "What is the difference between `Main` and `Main.immediate`, and which one does `viewModelScope` use?"
-- "Why is `Dispatchers.IO` limited to 64, and how do you get more without starving it?"
-- "Who is responsible for switching to a background thread: the ViewModel or the repository?"
+- "Which of `Main` and `Main.immediate` does `viewModelScope` use, and what is the difference?"
+- "Who switches to a background thread: the ViewModel or the repository?"
 - "How do you test code that hard-codes `Dispatchers.IO`?"
 
-Senior interviews add design questions: confining a non-thread-safe SDK, bounding concurrency against a rate-limited backend, and keeping the main thread free in a large codebase where hundreds of engineers write suspend functions.
+Senior interviews add design questions: confining a non-thread-safe SDK, bounding concurrency against a rate-limited backend, and keeping the main thread free in a large codebase.
 
 ## How it works under the hood
 

@@ -7,18 +7,32 @@ tags: [android, kotlin, architecture, mvi, udf, compose, state-management, state
 
 ## Overview
 
-**Unidirectional data flow (UDF)** is one rule: state flows down, events flow up. A state holder (usually a ViewModel) owns the screen state and exposes it as a read-only stream. The UI renders that state and sends user events back up. The UI never mutates state directly, so there is exactly one place where state changes and one direction in which data travels.
+Support forwards a screenshot: twelve flights in a list, and above them the words "No flights found". Nobody on the team can reproduce it.
 
-**MVI (Model, View, Intent)** is a stricter form of UDF borrowed from Cycle.js, Redux and the Elm architecture. It adds three conventions on top:
+```kotlin
+fun search(day: LocalDate) = viewModelScope.launch {
+    message.value = null
+    loading.value = true
+    flights.value = api.search(day)
+    if (flights.value.isEmpty()) message.value = "No flights found"
+    loading.value = false
+}
+```
 
-1. Every user action and every external signal is an **intent** (a value of a sealed type), sent through one entry point.
+The traveller tapped 14 May, then quickly 15 May. Both searches ran. The first found nothing and set the message, after the second had already cleared it. Then the second delivered twelve flights. Three separate flows allowed a screen that makes no sense. With one state object that holds either a list or "nothing found", both cannot be on screen together. What to do with the older search is a separate decision, and this page covers it too.
+
+**Unidirectional data flow (UDF)** is one rule: state flows down, events flow up. A state holder (usually a ViewModel) owns the screen state and exposes it as a read-only stream. The UI renders it and sends user events back up. There is exactly one place where state changes.
+
+**MVI (Model, View, Intent)** is a stricter form of UDF borrowed from Cycle.js, Redux and the Elm architecture. It adds three conventions:
+
+1. Every user action and external signal is an **intent** (a value of a sealed type), sent through one entry point.
 2. State changes happen in a **reducer**: a pure function `(State, Change) -> State`.
-3. Work that is not a state change (network calls, navigation, analytics, toasts) is a **side effect**, handled outside the reducer.
+3. Work that is not a state change (network calls, navigation, analytics) is a **side effect**, handled outside the reducer.
 
-Google's own guidance for Android is UDF, not MVI by name. A ViewModel exposing one `StateFlow<UiState>` and public functions like `onRefresh()` is UDF. Interviewers ask about MVI because it separates people who copied a template from people who understand **why** a single immutable state and a pure reducer matter: reproducibility, testability, no inconsistent intermediate states, and a clean fit with Compose. Senior interviews then probe the hard parts: one-off events, concurrency between intents, giant state classes and when MVI is ceremony.
+Google's own guidance is UDF, not MVI by name: a ViewModel exposing one `StateFlow<UiState>` and functions like `onRefresh()` is UDF. Interviewers want to hear **why** a single immutable state and a pure reducer matter. Then they probe the hard parts: one-off events, concurrency between intents, giant state classes and when MVI is ceremony.
 
 > [!NOTE]
-> This page owns UDF and MVI. MVVM, UI state modelling basics and the history of MVP are in **MVC, MVP & MVVM**. StateFlow and Channel mechanics are in **StateFlow, SharedFlow & Hot Flows** and **Channels, Select & Producers**. Layering (UI, domain, data) is in **Clean Architecture & Modern App Architecture**.
+> MVVM, UI state modelling basics and the history of MVP are in **MVC, MVP & MVVM**. StateFlow and Channel mechanics are in **StateFlow, SharedFlow & Hot Flows** and **Channels, Select & Producers**. Layering is in **Clean Architecture & Modern App Architecture**.
 
 ## How it works under the hood
 

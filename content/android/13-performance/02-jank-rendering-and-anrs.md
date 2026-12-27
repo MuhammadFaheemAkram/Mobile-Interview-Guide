@@ -7,17 +7,28 @@ tags: [android, kotlin, performance, jank, perfetto, jankstats, anr, strictmode,
 
 ## Overview
 
+"Please use `apply()` here, `commit()` blocks the main thread." The review comment was correct, and the change was merged. Two releases later, Play Console shows ANRs from people who were leaving the settings screen:
+
+```text
+at android.app.SharedPreferencesImpl.writeToFile
+...
+at android.app.QueuedWork.waitToFinish
+at android.app.ActivityThread.handleStopActivity
+```
+
+`apply()` queues the disk write and returns at once. But when an activity stops, the framework makes the main thread finish every write that is still queued. With a large file on slow storage, that takes seconds, and the next tap gets no answer. Could you name the cause from those three frames?
+
 Jank and ANRs are the same problem at two scales. A frame that misses its deadline by 10 ms is a stutter. A main thread that does not respond to input for 5 seconds is an ANR, a dialog and a hit to Play visibility. Both come from work on the wrong thread, work that is too expensive, or a thread that waits for something it should not.
 
-The rendering pipeline topic explains Choreographer, RenderThread, display lists and SurfaceFlinger. The main thread topic explains Looper, MessageQueue and why blocking it causes ANRs. The Compose performance topic covers recomposition and state reads. This topic is about **diagnosis and production practice**:
+Choreographer, RenderThread and SurfaceFlinger are explained in the rendering pipeline topic, Looper and MessageQueue in the main thread topic, and recomposition in the Compose performance topic. This topic is about **diagnosis and production practice**:
 
 - How frame timing is defined and measured, in the lab and in the field.
 - How to read a Perfetto trace for a janky frame and name the cause.
 - The common jank causes in Views and Compose, and how to tell them apart.
-- Every ANR type, its threshold, what the system does when it fires, and how to read the trace it leaves.
+- Every ANR type, its threshold, what the system does when it fires, and how to read the trace.
 - How Play vitals counts ANRs and slow rendering, and how a team keeps both down.
 
-Interviewers at senior level rarely ask "what is an ANR". They hand you a trace or a symptom ("ANR rate doubled on one device model after the last release") and watch how you reason.
+Senior interviewers rarely ask "what is an ANR". They hand you a trace or a symptom ("ANR rate doubled on one device model after the last release") and watch how you reason.
 
 ## How it works under the hood
 

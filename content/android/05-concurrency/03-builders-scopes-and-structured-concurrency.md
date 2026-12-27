@@ -7,17 +7,36 @@ tags: [android, kotlin, coroutines, structured-concurrency, coroutinescope, job,
 
 ## Overview
 
-**Structured concurrency** is the rule that every coroutine is started inside a **scope**, becomes a **child** of that scope's `Job`, and cannot outlive it. When a scope is cancelled, all its children are cancelled. When a scope function such as `coroutineScope {}` returns, every coroutine started inside it has finished. When a child fails, the failure is not lost: it travels up to the parent.
+The log looked like good news: a full photo backup in under a second.
 
-On Android this rule is the reason coroutines are safer than the Handler callbacks, AsyncTasks and Rx subscriptions that came before. `viewModelScope` cancels everything a ViewModel started when the ViewModel is cleared; `lifecycleScope` cancels on `DESTROYED`; a Compose `rememberCoroutineScope()` cancels when the composable leaves the composition. Nothing has to be remembered and disposed by hand.
+```text
+14:02:07.112  Backup started, 240 photos
+14:02:07.127  Backup finished
+```
 
-Interviewers probe this area in three ways:
+At that moment not one photo had reached the server.
 
-- **Semantics**: the difference between `launch`, `async`, `runBlocking`, `withContext`, `coroutineScope` and `supervisorScope`, and what happens to siblings when one child fails.
-- **Design**: which scope owns which work. Work that must survive a screen (saving a draft, an upload) cannot live in `viewModelScope`; work tied to a screen must not live in an application scope.
-- **Anti-patterns**: `GlobalScope`, `launch(Job())`, `launch(SupervisorJob())` inside `viewModelScope`, `runBlocking` on the main thread, `async { }.await()` immediately. Since kotlinx.coroutines 1.11, passing a `Job` to `launch`, `async` or `produce` is deprecated and gives a compiler warning.
+```kotlin
+suspend fun backUp(photos: List<Photo>) {
+    CoroutineScope(Dispatchers.IO).launch {
+        photos.forEach { api.upload(it) }
+    }
+}
+```
 
-Cancellation details and exception handling each have their own topic in this section (Jobs, Cancellation & Timeouts, and Exception Handling & Supervision). This page is about the tree: who creates coroutines, who owns them, and how their lifetimes nest.
+The function is `suspend`, so the caller believes that it returns when the work is done. But `launch` started the uploads in a scope that nobody else knows, and `backUp` returned at once. Cancelling the caller does not stop the uploads either. With `coroutineScope { }` in place of `CoroutineScope(...)`, both problems disappear. The two names differ by one capital letter, and it decides who owns the work.
+
+**Structured concurrency** is the rule that every coroutine is started inside a **scope**, becomes a **child** of that scope's `Job`, and cannot outlive it. When a scope is cancelled, all its children are cancelled. When a scope function such as `coroutineScope {}` returns, every coroutine started inside it has finished. When a child fails, the failure travels up to the parent.
+
+On Android, `viewModelScope` cancels everything a ViewModel started when the ViewModel is cleared; `lifecycleScope` cancels on `DESTROYED`; a Compose `rememberCoroutineScope()` cancels when the composable leaves the composition. Nothing has to be disposed by hand.
+
+Interviewers probe three areas:
+
+- **Semantics**: how `launch`, `async`, `runBlocking`, `withContext`, `coroutineScope` and `supervisorScope` differ, and what happens to siblings when one child fails.
+- **Design**: which scope owns which work. Work that must survive a screen (saving a draft, an upload) cannot live in `viewModelScope`.
+- **Anti-patterns**: `GlobalScope`, `runBlocking` on the main thread, and `launch(Job())`. Since kotlinx.coroutines 1.11, passing a `Job` to `launch`, `async` or `produce` is deprecated and gives a compiler warning.
+
+Cancellation and exception handling have their own topics in this section (Jobs, Cancellation & Timeouts, and Exception Handling & Supervision). This page is about the tree: who creates coroutines, who owns them, and how their lifetimes nest.
 
 ## How it works under the hood
 

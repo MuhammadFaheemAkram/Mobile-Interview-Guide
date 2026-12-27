@@ -7,13 +7,30 @@ tags: [android, kotlin, compose, state, snapshots, state-hoisting, remember, vie
 
 ## Overview
 
-Compose UI is a function of state. When state changes, Compose re-runs the functions that read it. That one sentence hides three separate systems, and senior interviews probe each of them:
+On the packing screen of a travel app, tapping Passport, Charger and Towel seems to do nothing. Then the traveller types one letter in the search field, and all three appear in the list at once.
 
-- **Observable state.** `mutableStateOf` and friends are not plain variables. They are snapshot state objects that record reads and writes, which is how Compose knows which scopes to recompose.
-- **Memory across recompositions and beyond.** `remember` keeps a value while a call site stays in the composition. `rememberSaveable` survives activity recreation and process death by going through the saved instance state `Bundle`. `retain` (Compose 1.10) keeps the same object across configuration changes without serialising it. A ViewModel lives longer than all of them.
-- **Ownership.** State hoisting decides which composable or class owns a value and which ones only display it. This is architecture, and it is where most real bugs come from: state that resets on rotation, two sources of truth that drift apart, a ViewModel full of scroll positions.
+```kotlin
+var query by remember { mutableStateOf("") }
+val packed by remember { mutableStateOf(mutableListOf<String>()) }
 
-Interviewers ask about snapshots because they explain behaviour that otherwise looks magical: why writing state from a background thread is safe, why `count++` from two threads can lose updates, why `derivedStateOf` reduces recompositions, and why reading a `StateFlow.value` in a composable never updates the screen.
+Column {
+    TextField(query, onValueChange = { query = it })
+    matches(query).forEach { name ->
+        TextButton(onClick = { packed.add(name) }) { Text(name) }
+    }
+    Text("In your bag: ${packed.joinToString()}")
+}
+```
+
+The three taps did work. `packed.add` changed the content of an ordinary list, and Compose watches the `MutableState` around it, which still held the same list. The letter wrote to `query`, the function ran again, and only then was the new content read. So what exactly counts as a change?
+
+Compose UI is a function of state: when state changes, Compose re-runs the functions that read it. Behind that sentence are three separate systems:
+
+- **Observable state.** `mutableStateOf` and friends create snapshot state objects that record reads and writes, which is how Compose knows which scopes to recompose.
+- **Memory across recompositions and beyond.** `remember` keeps a value while a call site stays in the composition. `retain` (Compose 1.10) keeps the same object across configuration changes. `rememberSaveable` survives activity recreation and process death by going through the saved instance state `Bundle`. A ViewModel holds state outside the composition.
+- **Ownership.** State hoisting decides which composable or class owns a value and which ones only display it. Mistakes here give you two sources of truth that drift apart, or a ViewModel full of scroll positions.
+
+Senior interviews ask about snapshots because they explain why writing state from a background thread is safe, why `count++` from two threads can still lose updates, and why reading a `StateFlow.value` in a composable never updates the screen.
 
 ## How it works under the hood
 

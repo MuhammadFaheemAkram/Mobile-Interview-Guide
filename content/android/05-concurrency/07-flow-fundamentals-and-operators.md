@@ -7,11 +7,24 @@ tags: [android, kotlin, coroutines, flow, operators, backpressure, flowon]
 
 ## Overview
 
-`Flow<T>` is Kotlin's asynchronous stream: a sequence of values produced by suspending code and consumed by suspending code. It is the reactive layer of modern Android. Room DAOs return `Flow`, DataStore exposes `Flow`, repositories expose `Flow`, and ViewModels turn those into UI state.
+The title updates, the list stays empty, and there is no error anywhere. Each flow works when it is tried alone.
+
+```kotlin
+lifecycleScope.launch {
+    repeatOnLifecycle(Lifecycle.State.STARTED) {
+        viewModel.title.collect { toolbar.title = it }
+        viewModel.orders.collect { adapter.submitList(it) }
+    }
+}
+```
+
+It looks like two subscriptions. But `collect` is an ordinary suspend function: it returns when the flow ends, and a flow of screen state never ends. The second line is never reached. Each `collect` needs its own `launch`. If you came from RxJava, where `subscribe` returns at once, this is the habit to unlearn.
+
+`Flow<T>` is Kotlin's asynchronous stream: a sequence of values produced by suspending code and consumed by suspending code. Room DAOs, DataStore and repositories expose `Flow`, and ViewModels turn those into UI state.
 
 A plain `Flow` is **cold**: nothing runs until a terminal operator such as `collect` is called, and every collector runs the producer from the start. It is also **sequential** by default: one value travels through the whole operator chain before the next is produced, in one coroutine, with no threads or queues involved unless you add them.
 
-Interviewers use Flow to test whether you understand the mechanism rather than the operator list. Typical probes: why `withContext` inside `flow {}` crashes, where `flowOn` applies, what `catch` does and does not catch, the difference between `flatMapLatest`, `flatMapMerge` and `flatMapConcat`, why `combine` emits nothing for a while, and how a slow collector affects a fast producer. Hot flows (`StateFlow`, `SharedFlow`, `stateIn`) are covered in the next topic; channels in the one after it.
+Interviewers test the mechanism more than the operator list: why `withContext` inside `flow {}` crashes, what `catch` does and does not catch, how `flatMapLatest`, `flatMapMerge` and `flatMapConcat` differ, why `combine` emits nothing for a while, and how a slow collector affects a fast producer. Hot flows (`StateFlow`, `SharedFlow`, `stateIn`) are covered in the next topic; channels in the one after it.
 
 ## How it works under the hood
 

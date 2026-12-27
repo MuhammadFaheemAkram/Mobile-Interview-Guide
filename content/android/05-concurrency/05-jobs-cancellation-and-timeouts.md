@@ -7,19 +7,35 @@ tags: [android, kotlin, coroutines, job, cancellation, timeout, NonCancellable, 
 
 ## Overview
 
-Every coroutine has a `Job`: a handle with a lifecycle, a parent and children. Cancellation is how structured concurrency stops work nobody needs any more. When a user leaves a screen, `viewModelScope` is cancelled, every coroutine under it is cancelled, and network calls, database queries and timers stop.
+Tapping the filter "Open" and then quickly "Closed" shows "Could not load orders" for a moment. Then the right list appears. The server has no error in its log.
 
-The catch is that cancellation in Kotlin is **cooperative**. Calling `job.cancel()` does not stop a thread. It moves the job to a cancelling state and makes the next cancellable suspension point throw `CancellationException`. Code that never suspends, never checks, or catches that exception and carries on, keeps running.
+```kotlin
+fun onFilter(filter: Filter) {
+    loadJob?.cancel()
+    loadJob = viewModelScope.launch {
+        try {
+            _state.value = State.Loaded(repo.orders(filter))
+        } catch (e: Exception) {
+            _state.value = State.Error("Could not load orders")
+        }
+    }
+}
+```
 
-Interviewers use this topic to separate people who have used coroutines from people who have debugged them. Expect:
+The second tap cancels the first job. Inside that job, cancellation arrives as an exception, `CancellationException`, and `catch (e: Exception)` treats it like a failed request. A job that nobody needs any more has just written to the screen.
+
+Every coroutine has a `Job`: a handle with a lifecycle, a parent and children. Cancellation is how structured concurrency stops work nobody needs. When a user leaves a screen, `viewModelScope` is cancelled, and every coroutine under it with its network calls, database queries and timers.
+
+The catch is that cancellation in Kotlin is **cooperative**. Calling `job.cancel()` does not stop a thread. It moves the job to a cancelling state and makes the next cancellable suspension point throw. Code that never suspends, never checks, or catches that exception and carries on, keeps running.
+
+Expect questions such as:
 
 - "You call `cancel()` and the loop keeps running. Why?"
-- "What is wrong with `catch (e: Exception)` in a suspend function?"
 - "How do you call a suspend function in `finally` after cancellation?"
-- "What is the difference between `withTimeout` and `withTimeoutOrNull`, and what happens if `withTimeout` fires inside `launch`?"
+- "What happens if `withTimeout` fires inside `launch`?"
 - "How do you cancel a blocking socket read?"
 
-Senior candidates are expected to reason about resource safety under cancellation (leaks at the moment of cancellation), about `runCatching` swallowing cancellation across a codebase, and about how cancellation crosses into callback APIs, OkHttp and Java threads.
+Senior candidates are expected to reason about resource leaks at the moment of cancellation, about `runCatching` swallowing cancellation across a codebase, and about how cancellation crosses into callback APIs, OkHttp and Java threads.
 
 ## How it works under the hood
 

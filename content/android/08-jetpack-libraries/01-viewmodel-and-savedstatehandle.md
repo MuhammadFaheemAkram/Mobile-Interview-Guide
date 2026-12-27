@@ -7,15 +7,27 @@ tags: [android, kotlin, jetpack, viewmodel, savedstatehandle, lifecycle, process
 
 ## Overview
 
-`ViewModel` is the Jetpack class that holds screen state and business logic outside the UI, so that state survives configuration changes such as rotation, resizing and theme switches. `SavedStateHandle` is the key-value store attached to a ViewModel that survives something a ViewModel cannot: **system-initiated process death**.
+A school timetable has five tabs, Monday to Friday. The app opens on Monday, and every other tab shows Monday's lessons too.
 
-Almost every Android interview touches this topic, and the depth of the expected answer grows with seniority:
+```kotlin
+HorizontalPager(state = pagerState) { page ->
+    val vm: LessonsViewModel = viewModel { LessonsViewModel(days[page]) }
+    LessonList(vm.lessons)
+}
+```
 
-- Junior: "ViewModel survives rotation, use `viewModelScope`."
-- Mid-level: scoping (activity, fragment, navigation destination), factories, why not to hold a `Context`.
-- Senior: **how** it survives (the `ViewModelStore` retained across the activity's recreation), **when** it is cleared and in what order, `CreationExtras`, the exact boundary between ViewModel, `SavedStateHandle`, `rememberSaveable`, `retain` and persistent storage, process-death testing, and the newer pieces: Kotlin Multiplatform support, scoping to Navigation 3 entries and to arbitrary composables.
+The code reads as if each page builds its own ViewModel. In fact the block in braces ran once, for Monday. `viewModel()` first looks in a store that belongs to the whole screen, under a key made from the class name. Tuesday asked with the same key and received Monday's object. One argument, `key = "day-$page"`, separates the tabs, and then all five objects live as long as the screen. Could a single page own its ViewModel instead?
 
-The Architecture section (MVVM, MVI) owns how to model UI state and events inside a ViewModel. The Lifecycle topic owns `Lifecycle` itself and `LiveData`. Configuration changes and process death as platform behaviour are covered in Android Fundamentals. This page is about the mechanism and the API.
+`ViewModel` is the Jetpack class that holds screen state and logic outside the UI, so that it survives configuration changes such as rotation, resizing and theme switches. `SavedStateHandle` is the key-value store attached to a ViewModel that survives something a ViewModel cannot: **system-initiated process death**.
+
+"ViewModel survives rotation" is the junior answer. Senior interviews go on to:
+
+- **how** it survives: the `ViewModelStore` retained across the activity's recreation,
+- **when** it is cleared, and in what order,
+- the boundary between ViewModel, `SavedStateHandle`, `rememberSaveable`, `retain` and persistent storage,
+- newer pieces: Kotlin Multiplatform, and scoping to Navigation 3 entries and arbitrary composables.
+
+The Architecture section (MVVM, MVI) covers UI state and events inside a ViewModel, the Lifecycle topic covers `Lifecycle` and `LiveData`, and Android Fundamentals covers configuration changes and process death as platform behaviour. This page is about the mechanism and the API.
 
 ## How it works under the hood
 

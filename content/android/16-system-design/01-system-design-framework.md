@@ -7,11 +7,15 @@ tags: [android, kotlin, system-design, architecture, workmanager, fcm, room, mod
 
 ## Overview
 
-The **Android system design round** gives you a product prompt ("Design a chat app", "Design a news feed", "Design the driver app for ride-hailing") and 45 to 60 minutes. You design the **client**: modules, data flow, persistence, networking, realtime, push, background work, concurrency, performance, security and rollout, plus the **contract** with the backend. Nobody expects you to shard a database. They expect you to show that you can own a large Android surface end to end and explain what each decision costs.
+Twenty minutes into a design round, the diagram of the video app looks complete. The interviewer points at the upload arrow: "The user swipes your app away at 40 percent. What happens to the other 60?"
 
-The prompt changes; the skeleton does not. A strong answer clarifies the product, puts numbers on the constraints, agrees an API, draws a layered client with interfaces at the seams, traces one flow, then goes deep where the risk is. On Android the risk sits in places a web or backend engineer does not think about: **the process can be killed at any time and restored without your in-memory state**, **background execution is rationed by Doze, App Standby buckets and foreground service rules**, **thousands of device models and OEM battery managers behave differently**, **Google Play services may not exist on the device**, and **a shipped APK cannot be rolled back**, only replaced by a higher version code.
+The candidate says that the upload runs in `viewModelScope`, then falls silent, because that scope ends with the screen. An application-wide scope? That ends with the process. WorkManager keeps the request and runs it again later, but from which byte? If the server only accepts a whole file, the answer is byte zero. One swipe has reached the lifecycle, background work and the API contract, and it was predictable. A good structure brings you to it before the interviewer does.
 
-This page gives you that skeleton with time boxes, an Android reference architecture you can draw from memory, the standard building blocks with their real APIs and limits, the estimates that matter on a phone, how to argue trade-offs and scale a team, and the mistakes that cost a level. The case studies in this section apply it.
+The **Android system design round** gives you a product prompt ("Design a chat app", "Design the driver app for ride-hailing") and 45 to 60 minutes. You design the **client**: modules, data flow, persistence, networking, realtime, push, background work, concurrency, performance, security and rollout, plus the **contract** with the backend. Nobody expects you to shard a database.
+
+The prompt changes; the skeleton does not. A strong answer clarifies the product, puts numbers on the constraints, agrees an API, draws a layered client, traces one flow, then goes deep where the risk is. On Android the risk sits here: **the process can be killed at any time and restored without your in-memory state**, **background execution is rationed by Doze, App Standby buckets and foreground service rules**, **thousands of device models and OEM battery managers behave differently**, **Google Play services may not exist on the device**, and **a shipped APK cannot be rolled back**, only replaced by a higher version code.
+
+This page gives you that skeleton with time boxes, a reference architecture you can draw from memory, the building blocks with their real APIs and limits, the estimates that matter on a phone, how to argue trade-offs and scale a team, and the mistakes that cost a level. The case studies in this section apply it.
 
 ## How it works under the hood
 

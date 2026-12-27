@@ -7,9 +7,23 @@ tags: [android, kotlin, performance, startup, baseline-profiles, macrobenchmark,
 
 ## Overview
 
-Startup is the performance metric that product teams watch most closely, and the one where small engineering habits add up fastest. Every new SDK, every eager singleton and every synchronous read in the launch path costs a few milliseconds, and nobody notices until the cold start on a mid-range phone has drifted past two seconds.
+On the office Wi-Fi the app opens in one second. Customers with a weak signal wait four. The team adds a Baseline Profile, wins 200 ms, and the complaints continue. A trace shows the main thread asleep, inside this method:
 
-This topic treats startup as a performance engineering problem. The App Startup & Initialization topic already explains the launch pipeline, the App Startup library, the SplashScreen API and TTID versus TTFD; the ART, DEX & Compilation topic explains what profiles are and how ART uses them. Here the focus is on what a senior engineer does with that knowledge:
+```kotlin
+override fun onCreate() {                  // Application
+    super.onCreate()
+    CrashReporter.init(this)
+    PaymentSdk.init(this)                  // used on one screen
+    Experiments.init(this)
+    runBlocking { remoteConfig.fetch() }   // waits for the network
+}
+```
+
+A profile makes code run faster. It cannot shorten a wait. The last line arrived in a small pull request, was tested at a desk, and has held back every cold start since.
+
+Startup is the metric that product teams watch most closely, and the one where small habits add up fastest. Every new SDK, eager singleton and synchronous read in the launch path costs a few milliseconds, and nobody notices until the cold start on a mid-range phone has drifted past two seconds.
+
+The App Startup & Initialization topic explains the launch pipeline, the App Startup library, the SplashScreen API and TTID versus TTFD; the ART, DEX & Compilation topic explains what profiles are and how ART uses them. Here the focus is on what a senior engineer does with that knowledge:
 
 - Set a startup **budget** and know which metric it is measured in.
 - Find where the time goes in a cold start trace.
@@ -17,7 +31,7 @@ This topic treats startup as a performance engineering problem. The App Startup 
 - **Measure** an improvement so that it survives a sceptical reviewer: compilation modes, iterations, percentiles and device choice.
 - Reduce main-thread work at startup without simply moving the problem somewhere else.
 
-Interviewers use this topic to separate engineers who have shipped a startup improvement from those who have read about one. Expect questions such as "you added a Baseline Profile and the benchmark shows no change, why?" or "how do you stop startup from regressing in a 40-module app?".
+Expect questions such as "you added a Baseline Profile and the benchmark shows no change, why?" or "how do you stop startup from regressing in a 40-module app?".
 
 ## How it works under the hood
 

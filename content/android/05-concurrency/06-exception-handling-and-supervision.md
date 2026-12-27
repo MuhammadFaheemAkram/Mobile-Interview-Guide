@@ -7,11 +7,28 @@ tags: [android, kotlin, coroutines, exceptions, supervision, SupervisorJob, Coro
 
 ## Overview
 
-In a single-threaded function an exception has one obvious path: up the call stack until something catches it. Coroutines add a second path. When a coroutine fails, the exception also travels **up the Job tree**: the failed child cancels its parent, the parent cancels its other children, and the failure keeps climbing until it reaches a coroutine or scope that handles it, or nothing does and the app crashes.
+The crash report names an `IOException` from the weather request. The code catches `IOException`, and the last log line before the crash was written inside that `catch`.
 
-That second path is what makes structured concurrency safe (no failure is silently lost, no sibling keeps working for a request that already failed) and what makes coroutine error handling confusing. A `try/catch` around `launch` catches nothing. A `try/catch` around `await` catches the exception and the app still crashes. A `CoroutineExceptionHandler` installed on an inner `launch` is ignored. A `SupervisorJob` passed to `launch` does not supervise anything.
+```kotlin
+viewModelScope.launch {
+    val weather = async { api.weather(city) }
+    val text = try {
+        weather.await()
+    } catch (e: IOException) {
+        log("no forecast")
+        "No forecast"
+    }
+    _state.update { it.copy(forecast = text) }
+}
+```
 
-Interviewers love this topic because it rewards understanding the mechanism over memorising rules. Expect "does this crash?" snippets, questions about `viewModelScope`, and a design question such as "load six dashboard widgets; one failing must not break the others".
+So the exception was caught, and it still crashed the app. The `catch` handled one copy of the failure, the one that `await()` threw. The other had already gone from the `async` straight to its parent, the `launch`, and no `try` on this screen stands in that path.
+
+In a single-threaded function an exception has one path: up the call stack until something catches it. Coroutines add this second one, **up the Job tree**: the failed child cancels its parent, the parent cancels its other children, and the failure climbs until a coroutine or scope handles it, or the app crashes.
+
+The second path makes structured concurrency safe: no failure is silently lost, and no sibling keeps working for a request that already failed. It also explains why a `try/catch` around `launch` catches nothing, why a `CoroutineExceptionHandler` on an inner `launch` is ignored, and why a `SupervisorJob` passed to `launch` supervises nothing.
+
+Expect "does this crash?" snippets, questions about `viewModelScope`, and a design question such as "load six dashboard widgets; one failing must not break the others".
 
 ## How it works under the hood
 
