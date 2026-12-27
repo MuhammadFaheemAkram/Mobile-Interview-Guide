@@ -6,6 +6,7 @@ import { usePageMeta } from '../lib/meta';
 import { dueCards, resetProgress, useDone, useDrill, useLastRead, usePlan } from '../lib/storage';
 import { plural } from '../lib/day';
 import { CheckIcon, ChevronRight } from '../components/Icons';
+import { TrackBadge } from '../components/TrackBadge';
 
 export function PlatformPage({ platform }: { platform: Platform }) {
   const done = useDone();
@@ -21,16 +22,19 @@ export function PlatformPage({ platform }: { platform: Platform }) {
 
   if (stats.topics === 0) {
     return (
-      <div className="mx-auto max-w-3xl px-4 pb-24 pt-12 sm:px-8">
+      <div className="guide-surface mx-auto max-w-3xl px-4 pb-24 pt-12 sm:px-8">
         <span className="chip bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">Coming next</span>
-        <h1 className="mt-4 text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">{platform.name}</h1>
+        <div className="mt-4 flex items-center gap-4">
+          <TrackBadge platform={platform} size="lg" />
+          <h1 className="text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">{platform.name}</h1>
+        </div>
         <p className="mt-3 text-lg text-slate-600 dark:text-slate-300">{platform.tagline}</p>
         <p className="mt-6 leading-relaxed text-slate-600 dark:text-slate-400">
           This track will follow the same structure as the others: the language, internals, concurrency, architecture,
           data, performance, testing, delivery, system design, problem solving and senior questions. Its content is on
           the way.
         </p>
-        <Link to="/" className="mt-8 inline-flex items-center gap-1 rounded-xl bg-slate-900 px-5 py-3 font-bold text-white hover:bg-slate-700 dark:bg-white dark:text-slate-900">
+        <Link to="/" className="guide-primary-action mt-8 inline-flex items-center gap-1 rounded-xl px-5 py-3 font-bold text-white">
           Choose another track <ChevronRight width={18} height={18} />
         </Link>
       </div>
@@ -50,30 +54,31 @@ export function PlatformPage({ platform }: { platform: Platform }) {
   ];
 
   return (
-    <div className="mx-auto max-w-5xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
-      <div className="h-1 w-16 rounded-full" style={{ background: platform.accent }} />
-      <h1 className="mt-4 text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-5xl">{platform.name}</h1>
-      <p className="mt-3 max-w-2xl text-lg text-slate-600 dark:text-slate-300">{platform.tagline}</p>
-      <p className="mt-4 text-sm font-semibold text-slate-500 dark:text-slate-400">
-        {stats.sections} sections · {stats.topics} topics · {stats.questions} interview questions · about{' '}
-        {Math.round(stats.minutes / 60)} hours of reading
-      </p>
+    <div className="guide-surface mx-auto max-w-5xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+      <div className="platform-hero">
+        <TrackBadge platform={platform} size="lg" />
+        <div>
+          <p className="section-eyebrow">Interview track</p>
+          <h1 className="mt-1 text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-5xl">{platform.name}</h1>
+          <p className="mt-3 max-w-2xl text-lg text-slate-600 dark:text-slate-300">{platform.tagline}</p>
+          <p className="mt-4 text-sm font-semibold text-slate-500 dark:text-slate-400">
+            {stats.sections} sections · {stats.topics} topics · {stats.questions} interview questions · about{' '}
+            {Math.round(stats.minutes / 60)} hours of reading
+          </p>
+        </div>
+      </div>
 
       <div className={`mt-8 grid gap-3 ${coach.length > 3 ? 'sm:grid-cols-2' : 'md:grid-cols-3'}`}>
         {coach.map(([to, title, text], index) => (
           <Link
             key={to}
             to={to}
-            className={`flex flex-col rounded-2xl border p-5 transition-colors ${
-              index === 0
-                ? 'border-brand-600 bg-brand-600 text-white hover:bg-brand-700 dark:border-brand-500 dark:bg-brand-500 dark:hover:bg-brand-400'
-                : 'border-slate-200 bg-white text-slate-900 hover:border-brand-400 dark:border-slate-800 dark:bg-panel-dark dark:text-white dark:hover:border-brand-500'
-            }`}
+            className={`coach-card ${index === 0 ? 'coach-card--featured' : ''}`}
           >
-            <span className="flex items-center justify-between gap-2 text-lg font-extrabold">
+            <span className="coach-card__title">
               {title} <ChevronRight className="shrink-0" />
             </span>
-            <span className={`mt-1 text-sm leading-relaxed ${index === 0 ? 'text-white/90' : 'text-slate-600 dark:text-slate-400'}`}>{text}</span>
+            <span className="coach-card__copy">{text}</span>
           </Link>
         ))}
       </div>
