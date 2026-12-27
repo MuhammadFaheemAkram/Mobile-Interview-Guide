@@ -46,7 +46,7 @@ These parts are tuned together. The best prompt for one model is often not the b
 | **Claude** | From generation 4.6 on, an id is one fixed model, also without a date | At least 60 days |
 | **Gemini** | Exact ids, plus `latest` names that move, with two weeks' notice by e-mail for breaking changes | A date per model on the deprecations page |
 
-The end also looks different. With Claude, a call to a retired model fails with a 404. Google has sent calls for some retired models to a **replacement**: since 1 December 2026, requests for `gemini-2.5-flash` are answered by `gemini-3.5-flash-lite`, at its price. No error, but another model. Log the model name from the **response** and set an alert when it isn't the one you asked for.
+The end also looks different. With Claude, a call to a retired model fails with a 404. Google has sent calls for some retired models to a **replacement**: since 1 December 2026, `gemini-3.5-flash-lite` answers requests for `gemini-2.5-flash`, and `gemini-3.8-flash` answers those for `gemini-2.5-pro`, each at the price of the new model. No error, but another model. Log the model name from the **response** and set an alert when it isn't the one you asked for.
 
 ### Behaviour can change without a version change
 

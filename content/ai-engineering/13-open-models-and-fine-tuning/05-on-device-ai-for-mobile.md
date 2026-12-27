@@ -48,10 +48,10 @@ With iOS 27 there are two models behind the same name. Your app can't choose.
 | | AFM 3 Core | AFM 3 Core Advanced |
 | --- | --- | --- |
 | Parameters | 3 billion | 20 billion |
-| Context | About 4K tokens | About 8K tokens |
+| Context | 4K tokens, 8K from iOS 27.2 | 8K tokens |
 | iPhones | 15 Pro, all 16, 17, 17e | 17 Pro, 18 Pro, Air, Duo |
 
-Older iPhones have no model at all. The context sizes come from developers' tests, and Apple's own pages name both 4K and 8K. So read `contextSize` in code.
+Older iPhones have no model at all. The sizes are from Apple's documentation in December 2026, for iPhones. They have changed with a system update before, so read `contextSize` in code.
 
 Apple also offers `PrivateCloudComputeLanguageModel`: a larger model on Apple's servers with 32,000 tokens of context. There are no keys and no bill for the developer, but conditions: membership in the App Store Small Business Program, fewer than 2 million first downloads, a special permission from Apple, and a daily limit per user.
 
@@ -138,7 +138,7 @@ On Android, Firebase AI Logic has such a switch built in, with modes such as `PR
 > **Coming from mobile or backend:** treat an on-device model like the camera. It may be missing, busy or not permitted, it needs warm-up, and it differs between devices. You already build such features: check first, show a state for every case, and have a way without it.
 
 > [!SENIOR]
-> The model changes under your app without a release. Apple replaced it with iOS 26.4 and again with iOS 27, and it can't be pinned. So keep a small test set, run it on every new system version during the beta, and log the system version and device type with each result. Apple offers no API for the exact model version. Without this you learn about a change from reviews in the store.
+> The model changes under your app without a release. Apple replaced it with iOS 26.4 and again with iOS 27, and it can't be pinned. So keep a small test set, run it on every new system version during the beta, and log the system version and device type with each result. From iOS 27, `SystemLanguageModel.default.variant` names the model, so log that too. Without this you learn about a change from reviews in the store.
 
 ## Code examples
 

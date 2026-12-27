@@ -102,7 +102,8 @@ These tables will age quickly. Read them to learn the **shape** of the market, a
 | Model | Input / output | Cached | Typical role |
 | --- | --- | --- | --- |
 | `gemini-3.5-flash-lite` | 0.30 / 2.50 | 0.03 | Cheapest and fastest |
-| `gemini-3.8-flash` | 0.75 / 3.75 | 0.075 | Middle, older line |
+| `gemini-3.8-flash`, to 31 Dec 2026 | 0.75 / 3.75 | 0.075 | Middle, older line |
+| the same, from 1 Jan 2027 | 1.50 / 7.50 | 0.15 | |
 | `gemini-helium` | 1.50 / 7.50 | 0.075 | High volume, images |
 | `gemini-4-hydrogen` | 1.50 / 7.50 | 0.075 | Same price as Helium |
 | `gemini-4-neon` | 3.00 / 15.00 | 0.15 | Complex coding |
@@ -111,7 +112,7 @@ These tables will age quickly. Read them to learn the **shape** of the market, a
 The small print can matter more than the table:
 
 - **Long prompts cost extra at some providers.** With the OpenAI models, a prompt above 272,000 tokens makes the **whole** request 2 times (input) and 1.5 times (output) as expensive. With Claude Haiku 5.5, prompts above 100,000 tokens cost 0.50 / 2.50. The Gemini 4 models keep one price.
-- **Prices have dates.** `gemini-3.8-flash` doubles to 1.50 / 7.50 on 1 January 2027.
+- **Prices have dates.** `gemini-3.8-flash` costs 0.75 / 3.75 until 31 December 2026 and exactly double from 1 January 2027. The code doesn't change, only the bill.
 - **Writing to the cache can cost more** than normal input. The Caching topic has the rules.
 - **Thinking tokens are billed as output** everywhere.
 - **Batch jobs cost half** at all three, if you can wait up to a day.

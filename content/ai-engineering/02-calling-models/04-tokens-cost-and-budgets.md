@@ -176,7 +176,7 @@ print(cost("example-small", Usage(1_000, 0, 300)))      # -> 0.0025
 print(cost("example-small", Usage(200, 800, 300)))      # -> 0.00178
 ```
 
-The calculator leaves out cache writes and long-prompt rates to stay short. Add them if your provider charges them (OpenAI and Claude do for writes, Gemini 4 from 12 January 2027), or the numbers won't match the invoice.
+The calculator leaves out cache writes and long-prompt rates to stay short. Add them if your provider charges them (for cache writes OpenAI and Claude do, and Gemini 4 does from 12 January 2027), or the numbers won't match the invoice.
 
 ### Reading usage from three SDKs
 

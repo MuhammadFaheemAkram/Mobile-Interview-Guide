@@ -55,10 +55,12 @@ As of December 2026, for current models:
 | Switched on | Automatically | With a marker, `cache_control` | Automatically |
 | Shortest prefix | 1,024 tokens | 512 on the newest models, up to 4,096 | 4,096 tokens |
 | Reading costs | 0.1x or 0.05x | 0.1x or less | 0.05x |
-| Writing costs | 1.25x | 1.25x | Nothing extra yet |
-| Lives for | 30 minutes | 5 minutes, renewed by each read | Not promised yet |
+| Writing costs | 1.25x | 1.25x | See below |
+| Lives for | 30 minutes | 5 minutes, renewed by each read | See below |
 
-"0.1x" means a tenth of the normal input price. Longer lifetimes cost more to write: 2.5x for 12 hours at OpenAI, 2x for one hour at Claude. From 12 January 2027, Gemini 4 will also charge 1.25x for writing and then promise at least five minutes.
+"0.1x" means a tenth of the normal input price. Longer lifetimes cost more to write: 2.5x for 12 hours at OpenAI, 2x for one hour at Claude.
+
+Gemini 4 changes on a fixed date. Until 11 January 2027, writing costs nothing extra and no lifetime is promised. From 12 January 2027, writing costs 1.25x, and an entry lives for at least five minutes. You can switch writing off per request.
 
 A prompt below the minimum isn't cached, and you get **no error**. The numbers change often, so look them up before you calculate.
 
