@@ -7,13 +7,31 @@ tags: [swift, concurrency, sendable, swift6, data-race-safety, actors, mainactor
 
 ## Overview
 
-Swift 6 turned data-race safety from a runtime hope into a compile-time guarantee. In Swift 6 language mode, code that could let two threads touch the same mutable memory without synchronisation does not compile. The machinery behind that guarantee is small but subtle:
+Switching the app target to the Swift 6 language mode took one line, gave no warnings, and crashed the scanner screen on the first barcode. In Swift 5 mode the same code had run for years.
+
+```swift
+@MainActor
+final class ScannerModel {
+    private let scanner = ScannerSDK()   // old SDK, no concurrency annotations
+    private var lastCode = ""
+
+    func start() {
+        scanner.start { code in          // called on the SDK's own queue
+            self.lastCode = code
+        }
+    }
+}
+```
+
+The bug was always there: the closure writes main-actor state from a background thread. The compiler cannot warn, because nothing in the SDK says where it calls back. Swift 6 mode adds a check at the start of the closure, and the check stops the app, with `_dispatch_assert_queue_fail` at the top of the crash log. A race that nobody had noticed is now a crash that everybody sees.
+
+Swift 6 turned data-race safety from a runtime hope into a compile-time guarantee. In Swift 6 language mode, checked code that could let two threads touch the same mutable memory without synchronisation does not compile. The machinery behind that guarantee is small but subtle:
 
 - **Isolation domains**: every piece of code runs either on an actor (a specific actor instance or a global actor such as `MainActor`) or is `nonisolated`.
 - **`Sendable`**: a promise that a type's values can be used from several isolation domains at once.
 - **Region-based isolation** and **`sending`**: rules that let a non-`Sendable` value move into another domain once, as long as the sender never touches it again.
 
-Interviewers ask about this because it is where senior candidates separate from people who have only sprinkled `@MainActor` until the warnings went away. They want to hear you explain why a diagnostic appears, choose between four possible fixes, and say when `@unchecked Sendable` is honest. Since Swift 6.2 they also ask about "approachable concurrency": default `MainActor` isolation, `nonisolated(nonsending)` and `@concurrent`, which changed where async functions run.
+Interviewers want to hear you explain why a diagnostic appears, choose between four possible fixes, and say when `@unchecked Sendable` is honest. Since Swift 6.2 they also ask about "approachable concurrency": default `MainActor` isolation, `nonisolated(nonsending)` and `@concurrent`, which changed where async functions run.
 
 ## How it works under the hood
 

@@ -7,12 +7,29 @@ tags: [swiftui, state, binding, stateobject, environment, preferences, data-flow
 
 ## Overview
 
-SwiftUI's promise is "UI is a function of state". The promise only holds if every piece of data has **exactly one source of truth**, and every view either owns that source, borrows a reference to it, or reads a value derived from it. The property wrappers (`@State`, `@Binding`, `@StateObject`, `@ObservedObject`, `@EnvironmentObject`, `@Environment`, `@AppStorage`, `@SceneStorage`, `@FocusState`) are just different answers to two questions:
+A support ticket for a contacts app on iPad says: "I renamed Anna, and now Ben has her new name too." The user had edited Anna, then tapped Ben in the sidebar. The heading on the right changed to Ben, but the text field still showed Anna's new name. Then they tapped Save.
+
+```swift
+struct ContactEditor: View {
+    let contact: Contact
+    @State private var name: String
+
+    init(contact: Contact) {
+        self.contact = contact
+        _name = State(initialValue: contact.name)
+    }
+    // body: TextField("Name", text: $name), then save(name, for: contact.id)
+}
+```
+
+SwiftUI used that initial value once, for Anna. When the same editor received Ben, `contact` changed and `name` did not. The screen now held two answers to one question, and Save combined them.
+
+SwiftUI's promise is "UI is a function of state". It only holds if every piece of data has **exactly one source of truth**, and every view either owns that source, borrows a reference to it, or reads a value derived from it. The property wrappers (`@State`, `@Binding`, `@StateObject`, `@ObservedObject`, `@EnvironmentObject`, `@Environment`, `@AppStorage`, `@SceneStorage`, `@FocusState`) are just different answers to two questions:
 
 1. **Who owns this data?** The view, a parent, the app, the system, or disk.
 2. **What kind of data is it?** A value type, a reference type, or a system value such as focus.
 
-Interviewers ask about data flow at every level. Juniors are asked what `@Binding` does. Seniors are asked why a view model resets every time a parent re-renders, why an `@EnvironmentObject` crashes in a preview, how a child reports its size to a parent, and how to structure data flow for a feature with twenty screens. This topic covers the classic wrappers. The Observation framework (`@Observable`, `@Bindable`) has its own topic next, and this one points to it where the modern answer differs.
+Juniors are asked what `@Binding` does. Seniors are asked why a view model resets every time a parent re-renders, how a child reports its size to a parent, and how to structure data flow for twenty screens. This topic covers the classic wrappers. The Observation framework (`@Observable`, `@Bindable`) has its own topic next, and this one points to it where the modern answer differs.
 
 ## How it works under the hood
 

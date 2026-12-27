@@ -7,9 +7,20 @@ tags: [ios, offline-first, sync, outbox, conflict-resolution, idempotency, backg
 
 ## Overview
 
-An **offline-first** app treats the network as an optimisation. Screens read from a local database, user actions write to that database immediately, and a separate sync engine reconciles with the server when it can. The user never waits on a spinner to see their own change, and the app keeps working in a lift, on a plane or in a basement warehouse.
+A technician spends forty minutes on an inspection in a basement and taps Submit. An alert says "No connection". They close the app, drive to the next job, and the inspection is gone.
 
-This is a favourite senior topic and a standard ingredient of mobile system design rounds (notes, to-do, chat, field service, delivery, ride hailing driver apps) because it touches every layer: data modelling, transactions, concurrency, idempotent APIs, conflict resolution, iOS background execution limits, schema evolution and testing. The interviewer wants a coherent design and the trade-offs behind it, not a library name.
+```swift
+func submit(_ inspection: Inspection) async throws {
+    try await api.send(inspection)
+    try store.save(inspection)
+}
+```
+
+The obvious fix is to swap the two lines. Now the inspection is on the phone, but if the app is killed between the lines, the server never hears about it and nothing remembers that it should. Retrying has its own trap: if only the reply was lost, a second attempt creates a second inspection. No order of these two lines is safe. The section on **the outbox pattern** shows what replaces them.
+
+An **offline-first** app treats the network as an optimisation. Screens read from a local database, user actions write to that database immediately, and a separate sync engine reconciles with the server when it can. The user never waits on a spinner to see their own change.
+
+This is a standard ingredient of senior system design rounds (notes, chat, field service, delivery) because it touches every layer: transactions, concurrency, idempotent APIs, conflict resolution, iOS background limits, schema evolution and testing. The interviewer wants a coherent design and the trade-offs behind it, not a library name.
 
 The principles to state up front:
 

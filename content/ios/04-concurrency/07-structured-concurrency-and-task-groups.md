@@ -7,11 +7,23 @@ tags: [swift, concurrency, structured-concurrency, task-group, async-let, task-l
 
 ## Overview
 
-Structured concurrency applies the idea of structured programming to concurrent work: **a piece of concurrent work cannot outlive the scope that started it**. When a function returns, every child task it started has finished, successfully, with an error, or cancelled. You never have orphaned work writing to a deallocated screen, and errors cannot get lost.
+The candidate writes a timeout quickly: a task group with one child for the work, one child that sleeps for five seconds, and the first to finish wins. "Good," says the interviewer. "Now the work is a card reader with a callback API, and the customer needs thirty seconds. When does your function return?"
+
+```swift
+let receipt = try await withTimeout(.seconds(5)) {
+    try await withCheckedThrowingContinuation { continuation in
+        cardReader.pay { continuation.resume(with: $0) }
+    }
+}
+```
+
+It returns after thirty seconds, with a timeout error. The sleeping child throws on time and the group cancels the other child, but nothing in the continuation listens for cancellation, and a group cannot return while a child still runs. A timeout can only stop work that agrees to stop.
+
+That is the rule of structured concurrency: **a piece of concurrent work cannot outlive the scope that started it**. When a function returns, every child task it started has finished, successfully, with an error, or cancelled. You never have orphaned work writing to a deallocated screen, and errors cannot get lost.
 
 Swift has two structured tools: `async let` for a fixed number of child tasks, and task groups (`withTaskGroup`, `withThrowingTaskGroup`, `withDiscardingTaskGroup`, `withThrowingDiscardingTaskGroup`) for a dynamic number. Both create **child tasks** that inherit priority, task-local values and cancellation from their parent.
 
-Interviewers use this topic for live coding: "fetch these 50 images with at most 4 at a time, keep the order", "implement a timeout", "return the first mirror that answers". They also probe semantics: what happens to an `async let` you never await, why `try await (a, b)` is not fail-fast, why a timeout does not stop a task that ignores cancellation, and when task-local values are inherited.
+Interviewers use this topic for live coding: "fetch these 50 images with at most 4 at a time, keep the order", "return the first mirror that answers". They also ask what happens to an `async let` you never await, why `try await (a, b)` is not fail-fast, and when task-local values are inherited.
 
 ## How it works under the hood
 

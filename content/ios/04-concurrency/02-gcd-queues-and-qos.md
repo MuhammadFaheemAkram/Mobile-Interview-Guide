@@ -7,9 +7,27 @@ tags: [ios, gcd, dispatch, queues, qos, deadlock, priority-inversion, concurrenc
 
 ## Overview
 
+Only people who search a lot see this crash, because it comes with their 51st search. No tester had ever searched that often. The crash log says `dispatch_sync called on queue already owned by current thread`.
+
+```swift
+private let queue = DispatchQueue(label: "recent-searches")
+
+func removeOldest() {
+    queue.sync { _ = items.removeFirst() }
+}
+func add(_ text: String) {
+    queue.sync {
+        items.append(text)
+        if items.count > 50 { removeOldest() }
+    }
+}
+```
+
+Each method is correct alone. Together they wait for each other: the outer block holds the serial queue until the inner `sync` returns, and the inner `sync` waits for the queue to be free. Here libdispatch noticed and crashed the app. The section on deadlocks shows the shapes that it does not notice, where the app just hangs.
+
 Grand Central Dispatch (libdispatch) is the C library that schedules blocks of work onto a pool of threads managed together with the kernel. Even in a Swift 6 codebase built on async/await, GCD is still everywhere: the main actor runs on the main queue, `URLSession` and Core Data use queues internally, and most callback APIs you wrap with continuations deliver on a dispatch queue.
 
-Senior interviews use GCD to test reasoning rather than recall. Expect to be handed ten lines of code and asked "what does this print?" or "does this deadlock?", then "why?", then "how would you fix it?". Behind those puzzles sit four ideas you must be able to explain precisely:
+Senior interviews hand you ten lines of code and ask "what does this print?" or "does this deadlock?", then "why?" and "how would you fix it?". Behind those puzzles sit four ideas:
 
 1. What a queue is (a FIFO of blocks with a width) versus what a thread is.
 2. What `sync` and `async` actually do to the **caller**.

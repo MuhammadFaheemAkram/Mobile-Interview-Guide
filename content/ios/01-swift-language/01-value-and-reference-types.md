@@ -7,15 +7,33 @@ tags: [swift, structs, classes, actors, enums, value-semantics, copy-on-write, m
 
 ## Overview
 
+The tester's report says that Cancel does not cancel. On the edit profile screen they change the name and the city, tap Cancel and go back. The old name is there again, but the new city has stayed. The code looks safe, because the screen edits a copy of a struct:
+
+```swift
+final class Address { var city = "Lahore" }
+struct Profile {
+    var name: String
+    var address: Address
+}
+
+let profile = Profile(name: "Sara", address: Address())
+var draft = profile              // the screen edits this copy, Cancel throws it away
+draft.name = "Sara K."
+draft.address.city = "Karachi"
+print(profile.name, profile.address.city)   // Sara Karachi
+```
+
+`Profile` is a struct, but `Address` is a class, so both copies point at the same `Address` object. The name was copied and the city was shared. The keyword `struct` alone does not protect you: copying the struct copies its fields, and one of these fields is a reference.
+
 Swift has four kinds of nominal type: **structs** and **enums** are value types, **classes** and **actors** are reference types. Assigning or passing a value type gives the receiver its own independent value. Assigning or passing a reference type gives the receiver another reference to the same instance.
 
-That one rule drives most of Swift's design. The standard library's `Array`, `Dictionary`, `String` and `Set` are structs. SwiftUI views are structs. Foundation's `Data`, `Date` and `URL` are structs that bridge to Objective-C classes. UIKit's `UIView` and `UIViewController` are classes. Knowing why each choice was made is how interviewers tell an engineer who uses Swift from one who understands it.
+That one rule drives most of Swift's design. The standard library's `Array`, `Dictionary`, `String` and `Set` are structs. SwiftUI views are structs. Foundation's `Data`, `Date` and `URL` are structs that bridge to Objective-C classes. UIKit's `UIView` and `UIViewController` are classes. A strong candidate knows why each choice was made.
 
-Interviewers ask about this topic because:
+Interviewers test this topic in three ways:
 
-- "What does this print" puzzles with structs, classes and arrays reveal quickly whether you understand copying.
-- Real bugs come from it: a struct that holds a class reference and leaks mutations between "copies", a model mutated on one thread while another reads it, a `didSet` that fires far more often than expected.
-- Senior follow-ups go below the syntax: "Are structs always on the stack?", "How does `Array` avoid copying?", "Implement copy-on-write yourself", "Why are SwiftUI views structs?"
+- "What does this print" puzzles with structs, classes and arrays.
+- Bugs from real apps: a shared reference inside a struct, a model mutated on one thread while another reads it, a `didSet` that fires far more often than expected.
+- Questions below the syntax: "Are structs always on the stack?", "How does `Array` avoid copying?", "Implement copy-on-write yourself", "Why are SwiftUI views structs?"
 
 ## How it works under the hood
 

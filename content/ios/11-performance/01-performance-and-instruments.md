@@ -7,15 +7,25 @@ tags: [ios, performance, instruments, hitches, launch-time, metrickit, signposts
 
 ## Overview
 
+"The feed still stutters on my old phone." The team had already spent two days on that complaint. They moved JSON decoding off the main thread, and Time Profiler now shows that thread almost idle during a scroll. The feed stutters as before.
+
+```swift
+card.layer.cornerRadius = 12
+card.layer.shadowOpacity = 0.15
+card.layer.shadowRadius = 8
+```
+
+These three lines cost the app almost nothing. The work happens in another process, the **render server**, which must draw each card offscreen to find its shape before it can draw the shadow. Setting `shadowPath` would have told it the shape. The two days went into the wrong half of the frame, because nobody had asked which half was late.
+
 iOS performance work answers two questions: **did every frame arrive on time**, and **did the main thread stay responsive**? At 60 Hz a frame has **16.67 ms**, on a ProMotion display at 120 Hz it has **8.33 ms**. Miss the deadline and the user sees a **hitch**: a frame that shows up late during a scroll or animation. Block the main thread for a quarter of a second and the user sees a **hang**: taps that do nothing.
 
 Senior interviews do not stop at "use Instruments". They expect you to:
 
-- Explain the render loop: what your process does, what the render server does, and which side a hitch came from.
-- Pick the right instrument for a symptom and read it without fooling yourself (Release build, real device, oldest supported hardware).
-- Break launch time into pre-main and post-main and know what costs time in each.
+- Say which side a hitch came from: your process or the render server.
+- Pick the right instrument for a symptom and read it correctly (Release build, real device, oldest supported hardware).
+- Break launch time into pre-main and post-main.
 - Use signposts to connect a trace to your own code.
-- Close the loop in production with MetricKit and the Xcode Organizer, and keep performance from regressing once the fix ships.
+- Watch production with MetricKit and the Xcode Organizer, so that a fixed problem stays fixed.
 
 ## How it works under the hood
 

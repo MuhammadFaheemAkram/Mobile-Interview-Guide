@@ -7,12 +7,24 @@ tags: [architecture, dependency-injection, composition-root, swift-dependencies,
 
 ## Overview
 
+Two drivers share one work phone. The first signs out at the end of a shift. The second signs in, opens the home screen, and sees the first driver's last ten trips, with a customer's home address in each one.
+
+```swift
+@MainActor
+final class RecentTrips {
+    static let shared = RecentTrips()
+    var trips: [Trip] = []
+}
+```
+
+`signOut()` clears the token and the profile. Nobody added this class to it, because any file in the app can reach `RecentTrips.shared` and no list says who does. Adding one more line to `signOut()` fixes today's leak and leaves the next one possible. The better questions are who creates this object, who receives it, and what makes it disappear when the session ends.
+
 **Dependency injection (DI)** means an object receives its collaborators from outside instead of creating them or reaching for a singleton. **Modularisation** means splitting the app into modules (Swift packages or framework targets) whose dependencies are declared and enforced by the build system. They solve two halves of the same problem:
 
 - DI decides **how objects find each other at runtime**: who creates the `HTTPClient`, how a view model gets a repository, how a test swaps in a fake.
 - Modularisation decides **which code may know about which other code at compile time**: whether the booking feature can import the payments implementation, which files recompile when you edit one, and how long a clean build takes.
 
-These are core senior and lead topics. Typical prompts: "How do you inject dependencies in a SwiftUI app?", "Singleton or DI, defend your choice", "How would you structure a 60-engineer iOS codebase?", "Our clean build takes 25 minutes, what do you do?", "How do features navigate to each other without importing each other?". A strong answer covers both halves and connects them: the composition root lives in the app target, which is the only module that sees every implementation.
+Typical senior prompts are "Singleton or DI, defend your choice", "How would you structure a 60-engineer iOS codebase?" and "How do features navigate to each other without importing each other?". A strong answer connects both halves: the composition root lives in the app target, which is the only module that sees every implementation.
 
 ## How it works under the hood
 

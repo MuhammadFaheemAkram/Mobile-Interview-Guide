@@ -7,11 +7,15 @@ tags: [system-design, architecture, ios, concurrency, networking, persistence, b
 
 ## Overview
 
-The **iOS system design round** gives you a product prompt ("Design a chat app", "Design a photo feed", "Design the rider app for ride-hailing") and 45 to 60 minutes. You design the **client**: modules, data flow, persistence, networking, realtime, push, background work, concurrency, performance, security and rollout, plus the **contract** with the backend. You are not asked to shard databases. You are asked to show that you can own a large iOS surface end to end and explain what each decision costs.
+Fifteen minutes into "Design a chat app", the diagram looks complete: a chat screen, a view model, a repository, a WebSocket to the server. New messages arrive over the socket and appear at once. The interviewer agrees, then asks: "The user locks the phone. A minute later a friend writes. Which of your boxes is still running?"
 
-The round is hard to prepare for because the prompt changes but the skeleton does not. Every good answer clarifies the product, puts numbers on the constraints, agrees an API, draws a layered client with protocols at the seams, traces one flow, and then goes deep where the risk is. On iOS, the risk usually sits in four places that do not exist on the web: the app can be **suspended or killed at any moment**, **background execution is rationed by the system**, **memory pressure ends in a jetsam kill without a crash log in your reporter**, and **a shipped binary cannot be rolled back**.
+None of them. iOS has suspended the app and the socket is dead. The message has to arrive as a push, be readable on the lock screen, and be in the database when the app opens again. **Step 7** below shows which mechanism covers which moment.
 
-This page gives you that skeleton with time boxes, an iOS reference architecture you can draw from memory, the standard building blocks with their real APIs, the estimates that matter on a phone, the way to phrase trade-offs, and the mistakes that cost a level. The case studies in this section apply it.
+The **iOS system design round** gives you a product prompt like that one and 45 to 60 minutes. You design the **client**: modules, data flow, persistence, networking, realtime, push, background work, concurrency, performance, security and rollout, plus the **contract** with the backend. You are not asked to shard databases, but to show that you can own a large iOS surface end to end and explain what each decision costs.
+
+The prompt changes but the skeleton does not. Every good answer clarifies the product, puts numbers on the constraints, agrees an API, draws a layered client with protocols at the seams, traces one flow, and then goes deep where the risk is. On iOS, the risk usually sits in four places: the app can be **suspended or killed at any moment**, **background execution is rationed by the system**, **memory pressure ends in a jetsam kill without a crash log in your reporter**, and **a shipped binary cannot be rolled back**.
+
+This page gives you that skeleton with time boxes, a reference architecture you can draw from memory, the building blocks with their real APIs, and the mistakes that cost a level. The case studies in this section apply it.
 
 ## How it works under the hood
 

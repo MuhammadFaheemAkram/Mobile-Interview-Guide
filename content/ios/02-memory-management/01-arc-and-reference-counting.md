@@ -7,15 +7,18 @@ tags: [swift, arc, memory, weak, unowned, side-table, objective-c, performance]
 
 ## Overview
 
-Automatic Reference Counting (ARC) is how Swift and Objective-C decide when a class instance dies. Every class instance carries a reference count. The compiler inserts retain and release calls around your code, and when the strong count reaches zero the object is deinitialised and its memory is freed, immediately and on the thread that dropped the last reference.
+Closing a profile screen before its avatar has loaded crashes the app, and the console says that it read an unowned reference to an object that was already destroyed. In an interview, a candidate explains it well: the download callback captured `[unowned self]` and ran after the screen was released. The interviewer asks one more question: "If the object is gone, how does the runtime know?"
+
+It knows because part of the object is still there. `deinit` has run, but the unowned reference keeps the object's memory allocated, and its header says that it is dead. A weak reference works differently and reads `nil`. The section on strong, weak and unowned in memory shows where the counts live.
+
+Automatic Reference Counting (ARC) is how Swift and Objective-C decide when a class instance dies. The compiler inserts retain and release calls around your code. When an instance's strong count reaches zero, it is deinitialised immediately, on the thread that dropped the last reference, and its memory is freed as soon as no `unowned` reference is left.
 
 There is no garbage collector, no tracing and no pause. That makes iOS memory behaviour predictable, but it also means the runtime never looks for cycles. If two objects own each other, they live forever.
 
-Interviewers ask about ARC because it separates people who memorised `[weak self]` from people who know what a weak reference actually is. Expect to be asked:
+Expect to be asked:
 
 - what the compiler inserts and what the optimiser removes,
 - how strong, weak and unowned differ **in memory**, not just in syntax,
-- why reading a weak reference after the object died gives `nil` while reading an unowned one crashes,
 - when an object is actually released (it is not "at the closing brace"),
 - what ARC costs at runtime and how to reduce that cost in hot code.
 
@@ -95,7 +98,7 @@ flowchart TD
 
 Two senior details fall out of this diagram:
 
-- An outstanding **unowned** reference keeps the object's memory allocated (its stored properties are already destroyed). That is what lets a safe `unowned` read detect a dead object and trap with "Attempted to read an unowned reference but object was already deallocated" instead of reading garbage.
+- An outstanding **unowned** reference keeps the object's memory allocated (its stored properties are already destroyed). That is what lets a safe `unowned` read detect a dead object and trap with "Attempted to read an unowned reference but object 0x... was already destroyed" (runtimes before Swift 6.3 say "deallocated") instead of reading garbage.
 - An outstanding **weak** reference keeps only the side table alive, which is a few words.
 
 ### Deinitialisation order
@@ -356,7 +359,7 @@ The observable result is the same: a weak reference never yields a dead object.
 
 ### Q6. What is the difference between `unowned` and `unowned(unsafe)`?
 
-Both are non-owning and non-optional. Safe `unowned` increments the object's **unowned count**. When the strong count reaches zero the object is deinitialised, but its memory stays allocated while unowned references exist. Reading an unowned reference checks the state and traps deterministically with "Attempted to read an unowned reference but object was already deallocated". So it is a guaranteed, debuggable crash.
+Both are non-owning and non-optional. Safe `unowned` increments the object's **unowned count**. When the strong count reaches zero the object is deinitialised, but its memory stays allocated while unowned references exist. Reading an unowned reference checks the state and traps deterministically with "Attempted to read an unowned reference but object 0x... was already destroyed" ("deallocated" before Swift 6.3). So it is a guaranteed, debuggable crash.
 
 `unowned(unsafe)` touches no count at all. It is a raw pointer, like Objective-C `__unsafe_unretained` or `assign`. Reading it after the object died is undefined behaviour: it may appear to work, crash later somewhere unrelated, or read another object that reused the address.
 

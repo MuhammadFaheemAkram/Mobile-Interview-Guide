@@ -7,12 +7,25 @@ tags: [swift, closures, capture-lists, escaping, higher-order-functions, inout, 
 
 ## Overview
 
+"Please use `[weak self]` here" was the only comment in the code review, so the author added it and merged. A few days later, some product reviews appeared twice in the shop.
+
+```swift
+func send(_ draft: Draft) {
+    api.upload(draft) { [weak self] succeeded in
+        guard let self, succeeded else { return }
+        drafts.remove(draft.id)   // drafts still in the store are sent again at launch
+    }
+}
+```
+
+People tap Send and close the screen at once. When the upload succeeds, the view model is gone, `self` is `nil`, and the draft stays in the store. There was no cycle to break: the API client releases the closure after calling it. The closure only needed the draft store, and the capture list `[drafts]` says exactly that. Before you write `weak`, ask who keeps the closure, and for how long.
+
 Functions are first-class values in Swift. A closure is a function value together with the variables it captured from the scope where it was written. Completion handlers, SwiftUI actions, Combine operators, `map` and `filter`, sort comparators, `Task { }` bodies and result builders all depend on closures.
 
-Interviewers ask about closures because they sit at the junction of three topics that cause real bugs:
+Three sources of bugs meet here:
 
-- **Capture semantics.** Closures capture variables, not values, unless you say otherwise. "What does this print" puzzles with loops and capture lists test this directly.
-- **Memory.** An escaping closure stored by an object that it also captures forms a retain cycle. This is the most common leak in iOS code. The Memory and ARC section covers cycles in depth; here you learn why the capture happens.
+- **Capture semantics.** Closures capture variables, not values, unless you say otherwise. "What does this print" puzzles test this directly.
+- **Memory.** An escaping closure stored by an object that it also captures forms a retain cycle, the most common leak in iOS code. The Memory and ARC section covers cycles in depth; here you learn why the capture happens.
 - **Concurrency.** In Swift 6, closures that cross isolation boundaries must be `@Sendable` or `sending`, and that changes what they may capture.
 
 Senior follow-ups go below the syntax: why non-escaping is the default, where the closure context is allocated, why closures are reference types, and how exclusivity enforcement interacts with `inout`.

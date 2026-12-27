@@ -7,13 +7,22 @@ tags: [swiftui, identity, lifetime, attribute-graph, rendering, state, performan
 
 ## Overview
 
-A SwiftUI `View` is not a view. It is a small value that **describes** a piece of UI: "a text with this string, padded by 16". SwiftUI keeps the real, long-lived things (state storage, platform views, layers, layout results) somewhere else and uses your view values only to update them. Almost every confusing SwiftUI behaviour, from "my state reset" to "this screen re-renders on every keystroke", comes from not separating those two worlds.
+The pull request changes one line, and the reviewer approves it in a minute. When the phone goes offline, the upload card should fade and stop reacting to taps. The project already has an `.if` helper that applies modifiers only when a condition is true.
 
-Senior interviews use this topic to check three things:
+```swift
+UploadCard(photo: photo)      // keeps the caption in its own @State
+    .if(isOffline) { $0.opacity(0.4).disabled(true) }
+```
 
-- Whether you know **what identity is** and how SwiftUI decides that "this view" in the new description is the same as "that view" in the old one.
-- Whether you can explain **when `body` runs** and why it runs more or less often than you expected.
-- Whether you can connect those mechanics to real bugs: state that resets after a conditional modifier, a `ForEach` that animates the wrong row, an `AnyView` that kills list performance, a `.task` that restarts unexpectedly.
+Then someone types a long caption in a lift, and the phone loses its signal. The card fades as designed, and the caption is gone. The helper contains an `if` with two branches, so to SwiftUI the faded card is a **different view** from the normal one, and a different view starts with fresh state.
+
+A SwiftUI `View` is a small value that **describes** a piece of UI: "a text with this string, padded by 16". SwiftUI keeps the real, long-lived things (state storage, platform views, layers, layout results) somewhere else and uses your view values only to update them. Almost every confusing SwiftUI behaviour, from "my state reset" to "this screen re-renders on every keystroke", comes from not separating those two worlds.
+
+Senior interviews check three things:
+
+- **What identity is**, and how SwiftUI decides that "this view" in the new description is the same as "that view" in the old one.
+- **When `body` runs**, and why it runs more or less often than you expected.
+- How those mechanics cause real bugs: a `ForEach` that animates the wrong row, an `AnyView` that kills list performance, a `.task` that restarts unexpectedly.
 
 If you can describe the dependency graph, the three lifetimes and the rule "state lives as long as identity", you can answer most SwiftUI questions that look unrelated, including the classic `@StateObject` versus `@ObservedObject` question.
 

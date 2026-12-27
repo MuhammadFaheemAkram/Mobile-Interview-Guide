@@ -7,11 +7,28 @@ tags: [swift, concurrency, actors, mainactor, isolation, reentrancy, swift6]
 
 ## Overview
 
-An **actor** is a reference type that protects its mutable state by allowing only one piece of code at a time to run on it. Code outside the actor cannot touch that state directly; it must ask the actor, and asking is asynchronous. The compiler enforces all of this, so data races on actor state are impossible in checked code.
+After the class that sends offline notes became an actor, its crashes stopped, and a week later the first complaint arrived: "I wrote a note on the train and it is gone." The actor made it impossible for two threads to change the array at once, and the compiler accepts this code without a warning:
+
+```swift
+actor Outbox {
+    private var pending: [Note] = []
+
+    func add(_ note: Note) { pending.append(note) }
+
+    func flush() async throws {
+        for note in pending { try await api.upload(note) }
+        pending.removeAll()
+    }
+}
+```
+
+While one note uploads, the actor is free, so `add` can run. The loop works on its own copy of the array, so the new note is never uploaded, and then `removeAll()` deletes it. There is no data race here, and a note is still lost. This is **reentrancy**: at every `await`, an actor can let other calls in.
+
+An **actor** is a reference type that protects its mutable state by allowing only one piece of code at a time to run on it. Code outside the actor must ask for that state, and asking is asynchronous. The compiler enforces this, so data races on actor state are impossible in checked code.
 
 Actors arrived with Swift 5.5 and are the centre of Swift 6's data-race safety. The `MainActor` is the most used actor of all: every view controller, every SwiftUI view and, since Swift 6.2's approachable concurrency defaults, every unannotated type in a new app target is isolated to it.
 
-Senior interviews go well past "an actor is a thread-safe class". Expect to explain the executor model, why actors are reentrant and the bugs that causes, how to fix a duplicated network request inside an actor, when `nonisolated`, `isolated` parameters or `MainActor.assumeIsolated` are appropriate, why one big actor can become a bottleneck, and what default MainActor isolation changes in a codebase.
+Expect to explain the executor model, reentrancy and how to fix a duplicated network request inside an actor, when `nonisolated`, `isolated` parameters or `MainActor.assumeIsolated` are appropriate, why one big actor can become a bottleneck, and what default MainActor isolation changes in a codebase.
 
 ## How it works under the hood
 

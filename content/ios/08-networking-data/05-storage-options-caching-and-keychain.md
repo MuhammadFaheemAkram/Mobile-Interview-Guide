@@ -7,9 +7,22 @@ tags: [ios, storage, userdefaults, file-system, keychain, data-protection, nscac
 
 ## Overview
 
-"Where would you store this?" is one of the most common iOS interview questions, and one of the easiest to answer badly. Tokens in `UserDefaults`, downloaded files in `Documents`, a 30 MB JSON blob in a preferences plist, an image cache that grows until the OS kills the app: each is a real production bug and a real interview red flag.
+Every morning, a few people open the app and find the sign-in screen. No developer can reproduce it at a desk. The refresh token is in the Keychain, as it should be, saved with the default settings. A background refresh runs at night:
 
-A good answer matches each kind of data to a store by four properties: **sensitivity** (does it need encryption beyond the default, or the Keychain), **size and access pattern** (a few values, large blobs, queryable records), **lifetime** (can the system purge it, should it be backed up, should it survive reinstall) and **sharing** (app extensions, other apps from the same team, other devices). This page covers each store, the protection mechanisms underneath (Data Protection classes and Keychain accessibility), and cache design, ending with the two-tier image cache that shows up in so many system design rounds.
+```swift
+func refreshInBackground() async {
+    guard let token = try? keychain.read("refresh-token") else {
+        return signOut()
+    }
+    // renew the session with token
+}
+```
+
+At night the phone is locked. By default, a Keychain item can be read only while the device is unlocked, so the read failed with `errSecInteractionNotAllowed`. `try?` turned "not now" into "no token", and the app signed the user out. The token was in the right store, with the wrong rule about **when** it can be read.
+
+"Where would you store this?" is one of the most common iOS interview questions, and one of the easiest to answer badly. Tokens in `UserDefaults`, a 30 MB JSON blob in a preferences plist, an image cache that grows until the OS kills the app: each is a real bug.
+
+A good answer matches each kind of data to a store by four properties: **sensitivity** (does it need encryption beyond the default, or the Keychain), **size and access pattern** (a few values, large blobs, queryable records), **lifetime** (can the system purge it, should it be backed up, should it survive reinstall) and **sharing** (app extensions, other apps from the same team, other devices). This page covers each store, the protection underneath (Data Protection classes and Keychain accessibility), and cache design, ending with the two-tier image cache of many system design rounds.
 
 ## How it works under the hood
 

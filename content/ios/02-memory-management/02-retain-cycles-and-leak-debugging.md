@@ -7,7 +7,22 @@ tags: [swift, arc, retain-cycle, memory-leak, closures, combine, instruments, te
 
 ## Overview
 
-A retain cycle is a loop of strong references. ARC frees an object when its strong count reaches zero, and in a loop every member keeps the next one above zero, so none of them is ever freed. Nothing crashes. Memory grows, observers keep firing for screens nobody can see, network calls keep running, and eventually the system terminates the app for using too much memory.
+One phone sends five identical order status requests every three seconds, and the backend team asks why. Its owner had opened and closed the order screen five times. The screen polls with a repeating timer, and the code to stop the timer is there:
+
+```swift
+override func viewDidLoad() {
+    super.viewDidLoad()
+    timer = Timer.scheduledTimer(timeInterval: 3, target: self,
+                                 selector: #selector(refreshStatus),
+                                 userInfo: nil, repeats: true)
+}
+
+isolated deinit { timer?.invalidate() }   // never runs
+```
+
+The run loop keeps the timer alive, the timer keeps its target alive, and the target is the screen. `deinit` can only run after the timer lets go, and the timer only lets go in `deinit`. Five closed screens are still in memory, and each one still polls.
+
+A retain cycle is a loop of strong references. ARC frees an object when its strong count reaches zero, and in a loop every member keeps the next one above zero, so none of them is ever freed. Nothing crashes at first. Memory grows, and eventually the system terminates the app for using too much of it.
 
 Every iOS interview has a retain cycle question, and the junior answer is "add `[weak self]`". The senior answer knows **which** references form the loop, when `[weak self]` is unnecessary or even insufficient, and how to prove a leak exists and is fixed. This topic covers:
 

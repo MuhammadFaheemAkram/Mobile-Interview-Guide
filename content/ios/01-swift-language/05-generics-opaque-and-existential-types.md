@@ -7,7 +7,19 @@ tags: [swift, generics, opaque-types, existentials, some, any, type-erasure, per
 
 ## Overview
 
-Swift gives you three ways to write code against "something that conforms to a protocol":
+Comparing two items of a mixed feed should take one line, but the compiler refuses it in three different ways. The feed is an array of `any FeedItem`, every item is `Equatable`, and the app wants to reload a cell only when its item has changed:
+
+```swift
+protocol FeedItem: Equatable { var id: String { get } }
+
+func hasChanged(_ old: any FeedItem, _ new: any FeedItem) -> Bool {
+    old != new   // ❌ '!=' cannot be applied to two 'any FeedItem' operands
+}
+```
+
+Change `any` to `some`, and `!=` still fails, because the two parameters may now be two different types. Write `<Item: FeedItem>(_ old: Item, _ new: Item)`, and the function compiles, but calling it with two elements of the array does not. Each error tells you what the compiler knows about the type. The example that compares two `any Equatable` values shows a version that works.
+
+These are the three ways to write code against "something that conforms to a protocol":
 
 1. **Generics**: `func render<V: View>(_ v: V)`. The caller picks the concrete type, the compiler knows it at each call site.
 2. **Opaque types**: `func makeView() -> some View`. The callee picks one concrete type and hides its name, but the compiler still knows exactly what it is.
@@ -15,7 +27,7 @@ Swift gives you three ways to write code against "something that conforms to a p
 
 They look similar in source and are very different in the binary. Generics can be specialised into direct calls. Opaque types keep type identity and let SwiftUI diff your view tree structurally. Existentials give you heterogeneous storage at the cost of a container, dynamic dispatch and sometimes a heap allocation.
 
-Interviewers ask about this because it separates people who memorised "`some` is faster" from people who know why. Expect questions on the existential layout, why `any Equatable` cannot use `==`, what implicit opening does, why `AnyView` hurts, and how you would design a public API that does not leak implementation types or bloat the binary.
+Expect questions on the existential layout, what implicit opening does, why `AnyView` hurts, and how to design a public API that does not leak implementation types.
 
 ## How it works under the hood
 

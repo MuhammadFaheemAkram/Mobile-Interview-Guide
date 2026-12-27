@@ -7,15 +7,30 @@ tags: [swift, concurrency, locks, mutex, atomics, thread-safety, gcd, actors]
 
 ## Overview
 
+The backup screen stops at 98 of 100 photos and never shows "Done", although all 100 photos are on the server. The counter looks protected: its property wrapper takes a lock for every read and for every write. Thread Sanitizer runs on the same code and reports nothing.
+
+```swift
+final class BackupProgress: @unchecked Sendable {
+    @Atomic var uploaded = 0   // a lock inside get, a lock inside set
+
+    func photoFinished() {     // called from several threads
+        uploaded += 1
+        if uploaded == 100 { showDone() }
+    }
+}
+```
+
+`+=` is a read followed by a write, and the lock is open between them. Two threads both read 41, both write 42, and one photo is never counted. Every access is safe, so the tool has nothing to report, and the sequence is still wrong. The `@Atomic` example below shows the fix.
+
 Thread safety means that a piece of state stays correct when more than one thread can touch it. On iOS that is every app: the main thread, GCD worker threads, URLSession delegate queues, the Swift concurrency cooperative pool and framework callbacks all run at the same time on a multi-core CPU.
 
-Swift 6 moved most of this problem into the compiler. Actors and `Sendable` checking stop most data races before the code ships. But interviews still go deep here, for three reasons:
+Swift 6 moved most of this problem into the compiler. Actors and `Sendable` checking stop most data races before the code ships. Interviews still go deep here, for three reasons:
 
 1. Most production codebases still mix GCD, delegate callbacks, Objective-C and Swift concurrency, and the compiler cannot check the old parts.
 2. Actors are not always the right tool. Synchronous APIs, hot paths and C callbacks need a lock, and choosing the wrong lock causes crashes or priority inversions.
-3. A senior engineer must explain why something is safe, not just that "it uses a queue". The questions go to atomicity, memory ordering, ownership of locks and the scheduler.
+3. A senior engineer must explain why something is safe, down to atomicity, memory ordering, lock ownership and the scheduler.
 
-This topic covers the vocabulary (race condition, data race, atomicity), Swift's exclusivity rule, Thread Sanitizer, each lock available on Apple platforms and its rules, the classic failure modes (deadlock, priority inversion, the `@Atomic` wrapper) and a decision table for locks versus serial queues versus actors.
+This topic covers race conditions and data races, Swift's exclusivity rule, Thread Sanitizer, each lock available on Apple platforms, deadlock, priority inversion and a decision table for locks versus serial queues versus actors.
 
 ## How it works under the hood
 

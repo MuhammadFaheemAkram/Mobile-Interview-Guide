@@ -7,13 +7,27 @@ tags: [ios, testing, mocking, dependency-injection, async-await, actors, combine
 
 ## Overview
 
-Most iOS code is hard to test for the same reasons: it reaches out to the network, the disk, the clock, `UUID()`, singletons and the main thread directly, and it starts `Task`s that nobody can await. Tests then either cannot be written, or they are written with `sleep` and become flaky.
+A unit test passes every time on a laptop. On the CI machine it fails about once a day, and somebody presses "re-run":
+
+```swift
+@MainActor
+@Test func showsTripsAfterAppearing() async throws {
+    let sut = TripListModel(api: StubTripAPI(trips: [.sample]))
+    sut.onAppear()                                 // starts a Task inside
+    try await Task.sleep(for: .milliseconds(100))  // should be enough
+    #expect(sut.trips.count == 1)
+}
+```
+
+The usual first fix is to change 100 to 500. The failures become rarer, the suite becomes slower, and one day the CI machine is busy for 600 milliseconds. The test waits for an amount of time and hopes that the work is done by then. No number is right here, because `onAppear()` starts a `Task` that nobody outside can await. The problem is in the model's design, and the test only shows it.
+
+Most iOS code is hard to test for the same kind of reason: it reaches out to the network, the disk, the clock, `UUID()`, singletons and the main thread directly.
 
 Senior interviews probe three things here:
 
 - **Design**: can you introduce seams (protocols, closures, clocks) so that every outside dependency is injectable, without turning the codebase into a forest of one-implementation protocols?
 - **Vocabulary**: do you know the difference between a stub, a spy, a mock and a fake, and when each is the right tool?
-- **Concurrency**: can you test async functions, actors, `@MainActor` view models, Combine pipelines and debounced or delayed logic **deterministically**, so the suite is green every time, in parallel, on a slow CI machine?
+- **Concurrency**: can you test async functions, actors, `@MainActor` view models, Combine pipelines and debounced or delayed logic **deterministically**, in parallel, on a slow CI machine?
 
 ## How it works under the hood
 
@@ -75,7 +89,7 @@ sequenceDiagram
 Registering a stub class in a session configuration means the code under test uses a real `URLSession`, real request building, real decoding and real error mapping, with no network. Two consequences shape the implementation:
 
 - The session creates the protocol instance itself, so you cannot pass it a handler. Stubs usually keep handlers in **static** storage, which is a problem with parallel tests. Route by something in the request (a per-test header, a unique host) to keep tests independent.
-- The request seen by the protocol has `httpBody` set to `nil`; the body has been converted to `httpBodyStream`. Read the stream if you need to assert on the body.
+- The request seen by the protocol usually has `httpBody` set to `nil`; the body has been converted to `httpBodyStream`. Read the stream if you need to assert on the body.
 
 ### Async tests and actors
 
@@ -353,7 +367,7 @@ final class TodoItem {
 > "Mock Core Data's `NSManagedObjectContext`." You end up testing your mock. Use a real container with an in-memory or `/dev/null` store: it is fast, and it catches real faults, constraints and threading mistakes.
 
 > [!TRAP]
-> Asserting `request.httpBody` inside a `URLProtocol` stub always sees `nil`. The loading system moves the body to `httpBodyStream`. Read the stream to check the body.
+> Asserting `request.httpBody` inside a `URLProtocol` stub usually sees `nil`. The loading system moves the body to `httpBodyStream`. Read the stream to check the body.
 
 > [!WARNING]
 > `Task.yield()` loops ("yield ten times and the state should be updated") depend on scheduler behaviour and are flaky on multi-core machines. If you must test code that spawns unstructured work, change the design, or use a serial executor for the test such as `withMainSerialExecutor` from the open-source swift-concurrency-extras package.
@@ -410,7 +424,7 @@ Two levels:
 
 I use level 2 for testing the networking layer itself, and level 1 everywhere else.
 
-Pitfalls: the session instantiates the protocol, so handlers are typically static, which breaks parallel tests; key them by a per-test token header or host. `httpBody` is `nil` inside the protocol; read `httpBodyStream`. Use an ephemeral configuration so caches and cookies do not leak between tests. And never let unit tests hit a real server.
+Pitfalls: the session instantiates the protocol, so handlers are typically static, which breaks parallel tests; key them by a per-test token header or host. `httpBody` is usually `nil` inside the protocol; read `httpBodyStream`. Use an ephemeral configuration so caches and cookies do not leak between tests. And never let unit tests hit a real server.
 
 ### Q6. How do you test an async throwing function, including cancellation?
 

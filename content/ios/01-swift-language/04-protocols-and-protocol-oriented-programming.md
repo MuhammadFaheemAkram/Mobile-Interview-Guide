@@ -7,17 +7,34 @@ tags: [swift, protocols, protocol-extensions, pop, conditional-conformance, depe
 
 ## Overview
 
-A protocol describes a set of requirements: properties, methods, initialisers, subscripts and associated types. Structs, enums, classes and actors can all conform, and a type can conform to any number of protocols. Protocol extensions add default implementations and helper methods that every conforming type gets for free. Together they let Swift share behaviour without inheritance, which is the idea Apple called **protocol-oriented programming** (POP) when Swift 2 introduced protocol extensions.
+The analytics dashboard shows many visits to a screen called "unnamed", and none to the checkout. No screen in the app has that name. The checkout does set its own name, and printing `CheckoutScreen().analyticsName` in the debugger gives "checkout", as it should.
 
-The standard library is built this way: `Sequence`, `Collection`, `Equatable`, `Hashable`, `Codable` and `Identifiable` are protocols, and most of the methods you call on arrays (`map`, `filter`, `contains`, `sorted`) come from protocol extensions. SwiftUI's `View` is a protocol. UIKit, on the other hand, is a class hierarchy with delegate protocols, so iOS code is always a mix of both worlds.
+```swift
+protocol Screen { var title: String { get } }
+extension Screen {
+    var analyticsName: String { "unnamed" }
+}
+struct CheckoutScreen: Screen {
+    let title = "Checkout"
+    let analyticsName = "checkout"
+}
+func track(_ screen: any Screen) {
+    analytics.log(screen.analyticsName)   // "unnamed"
+}
+```
 
-Interviewers ask about protocols at every level:
+The protocol asks for `title` but never mentions `analyticsName`. A member that exists only in the extension cannot be replaced by a conforming type, so through `any Screen` the extension's version always runs, and the compiler does not warn. One more line in the protocol body, `var analyticsName: String { get }`, fixes it.
+
+A protocol describes a set of requirements: properties, methods, initialisers, subscripts and associated types. Structs, enums, classes and actors can all conform, and a type can conform to any number of protocols. Protocol extensions add default implementations and helper methods that every conforming type gets for free. Together they let Swift share behaviour without inheritance, which Apple called **protocol-oriented programming** (POP) when Swift 2 introduced protocol extensions.
+
+The standard library is built this way: `Sequence`, `Collection`, `Equatable`, `Hashable`, `Codable` and `Identifiable` are protocols, and most of the methods you call on arrays (`map`, `filter`, `contains`, `sorted`) come from protocol extensions. SwiftUI's `View` is a protocol. UIKit is a class hierarchy with delegate protocols, so iOS code is always a mix of both worlds.
+
+Besides the trap above, interviewers ask about:
 
 - **Fundamentals:** requirements, default implementations, `AnyObject` protocols for weak delegates, composition with `&`.
-- **The classic trap:** a method declared only in a protocol extension is dispatched statically, so a type's own implementation can be skipped. "What does this print" questions test this almost every time.
 - **Design:** POP versus OOP, conditional conformance, constrained extensions, and how you use protocols as seams for dependency injection and testing without drowning the codebase in one-implementation protocols.
 
-This topic focuses on protocols as a design tool. Generics, associated types, `some` and `any` have their own topic, and the mechanics of witness tables and dispatch are covered in depth in the Method Dispatch topic of this section.
+Generics, associated types, `some` and `any` have their own topic, and witness tables and dispatch are covered in depth in the Method Dispatch topic of this section.
 
 ## How it works under the hood
 

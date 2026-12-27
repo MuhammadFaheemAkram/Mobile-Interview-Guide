@@ -7,9 +7,28 @@ tags: [swift, concurrency, async-await, tasks, cancellation, executors]
 
 ## Overview
 
-`async`/`await` (Swift 5.5, back-deployed to iOS 13) lets you write asynchronous code in straight lines: no completion handlers, no pyramid of closures, errors through `throws`, and a compiler that knows where the code can pause. A **task** is the unit that runs that code. Every async function runs inside some task, and tasks carry priority, cancellation state and task-local values.
+A feed screen freezes for almost half a second on every pull to refresh, although the network call is awaited. The response is large, so somebody had already wrapped the work in a `Task` to "move it to the background". The freeze did not get any shorter.
 
-Interviewers rarely ask "what is async/await". They ask what happens at an `await`, which thread resumes the code, why you must never block inside a task, the difference between `Task {}` and `Task.detached {}`, why a task kept running after the screen closed, and what a snippet mixing `Task` and `DispatchQueue.main.async` prints. Swift 6.2 changed some of these answers (`nonisolated(nonsending)`, `@concurrent`, `Task.immediate`), so a senior answer names the version.
+```swift
+@MainActor
+final class FeedModel {
+    let api = FeedAPI()
+
+    func refresh() {
+        Task {
+            let data = await api.feedData()           // suspends: the main thread is free
+            let posts = Post.decodeList(from: data)   // 400 ms of CPU work on the main thread
+            show(posts)
+        }
+    }
+}
+```
+
+A `Task {}` created in main-actor code inherits the main actor. The screen responds during the `await` and freezes on the next line, which is ordinary synchronous work. With the settings of a new Xcode project, even marking `decodeList` as `async` does not move it. The section on where a nonisolated async function runs shows what does.
+
+`async`/`await` (Swift 5.5, back-deployed to iOS 13) lets you write asynchronous code in straight lines: no completion handlers, errors through `throws`, and a compiler that knows where the code can pause. A **task** is the unit that runs that code. Every async function runs inside some task, and tasks carry priority, cancellation state and task-local values.
+
+Interviewers ask what happens at an `await`, which thread resumes the code, why you must never block inside a task, how `Task {}` and `Task.detached {}` differ, and why a task kept running after the screen closed. Swift 6.2 changed some of these answers (`nonisolated(nonsending)`, `@concurrent`, `Task.immediate`), so a senior answer names the version.
 
 This topic covers the runtime model, unstructured tasks, priorities, cancellation and task handles. Child tasks (`async let`, task groups) are in the structured concurrency topic, and actors in the actors topic.
 

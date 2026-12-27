@@ -7,15 +7,34 @@ tags: [architecture, mvc, mvp, mvvm, observation, combine, uikit, swiftui, testi
 
 ## Overview
 
-MVC, MVP and MVVM are **presentation patterns**. They answer one narrow question: where does the code that turns data into something on screen, and turns taps into actions, live? None of them says anything about networking, persistence, caching or navigation. That is why every serious iOS codebase pairs one of them with a data layer (repositories, services) and usually a navigation layer (coordinators or a router).
+"We use MVVM, because it keeps view controllers small and testable." It is a good sentence, and the interviewer nods. Then they open the candidate's take-home project at this file and ask for a unit test that proves the empty state appears.
 
-Interviewers ask about them for three reasons:
+```swift
+import UIKit
 
-- **Vocabulary check.** Can you explain Apple's MVC, why it produced the "massive view controller", and how MVP and MVVM move logic out of `UIViewController`?
-- **Practical judgement.** Can you write a view model that is testable, has no UIKit import, exposes state the view can render, and does not grow into a 1,500-line god object?
-- **Platform fluency.** Do you know how binding works in each era: closures, KVO, Combine's `@Published`, and Observation's `@Observable` (iOS 17+), including UIKit's automatic observation tracking in iOS 26?
+@MainActor
+final class TripHistoryViewModel {
+    weak var viewController: TripHistoryViewController?
 
-This topic builds **one feature, a trip history screen**, in MVC, MVP and three flavours of MVVM so you can compare them line by line. The feature loads past rides, shows a loading state, an error with retry, an empty state, and opens a trip when tapped.
+    func show(_ trips: [Trip]) {
+        viewController?.spinner.stopAnimating()
+        viewController?.emptyLabel.isHidden = !trips.isEmpty
+        viewController?.tableView.reloadData()
+    }
+}
+```
+
+There is nothing to assert on. The class has no state of its own, and without a real view controller all three lines do nothing. The code moved to a new file, but it still depends on the screen. What matters is **who knows about whom**, and the name of the class does not decide that.
+
+MVC, MVP and MVVM are **presentation patterns**. They answer one narrow question: where does the code that turns data into something on screen, and turns taps into actions, live? None of them says anything about networking, persistence, caching or navigation. That is why a serious iOS codebase pairs one of them with a data layer (repositories, services) and usually a navigation layer (coordinators or a router).
+
+Interviewers check three things:
+
+- **Vocabulary.** Why Apple's MVC produced the "massive view controller", and how MVP and MVVM move logic out of `UIViewController`.
+- **Judgement.** A view model that is testable, has no UIKit import and does not grow into a 1,500-line god object.
+- **Platform fluency.** How binding works in each era: closures, KVO, Combine's `@Published`, and Observation's `@Observable` (iOS 17+), including UIKit's automatic observation tracking in iOS 26.
+
+This topic builds **one feature, a trip history screen**, in MVC, MVP and three flavours of MVVM so you can compare them line by line. It loads past rides, shows loading, empty and error states with retry, and opens a trip when tapped.
 
 ## How it works under the hood
 

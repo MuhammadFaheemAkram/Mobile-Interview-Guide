@@ -7,16 +7,29 @@ tags: [uikit, uicollectionview, uitableview, diffable, compositional-layout, per
 
 ## Overview
 
-Lists are most of the screens in most apps, and they are where UIKit performance and correctness problems show up first: wrong images in reused cells, "invalid number of items" crashes, janky scrolling, pagination that requests the same page three times.
+"While scrolling fast, the wrong face appears next to a name. How do you fix it?" Many candidates answer at once: clear the image in `prepareForReuse`. The interviewer writes that down as code and says: "This is in the App Store. The wrong face is still there. Why?"
 
-The modern stack, which interviewers expect a senior iOS engineer to know well, is:
+```swift
+override func prepareForReuse() {
+    super.prepareForReuse()
+    avatarView.image = nil
+}
+
+func configure(with user: User) {
+    Task { avatarView.image = await loader.image(for: user.avatarURL) }
+}
+```
+
+The cell was cleared correctly. But the download for row 3 was still running, and it finished after the same cell had become row 40. One cell shows many rows during its life, so slow work has to check which row it belongs to now. The example **An image cell that cannot show the wrong image** below has the complete fix.
+
+Lists are most of the screens in most apps, and UIKit problems show up there first: wrong images, "invalid number of items" crashes, janky scrolling, pagination that requests the same page three times. The modern stack is:
 
 - `UICollectionView` for almost everything (including lists, via `UICollectionLayoutListConfiguration`), with `UITableView` still common in older code.
 - **Diffable data sources** (iOS 13+) with snapshots of **identifiers**.
 - **Compositional layout** (iOS 13+) for any layout, including nested horizontal sections.
 - **Cell registrations** and **content configurations** (iOS 14+), and `UIHostingConfiguration` (iOS 16+) for SwiftUI cells.
 
-Expect questions that go one level down: why reuse exists, what `prepareForReuse` is for and what it is not for, why snapshots should hold IDs and not models, `reconfigureItems` versus `reloadItems`, how prefetching changes when `cellForItemAt` runs, and how to build pagination that does not duplicate requests.
+Expect questions that go one level down: why snapshots should hold IDs and not models, `reconfigureItems` versus `reloadItems`, how prefetching changes when `cellForItemAt` runs, and how to build pagination that does not duplicate requests.
 
 ## How it works under the hood
 

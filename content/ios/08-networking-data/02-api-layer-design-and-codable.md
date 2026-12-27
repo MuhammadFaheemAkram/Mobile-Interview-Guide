@@ -7,9 +7,19 @@ tags: [ios, networking, api-client, codable, json, token-refresh, pagination, te
 
 ## Overview
 
-Almost every iOS take-home and system design interview contains the same sub-question: "how would you build the networking layer?". The interviewer is not looking for a wrapper around `URLSession.data(for:)`. They want to see where responsibilities sit (building requests, authentication, retries, logging, decoding, error mapping), how the design behaves under concurrency (ten requests get a 401 at once), and how you test it without a server.
+On a Tuesday afternoon the orders screen goes empty for every customer who has had a refund. Nobody has released a new app version. The server answers 200 with a full list, and the app logs this:
 
-The second half of the topic is **Codable** against real-world JSON: snake case, nested objects you want flattened, dates with fractional seconds, enum values the app does not know yet, arrays where one bad element should not kill the whole screen, and polymorphic feeds. Each of these has a standard answer and a standard trap. Senior candidates are also expected to know what Codable costs at scale and how Swift 6.2's default main-actor isolation changes where decoding runs.
+```text
+DecodingError.dataCorrupted: Data was corrupted.
+Path: orders[2].status. Debug description:
+Cannot initialize OrderStatus from invalid String value refunded
+```
+
+The backend team launched refunds and added one new status. `OrderStatus` is a plain `String` enum with three cases, so the third order could not be decoded. An array fails when one element fails, so this customer lost the two good orders as well. A fixed app needs days to reach everyone. The client has to expect values it has never seen, before the server sends them.
+
+That is the **Codable** half of this topic: nested objects you want flattened, dates with fractional seconds, unknown enum values, arrays where one bad element should not empty the screen, and polymorphic feeds. Each has a standard answer and a standard trap. Senior candidates also know what Codable costs at scale and how Swift 6.2's default main-actor isolation changes where decoding runs.
+
+The other half is the client itself: "how would you build the networking layer?". The interviewer is not looking for a wrapper around `URLSession.data(for:)`. They want to see where responsibilities sit (building requests, authentication, retries, logging, decoding, error mapping), how the design behaves under concurrency (ten requests get a 401 at once), and how you test it without a server.
 
 ## How it works under the hood
 

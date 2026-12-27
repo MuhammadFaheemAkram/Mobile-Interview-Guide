@@ -7,9 +7,25 @@ tags: [swift, dispatch, vtable, witness-table, objc-runtime, optimisation, build
 
 ## Overview
 
+A customer is charged twice for one order, although the payment class says that a payment is never retried. The first attempt had timed out on the phone after it reached the bank, and the app sent it again.
+
+```swift
+class Request {
+    func send(retries: Int = 3) { /* ... */ }
+}
+final class PaymentRequest: Request {
+    override func send(retries: Int = 0) { /* ... */ }   // never retry a payment
+}
+
+let queue: [Request] = [PaymentRequest()]
+queue.forEach { $0.send() }   // PaymentRequest.send, with retries: 3
+```
+
+The call reaches the right method with the wrong number. The method is chosen at run time from the object, but the default value is filled in at compile time from the type that the array declares. One short call follows two rules, and you must know which part follows which.
+
 Every method call in Swift is resolved in one of four ways: a direct call the compiler knows at build time, a lookup in a class's vtable, a lookup in a protocol witness table, or an Objective-C message send. Which one you get depends on **where** the method is declared and **what** the compiler can prove about the receiver, not on how the call looks in source.
 
-Interviewers care for two reasons. First, dispatch explains real bugs: a method in a protocol extension that a conforming type "overrides" but which is never called, a subclass implementation that is skipped, KVO that silently does nothing. These show up as "what does this print" questions. Second, it is the foundation of performance work: `final`, `private`, whole-module optimisation and `@inlinable` all matter because they let the compiler turn dynamic calls into direct ones and then inline them.
+Interviewers care for two reasons. First, dispatch explains more bugs like this one: a method in a protocol extension that a conforming type "overrides" but which is never called, a subclass implementation that is skipped, KVO that silently does nothing. Second, it is the foundation of performance work: `final`, `private`, whole-module optimisation and `@inlinable` all matter because they let the compiler turn dynamic calls into direct ones and then inline them.
 
 The topic ends with the other side of compiler performance that seniors are expected to own: build times and type-checker slowness.
 

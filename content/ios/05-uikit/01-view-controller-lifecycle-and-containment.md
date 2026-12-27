@@ -7,9 +7,22 @@ tags: [uikit, view-controller, lifecycle, containment, traits, safe-area, observ
 
 ## Overview
 
-The view controller lifecycle is the most asked UIKit topic, and the one where answers are most often half right. "Set up views in `viewDidLoad`, refresh data in `viewWillAppear`" is the junior answer. A senior answer explains *what state the view is in* at each callback: is it in a window, does it have its final size, are its traits current, is the transition coordinator available, and how many times can the callback fire.
+The crash report points at a line that only sets a background colour.
 
-Interviewers use this topic to check four things:
+```text
+Fatal error: Unexpectedly found nil while implicitly unwrapping an Optional value
+
+TripViewController.viewDidLoad()
+-[UIViewController loadViewIfRequired]
+-[UIViewController view]
+TripCoordinator.showTrip(_:)      // screen.view.backgroundColor = .systemBackground
+```
+
+The coordinator creates the screen, sets the colour, and assigns `screen.trip = trip` on the next line. Until last week those two lines were in the other order, and nobody expected the order to matter. But the first read of `view` builds the view and runs `viewDidLoad` immediately, inside that line, and `viewDidLoad` uses `trip`, which is still `nil`.
+
+"Set up views in `viewDidLoad`, refresh data in `viewWillAppear`" is the junior answer on this topic. A senior answer explains *what state the view is in* at each callback: is it in a window, does it have its final size, are its traits current, is the transition coordinator available, and how many times can the callback fire.
+
+Interviewers check four things:
 
 1. You know the view is **lazy** and what touching `view` too early does.
 2. You know **appearance callbacks are not balanced** in every case (interactive pops, sheets, cancelled transitions) and do not hang critical logic on them.

@@ -7,9 +7,20 @@ tags: [ios, networking, urlsession, http, caching, background-transfer, websocke
 
 ## Overview
 
-`URLSession` is the Foundation API every iOS networking stack sits on, including Alamofire and most generated API clients. Interviewers like it because a candidate who has only called `URLSession.shared.data(from:)` cannot answer the follow-ups: why is the configuration copied, which queue does the delegate run on, why do background sessions refuse data tasks, what does `waitsForConnectivity` change, why did the response not come from the cache, and how do you know whether a request used HTTP/3.
+The backend team and the iOS team disagree about a slow home screen. The server logs say 40 ms per request. The app, on mobile data, measures almost 200 ms for the same requests, and the screen makes six of them in a row. Both teams are right. The difference comes from this helper:
 
-At senior level the questions shift to design and diagnosis. How many sessions should an app have? How do you resume a 2 GB download after the app was killed? How do you measure DNS and TLS time in production? Where does certificate pinning live and what does it cost operationally? This page goes one level below the API on each of those.
+```swift
+func fetch(_ request: URLRequest) async throws -> Data {
+    let session = URLSession(configuration: .default)
+    return try await session.data(for: request).0
+}
+```
+
+Open connections belong to the session. A new session has none, so every call pays for a new TCP and TLS handshake before the first byte of the request leaves the phone. With one long-lived session, the second request would reuse the connection that the first one opened.
+
+`URLSession` is the Foundation API almost every iOS networking stack sits on, including Alamofire and most generated API clients. A candidate who has only called `URLSession.shared.data(from:)` cannot answer the usual follow-ups: which queue does the delegate run on, why do background sessions refuse data tasks, what does `waitsForConnectivity` change, and why did the response not come from the cache.
+
+At senior level the questions shift to design and diagnosis. How do you resume a 2 GB download after the app was killed? How do you measure DNS and TLS time in production, or know whether a request used HTTP/3? What does certificate pinning cost operationally? This page goes one level below the API on each of those.
 
 ## How it works under the hood
 
