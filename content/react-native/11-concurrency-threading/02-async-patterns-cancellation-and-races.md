@@ -61,7 +61,7 @@ A `Promise` represents a result that will exist. It has no `cancel()` and no lin
 | `signal.throwIfAborted()` | Throws the reason if aborted, like `Task.checkCancellation()` |
 | `signal.addEventListener('abort', fn, { once: true })` | Like `withTaskCancellationHandler`'s `onCancel` |
 
-What happens when you abort a `fetch`: the native request is cancelled (the `NSURLSessionTask` or OkHttp call is cancelled, so the bytes stop), and the promise from `fetch` (or from `response.json()` if the body is still streaming) rejects. React Native's own `fetch` rejects with an error whose `name` is `'AbortError'`, but Expo replaces the global `fetch` with its own (SDK 56 and later), which rejects with a `FetchError`, so the reliable test is `signal.aborted`, not the error's name. Your code must treat an abort as "nobody needs this result", not as a failure to show the user.
+What happens when you abort a `fetch`: the native request is cancelled (the `NSURLSessionTask` or OkHttp call is cancelled, so the bytes stop), and the promise from `fetch` (or from `response.json()` if the body is still streaming) rejects. React Native's own `fetch` rejects with an error whose `name` is `'AbortError'`, but Expo replaces the global `fetch` with its own (SDK 56 and later), which can reject with a `FetchError` when you abort before the response starts, so the reliable test is `signal.aborted`, not the error's name. Your code must treat an abort as "nobody needs this result", not as a failure to show the user.
 
 Cancellation is still **cooperative**. Aborting does not interrupt running JavaScript; it rejects the operations that listen to the signal. A long loop in your own code must check `signal.aborted` itself, exactly like a Swift loop must check `Task.isCancelled`.
 
