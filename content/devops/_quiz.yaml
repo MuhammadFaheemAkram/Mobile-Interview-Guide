@@ -1,0 +1,1855 @@
+# The quick quiz and the checklists of the spoken drill, one entry for each question of _must-know.yaml.
+# See "Quiz questions and checklists" in docs/content-guide.md.
+- linux/processes-signals-and-systemd: "What is a zombie process, and what do you do about it?"
+  points:
+    - "A process that has ended, but whose parent hasn't collected its exit code"
+    - "It uses no CPU and almost no memory, only a process number"
+    - "It can't be killed, so the bug to look for is in the parent"
+    - "Many of them are a danger, because at the limit no new process can start"
+    - "Quick fix: restart the parent. In containers: a small init such as `docker run --init`"
+  ask: "`ps` shows 3,000 processes in state `Z`, all children of one worker service. The number grows every hour. What do you do?"
+  right:
+    text: "Restart the worker, then fix the code that never waits for its children"
+    why: "When the parent ends, process 1 inherits the zombies and collects their exit codes. The code fix stops new ones."
+  wrong:
+    - text: "Send `SIGKILL` to the zombies, then fix the code that ignores `SIGTERM`"
+      why: "A zombie is already dead, so no signal does anything to it. Only its parent, or process 1 after it, can clear the entry."
+    - text: "Raise the limit for process numbers, since zombies cost no CPU or memory"
+      why: "They cost almost nothing, but each holds a process number. A higher limit only moves the day when nothing can start."
+    - text: "Reboot the machine, since only a fresh kernel can clear zombies"
+      why: "A reboot does clear them, but it isn't needed. The entries go away as soon as the parent collects them or ends."
+
+- linux/processes-signals-and-systemd: "What is the difference between SIGTERM and SIGKILL?"
+  points:
+    - "`SIGTERM` is a request: the program can catch it, finish its work and exit"
+    - "Without a handler, `SIGTERM` ends the program at once"
+    - "`SIGKILL` never reaches the program: the kernel removes it, with no clean-up"
+    - "Supervisors send `SIGTERM`, wait, then send `SIGKILL`"
+    - "Names a waiting time: Docker 10 seconds, Kubernetes 30, systemd 90"
+  ask: "An app in Docker catches `SIGTERM` and finishes its open requests, which can take 25 seconds. A plain `docker stop` still cuts some of them off. What do you change?"
+  right:
+    text: "Stop it with `docker stop -t 40`"
+    why: "Docker waits only 10 seconds by default and then sends `SIGKILL`. The waiting time must be longer than the slowest normal request."
+  wrong:
+    - text: "Catch `SIGKILL` as well, and finish there"
+      why: "No program can catch `SIGKILL`. The kernel removes the process without telling it."
+    - text: "Ignore `SIGTERM`, so the app isn't disturbed"
+      why: "Then the app doesn't even start to stop. It takes new requests for 10 seconds and is killed in the middle of them."
+    - text: "Send `SIGINT` first, which leaves more time"
+      why: "The signal doesn't decide the time. After any stop signal, Docker waits the same number of seconds before `SIGKILL`."
+
+- linux/files-permissions-and-disks: "The disk is 100% full. How do you proceed?"
+  points:
+    - "Which filesystem and which limit: `df -h` and `df -i`"
+    - "Finds the big folders with `du -xh`, usually logs, images or old releases"
+    - "If `du` finds much less than `df`: deleted files that are still open, `lsof +L1`"
+    - "Frees something safe first, and never touches files in a database folder"
+    - "Then the cause: limits for logs, a clean-up job, an alert at 80%"
+  ask: "`df -h` says that a disk is 100% full. As root, `du -xh` finds files for only 40% of it. What is the most likely reason?"
+  right:
+    text: "A process still has a large deleted file open"
+    why: "The name is gone, so `du` can't find it. The space comes back when the process closes the file. `lsof +L1` lists such files."
+  wrong:
+    - text: "The filesystem has used up its inodes, not its space"
+      why: "Then `df -h` would still show free space, and `df -i` would show 100%. Here the space itself is used."
+    - text: "The rest is the part that ext4 reserves for root"
+      why: "That reserve is 5% by default. It can explain a small gap, but never 60% of the disk."
+    - text: "`df` shows an old value until the disk is mounted again"
+      why: "`df` asks the filesystem for its current numbers each time. The missing space is really in use."
+
+- linux/files-permissions-and-disks: "A service logs \"Too many open files\". What do you do?"
+  points:
+    - "Each process has a limit for file descriptors, and sockets count too"
+    - "Compares the limit in `/proc/PID/limits` with the number in `/proc/PID/fd`"
+    - "Looks at what is open, with `lsof -p PID`"
+    - "Thousands of sockets in `CLOSE_WAIT` are a leak in the program"
+    - "If the number follows the traffic, raises `LimitNOFILE` in the unit file"
+  ask: "A service's open descriptors climb from 200 to 1,000 in three days, while the traffic stays flat. Most are sockets in `CLOSE_WAIT`. What is the real fix?"
+  right:
+    text: "Close the connections in the service's own code when they are done"
+    why: "`CLOSE_WAIT` means that the other side has closed and this program hasn't. The descriptor stays in use until the program closes it."
+  wrong:
+    - text: "Set `LimitNOFILE` to 65,536, since the default of 1,024 is too small for a server"
+      why: "That is right when the number follows the traffic. A leak fills any limit, so the error only comes later."
+    - text: "Lower `tcp_fin_timeout`, so that the kernel removes these sockets sooner"
+      why: "That timer is for the side that closed first, in state `FIN_WAIT_2`. The kernel has no such timer for `CLOSE_WAIT`."
+    - text: "Ask the team on the other side to close its connections after each call"
+      why: "The other side has already closed them. That is exactly what `CLOSE_WAIT` says."
+
+- linux/cpu-memory-and-load: "What does the load average mean?"
+  points:
+    - "The average number of tasks that run, wait for a CPU, or are in uninterruptible sleep"
+    - "The three numbers cover about 1, 5 and 15 minutes and show the direction"
+    - "Compares it with the number of CPUs"
+    - "High load with idle CPUs means tasks in state `D`, usually waiting for storage"
+    - "Wouldn't alert on load alone"
+  ask: "A Linux server with 8 CPUs has a load average of 40, and its CPUs are 95% idle. What do you do next?"
+  right:
+    text: "List the processes in state `D`, and check the disk and network filesystems"
+    why: "On Linux, tasks that wait inside the kernel for storage count as load. With idle CPUs, they are what fills the number."
+  wrong:
+    - text: "Move some services away, because 40 tasks compete for 8 CPUs"
+      why: "If they competed for CPUs, the CPUs would be busy. These tasks wait for something else."
+    - text: "Look for other signs first, because sleeping processes count as load too"
+      why: "Ordinary sleep doesn't count, or every server would show hundreds. Only uninterruptible sleep does, and 40 of those is a real sign."
+    - text: "Take a CPU profile of the busiest process, and look for its hottest function"
+      why: "There's almost no CPU time to profile here. That is the right step when the CPUs are busy."
+
+- linux/cpu-memory-and-load: "A server is slow. You have a shell. What are your first steps?"
+  points:
+    - "Looks before touching: `uptime`, `dmesg`, then `top` with one line per CPU"
+    - "Busy CPUs: finds the process, then the function"
+    - "Idle CPUs and high load: processes in state `D` and `iostat`"
+    - "Everything quiet: a lock, a full connection pool or a slow dependency"
+    - "Asks what changed and who is affected, and takes the machine out or rolls back first if users suffer"
+  ask: "Each request to an app takes 4 seconds. On its server the CPUs are idle, the load is low, memory is free and the disk is quiet. Where do you look next?"
+  right:
+    text: "At what the app waits for, such as a lock, a pool or another service"
+    why: "The time is lost, but not on this machine's hardware. Waiting for a lock or an answer from the network costs no CPU and adds no load."
+  wrong:
+    - text: "At the app's hottest function, with a CPU profiler such as `perf`"
+      why: "A CPU profile shows where CPU time goes, and here almost none is used. It misses the waiting, which is the 4 seconds."
+    - text: "At the disk's latency, because slow reads don't show in the load"
+      why: "On Linux they do show: a task that waits for the disk is in state `D` and counts as load. And the disk is quiet."
+    - text: "At the number of CPUs, because the app may need more than it has"
+      why: "An app that needs more CPU keeps the ones it has busy. These are idle."
+
+- linux/cpu-memory-and-load: "`free` shows almost no free memory. Is that a problem?"
+  points:
+    - "Usually not a problem: Linux uses empty memory as page cache"
+    - "Clean cache is dropped at once when a program needs the space"
+    - "The number to read is `available`"
+    - "A real shortage: low `available`, and `si` and `so` in `vmstat` stay above zero"
+    - "Alerts on `available` and memory pressure, not on `free`"
+  ask: "A server has 16 GB of memory. `free -h` shows 300 MB free and 11 GB available, and there is no swapping. A colleague is worried. What do you say?"
+  right:
+    text: "It's healthy, because most of that memory is cache that can be dropped"
+    why: "`available` is the kernel's estimate of what programs can still get without swapping, and 11 GB is plenty."
+  wrong:
+    - text: "Add memory soon, because the kernel starts to kill below 500 MB free"
+      why: "There's no such line. The kernel kills when it can't free any more memory, and here it can give back gigabytes."
+    - text: "Drop the page cache each night, because it takes room from the programs"
+      why: "The cache gives way by itself when a program needs room. Dropping it only makes the next reads slow."
+    - text: "Restart the largest process, because so little free memory means a leak"
+      why: "A leak shows as falling `available` and one process that keeps growing. Low `free` alone is normal on a server that has run for a while."
+
+- linux/shell-scripts-that-fail-safely: "What does `set -euo pipefail` do?"
+  points:
+    - "`-e` ends the script when a command fails"
+    - "`-u` ends it when a variable isn't set"
+    - "`pipefail` makes a pipe fail if any command in it fails, not only the last"
+    - "Names a gap of `-e`: it is off in conditions, or `local x=$(cmd)` hides a failure"
+    - "So checks the important steps directly, with a clear message"
+  ask: "A script begins with `set -euo pipefail`. Its function `deploy` runs three commands, and the script calls it as `deploy || exit 1`. The first of the three fails. What happens?"
+  right:
+    text: "The other two run, and only the last one decides if the script exits"
+    why: "Before `||`, `-e` is off for the complete function. Its result is the result of its last command, so the first failure is lost."
+  wrong:
+    - text: "The script ends at once, because `-e` works inside functions too"
+      why: "It does when you call `deploy` on a line of its own. In front of `||` or in an `if`, it is switched off inside."
+    - text: "The function stops there, and then `exit 1` ends the script"
+      why: "That is what the author wanted. For this, each step in the function needs its own check, such as `|| return 1`."
+    - text: "The other two run, and then `exit 1` ends the script in any case"
+      why: "`exit 1` runs only if the function returns a failure. If the third command succeeds, the function does too."
+
+- networking/from-url-to-response: "What happens when an app calls https://api.example.com/menu?"
+  points:
+    - "The name becomes an address: local cache, then the DNS resolver"
+    - "A TCP connection to port 443"
+    - "The TLS handshake: checks the certificate, agrees on keys and picks the HTTP version"
+    - "The request goes through a CDN or load balancer to the app, and perhaps a database"
+    - "A new connection costs about four round trips, so reuse matters"
+  ask: "A phone calls an API for the first time. The address is already in its DNS cache, one round trip takes 100 ms, and it uses HTTP/2 with TLS 1.3. When can the first byte of the answer arrive?"
+  right:
+    text: "After about 300 ms: TCP, TLS and the request each need one"
+    why: "With the DNS lookup it would be about 400 ms. On a connection that is already open, it's only 100 ms."
+  wrong:
+    - text: "After about 100 ms: all of it travels with the first packet"
+      why: "That is the time on an open connection. A new one first needs the TCP handshake and then the TLS handshake."
+    - text: "After about 200 ms: HTTP/2 does TCP and TLS in one step"
+      why: "It's HTTP/3 over QUIC that joins the two handshakes. HTTP/2 still runs on TCP, with TLS after it."
+    - text: "After about 400 ms: TLS alone needs two of them"
+      why: "That was true for a full handshake in TLS 1.2. TLS 1.3 needs one."
+
+- networking/from-url-to-response: "\"Connection refused\" and \"connection timed out\": what does each tell you?"
+  points:
+    - "Refused: a machine answered with a reset, so nothing listens on that port"
+    - "So looks at the target: crashed, another port, or only on `127.0.0.1`"
+    - "Timed out: silence, a packet was dropped or the answer got lost"
+    - "So looks at firewalls, security groups, routes and the address"
+    - "The time is a clue: one round trip against exactly the configured limit"
+  ask: "You start an app on a new cloud server. From another machine, port 8080 answers \"connection refused\" within 2 ms. The process is running. What is the most likely cause?"
+  right:
+    text: "The app listens on `127.0.0.1` only"
+    why: "The packet reached the server and the kernel answered: nobody listens on this address and port. The app has to bind to `0.0.0.0`."
+  wrong:
+    - text: "The security group has no rule for port 8080"
+      why: "A security group drops packets without an answer, so you'd wait until your timeout."
+    - text: "The app is overloaded and turns new connections away"
+      why: "When the queue of a listening port is full, Linux by default ignores the new `SYN`. The client sees slowness or a timeout."
+    - text: "The subnet has no route back to the other machine"
+      why: "Then no answer could arrive at all, and the client would time out. The quick refusal proves that the way back works."
+
+- networking/addresses-subnets-and-routing: "What does 10.20.8.0/22 mean, and how many machines fit in?"
+  points:
+    - "22 bits for the network leave 10 bits, so 1,024 addresses"
+    - "The range is `10.20.8.0` to `10.20.11.255`, four `/24` blocks"
+    - "Not all are usable: normally two are lost, on AWS five"
+    - "The third octet must be a multiple of 4 for a `/22`"
+  ask: "One subnet of your network is `10.20.8.0/22`. Which block can you use for a second subnet without an overlap?"
+  right:
+    text: "`10.20.12.0/22`, because the first subnet ends at `10.20.11.255`"
+    why: "A `/22` is four wide in the third octet: 8, 9, 10 and 11. The next one starts at 12."
+  wrong:
+    - text: "`10.20.9.0/24`, because the first subnet ends at `10.20.8.255`"
+      why: "That would be true for `10.20.8.0/24`. A `/22` is four times larger and includes 9, 10 and 11."
+    - text: "`10.20.10.0/23`, because the first subnet ends at `10.20.9.255`"
+      why: "That would be true for `10.20.8.0/23`. Each bit less in the prefix doubles the range, so a `/22` goes on to 11."
+    - text: "`10.20.11.0/24`, because the first subnet ends at `10.20.10.255`"
+      why: "A block always holds a power of two addresses. A `/22` covers four `/24` blocks, not three, so 11 is taken."
+
+- networking/addresses-subnets-and-routing: "An app can't connect to its database: \"connection timed out\". How do you find the cause?"
+  points:
+    - "A timeout means lost packets, so doesn't start with the database process"
+    - "From the app server: the route, the address from DNS, and `nc -vz` on the port"
+    - "On the other side: `tcpdump`, to see if the `SYN` arrives"
+    - "`SYN` missing: a problem on the way. Answer leaves: the way back is broken"
+    - "Managed database: reads its security group first, then the flow logs"
+  ask: "An app times out when it connects to its database. `tcpdump` on the database server shows the `SYN` coming in and a `SYN, ACK` going out, again and again. Where is the fault?"
+  right:
+    text: "On the way back: a route or a network ACL loses the answer"
+    why: "The server repeats its answer because the client never confirms it. A stateless ACL needs a rule for the way back too."
+  wrong:
+    - text: "On the server: its local firewall drops port 5432"
+      why: "Then you'd see the `SYN` arrive and nothing leave. Here the kernel has accepted it and answered."
+    - text: "In the database: it has no free connections left"
+      why: "Then the TCP connection would open, and the database would send a clear error about too many connections."
+    - text: "In the security group: a rule for port 5432 is missing"
+      why: "Then the `SYN` wouldn't reach the server at all. And a security group lets the answer to an allowed packet out by itself."
+
+- networking/dns-and-certificates-in-operation: "Walk me through moving an API to a new load balancer with no downtime."
+  points:
+    - "Prepares the new side and tests it under the real name with `curl --resolve`"
+    - "Lowers the TTL days before, and waits for the old TTL to pass"
+    - "Moves a small share first, and compares errors and latency"
+    - "Keeps the old side for days and reads its log to see who is still there"
+    - "Knows the rollback: change the record back"
+  ask: "Yesterday you pointed an API's DNS record, TTL 60, at a new load balancer. Today the old one still gets 2% of the requests. What do you do?"
+  right:
+    text: "Keep the old one running, and find out from its log who still uses it"
+    why: "Open connections, proxies that look a name up only once, and partners with a fixed address don't follow a TTL. They would all fail."
+  wrong:
+    - text: "Switch the old one off, since every cache expired after a minute"
+      why: "Not every client respects the TTL, and an open connection never asks DNS again. Your log shows that they are still there."
+    - text: "Lower the TTL to 10, so that the last clients move over as well"
+      why: "Those clients aren't waiting for a TTL. The ones that look at it moved within a minute or so."
+    - text: "Wait until 48 hours have passed, and then switch the old one off"
+      why: "There's no fixed time after which all clients have moved. Decide by the log, not by the clock."
+
+- networking/dns-and-certificates-in-operation: "It's 3 am and the certificate has expired. What do you do, and what do you change afterwards?"
+  points:
+    - "Compares what is served, with `openssl s_client`, with the file on disk"
+    - "Newer file on disk: reload, and check every node"
+    - "No new certificate: runs the renewal and reads its error"
+    - "Never tells clients to switch off verification"
+    - "Afterwards: an external check of the served certificate, an owner, a tested reload hook"
+  ask: "At 3 am, a site behind Nginx serves an expired certificate. The file on the server is a new one, renewed three weeks ago. What went wrong?"
+  right:
+    text: "Nothing reloaded Nginx, so it still uses the old one from memory"
+    why: "Nginx reads certificate files when it starts or reloads. A reload fixes it now, and a tested reload hook fixes it for next time."
+  wrong:
+    - text: "The clients have cached the old one, so they need a new session"
+      why: "The server sends its certificate in each full handshake. What clients see comes from the server, not from a cache of theirs."
+    - text: "The new one isn't valid yet, so Nginx falls back to the old one"
+      why: "Nginx doesn't compare dates and has no fallback. It would serve the file it loaded, valid or not."
+    - text: "The new one lacks its intermediate, so browsers show the old one"
+      why: "A missing intermediate gives another error, about an unknown issuer. A browser can't show a certificate that the server doesn't send."
+
+- networking/load-balancers-proxies-and-cdns: "What's the difference between a layer 4 and a layer 7 load balancer?"
+  points:
+    - "Layer 4 decides once per connection and sees only addresses and ports"
+    - "Layer 7 understands HTTP and decides for each request, by host, path or header"
+    - "Layer 7 can end TLS, add headers, cache and retry"
+    - "With HTTP/2 or gRPC, layer 4 sends all requests of a client to one server"
+    - "Layer 7 for web APIs, layer 4 for databases, UDP or very high throughput"
+  ask: "A layer 4 load balancer passes TLS connections through to your servers without opening them. Which of these can it still do?"
+  right:
+    text: "Stop sending new connections to a server that fails its check"
+    why: "For this it needs only addresses, ports and a health check. The other three need a look inside the HTTP request."
+  wrong:
+    - text: "Add an `X-Forwarded-For` header with the client's address"
+      why: "It can't write into an encrypted stream. Layer 4 balancers keep the client's address or use the PROXY protocol instead."
+    - text: "Send requests for `/images` to a different group of servers"
+      why: "The path is inside the encrypted request. To route by path, a layer 7 balancer has to end TLS first."
+    - text: "Repeat a failed `GET` on another server, without the client noticing"
+      why: "It doesn't know where a request starts or ends, or which method it has. It only passes on bytes."
+
+- networking/load-balancers-proxies-and-cdns: "Users get a 502. How do you find out who said it and why?"
+  points:
+    - "First finds which proxy said it, from the body, the headers and the logs"
+    - "502 after 0 ms: refused, so the app isn't listening"
+    - "502 after some seconds: the app died or closed during the request"
+    - "Rare and only on `POST`: the app closes idle connections earlier than the proxy"
+    - "Started with a deploy: rolls back first"
+  ask: "An app closes idle connections after 5 seconds. The proxy in front keeps them for 60 and reuses them. A few `POST` requests a day get a 502, at quiet times too. What is the fix?"
+  right:
+    text: "Let the app keep idle connections longer than the proxy does"
+    why: "Now the proxy sometimes sends a request at the moment when the app closes the connection. The side that sends should close first."
+  wrong:
+    - text: "Let the proxy wait longer for an answer from the app"
+      why: "That helps when answers are slow, and the error is then a 504. Here the connection was closed before any answer."
+    - text: "Let the proxy send each failed `POST` to another server"
+      why: "The proxy can't know if the app already did the work. An order could be placed twice."
+    - text: "Let the proxy keep idle connections longer than the app does"
+      why: "That is what you have now, and it is the cause. It has to be the other way round."
+
+- containers/what-a-container-is: "What is a container?"
+  points:
+    - "An ordinary process on a Linux host with a restricted view and a limited budget"
+    - "Namespaces decide what it sees: processes, network, mounts, host name"
+    - "Cgroups decide how much CPU and memory it may use"
+    - "Its files come from an image: read-only layers plus one writable layer"
+    - "There is no guest kernel, so it starts fast but shares the host's kernel"
+  ask: "On a Linux server, a Docker container runs `sleep 1000`. You run `ps aux` on the host. What do you see?"
+  right:
+    text: "The `sleep` itself, as a normal process with a number of its own"
+    why: "A container is a process of the host. Inside, the PID namespace gives it number 1, and on the host it has another one."
+  wrong:
+    - text: "Only the Docker daemon, because the `sleep` runs inside of it"
+      why: "The daemon asks a runtime to start it, and then it's a process of its own. You can even kill it from the host."
+    - text: "A small virtual machine, because the `sleep` runs on a guest kernel"
+      why: "Docker on a Mac or Windows uses one virtual machine for all its containers. On a Linux server there is none."
+    - text: "Nothing of it, because the PID namespace hides it from the host"
+      why: "The namespace works in one direction only. The container can't see the host's processes, but the host sees all of them."
+
+- containers/what-a-container-is: "Is a container a security boundary?"
+  points:
+    - "A useful one, but not enough alone against hostile code"
+    - "All containers share one kernel, so a kernel or runtime bug opens it"
+    - "More often the configuration opens it: privileged mode, the Docker socket, host folders"
+    - "Makes it thicker: non-root, no capabilities, read-only files, seccomp"
+    - "Strangers' code gets a kernel of its own: a small VM or gVisor"
+  ask: "Your platform runs build scripts that strangers upload. Which setup still protects the other customers when a script uses a bug in the host's Linux kernel?"
+  right:
+    text: "One small virtual machine per job, removed after the job"
+    why: "The script talks to a kernel of its own, so a bug there breaks only its own machine. Leaving it needs a second bug, in the hypervisor."
+  wrong:
+    - text: "One container per job, as non-root with all capabilities dropped"
+      why: "Good for your own services. But the script still calls the shared kernel directly, and that is where the bug is."
+    - text: "One container per job, with a user namespace, so root is nobody outside"
+      why: "This makes many escapes harmless. A bug in the kernel itself can still give full rights on the host."
+    - text: "One container per job, with a read-only filesystem and no network"
+      why: "Both limit what a script can change or send. Neither stands between the script and the kernel."
+
+- containers/images-and-dockerfiles: "What is a container image layer, and why should I care?"
+  points:
+    - "A layer holds the files that one build step added, changed or deleted"
+    - "Speed: unchanged layers come from the cache and aren't downloaded again"
+    - "Size: deleting a file in a later step saves nothing"
+    - "Secrets: a deleted file is still in the earlier layer"
+    - "So orders steps from rarely to often changed, and cleans up in the same step"
+  ask: "A Dockerfile copies in an `.npmrc` with a token, runs `npm ci`, and deletes the file in the next `RUN`. The image goes to a registry. Where is the token now?"
+  right:
+    text: "In the image, because the earlier layer still has the file"
+    why: "The later layer only marks the file as deleted. Anyone who can pull the image can unpack the layer below. Use a build secret instead."
+  wrong:
+    - text: "Gone, because the last layer decides which files exist"
+      why: "It decides what a running container sees. The layers below are still stored and downloaded as they were."
+    - text: "Gone, because a push joins all layers into a single one"
+      why: "A push sends each layer as it is. That's also why a registry can share layers between images."
+    - text: "Only in the build cache of the machine that built it"
+      why: "The layer with the file is part of the image, so it goes to the registry too. Only layers of other build stages stay behind."
+
+- containers/images-and-dockerfiles: "Why use a multi-stage build?"
+  points:
+    - "Building needs compilers and dev dependencies, running doesn't"
+    - "The last stage copies only the output, so the image is small"
+    - "It is also safer: no compiler, no tokens in old layers, fewer findings"
+    - "Stages organise the work: a test stage in CI, and stages in parallel"
+    - "Compiled parts must match the final base: same C library, same processor"
+  ask: "You compile a program in a Debian stage and copy it to an Alpine stage. The file is there and executable, but the container stops at once with `no such file or directory`. Why?"
+  right:
+    text: "It needs Debian's C library, and Alpine has a different one"
+    why: "The missing file is the loader for glibc, which doesn't exist on Alpine with its musl. Build on Alpine, link statically, or use a Debian base."
+  wrong:
+    - text: "It needs the compiler, and that stayed in the first stage"
+      why: "A compiled program doesn't need its compiler. Leaving that behind is the purpose of the second stage."
+    - text: "It lost its execute permission when `COPY --from` moved it"
+      why: "`COPY --from` keeps the permission bits. And without them the message would be `permission denied`."
+    - text: "It is only a link to a layer that the final image doesn't have"
+      why: "`COPY --from` copies the real content into a new layer. The final image needs nothing from the first stage."
+
+- containers/registries-and-image-security: "The scanner reports 300 vulnerabilities in your image. What do you do?"
+  points:
+    - "Sorts first, and doesn't start with number one"
+    - "Which have a fix? A newer base image and a rebuild every week"
+    - "Which packages aren't needed? A slim or distroless base removes them"
+    - "Then the real risk: CISA's list, the EPSS value, and can someone reach the code"
+    - "The rest gets an owner and a date, and CI blocks only high findings with a fix"
+  ask: "The scanner lists hundreds of findings for one of your services. All of these four have a fix. Which one do you deal with first?"
+  right:
+    text: "A medium one in the parser for uploads, which is on CISA's list"
+    why: "Attackers already use it, and anyone who can upload a file reaches the code. That counts more than the score."
+  wrong:
+    - text: "A critical one in a library that is installed but never loaded"
+      why: "The score describes the worst case in general. Code that never runs can wait for the next routine rebuild."
+    - text: "A critical one in the compiler, which only the build stage has"
+      why: "The final image doesn't contain it, so nobody can reach it in production. It goes away with the next build image."
+    - text: "A high one in the base image's shell, which the app never starts"
+      why: "To use it, an attacker must already run commands in the container. A smaller base removes it later."
+
+- ci-cd/git-workflows-and-releases: "What is trunk-based development, and what does it need to work?"
+  points:
+    - "Everybody merges small changes into one main branch, within a day or two"
+    - "That branch can be released at any time"
+    - "Conflicts show up early, while the work is small"
+    - "It needs automatic checks that finish in about ten minutes"
+    - "It needs feature flags for unfinished work, and steps that are safe alone"
+  ask: "Your team works trunk-based. A new checkout will take three weeks to build. How does that work get into `main`?"
+  right:
+    text: "In small merges every day or two, behind a flag that is off"
+    why: "The code is combined and tested with everyone's work from the start, and users see nothing until you switch it on."
+  wrong:
+    - text: "In one merge at the end, from a branch that is rebased every day"
+      why: "Rebasing brings the others' changes to you, but they don't see yours for three weeks. That is a long-lived branch."
+    - text: "In one merge at the end, behind a flag that opens it step by step"
+      why: "The flag makes the release safer. The merge is still three weeks of code at once, which is what trunk-based work avoids."
+    - text: "In small merges into `develop`, which goes to `main` at the end"
+      why: "Then `develop` is the long-lived branch, and `main` still gets three weeks of work in one step. That's closer to Git flow."
+
+- ci-cd/how-a-pipeline-works: "Walk me through what happens between a push and production."
+  points:
+    - "The push starts a graph of jobs, each on a clean machine"
+    - "Fast checks on the pull request, and again after the merge"
+    - "One image is built, scanned and pushed, and named by its digest"
+    - "The same digest goes to staging, then to production in small steps"
+    - "Worse error rate or latency: the previous digest is deployed"
+  ask: "An image has passed all tests on staging. What should your pipeline deploy to production?"
+  right:
+    text: "The same image, named by the digest that staging ran"
+    why: "Only then do you ship what you tested. The differences between the two places belong in the configuration, not in the image."
+  wrong:
+    - text: "A new image from the same commit, built with production settings"
+      why: "The same commit can give another result: a newer base image or a changed dependency. Nobody has tested that one."
+    - text: "The image that the tag `latest` names, since staging just used it"
+      why: "A tag can move. If another build finishes in between, `latest` is an image that staging never saw."
+    - text: "A new image from the release tag, so that the version number is inside"
+      why: "That is a new build which no test has seen. Put the version in before staging, or add it as a second tag to the same digest."
+
+- ci-cd/how-a-pipeline-works: "How would you make a 25-minute pipeline faster?"
+  points:
+    - "Looks at the longest chain of jobs first, because it decides the total"
+    - "Caches dependencies and image layers, and cancels outdated runs"
+    - "Runs independent jobs next to each other"
+    - "Finds the slowest tests, and splits the rest by measured time"
+    - "Knows the limits: each job pays its setup again, and flaky tests cost whole runs"
+  ask: "Three jobs start together: lint takes 2 minutes, unit tests 6 and end-to-end tests 18. Then a deploy takes 3. Which change makes the pipeline finish sooner?"
+  right:
+    text: "Splitting the end-to-end tests over three machines"
+    why: "Only the longest chain counts: 18 plus 3 minutes. The other two jobs are finished long before and just wait."
+  wrong:
+    - text: "Caching packages, so the unit tests take 2 minutes"
+      why: "It saves machine time, but the deploy still waits for the 18 minutes. The total stays at 21."
+    - text: "Running lint first, so that bad code stops the run early"
+      why: "A bad change fails sooner, but each good run gets 2 minutes longer. Lint already runs next to the others."
+    - text: "Joining lint and unit tests, so the setup is paid only once"
+      why: "It makes the bill smaller, not the wait. The joined job takes at most 8 minutes, and the longest still takes 18."
+
+- ci-cd/how-a-pipeline-works: "Your tests fail randomly about once a day. What do you do?"
+  points:
+    - "Makes it visible: tests that failed and then passed on the same commit"
+    - "Each flaky test gets a ticket and an owner, and leaves the required set until a date"
+    - "At most one automatic retry of the single test, and each retry is counted"
+    - "Shows why it matters: small chances over many tests make most runs red"
+    - "Some flaky tests are real race conditions that users meet too"
+  ask: "You have 1,000 tests. Each fails by pure chance once in 1,000 runs, independent of the others. How many of your complete runs are red for no reason?"
+  right:
+    text: "About 63%, since only 37% of the runs have no failure at all"
+    why: "0.999 to the power of 1,000 is about 0.37. So even very rare failures make a large suite useless as a signal."
+  wrong:
+    - text: "About 0.1%, since each single test fails only that often"
+      why: "That is the rate of one test. The run is red if any of the 1,000 fails, and that is far more likely."
+    - text: "About 37%, since 0.999 to the power of 1,000 gives that"
+      why: "The number is right, but it's the share of green runs. The red ones are the rest."
+    - text: "Almost 100%, since 1,000 tests times 0.1% is one failure per run"
+      why: "One failure per run is the average. Some runs have two or three, and so more than a third have none."
+
+- ci-cd/github-actions-in-depth: "How does a GitHub Actions workflow get access to AWS without stored keys?"
+  points:
+    - "The job asks GitHub for a signed identity token, with `id-token: write`"
+    - "AWS STS checks the signature and compares the claims with the role's trust policy"
+    - "The job gets temporary credentials, so nothing is stored"
+    - "The condition names the exact repository and environment, without a wildcard"
+    - "The role itself may do only what a deploy needs"
+  ask: "A workflow uses OIDC to take an AWS role. The trust policy allows the repository on the branch `main`. Someone adds `environment: production` to the job, and now STS refuses it. Why?"
+  right:
+    text: "The token's subject now names the environment and not the branch"
+    why: "With an environment, the subject ends in `environment:production`. The trust policy compares it with the old text and finds no match."
+  wrong:
+    - text: "The environment takes away the job's `id-token: write` permission"
+      why: "An environment doesn't change the job's permissions. Without that permission, the job couldn't get a token to send at all."
+    - text: "The token has expired while the job waited for the approval"
+      why: "The job asks for its token while it runs, and it only starts after the approval. So the token is fresh."
+    - text: "The environment has no AWS keys of its own among its secrets yet"
+      why: "With OIDC there are no keys to store, in the repository or in the environment. That is the reason to use it."
+
+- ci-cd/deployment-strategies-and-rollback: "What is the difference between a rolling, a blue-green and a canary deployment?"
+  points:
+    - "Rolling: replaces the copies a few at a time, with almost no extra capacity"
+    - "Blue-green: a second full set and one switch, so going back takes seconds"
+    - "Blue-green costs double while both sets run"
+    - "Canary: a small share of real traffic first, compared by metrics per version"
+    - "In all three, two versions use one database, so the schema must fit both"
+  ask: "You deploy blue-green, and both sides use one database. The new version needs a column renamed, so the migration runs just before the switch. What happens?"
+  right:
+    text: "The old version breaks as soon as the column has its new name"
+    why: "It still serves all users at that moment and asks for the old name. Add the new column first, and remove the old one in a later release."
+  wrong:
+    - text: "Nothing breaks, because the old version never gets the migration"
+      why: "The migration changes the database, and there is only one. Blue-green doubles the servers, not the data."
+    - text: "Nothing breaks, because the switch follows within a few seconds"
+      why: "In those seconds, each query that uses the column fails, and a slow migration or a last check makes them minutes. Going back is broken too."
+    - text: "Only a rollback breaks, because the old version is idle by then"
+      why: "A rollback does break. But before the switch the old version isn't idle: it still has all the traffic."
+
+- ci-cd/deployment-strategies-and-rollback: "Roll back or fix forward?"
+  points:
+    - "Rolls back by default: the old version is known and already built"
+    - "A quick fix under stress is an untested change on top of a broken one"
+    - "Fixes forward if the new version wrote data that the old one can't read"
+    - "Or if the release had a security fix, or a dropped column is gone"
+    - "Decides before the deploy: a line in the pull request says if going back is safe"
+  ask: "A release goes wrong in production. Which of these is a good reason to fix forward and not roll back?"
+  right:
+    text: "It has written rows that the previous version can't read"
+    why: "Going back would then add a second failure to the first. This should be known before the deploy, so check it in the pull request."
+  wrong:
+    - text: "It has a bug that someone can fix with a few lines of code"
+      why: "A few lines written under stress still need a review, a build and tests. The previous version is ready now."
+    - text: "It has three other features that customers are waiting for"
+      why: "They can wait for an hour. Users who can't use the product at all gain nothing from new features."
+    - text: "It has been live for a day, so the old version is out of date"
+      why: "Age alone is no obstacle. What counts is whether the old version still works with today's data and dependencies."
+
+- ci-cd/deployment-strategies-and-rollback: "A release must change how 40 million rows are stored. How do you plan it so that you can still go back?"
+  points:
+    - "Adds the new form next to the old one, writes both and reads the old one"
+    - "A background job fills in old rows in small batches, and can stop and continue"
+    - "Compares old and new with counts and a sample or checksum"
+    - "Switches the reads behind a flag, a small share first, and still writes both"
+    - "Stops the old writes and removes the old form later, in releases of their own"
+  ask: "You change how 40 million rows are stored. The app writes both forms, and the background job has filled in the old rows. What is the next step?"
+  right:
+    text: "Compare the two forms, then move the reads behind a flag"
+    why: "If a difference shows up, you switch the reads back and nothing is lost, because both forms are still written."
+  wrong:
+    - text: "Stop writing the old form, then move the reads behind a flag"
+      why: "From that moment the old form is out of date, so you can't go back to it. It's one of the last steps."
+    - text: "Move all the reads and stop the old writes in one release"
+      why: "If the new form has a mistake, the way back is already gone. Each of the two needs its own release, with quiet days between."
+    - text: "Drop the old column, because the new one is complete now"
+      why: "The app still reads it. And before the comparison, \"complete\" is only a hope."
+
+- ci-cd/gitops-with-argo-cd: "What is GitOps, in your own words?"
+  points:
+    - "The wanted state of the system is described in Git"
+    - "People change the description, not the system"
+    - "An agent compares the real state with it all the time, and repairs or reports"
+    - "Gains: a history, a rollback by `git revert`, no cluster credentials in CI"
+    - "Price: one more system to run, and a slower path for urgent changes"
+  ask: "Argo CD manages a cluster, with automatic sync and self-heal switched on. In an incident, a colleague changes an image with `kubectl set image`. What happens?"
+  right:
+    text: "Argo CD puts the image from Git back shortly after"
+    why: "The agent compares the cluster with Git all the time. An urgent change has to go through Git, or the sync has to be paused first."
+  wrong:
+    - text: "Argo CD keeps the new image until the next commit"
+      why: "That is how a script in a pipeline behaves, or Argo CD without self-heal. Self-heal doesn't wait for a commit."
+    - text: "Argo CD writes the new image back into Git as a commit"
+      why: "The sync has one direction, from Git to the cluster. A change by hand never becomes the wanted state."
+    - text: "Argo CD refuses the command, as only it may write"
+      why: "It doesn't stand between `kubectl` and the API server. If people shouldn't write, take away their rights with RBAC."
+
+- ci-cd/securing-the-pipeline: "Why isn't a version tag enough when you use a third-party action?"
+  points:
+    - "A tag is only a name, and the owner or a thief can move it"
+    - "The workflow file doesn't change, so nobody reviews the new code"
+    - "It then runs with the job's secrets"
+    - "Pins the full commit hash, with the version as a comment"
+    - "Gaps stay: actions inside the action, and tools it downloads when it runs"
+  ask: "You pin a third-party action to its full commit hash. What can still bring new code into your run, without a change in your workflow file?"
+  right:
+    text: "Another action that it uses inside, by a tag"
+    why: "Your hash fixes the action's own files, and there it may say `other/tool@v2`. GitHub's workflow lock file covers this gap."
+  wrong:
+    - text: "The owner, who moves the version tag to a new commit"
+      why: "Your file doesn't use the tag any more. This is exactly the attack that the hash stops."
+    - text: "A thief with the owner's account, who rewrites the branch"
+      why: "Rewriting creates new commits with new hashes. Your hash still names the old content, or the run fails."
+    - text: "A new release, which GitHub prefers over an old hash"
+      why: "GitHub runs exactly the commit you name. A new version comes only when someone, or a bot, changes your file."
+
+- ci-cd/securing-the-pipeline: "A dependency we use was malicious for five hours last night. Lead the first hour."
+  points:
+    - "Facts first, from the maintainer's advisory: versions, hours, what the code did"
+    - "Blocks the version, so that no new build takes it"
+    - "Searches lock files, SBOMs, CI runs in the time window, and laptops"
+    - "Treats each secret that the machine or job could read as stolen, and revokes them all"
+    - "One person decides, one writes the timeline, and management hears within 30 minutes"
+  ask: "One CI job installed a malicious package last night. The job had a cloud key, a registry token and a Git token. The bad version is already blocked. What comes next?"
+  right:
+    text: "Revoke all three at once, then create new ones"
+    why: "While one old secret still works, the attacker can use it to read the new ones. Search the audit logs right after."
+  wrong:
+    - text: "Replace them one after the other, and test each"
+      why: "That feels careful, but a stolen token that still works can read the new secrets. This is how one real breach went on."
+    - text: "Read the audit logs, then revoke those that were used"
+      why: "A stolen secret can be used next week. If the job could read it, count it as stolen, whatever the log says today."
+    - text: "Run the job again with a clean version of the package"
+      why: "It gives you a clean build, but the secrets are already gone. The attacker doesn't need the package any more."
+
+- kubernetes/how-kubernetes-works: "You run `kubectl apply` with a new Deployment. What happens until a container runs?"
+  points:
+    - "The API server checks who you are and what you may do, runs admission, and writes to etcd"
+    - "The Deployment controller creates a ReplicaSet, and that creates the pods"
+    - "The scheduler picks a node for each pod"
+    - "The kubelet on that node pulls the image and starts the containers"
+    - "When the pod is ready, its address is added to the Service"
+  ask: "`kubectl apply` says that your new Deployment was created. A minute later, `kubectl get pods` shows no pod for it at all, not even a pending one. Where do you look first?"
+  right:
+    text: "At the events of the ReplicaSet"
+    why: "The ReplicaSet's controller creates the pods. If a quota or an admission rule refuses them, the reason is in its events."
+  wrong:
+    - text: "At the scheduler, and the free space on the nodes"
+      why: "The scheduler only places pods that already exist. If it finds no node, you see the pod as `Pending`."
+    - text: "At the kubelet's log on the nodes"
+      why: "The kubelet starts its work when a pod has a node. Here there isn't even a pod."
+    - text: "At the image name and the registry's login"
+      why: "A wrong image gives you a pod with `ImagePullBackOff`. The pod comes first, the pull later."
+
+- kubernetes/how-kubernetes-works: "What is a reconcile loop, and why is it level-triggered?"
+  points:
+    - "A loop: read the wanted state, read the real state, take a step, repeat"
+    - "Level-triggered: it acts on what is true now, not on a message about a change"
+    - "So lost, repeated or late events do no harm"
+    - "Each step must be safe to repeat, because it may crash halfway"
+    - "The price: \"accepted\" isn't \"done\", so check the result"
+  ask: "The ReplicaSet controller was down for ten minutes. In that time two pods were deleted, and the wanted number went from 3 to 5. What does it do when it's back?"
+  right:
+    text: "It compares what exists with the wanted 5, and creates what is missing"
+    why: "It needs only the present state. How the gap came about, and in which order, makes no difference."
+  wrong:
+    - text: "It reads the events it missed, and repeats them in the right order"
+      why: "That would be an edge-triggered design, and one lost event would leave it wrong forever. Kubernetes events are also deleted after a while."
+    - text: "It waits for the next change to this ReplicaSet, and then catches up"
+      why: "At its start it lists all objects and checks each of them. It doesn't need a new change to notice the gap."
+    - text: "It removes the pods that are left, and then starts five new ones"
+      why: "It takes only the steps that close the gap. The pods that still run match the wanted state, so they stay."
+
+- kubernetes/pods-and-their-lifecycle: "A pod shows `Running`, but users get errors. How can that be?"
+  points:
+    - "`Running` only means that at least one container has started"
+    - "Looks at the `READY` column first: `0/1` means that readiness fails"
+    - "`1/1` and errors: the probe checks too little, or there is no probe"
+    - "Checks restarts, because a pod that crashes often is `Running` most of the time"
+  ask: "A Deployment has no probes. The app needs 40 seconds after its start before it can answer. What do users notice during a rollout?"
+  right:
+    text: "Errors, because each new pod counts as ready when its container starts"
+    why: "Without a readiness probe, traffic comes at once and old pods are removed too early. The probe has to ask the app itself."
+  wrong:
+    - text: "Nothing, because a pod gets traffic only when its port is open"
+      why: "Kubernetes doesn't look at the port by itself. For that you need a readiness probe with `tcpSocket` or `httpGet`."
+    - text: "Nothing, because old pods stay until the new ones answer requests"
+      why: "They stay until the new ones are ready. Without a probe, ready means only that the container has started."
+    - text: "Slow answers, because the Service holds requests until the app is up"
+      why: "A Service is only a set of rules on each node and can't hold anything. The connection is refused."
+
+- kubernetes/pods-and-their-lifecycle: "A service needs between 30 and 90 seconds to start. How do you configure its probes?"
+  points:
+    - "A startup probe with enough room, for example every 5 seconds and 36 failures"
+    - "Until it passes, liveness and readiness don't run"
+    - "Liveness stays normal, on an endpoint that touches nothing else"
+    - "Readiness is separate and quicker, because leaving the traffic is cheap"
+    - "Doesn't use a long `initialDelaySeconds`, and asks why the start is slow"
+  ask: "An app starts in 30 seconds on a good day and in 3 minutes on a bad one. Later, a hang must lead to a restart within about 30 seconds. Which probes do that?"
+  right:
+    text: "Startup: 48 failures, every 5 s. Liveness: 3 failures, every 10 s"
+    why: "The startup probe gives up to 4 minutes and ends as soon as the app answers. Only then does the strict liveness probe begin."
+  wrong:
+    - text: "Liveness only: first check after 60 s, then 3 failures, every 10 s"
+      why: "On a bad day the app is killed after about 80 seconds, before it is up. Then it starts again, and again."
+    - text: "Liveness only: 20 failures, every 10 s, so a slow start fits in"
+      why: "The start survives, but a hang is noticed only after more than 3 minutes."
+    - text: "Readiness: 20 failures, every 10 s. Liveness: 3 failures, every 10 s"
+      why: "Liveness doesn't wait for readiness. It kills the starting app after about 30 seconds. Only a startup probe holds it back."
+
+- kubernetes/pods-and-their-lifecycle: "A pod is in `CrashLoopBackOff`. How do you find the reason?"
+  points:
+    - "The container ended several times, and the kubelet waits up to 5 minutes between tries"
+    - "`kubectl describe`: the last state, the exit code and the events"
+    - "`kubectl logs --previous` shows the container that failed"
+    - "Reads the code: 1 is often configuration, 137 with `OOMKilled` is memory"
+    - "Exit code 0 means that the program finished, so it shouldn't be a Deployment"
+  ask: "A pod crashes every few minutes. `kubectl logs` shows a normal start and no error. Where do you find the reason that the app printed before it crashed?"
+  right:
+    text: "In `kubectl logs --previous`"
+    why: "Without the flag you read the new container, which hasn't failed yet. The error is in the log of the one before."
+  wrong:
+    - text: "In `kubectl logs --since=1h`"
+      why: "That chooses a time range, but still only from the present container. An earlier container needs `--previous`."
+    - text: "In the events of `kubectl describe pod`"
+      why: "There you find the exit code, the reason and failed probes. What the app printed isn't in the events."
+    - text: "In a log file, read with `kubectl exec`"
+      why: "You'd enter the new container. Files that the crashed one wrote to its own filesystem are gone."
+
+- kubernetes/pods-and-their-lifecycle: "A pod is deleted during a deploy. Why can users see errors, and how do you prevent it?"
+  points:
+    - "Stopping the container and removing its address from the Service start at the same time"
+    - "The removal takes a moment to reach every node, so new requests still arrive"
+    - "A short `preStop` sleep keeps the app serving in that time"
+    - "Then the app stops accepting, finishes open requests and exits, within the grace period"
+    - "Proves it with constant load during a rollout: no failed requests"
+  ask: "An app stops accepting connections as soon as it gets `SIGTERM`. In each rollout a few users get \"connection refused\". What helps?"
+  right:
+    text: "A `preStop` sleep of about 5 seconds before the signal"
+    why: "The app keeps serving until every node has learned that the pod is leaving. Only then does it get `SIGTERM`."
+  wrong:
+    - text: "A longer `terminationGracePeriodSeconds`, such as 90"
+      why: "It gives more time to finish open requests. New ones are still refused, because the app closed its socket at once."
+    - text: "A readiness probe that runs every second"
+      why: "Deleting a pod already takes it out of the Service. What takes time is the way of this news to all nodes."
+    - text: "A PodDisruptionBudget with `maxUnavailable: 0`"
+      why: "It limits evictions, for example when a node is drained. A Deployment's rollout doesn't ask it."
+
+- kubernetes/deployments-statefulsets-and-jobs: "When do you use a StatefulSet instead of a Deployment?"
+  points:
+    - "When the copies aren't interchangeable"
+    - "Each pod gets a fixed name, a DNS record and its own volume"
+    - "For databases, brokers and search clusters, whose members know each other by name"
+    - "A web service that keeps its data elsewhere stays a Deployment"
+    - "It doesn't copy data or promote a leader: the database or its operator does"
+  ask: "You write a StatefulSet with the plain Postgres image, a volume template and `replicas: 3`. All three pods are running. What do you have?"
+  right:
+    text: "Three separate databases that know nothing of each other"
+    why: "A StatefulSet gives names, DNS records and volumes. Replication has to be set up in Postgres, usually by an operator."
+  wrong:
+    - text: "One primary, `postgres-0`, and two replicas that follow it"
+      why: "Pod 0 starts first and always has this name, and many setups use that. But nothing makes the others copy from it."
+    - text: "One database on one volume, served by three pods"
+      why: "The template makes a volume for each pod. Three Postgres servers on one data folder would destroy it."
+    - text: "Three databases that get their data from the first at the start"
+      why: "Each volume starts empty, and each pod creates a new database on it. Copying is the work of Postgres or an operator."
+
+- kubernetes/services-dns-and-traffic: "What is a Kubernetes Service, and why do we need one?"
+  points:
+    - "A stable name and address for a group of pods that come and go"
+    - "A selector picks the pods by label"
+    - "EndpointSlices list their addresses and whether each is ready"
+    - "DNS gives one virtual address, and rules on each node choose a ready pod"
+    - "To find a fault, looks at the list first: is it empty, is anything ready"
+  ask: "Your pods are running and ready, but the EndpointSlice of their Service is empty. What do you check?"
+  right:
+    text: "The Service's `selector` against the pods' labels"
+    why: "The list holds the pods in the same namespace whose labels match. If it's empty, nothing matched, often because of a typing error."
+  wrong:
+    - text: "The Service's `targetPort` against the app's port"
+      why: "A wrong port number doesn't empty the list. The addresses are there, and the connection is refused."
+    - text: "The cluster's DNS, and the name that callers use"
+      why: "DNS only turns the name into the Service's address. It has no part in filling the list."
+    - text: "The rules of kube-proxy on the node of the caller"
+      why: "kube-proxy reads the list and makes rules from it. An empty list is a problem before kube-proxy."
+
+- kubernetes/services-dns-and-traffic: "Why does gRPC balance badly on Kubernetes, and what do you do?"
+  points:
+    - "gRPC uses HTTP/2 and sends all calls over one long connection"
+    - "A Service chooses a pod only when a connection opens"
+    - "So new pods get no traffic. Confirms it with the request count per pod"
+    - "Fixes in client and server: a headless Service with `round_robin`, a maximum connection age"
+    - "Or a proxy that balances each call: a gateway or a service mesh"
+  ask: "A gRPC server behind a normal Service grows from 2 to 6 pods. The four new pods stay idle while the old ones are overloaded. Which change spreads the calls?"
+  right:
+    text: "A headless Service, and `round_robin` in the client"
+    why: "The client now sees the addresses of all pods, connects to each and changes the pod with every call. A maximum connection age on the server makes it look for new pods later on."
+  wrong:
+    - text: "`sessionAffinity: None`, so clients aren't tied to a pod"
+      why: "That is already the default. The clients are tied to a pod by their open connection, not by affinity."
+    - text: "A kube-proxy mode that prefers the least busy pod"
+      why: "Every mode chooses only once, when a connection opens. The old connections stay where they are."
+    - text: "An autoscaler that adds pods until the load is spread"
+      why: "Each further pod is idle for the same reason. The calls stay on the connections that are already open."
+
+- kubernetes/configuration-secrets-and-storage: "Are Kubernetes Secrets secure?"
+  points:
+    - "By themselves only a little: base64 is an encoding, not encryption"
+    - "By default readable in etcd and in its backups, so turns on encryption at rest"
+    - "Whoever may create pods in the namespace can read its Secrets"
+    - "Narrow access rules, values not in Git, and an eye on the audit log"
+    - "Better: no secret at all, with a cloud identity for the pod"
+  ask: "A developer has no right to `get secrets` in a namespace, but may create pods there. Can this person read the database password from its Secret?"
+  right:
+    text: "Yes, with a pod that mounts the Secret and prints it"
+    why: "The kubelet fetches the Secret for the pod. Nobody checks whether the person who made the pod could read it. Instead of printing it, the pod can also send it out."
+  wrong:
+    - text: "No, a pod can mount only what its creator may read"
+      why: "Many people expect this check, but it doesn't exist. The right to create pods includes the namespace's Secrets."
+    - text: "No, if encryption at rest is on in the cluster"
+      why: "That protects etcd's disk and its backups. The API server decrypts the value for each pod that mounts it."
+    - text: "Yes, since `kubectl describe` shows it in base64"
+      why: "`describe secret` also needs the right to read Secrets, and it shows only the size of each value."
+
+- kubernetes/requests-limits-and-scheduling: "What is the difference between a request and a limit in Kubernetes?"
+  points:
+    - "The request is what the scheduler reserves on a node"
+    - "The CPU request is also the weight when the node is busy, and the base for autoscaling"
+    - "The limit is the ceiling, enforced by the kernel while the container runs"
+    - "Over the CPU limit it is paused, over the memory limit it is killed"
+    - "Memory request and limit equal or close, CPU request from measured data"
+  ask: "A container requests 256 MiB of memory and has a limit of 512 MiB. It uses 400 MiB all day, and the node has plenty of free memory. What happens?"
+  right:
+    text: "It just runs, and the scheduler still counts it as 256 MiB"
+    why: "Only the limit is a ceiling. But if the node runs short, pods above their request are the first to be evicted."
+  wrong:
+    - text: "It's killed, because it uses more than the 256 MiB it requested"
+      why: "The kernel kills at the limit, not at the request. It has 112 MiB left."
+    - text: "It's slowed down until its use is back under 256 MiB"
+      why: "Slowing down is what happens to CPU above its limit. Here the memory is under its limit, and the request isn't a ceiling."
+    - text: "It runs, and the scheduler now counts it as 400 MiB"
+      why: "The scheduler never looks at real use. If requests are too low, it puts too many pods on a node."
+
+- kubernetes/requests-limits-and-scheduling: "Do you set CPU limits in Kubernetes?"
+  points:
+    - "Normally not for services that answer users"
+    - "The CPU request already guarantees the share when the node is busy"
+    - "A limit adds pauses even when CPU is free, and the slowest requests suffer"
+    - "Does set them for strangers' code, equal load tests, or a company rule"
+    - "Always sets a memory limit"
+  ask: "A service's slowest requests are too slow. Its container is throttled in many periods, though its nodes are only 30% busy. You want no more pauses, and a safe share when a node gets busy. What do you change?"
+  right:
+    text: "Remove the CPU limit and keep the CPU request"
+    why: "Only a limit causes throttling, even next to free CPUs. The request still gives the service its share when the node gets busy."
+  wrong:
+    - text: "Raise the CPU request and keep the CPU limit"
+      why: "The request is a weight for busy times. The ceiling is still in the same place, so the pauses stay."
+    - text: "Move the pod to a node with fewer pods on it"
+      why: "The limit belongs to the container and moves with it. It would be paused on an empty node too."
+    - text: "Remove both, so the kernel shares the CPU fairly"
+      why: "The pauses end, but so does the protection. Without a request the service gets almost nothing when the node is busy."
+
+- kubernetes/requests-limits-and-scheduling: "The cluster uses 20% of its CPU, but new pods are Pending with \"Insufficient cpu\". Explain it and fix it."
+  points:
+    - "The scheduler looks at requests, not at real use, so the cluster is full on paper"
+    - "Confirms it: allocated requests near 100% in `kubectl describe node`"
+    - "Urgent: adds a node, or lowers one clearly oversized request"
+    - "Lists services by requested minus used, and fixes the biggest, one at a time"
+    - "Sets requests near the 95th percentile, not at the average"
+  ask: "The nodes use 20% of their CPU, but a new pod stays `Pending` with \"Insufficient cpu\". Which number explains it?"
+  right:
+    text: "The sum of the CPU requests on each node"
+    why: "The scheduler adds up what pods reserved. If they reserved far more than they use, the node is full on paper."
+  wrong:
+    - text: "The sum of the CPU limits on each node"
+      why: "Limits don't count for placement. Their sum may be far above what the node has, and that's normal."
+    - text: "The highest CPU use on each node this week"
+      why: "The scheduler doesn't look at real use at all, neither now nor in the past. It only knows requests."
+    - text: "The load average on each of the nodes"
+      why: "It shows how many tasks run or wait on a machine. The scheduler never reads it."
+
+- kubernetes/autoscaling: "How does the Horizontal Pod Autoscaler work?"
+  points:
+    - "Every 15 seconds: pods times current value divided by target, rounded up"
+    - "CPU in percent means percent of the request, so each container needs one"
+    - "Differences under 10% are ignored"
+    - "Quick up, slow down: it uses the highest result of the last five minutes"
+    - "It only changes a number, and other parts create and place the pods"
+  ask: "An HPA has a CPU target of 50%. Its 5 pods are at 90% on average. How many pods does it ask for next?"
+  right:
+    text: "9, because 5 times 90 divided by 50 is 9"
+    why: "It calculates the number that brings the average back to the target. Up to 10 pods would be allowed in this step."
+  wrong:
+    - text: "6, because it adds one pod and measures again"
+      why: "It doesn't go in steps of one. It calculates the goal and may double the pods in 15 seconds."
+    - text: "10, because it doubles while it is above the target"
+      why: "Doubling is the ceiling for one step, not the rule. The formula asks for less here."
+    - text: "5, because 90% is still less than they requested"
+      why: "The percentage is of the request, that part is right. But the HPA acts at its target of 50%, not at 100%."
+
+- kubernetes/autoscaling: "During a peak, the HPA doubled the pods and the error rate went up. Explain it, and tell me what you change."
+  points:
+    - "The pods weren't the limit: something behind them was, usually the database"
+    - "More pods opened more connections, so requests got slower and the HPA added more"
+    - "In the incident: caps the replicas and drops less important traffic"
+    - "Calculates `maxReplicas` from the database's connections, with room for an update"
+    - "A pooler in front, and a service that refuses early under overload"
+  ask: "A database allows your service 200 connections, and each pod may open 15. A rolling update adds up to 25% more pods, rounded up. What is the highest safe `maxReplicas`?"
+  right:
+    text: "10, because an update can make 13 pods out of it"
+    why: "13 pods need 195 connections at most. With 11 it would be 14 pods and 210 connections."
+  wrong:
+    - text: "13, because 200 divided by 15 is a little more than 13"
+      why: "It fits on a quiet day. A deploy during a peak brings 17 pods and up to 255 connections."
+    - text: "16, because an update may add a quarter on top of 13"
+      why: "The extra quarter has to fit into the 200, not on top of them. 16 pods alone may open 240."
+    - text: "20, because pods rarely open all of their connections"
+      why: "They do when the database gets slow, and that is the moment that counts. 20 pods may open 300."
+
+- kubernetes/access-control-and-pod-security: "Role, ClusterRole, RoleBinding, ClusterRoleBinding: explain them with an example."
+  points:
+    - "A Role lists rights in one namespace, a ClusterRole without a namespace"
+    - "A binding gives them to a user, a group or a ServiceAccount"
+    - "A ClusterRole with a RoleBinding: written once, valid only in that namespace"
+    - "A ClusterRoleBinding gives the rights everywhere, so uses it rarely"
+    - "There is no deny rule, so searches for the binding and removes it"
+  ask: "A ClusterRole allows reading pods and nodes. You give it to Ann with a RoleBinding in the namespace `payments`. What can she read?"
+  right:
+    text: "Pods in `payments`, and nothing else"
+    why: "The RoleBinding limits the rights to its own namespace. Nodes belong to no namespace, so for them she needs a ClusterRoleBinding."
+  wrong:
+    - text: "Pods in `payments`, and all nodes"
+      why: "It looks logical, because nodes have no namespace. But a RoleBinding never gives rights outside its own."
+    - text: "Pods in every namespace, and all nodes"
+      why: "That needs a ClusterRoleBinding. The kind of binding decides how far the rights reach, not the kind of role."
+    - text: "Nothing, as a RoleBinding needs a Role"
+      why: "A RoleBinding may name a ClusterRole. It's the usual way to write a role once and use it in many namespaces."
+
+- kubernetes/helm-and-kustomize: "Helm or Kustomize: which would you use, and why?"
+  points:
+    - "It depends on who uses the result"
+    - "Helm for software that others install, with optional parts and one settings file"
+    - "Kustomize for own services in a few environments: plain YAML plus the differences"
+    - "Many similar services: one shared chart with short values files"
+    - "Avoids a chart with an option for every field"
+  ask: "Which of these needs speaks for Helm rather than Kustomize?"
+  right:
+    text: "Other companies install your product, and switch parts of it on or off"
+    why: "They get a versioned package and one file with settings, and never have to touch your manifests."
+  wrong:
+    - text: "Your service runs in three environments with different replica counts"
+      why: "An overlay for each environment shows just this difference. You don't need templates for it."
+    - text: "Your developers want to review plain YAML without a template language"
+      why: "That is Kustomize's strong side: the base is normal YAML. A chart has to be rendered before you can read the result."
+    - text: "You have to change one field in a manifest that somebody else maintains"
+      why: "A Kustomize patch does this without a copy. A chart by itself lets you change only what its author made an option."
+
+- kubernetes/running-clusters: "How do you upgrade a production Kubernetes cluster?"
+  points:
+    - "Prepares: release notes, removed APIs, add-on versions, disruption budgets"
+    - "Tries it on a test cluster with the same add-ons and waits some days"
+    - "The control plane first, one minor version at a time"
+    - "Then the add-ons, then the nodes: a new group, and drains the old ones slowly"
+    - "Has a written point of no return"
+  ask: "A production cluster runs Kubernetes 1.35 everywhere, and you want 1.37. What is the first change you make to it?"
+  right:
+    text: "The control plane goes to 1.36"
+    why: "It must never skip a minor version, and nodes may be older than it but never newer. 1.37 comes in a second round."
+  wrong:
+    - text: "The control plane goes to 1.37"
+      why: "Nodes may be up to three versions older, so they'd be fine. But the control plane itself can't skip 1.36."
+    - text: "The nodes go to 1.36, one by one"
+      why: "A kubelet must never be newer than the API server. So the nodes always come after the control plane."
+    - text: "A new group of nodes comes in with 1.37"
+      why: "A new group is a good way to upgrade nodes, but later. These would be two versions ahead of the API server."
+
+- kubernetes/debugging-kubernetes: "A pod doesn't work. What are your first steps?"
+  points:
+    - "Starts with `kubectl get pods -o wide`: status, ready, restarts, age and node"
+    - "Pending or can't create its container: the events in `describe`"
+    - "Restarting: the log of the previous run and the exit code"
+    - "Running but not ready: probe failures. Ready but errors: the Service and its endpoints"
+    - "Asks what changed, and rolls back first if it began with a release"
+  ask: "A new pod has been `Pending` for ten minutes. It shows 0 restarts, and its NODE column says `<none>`. Where do you find the reason?"
+  right:
+    text: "In the events at the end of `kubectl describe pod`"
+    why: "The scheduler writes there why no node fits, for example too little free memory. No container has run yet, so there is nothing else to read."
+  wrong:
+    - text: "In the output of `kubectl logs --previous`"
+      why: "That shows the last run of a container that restarted. This pod has never started one, so there is no log."
+    - text: "In the kubelet's log on the node that should run it"
+      why: "No node has been chosen yet, so no kubelet knows this pod. That log helps when a pod is assigned and its container can't be created."
+    - text: "In the output of the pod's readiness probe"
+      why: "Probes run only after a container has started. They explain a pod that is `Running` and 0/1."
+
+- kubernetes/debugging-kubernetes: "All pods are Running and 1/1. Users get \"connection refused\" from the Service. What do you check?"
+  points:
+    - "\"Refused\" means that something answered, so the network path exists"
+    - "Endpoints first: none means that the selector doesn't match the pod labels"
+    - "Then compares `targetPort` with the port on which the process really listens"
+    - "Calls one pod by its IP: refused there too means wrong port or only 127.0.0.1"
+    - "Tests from a small pod in the same namespace, not from the laptop"
+  ask: "A Service refuses connections. It lists three endpoint addresses, and `curl` to one pod's IP on port 8080 returns 200. What is wrong?"
+  right:
+    text: "The Service's `targetPort` isn't 8080"
+    why: "The Service finds the pods but sends to a port where nobody listens. The pod itself is healthy, as the direct call shows."
+  wrong:
+    - text: "The manifest has no `containerPort: 8080`"
+      why: "`containerPort` is only information. It opens nothing, and leaving it out closes nothing."
+    - text: "The Service's selector doesn't match the pod labels"
+      why: "Then the list of endpoints would be empty. Here it has three addresses, so the selector works."
+    - text: "The process listens on 127.0.0.1 only"
+      why: "Then the direct call to the pod's IP would be refused too. It returned 200, so the process listens on the pod's address."
+
+- kubernetes/debugging-kubernetes: "A node becomes NotReady. What happens to its pods, and when?"
+  points:
+    - "After 50 seconds without a report, the node is marked as not ready"
+    - "Its pods leave the Services, so new traffic goes elsewhere"
+    - "After five more minutes the pods are deleted, and a Deployment makes new ones"
+    - "One copy only: about six minutes of outage plus the start time"
+    - "A StatefulSet waits, because two copies with one disk destroy data"
+  ask: "A worker node loses power for good. A Deployment with one replica ran on it, and everything has default settings. When is a new pod created?"
+  right:
+    text: "After about 6 minutes: 50 seconds until `NotReady`, then 5 minutes of toleration"
+    why: "Each pod tolerates an unreachable node for 300 seconds by default. With a single replica, you're down for all of this time, plus the start of the new pod."
+  wrong:
+    - text: "After about 1 minute: as soon as the node is `NotReady`, its pods are replaced"
+      why: "At that moment the pods only leave the Services. They are kept for another 300 seconds, in case the node comes back."
+    - text: "After about 80 seconds: 50 seconds until `NotReady`, then a grace period of 30"
+      why: "The grace period is the time a pod gets to stop once it is being deleted. The deletion itself starts only after the toleration of 300 seconds."
+    - text: "Not before an admin deletes the node, since the old pod still counts as a replica"
+      why: "That is close to what a StatefulSet does. A Deployment stops counting the pod once it is marked for deletion, and creates a new one."
+
+- infrastructure-as-code/how-terraform-thinks: "Why does Terraform need a state file? Couldn't it just ask AWS?"
+  points:
+    - "It links an address in the code to a real id in the cloud"
+    - "It remembers what Terraform created, so a removed block can be deleted"
+    - "It stores dependencies, so deletes go in the right order"
+    - "Tags can't replace it, because many resource types have none"
+    - "The price: it needs a shared place, a lock and a backup, and it often holds secrets"
+  ask: "You remove the block of an SQS queue from the code and run a plan. It says 1 to destroy. How does Terraform know about a queue that is no longer in the code?"
+  right:
+    text: "The state still lists it, with its real id"
+    why: "In the state and not in the code means: I made this, and nobody wants it any more."
+  wrong:
+    - text: "The provider lists all queues and finds one without code"
+      why: "Then it would also want to delete the queues of other teams. Terraform only looks at what is in its own state."
+    - text: "It compares the code with the last commit in Git"
+      why: "Terraform knows nothing about Git. A plan works the same in a folder without a repository."
+    - text: "The queue has a tag that marks it as made by Terraform"
+      why: "Terraform adds no such tag by itself, and many resource types can't have tags at all."
+
+- infrastructure-as-code/how-terraform-thinks: "When do you use `count` and when `for_each`?"
+  points:
+    - "`for_each` for almost everything, `count` only for \"one or none\""
+    - "`count` numbers the copies by position, `for_each` gives each one a key"
+    - "Removing one from the middle with `count` changes everything after it"
+    - "The keys of `for_each` must be known during the plan"
+    - "Moves from one to the other with `moved` blocks and expects zero changes"
+  ask: "Four queues are made with `count` from the list `[orders, mail, billing, audit]`. You remove `mail` from the list. What does the plan want to do?"
+  right:
+    text: "Destroy `mail`, and also delete and recreate `billing` and `audit`"
+    why: "They move from index 2 and 3 to 1 and 2. A queue's name can't be changed, so Terraform replaces them, and their messages are lost."
+  wrong:
+    - text: "Destroy `mail`, and leave the other three queues as they are"
+      why: "That is what `for_each` does, because each queue has its own key. With `count`, the identity is the position in the list."
+    - text: "Destroy `audit` because it was last, and rename the others in place"
+      why: "Index 3 does disappear, but a queue can't be renamed. The plan replaces index 1 and 2, so three queues are destroyed."
+    - text: "Destroy `mail`, and move the others to new indexes in the state only"
+      why: "Terraform doesn't guess that a resource has moved. You would have to say it yourself with `moved` blocks."
+
+- infrastructure-as-code/how-terraform-thinks: "Somebody opened a port by hand in the AWS console. What will the next plan show?"
+  points:
+    - "It depends on whether Terraform manages that detail"
+    - "An edited value that is in the code: the plan wants to set it back"
+    - "A new rule beside separate rule resources isn't in the state: \"No changes\""
+    - "`terraform plan -refresh-only` does show it on the group"
+    - "An empty plan is no proof, so also AWS Config or the audit log"
+  ask: "Your code has a security group and one separate resource per rule. Somebody opens port 22 by hand in the console, and the next plan says \"No changes\". Why?"
+  right:
+    text: "The new rule is an object of its own, and it isn't in the state"
+    why: "Terraform checks the objects it owns. A resource that claims all rules of the group, `aws_vpc_security_group_rules_exclusive`, covers this case."
+  wrong:
+    - text: "A plan compares the code with the state and doesn't ask AWS"
+      why: "It does ask: a normal plan first refreshes each resource in the state. If an existing rule had been edited, you would see it."
+    - text: "A plan hides changes from outside, but the next apply removes the rule"
+      why: "An apply does what the plan says, and here that is nothing. Port 22 stays open."
+    - text: "The provider reads the rules of a group only when the group is created"
+      why: "It reads the group on each refresh. That is why `terraform plan -refresh-only` does show the extra rule."
+
+- infrastructure-as-code/state-and-teamwork: "Why do you keep Terraform state in a remote backend?"
+  points:
+    - "One truth for the team, not a file on one laptop"
+    - "A lock, so two applies can't write at the same time"
+    - "Backups and access control, because it's hard to rebuild and holds secrets"
+    - "Example: S3 with versioning, encryption, no public access and `use_lockfile = true`"
+    - "The pipeline can run the applies, so people need fewer keys"
+  ask: "A new colleague clones the repository and runs `terraform init` and `plan`. It wants to add all 48 resources, although they exist and work. What is the likely cause?"
+  right:
+    text: "The state is a local file on your laptop"
+    why: "Their copy starts with an empty state, so Terraform thinks nothing exists. With a remote backend, both of you read the same one."
+  wrong:
+    - text: "They forgot `terraform refresh`, which loads what exists"
+      why: "A refresh only updates resources that are already in the state. It never searches the cloud for others."
+    - text: "Their AWS role isn't allowed to read the resources"
+      why: "Then the plan would stop with an access error. Terraform doesn't treat \"not allowed to look\" as \"not there\"."
+    - text: "They have a newer version of the AWS provider"
+      why: "That can lead to some changes in a plan. But the resources would still be known, and not all planned as new."
+
+- infrastructure-as-code/state-and-teamwork: "The pipeline says \"Error acquiring the state lock\". What do you do?"
+  points:
+    - "Reads the lock info: who, which operation, since when"
+    - "If a job is running, waits, for example with `-lock-timeout=5m`"
+    - "If it's stale, makes sure nothing runs, then `force-unlock` with the id"
+    - "Runs a plan and looks for \"will be created\" on things that exist, and imports them"
+    - "Asks why the job was killed, such as a timeout shorter than the apply"
+  ask: "An apply was killed halfway and left its lock. You checked that nothing is running and removed the lock with `force-unlock`. What comes next?"
+  right:
+    text: "Run a plan, and look for new resources in it that already exist"
+    why: "The killed run may have created things that never reached the state. You import those, or the next apply fails or makes them twice."
+  wrong:
+    - text: "Restart the job, because an apply continues where it stopped"
+      why: "It continues only from what the state knows. A resource that was created but not recorded would be created again."
+    - text: "Restore the previous version of the state, so that it's clean again"
+      why: "Then Terraform also forgets the resources that were recorded in time. That makes the gap bigger."
+    - text: "Run `terraform apply -refresh-only`, which records what is missing"
+      why: "It updates resources that are already in the state. It doesn't discover new ones. For that you need an import."
+
+- infrastructure-as-code/modules-and-environments: "How do you organise Terraform for development, staging and production?"
+  points:
+    - "One folder per environment, and inside it one per stack"
+    - "Each has its own state and role, and each environment its own account if possible"
+    - "Shared parts are modules, so the folders hold only module calls and values"
+    - "The path in a pull request shows what can be affected"
+    - "Accepts some repeated lines, adds Terragrunt only when they cause mistakes"
+  ask: "An engineer meant to change staging and ran the apply against production. Which setup makes that impossible, and not only less likely?"
+  right:
+    text: "Separate accounts, and a staging role that has no rights in production"
+    why: "Even with the wrong folder or the wrong values, the call is refused. The wall is in the permissions, not in the attention of a person."
+  wrong:
+    - text: "One workspace per environment, so that each has its own state"
+      why: "The states are separate, but the same login reaches all of them. One forgotten `workspace select` and you are in production."
+    - text: "One values file per environment, passed with `-var-file`"
+      why: "The wrong file is one typing mistake away. With a shared state it's even worse, because it changes the resources of the other environment."
+    - text: "One Git branch per environment, with a review before each merge"
+      why: "A branch says which code you see, not where it's applied. The branches also drift apart, so staging stops being a test for production."
+
+- infrastructure-as-code/terraform-in-a-pipeline: "Describe a pipeline for Terraform changes from pull request to production."
+  points:
+    - "Pull request: format, validate, security scan, and a plan with a read-only role"
+    - "After the merge, a new plan from `main`, saved to a file"
+    - "A policy check on that plan, and a person approves for production"
+    - "Applies exactly that file, with a role that only this job can take"
+    - "One apply at a time per state, never cancelled, and a nightly drift check"
+  ask: "A pull request showed its plan and was approved on Monday. It's merged on Wednesday, after two other merges. What should the production job apply?"
+  right:
+    text: "A new plan from `main`, saved to a file and approved"
+    why: "Two other changes came in between, so Monday's plan is old. The saved file makes sure that what you approve is what runs."
+  wrong:
+    - text: "The plan file from the pull request, because it was reviewed"
+      why: "If the state has changed since, Terraform refuses it as stale. The plan in a pull request is advice for the reviewer."
+    - text: "The code on `main` with `-auto-approve`, because it was reviewed"
+      why: "People reviewed the code, but nobody has read what it does to production today. A replaced database would go through."
+    - text: "The merged branch itself, because only its changes were approved"
+      why: "Then the two other merges are missing from the code, and the apply would undo them."
+
+- infrastructure-as-code/terraform-in-a-pipeline: "An apply failed after 7 of 12 resources. What state are you in, and what do you do?"
+  points:
+    - "Nothing is rolled back: what was created exists and is in the state"
+    - "First question: are users affected?"
+    - "Reads the error: a missing permission, a limit, a name that's taken"
+    - "Fixes the cause, plans again and applies what's left"
+    - "If the process was killed, checks the lock and things missing from the state"
+  ask: "An apply stops at resource 8 of 12, because the role lacks a permission. You add the permission. Users aren't affected. What do you do now?"
+  right:
+    text: "Make a new plan, and apply it when it shows only what's left"
+    why: "The finished resources are recorded in the state, so the new plan leaves them alone."
+  wrong:
+    - text: "Destroy the finished ones first, so that the apply starts from zero"
+      why: "They are correct and recorded in the state. Destroying them adds risk and gains nothing."
+    - text: "Apply the same saved plan again, which goes on at number 8"
+      why: "The first run changed the state, so Terraform refuses that file as stale. You need a new plan."
+    - text: "Check what the automatic rollback has already removed, then retry"
+      why: "Terraform has no rollback. CloudFormation does that by default, which is where the idea often comes from."
+
+- infrastructure-as-code/the-other-tools-compared: "What is the difference between Terraform and Ansible?"
+  points:
+    - "Terraform says which resources exist, Ansible how a machine looks inside"
+    - "Terraform calls a cloud API and keeps a state"
+    - "Ansible connects over SSH, runs tasks in order and keeps no memory"
+    - "So only Terraform deletes what you remove from the code"
+    - "Common pair: Terraform makes the server, Ansible or an image build fills it"
+  ask: "A playbook has installed Nginx on a server. You delete that task from the playbook and run it again. What happens to Nginx?"
+  right:
+    text: "It stays, because Ansible doesn't remember what it installed"
+    why: "To remove it, you write a task with `state: absent`. Terraform would delete it, because its state still knows it."
+  wrong:
+    - text: "It's removed, because the server should match the playbook"
+      why: "That's how Terraform treats its resources. Ansible only runs the tasks it finds, and there's no task about Nginx now."
+    - text: "It stays, but the run reports it as a change outside the playbook"
+      why: "Ansible doesn't look for things that no task mentions. The run is simply green."
+    - text: "It's stopped and disabled, but the package stays on the disk"
+      why: "Nothing happens to it at all. A service is stopped only when a task says so."
+
+- aws/iam: "What is the difference between an IAM user and a role?"
+  points:
+    - "A user is permanent and has its own password or access keys"
+    - "A role has permissions but no credentials of its own"
+    - "Someone who is trusted assumes it and gets temporary ones, an hour by default"
+    - "Servers, pipelines (OIDC) and people (Identity Center) all use roles"
+    - "Reason: a leaked key works for years, a role session ends the same day"
+  ask: "Six months ago, a build log showed everything that the pipeline used to log in to AWS. With which setup is that worthless today?"
+  right:
+    text: "A role that the pipeline assumes through OIDC"
+    why: "The log then holds a session that ended the same day. There's no permanent key that could leak."
+  wrong:
+    - text: "A role that the pipeline assumes with a user's access key"
+      why: "The session is over, but the user's key was in the log too. It still works and can assume the role again."
+    - text: "An IAM user with a policy that allows only the deploy"
+      why: "Few permissions make the damage smaller. The key itself never expires, so an attacker can still deploy."
+    - text: "An IAM user with MFA and a password that changes each month"
+      why: "Those protect the login to the console. An access key works without them, unless a policy asks for MFA."
+
+- aws/iam: "How does AWS decide if a call is allowed?"
+  points:
+    - "The default is no, and an explicit deny always wins"
+    - "Limits must all allow it: SCP, RCP, permissions boundary, session policy"
+    - "Limits never grant anything"
+    - "Then an identity or resource policy must grant it, and across accounts both"
+    - "For a denied call, asks which of the three it is, since each has a different owner"
+  ask: "A role in account A has a policy that allows `s3:GetObject` on a bucket in account B. The bucket policy in B doesn't mention account A. No deny exists anywhere. What happens?"
+  right:
+    text: "It's denied, because across accounts both sides must allow it"
+    why: "Account A may say what its role is allowed to try. Only account B can open its own bucket."
+  wrong:
+    - text: "It's allowed, because the role's policy names exactly this bucket"
+      why: "That's enough inside one account. Otherwise anyone could write a policy in their own account and read your buckets."
+    - text: "It's allowed, because nothing in either account denies it"
+      why: "The default is no. A missing deny isn't an allow, and account B has allowed nothing."
+    - text: "It's denied, because a role can only reach buckets of its own account"
+      why: "It could reach this one directly if B's bucket policy allowed it. The permission from B is what's missing."
+
+- aws/iam: "A production deploy fails with AccessDenied on Friday afternoon. Walk me through it."
+  points:
+    - "Reads the whole message: who, which action, on what, which policy type refused"
+    - "Compares the caller with the expected role"
+    - "Asks what changed, and looks in CloudTrail"
+    - "A missing allow: adds exactly that action on that resource, through review"
+    - "A deny in an SCP: calls the owner, no way around, no admin policy \"just to see\""
+  ask: "The deploy role gets AccessDenied \"with an explicit deny in a service control policy\". You're an administrator of this account. What gets the deploy through?"
+  right:
+    text: "Asking the owner of the SCP for an exception"
+    why: "The limit comes from the organisation and stands above everything in this account. Somebody wrote it for a reason."
+  wrong:
+    - text: "Adding an allow for exactly this action to the role"
+      why: "That's right when an allow is missing. An explicit deny wins against any number of allows."
+    - text: "Allowing the role in the policy of the resource itself"
+      why: "A resource policy can grant access, but it can't lift a deny. The deny is read first."
+    - text: "Running it once as the root user of the account"
+      why: "An SCP also limits the root user of a member account. Only the management account is outside of it."
+
+- aws/vpc: "What makes a subnet public?"
+  points:
+    - "A route to an internet gateway in its route table, not its name"
+    - "The server also needs a public address"
+    - "And its security group must allow the traffic"
+    - "Without a public address, a container there can't even pull its image"
+    - "Only load balancers go there, the rest goes out through NAT or endpoints"
+  ask: "A Fargate task runs in a public subnet without a public IP. Its security group allows all outgoing traffic, but pulling the image from Docker Hub times out. Why?"
+  right:
+    text: "The internet gateway only serves things that have a public address"
+    why: "The packet leaves with a private address, and no answer can come back. Give the task a public IP, or put it in a private subnet with NAT."
+  wrong:
+    - text: "An internet gateway only carries connections that start outside"
+      why: "It carries both directions. With a public IP, the same task could pull its image over the same route."
+    - text: "The route table also needs a route to the registry's addresses"
+      why: "The route `0.0.0.0/0` to the internet gateway already covers them. The path out exists, the way back doesn't."
+    - text: "Fargate can reach a registry only through a VPC endpoint"
+      why: "An endpoint is one way, for AWS's own registry. A NAT gateway or a public IP works as well, also for Docker Hub."
+
+- aws/vpc: "Security group or network ACL: what is the difference?"
+  points:
+    - "A security group surrounds one network card, an ACL the border of a subnet"
+    - "A security group is stateful, so answers pass by themselves"
+    - "An ACL is stateless, so it also needs rules for the answers on high ports"
+    - "Only an ACL has deny rules, read by number, lowest first"
+    - "Does all normal control in security groups, with other groups as the source"
+  ask: "You add an ACL to the database subnet: inbound 5432 from the app subnet, outbound 5432 to the app subnet, nothing else. The app now gets timeouts. What is missing?"
+  right:
+    text: "An outbound rule for the high ports of the app servers"
+    why: "The answer goes from port 5432 to a random high port of the client. An ACL is stateless, so it checks the answer like any other packet."
+  wrong:
+    - text: "An inbound rule for the high ports of the app servers"
+      why: "Those are the source ports of the request, and the rule looks at the destination port. The request gets in, the answer doesn't get out."
+    - text: "A lower number for the inbound rule than for the outbound one"
+      why: "Inbound and outbound rules are two separate lists. The number only orders the rules inside one list."
+    - text: "A rule that names the app's security group as the source"
+      why: "ACL rules only know address ranges. Naming a group as the source works in security groups."
+
+- aws/compute-choices: "When do you choose EC2, containers on Fargate, or Lambda?"
+  points:
+    - "Lambda for short work after an event, with nothing running in between"
+    - "Fargate for a web service or a queue worker that runs all day"
+    - "EC2 for a GPU, a kernel module, licensed software or a very large steady load"
+    - "Then looks at the team: few people shouldn't care for servers"
+    - "Says what would change the decision, such as the bill"
+  ask: "Partners upload a file about four times a day. Checking one takes two hours of CPU in one process that can't be split. In between there's nothing to do. Two people run it all. What fits best?"
+  right:
+    text: "A Fargate task that starts for each upload"
+    why: "It runs as long as it needs, you pay only for that time, and there's no server to patch."
+  wrong:
+    - text: "A Lambda function that starts for each upload"
+      why: "It's right for short work after an event. But a normal function is stopped after 30 minutes, and one on Managed Instances after 90. This work needs two hours."
+    - text: "A Fargate service that waits for uploads all day"
+      why: "It works, but you pay for a task that does nothing for more than half of the day."
+    - text: "An EC2 server with a cron job that looks for files"
+      why: "It costs money at night too, and two people now have to patch and watch a server. Nothing in this work needs EC2."
+
+- aws/s3-and-storage: "How does a mobile app upload a file to S3 without AWS keys in the app?"
+  points:
+    - "The app asks the API, which checks the user and chooses the key"
+    - "The API signs a URL for exactly this `PUT`, valid for some minutes"
+    - "Content type and length are signed too"
+    - "Large files: multipart upload with one URL per part"
+    - "Treats the file as untrusted until its content is checked"
+  ask: "Your API signs `PUT` URLs for profile pictures, valid for five minutes. Somebody used one to upload a file of 3 GB. What stops that?"
+  right:
+    text: "Sign the exact `Content-Length` too"
+    why: "A request with another size then doesn't match the signature, and S3 refuses it. For a range of sizes, use a presigned `POST`."
+  wrong:
+    - text: "Sign the content type `image/jpeg` too"
+      why: "It's worth doing, but it only fixes a header. A file of 3 GB can say that it's a JPEG."
+    - text: "Let the URL end after 30 seconds"
+      why: "S3 checks the time when the request starts. A large upload that began in time may go on."
+    - text: "Check the size in the app before it asks"
+      why: "That helps honest users. Anyone with the URL can use `curl` and never run your app's check."
+
+- aws/databases-and-caches-on-aws: "What is the difference between Multi-AZ and a read replica in RDS?"
+  points:
+    - "Multi-AZ is for staying alive, a read replica is for more reads"
+    - "Each commit waits for the standby, which takes over by itself, same DNS name"
+    - "You can't read from the classic standby"
+    - "A replica is a little behind, so it can show old data"
+    - "Promoting a replica is manual and may lose the last writes"
+  ask: "Reports slow down your RDS database. It's a classic Multi-AZ instance with one standby, which seems to do nothing. How do you take the reports off the primary?"
+  right:
+    text: "Add a read replica, and send the reports there"
+    why: "Reports can live with data that's a second old. The standby stays what it is, the one that takes over."
+  wrong:
+    - text: "Send the reports to the standby, which has every commit"
+      why: "It has the data, but in the classic form it accepts no connections. Only a Multi-AZ cluster has standbys that you can read."
+    - text: "Put RDS Proxy in front, which sends reads to the standby"
+      why: "The proxy shares connections and helps at a failover. It can't read from a classic standby either."
+    - text: "Make the standby larger, so that it takes over some reads"
+      why: "The standby always has the size of the primary, and it serves no reads. You would only pay more."
+
+- aws/queues-events-and-workflows: "When do you use SQS, SNS, EventBridge or Kinesis?"
+  points:
+    - "Starts with who needs the message: one worker, or several services"
+    - "SQS for one job by one worker, SNS or EventBridge to tell several services"
+    - "EventBridge for events from AWS services or many teams with their own rules"
+    - "Kinesis for a large ordered flow that several readers read, or for replay"
+    - "Combines them: a topic makes the copies, each reader has its own queue and DLQ"
+  ask: "When an order is paid, the mail, stock and invoice services must each react. Any of them can be down for half a day, and nothing may be lost. What do you put in between?"
+  right:
+    text: "One SNS topic, with an SQS queue for each service"
+    why: "The topic makes three copies, and each copy waits in its own queue until that service is back."
+  wrong:
+    - text: "One SQS queue that all three services read"
+      why: "Each message goes to one reader only. The invoice service would get some orders and the mail service others."
+    - text: "One SNS topic that calls an address of each service"
+      why: "SNS repeats a failed HTTP call three times by default, and never for more than an hour. A service that's down for half a day misses orders."
+    - text: "One SQS FIFO queue with a message group for each service"
+      why: "Groups keep the order, but a reader can't ask for one group. Any reader could get and delete another service's message."
+
+- aws/queues-events-and-workflows: "A customer was charged twice through a queue worker. How do you make it safe?"
+  points:
+    - "Finds out how: two sends, or one message delivered twice"
+    - "Passes an idempotency key to the payment provider"
+    - "Makes the key from the business event, so it's the same in every attempt"
+    - "Own database: stores the event id in the same transaction as the change"
+    - "Compares the visibility timeout with the provider's slowest answer"
+  ask: "A worker charges the card and crashes before it deletes the message from the queue. The message comes back. What prevents the second charge?"
+  right:
+    text: "An idempotency key made from the order id"
+    why: "The second attempt sends the same key, so the payment provider sees the repeat and returns the first result."
+  wrong:
+    - text: "An idempotency key made fresh in the worker"
+      why: "Each attempt then has a different key, and the provider sees two different payments. The key must come from the event."
+    - text: "A FIFO queue, which delivers exactly once"
+      why: "It removes repeated sends within five minutes. A message that wasn't deleted still comes back after the visibility timeout."
+    - text: "A \"paid\" row that is saved after the charge"
+      why: "The crash can happen between the charge and the row. Then the second attempt finds nothing and charges again."
+
+- aws/cost: "The AWS bill rose by 40 percent in a month. How do you find out why?"
+  points:
+    - "Compares two months in Cost Explorer by service, and looks at the difference"
+    - "Groups the service that grew by usage type"
+    - "Daily numbers: a step means a deploy or a new resource, a slope means growth"
+    - "Checks whether the business grew too, so the cost per order"
+    - "Finds who created what in CloudTrail, fixes it and adds an alert"
+  ask: "The line \"EC2 - Other\" in Cost Explorer has doubled. The number and the size of your servers didn't change. What do you do first?"
+  right:
+    text: "Group that line by usage type"
+    why: "It mixes NAT traffic, disks and snapshots. The usage type tells you which of them grew, and each has a different fix."
+  wrong:
+    - text: "Look for servers that were stopped"
+      why: "A stopped server costs no hours. Its disks do appear in this line, but you'd only be guessing before you split it."
+    - text: "Buy a Savings Plan for EC2"
+      why: "It lowers the price of server hours. The things in \"EC2 - Other\" aren't covered."
+    - text: "Move the servers to a smaller size"
+      why: "Server hours are in another line. This one could stay just as high."
+
+- aws/accounts-and-other-clouds: "Why do companies use many AWS accounts and not one?"
+  points:
+    - "An account is the strongest separation that AWS has"
+    - "Permissions, limits, resources and the bill all stop at its border"
+    - "A mistake, a load test or an attacker in one doesn't reach the others"
+    - "The cost is management: logins, networks, rule sets"
+    - "Starts with production, test and logs, and not one per microservice"
+  ask: "Test and production share an AWS account, with separate VPCs, roles and tags. During a load test on the test functions, production's Lambda functions are throttled. Why?"
+  right:
+    text: "Both use the same concurrency limit, which counts per account and Region"
+    why: "The default is 1,000 parallel runs for everything together. In a separate account, the test could only use up its own limit."
+  wrong:
+    - text: "Each VPC has its own limit, and production's was set lower than test's"
+      why: "Lambda's limit doesn't know VPCs. A VPC separates networks, not the limits of the account."
+    - text: "Each function has its own fixed limit, and production reached it by chance"
+      why: "A function has a limit of its own only if you reserve one. Without that, all of them draw from one pool."
+    - text: "Both use the same Lambda servers, and the test took all of their CPU"
+      why: "Each run has its own isolated share of memory and CPU. What ran out was the number of runs, not the hardware."
+
+- observability/logs-metrics-and-traces: "What is the difference between metrics, logs and traces?"
+  points:
+    - "They differ in what they throw away"
+    - "Metric: a cheap total per group, good for alerts, split only by chosen labels"
+    - "Log: the details of one event, so new questions are possible later"
+    - "Trace: the steps of one request across services, and where the time went"
+    - "In an incident from metric to trace to log, joined by service name and trace id"
+  ask: "An alert says that the slowest 1% of checkouts now take 4 seconds and not 0.3. A checkout passes through five services. What shows you fastest where the time goes?"
+  right:
+    text: "One trace of a slow checkout"
+    why: "It shows the steps of one request with their durations side by side. After that, the log of that step tells you why."
+  wrong:
+    - text: "The CPU graphs of all five services"
+      why: "A service that waits for something slow uses almost no CPU. The graph can look perfect while requests hang."
+    - text: "The error logs of all five services"
+      why: "Slow requests often end well and write no error. And logs don't show which step took the time."
+    - text: "The same metric, split by customer"
+      why: "It could tell you who is affected, not which service is slow. A label for each customer is also far too expensive."
+
+- observability/logs-metrics-and-traces: "What is cardinality, and why do people worry about it?"
+  points:
+    - "The number of different label combinations of a metric"
+    - "Each combination is a series, and the server keeps recent ones in memory"
+    - "It multiplies: one label with 25 values can mean 25 times the series"
+    - "It doesn't depend on traffic"
+    - "Rule: values from a short list we control, ids go into logs and traces"
+  ask: "A histogram has 36,000 series in Prometheus. Somebody adds a label for the sales region, which has 25 values. How many series can it become?"
+  right:
+    text: "900,000, because each combination of labels is a series"
+    why: "Labels multiply. One harmless looking label can fill the server's memory, even in a service with few users."
+  wrong:
+    - text: "36,025, because each new value adds one series"
+      why: "The new label is combined with every route, status, bucket and copy. So the values multiply and don't add up."
+    - text: "36,000, because a label only describes a series"
+      why: "The labels are the name of the series. Another value means another series with its own samples."
+    - text: "As many as requests, because each one is stored"
+      why: "Metrics only count requests, they don't store them. That's why the number of series doesn't depend on traffic."
+
+- observability/prometheus-and-promql: "What does rate() do, and what happens when a process restarts?"
+  points:
+    - "Gives the average growth per second of each series over the window"
+    - "A counter that falls was restarted, so the new value is added on top"
+    - "Perhaps a few events before the crash are lost, the graph stays right"
+    - "First `rate`, then `sum`, never the other way round"
+    - "Not for gauges, because a falling value would look like a restart"
+  ask: "A recording rule stores the sum of a request counter over ten pods. A graph uses `rate()` on that sum. Each time one pod restarts, the graph shows a huge peak. Why?"
+  right:
+    text: "The sum falls a little, and `rate` takes that for a restart from zero"
+    why: "It then counts the whole remaining total as new requests. Take the `rate` of each pod first, and sum the results."
+  wrong:
+    - text: "The new pod reports the requests of the old one a second time"
+      why: "Its counter starts at zero and knows nothing about the old pod. That fall in the sum is what confuses `rate`."
+    - text: "The other nine pods get the missing traffic, and `rate` shows it"
+      why: "The total number of requests stays about the same then. A peak that is many times too high isn't real traffic."
+    - text: "The window has a gap, and `rate` fills it with an estimate"
+      why: "`rate` does estimate a bit at the edges of its window. That changes the result by some percent and makes no huge peak."
+
+- observability/slos-and-error-budgets: "What is the difference between an SLI, an SLO and an SLA?"
+  points:
+    - "SLI: the measurement, such as the share of requests that succeed"
+    - "SLO: the internal target for it, which drives alerts and release stops"
+    - "SLA: a contract with customers, with a penalty"
+    - "The SLA is looser than the SLO on purpose, to leave time to react"
+    - "Order: measure first, then the SLO, then a safe SLA"
+  ask: "A contract promises customers 99.5%, with a penalty. The service has reached 99.95% in the last months, and nobody complained. Which internal target do you set?"
+  right:
+    text: "99.9%, stricter than the contract and safely reachable"
+    why: "You get alerted while there's still room before the penalty, and a normal month leaves some budget for releases."
+  wrong:
+    - text: "99.5%, the same number that customers were promised"
+      why: "Then your first alarm is also the moment when you owe money. The internal target needs some distance to the contract."
+    - text: "99.95%, the level that the service reaches today"
+      why: "Then a completely normal month uses up the whole budget, and releases stop for no reason that a user would notice."
+    - text: "99.0%, low enough that nobody is woken without need"
+      why: "You could break the contract for weeks while your own target still looks fine."
+
+- observability/slos-and-error-budgets: "What is a burn rate, and why alert on it rather than on a fixed error percentage?"
+  points:
+    - "The current error share divided by what the SLO allows"
+    - "Example: 1.5% errors with an SLO of 99.9% is a rate of 15"
+    - "A fixed limit is either too nervous or misses slow losses"
+    - "The usual page: 2% of the monthly budget in one hour, a rate of 14.4"
+    - "A second rule over six hours, and a ticket after three days"
+  ask: "Your SLO is 99.9% over 30 days. Since this morning, 1.5% of requests fail, steadily. What does the burn rate tell you?"
+  right:
+    text: "It's 15, so the budget of the whole month lasts two days"
+    why: "1.5% divided by the allowed 0.1% is 15, and 30 days divided by 15 is two days. That's worth a page."
+  wrong:
+    - text: "It's 1.5, so the budget of the whole month lasts 20 days"
+      why: "1.5 is the error share in percent. The burn rate compares it with the 0.1% that the SLO allows."
+    - text: "It's 15, so the budget of the whole month lasts 15 days"
+      why: "The rate says how many times too fast the budget goes. 30 days divided by 15 is two days."
+    - text: "It's 1.4, because the allowed 0.1% has to be subtracted first"
+      why: "The burn rate is a division, not a difference. A rate of 1 would mean that the budget lasts exactly 30 days."
+
+- observability/slos-and-error-budgets: "The error budget is gone and the product owner wants to release a big feature on Friday. What do you do?"
+  points:
+    - "Points to a policy agreed earlier: what happens at zero, who may make an exception"
+    - "Shows the facts: what used up the budget, and is the cause fixed?"
+    - "Offers a smaller step: a flag for 5% of users, not on Friday, with a fast rollback"
+    - "If they insist, the person named in the policy decides, and it's written down"
+    - "Asks afterwards why this discussion was needed"
+
+- observability/alerts-dashboards-and-on-call: "When should an alert page someone, and when should it be a ticket?"
+  points:
+    - "A page: users are hurt or will be within hours"
+    - "And a person has to do something, and it can't wait until morning"
+    - "If one of the three is missing: a ticket or a graph"
+    - "Always the same command as the answer: a machine should run it"
+    - "No middle way in a chat channel, because soon nobody reads it"
+  ask: "It's 3 at night. Which of these should wake the person on call?"
+  right:
+    text: "The disk of the order database will be full at 7"
+    why: "Orders will fail within hours, a person has to act, and it can't wait. It's a page, although no user has noticed yet."
+  wrong:
+    - text: "The certificate of the shop's website ends in 14 days"
+      why: "It will hurt users if nobody acts, but there's plenty of time. That's a ticket for the morning."
+    - text: "One of six API pods restarts every ten minutes"
+      why: "The other five serve the users, and Kubernetes restarts the sixth. It needs a look tomorrow, so a ticket."
+    - text: "The nightly sales report has failed for the second time"
+      why: "Somebody will miss it in the morning, but nobody is hurt now, and it can run again later. A ticket is enough."
+
+- observability/alerts-dashboards-and-on-call: "You take over a team with 70 pages a week. What are your first steps?"
+  points:
+    - "Counts for two weeks: was it real, did somebody act, what did they do?"
+    - "No action taken: delete it. It could wait: a ticket. Same action: automate it"
+    - "Groups several pages for one failure, and the rest gets an owner and a runbook"
+    - "Adds symptom alerts on the main journeys, so that deleting feels safe"
+    - "Reserves time for the causes and shows the number each week"
+  ask: "One rule pages when a replica is more than a second behind. In two weeks it fired 31 times. Each time it was gone in minutes, nobody did anything and no user noticed. What do you do with it?"
+  right:
+    text: "Remove the page, keep the graph, and alert on what users feel"
+    why: "A page that never needs an action teaches people to ignore pages. The alert on symptoms makes the removal safe."
+  wrong:
+    - text: "Send it to a chat channel, so that people see it without waking up"
+      why: "In a month nobody reads that channel. The noise has only moved, and a real message gets lost in it."
+    - text: "Split the pages between two people, so that each gets half of them"
+      why: "That shares the pain and keeps the cause. 31 useless pages are still 31 useless pages."
+    - text: "Keep it as it is, because one day the replica may really stay behind"
+      why: "By then nobody takes this page seriously. If it stays behind and users notice, the alert on symptoms fires."
+
+- reliability/how-systems-fail: "Why is a slow dependency more dangerous than one that is down?"
+  points:
+    - "Failing fast is cheap: \"connection refused\" in a millisecond, then a fallback"
+    - "A slow call holds a thread or connection while it waits"
+    - "In progress is rate times duration: 200 a second, 50 ms to 5 s, is 10 to 1,000"
+    - "The pool is empty, so features that never use that service stop too"
+    - "Short timeouts, a small pool per dependency, a circuit breaker"
+  ask: "The recommendation service hangs. A minute later the checkout fails too, although it never calls recommendations. Both run in the same application. What is the usual link?"
+  right:
+    text: "The waiting requests hold all the threads of the shared pool"
+    why: "Each request for recommendations keeps its thread until it gets an answer. After a while, none is left for the checkout."
+  wrong:
+    - text: "The waiting requests use up all the CPU of the application"
+      why: "Waiting costs almost no CPU. The machine can look idle while nothing works any more."
+    - text: "The failed calls throw errors that stop the whole process"
+      why: "A hanging call throws nothing, that's the problem. An error at once would be the easier case."
+    - text: "The slow connections use up the bandwidth of the network"
+      why: "A connection that waits sends almost nothing. What runs out is the place in the pool."
+
+- reliability/how-systems-fail: "What is a retry storm, and how do you prevent it?"
+  points:
+    - "Clients repeat failed requests, so the load doubles at the weakest moment"
+    - "The service stays down after the first cause is gone"
+    - "Clients: few attempts, backoff with jitter, a budget such as 10%"
+    - "Only one layer retries, since three layers with three attempts are 27 calls"
+    - "Server: a short queue, quick refusal, no work after the deadline"
+  ask: "A service was down for 30 seconds. The cause is gone, but it stays overloaded, because 2,000 clients repeat each failed call every second. Which change in the clients helps most?"
+  right:
+    text: "Random, growing pauses, and retries for at most 10% of calls"
+    why: "The random part spreads the clients, and the budget makes sure that retries can never double the load."
+  wrong:
+    - text: "Pauses of 1, 2 and 4 seconds, the same for all clients"
+      why: "Growing pauses are half of the answer. If they're the same for all, the clients come back together in waves."
+    - text: "A longer timeout, so that fewer calls have to be repeated"
+      why: "Then each call holds its place on the weak server for longer. The number of waiting requests grows."
+    - text: "More attempts with short pauses, so that each one gets through"
+      why: "That's more load on a service that already has too much. It keeps the overload alive."
+
+- reliability/how-systems-fail: "What is the difference between a circuit breaker, a bulkhead and load shedding?"
+  points:
+    - "A circuit breaker is in the caller and stops calling after many failures"
+    - "A bulkhead is in the caller too and limits what one dependency can use"
+    - "Load shedding is in the server that gets too much and refuses some requests"
+    - "Wants all three on the important path"
+    - "Starts with timeouts, because the others need them to react"
+  ask: "After a TV report, your public API gets three times the requests it can handle. The callers are thousands of apps that you don't control. All your dependencies are healthy. What protects you?"
+  right:
+    text: "Load shedding: refuse a part of the requests at once"
+    why: "The ones you accept are still served well. Without it, all requests become slow and most fail."
+  wrong:
+    - text: "A circuit breaker: stop calling after many failures"
+      why: "It sits in a caller and protects it from a broken dependency. Yours are healthy, and you can't put one into the apps."
+    - text: "A bulkhead: at most 20 connections for each dependency"
+      why: "It keeps one hanging dependency from taking everything. Here the pressure comes from the front, not from a dependency."
+    - text: "A retry budget: repeat at most 10% of your own calls"
+      why: "It limits what you send to others. It doesn't reduce what thousands of apps send to you."
+
+- reliability/high-availability-and-disaster-recovery: "Explain RTO and RPO with an example."
+  points:
+    - "RPO: how much data we may lose, as time"
+    - "RTO: how long we may be away"
+    - "Example: a copy each night means an RPO of up to 24 hours"
+    - "RTO counts noticing and deciding too, not only the restore"
+    - "The numbers choose the design, they have a price, and the business decides"
+  ask: "A clinic copies its booking database every night. Now it says: \"Our RPO is five minutes.\" What do you have to change?"
+  right:
+    text: "How data is copied: ship the database log all the time"
+    why: "RPO is the data you may lose. With one copy each night, that's up to a whole day of bookings."
+  wrong:
+    - text: "How fast you switch: keep a warm server that takes over"
+      why: "That shortens the outage, which is the RTO. If the warm server gets last night's copy, the day's bookings are still gone."
+    - text: "How fast you notice: check the database every minute"
+      why: "Noticing is part of the RTO. It doesn't bring back bookings that were never copied."
+    - text: "How often you practise: test the restore each month"
+      why: "You need that in any case. It proves that the copy works, but the copy is still up to 24 hours old."
+
+- reliability/high-availability-and-disaster-recovery: "We run a database with a standby in another zone and two read replicas. Do we still need backups?"
+  points:
+    - "Yes: standby and replicas protect against a dead machine only"
+    - "A wrong `DELETE` is copied everywhere within about a second"
+    - "A backup is frozen, and with the log archive you can restore to any second"
+    - "Asks if they're in another account, and how far back they go"
+    - "Asks when somebody last restored one, and how long it took"
+  ask: "At 14:02 somebody runs a `DELETE` without a `WHERE` in production, and it's committed. There's a standby and two read replicas. Where do you get the rows at 14:05?"
+  right:
+    text: "From a backup plus the archived log, restored to 14:01"
+    why: "It's the only copy that didn't follow along. You restore it next to production and copy the rows back."
+  wrong:
+    - text: "From a read replica, because it runs behind the primary"
+      why: "It's normally behind by a second or less. Three minutes later, the rows are gone there too."
+    - text: "From the standby, because nobody has written to it"
+      why: "It gets every commit of the primary, and the `DELETE` is one. A standby protects against a dead machine, not a wrong command."
+    - text: "From the primary, because `ROLLBACK` undoes the last step"
+      why: "That works only before the commit. After it, the database has no undo."
+
+- reliability/incidents-and-postmortems: "You get an alert: 30% of requests fail. What do you do in the first ten minutes?"
+  points:
+    - "Confirms the impact from the user's side in about a minute"
+    - "Declares an incident: one person leads and talks, the other works"
+    - "Compares the start time with every change, and rolls back a fresh release"
+    - "No change found: limits the damage by zone, server, feature or traffic"
+    - "One change at a time, and a short message to support after ten minutes"
+  ask: "30% of requests fail. A release without database changes went out four minutes before the first error. The logs don't show a link between the two yet. What do you do?"
+  right:
+    text: "Roll the release back now, and look for the cause after that"
+    why: "The time is a strong hint, and going back is cheap and safe here. If it doesn't help, you've lost two minutes."
+  wrong:
+    - text: "Read the changes first, so that you don't roll back for nothing"
+      why: "Each minute of reading costs users. A rollback that wasn't needed does no harm when the old version can read the data."
+    - text: "Roll back, clear the cache and restart the pods all at once"
+      why: "If it gets better, you don't know why, and if it gets worse, you don't either. One change, then two minutes to look."
+    - text: "Write a small fix and release it, so that the feature stays"
+      why: "You don't know the cause yet, so you'd be guessing in production. The feature can come back when users are fine."
+
+- reliability/incidents-and-postmortems: "What does \"blameless\" mean? Doesn't it mean that nobody is responsible?"
+  points:
+    - "Asks why the action made sense at that moment, not who is guilty"
+    - "Practical reason: people who fear for their job tell only half of it"
+    - "Responsibility stays: each action has one name and a date"
+    - "Only punishment for an honest mistake is dropped"
+    - "Bad intent is a case for HR, not for a postmortem"
+  ask: "A colleague ran a clean-up script against production and not test. You lead the blameless review. Which question helps most?"
+  right:
+    text: "\"What did you see on the screen when you started it?\""
+    why: "It asks why the step looked right at that moment. Often the answer is that both windows look the same, and that can be fixed."
+  wrong:
+    - text: "\"Why didn't you check the name of the server first?\""
+      why: "It already contains the verdict. The colleague will defend themselves, and you won't hear what the tool showed."
+    - text: "\"How can we all be more careful with such scripts?\""
+      why: "It sounds kind, but it still says that people were careless. \"Be careful\" changes nothing in the system."
+    - text: "\"Who gave you the rights to run this in production?\""
+      why: "It only looks for the next guilty person. The rights are worth a look, but as a property of the system."
+
+- reliability/capacity-and-load-testing: "A service gets 500 requests a second, and each takes 200 ms. How many are in progress? What happens if the database slows down and they take 2 seconds?"
+  points:
+    - "100 in progress: rate times duration, Little's law"
+    - "With 2 seconds it's 1,000, with the same traffic"
+    - "With 200 workers only 100 a second get done, and 400 a second queue up"
+    - "Clients give up and try again, which adds load"
+    - "A close timeout, a limit for the queue, an alert on requests in progress"
+  ask: "A service has 50 workers and gets 300 requests a second. Each request takes 100 ms. Then the database slows down, and each takes 1 second. You've set no limits. What happens?"
+  right:
+    text: "It finishes 50 a second, and the queue grows by 250 a second"
+    why: "50 workers with 1 second each make 50 a second. Before, they could do 500, so nobody noticed how close the limit was."
+  wrong:
+    - text: "It finishes 300 a second, and each answer comes 0.9 seconds later"
+      why: "For that, 300 requests would have to be in progress at once. There are only 50 workers."
+    - text: "It finishes 50 a second, and the other 250 are refused at once"
+      why: "That would be the better behaviour, but only if you set a limit for the queue. Without one, everybody waits."
+    - text: "It finishes 30 a second, because it's ten times slower than before"
+      why: "What gets ten times smaller is the maximum, from 500 to 50. The 300 were only what arrived."
+
+- platform-work/secrets-and-configuration: "Where should an application's secrets live, and how do they reach it?"
+  points:
+    - "In one store with access control, versions and a log of every read"
+    - "The app proves who it is with an identity from the platform, no first password"
+    - "Delivery: an environment variable, a mounted file, or fetched and cached"
+    - "A variable is fixed at start, a file can change while the process runs"
+    - "Never in the image, the repository or a build argument"
+  ask: "The platform reads a password from the secret store and gives it to your containers as an environment variable. You change the value in the store. What do the running containers do?"
+  right:
+    text: "They keep the old value until they are replaced"
+    why: "The environment is copied into the process at its start. If the value must change while it runs, mount a file or let the app fetch it."
+  wrong:
+    - text: "They see the new value the next time they read it"
+      why: "The variable is a copy, not a link to the store. Reading it again gives the same old text."
+    - text: "They get the new value at the next sync of the store"
+      why: "A sync can update a mounted file. It can't change the environment of a process that already runs."
+    - text: "They are restarted, because their configuration changed"
+      why: "Neither Kubernetes nor ECS does that by itself for a changed secret. You need an extra tool or a new deployment."
+
+- platform-work/secrets-and-configuration: "How do you rotate a database password without downtime?"
+  points:
+    - "Two logins are valid at the same time, with the same rights"
+    - "The app uses A. The rotation gives B a new password, tests it and stores it"
+    - "A's password changes only when no connection of A is left"
+    - "The duration depends on the slowest copy: sync, cache, restart, connection age"
+    - "Clients read the secret again after a failed login, and rotation runs often"
+  ask: "An app has one database user. At each rotation, some copies of the app get failed logins for a few minutes. How do you get rid of that gap?"
+  right:
+    text: "Use two users in turn, so that the old login still works"
+    why: "The copies change over in their own time. The old user gets a new password only when nobody uses it any more."
+  wrong:
+    - text: "Store the new password first, then change the database"
+      why: "That only turns the gap around. Now the copies that read the new password early are refused."
+    - text: "Let the app cache the password longer, so it reads less"
+      why: "A longer cache keeps the old password alive for longer. The failed logins would last longer too."
+    - text: "Put the rotation at night, once a year, with a warning"
+      why: "The gap is still there, and now everybody fears that night. A rotation that nobody notices can run each month."
+
+- platform-work/secrets-and-configuration: "A developer pushed a cloud key to a public repository and deleted the commit two minutes later. What now?"
+  points:
+    - "It's leaked: bots read new commits, and forks and caches keep it"
+    - "Deactivates the key at once, even if something breaks"
+    - "Denies everything for the user and revokes the sessions of roles it could assume"
+    - "Reads the audit log in all regions: new users, keys, machines, policies"
+    - "Tells security in the first minutes, then replaces the key with a role"
+  ask: "An IAM user's access key was public for ten minutes. You deactivated it an hour ago. What may still work for an attacker?"
+  right:
+    text: "Temporary sessions that were made with the key"
+    why: "They have their own credentials and can live for hours. Deny everything for the user, and revoke the sessions of roles it could assume."
+  wrong:
+    - text: "The key itself, in Regions that you never use"
+      why: "IAM is global. Once the change has spread, which can take some minutes, the key is refused in every Region."
+    - text: "The key itself, if somebody has forked the repository"
+      why: "The text lives on in forks, and that's why deleting the commit doesn't help. But a deactivated key opens nothing."
+    - text: "Nothing, because all access came from that one key"
+      why: "The access began with the key but may not end with it. Sessions, new users and new keys can outlive it."
+
+- platform-work/platform-engineering-and-team-health: "Name the DORA metrics and say what they are good for."
+  points:
+    - "Throughput: change lead time, deployment frequency, failed deployment recovery time"
+    - "Instability: change fail rate and deployment rework rate"
+    - "MTTR was narrowed to recovery from failed deployments"
+    - "Good for watching one service over time and starting a conversation"
+    - "Bad as targets or for ranking teams"
+  ask: "You collect the DORA metric \"failed deployment recovery time\". Which of these events belongs in it?"
+  right:
+    text: "A release broke the search, and was rolled back after 25 minutes"
+    why: "The metric measures how fast you recover from your own failed change. So it says something about the way you deliver."
+  wrong:
+    - text: "The cloud region was down, and the shop came back after 3 hours"
+      why: "In the older MTTR that would have counted. It was narrowed, because such an outage says little about your delivery."
+    - text: "A full disk stopped the database, and was cleaned after an hour"
+      why: "It's a real incident, but no deployment caused it. Track it with your incidents."
+    - text: "A bug from last year was reported, and was fixed within two days"
+      why: "No deployment had to be repaired quickly here. The fix is an ordinary change with its own lead time."
+
+- design-cases/infrastructure-design-framework: "How do you spend the 45 minutes of an infrastructure design round?"
+  points:
+    - "Announces the plan at the start"
+    - "Requirements first: cost of downtime, data that may be lost, who runs it"
+    - "A few numbers, and what each one decides"
+    - "One drawing with three paths: user request, change to production, engineer looking in"
+    - "Says what fails in that drawing, goes deep in two parts, ends with cost and trade-offs"
+
+- design-cases/infrastructure-design-framework: "A colleague says \"we're in three zones, so we're highly available\". What do you check?"
+  points:
+    - "Capacity: can two zones carry the peak without new machines?"
+    - "What the zones share: one NAT gateway, cache node, database or certificate"
+    - "The switch: how long the database needs, and how clients reconnect"
+    - "The proof: when was a zone last turned off on purpose?"
+    - "What zones don't cover: a bad deploy, a deleted table, a region-wide problem"
+  ask: "Six servers run in three zones, two in each. At the peak, each one uses 80% of its CPU. Now one zone fails at the peak. What do you expect?"
+  right:
+    text: "The other four are overloaded, since they'd need 120% each"
+    why: "Six times 80% is 480%, shared by four. For two zones to carry the peak, each server may use at most about 65%."
+  wrong:
+    - text: "The other four take over, since the load balancer spreads it"
+      why: "The load balancer does move the requests. But there's more work than four servers can do, so everybody gets slow."
+    - text: "The other four hold on, since autoscaling adds two in seconds"
+      why: "New servers need minutes. And at that moment, everybody in the region asks for machines in the same two zones."
+    - text: "The other four just reach 100%, since they share the lost 80%"
+      why: "The lost zone had two servers, so 160% moves to four servers. That's 40% more for each."
+
+- design-cases/design-a-move-to-the-cloud: "How do you move a 2 TB database with only a few minutes of downtime?"
+  points:
+    - "Copies while the old one runs: empty schema, then logical replication"
+    - "The switch: stop writes, wait for the last change, set the sequences"
+    - "Compares counts and sums before the app writes to the new side"
+    - "Rehearses it at least three times with real data"
+    - "Starts replication in the other direction, so going back loses no orders"
+  ask: "You moved a Postgres 16 database with logical replication. All rows arrived, and the counts are equal. But on the new side each new order fails with \"duplicate key\". What was forgotten?"
+  right:
+    text: "Setting the sequences to the last used number"
+    why: "Logical replication copied the rows but not the counters. The new side starts at 1 again, and that id already exists."
+  wrong:
+    - text: "Stopping the replication before the first write"
+      why: "With writes stopped on the old side, nothing more arrives that could collide. The new orders collide with old rows."
+    - text: "Waiting until the last change had arrived"
+      why: "Then rows would be missing and the counts would differ. Here everything arrived."
+    - text: "Building the indexes again after the copy"
+      why: "The unique index works well: it finds that the id exists. The number that was handed out is wrong."
+
+- problem-solving/the-broken-server: "The process runs and the port is open, but every request hangs. What do you do before you restart it?"
+  points:
+    - "Saves the evidence first, because a restart destroys it"
+    - "`ss -ltn`: a full accept queue means the program doesn't collect connections"
+    - "Checks what it waits for: `ps`, `strace`, then the connection behind the descriptor"
+    - "Finds the cause: a call without a timeout to something that never answers"
+    - "Fix now: restart. Real fix: a timeout and requests in parallel"
+  ask: "A service hangs. `ss -ltn` shows its listening socket with `Recv-Q` 129 and `Send-Q` 128. The process uses no CPU. What does that tell you?"
+  right:
+    text: "Connections wait in the kernel, and the program doesn't accept them"
+    why: "For a listening socket, the two numbers are the waiting connections and the size of that queue. Now find out what the program waits for."
+  wrong:
+    - text: "The program works on 129 requests, one more than its limit of 128"
+      why: "These connections haven't reached the program yet. The queue is in the kernel, in front of the program."
+    - text: "The program has read 129 bytes, and 128 bytes of answers wait to go"
+      why: "For an open connection, the columns do count bytes. For a listening socket, they count connections."
+    - text: "A firewall holds the packets back, so clients can't finish connecting"
+      why: "Then the queue would be empty. The kernel has completed these connections, so the network works."
+
+- senior-and-behavioural/senior-devops-questions: "You take over production. The only person who knew it left last Friday. There are no documents. What do you do in the first two weeks?"
+  points:
+    - "Makes sure nothing gets lost: a backup exists and a restore works"
+    - "Finds accounts, keys, domains and certificates in that person's name"
+    - "Adds a check from outside for the main functions, and an alert that reaches somebody"
+    - "Changes nothing that works, unless it's a security hole, and reads the bill"
+    - "Writes each finding down, and gives the manager the three biggest dangers"
+
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about an outage that you handled."
+  points:
+    - "How you noticed it, and who was affected"
+    - "What you did first, and who told the users"
+    - "How you found the cause, for example by comparing times"
+    - "How long it took in total, as a number"
+    - "One change that lasted, and one thing you'd do faster today"

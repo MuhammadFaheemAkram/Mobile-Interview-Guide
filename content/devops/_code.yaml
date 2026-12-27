@@ -1,0 +1,741 @@
+# Code questions of the drill. See "Code questions" in docs/content-guide.md.
+- id: term-handler-goes-on
+  topic: linux/processes-signals-and-systemd
+  language: bash
+  ask: "What does this script print?"
+  code: |
+    #!/usr/bin/env bash
+    trap 'echo "TERM: closing"' TERM
+    trap 'echo "bye"' EXIT
+
+    echo "job 1"
+    kill -TERM $$     # as a supervisor would do
+    echo "job 2"
+  right:
+    text: |-
+      job 1
+      TERM: closing
+      job 2
+      bye
+    why: "A handler replaces the default action, which was to die. This one prints and returns, so the script goes on. It needs `exit` at its end, or the supervisor waits and then sends `SIGKILL`."
+  wrong:
+    - text: |-
+        job 1
+        TERM: closing
+        bye
+      why: "This would need `exit` in the handler. A trap for `TERM` runs its command and then continues where the script was."
+    - text: |-
+        job 1
+        bye
+      why: "Without a handler for `TERM`, bash would end here and only the `EXIT` trap would run. This script has a handler."
+    - text: |-
+        job 1
+        job 2
+        TERM: closing
+        bye
+      why: "Bash runs the handler as soon as the current command has ended, which is `kill` itself. It doesn't wait for the end of the script."
+
+- id: grep-counts-zero
+  topic: linux/shell-scripts-that-fail-safely
+  language: bash
+  ask: "`web.log` has one line with ERROR, `jobs.log` has none, `mail.log` has two. What does this script print?"
+  code: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+
+    for log in web.log jobs.log mail.log; do
+      errors=$(grep -c ERROR "$log")
+      echo "$log: $errors"
+    done
+    echo "all checked"
+  right:
+    text: "web.log: 1"
+    why: "`grep -c` prints 0 for `jobs.log`, but its exit code is 1, because nothing matched. An assignment takes the exit code of its `$(...)`, so `-e` ends the script there without a message."
+  wrong:
+    - text: |-
+        web.log: 1
+        jobs.log: 0
+        mail.log: 2
+        all checked
+      why: "This is what the author wanted. `grep` does count 0, but \"no match\" is exit code 1, and `set -e` treats that as a failure."
+    - text: |-
+        web.log: 1
+        mail.log: 2
+        all checked
+      why: "`set -e` doesn't skip one round of a loop. It ends the whole script at the first command that fails."
+    - text: |-
+        web.log: 1
+        jobs.log: 0
+      why: "The script stops at the assignment, before `echo` can print the 0. With `local errors=$(...)` in a function, the exit code would be hidden and the loop would go on."
+
+- id: subnet-number-two
+  topic: networking/addresses-subnets-and-routing
+  language: hcl
+  ask: "Three zones share one network. Which range does Terraform print for zone c?"
+  code: |
+    locals {
+      zones = ["a", "b", "c"]
+      nets = {
+        for i, z in local.zones :
+        z => cidrsubnet("10.20.0.0/16", 4, i)
+      }
+    }
+
+    output "zone_c" {
+      value = local.nets["c"]
+    }
+  right:
+    text: "10.20.32.0/20"
+    why: "4 more bits make a /20 from the /16. Each /20 covers 16 values of the third number, so the blocks start at 0, 16, 32 and so on. Zone c has index 2, so it starts at 32."
+  wrong:
+    - text: "10.20.2.0/24"
+      why: "This would be `cidrsubnet(\"10.20.0.0/16\", 8, 2)`. The second argument is the number of bits that are added, and 16 + 4 is 20."
+    - text: "10.20.48.0/20"
+      why: "This is block number 3. The index of a list starts at 0, so zone c has number 2."
+    - text: "10.20.2.0/20"
+      why: "A /20 can't start there. Its first address must be a multiple of 16 in the third number: 0, 16, 32."
+
+- id: term-to-process-one
+  topic: containers/what-a-container-is
+  language: bash
+  ask: "The same command runs in two containers, the second one with `--init`. What does this script print?"
+  code: |
+    #!/usr/bin/env bash
+    job='kill -TERM $$; echo "still here"'
+
+    docker run --rm alpine:3 sh -c "$job"
+    echo "exit $?"
+
+    docker run --rm --init alpine:3 sh -c "$job"
+    echo "exit $?"
+  right:
+    text: |-
+      still here
+      exit 0
+      exit 143
+    why: "In the first container, the shell is process 1. The kernel gives process 1 no default action for `SIGTERM`, so without a handler the signal does nothing. With `--init` the shell is an ordinary process and dies: 128 + 15."
+  wrong:
+    - text: |-
+        exit 143
+        exit 143
+      why: "Right for any process except number 1. In the first container the shell has that number, and a signal without a handler is ignored there."
+    - text: |-
+        exit 143
+        still here
+        exit 0
+      why: "It's the other way round. `--init` puts a small program at number 1, and that takes the special protection away from the shell."
+    - text: |-
+        still here
+        exit 0
+        still here
+        exit 0
+      why: "With `--init`, the shell has a number other than 1. Then the default action of `SIGTERM` applies, and it ends the shell."
+
+- id: export-in-a-run-line
+  topic: containers/images-and-dockerfiles
+  language: dockerfile
+  ask: "The image is built without any build arguments. What does `docker run --rm shop` print?"
+  code: |
+    FROM alpine:3
+    WORKDIR /srv
+    RUN export STAGE=prod && cd /tmp
+    ENV STAGE=${STAGE:-none}
+    CMD ["sh", "-c", "echo $STAGE in $PWD"]
+  right:
+    text: "none in /srv"
+    why: "Each `RUN` starts its own shell, and only changed files are kept. The variable and the `cd` end with that shell. `ENV` and `WORKDIR` are the instructions that last."
+  wrong:
+    - text: "prod in /tmp"
+      why: "This would be one long shell session. But the shell of a `RUN` line ends with the line, and its variables and its folder end too."
+    - text: "prod in /srv"
+      why: "`export` passes a variable to child processes of the same shell. The next instruction isn't one of them, so `ENV` finds no `STAGE`."
+    - text: "$STAGE in $PWD"
+      why: "This happens with `CMD [\"echo\", \"$STAGE\"]`, because no shell is there to replace the names. Here `sh -c` does it."
+
+- id: limits-without-requests
+  topic: kubernetes/requests-limits-and-scheduling
+  language: yaml
+  ask: "Which QoS class does Kubernetes give this pod?"
+  code: |
+    apiVersion: v1
+    kind: Pod
+    metadata: { name: menu-api }
+    spec:
+      containers:
+        - name: api
+          image: registry.example.com/menu-api:4.2
+          resources:
+            limits: { cpu: 500m, memory: 256Mi }
+        - name: metrics
+          image: registry.example.com/exporter:1.9
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { cpu: 100m, memory: 64Mi }
+  right:
+    text: "Guaranteed"
+    why: "If a container has a limit and no request, Kubernetes copies the limit into the request. So both containers have equal numbers for CPU and memory. The scheduler also reserves the full 500m."
+  wrong:
+    - text: "Burstable"
+      why: "This would be right if a request were lower than its limit. A missing request isn't 0 here: it gets the value of the limit."
+    - text: "BestEffort"
+      why: "Only a pod without any request or limit, in all of its containers, is BestEffort. This one has limits everywhere."
+    - text: "None, the API server rejects it"
+      why: "A limit without a request is valid. The other mistake is refused: a request that is higher than its limit."
+
+- id: helm-default-and-zero
+  topic: kubernetes/helm-and-kustomize
+  language: yaml
+  ask: "The chart is rendered with `helm template shop . -f prod.yaml`. Which two lines are in the result?"
+  code: |
+    # prod.yaml
+    workers: 0
+    signup: false
+
+    # templates/config.yaml
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: shop
+    data:
+      WORKERS: {{ .Values.workers | default 4 | quote }}
+      SIGNUP: {{ .Values.signup | default true | quote }}
+  right:
+    text: |-
+      WORKERS: "4"
+      SIGNUP: "true"
+    why: "`default` replaces every empty value, and for Helm 0, false and \"\" are empty. So nobody can switch these two off. Put the defaults into `values.yaml`, where any value from outside wins."
+  wrong:
+    - text: |-
+        WORKERS: "0"
+        SIGNUP: "false"
+      why: "This is what the author wanted. But `default` doesn't ask if a value was given. It asks if the value is empty, and 0 and false are."
+    - text: |-
+        WORKERS: "0"
+        SIGNUP: "true"
+      why: "Both count as empty. The number 0 is treated like false, an empty text and an empty list."
+    - text: |-
+        WORKERS: "4"
+        SIGNUP: "false"
+      why: "A false value is empty for `default` too. That makes `default true` a switch that can never be turned off."
+
+- id: count-on-an-old-queue
+  topic: infrastructure-as-code/how-terraform-thinks
+  language: hcl
+  ask: "The queue exists and is in the state. Today somebody adds a second one with `count`. How does the summary of the plan end?"
+  code: |
+    # Applied yesterday:
+    # resource "aws_sqs_queue" "mail" {
+    #   name = "mail"
+    # }
+
+    # Today:
+    resource "aws_sqs_queue" "mail" {
+      count = 2
+      name  = count.index == 0 ? "mail" : "mail-2"
+    }
+  right:
+    text: "1 to add, 0 to change, 0 to destroy."
+    why: "Terraform knows this step. When `count` appears on an existing resource, it moves `mail` to `mail[0]` by itself and says so in the plan. Only `mail[1]` is new."
+  wrong:
+    - text: "2 to add, 0 to change, 1 to destroy."
+      why: "A new address usually means destroy and create. From no `count` to `count` is an exception. For `for_each` with keys, you need a `moved` block."
+    - text: "1 to add, 1 to change, 0 to destroy."
+      why: "The address in the state changes, but no setting of the real queue does. A pure move isn't counted as a change."
+    - text: "2 to add, 0 to change, 0 to destroy."
+      why: "This would need an empty state. Terraform finds the old entry and uses it as number 0."
+
+- id: up-filter-before-average
+  topic: observability/prometheus-and-promql
+  language: text
+  ask: "Prometheus has these four series, and somebody runs the query below them. What comes back?"
+  code: |
+    up{job="api",  pod="a"}   1
+    up{job="api",  pod="b"}   1
+    up{job="api",  pod="c"}   0
+    up{job="mail", pod="d"}   0
+
+    avg by (job) (up == 1)
+  right:
+    text: "{job=\"api\"} 1"
+    why: "A comparison is a filter: `up == 1` drops the series that don't match and keeps the value of the rest. So the average sees only ones, and `mail` disappears. The share of healthy pods is `avg by (job) (up)`."
+  wrong:
+    - text: |-
+        {job="api"} 0.667
+        {job="mail"} 0
+      why: "This is the answer to `avg by (job) (up)`, or to `up == bool 1`. Without `bool`, the zeros are thrown away before the average."
+    - text: |-
+        {job="api"} 1
+        {job="mail"} 0
+      why: "No series of `mail` passes the filter, so there is nothing to average. An empty group gives no line, not a 0."
+    - text: "{job=\"api\"} 0.667"
+      why: "The filter also removes pod c, so the average is made from two series and not from three. Both have the value 1."
+
+- id: two-servers-one-balancer
+  topic: reliability/high-availability-and-disaster-recovery
+  language: python
+  ask: "Two servers stand behind one load balancer, and one server is enough for the traffic. What does this print?"
+  code: |
+    balancer = 0.999
+    server = 0.99      # they fail independently
+
+    both_down = (1 - server) ** 2
+    servers = 1 - both_down
+
+    print(f"{balancer * servers:.2%}")
+  right:
+    text: "99.89%"
+    why: "Two servers together reach 99.99%. But each request also needs the balancer, so the numbers are multiplied. The result is always a little below the weakest part that has no copy."
+  wrong:
+    - text: "99.99%"
+      why: "This is the pair of servers alone. The single load balancer is in front of both, and nobody replaces it."
+    - text: "97.91%"
+      why: "This multiplies all three, as if both servers were needed. Here one is enough, so both must fail at the same time."
+    - text: "98.90%"
+      why: "This is the balancer with only one server. The second one lowers the share of failures from 1% to 0.01%."
+
+- id: disk-check-silent-at-100
+  topic: linux/files-permissions-and-disks
+  language: bash
+  ask: "The team got a warning at 91% and one at 97%. When the disk was completely full, the messages stopped. Tap the line that went silent."
+  code: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+    limit=85
+
+    full=$(df --output=pcent,target -x tmpfs |
+      tail -n +2 |
+      awk -v max="$limit" '$1 > max {print $2, $1}')
+
+    if [[ -n $full ]]; then
+      ./notify.sh "disks above $limit%: $full"
+    fi
+  bug: 7
+  why: "The first field is `100%`, with the sign, so it isn't a number for `awk`. Then both sides are compared as text, character by character, and \"1\" comes before \"8\". `97%` was found only by luck. Adding 0 turns the field into a number."
+  fix: "  awk -v max=\"$limit\" '$1+0 > max {print $2, $1}')"
+  fine:
+    - line: 6
+      why: "It removes the header line of `df` and nothing else. With `+2`, `tail` starts at the second line."
+    - line: 9
+      why: "Correct: `$full` is empty when no disk is above the limit. It was empty at 100% because the line above it found nothing."
+    - line: 5
+      why: "`df` prints a percent sign here, and that's its normal format. The program that reads it has to deal with it."
+
+- id: orders-sent-twice
+  topic: networking/load-balancers-proxies-and-cdns
+  language: nginx
+  ask: "On a day with a slow database, some customers had the same order twice. The app had sent each order once. Tap the line that doubled them."
+  code: |
+    upstream orders {
+      zone orders 64k;
+      server 10.20.1.11:8000 max_fails=3;
+      server 10.20.1.12:8000 max_fails=3;
+    }
+    server {
+      listen 80;
+      location /orders {
+        proxy_pass http://orders;
+        proxy_connect_timeout 1s;
+        proxy_read_timeout 10s;
+        proxy_next_upstream error timeout
+                            non_idempotent;
+        proxy_next_upstream_tries 2;
+      }
+    }
+  bug: [12, 13]
+  why: "`non_idempotent` lets Nginx repeat a `POST` too. After 10 seconds without an answer it sends the order to the second server, while the first one is still saving it. Without the word, a `POST` that was already sent isn't repeated."
+  fix: "    proxy_next_upstream error timeout;"
+  fine:
+    - line: 11
+      why: "A time limit is needed. On its own, it ends in a 504 for the user and sends nothing a second time."
+    - line: 14
+      why: "It's an upper limit for tries, and a second try is useful for a `GET`. Which requests may be repeated is decided elsewhere."
+    - line: 10
+      why: "If the connection fails, the server hasn't received the order. The next server can safely get it."
+
+- id: fourteen-what
+  topic: networking/dns-and-certificates-in-operation
+  language: bash
+  ask: "This check runs every morning. The certificate expired on a Sunday at noon, and the check was still green that morning. Tap the line that should have warned two weeks before."
+  code: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+    host=${1:?usage: check-cert HOST}
+    days=14
+    pem=$(mktemp)
+    trap 'rm -f -- "$pem"' EXIT
+
+    timeout 10 openssl s_client -connect "$host:443" \
+      -servername "$host" </dev/null 2>/dev/null |
+      openssl x509 >"$pem"
+
+    if openssl x509 -checkend "$days" -noout <"$pem"
+    then
+      echo "$host: certificate is fine"
+    else
+      echo "$host: less than $days days left"
+      exit 1
+    fi
+  bug: 12
+  why: "`-checkend` takes seconds. So this asks if the certificate ends in the next 14 seconds, and the answer is almost always no. The script can only turn red when it's too late."
+  fix: |-
+    if openssl x509 -checkend "$((days * 86400))" \
+      -noout <"$pem"
+  fine:
+    - line: 4
+      why: "The number is a sensible limit, and the message at the end uses it as days. Only the command needs another unit."
+    - line: 9
+      why: "`</dev/null` ends the connection after the handshake, and `-servername` asks for the certificate of the right site."
+    - line: 6
+      why: "The file is removed at the end in every case, also after an error. It has no influence on the result."
+
+- id: built-again-for-production
+  topic: ci-cd/how-a-pipeline-works
+  language: yaml
+  ask: "Staging was fine. Two days later somebody approved production, and it crashed in a system library that nobody had changed. Tap the line that let it in."
+  code: |
+    # build.sh builds and pushes, env has $IMAGE
+    jobs:
+      staging:
+        runs-on: ubuntu-26.04
+        steps:
+          - uses: actions/checkout@v7
+          - run: ./build.sh "$IMAGE:$GITHUB_SHA"
+          - run: ./deploy.sh stage "$IMAGE:$GITHUB_SHA"
+          - run: ./smoke-test.sh stage
+      production:
+        needs: staging
+        runs-on: ubuntu-26.04
+        environment: production  # waits for a person
+        steps:
+          - uses: actions/checkout@v7
+          - run: ./build.sh "$IMAGE:$GITHUB_SHA"
+          - run: ./deploy.sh prod "$IMAGE:$GITHUB_SHA"
+  bug: 16
+  why: "The same commit is built a second time, two days later. The base image and the packages can be newer by then, so production gets an image that nobody has tested. Build once and deploy the same image everywhere, best by its digest."
+  fix: "      # no build here: prod gets the image from staging"
+  fine:
+    - line: 15
+      why: "The checkout is needed for `deploy.sh`, and it takes the same commit. The code really was the same in both jobs."
+    - line: 13
+      why: "Waiting for an approval is normal. The wait would be harmless if production got the image from staging."
+    - line: 7
+      why: "One build for each commit, with the commit as tag, is right. The problem is that it isn't the only one."
+
+- id: old-pods-cannot-insert
+  topic: ci-cd/deployment-strategies-and-rollback
+  language: sql
+  ask: "This runs before the rolling deploy of version 8, which fills the new column. During the deploy, new orders fail in the pods of version 7. Tap the line that breaks them."
+  code: |
+    -- orders: 40,000 rows
+    SET lock_timeout = '2s';
+
+    ALTER TABLE orders
+      ADD COLUMN channel text;
+
+    UPDATE orders
+      SET channel = 'web'
+      WHERE channel IS NULL;
+
+    ALTER TABLE orders
+      ALTER COLUMN channel SET NOT NULL;
+  bug: [11, 12]
+  why: "Version 7 doesn't know the column, so its inserts leave it empty, and now the database refuses that. It would also break a rollback to version 7. The strict rule belongs in a later release, after filling the gaps once more."
+  fix: |-
+    -- later, when version 7 can't come back:
+    -- fill the gaps again, then
+    ALTER TABLE orders
+      ALTER COLUMN channel SET NOT NULL;
+  fine:
+    - line: 5
+      why: "A new column that may be empty is safe for old code. Postgres adds it in a moment, without rewriting the table."
+    - line: 7
+      why: "With millions of rows, this belongs in small batches. For 40,000 it takes less than a second, and old code can still insert after it."
+    - line: 2
+      why: "A good habit: if the lock isn't free, the migration gives up after 2 seconds and doesn't block everybody behind it."
+
+- id: probe-asks-the-node
+  topic: kubernetes/pods-and-their-lifecycle
+  language: yaml
+  ask: "The pod runs and never becomes ready. Inside the container, `curl http://127.0.0.1:8080/ready` returns 200. Tap the line that is wrong."
+  code: |
+    # ...
+    containers:
+      - name: tickets
+        image: registry.example.com/tickets:2.8
+        args: ["--listen", "0.0.0.0:8080"]
+        ports:
+          - { name: http, containerPort: 8080 }
+        startupProbe:
+          httpGet: { path: /live, port: http }
+          periodSeconds: 5
+          failureThreshold: 24
+        readinessProbe:
+          httpGet:
+            host: 127.0.0.1
+            path: /ready
+            port: http
+          periodSeconds: 5
+  bug: 14
+  why: "The kubelet sends the probe from the node, not from inside the container. For it, `127.0.0.1` is the node itself, where nothing listens on 8080. Without `host`, it uses the address of the pod."
+  fix: "        # no host line: the default is the pod's address"
+  fine:
+    - line: 5
+      why: "The program must listen on all addresses, because probes and Services reach it through the address of the pod."
+    - line: 11
+      why: "24 tries with 5 seconds between them give the program about two minutes to start. This probe passes."
+    - line: 16
+      why: "A probe may use the name of a port. It stands for 8080, as in the startup probe."
+
+- id: traffic-before-ready
+  topic: kubernetes/services-dns-and-traffic
+  language: yaml
+  ask: "`search` loads its index for 40 seconds before it listens. In each deploy, some users get \"connection refused\", although the readiness probe works. Tap the line that sends them there."
+  code: |
+    apiVersion: v1
+    kind: Service
+    metadata:
+      name: search
+    spec:
+      type: ClusterIP
+      selector:
+        app: search
+      publishNotReadyAddresses: true
+      ports:
+        - name: http
+          port: 80
+          targetPort: http   # 8080 in the pod
+  bug: 9
+  why: "With this setting, every pod counts as ready for the Service, whatever its probe says. New pods get traffic while they still load. It's meant for members of a cluster that must find each other before they are ready."
+  fix: "  # line removed: only ready pods get traffic"
+  fine:
+    - line: 8
+      why: "The label matches old and new pods, and that's right. During a rollout both should serve, as soon as they are ready."
+    - line: 13
+      why: "A Service may point to a port by its name. If the name were wrong, no request would ever arrive."
+    - line: 6
+      why: "`ClusterIP` is the default type. All types send traffic only to ready pods, unless another setting changes that."
+
+- id: role-without-apps-group
+  topic: kubernetes/access-control-and-pod-security
+  language: yaml
+  ask: "The pipeline's account `ci` can read pod logs in `shop`, but `kubectl set image deployment/web` is forbidden. Tap the line that is wrong."
+  code: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata: { name: deployer, namespace: shop }
+    rules:
+      - apiGroups: [""]
+        resources: [pods, pods/log]
+        verbs: [get, list, watch]
+      - apiGroups: [""]
+        resources: [deployments]
+        verbs: [get, list, watch, patch]
+    ---
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata: { name: deployer, namespace: shop }
+    roleRef:
+      apiGroup: rbac.authorization.k8s.io
+      kind: Role
+      name: deployer
+    subjects:
+      - { kind: ServiceAccount, name: ci, namespace: ci }
+  bug: 8
+  why: "Deployments belong to the API group `apps`. The empty text means the core group, with pods and Services. Kubernetes accepts a rule for something that doesn't exist, so nobody gets an error when the Role is created."
+  fix: "  - apiGroups: [apps]"
+  fine:
+    - line: 5
+      why: "Pods and their logs are in the core group, and its name is an empty text. This rule works."
+    - line: 10
+      why: "`kubectl set image` reads the Deployment and sends a patch. It needs neither `update` nor `create`."
+    - line: 20
+      why: "An account from another namespace may be bound here. The rights still count only in `shop`, where the binding is."
+
+- id: drift-job-never-tells
+  topic: infrastructure-as-code/terraform-in-a-pipeline
+  language: bash
+  ask: "A nightly job looks for manual changes. When there is one, the job turns red, but the message never arrives. Tap the line where it ends too early."
+  code: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "infra/${1:?usage: drift STACK}"
+
+    terraform init -input=false -lockfile=readonly
+    terraform plan -detailed-exitcode >plan.txt
+    code=$?
+
+    case $code in
+      0) echo "no drift" ;;
+      2) ../../notify.sh "drift in $1" plan.txt ;;
+      *) ../../notify.sh "plan failed: $1" plan.txt
+         exit 1 ;;
+    esac
+  bug: [6, 7]
+  why: "With `-detailed-exitcode`, 2 means \"there are changes\". For `set -e`, every code except 0 is a failure, so the script ends at the plan. `code=$?` is reached only after a 0. After `||`, `-e` doesn't react."
+  fix: |-
+    code=0
+    terraform plan -detailed-exitcode >plan.txt || code=$?
+  fine:
+    - line: 2
+      why: "It's right for this script. Without `-e`, a failed `cd` or `init` would go on to the plan. Only one command needs an exception."
+    - line: 11
+      why: "2 is the code for changes, and 1 is an error. The numbers are right, but the script never gets here with a 2."
+    - line: 5
+      why: "`-lockfile=readonly` is good in a pipeline: the job uses the committed provider versions and can't change them."
+
+- id: deny-with-a-star
+  topic: aws/iam
+  language: json
+  ask: "Since this bucket policy, even the role `deploy-web` gets AccessDenied for each upload. Its own policy allows them. Tap the line that is wrong."
+  code: |
+    {
+      "Version": "2012-10-17",
+      "Statement": [{
+        "Sid": "OnlyDeployRolesWrite",
+        "Effect": "Deny",
+        "Principal": "*",
+        "Action": ["s3:PutObject", "s3:DeleteObject"],
+        "Resource": "arn:aws:s3:::example-site/*",
+        "Condition": {
+          "StringNotEquals": {
+            "aws:PrincipalArn":
+              "arn:aws:iam::123456789012:role/deploy-*"
+          }
+        }
+      }]
+    }
+  bug: 10
+  why: "`StringNotEquals` compares letter by letter, and `*` is only a star for it. No role has that exact name, so the condition is true for everybody and the `Deny` hits all. The `Like` operators understand `*`."
+  fix: "      \"StringNotLike\": {"
+  fine:
+    - line: 6
+      why: "In a `Deny`, everybody is the right start. The condition then takes out the roles that may write."
+    - line: 11
+      why: "For a session of a role, this key holds the ARN of the role, not of the session. So the name can be compared."
+    - line: 12
+      why: "The star is wanted here: the rule is for all roles whose names start with `deploy-`. It only needs an operator that understands it."
+
+- id: deleted-before-the-work
+  topic: aws/queues-events-and-workflows
+  language: python
+  ask: "The label printer was offline for ten minutes. The orders of that time never got a label, and the dead-letter queue is empty. Tap the line that lost them."
+  code: |
+    def run_once(sqs, url):
+        got = sqs.receive_message(
+            QueueUrl=url, MaxNumberOfMessages=5,
+            WaitTimeSeconds=20)
+        for msg in got.get("Messages", []):
+            order = json.loads(msg["Body"])
+            sqs.delete_message(
+                QueueUrl=url,
+                ReceiptHandle=msg["ReceiptHandle"])
+            try:
+                print_label(order)
+            except PrinterError:
+                log.exception("order %s", order["id"])
+  bug: [7, 8, 9]
+  why: "The message is deleted before the work is done. When the printer fails, SQS has nothing left to deliver again or to move to the dead-letter queue. Delete it only after success. Then a failure needs no code: the message comes back by itself."
+  fix: |-
+            try:
+                print_label(order)
+                sqs.delete_message(
+                    QueueUrl=url,
+                    ReceiptHandle=msg["ReceiptHandle"])
+  fine:
+    - line: 12
+      why: "Logging and going on is fine, so that one failure doesn't stop the others. The queue would deliver the message again."
+    - line: 5
+      why: "When the queue is empty, the answer has no `Messages` key. The default is an empty list, so the loop does nothing."
+    - line: 4
+      why: "Long polling: the call waits up to 20 seconds for a message. It saves empty calls and loses nothing."
+
+- id: chat-before-phone
+  topic: observability/alerts-dashboards-and-on-call
+  language: yaml
+  ask: "At 2 am an alert fired with `severity=page` and `team=payments`. A chat message arrived, but no phone rang. Tap the line that caught the alert."
+  code: |
+    route:
+      receiver: chat
+      group_by: [alertname, cluster]
+      group_wait: 30s
+      routes:
+        - matchers: [team="payments"]
+          receiver: payments-chat
+        - matchers: [severity="page"]
+          receiver: phone
+          repeat_interval: 1h
+        - matchers: [severity="ticket"]
+          receiver: tickets
+          repeat_interval: 3d
+  bug: [6, 7]
+  why: "Alertmanager tries the routes from top to bottom and stops at the first match. This alert matches the team first, so the route to the phone is never tried. `continue: true` makes it go on, or the page route moves to the top."
+  fix: |-
+    - matchers: [team="payments"]
+      receiver: payments-chat
+      continue: true
+  fine:
+    - line: 8
+      why: "The matcher is right, and pages of all other teams do reach the phone. This alert never got as far as this line."
+    - line: 2
+      why: "This receiver is for alerts that match none of the routes below. It keeps them from getting lost."
+    - line: 4
+      why: "It delays the first message by 30 seconds, so that alerts of the same group arrive together. It drops nothing."
+
+- id: clients-come-back-in-step
+  topic: reliability/how-systems-fail
+  language: python
+  ask: "A server refused all requests for a moment. Then 5,000 clients came back in waves, each time in the same second: after 1, 3 and 7 seconds. Tap the line that keeps them in step."
+  code: |
+    def read_with_retry(read, attempts=4):
+        """For reads only: repeating them is safe."""
+        for attempt in range(attempts):
+            try:
+                return read(timeout=2)
+            except (Busy, Timeout):
+                if attempt == attempts - 1:
+                    raise
+                delay = min(20, 2 ** attempt)
+                time.sleep(delay)
+  bug: [9, 10]
+  why: "The waits grow, but they are the same for everybody. Clients that failed together come back together, and the server gets the full load in one second. A random wait between 0 and the limit spreads them. That's called jitter."
+  fix: |-
+                delay = min(20, 2 ** attempt)
+                time.sleep(random.uniform(0, delay))
+  fine:
+    - line: 5
+      why: "A time limit for each try is necessary. Without it, a hanging server would hold the client for ever."
+    - line: 7
+      why: "After the last try the error goes up to the caller. Without this check, the function would wait once more and return nothing."
+    - line: 1
+      why: "Four tries are a clear limit. More than that would only add load while the server is in trouble."
+
+- id: password-with-a-tail
+  topic: platform-work/secrets-and-configuration
+  language: bash
+  ask: "After this script, Postgres refuses the password of the app. If you decode the Secret in a terminal, it looks right. Tap the line that changed the password."
+  code: |
+    #!/usr/bin/env bash
+    set -euo pipefail
+    : "${DB_PASSWORD:?is not set}"
+
+    value=$(echo "$DB_PASSWORD" | base64 -w0)
+
+    kubectl apply -n shop -f - <<EOF
+    apiVersion: v1
+    kind: Secret
+    metadata: { name: orders-db }
+    type: Opaque
+    data:
+      password: $value
+    EOF
+    kubectl rollout restart -n shop deploy/orders
+  bug: 5
+  why: "`echo` adds a line break, and it's encoded together with the password. So the app sends one character too many. In a terminal nobody sees it, but `base64 -d | wc -c` counts it. `printf %s` adds nothing."
+  fix: "value=$(printf %s \"$DB_PASSWORD\" | base64 -w0)"
+  fine:
+    - line: 13
+      why: "Under `data`, the value must be base64, and it needs no quotes. Under `stringData`, Kubernetes would take the plain text."
+    - line: 7
+      why: "Without quotes around `EOF`, the shell replaces `$value`. That's wanted here, and base64 has no characters that could do harm."
+    - line: 15
+      why: "Environment variables are read at the start of a container. The pods need a restart to get the new password."

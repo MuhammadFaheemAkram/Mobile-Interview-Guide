@@ -1,0 +1,502 @@
+# Follow-up questions: what an interviewer asks next, in order. Each one is an existing question of this
+# track, copied word for word. See docs/content-guide.md#follow-up-questions.
+- kubernetes/how-kubernetes-works: "You run `kubectl apply` with a new Deployment. What happens until a container runs?"
+  then:
+    - kubernetes/how-kubernetes-works: "What are the parts of a Kubernetes control plane, and what does each one do?"
+    - kubernetes/how-kubernetes-works: "What is a reconcile loop, and why is it level-triggered?"
+    - problem-solving/the-broken-cluster: "`kubectl apply` says \"configured\", but the new version never starts. There are no errors and no events. Why?"
+- linux/cpu-memory-and-load: "A server is slow. You have a shell. What are your first steps?"
+  then:
+    - linux/cpu-memory-and-load: "What is iowait, and why can it mislead you?"
+    - linux/cpu-memory-and-load: "You see 40 processes in state D. What do you do, and why can't you just kill them?"
+    - linux/cpu-memory-and-load: "At 3 am, one of 20 identical API servers has five times the latency of the others. How do you proceed?"
+- networking/from-url-to-response: "What happens when an app calls https://api.example.com/menu?"
+  then:
+    - networking/from-url-to-response: "How many round trips does a new HTTPS connection need before the first byte?"
+    - networking/from-url-to-response: "What does HTTP/2 improve over HTTP/1.1, and what stays a problem?"
+    - networking/from-url-to-response: "Your servers are in Virginia. Users in Singapore say the app is slow, and all server metrics are green. What do you do?"
+- kubernetes/pods-and-their-lifecycle: "A pod is in `CrashLoopBackOff`. How do you find the reason?"
+  then:
+    - kubernetes/pods-and-their-lifecycle: "What do exit codes 1, 137 and 143 tell you?"
+    - kubernetes/debugging-kubernetes: "A container was killed with exit code 137, but the reason isn't OOMKilled. What are the possibilities?"
+    - kubernetes/pods-and-their-lifecycle: "The image has no shell. How do you debug the running container?"
+- infrastructure-as-code/how-terraform-thinks: "Why does Terraform need a state file? Couldn't it just ask AWS?"
+  then:
+    - infrastructure-as-code/how-terraform-thinks: "Somebody opened a port by hand in the AWS console. What will the next plan show?"
+    - infrastructure-as-code/how-terraform-thinks: "You take over an account where everything was made by hand. How do you bring it under Terraform?"
+    - infrastructure-as-code/state-and-teamwork: "The state file is gone and there is no backup. How do you recover?"
+- ci-cd/deployment-strategies-and-rollback: "What is the difference between a rolling, a blue-green and a canary deployment?"
+  then:
+    - ci-cd/deployment-strategies-and-rollback: "How do you decide automatically that a canary is bad?"
+    - ci-cd/deployment-strategies-and-rollback: "You switched from blue to green, and an hour later some clients still talk to blue. Why?"
+    - ci-cd/deployment-strategies-and-rollback: "How would you introduce canary releases in a company with 60 services?"
+- reliability/incidents-and-postmortems: "You get an alert: 30% of requests fail. What do you do in the first ten minutes?"
+  then:
+    - reliability/incidents-and-postmortems: "Why fix the symptom before the cause? Isn't that sloppy?"
+    - reliability/incidents-and-postmortems: "What does an incident commander do?"
+    - reliability/incidents-and-postmortems: "You rolled back the last release, and the errors stay. What now?"
+- containers/what-a-container-is: "What is a container?"
+  then:
+    - containers/what-a-container-is: "What does a namespace do, and which ones do you know?"
+    - containers/what-a-container-is: "What happens between `docker run` and the first line of my program?"
+    - containers/what-a-container-is: "When would you choose a virtual machine instead?"
+- ci-cd/how-a-pipeline-works: "Walk me through what happens between a push and production."
+  then:
+    - ci-cd/how-a-pipeline-works: "What is the difference between a cache and an artifact?"
+    - containers/registries-and-image-security: "How do you move an image from test to production?"
+    - ci-cd/how-a-pipeline-works: "The CI system is down, and production has an urgent bug. What do you do?"
+- kubernetes/requests-limits-and-scheduling: "What is the difference between a request and a limit in Kubernetes?"
+  then:
+    - kubernetes/requests-limits-and-scheduling: "What happens when a container exceeds its CPU limit, and its memory limit?"
+    - kubernetes/requests-limits-and-scheduling: "After a small traffic peak, one node after another went NotReady. How can requests cause that?"
+    - kubernetes/requests-limits-and-scheduling: "How do you get fifty teams to set good values, without checking each file yourself?"
+- aws/iam: "How does AWS decide if a call is allowed?"
+  then:
+    - aws/iam: "How do you give another AWS account access to one of your buckets?"
+    - aws/accounts-and-other-clouds: "What is a service control policy, and how is it different from an IAM policy?"
+    - aws/iam: "An auditor asks: \"Who can delete the customer database?\" How do you find the answer?"
+- design-cases/infrastructure-design-framework: "How do you spend the 45 minutes of an infrastructure design round?"
+  then:
+    - design-cases/infrastructure-design-framework: "Which requirement questions matter most for infrastructure?"
+    - design-cases/infrastructure-design-framework: "How do you estimate capacity when nobody can give you numbers?"
+    - design-cases/infrastructure-design-framework: "What separates a senior from a staff answer in this round?"
+- observability/slos-and-error-budgets: "What is the difference between an SLI, an SLO and an SLA?"
+  then:
+    - observability/slos-and-error-budgets: "How much downtime does 99.9% allow, and is that the right way to see it?"
+    - observability/slos-and-error-budgets: "Do 4xx responses count as errors in an availability SLI?"
+    - observability/slos-and-error-budgets: "Everything meets its SLO, but users complain. What now?"
+- networking/addresses-subnets-and-routing: "An app can't connect to its database: \"connection timed out\". How do you find the cause?"
+  then:
+    - networking/addresses-subnets-and-routing: "What is the difference between a stateful and a stateless firewall?"
+    - networking/addresses-subnets-and-routing: "Health checks and small requests work through a VPN, but uploads hang. Why?"
+    - networking/addresses-subnets-and-routing: "Reports that run for ten minutes on the database lose their connection at the end. Short queries are fine. What could be on the path?"
+- kubernetes/services-dns-and-traffic: "What is a Kubernetes Service, and why do we need one?"
+  then:
+    - kubernetes/services-dns-and-traffic: "What does kube-proxy do? Does traffic pass through it?"
+    - kubernetes/services-dns-and-traffic: "ClusterIP, NodePort, LoadBalancer, headless: when do you use each?"
+    - kubernetes/services-dns-and-traffic: "What is `ndots:5`, and when does it hurt?"
+- linux/files-permissions-and-disks: "The disk is 100% full. How do you proceed?"
+  then:
+    - linux/files-permissions-and-disks: "`df` says the disk is full, but `du` finds only a fraction of it. Why?"
+    - containers/container-networking-storage-and-compose: "The disk of a Docker server is full. What do you do?"
+    - linux/files-permissions-and-disks: "You run 200 servers, and once a month a full disk causes an incident. How do you end that?"
+- kubernetes/pods-and-their-lifecycle: "A pod is deleted during a deploy. Why can users see errors, and how do you prevent it?"
+  then:
+    - linux/processes-signals-and-systemd: "How do you give a service a graceful stop that really works under load?"
+    - networking/load-balancers-proxies-and-cdns: "How do you take servers out during a deployment without failed requests?"
+    - kubernetes/pods-and-their-lifecycle: "A worker processes video jobs of up to 20 minutes. How do you deploy it ten times a day without losing work?"
+- infrastructure-as-code/state-and-teamwork: "Why do you keep Terraform state in a remote backend?"
+  then:
+    - infrastructure-as-code/state-and-teamwork: "What does state locking protect against, and what does it not protect against?"
+    - infrastructure-as-code/state-and-teamwork: "Who should be allowed to read and write the state?"
+    - infrastructure-as-code/state-and-teamwork: "Would you store state with a hosted service or in your own bucket?"
+- containers/images-and-dockerfiles: "What is a container image layer, and why should I care?"
+  then:
+    - containers/images-and-dockerfiles: "The build cache works on my laptop, but every CI build starts from zero. What can we do?"
+    - containers/images-and-dockerfiles: "Slim, Alpine, distroless or scratch: how do you choose?"
+    - containers/images-and-dockerfiles: "Forty teams write their own Dockerfiles. How do you raise the quality without becoming the bottleneck?"
+- aws/vpc: "Security group or network ACL: what is the difference?"
+  then:
+    - networking/addresses-subnets-and-routing: "What is the difference between a stateful and a stateless firewall?"
+    - aws/vpc: "A has a route to B and the security groups are open, but the connection times out. What could be left?"
+    - aws/vpc: "Your security team wants no internet access at all for the production network. What breaks, and how do you plan it?"
+- reliability/how-systems-fail: "Why is a slow dependency more dangerous than one that is down?"
+  then:
+    - reliability/how-systems-fail: "How do you choose a timeout?"
+    - networking/from-url-to-response: "How do you set timeouts along a chain of phone, load balancer, service A and service B?"
+    - reliability/how-systems-fail: "What does graceful degradation mean for an online shop?"
+- linux/processes-signals-and-systemd: "What is the difference between SIGTERM and SIGKILL?"
+  then:
+    - linux/processes-signals-and-systemd: "A container exits with code 137. What do you think of?"
+    - linux/processes-signals-and-systemd: "What is special about process 1?"
+    - linux/processes-signals-and-systemd: "How do you give a service a graceful stop that really works under load?"
+- networking/load-balancers-proxies-and-cdns: "What's the difference between a layer 4 and a layer 7 load balancer?"
+  then:
+    - networking/load-balancers-proxies-and-cdns: "Round robin or least connections?"
+    - networking/load-balancers-proxies-and-cdns: "A gRPC service has six instances, but one does nearly all the work. Why?"
+    - networking/load-balancers-proxies-and-cdns: "Do you like sticky sessions?"
+- observability/logs-metrics-and-traces: "What is the difference between metrics, logs and traces?"
+  then:
+    - observability/logs-metrics-and-traces: "How do you find everything that happened for one failed order?"
+    - observability/logs-metrics-and-traces: "How do you decide what to sample?"
+    - observability/logs-metrics-and-traces: "You join a company with 15 services and only plain text logs. What do you build first?"
+- infrastructure-as-code/terraform-in-a-pipeline: "Describe a pipeline for Terraform changes from pull request to production."
+  then:
+    - infrastructure-as-code/terraform-in-a-pipeline: "Why isn't it enough to apply after the pull request was approved?"
+    - infrastructure-as-code/terraform-in-a-pipeline: "What do you look for when you review a plan?"
+    - infrastructure-as-code/terraform-in-a-pipeline: "The pipeline is down, and production needs a change now. What is your plan?"
+- reliability/high-availability-and-disaster-recovery: "Explain RTO and RPO with an example."
+  then:
+    - reliability/high-availability-and-disaster-recovery: "Name the usual disaster recovery strategies and when you'd choose each."
+    - reliability/high-availability-and-disaster-recovery: "How do you test backups?"
+    - reliability/high-availability-and-disaster-recovery: "Should a failover to another region be automatic?"
+- kubernetes/autoscaling: "How does the Horizontal Pod Autoscaler work?"
+  then:
+    - kubernetes/autoscaling: "Why is CPU sometimes the wrong metric for scaling?"
+    - kubernetes/autoscaling: "What is the difference between HPA, VPA and a cluster autoscaler?"
+    - kubernetes/autoscaling: "Every deploy during the day causes a short drop in capacity, though the HPA is in place. What do you suspect?"
+- aws/compute-choices: "When do you choose EC2, containers on Fargate, or Lambda?"
+  then:
+    - aws/compute-choices: "ECS or EKS for a company with ten services?"
+    - aws/compute-choices: "A Lambda function processes uploaded files. Now files get larger and it fails. What are the options?"
+    - aws/compute-choices: "A team insists on Lambda for everything. Another insists on Kubernetes for everything. You decide. What do you do?"
+- ci-cd/github-actions-in-depth: "How does a GitHub Actions workflow get access to AWS without stored keys?"
+  then:
+    - aws/iam: "A role has a trust policy and a permission policy. What is each for?"
+    - ci-cd/github-actions-in-depth: "What do environments add, compared with repository secrets?"
+    - ci-cd/github-actions-in-depth: "A deployment to AWS worked for a year. Today it fails with \"Not authorized to perform sts:AssumeRoleWithWebIdentity\". Nobody touched AWS. How do you investigate?"
+- platform-work/secrets-and-configuration: "Where should an application's secrets live, and how do they reach it?"
+  then:
+    - platform-work/secrets-and-configuration: "What is the \"secret zero\" problem?"
+    - platform-work/secrets-and-configuration: "Environment variable or mounted file for a secret?"
+    - platform-work/secrets-and-configuration: "The secret manager is down. What happens to your services?"
+- kubernetes/pods-and-their-lifecycle: "A pod shows `Running`, but users get errors. How can that be?"
+  then:
+    - networking/load-balancers-proxies-and-cdns: "How do you design a health check endpoint?"
+    - kubernetes/pods-and-their-lifecycle: "At peak traffic, pods fail their readiness probe one after another until none is left. Explain it and fix it."
+    - ci-cd/deployment-strategies-and-rollback: "A rolling deploy finished, all pods are ready, and customers report wrong totals. Why didn't the health checks stop it?"
+- aws/databases-and-caches-on-aws: "What is the difference between Multi-AZ and a read replica in RDS?"
+  then:
+    - aws/databases-and-caches-on-aws: "The primary database fails at night. What happens, and what does the application see?"
+    - aws/databases-and-caches-on-aws: "Someone deleted data by mistake an hour ago. How do you get it back from RDS?"
+    - aws/databases-and-caches-on-aws: "When do you pay more for Aurora instead of RDS?"
+- ci-cd/gitops-with-argo-cd: "What is GitOps, in your own words?"
+  then:
+    - ci-cd/gitops-with-argo-cd: "What is the difference between push and pull deployment, and which is safer?"
+    - ci-cd/gitops-with-argo-cd: "How do you roll back with Argo CD?"
+    - ci-cd/gitops-with-argo-cd: "When would you not use GitOps?"
+- reliability/how-systems-fail: "What is a retry storm, and how do you prevent it?"
+  then:
+    - reliability/how-systems-fail: "What do backoff and jitter do, and what do they not do?"
+    - reliability/how-systems-fail: "What is backpressure? Give an example."
+    - reliability/how-systems-fail: "The cause of an outage is fixed, but the error rate stays at 100%. It's three in the morning. What do you do?"
+- observability/alerts-dashboards-and-on-call: "When should an alert page someone, and when should it be a ticket?"
+  then:
+    - observability/alerts-dashboards-and-on-call: "What does \"alert on symptoms, not causes\" mean, and are there exceptions?"
+    - observability/alerts-dashboards-and-on-call: "An alert fires and resolves every few minutes all night. What do you do?"
+    - observability/alerts-dashboards-and-on-call: "How do you know that your alerting itself works?"
+- ci-cd/deployment-strategies-and-rollback: "A release must change how 40 million rows are stored. How do you plan it so that you can still go back?"
+  then:
+    - ci-cd/gitops-with-argo-cd: "The database migration must run before the new pods start. How do you do that with Argo CD?"
+    - start-here/devops-for-app-and-backend-engineers: "How do you deploy a change that needs both a new API and a new app version?"
+    - ci-cd/deployment-strategies-and-rollback: "Roll back or fix forward?"
+- aws/queues-events-and-workflows: "A customer was charged twice through a queue worker. How do you make it safe?"
+  then:
+    - aws/queues-events-and-workflows: "What is the visibility timeout, and what if it's wrong?"
+    - aws/queues-events-and-workflows: "How do you set up and run a dead-letter queue?"
+    - aws/queues-events-and-workflows: "An outage at your payment partner lasts three hours. What happens to your queue design?"
+- networking/dns-and-certificates-in-operation: "Walk me through moving an API to a new load balancer with no downtime."
+  then:
+    - networking/dns-and-certificates-in-operation: "How do you choose a TTL?"
+    - problem-solving/the-broken-server: "DNS returns the right address, but the application connects to the old one. How can that be?"
+    - aws/api-gateway-cloudfront-and-the-edge: "How fast is a failover with Route 53, and when do you use it?"
+- aws/cost: "The AWS bill rose by 40 percent in a month. How do you find out why?"
+  then:
+    - aws/cost: "What are the typical hidden costs in AWS?"
+    - aws/cost: "How do you make teams responsible for their cost?"
+    - aws/cost: "The CFO wants 30 percent less by the end of the quarter. What is your plan?"
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about an outage that you handled."
+  then:
+    - senior-and-behavioural/behavioural-questions-with-star: "Tell me about a time when you had to act without knowing enough."
+    - reliability/incidents-and-postmortems: "How do you choose good actions after an incident?"
+    - senior-and-behavioural/behavioural-questions-with-star: "How do you deal with being on call and being woken at night?"
+- kubernetes/debugging-kubernetes: "A pod doesn't work. What are your first steps?"
+  then:
+    - kubernetes/debugging-kubernetes: "A pod has been Pending for ten minutes, although the nodes use only 20% CPU. Why?"
+    - kubernetes/debugging-kubernetes: "At 3 am, five services report errors at the same minute. No deploys tonight. How do you proceed?"
+    - kubernetes/debugging-kubernetes: "Your team spends hours each week on the same Kubernetes problems. How do you reduce that?"
+- networking/from-url-to-response: "\"Connection refused\" and \"connection timed out\": what does each tell you?"
+  then:
+    - networking/from-url-to-response: "The p50 of a service is 30 ms, but about one call in a thousand takes just over 5 seconds. What do you suspect?"
+    - networking/addresses-subnets-and-routing: "A service calls a payment partner a lot. Under load, new connections time out, but existing ones work. Everything runs behind a NAT gateway. What do you suspect?"
+    - networking/addresses-subnets-and-routing: "At night, new connections to one busy host fail at random. CPU, memory and the app look healthy. What do you check?"
+- networking/load-balancers-proxies-and-cdns: "Users get a 502. How do you find out who said it and why?"
+  then:
+    - networking/load-balancers-proxies-and-cdns: "What do 502, 503 and 504 mean, in one sentence each?"
+    - networking/load-balancers-proxies-and-cdns: "An API on Node runs behind an ALB. A few requests a day return 502, payments among them, and never under load. The team wants to add retries. What do you say?"
+    - networking/load-balancers-proxies-and-cdns: "How do you take servers out during a deployment without failed requests?"
+- infrastructure-as-code/how-terraform-thinks: "When do you use `count` and when `for_each`?"
+  then:
+    - infrastructure-as-code/how-terraform-thinks: "A plan says that a resource \"must be replaced\". What do you do?"
+    - infrastructure-as-code/how-terraform-thinks: "How do you protect a production database from a bad Terraform change?"
+    - infrastructure-as-code/terraform-in-a-pipeline: "What do you look for when you review a plan?"
+- observability/slos-and-error-budgets: "What is a burn rate, and why alert on it rather than on a fixed error percentage?"
+  then:
+    - observability/slos-and-error-budgets: "Why do burn-rate alerts use two windows?"
+    - observability/slos-and-error-budgets: "How do you set up SLO alerts for a service with 40 requests an hour?"
+    - observability/alerts-dashboards-and-on-call: "The page came nine minutes after the outage began. Where did the time go?"
+- ci-cd/deployment-strategies-and-rollback: "Roll back or fix forward?"
+  then:
+    - kubernetes/deployments-statefulsets-and-jobs: "How does `kubectl rollout undo` work, and what does it not bring back?"
+    - kubernetes/helm-and-kustomize: "During an incident you run `helm rollback`, and the errors don't stop. What could be the reason?"
+    - ci-cd/deployment-strategies-and-rollback: "The mobile app's new version crashes on start for some users. What can you do that a backend team would do with a rollback?"
+- kubernetes/debugging-kubernetes: "All pods are Running and 1/1. Users get \"connection refused\" from the Service. What do you check?"
+  then:
+    - problem-solving/the-broken-cluster: "`kubectl port-forward` works, but the Service answers \"connection refused\". The endpoints are right. What is left?"
+    - kubernetes/services-dns-and-traffic: "Users get errors for a few seconds during every deploy. The new pods are healthy. Where do you look?"
+    - problem-solving/the-broken-cluster: "A NodePort answers on one node and times out on the other. Nobody has set up a firewall. Why?"
+- linux/cpu-memory-and-load: "What does the load average mean?"
+  then:
+    - linux/cpu-memory-and-load: "What is iowait, and why can it mislead you?"
+    - linux/cpu-memory-and-load: "You see 40 processes in state D. What do you do, and why can't you just kill them?"
+    - linux/cpu-memory-and-load: "What is CPU steal, and what do you do when it's high?"
+- aws/iam: "What is the difference between an IAM user and a role?"
+  then:
+    - aws/iam: "How does an app on ECS or EC2 get AWS credentials?"
+    - aws/iam: "How would you replace the permanent access keys in a company with 200 of them?"
+    - aws/iam: "How do you let forty teams work in AWS without making everybody an administrator?"
+- kubernetes/pods-and-their-lifecycle: "A service needs between 30 and 90 seconds to start. How do you configure its probes?"
+  then:
+    - start-here/devops-words-in-plain-english: "What is the difference between a liveness and a readiness probe?"
+    - kubernetes/pods-and-their-lifecycle: "At peak traffic, pods fail their readiness probe one after another until none is left. Explain it and fix it."
+    - aws/compute-choices: "Autoscaling is on, yet the site went down in a sudden peak. How is that possible?"
+- containers/images-and-dockerfiles: "Why use a multi-stage build?"
+  then:
+    - containers/images-and-dockerfiles: "Slim, Alpine, distroless or scratch: how do you choose?"
+    - containers/registries-and-image-security: "What makes distroless or hardened images more secure, and what do they cost?"
+    - containers/images-and-dockerfiles: "How do you build an image for ARM and x86?"
+- kubernetes/access-control-and-pod-security: "Role, ClusterRole, RoleBinding, ClusterRoleBinding: explain them with an example."
+  then:
+    - kubernetes/access-control-and-pod-security: "What is the difference between authentication, authorisation and admission in Kubernetes?"
+    - kubernetes/access-control-and-pod-security: "A developer has only \"create pods\" in a namespace. What can they reach?"
+    - kubernetes/access-control-and-pod-security: "Twenty teams share a cluster and all want admin rights. What do you propose?"
+- aws/vpc: "What makes a subnet public?"
+  then:
+    - aws/vpc: "How does a server in a private subnet download updates?"
+    - aws/vpc: "A task on Fargate can't pull its image from ECR. What do you check?"
+    - aws/vpc: "How do you reach a private database from a laptop, safely?"
+- infrastructure-as-code/state-and-teamwork: "The pipeline says \"Error acquiring the state lock\". What do you do?"
+  then:
+    - infrastructure-as-code/state-and-teamwork: "What does state locking protect against, and what does it not protect against?"
+    - infrastructure-as-code/terraform-in-a-pipeline: "An apply failed after 7 of 12 resources. What state are you in, and what do you do?"
+    - infrastructure-as-code/state-and-teamwork: "How do you decide how to split a large state?"
+- ci-cd/securing-the-pipeline: "Why isn't a version tag enough when you use a third-party action?"
+  then:
+    - ci-cd/securing-the-pipeline: "What is dependency confusion, and how do you prevent it?"
+    - ci-cd/securing-the-pipeline: "Pinning and waiting days for updates also delays security fixes. How do you balance it?"
+    - ci-cd/securing-the-pipeline: "How would you bring 80 repositories to a safe baseline without stopping the teams?"
+- kubernetes/requests-limits-and-scheduling: "The cluster uses 20% of its CPU, but new pods are Pending with \"Insufficient cpu\". Explain it and fix it."
+  then:
+    - kubernetes/requests-limits-and-scheduling: "How does the scheduler decide where a pod runs?"
+    - problem-solving/the-broken-cluster: "Two replicas run on two nodes. Each rollout gets stuck with one Pending pod, although the nodes are almost empty. Why?"
+    - kubernetes/requests-limits-and-scheduling: "Finance asks you to cut the cluster bill by 30%. Where do you start?"
+- reliability/how-systems-fail: "What is the difference between a circuit breaker, a bulkhead and load shedding?"
+  then:
+    - reliability/how-systems-fail: "When is a fallback a bad idea?"
+    - reliability/how-systems-fail: "Every service in the company calls one login service for each request. How do you reduce that risk?"
+    - reliability/how-systems-fail: "How do you find the dependencies that could stop everything, before they do?"
+- reliability/high-availability-and-disaster-recovery: "We run a database with a standby in another zone and two read replicas. Do we still need backups?"
+  then:
+    - aws/databases-and-caches-on-aws: "Someone deleted data by mistake an hour ago. How do you get it back from RDS?"
+    - reliability/high-availability-and-disaster-recovery: "How do you test backups?"
+    - reliability/high-availability-and-disaster-recovery: "How do you make sure that ransomware can't take the backups as well?"
+- platform-work/secrets-and-configuration: "A developer pushed a cloud key to a public repository and deleted the commit two minutes later. What now?"
+  then:
+    - ci-cd/git-workflows-and-releases: "An API key was committed and pushed. A colleague offers to rewrite the history. What do you do?"
+    - platform-work/secrets-and-configuration: "What are dynamic secrets, and when are they worth it?"
+    - platform-work/secrets-and-configuration: "You have 300 static secrets in 40 services. Where do you start?"
+- observability/logs-metrics-and-traces: "What is cardinality, and why do people worry about it?"
+  then:
+    - observability/logs-metrics-and-traces: "Would you put the app version in a metric label?"
+    - observability/logs-metrics-and-traces: "The Prometheus server keeps running out of memory since yesterday. How do you handle it?"
+    - observability/logs-metrics-and-traces: "The observability bill is 30% of the cloud bill. What do you do?"
+- kubernetes/how-kubernetes-works: "What is a reconcile loop, and why is it level-triggered?"
+  then:
+    - kubernetes/how-kubernetes-works: "What does declarative mean in practice? Why not run commands?"
+    - kubernetes/how-kubernetes-works: "A script fails with `409 Conflict: the object has been modified`. What does it mean, and what do you do?"
+    - kubernetes/running-clusters: "What is an operator, and when would you not use one?"
+- linux/processes-signals-and-systemd: "What is a zombie process, and what do you do about it?"
+  then:
+    - linux/processes-signals-and-systemd: "What happens when you type `ls` in a shell and press Enter?"
+    - linux/processes-signals-and-systemd: "What is special about process 1?"
+    - linux/cpu-memory-and-load: "You see 40 processes in state D. What do you do, and why can't you just kill them?"
+- kubernetes/deployments-statefulsets-and-jobs: "When do you use a StatefulSet instead of a Deployment?"
+  then:
+    - kubernetes/configuration-secrets-and-storage: "Explain PersistentVolume, PersistentVolumeClaim and StorageClass."
+    - kubernetes/deployments-statefulsets-and-jobs: "You roll back a StatefulSet after a bad image, but one pod stays broken. Why?"
+    - kubernetes/configuration-secrets-and-storage: "A team wants to run its production Postgres in the cluster to save money. What do you say?"
+- reliability/incidents-and-postmortems: "What does \"blameless\" mean? Doesn't it mean that nobody is responsible?"
+  then:
+    - reliability/incidents-and-postmortems: "How do you choose good actions after an incident?"
+    - reliability/incidents-and-postmortems: "Your team writes good postmortems, but the actions are never done. How do you change that?"
+    - reliability/incidents-and-postmortems: "How do you find out if a company gets better at handling incidents?"
+- containers/registries-and-image-security: "The scanner reports 300 vulnerabilities in your image. What do you do?"
+  then:
+    - containers/registries-and-image-security: "What makes distroless or hardened images more secure, and what do they cost?"
+    - containers/registries-and-image-security: "What is an SBOM good for? Isn't it just paperwork?"
+    - containers/registries-and-image-security: "An image with a critical hole is running in 30 services, and the fix came out an hour ago. How do you lead this?"
+- kubernetes/configuration-secrets-and-storage: "Are Kubernetes Secrets secure?"
+  then:
+    - kubernetes/configuration-secrets-and-storage: "Environment variables or mounted files for secrets?"
+    - ci-cd/gitops-with-argo-cd: "Where do secrets go if everything is in Git?"
+    - kubernetes/configuration-secrets-and-storage: "A database password has leaked. How do you change it on Kubernetes without downtime?"
+- infrastructure-as-code/modules-and-environments: "How do you organise Terraform for development, staging and production?"
+  then:
+    - infrastructure-as-code/state-and-teamwork: "When would you use Terraform workspaces?"
+    - infrastructure-as-code/modules-and-environments: "How does one Terraform stack get values from another?"
+    - infrastructure-as-code/modules-and-environments: "How do you keep staging and production similar without paying twice?"
+- containers/what-a-container-is: "Is a container a security boundary?"
+  then:
+    - containers/registries-and-image-security: "Why should a container not run as root if it's isolated anyway?"
+    - kubernetes/access-control-and-pod-security: "How would you harden a normal web service pod?"
+    - containers/what-a-container-is: "We want to run build jobs from external users on our cluster. What do you say to \"they're in containers, so it's safe\"?"
+- kubernetes/running-clusters: "How do you upgrade a production Kubernetes cluster?"
+  then:
+    - kubernetes/running-clusters: "Why must the control plane be upgraded before the nodes?"
+    - kubernetes/deployments-statefulsets-and-jobs: "A node upgrade has been stuck for an hour at \"draining\". What do you check?"
+    - kubernetes/running-clusters: "During an upgrade, the control plane is on the new version, half of the nodes too, and the error rate rises. What do you do?"
+- ci-cd/how-a-pipeline-works: "Your tests fail randomly about once a day. What do you do?"
+  then:
+    - ci-cd/how-a-pipeline-works: "A build is green on the pull request and red on main. The code is the same. How is that possible?"
+    - ci-cd/git-workflows-and-releases: "What does a merge queue do, and when do you need one?"
+    - ci-cd/how-a-pipeline-works: "You take over a pipeline that nobody trusts. Where do you start?"
+- aws/iam: "A production deploy fails with AccessDenied on Friday afternoon. Walk me through it."
+  then:
+    - aws/accounts-and-other-clouds: "An administrator in an account gets AccessDenied for creating a bucket in Frankfurt. Why could that be?"
+    - ci-cd/github-actions-in-depth: "A deployment to AWS worked for a year. Today it fails with \"Not authorized to perform sts:AssumeRoleWithWebIdentity\". Nobody touched AWS. How do you investigate?"
+    - infrastructure-as-code/terraform-in-a-pipeline: "Which permissions does the pipeline's role need, and how do you limit the damage?"
+- infrastructure-as-code/how-terraform-thinks: "Somebody opened a port by hand in the AWS console. What will the next plan show?"
+  then:
+    - infrastructure-as-code/terraform-in-a-pipeline: "What is drift, and how do you detect and handle it?"
+    - infrastructure-as-code/state-and-teamwork: "During an incident, an engineer changed things in the console. How do you bring Terraform back in line?"
+    - infrastructure-as-code/how-terraform-thinks: "You take over an account where everything was made by hand. How do you bring it under Terraform?"
+- networking/dns-and-certificates-in-operation: "It's 3 am and the certificate has expired. What do you do, and what do you change afterwards?"
+  then:
+    - networking/dns-and-certificates-in-operation: "HTTP-01 or DNS-01: which one do you choose?"
+    - networking/dns-and-certificates-in-operation: "The website works in every desktop browser, but an Android app and a partner's Java service report an untrusted certificate. What's wrong?"
+    - networking/dns-and-certificates-in-operation: "Certificates will last at most 47 days from 2029. You own 300 of them, half installed by hand. What do you do?"
+- kubernetes/services-dns-and-traffic: "Why does gRPC balance badly on Kubernetes, and what do you do?"
+  then:
+    - kubernetes/services-dns-and-traffic: "What does kube-proxy do? Does traffic pass through it?"
+    - networking/from-url-to-response: "What does HTTP/2 improve over HTTP/1.1, and what stays a problem?"
+    - kubernetes/running-clusters: "Do we need a service mesh?"
+- reliability/capacity-and-load-testing: "A service gets 500 requests a second, and each takes 200 ms. How many are in progress? What happens if the database slows down and they take 2 seconds?"
+  then:
+    - reliability/capacity-and-load-testing: "Throughput stops at 900 requests a second, latency rises, and CPU is only at 40%. What do you look at?"
+    - reliability/capacity-and-load-testing: "How much headroom do you keep, and why?"
+    - reliability/capacity-and-load-testing: "The load test passed at 2,000 requests a second. In production, the service fell over at 900. What could be the reasons?"
+- observability/slos-and-error-budgets: "The error budget is gone and the product owner wants to release a big feature on Friday. What do you do?"
+  then:
+    - observability/slos-and-error-budgets: "Why not aim for 100%?"
+    - observability/slos-and-error-budgets: "You depend on a payment provider with 99.5%. How can you offer 99.9% for orders?"
+    - observability/slos-and-error-budgets: "How would you introduce SLOs in a company that has never had them?"
+- design-cases/infrastructure-design-framework: "A colleague says \"we're in three zones, so we're highly available\". What do you check?"
+  then:
+    - reliability/high-availability-and-disaster-recovery: "Two servers, each up 99% of the time. Why don't you get 99.99%?"
+    - design-cases/design-a-highly-available-web-platform: "One zone is slow but not down. How do you notice, and what do you do?"
+    - design-cases/infrastructure-design-framework: "When do you design for more than one region?"
+- linux/cpu-memory-and-load: "`free` shows almost no free memory. Is that a problem?"
+  then:
+    - linux/cpu-memory-and-load: "How does the OOM killer choose its victim?"
+    - linux/cpu-memory-and-load: "Should a server have swap?"
+    - containers/what-a-container-is: "`free -m` in my container shows 64 GB, but the limit is 512 MB. Is the limit broken?"
+- infrastructure-as-code/terraform-in-a-pipeline: "An apply failed after 7 of 12 resources. What state are you in, and what do you do?"
+  then:
+    - infrastructure-as-code/how-terraform-thinks: "How does Terraform decide the order of operations?"
+    - infrastructure-as-code/terraform-in-a-pipeline: "How do you test Terraform code?"
+    - infrastructure-as-code/terraform-in-a-pipeline: "How do you roll out one module change to 60 stacks?"
+- kubernetes/requests-limits-and-scheduling: "Do you set CPU limits in Kubernetes?"
+  then:
+    - kubernetes/requests-limits-and-scheduling: "What happens when a container exceeds its CPU limit, and its memory limit?"
+    - linux/cpu-memory-and-load: "A container is slow, but its CPU graph shows only 50%. What could it be?"
+    - kubernetes/requests-limits-and-scheduling: "How do you get fifty teams to set good values, without checking each file yourself?"
+- linux/files-permissions-and-disks: "A service logs \"Too many open files\". What do you do?"
+  then:
+    - networking/from-url-to-response: "What is keep-alive and why does it matter between services?"
+    - problem-solving/the-broken-server: "After some seconds of heavy load, calls fail with \"Cannot assign requested address\". What has run out?"
+    - problem-solving/the-broken-server: "The process runs and the port is open, but every request hangs. What do you do before you restart it?"
+- ci-cd/how-a-pipeline-works: "How would you make a 25-minute pipeline faster?"
+  then:
+    - ci-cd/how-a-pipeline-works: "Developers say the pipeline takes 40 minutes. Your dashboard says 9. Who is right?"
+    - ci-cd/github-actions-in-depth: "How does caching work in GitHub Actions, and what are its limits?"
+    - ci-cd/how-a-pipeline-works: "Finance says CI costs $30,000 a month and wants half. What do you do?"
+- platform-work/secrets-and-configuration: "How do you rotate a database password without downtime?"
+  then:
+    - kubernetes/configuration-secrets-and-storage: "A database password has leaked. How do you change it on Kubernetes without downtime?"
+    - platform-work/secrets-and-configuration: "What are dynamic secrets, and when are they worth it?"
+    - platform-work/secrets-and-configuration: "The secret manager is down. What happens to your services?"
+- observability/prometheus-and-promql: "What does rate() do, and what happens when a process restarts?"
+  then:
+    - observability/prometheus-and-promql: "How do you choose the time window for rate()?"
+    - observability/prometheus-and-promql: "An alert on error rate stayed quiet while the service was completely down. Why?"
+    - observability/prometheus-and-promql: "Order counts in Grafana don't match the database. Who is right?"
+- aws/s3-and-storage: "How does a mobile app upload a file to S3 without AWS keys in the app?"
+  then:
+    - aws/s3-and-storage: "A bucket must never become public. How do you make sure?"
+    - aws/compute-choices: "A Lambda function processes uploaded files. Now files get larger and it fails. What are the options?"
+    - aws/s3-and-storage: "How do you protect important data in S3 from deletion, by mistake or by an attacker?"
+- kubernetes/debugging-kubernetes: "A node becomes NotReady. What happens to its pods, and when?"
+  then:
+    - kubernetes/configuration-secrets-and-storage: "A pod with a volume is stuck in Pending after its node died. The cluster has free nodes. What's going on?"
+    - kubernetes/requests-limits-and-scheduling: "How do you make sure that three replicas survive the loss of a zone?"
+    - kubernetes/how-kubernetes-works: "The control plane is unreachable for ten minutes. What do your users notice?"
+- ci-cd/securing-the-pipeline: "A dependency we use was malicious for five hours last night. Lead the first hour."
+  then:
+    - design-cases/design-ci-cd-for-fifty-teams: "How do you know what is running in production right now, across 140 services?"
+    - ci-cd/securing-the-pipeline: "What is dependency confusion, and how do you prevent it?"
+    - ci-cd/securing-the-pipeline: "Pinning and waiting days for updates also delays security fixes. How do you balance it?"
+- linux/shell-scripts-that-fail-safely: "What does `set -euo pipefail` do?"
+  then:
+    - linux/shell-scripts-that-fail-safely: "What is the exit code of `pg_dump db | gzip > db.gz` when `pg_dump` fails?"
+    - linux/shell-scripts-that-fail-safely: "What does idempotent mean for a script, and how do you get there?"
+    - linux/shell-scripts-that-fail-safely: "When do you use bash, and when Python or Go?"
+- platform-work/platform-engineering-and-team-health: "Name the DORA metrics and say what they are good for."
+  then:
+    - ci-cd/how-a-pipeline-works: "How do you find out if your pipeline is good?"
+    - platform-work/platform-engineering-and-team-health: "Management wants to rank teams by DORA metrics and link them to bonuses. What do you say?"
+    - platform-work/platform-engineering-and-team-health: "You have a platform, and costs are questioned. How do you show its value without fooling yourself?"
+- aws/accounts-and-other-clouds: "Why do companies use many AWS accounts and not one?"
+  then:
+    - aws/accounts-and-other-clouds: "What is a service control policy, and how is it different from an IAM policy?"
+    - aws/accounts-and-other-clouds: "How do you give 200 engineers access to 60 accounts?"
+    - aws/accounts-and-other-clouds: "How do you move from one big account to many, with production running?"
+- kubernetes/autoscaling: "During a peak, the HPA doubled the pods and the error rate went up. Explain it, and tell me what you change."
+  then:
+    - kubernetes/deployments-statefulsets-and-jobs: "At every deploy, Postgres reports \"too many connections\" for a minute. In normal operation there is enough room. Why, and what do you do?"
+    - kubernetes/autoscaling: "How do you decide the target, the minimum and the maximum?"
+    - kubernetes/autoscaling: "How do you prepare a service for a peak that starts at an exact time, like a ticket sale?"
+- kubernetes/helm-and-kustomize: "Helm or Kustomize: which would you use, and why?"
+  then:
+    - kubernetes/helm-and-kustomize: "An upgrade fails halfway. What state is the cluster in?"
+    - kubernetes/helm-and-kustomize: "How do you test a Helm chart?"
+    - kubernetes/helm-and-kustomize: "Your company has 60 services, each with its own copied chart. How do you improve that?"
+- design-cases/design-a-move-to-the-cloud: "How do you move a 2 TB database with only a few minutes of downtime?"
+  then:
+    - design-cases/design-a-move-to-the-cloud: "What does Postgres logical replication not copy?"
+    - design-cases/design-a-move-to-the-cloud: "What is the point of no return in a migration, and how do you move it later?"
+    - design-cases/design-a-move-to-the-cloud: "It's ten minutes after the switch. Checkout works, but pages take twice as long. Do you roll back?"
+- infrastructure-as-code/the-other-tools-compared: "What is the difference between Terraform and Ansible?"
+  then:
+    - infrastructure-as-code/the-other-tools-compared: "How does Ansible stay idempotent, and where does that break?"
+    - infrastructure-as-code/the-other-tools-compared: "Is it still useful to learn Ansible when everything runs in containers?"
+    - infrastructure-as-code/the-other-tools-compared: "Your company uses Terraform, CDK and some click-ops. Would you standardise?"
+- observability/alerts-dashboards-and-on-call: "You take over a team with 70 pages a week. What are your first steps?"
+  then:
+    - observability/alerts-dashboards-and-on-call: "A single failure sends 200 notifications. How do you fix that?"
+    - observability/alerts-dashboards-and-on-call: "What belongs in a good runbook?"
+    - observability/alerts-dashboards-and-on-call: "Should developers be on call for the services they write?"
+- networking/addresses-subnets-and-routing: "What does 10.20.8.0/22 mean, and how many machines fit in?"
+  then:
+    - aws/vpc: "How do you size a VPC and its subnets for a Kubernetes cluster?"
+    - networking/addresses-subnets-and-routing: "Your company wants to connect its AWS network with one of a company it just bought. Both use 10.0.0.0/16. What are the options?"
+    - aws/vpc: "VPC peering, Transit Gateway or PrivateLink?"
+- ci-cd/git-workflows-and-releases: "What is trunk-based development, and what does it need to work?"
+  then:
+    - ci-cd/git-workflows-and-releases: "How do you keep feature flags from becoming a mess?"
+    - ci-cd/git-workflows-and-releases: "A bug is live in version 2.4, and main already has unfinished work for 2.5. What do you do?"
+    - ci-cd/git-workflows-and-releases: "Your team of forty merges once a week, and merge day is painful. How do you change that?"
+- problem-solving/the-broken-server: "The process runs and the port is open, but every request hangs. What do you do before you restart it?"
+  then:
+    - reliability/how-systems-fail: "How do you choose a timeout?"
+    - networking/from-url-to-response: "How do you set timeouts along a chain of phone, load balancer, service A and service B?"
+    - reliability/how-systems-fail: "How do you find the dependencies that could stop everything, before they do?"
+- senior-and-behavioural/senior-devops-questions: "You take over production. The only person who knew it left last Friday. There are no documents. What do you do in the first two weeks?"
+  then:
+    - containers/container-networking-storage-and-compose: "You inherit a server with 14 containers, started by hand over three years. No Compose file, no notes. How do you take it over?"
+    - senior-and-behavioural/senior-devops-questions: "All infrastructure work goes through one colleague, who is excellent and likes it that way. What do you do?"
+    - kubernetes/running-clusters: "You take over 14 clusters, on five different versions, some without support. Where do you start?"
+- aws/queues-events-and-workflows: "When do you use SQS, SNS, EventBridge or Kinesis?"
+  then:
+    - aws/queues-events-and-workflows: "How do you keep messages in order without losing speed?"
+    - aws/queues-events-and-workflows: "A queue grows by thousands of messages an hour. What do you do?"
+    - aws/queues-events-and-workflows: "Your company has 40 teams. Would you give them one central event bus?"
