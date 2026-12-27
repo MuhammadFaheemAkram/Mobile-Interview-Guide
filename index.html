@@ -24,6 +24,33 @@
           if (size) document.documentElement.dataset.fontSize = size;
         } catch (e) {}
       })();
+
+      // A page opened while the site is being updated can ask for a file that isn't there yet, and
+      // the browser keeps the wrong answer. Fetch the file again past the cache, then reload once.
+      (function () {
+        var failed = [];
+        window.addEventListener(
+          'error',
+          function (event) {
+            var url = event.target && (event.target.href || event.target.src);
+            if (typeof url !== 'string' || url.indexOf('/assets/') < 0) return;
+            try {
+              if (Date.now() - Number(sessionStorage.getItem('mig.reloaded')) < 30000) return;
+            } catch (e) {
+              return;
+            }
+            failed.push(fetch(url, { cache: 'reload' }));
+            if (failed.length > 1) return;
+            setTimeout(function () {
+              Promise.all(failed).then(function () {
+                sessionStorage.setItem('mig.reloaded', String(Date.now()));
+                location.reload();
+              }, function () {});
+            }, 1500);
+          },
+          true,
+        );
+      })();
     </script>
   </head>
   <body>
