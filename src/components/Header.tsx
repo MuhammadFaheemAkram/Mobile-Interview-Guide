@@ -42,15 +42,22 @@ function useMenu() {
   return { open, setOpen, ref };
 }
 
-/** Tracks that stay in the bar at every width from tablets up, and on laptops. The menu holds the others. */
-const IN_BAR = { tablet: 6, laptop: 7 };
+/** How many tracks fit in the bar on every screen from tablets up. */
+const ALWAYS_IN_BAR = 5;
+/** The next ones move from the menu to the bar when there is room. Tailwind needs whole class names. */
+const WITH_ROOM = [
+  { bar: 'hidden lg:block', menu: 'lg:hidden', more: 'hidden lg:inline' },
+  { bar: 'hidden xl:block', menu: 'xl:hidden', more: 'hidden xl:inline' },
+];
+const IN_BAR = ALWAYS_IN_BAR + WITH_ROOM.length;
 
+/** The tracks that don't fit in the bar. Shows the name of the open one. */
 function MoreTracks({ platformId }: { platformId?: string }) {
   const { open, setOpen, ref } = useMenu();
-  const at = platforms.findIndex((platform) => platform.id === platformId);
-  const current = at >= IN_BAR.tablet ? platforms[at] : undefined;
-  if (platforms.length <= IN_BAR.tablet) return null;
-  const onlyTablet = at < IN_BAR.laptop;
+  if (platforms.length <= ALWAYS_IN_BAR) return null;
+  const roomFor = (id: string) => WITH_ROOM[platforms.findIndex((platform) => platform.id === id) - ALWAYS_IN_BAR];
+  const current = platforms.slice(ALWAYS_IN_BAR).find((platform) => platform.id === platformId);
+  const room = current && roomFor(current.id);
 
   return (
     <div className="relative hidden shrink-0 md:block" ref={ref}>
@@ -61,18 +68,17 @@ function MoreTracks({ platformId }: { platformId?: string }) {
         onClick={() => setOpen((value) => !value)}
         className="guide-track-nav-link flex items-center gap-0.5 whitespace-nowrap rounded-lg px-1 text-[13px] font-semibold tracking-tight transition-colors lg:text-sm lg:tracking-normal xl:px-2"
       >
-        {current && <span className={`guide-track-nav-link is-active max-w-[8.5rem] truncate rounded-lg px-1.5 py-1.5 xl:max-w-none xl:px-2 ${onlyTablet ? 'xl:hidden' : ''}`}>{current.name}</span>}
-        <span className={`py-1.5 ${current ? (onlyTablet ? 'hidden xl:inline' : 'hidden') : ''}`}>More</span>
+        {current && <span className={`guide-track-nav-link is-active max-w-[9.5rem] truncate rounded-lg px-1.5 py-1.5 xl:max-w-none xl:px-2 ${room?.menu ?? ''}`}>{current.name}</span>}
+        <span className={`py-1.5 ${current ? (room?.more ?? 'hidden') : ''}`}>More</span>
         <ChevronDown width={16} height={16} className={`shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
         <div className="absolute right-0 top-11 z-50 max-h-[calc(100vh-5rem)] w-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-slate-900">
           {platformGroups.map((group) => {
-            const items = group.platforms.filter((platform) => platforms.indexOf(platform) >= IN_BAR.tablet);
+            const items = group.platforms.filter((platform) => platforms.indexOf(platform) >= ALWAYS_IN_BAR);
             if (!items.length) return null;
-            const inBar = items.every((platform) => platforms.indexOf(platform) < IN_BAR.laptop);
             return (
-              <div key={group.name} className={inBar ? 'xl:hidden' : ''}>
+              <div key={group.name} className={items.length === 1 ? (roomFor(items[0].id)?.menu ?? '') : ''}>
                 <p className="px-2.5 pb-1 pt-2 text-xs font-bold text-slate-500 dark:text-slate-400">{group.name}</p>
                 {items.map((platform) => (
                   <Link
@@ -167,11 +173,11 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
         </Link>
 
         <nav className="hidden min-w-0 items-center gap-px overflow-x-auto lg:gap-0.5 [scrollbar-width:none] md:flex xl:ml-4 xl:gap-1" aria-label="Tracks">
-          {platforms.slice(0, IN_BAR.laptop).map((platform, index) => (
+          {platforms.slice(0, IN_BAR).map((platform, index) => (
             <Link
               key={platform.id}
               to={`/${platform.id}`}
-              className={`guide-track-nav-link shrink-0 whitespace-nowrap rounded-lg px-1 py-1.5 text-[13px] font-semibold tracking-tight lg:px-1.5 lg:text-sm lg:tracking-normal xl:px-2 2xl:px-2.5 transition-colors ${platform.id === platformId ? 'is-active' : ''} ${index >= IN_BAR.tablet ? 'hidden xl:block' : ''}`}
+              className={`guide-track-nav-link shrink-0 whitespace-nowrap rounded-lg px-1 py-1.5 text-[13px] font-semibold tracking-tight lg:px-1.5 lg:text-sm lg:tracking-normal xl:px-2 2xl:px-2.5 transition-colors ${platform.id === platformId ? 'is-active' : ''} ${WITH_ROOM[index - ALWAYS_IN_BAR]?.bar ?? ''}`}
             >
               {platform.name}
             </Link>
