@@ -1,0 +1,1113 @@
+# The quick quiz and the checklists of the spoken drill, in the order of _must-know.yaml.
+# See "Quiz questions and checklists" in docs/content-guide.md.
+- building-blocks/safe-retries: "A payment request timed out. What do you know, and what do you do?"
+  points:
+    - "I know nothing: it never arrived, or it's done and the answer was lost"
+    - "Shows \"checking\", not an error"
+    - "Sends the same request with the same key and body, or asks for the result by key"
+    - "The server returns the first answer if it knows the key, so there is one payment"
+    - "It stays \"unknown\" on disk until the server gives a clear answer"
+  ask: "The request that pays a bill timed out after ten seconds. The app will now ask the server by its key. What does the screen say until then?"
+  right:
+    text: "\"We're checking your payment\", because nobody on the phone knows yet"
+    why: "The money may have moved or not. This is the only true sentence, and it keeps people from paying a second time."
+  wrong:
+    - text: "\"Payment failed\", because no answer came in time"
+      why: "Perhaps only the answer was lost. People who read \"failed\" pay again by card or at the counter."
+    - text: "\"Payment sent\", because a timeout starts when the server has the request"
+      why: "The client's clock runs whether or not anything arrived. The request may have been lost on the way."
+    - text: "\"No connection, please try again\", because the network is to blame"
+      why: "The network may be fine and the server slow. And \"try again\" asks people to pay twice while the first is open."
+
+- the-method/the-45-minute-method: "How do you spend the 45 minutes of a system design round?"
+  points:
+    - "Requirements, estimates and the contract come first, in about 17 minutes together"
+    - "Then one drawing that shows both the app and the server"
+    - "Two deep dives get the most time, about 13 minutes, because they show the most about me"
+    - "The last 6 minutes go to failures, release and trade-offs"
+    - "Says the plan at the start, and shortens the drawing when time is short, not the deep dives"
+
+- app-and-server-cases/chat-app: "Ana's phone sent a message but got no answer. What happens next, on both sides?"
+  points:
+    - "The phone keeps the message in its outbox and sends it again with the same id"
+    - "It can't know if the first try arrived, so it doesn't guess"
+    - "The server looks for the id: if it's there, it returns the same `seq` as before"
+    - "If not, it saves the message now"
+    - "Needs both halves: an id saved at the tap, and a unique constraint on the server"
+  ask: "Ana's phone sends a message a second time, with the same id. The server finds that id: the first try was saved, and only the answer got lost. What does it answer now?"
+  right:
+    text: "Success, with the same `seq` as the first time"
+    why: "For the phone, the second try now looks like a first try that worked. It marks the message as sent, in the right place."
+  wrong:
+    - text: "`409`, because a message with this id exists"
+      why: "The phone treats a `409` as a clear no and may show \"not sent\", although the message is there."
+    - text: "Success, with a new `seq` at the end of the chat"
+      why: "Then one message has two places. Other phones may already show it with the first `seq`."
+    - text: "`202`, and a job removes the double later"
+      why: "Until the job runs, everybody sees the message twice. The unique constraint stops it at once, in one step."
+
+- the-method/the-45-minute-method: "What belongs in the contract between an app and its server?"
+  points:
+    - "Three to five calls, not a full list of endpoints"
+    - "Who creates the ids, and what gives the order"
+    - "How a client catches up after being away"
+    - "What each error means for the client"
+    - "How the contract can change while old app versions are still installed"
+  ask: "You and the backend lead have agreed on the calls, who makes ids, the order, and how a phone catches up. One more thing must be fixed before both teams can work alone. Which one?"
+  right:
+    text: "Which errors the app may retry, and which are final"
+    why: "Without it, the app repeats a clear no for ever, or gives up on something that would have worked a minute later."
+  wrong:
+    - text: "Which services stand behind the gateway, and how they talk to each other"
+      why: "The server team can change that every week, and the app never notices. That is what the contract is for."
+    - text: "Which local database the app uses to keep its own copy"
+      why: "That is private to the app. The server only needs to know what the app asks for and what it sends."
+    - text: "Which key the server splits its tables by when it grows"
+      why: "A good topic for a deep dive, but it stays behind the contract. The app sees the same calls before and after the split."
+
+- building-blocks/sync: "A phone was offline for three days. What exactly happens when it comes back?"
+  points:
+    - "It sends first, then it reads"
+    - "The outbox goes out in order, each entry with its own id and base version"
+    - "It asks for everything after its cursor, page by page"
+    - "Each page is saved together with the new cursor, so a crash only means going on from there"
+    - "The user works on local data the whole time, with a small sign and no blocking spinner"
+  ask: "On Monday you edit a note offline. A colleague edits it on Tuesday. On Thursday your phone is back and sends your edit. What must it carry, so that the server notices the clash?"
+  right:
+    text: "The version of the note that you saw on Monday"
+    why: "The server has a newer one, so it knows that you never saw Tuesday's text. Without it, your edit would replace that text in silence."
+  wrong:
+    - text: "The newest version on the server, read just before sending"
+      why: "Then the two always fit, and the server notices nothing. Your edit replaces Tuesday's text, which you never saw."
+    - text: "The id that the outbox gave to your edit"
+      why: "It has to be there too, but it only shows if the same edit comes twice. It doesn't say which text the edit was based on."
+    - text: "A hash of your new text, so that the server can compare it"
+      why: "It shows that the two texts differ, and after an edit they always do. It doesn't show whether you had seen Tuesday's text."
+
+- app-and-server-cases/chat-app: "The socket is open and working. Why do you still need a catch-up call?"
+  points:
+    - "\"Open\" is only what each side believes"
+    - "A phone in a tunnel can look connected for a minute, and events sent then go nowhere"
+    - "Catch-up is one call: everything after my cursor"
+    - "It runs when the app opens, after every reconnect, and when a number is too high"
+    - "Then a lost event is only a delay, and the socket can stay simple"
+  ask: "The server wrote three events to a phone's socket while the phone was in a tunnel. The phone comes out on another network and opens a new socket. How does it get the three events?"
+  right:
+    text: "It asks for everything after the last change it has"
+    why: "Only the phone knows what really arrived. One call after each reconnect makes a lost event a delay and nothing more."
+  wrong:
+    - text: "TCP sends them again, because nobody confirmed them"
+      why: "TCP repeats data inside one connection. The old connection is dead, and the new one knows nothing about it."
+    - text: "The server sends again what it couldn't write"
+      why: "From the server's view, all three writes worked. The data only went into a buffer on its way to a phone that wasn't there."
+    - text: "Push brings them, because it takes over when a socket breaks"
+      why: "Nothing switches over by itself, and push may drop or join messages. It can wake the app, but the data needs its own call."
+
+- building-blocks/real-time-and-push: "How do you choose between polling, SSE, a WebSocket and push?"
+  points:
+    - "First asks if anybody is looking, and how long it may take"
+    - "App closed: push, because nothing else reaches it"
+    - "App open and a minute is fine: polling, with an interval the server can change"
+    - "Faster: SSE when only the server talks, a WebSocket when both sides talk all the time"
+    - "In every case a normal call brings the full state"
+  ask: "A match page is open on the phone. The server sends each goal, and people should see it within a second or two. The phone itself has nothing to say. Which live path fits best?"
+  right:
+    text: "SSE, because one long HTTP response is enough"
+    why: "Only one side talks. It's normal HTTP for your login and your logs, and after a break the phone can go on from the last event id."
+  wrong:
+    - text: "A WebSocket, because plain HTTP can't send without being asked"
+      why: "An HTTP response may stay open and carry event after event. A WebSocket pays off when both sides talk all the time."
+    - text: "Push, because the system keeps that connection open anyway"
+      why: "Push is for the closed app. Neither Apple nor Google promises that it arrives, or that it arrives within seconds."
+    - text: "Polling once a second, because it's the simplest thing that is fast enough"
+      why: "For one goal in half an hour, it asks 1,800 times and never lets the radio rest. Polling fits when a minute is fine."
+
+- building-blocks/caching: "Where would you put caches between an app and its database, and what does each one give you?"
+  points:
+    - "Memory on the phone for smooth scrolling, disk on the phone for a fast start, also offline"
+    - "A CDN keeps public things near the user and away from my servers"
+    - "Redis saves the database from the same query again and again"
+    - "The nearer to the screen, the faster, but the harder to correct"
+    - "Starts with one cache, measures, and adds the next when a number asks for it"
+  ask: "Profile photos change a few times a year. Each new photo gets a new address, such as `/ana_v7.jpg`. How should the app cache them?"
+  right:
+    text: "On the phone's disk for a year, without asking the server again"
+    why: "What is behind one address never changes, so the copy can't be old. A new photo has a new address and is loaded as new."
+  wrong:
+    - text: "On the phone's disk, with an `ETag` check each time one is shown"
+      why: "Each check costs a trip to hear \"nothing changed\". With a version in the address, that is always the answer."
+    - text: "On the phone for some minutes, so that a new photo shows soon"
+      why: "Right for an address that stays the same, such as `/ana.jpg`. Here a new photo changes the address, so nobody waits."
+    - text: "Only on the CDN, because you can empty a CDN but not a phone"
+      why: "True, and important for content that changes. This content can't, so the phone may keep it and save the trip."
+
+- building-blocks/estimates: "How do you estimate requests per second when you only get a number of users?"
+  points:
+    - "Turns users into people a day: about a tenth of 50 million downloads, said as an assumption"
+    - "Multiplies by actions: 10 requests each make 50 million a day"
+    - "Divides by about 100,000 seconds a day, so 500 a second"
+    - "Takes three to four times that for the peak, around 2,000"
+    - "Ends with a decision: a few servers and a cache are enough"
+  ask: "An app has 50 million downloads. You assume that a tenth of them are active each day, with 10 requests each. Which load should the servers be ready for?"
+  right:
+    text: "About 2,000 requests a second"
+    why: "5 million people make 50 million requests in about 100,000 seconds. That is 500 a second, and the peak is three to four times higher."
+  wrong:
+    - text: "About 500 requests a second"
+      why: "That is the average over the day, nights included. In the evening it is three to four times more."
+    - text: "About 20,000 requests a second"
+      why: "You get this when all 50 million downloads count as active. Most installed apps aren't opened on a given day."
+    - text: "About 200 requests a second"
+      why: "You get this when each active person makes only one request. An opened app makes several."
+
+- the-method/the-45-minute-method: "Why should the server decide the order, and not the phone's clock?"
+  points:
+    - "Phone clocks are wrong, sometimes by minutes, and people change them by hand"
+    - "The server sees every change to one thing, so it can hand out 1, 2, 3"
+    - "The numbers also show gaps: 41 and then 43 means that one is missing"
+    - "The phone's time is only for showing, or for sorting what isn't sent yet"
+  ask: "Two people edit one shared list, sorted by the time each phone put on its change. One phone's clock is four minutes ahead, so its old changes win. What do you change?"
+  right:
+    text: "Let the server give each change the next number when it accepts it"
+    why: "One place sees all changes to the list, so there is one order for everybody, whatever the phones believe."
+  wrong:
+    - text: "Send the times in UTC, so that both phones use the same clock"
+      why: "UTC removes time zones, not errors. A clock that is four minutes ahead is also four minutes ahead in UTC."
+    - text: "Sort by a UUIDv7 made on the phone, because those ids are in time order"
+      why: "The first part of a UUIDv7 is the time of the device that made it. The wrong clock is now inside the id."
+    - text: "Compare the times on the server and accept only newer ones"
+      why: "It still trusts the phones' times. The fast clock wins, and now correct changes are refused too."
+
+- building-blocks/api-design: "Why is a page number wrong for a list that changes?"
+  points:
+    - "It counts from the top, and the top moves"
+    - "A new item shows one twice, and a removed item makes the user miss one"
+    - "A cursor means \"after this item\", so changes at the top don't matter"
+    - "A cursor is faster on deep pages: the database jumps in an index instead of counting rows"
+    - "You lose \"jump to page 37\", so page numbers stay fine for an admin table"
+  ask: "A list loads with `?page=1`, 20 items a page. While someone reads page 1, three items on it are deleted. Then the app loads `?page=2`. What does the reader get?"
+  right:
+    text: "A page that skips three items they never saw"
+    why: "Everything moved up by three, so the first three items of the old page 2 now belong to page 1. Nobody notices the hole."
+  wrong:
+    - text: "A page that starts with three items they have already seen"
+      why: "That happens in the other direction, when three new items arrive at the top and push the rest down."
+    - text: "A page with only 17 items, because three are gone"
+      why: "The server counts again for each request: skip 20, take 20. It fills the page from what is left now."
+    - text: "The page they expected, because the server keeps the list they opened"
+      why: "A page number keeps nothing on the server. For that you save a snapshot of the ids and point a cursor into it."
+
+- building-blocks/safe-retries: "Which errors do you retry, and which not?"
+  points:
+    - "Retries what can change by itself: no answer, 408, 429 and 5xx, with the same key"
+    - "Respects `Retry-After`"
+    - "Doesn't retry a clear no: 400, 403, 404, 409 or 422 with a known code"
+    - "401: refreshes the login once and sends the same request again"
+    - "409 \"still processing\" isn't a no, so it waits and asks again"
+  ask: "An old network layer has one rule: repeat on a timeout or 5xx, never on a 4xx. For which answer is the rule wrong, because the same request can succeed later?"
+  right:
+    text: "`429`, because the server only asks you to slow down"
+    why: "Nothing is wrong with the request. Wait as long as `Retry-After` says, and send it again with the same key."
+  wrong:
+    - text: "`403`, because the login may have become too old"
+      why: "An old login is a `401`: refresh it once and send again. `403` means the server knows who you are and says no."
+    - text: "`422`, because the server may accept the data on a second look"
+      why: "The server understood the data and refused it. The same data gets the same answer until somebody changes it."
+    - text: "`400`, because the request may have been damaged on the way"
+      why: "TCP and TLS catch damaged data. A `400` means that your code built a request the server can't read."
+
+- building-blocks/sync: "The server answers 409. What should the app do, and what should the user see?"
+  points:
+    - "No blind retry, because the same edit gets the same answer"
+    - "Compares three copies: the one it started from, its own, and the server's"
+    - "Different fields: combine them, send again on the new version, and the user sees nothing"
+    - "Same field: a rule decides, such as the later title wins or both long texts stay"
+    - "Asks the user only for rare and valuable things"
+  ask: "You change a task's title offline, based on version 5. Meanwhile a colleague changed its due date, so the server is at version 6 and answers `409`. What should the app do?"
+  right:
+    text: "Combine the two changes and send them again, based on version 6"
+    why: "The changes touch different fields, so both can stay. The user doesn't even need to know."
+  wrong:
+    - text: "Send the same edit again after a short random wait"
+      why: "Waiting helps with a busy server. This edit is still based on version 5, so it gets `409` each time."
+    - text: "Show both versions and let the user pick one"
+      why: "Whichever they pick, one good change is lost. Ask only when both sides changed the same valuable thing."
+    - text: "Take the server's task, because the server owns the data"
+      why: "The server owns the order, not the truth about the title. This throws the user's edit away without telling them."
+
+- building-blocks/queues: "When do you put work into a queue instead of doing it in the request?"
+  points:
+    - "When the user's answer doesn't depend on it"
+    - "And when it's slow, can fail, or comes in waves, such as a receipt or a push"
+    - "One question: if this step fails, should the user's action fail too?"
+    - "The price: \"done\" and \"saved\" are now two things, and somebody must watch the queue"
+    - "A job of a few milliseconds is done directly"
+  ask: "A checkout must tell the buyer right away whether the order went through. The request does four things, and one of them belongs in a queue. Which one?"
+  right:
+    text: "Sending the receipt, because the order is valid without it"
+    why: "If the email provider is down, the buyer should still have an order. The receipt follows when the provider is back."
+  wrong:
+    - text: "Charging the card, because the payment provider is slow"
+      why: "It is slow, but if it fails, the order fails too. The buyer waits for exactly this answer."
+    - text: "Checking the stock, because it needs a call to another service"
+      why: "The answer depends on it. If the last piece is gone, the buyer must hear it now and not by email later."
+    - text: "Saving the order, because writes are the slowest part of the database"
+      why: "Then you say \"thank you\" for something that isn't stored yet. One insert takes milliseconds, so it stays."
+
+- app-and-server-cases/payments-and-wallet: "Someone taps Send, gets no answer and closes the app. They open it the next morning. What happens?"
+  points:
+    - "The app finds the saved payment and shows \"We're checking\""
+    - "It asks the server to close the key"
+    - "Money moved: the server answers with that result, and the app shows the receipt"
+    - "Not moved: no late copy can run, and the app says \"Nothing was sent\""
+    - "It doesn't send the payment now, because yesterday's decision may be out of date"
+  ask: "At night, a payment got no answer, and the app was closed. In the morning, the app finds it on the disk with its key. The server can look up a key and close it. What should the app do?"
+  right:
+    text: "Close the key on the server, and show what happened last night"
+    why: "Either the money moved and there is a receipt, or nothing can run any more. In both cases, the person decides what comes next."
+  wrong:
+    - text: "Send it again with the same key, because it can't be paid twice"
+      why: "It can't, but it may be paid now for the first time, hours after the tap. That surprises people. In the first minute it would be right."
+    - text: "Show \"Nothing was sent\", because no answer means no payment"
+      why: "The money may have moved and only the answer was lost. The person pays again and has paid twice."
+    - text: "Send it with a new key, because the old one has expired"
+      why: "If the first try worked, this is a second payment. The old key is the only link to what happened."
+
+- app-and-server-cases/social-feed: "A singer with five million followers posts. What happens on the server and on the phones?"
+  points:
+    - "The post is saved once, and its id goes on the singer's own cached list"
+    - "Five million copies would take over a minute and block everybody else"
+    - "When a follower refreshes, the server mixes the singer's newest ids into that person's list"
+    - "The real load comes after that: many phones ask for the same photo"
+    - "The photo has a few fixed widths, so the CDN answers nearly all of them"
+  ask: "When someone posts, your server copies the post's id into the list of each follower. That works well, until a singer with five million followers posts. What do you do with the singer's post?"
+  right:
+    text: "Save its id once, and mix it in when a follower refreshes"
+    why: "One write instead of five million. Few people are that famous, so each reader has only some such lists to mix in."
+  wrong:
+    - text: "Copy it with many more workers, so that the lists fill in seconds"
+      why: "Five million writes for one post, most of them for people who won't open the app today. And the next star posts a minute later."
+    - text: "Copy it in a slow queue at night, when the servers have time"
+      why: "The other posts are safe, but the fans see the news a day late. For the most followed people, that is the worst place to wait."
+    - text: "Stop copying for everybody, and build each feed when it's read"
+      why: "Then each refresh collects posts from hundreds of authors. Copying is right for normal authors, only not for the few famous ones."
+
+- app-and-server-cases/ride-hailing: "How do you keep the rider's phone, the driver's phone and the server in agreement?"
+  points:
+    - "The server owns the trip, and the phones show the newest version they know"
+    - "Each change gets a version number and is sent as a whole trip"
+    - "A phone replaces its copy only when the number is higher"
+    - "After a gap, the phone reads the active trip once"
+    - "The price: a tap on \"Arrived\" shows as in progress until the server answers"
+  ask: "Each trip message carries the whole trip and a version. The rider's phone shows version 14, and then version 16 arrives. What does the phone do?"
+  right:
+    text: "Show 16 now, and ignore 15 if it comes later"
+    why: "16 is the complete newest state, so nothing from 15 is missing. That is the reward for sending the whole trip."
+  wrong:
+    - text: "Hold 16 back, and show it once 15 has arrived"
+      why: "Needed when each message holds only a change. Here the rider would look at an old state for nothing, perhaps for ever."
+    - text: "Show 16 now, and apply 15 when it comes later"
+      why: "The trip would go back in time, for example from \"arrived\" to \"on the way\". Only a higher number may replace the copy."
+    - text: "Keep 14, and load the trip from the server again"
+      why: "The message already holds what that call would bring. The call is for a time without messages, such as after a tunnel."
+
+- building-blocks/real-time-and-push: "Why can't you rely on push notifications to deliver data?"
+  points:
+    - "Neither Apple nor Google promises delivery"
+    - "An offline iPhone gets only one stored push per app, and with over 100, Android drops them all"
+    - "The user can switch notifications off, and quiet pushes on iOS are limited"
+    - "Treats push as a hint, and the data comes from a call with a cursor"
+    - "The test: with push off, the app is still correct, only later"
+  ask: "Each push says \"one more unread\", and the iOS app adds it up. An iPhone is offline for a night while five of these are sent, all valid for a day. What arrives in the morning?"
+  right:
+    text: "One of the five, because APNs stores a single push per app"
+    why: "Usually it's the newest, and the count is wrong by four. Send a hint, and let the app ask the server for the number."
+  wrong:
+    - text: "All five, but perhaps in another order"
+      why: "APNs may change the order, but for an offline device it doesn't keep a list. It stores one push per app."
+    - text: "All five at once, because they are valid for a day"
+      why: "The expiry says how long a push may wait, not how many may wait. A newer one normally takes the place of the older."
+    - text: "None, because APNs sends only to phones that are online"
+      why: "That is true for an expiry of `0`. With a later expiry, APNs stores a push and tries again when the phone is back."
+
+- the-method/the-45-minute-method: "How is designing an app and its server together different from designing each one alone?"
+  points:
+    - "Alone, each side can assume that the other one behaves"
+    - "Together, I say what happens when a message is lost, late or repeated"
+    - "The contract is the centre: who makes ids, who orders, how to catch up, what to retry"
+    - "One answer changes both sides, such as an outbox on the phone and a unique constraint on the server"
+  ask: "The app team adds an outbox that resends a message with the same id after a timeout. Nobody tells the server team, whose API ignores that id. Both test suites are green. What shows up in production?"
+  right:
+    text: "Some messages appear twice, because each resend is saved as new"
+    why: "When only the answer was lost, the first copy is already there. The id helps only if the server stores it under a unique constraint."
+  wrong:
+    - text: "Resends fail with `409`, because the first try took the id"
+      why: "That needs a server that remembers the id. This one ignores it, so nothing clashes and a second row is saved."
+    - text: "Nothing, because TCP already removes repeated data"
+      why: "TCP removes repeated packets inside one connection. A resend is a new request, and TCP knows nothing about messages."
+    - text: "Some messages get lost, because the server drops a text it already has"
+      why: "A server doesn't compare texts by itself, and it shouldn't: people do write \"ok\" twice."
+
+- building-blocks/storage: "How do you decide where a piece of data lives on the phone?"
+  points:
+    - "Secret: in the Keychain, or encrypted with a Keystore key"
+    - "Large, like a photo: a file, and the database holds only its name"
+    - "Searched, sorted or changed together: SQLite. Small and none of these: a key-value store"
+    - "Asks \"can I get it back?\" for everything"
+    - "Unsent work never lives in a folder that the system may clean"
+  ask: "An inspector takes a 6 MB photo in a cellar with no network. It will be uploaded tonight. Where does the app keep it until then?"
+  right:
+    text: "In a file in the app's permanent folder, with its name in the database"
+    why: "It's the only copy, so it must be where the system never cleans. The row in the database makes it easy to find again."
+  wrong:
+    - text: "In a file in the cache folder, because it leaves the phone tonight"
+      why: "The system may empty that folder when space gets short, for example this afternoon. It is for things you can load again."
+    - text: "In a SQLite row as bytes, so that the photo and its data stay together"
+      why: "Large values make the database slow and big, and by default, Android's own SQLite classes can't read a row above about 2 MB."
+    - text: "In memory until the upload, with a note in the outbox"
+      why: "The system can end the app at any time in the background. Then the note is there and the photo is gone."
+
+- app-and-server-cases/chat-app: "A group has 500 members. How do you show \"read by\" without killing the server?"
+  points:
+    - "One number per member and conversation: the highest `seq` this person has read"
+    - "A message is read by everyone whose number has reached it"
+    - "The phone sends the highest number at most once a second while scrolling"
+    - "The server keeps the larger one, so repeats and late arrivals do no harm"
+    - "Big groups show a count, and the names load only when somebody opens the details"
+  ask: "A group has 500 members and thousands of messages. People want to see who has read a message. What does the server store?"
+  right:
+    text: "For each member, the highest `seq` they have read"
+    why: "500 numbers answer the question for every message in the group, and a late or repeated report changes nothing."
+  wrong:
+    - text: "For each message, the list of members who have read it"
+      why: "One busy day of 1,000 messages makes 500,000 entries, all saying nearly the same: this person has read down to here."
+    - text: "For each message, a counter that goes up with each reader"
+      why: "It can't say who, and a report that arrives twice counts twice."
+    - text: "For each member, the time when they last opened the group"
+      why: "Opening isn't reading. Someone who opens the group and reads only the top would count as a reader of everything."
+
+- app-and-server-cases/offline-first-app: "A technician corrects a value while the first one is still being sent. How do you make sure the correction arrives?"
+  points:
+    - "The first change is frozen when it leaves the phone"
+    - "The correction is a second change with its own id, behind the first"
+    - "Editing the first one can lose the correction when the answer comes and the row is removed"
+    - "A retry with a new value under the old id is ignored by the server"
+    - "The price is one extra row"
+  ask: "A technician types 41, and the app sends it. No answer yet, and they correct it to 14. What should happen to the outbox?"
+  right:
+    text: "A second row with its own id goes behind the first one"
+    why: "The first row stays as it was sent, so its answer or its retry can't touch the correction. The price is one row."
+  wrong:
+    - text: "The first row gets the value 14 and keeps its id"
+      why: "If 41 arrived, a retry under the same id is a known repeat, and the server ignores the 14."
+    - text: "The request is cancelled, and the same row goes out with 14"
+      why: "Cancelling stops the waiting, not a request that has already arrived. The server may have saved 41 under this id."
+    - text: "The 14 waits in memory until the first row is confirmed"
+      why: "With no network that can take hours, and the system may end the app. Then the correction is gone."
+
+- building-blocks/api-design: "The home screen needs data from five services. How do you design the API for it?"
+  points:
+    - "One call that returns all parts, from a small server layer made for the app"
+    - "The phone makes one trip, and the five calls run side by side in the data centre"
+    - "Each part has its own time limit and its own status"
+    - "Product decides which part is required: if that one fails, the call fails"
+    - "The price is one more thing to run, so only the first screen gets it"
+  ask: "On a mobile network, each trip to your servers takes 300 ms. The home screen calls five services, and three of them need an answer from an earlier one. What makes it faster by the most?"
+  right:
+    text: "One call to a server layer for the app, which asks the five services itself"
+    why: "The calls that wait for each other now run inside the data centre, where a trip takes a millisecond or so. The phone pays 300 ms once."
+  wrong:
+    - text: "Start all five calls at once over one HTTP/2 connection"
+      why: "HTTP/2 carries many calls at once, but three of these can't start before an earlier answer is back. The trips still add up."
+    - text: "Smaller answers from all five services, with only the fields the screen shows"
+      why: "Good for data costs, but here the time goes into the trips. A small answer still needs its 300 ms."
+    - text: "A CDN in front of the five services, so that the answers come from nearby"
+      why: "Much of a home screen is personal, so a CDN can't share it between people. And the calls would still wait for each other."
+
+- building-blocks/caching: "A user changes their name, goes back, and sees the old one. Where do you look?"
+  points:
+    - "At every copy that the second read passed through"
+    - "Names them: a replica that is behind, Redis, a CDN, the app's own HTTP cache"
+    - "Fixes it for the one person who notices, not for every cache"
+    - "`PATCH` returns the new profile, and the app writes it into its local copy"
+    - "Others may see the old name for a minute, and that is a product decision"
+  ask: "Someone saves a new name, goes back, and the old one is there. The read could come from the HTTP cache on the phone, Redis or a slow replica. What fixes it for this person, whichever copy was old?"
+  right:
+    text: "Show the profile from the `PATCH` answer, and save it in the app's local copy"
+    why: "The answer to the write is the newest data there is, and the screen no longer depends on any of those copies."
+  wrong:
+    - text: "Load the profile again right after the `PATCH`, before the screen opens"
+      why: "That read goes through the same caches, so it can bring the old name back, now even faster."
+    - text: "Read profiles from the primary database for a minute after each write"
+      why: "That helps when the replica was behind. If the old name came from Redis or the phone itself, the read never gets that far."
+    - text: "Cut the lifetime of every cache to a few seconds"
+      why: "The person goes back within one second and still sees the old name, and everybody pays with more load."
+
+- app-and-server-cases/ride-hailing: "Can one driver end up with two riders? Show me where you stop it."
+  points:
+    - "In the database: a unique index on the driver that covers only open trips"
+    - "Even with the same bug on two servers at once, the second write fails"
+    - "A second index allows only one waiting offer per driver, so the clash is rare"
+    - "A Redis lock with a timeout isn't enough, because it can end while its owner still works"
+  ask: "A Redis lock with a 10 second timeout guards the assignment of a driver. One server stops for 12 seconds in the middle, then goes on. Two riders now have the same driver. What makes that impossible?"
+  right:
+    text: "A unique index on the driver that covers only open trips"
+    why: "The database checks it at the moment of writing. However late a server wakes up, its second open trip is refused."
+  wrong:
+    - text: "A timeout of 60 seconds on the lock instead of 10"
+      why: "It makes the accident rarer. A server that stops for 61 seconds does it again, and a crash now blocks the driver for a minute."
+    - text: "A lock on five Redis servers instead of one"
+      why: "That helps when a Redis server fails. Here the owner of the lock slept, and the lock ends in the same way on all five."
+    - text: "A second look at the driver just before the write"
+      why: "The server can stop between the look and the write too. The gap gets smaller, but it never closes."
+
+- building-blocks/queues: "What does \"at least once\" mean for the code of a worker?"
+  points:
+    - "Each item can arrive twice, and the second time must change nothing"
+    - "The queue sends again when the confirmation is lost, even if the work was done"
+    - "Setting a value is harmless twice, adding something isn't"
+    - "For adding: save the event id in the same transaction as the change"
+    - "For another company's API: the same key for each try"
+  ask: "A worker adds 50 points for each order and then confirms the item. Sometimes it crashes in between, and the customer gets 100 points. What fixes it for good?"
+  right:
+    text: "Save the order's id in the same transaction as the points"
+    why: "Either both are saved or neither is. When the item comes again, the id is there and nothing is added."
+  wrong:
+    - text: "Confirm the item first, and add the points after that"
+      why: "Now a crash in between loses the points, and nobody notices. That is \"at most once\"."
+    - text: "Add the points first, and then keep the order's id in Redis"
+      why: "The crash can happen between these two steps too. The points are there, the id isn't, and the next try adds them again."
+    - text: "Use a FIFO queue, because it delivers each item only once"
+      why: "A FIFO queue removes doubles that the sender makes within some minutes. An item whose confirmation never came is handed out again here too."
+
+- the-method/the-45-minute-method: "The interviewer says \"what if you had ten times the users?\" How do you answer?"
+  points:
+    - "Goes back to the numbers and multiplies them, for example 60 writes a second become 600"
+    - "Names the first part that breaks, instead of adding boxes everywhere"
+    - "Adds one thing for it, such as a cache or a read replica for the 3,000 opens a second"
+    - "Says what doesn't change: the contract and the app"
+  ask: "One Postgres takes 60 small writes and 300 list reads a second. The interviewer says \"ten times the users\". What is your first change?"
+  right:
+    text: "A cache or a read replica for the list, and the writes stay as they are"
+    why: "600 small writes a second are fine for one Postgres. 3,000 list reads a second is the number that grows into a problem first."
+  wrong:
+    - text: "Split the database by user, as 600 writes a second are too many for it"
+      why: "One Postgres takes 600 small writes a second. Splitting is expensive and hard to undo, so it waits for a number that needs it."
+    - text: "A queue in front of the database, so that the writes arrive evenly"
+      why: "The writes aren't the problem at 600 a second, and now \"accepted\" and \"saved\" are different things for the app."
+    - text: "Move the list to a NoSQL store, as Postgres can't grow with reads"
+      why: "Postgres grows well with reads, through replicas and a cache. A move costs months and solves nothing that these can't."
+
+- app-and-server-cases/chat-app: "Why do you need three different numbers: a message id, a sequence number and a cursor?"
+  points:
+    - "Message id, made by the phone: \"is this a repeat?\""
+    - "Sequence number, from the server per conversation: \"where does it go on the screen?\""
+    - "Cursor, per device: \"what has this device not seen?\""
+    - "The phone can't make the order, because it doesn't know what others wrote"
+    - "Edits, deletes and receipts are changes too, but they add no message"
+  ask: "A chat app uses the last `seq` as its cursor too. Bob has everything up to `seq` 812 and goes offline. Ana edits message 640. Bob's phone returns and asks for \"everything after 812\". What does Bob see?"
+  right:
+    text: "The old text of 640, and nothing tells him that it changed"
+    why: "An edit adds no message, so nothing has a `seq` above 812. A cursor has to count changes, not messages."
+  wrong:
+    - text: "The new text of 640, because the server sends edits too"
+      why: "It would if the cursor counted changes. Asked for messages after 812, the server finds none."
+    - text: "The new text at the end of the chat, as message 813"
+      why: "The sequence number is the place on the screen, and an edit keeps it. If edits got a new one, old messages would jump down."
+    - text: "The old text of 640, until the next new message arrives"
+      why: "Message 813 brings only itself. The edit of 640 stays unknown until the phone loads the whole chat again."
+
+- more-cases/feature-flags-and-experiments: "A feature behind a flag is losing orders right now. How fast can you turn it off on phones?"
+  points:
+    - "Turns it off in the service first"
+    - "Open apps get it within about a minute, because they ask for kill switches every minute"
+    - "Sleeping phones get it at the next start or a moment later, since they read the saved file first"
+    - "The server refuses the broken path from the first second and sends the app to the old flow"
+    - "The payment screen asks for a fresh value before it opens"
+  ask: "A new checkout behind a flag loses orders. You switch the flag off, but some phones still have the old value on their disk. What stops the loss from the first second, on all of them?"
+  right:
+    text: "The server refuses the new checkout and sends apps to the old one"
+    why: "Each order has to pass your server, whatever the phone believes. It's the only place that you can change at once."
+  wrong:
+    - text: "A quiet push tells all apps to load their flags again"
+      why: "Quiet pushes may come late or never, and iOS limits them. They make it faster for some phones, and that's all."
+    - text: "The app asks for its flags every 10 seconds while it is open"
+      why: "Ten seconds are still not the first second, and a phone that starts reads its saved file first. It also costs battery every day."
+    - text: "A new version with the old checkout goes to the stores as urgent"
+      why: "Even an urgent review takes hours, and then people have to update. A flag exists so that you don't need this."
+
+- building-blocks/storage: "Walk me through an upload of a large video from a phone."
+  points:
+    - "The app asks the API, which checks user and size, saves \"waiting\" and returns signed links"
+    - "The phone sends parts straight to object storage, through the system's upload service"
+    - "After a break, only one part is lost"
+    - "The API checks the real object, not what the phone says"
+    - "Others see the video only when the row says \"ready\""
+  ask: "People upload 800 MB videos over networks that break often. Which way should the bytes take?"
+  right:
+    text: "In parts straight to object storage, with signed links from your API"
+    why: "A break costs one part instead of 800 MB, and your API servers never carry the bytes."
+  wrong:
+    - text: "In one `PUT` straight to object storage, with one signed link"
+      why: "The direct way is right, but one request can't go on where it stopped. A break at 790 MB starts from zero."
+    - text: "In parts to your API, which joins them and passes the file on"
+      why: "Breaks are harmless now, but every video goes through your servers twice, in and out, and keeps them busy for minutes."
+    - text: "In parts straight to object storage, with an access key inside the app"
+      why: "Anyone can take that key out of the app and write what they want. A signed link allows one upload for a short time."
+
+- app-and-server-cases/social-feed: "You scroll to page three while hundreds of new posts arrive. Why do you see no repeats?"
+  points:
+    - "I'm not paging through the live feed"
+    - "The server ranked once when I opened it, and saved the ids in that order"
+    - "My cursor is a place in that saved list, and new posts go into the next session"
+    - "The phone never puts anything above what I'm reading"
+    - "The price: my feed can be up to 30 minutes old"
+  ask: "A feed is sorted by a score that changes all the time, and the cursor is the score of the last post you got. Readers see repeats, and miss some posts. What fixes both?"
+  right:
+    text: "Rank once when the feed opens, and page through those saved ids"
+    why: "The order stands still for this reader. New posts and new scores go into the next session."
+  wrong:
+    - text: "Let the phone skip each post id that it already has"
+      why: "A good second line, but it only hides the repeats. A post whose score rose past the cursor is still never seen."
+    - text: "Use the score and the post id together as the cursor"
+      why: "That settles ties between equal scores. The scores still change between two pages, so posts still jump over the cursor."
+    - text: "Use page numbers, because they don't depend on the score"
+      why: "A page number counts from the top of the same moving order, so posts still slip from one page to the other."
+
+- building-blocks/safe-retries: "When does the user get a new key?"
+  points:
+    - "After a clear no, such as \"not enough money\""
+    - "Or when they really want a second payment"
+    - "Never after a timeout, because the old key is the only way to find out"
+    - "A second tap while checking joins the running payment"
+    - "No change of the amount while the result is unknown"
+  ask: "Mia sends 50 euros, and the server answers \"not enough money\". She changes the amount to 30 and taps Send again. Which idempotency key goes with it?"
+  right:
+    text: "A new one, because this is a new decision"
+    why: "The first payment has a final answer: no. Another amount under the old key gets the old answer or an error."
+  wrong:
+    - text: "The old one, because she is still making the same payment"
+      why: "The old key belongs to 50 euros and already has its answer. It's for repeating a request, not for changing it."
+    - text: "The old one, because a new key could charge her twice"
+      why: "That is the danger after a timeout, when the first result is unknown. Here the server clearly said that nothing moved."
+    - text: "None, because the first payment never happened"
+      why: "The new request can time out like any other. Without a key, sending it again could pay the 30 euros twice."
+
+- building-blocks/sync: "How does a phone learn that something was deleted?"
+  points:
+    - "The deleted record stays as a tombstone: id, flag, version and a new change number"
+    - "The phone gets it like any other change and removes its copy"
+    - "The content is emptied, so private text really is gone"
+    - "Tombstones stay for a fixed time, such as 90 days"
+    - "A phone with an older cursor starts fresh, so both limits are one setting"
+  ask: "The server keeps tombstones for 90 days. A tablet comes back after 120 days with its old cursor. What should the server do?"
+  right:
+    text: "Refuse the cursor, so that the tablet loads the full list again"
+    why: "Some deletions left no trace. With the full list, the tablet can remove everything that isn't in it."
+  wrong:
+    - text: "Send all changes after the cursor, as for any other device"
+      why: "The tombstones of the first 30 days are gone. The tablet would keep showing records that were deleted then."
+    - text: "Send all changes that it still has, starting at its oldest tombstone"
+      why: "Then the tablet silently misses 30 days of deletions, and perhaps new records and edits from that time too."
+    - text: "Send all changes, and let the tablet drop records it got over 90 days ago"
+      why: "Age says nothing about deletion. A note from last year that nobody touched is still a valid note."
+
+- building-blocks/real-time-and-push: "A gateway with 20,000 phones on it restarts during a deploy. How do you keep it harmless?"
+  points:
+    - "Planned restart: closes connections in groups over a minute or two"
+    - "Each phone waits a random time, and longer after each failure"
+    - "A phone that only changed its network may reconnect at once"
+    - "Token checks and catch-up queries come in the same wave, so both must be cheap"
+    - "Runs it as a test, because every deploy is one"
+  ask: "During each deploy, 20,000 phones lose their connection in the same second and come back as one wave. Which change to the phones makes them come back a few at a time?"
+  right:
+    text: "Each phone picks its own random wait of up to 30 seconds"
+    why: "The same phones now arrive over half a minute, about 700 a second. That is a load you can plan for."
+  wrong:
+    - text: "Each phone waits 30 seconds before it connects again"
+      why: "The wave has the same size, only 30 seconds later. The waits must differ from phone to phone."
+    - text: "Each phone waits 1, 2, 4, then 8 seconds between its tries"
+      why: "Growing waits give a sick server rest. But all phones started together, so they also come back together, each time."
+    - text: "Each phone keeps a second connection open to another gateway"
+      why: "That doubles the connections and the battery cost all day long. And with every deploy, one half is lost at once again."
+
+- building-blocks/queues: "How is an outbox on the phone different from a queue on the server?"
+  points:
+    - "The idea is the same: save the work with the change, send later, expect duplicates"
+    - "One sender that runs only when the system allows it, and no engineer with an alert"
+    - "A refused item must show on the screen with a choice"
+    - "Rows can be weeks old, so they carry a format version, and some a time limit"
+    - "Each row names its owner and never goes out under another login"
+  ask: "On your servers, an item that fails for good goes to a dead-letter queue, and an engineer gets an alert. Now the server refuses an item from the outbox on a phone for good. Where does it go?"
+  right:
+    text: "On the screen, where the user can correct it or drop it"
+    why: "On a phone, nobody else looks at a dead item. And only the user knows what the edit was meant to do."
+  wrong:
+    - text: "Into a dead-letter table on the phone, and into your error log"
+      why: "You see an error in a log, but the user still believes that the work is saved. The person who can fix it hears nothing."
+    - text: "Back to the end of the outbox, with a longer wait each time"
+      why: "Waiting helps when the server was busy. A final no stays a no, and the row is sent until the battery is empty."
+    - text: "Out of the outbox, so that the rows behind it can still go"
+      why: "The others should go on, but deleting the row in silence loses the user's work."
+
+- building-blocks/api-design: "A product manager wants to rename a field because the name is confusing. What do you say?"
+  points:
+    - "The new name can come, but the old one can't go yet"
+    - "The server fills both fields, and new app versions read the new one"
+    - "The old field stays until almost nobody runs a version that needs it"
+    - "Asks what the rename is worth, since users never see field names"
+    - "A wrong meaning is worth it. For taste alone, a better description is enough"
+  ask: "The API now sends both `name` and `full_name`, and the newest app reads only `full_name`. When can `name` go?"
+  right:
+    text: "When the numbers show that hardly anyone runs an app that reads it"
+    why: "Only the versions on real phones count. You see them in your own logs, if each request carries the app version."
+  wrong:
+    - text: "When the newest app is out in both stores, because phones update themselves"
+      why: "Many phones update weeks later, and some never do. On the first day, almost everybody still reads the old field."
+    - text: "After 30 days, if the API documents announced it on the first day"
+      why: "That can work for partners who read your documents. An installed app reads nothing, it just finds the field missing."
+    - text: "When no version in the stores reads it any more"
+      why: "The stores show what people can install today, not what they have. Old versions stay on phones for a year or more."
+
+- app-and-server-cases/video-streaming: "Who decides the quality of a video, the app or the server?"
+  points:
+    - "The phone, for each piece of a few seconds"
+    - "Its player measures how fast the last piece came and how many seconds are saved up"
+    - "The server decides what is on offer for this device and this plan"
+    - "My own app code only sets a ceiling, such as on mobile data or a hot phone"
+    - "Doesn't write the choosing itself"
+  ask: "In a train, the network gets slow in the middle of a film. A moment later, the picture gets less sharp, but it doesn't stop. Who made that choice?"
+  right:
+    text: "The video player on the phone, when it asked for the next piece"
+    why: "It knows how fast the last piece came and how many seconds are saved up. The server only offers the list of qualities."
+  wrong:
+    - text: "The video server, when it saw that the phone was reading slowly"
+      why: "In HLS and DASH, the server only hands out the files it is asked for. The phone names the quality in each request."
+    - text: "The CDN, which keeps the same film in several sizes near the user"
+      why: "It keeps all sizes, but it doesn't choose. It delivers exactly the piece that the player names."
+    - text: "Your app code, when it heard that the network type had changed"
+      why: "The type may still say 5G in a slow train. Your code sets a ceiling, and the player picks by measured speed."
+
+- app-and-server-cases/offline-first-app: "How does a phone learn that a job was deleted or given to somebody else?"
+  points:
+    - "The server writes a removal into the technician's log: a tombstone with id and reason"
+    - "If the job just stopped coming, \"deleted\" would look like \"nothing new\""
+    - "The phone first sends what is waiting for that job, then removes its copy"
+    - "A late edit doesn't create the job again, but the server keeps the text for a person"
+  ask: "Phones ask for \"what changed since my cursor\". A job moves from Omar to Lena, and the server simply stops sending it to Omar. What does Omar's phone do?"
+  right:
+    text: "It keeps the job, because no news looks like no change"
+    why: "Omar may drive there for nothing. The server has to write \"removed\" into his log, like any other change."
+  wrong:
+    - text: "It removes the job, because it's missing from the answer"
+      why: "That works when the answer is the full list. Here the answer holds only changes, so nearly all jobs are missing from it."
+    - text: "It removes the job as soon as Lena changes something in it"
+      why: "Lena's changes go to people who have the job now. Omar's phone doesn't hear about them."
+    - text: "It gets a conflict, because the job has another owner now"
+      why: "Only if Omar edits it. While he just looks at the list, his phone sends nothing that could be refused."
+
+- more-cases/live-prices: "A price changes 20 times a second. What do you send to the phone?"
+  points:
+    - "The newest value, about four times a second, because nobody can read more"
+    - "The server keeps one slot per symbol for each phone, and a new price replaces the old"
+    - "Every 250 ms, it sends all filled slots as one frame"
+    - "The cost depends on the visible rows, not on how wild the market is"
+    - "The last value always gets through, and only the path between frames is lost"
+  ask: "Prices change 20 times a second, and the server puts each change into a queue for each phone. On slow networks, the screen falls a minute behind the market. What do you change?"
+  right:
+    text: "Keep only the newest price per symbol, and send those four times a second"
+    why: "An old price is worth nothing once there is a new one. The phone can't fall behind, because there is no line to wait in."
+  wrong:
+    - text: "Limit the queue to 50 changes, and refuse new ones while it is full"
+      why: "Now the queue protects the old prices and throws away the new ones. After a busy minute, the last price may never arrive."
+    - text: "Send all changes, but let the app draw only four times a second"
+      why: "That saves work on the screen, not on the network. All changes still wait in the queue, and the phone is still behind."
+    - text: "Compress the changes and send them in batches of 20"
+      why: "Smaller, but it still grows with the market. On the wildest day, the queue is long again, and people look at old prices."
+
+- building-blocks/caching: "Marketing sends a push to a million people at eight o'clock. What happens to your caches?"
+  points:
+    - "Puts a number on it: 10 percent in a minute is about 1,700 opens a second"
+    - "If the screen isn't cached yet, all of them reach the database at once"
+    - "A job loads the screen into the cache before the push"
+    - "The CDN serves the shared part, and the personal part may fail alone"
+    - "Spreads the sending over some minutes, or tests the peak before"
+  ask: "The first screen is the same for everybody, sits in Redis for ten minutes, and is slow to build. At eight, a push brings 1,700 opens a second, and nobody used the app before. What protects the database?"
+  right:
+    text: "A job that puts the screen into Redis just before eight"
+    why: "The first opens find it there. Without that, they all miss in the same moment, and each one starts the slow query."
+  wrong:
+    - text: "A lifetime of one hour in Redis instead of ten minutes"
+      why: "A longer life helps once the screen is in the cache. At eight it is still empty, so the first second is just as bad."
+    - text: "A second Redis server, to share the 1,700 reads a second"
+      why: "One Redis serves far more than that. The trouble is the reads that find nothing and go on to the database."
+    - text: "Random waits between the retries on the phones"
+      why: "Good for the time after an error. The first wave is made of first tries, and people open the app when the push arrives."
+
+- building-blocks/storage: "What makes a good split key, and how do you find it?"
+  points:
+    - "Writes down the five most frequent queries and looks for the value in almost all of them"
+    - "In a chat it's the conversation, in a notes app the owner"
+    - "Checks the largest piece: one customer with 30 percent of the rows fills a server"
+    - "The value must never change for a row"
+    - "Says what gets worse, such as a late copy for the seller's list"
+  ask: "A notes app splits its data over eight servers. Almost every query is \"the notes of this person\". Which split key fits?"
+  right:
+    text: "The owner, so that one query needs one server"
+    why: "The value is in almost every query and never changes, and no single person has enough notes to fill a server."
+  wrong:
+    - text: "The note's id, because it spreads the rows evenly"
+      why: "The rows are even, but each list of notes now has to ask all eight servers and wait for the slowest."
+    - text: "The month, so that old notes can move to cheap servers"
+      why: "Nearly all writes go to the newest month, so one server works and seven rest. And one person's notes are everywhere."
+    - text: "The country, because people mostly read and write in their own"
+      why: "Countries differ a lot in size, so the largest one fills its server. And people move, so the value can change."
+
+- more-cases/autocomplete-search: "The user types quickly and sees suggestions for an old text. What went wrong, and how do you fix it?"
+  points:
+    - "Two requests were on their way, and the older one was answered last"
+    - "The app showed the last arrival"
+    - "Each answer carries the text it belongs to"
+    - "At drawing time, compares it with the text in the box, and only caches it if they differ"
+    - "Waiting for a pause and cancelling make it rarer, but don't remove it"
+  ask: "Someone types \"paris\", and for a moment sees suggestions for \"par\", because that answer came last. Which change makes this impossible, and not only rare?"
+  right:
+    text: "Show an answer only if its text is still the text in the box"
+    why: "The check happens at the last moment before drawing. So it doesn't matter when an answer comes, or in which order."
+  wrong:
+    - text: "Wait until the user has stopped typing for 300 ms"
+      why: "Fewer requests, so fewer accidents. A slow typist or a slow answer still brings two of them together."
+    - text: "Cancel the running request when the next one starts"
+      why: "Useful, but the old answer may already be inside the phone, waiting to be drawn. Cancelling comes too late for it."
+    - text: "Send the requests one after the other over one connection"
+      why: "Even in perfect order, the answer for \"par\" can be drawn while the box already says \"paris\". And waiting in line makes typing slow."
+
+- app-and-server-cases/super-app: "Your home screen shows parts from eight teams. One team's service becomes slow. What happens?"
+  points:
+    - "The home service gives each team 300 ms, then answers without the slow one"
+    - "The answer says which part is missing"
+    - "The app keeps that section from last time if it isn't too old, or closes the gap"
+    - "After many failures, the home service stops asking for a few seconds"
+    - "For a price or a balance, it shows a placeholder instead of an old value"
+  ask: "The home service waits at most 300 ms for each team. The offers service has been dead for ten minutes, and now the home service runs out of connections and gets slow for everybody. What is missing?"
+  right:
+    text: "A circuit breaker, which stops asking offers for a few seconds"
+    why: "Thousands of requests a second each hold a connection for 300 ms, for nothing. After many failures, answer without offers at once."
+  wrong:
+    - text: "A shorter limit, which gives each team 100 ms"
+      why: "Dead calls cost less, but each request still makes one. And healthy teams that need 150 ms now go missing too."
+    - text: "Two quick retries, which hide short failures"
+      why: "Retries help with one lost packet. Against a dead service, they turn one useless call into three."
+    - text: "A bigger connection pool, with room for the waiting calls"
+      why: "It buys a little time. The calls still wait for nothing, and offers gets even more of them when it tries to come back."
+
+- more-cases/feature-flags-and-experiments: "How do you make sure that one person always sees the same variant?"
+  points:
+    - "Calculates it: a hash of the experiment's name and the person's id"
+    - "The result is a number from 0 to 9,999, and below 5,000 means A"
+    - "The same input gives the same answer everywhere, and nobody has to store it"
+    - "All platforms use the same hash on the same bytes, checked with a shared list"
+    - "The id stays the same during the test, such as the install id if it starts before sign-in"
+  ask: "The variant comes from a hash of the experiment's name and an id: the install id before sign-in, the user id after it. Some people see the button change its colour when they sign in. What do you change?"
+  right:
+    text: "Use the install id for the whole test, also after sign-in"
+    why: "The same input gives the same variant. The id of a test has to exist before the test starts and stay until it ends."
+  wrong:
+    - text: "Use both ids together in the hash as soon as both are known"
+      why: "That is a third input, so the result can still change at sign-in, only for other people."
+    - text: "Leave the experiment's name out of the hash, so that only the id counts"
+      why: "The id still changes at sign-in. And now the same people get A in every experiment, which mixes up the results."
+    - text: "Use the same hash function on iOS, Android and the server"
+      why: "Needed, but it solves another problem: one id with two answers. Here the id itself changes."
+
+- app-and-server-cases/payments-and-wallet: "Two phones are logged in to one wallet with 20 euros. Both send 20 euros at the same moment. What happens?"
+  points:
+    - "These are two real payments with two keys, so the keys don't help"
+    - "The server locks the wallet row, and the first payment takes the 20 euros"
+    - "The second waits a few milliseconds, sees zero, and gets \"not enough money\""
+    - "The check comes after the lock, inside the transaction"
+    - "A database rule \"balance is never below zero\" helps if somebody forgets the lock"
+  ask: "Two payments of 20 euros start in the same moment, from one wallet with 20 euros. The code reads the balance from Postgres, checks it, then writes the new one. Both succeed. What stops the second one?"
+  right:
+    text: "Lock the wallet row before the balance is read"
+    why: "The second payment waits until the first is done. Then it reads zero and gets \"not enough money\"."
+  wrong:
+    - text: "Give each of the two payments its own idempotency key"
+      why: "They have one each already. A key stops the same payment from running twice, and these are two different payments."
+    - text: "Put the three steps into one transaction with default settings"
+      why: "In Postgres, both transactions may still read 20, because a plain `SELECT` waits for nobody. It needs `FOR UPDATE`."
+    - text: "Check the balance in the app right before it sends"
+      why: "Both phones see 20 euros and both send. The check in the app is only for a friendly message."
+
+- building-blocks/estimates: "Which estimates matter for a mobile app, besides the server's numbers?"
+  points:
+    - "Wake-ups a day, because the radio costs battery long after the bytes are sent"
+    - "Megabytes a month, because many people pay for data"
+    - "Megabytes on the disk after a year, because users delete big apps"
+    - "Memory for the photos on the screen, because that crashes cheap phones"
+    - "Each number ends in a decision, such as batching, smaller images or a limit for media"
+  ask: "A delivery app sends its position every 30 seconds, all day, over the mobile network. Each request is about 1 KB. Which of the phone's numbers do you fix first?"
+  right:
+    text: "Wake-ups: the radio starts almost 3,000 times a day"
+    why: "After each tiny request, the radio stays awake for some seconds. Send ten positions together, and it sleeps most of the time."
+  wrong:
+    - text: "Data: 1 KB each time is too much for a mobile plan"
+      why: "It's about 3 MB a day, less than one photo. Small requests are cheap in bytes and expensive in battery."
+    - text: "Disk: the positions of one year fill a small phone"
+      why: "A year is about 1 GB if you keep everything, but a position can go as soon as the server has it."
+    - text: "Memory: the positions of one day must stay loaded"
+      why: "They don't have to, since each one is sent and forgotten. Memory is a question of large photos."
+
+- more-cases/file-sync: "Why do you split a file sync product into metadata and content?"
+  points:
+    - "The list is small, changes all the time, and must be exact and in order: a database and a log"
+    - "The content is huge and never changes once stored: object storage"
+    - "The phone can show the full list offline and hold only a few files"
+    - "A move changes one row and no bytes"
+    - "The price is a commit, which may happen only when all blocks are there"
+  ask: "A file sync product keeps the list of files apart from their content, and each row points to its parent folder. Someone renames a folder with 3,000 photos. What reaches their other laptop?"
+  right:
+    text: "One changed row, and no photo is sent"
+    why: "Only the name in the folder's own row is new. The photos still point to the same parent and the same blocks."
+  wrong:
+    - text: "3,000 changed rows, and no photo is sent"
+      why: "That happens when each row stores its full path. Here a row knows only its parent, and the parent's id didn't change."
+    - text: "3,000 photos, because their paths are new"
+      why: "That happens when the path is the id, and a rename looks like delete and create. Here the blocks don't know any path."
+    - text: "A list of 3,000 hashes, to compare with its own"
+      why: "Hashes find out which blocks are missing after content changed. A rename changes no content, so there is nothing to compare."
+
+- building-blocks/safe-retries: "Your app has a million users, and the server was down for ten minutes. What happens when it comes back?"
+  points:
+    - "All waiting outboxes send at once on top of the normal traffic: a second outage"
+    - "On the phone: random waits that grow up to a limit, and one sender that goes one by one"
+    - "On the server: a cheap `429` with a `Retry-After` that differs between phones"
+    - "Important work first: payments and messages before analytics"
+    - "Tests it with a load tool before the first real outage"
+  ask: "The server is back after ten minutes, and a million outboxes are waiting. The phones already spread their tries at random, but it's still twice what the server can take. What does it do with the half that is too much?"
+  right:
+    text: "Refuse it at once with `429`, before any real work"
+    why: "A quick refusal costs almost nothing, so the other half is served. The refused items stay in their outboxes and come later."
+  wrong:
+    - text: "Accept it all, and let requests wait until there is room"
+      why: "The line grows until requests time out. The phones then send again, and the server works on answers nobody waits for."
+    - text: "Refuse it with `400`, so that the phones stop sending"
+      why: "They do stop, for good. A `400` is a clear no, so the outbox gives up on work that was fine."
+    - text: "Start twice as many API servers, which share the load"
+      why: "They take minutes to start, and then all of them ask the same database. That is often the part that was down."
+
+- more-cases/analytics-sdk: "What is the most important difference between writing an app and writing an SDK for other apps?"
+  points:
+    - "I don't own the place where it runs: start time, threads and release belong to the host"
+    - "Public functions return at once and never throw"
+    - "Hard limits for time, memory and disk, and if it's unsure, it does nothing"
+    - "Every public name is a promise for years"
+    - "A mistake lives as long as the slowest customer needs to update"
+  ask: "You write an analytics SDK. A host app calls `track()` on its main thread, but the SDK's queue is full, because the phone was offline for days. What should `track()` do?"
+  right:
+    text: "Return at once, drop an event and count the loss"
+    why: "A missing event is your problem. A frozen or crashed app is the host's problem, and the SDK must never cause it."
+  wrong:
+    - text: "Throw a clear error, so that the host's developers notice"
+      why: "Nobody expects an error from `track()`, so nobody catches it. The host's app crashes for its users because of your queue."
+    - text: "Wait until a batch is sent, so that no event is lost"
+      why: "On the main thread, the host's screen freezes. Without a network, it stays frozen until the system ends the app."
+    - text: "Let the queue grow, and send everything when there is a network"
+      why: "The space belongs to the host. When its app gets too big or runs out of memory, people delete the app, not your SDK."
+
+- more-cases/shared-editing: "Two people type in the same document at the same moment. How do both end up with the same text?"
+  points:
+    - "Each edit carries the version its author was looking at"
+    - "The server takes edits one at a time and gives each a number"
+    - "It adjusts an older edit to the ones in between, such as moving the position by six"
+    - "The app adjusts incoming edits to its own typing, with the same rules"
+    - "Ties at the same place are settled by the server's order"
+  ask: "You insert a word at position 20, looking at version 812. The server is already at 813, because Ben added six letters at the start. What does the server do with your edit?"
+  right:
+    text: "Insert your word at position 26"
+    why: "Your place in the text moved six letters to the right. The server adjusts the edit, and your word lands where you meant it."
+  wrong:
+    - text: "Insert your word at position 20"
+      why: "That is now a place six letters earlier in the sentence, perhaps in the middle of a word."
+    - text: "Send the edit back with a `409`"
+      why: "Good for a task title that changes once a day. With two people typing, almost every edit would come back."
+    - text: "Put version 812 back, then add your word"
+      why: "Then Ben's six letters are gone. A real-time editor keeps both edits and adjusts the later one."
+
+- building-blocks/sync: "How do you test sync, when the bugs only appear in strange orders?"
+  points:
+    - "Makes the strange orders on purpose, with a fake server in memory"
+    - "It loses answers after saving, repeats a page, answers `409` or `410`, or fails in the middle"
+    - "A random test drives two fake phones: edit, delete, go offline, crash at any step"
+    - "One final check: phones and server hold the same records, and no edit vanished without a rule"
+    - "Keeps the random seed, so a failure can be repeated"
+  ask: "A test lets two fake phones edit, crash and go offline at random, then syncs until nothing moves. Which check at the end finds real sync bugs, but doesn't fail on healthy behaviour?"
+  right:
+    text: "Phones and server hold the same records, and a rule explains each lost edit"
+    why: "It describes the result, not the way there. Any strange order may happen, as long as this is true at the end."
+  wrong:
+    - text: "The server received each edit exactly once, also after a crash"
+      why: "A resend after a lost answer is healthy. What counts is that the second copy changes nothing."
+    - text: "The server never answered one of the phones with a `409`"
+      why: "Two phones that edit one record offline must meet a `409`. It's the start of the conflict rule, not a bug."
+    - text: "The server holds the same records as the phone that synced last"
+      why: "Needed, but too weak. The other phone may have missed a page, and an edit may have been lost on all sides."
+
+- building-blocks/api-design: "Should the app calculate the total price, or the server?"
+  points:
+    - "The server calculates the total that the user confirms"
+    - "The app may show a quick preview while the basket changes"
+    - "The confirmed total has an id: \"pay quote q_81\", not \"pay 19.90\""
+    - "A rule inside the app lives on in old versions, and users can change it"
+    - "Same for permissions: send `can_cancel: true` instead of the rule"
+  ask: "People must pay exactly the total they saw on the confirm screen, and nobody may be able to change it on the phone. What does the Pay button send?"
+  right:
+    text: "The id of a quote that the server made for that screen"
+    why: "The server looks up its own number. The phone can't change it, and a discount that ends meanwhile doesn't change it either."
+  wrong:
+    - text: "The items and the discount code, so that the server calculates a fresh total"
+      why: "Nobody can cheat, but a price or discount may have changed since the screen was shown. People then pay a number they never saw."
+    - text: "The total from the screen, over HTTPS so that it can't be changed"
+      why: "HTTPS protects the way, not the ends. The owner of the phone can change what the app sends."
+    - text: "The total from the screen, signed with a key inside the app"
+      why: "A key inside the app can be taken out of it, and then anyone can sign any total."
+
+- more-cases/file-sync: "Two people change the same spreadsheet offline. Walk me through what each of them sees."
+  points:
+    - "The first one online commits version 7 and sees nothing special"
+    - "The second commit is based on version 6, so the server refuses it"
+    - "The app saves the second person's work as a new file next to the original, with name and date"
+    - "Both people see both files, and the second person gets a short message"
+    - "No merge, because the file is just bytes and a wrong merge is worse than two files"
+  ask: "Your sync product treats each file as plain bytes. Two people edited `budget.xlsx` offline. Ben's version is saved first, then Lea's phone sends hers, based on the old one. What happens to Lea's work?"
+  right:
+    text: "It becomes a second file next to Ben's, with her name on it"
+    why: "Nothing is lost, and both people can see that something needs a decision. Only they know which numbers are right."
+  wrong:
+    - text: "It becomes the new version, because she saved last"
+      why: "Ben's work disappears from the file, and nobody tells him. Finding it in the old versions is luck."
+    - text: "It is merged into Ben's version, cell by cell"
+      why: "For you the file is bytes, so there are no cells to merge. And two correct edits can make a wrong total."
+    - text: "It is refused, and her app loads Ben's version"
+      why: "Refusing the commit is right. But replacing her local file then deletes a day of work."
+
+- building-blocks/caching: "What does an ETag save, and what doesn't it save?"
+  points:
+    - "It saves the body: the server answers `304` with nothing in it"
+    - "It doesn't save the round trip, so a cold screen isn't faster"
+    - "The app shows its own copy first and checks behind it"
+    - "It saves server work only if the tag is cheap, such as a version column"
+  ask: "Your endpoint loads the list, builds the JSON, hashes it into an `ETag` and compares. Most calls now end in `304`. What did you save?"
+  right:
+    text: "The download, but neither the trip nor the work on the server"
+    why: "The server did everything except sending. A tag from a version column would save most of the work too."
+  wrong:
+    - text: "The download and the database queries, but not the trip"
+      why: "The queries ran, because the hash needs the finished list. They are saved only if the tag comes from something cheaper."
+    - text: "The trip, because the phone answers from its own copy"
+      why: "That is `max-age`: no request until the time is over. With an `ETag` check, the phone asks and waits for the `304`."
+    - text: "The download and the trip, but not the database queries"
+      why: "A `304` is an answer from the server, so the phone made the trip to get it."
+
+- more-cases/analytics-sdk: "How can the same event arrive twice, and how do you count it once?"
+  points:
+    - "The server saved the batch and the answer was lost, so the phone sends again"
+    - "That is right, because the other choice is to lose events"
+    - "Each event gets an id once, in `track`, and is saved with it"
+    - "The id belongs to the event, not to the batch, because the next batch may differ"
+    - "The server remembers ids longer (8 days) than the phone keeps events (7 days)"
+  ask: "Each event has an id, and the server ignores ids that it has seen in the last 8 days. To lose less, somebody lets phones keep unsent events for 30 days instead of 7. What goes wrong?"
+  right:
+    text: "Some old events are counted twice"
+    why: "The first try may have been saved, with only the answer lost. After 8 days, the server has forgotten the id and counts it again."
+  wrong:
+    - text: "Some old events are never counted"
+      why: "The server ignores only ids that it remembers. An old id looks new, so the event is counted once too often, not too rarely."
+    - text: "Some new events are never counted"
+      why: "That needs two events with the same id. Each id is made once, in `track`, so a new event always has a new one."
+    - text: "Nothing, because each event keeps its id"
+      why: "The id only helps while the server still knows it. The server must remember longer than the phone keeps events."
+
+- more-cases/feature-flags-and-experiments: "When exactly do you count a person as part of an experiment, and why does it matter?"
+  points:
+    - "When the variant appears in front of them, once per session"
+    - "Not when the app loads its configuration"
+    - "Counting everybody hides a real effect, because most people saw no difference"
+    - "The control group logs at the same place"
+    - "A default used because there was no answer isn't logged"
+  ask: "20 million people open the app, and one million of them reach the payment screen, where the test runs. By mistake, everybody is counted as part of the test when the app starts. What does that do to the result?"
+  right:
+    text: "A real difference gets so small that it looks like chance"
+    why: "19 of 20 people in each group saw the same app. Their behaviour covers the change that the other one made."
+  wrong:
+    - text: "Nothing, because chance puts the same mix into both groups"
+      why: "The groups are fair, that is true. But in both, 95 percent never saw the test, so the difference between them shrinks."
+    - text: "The new variant looks better than it is, as more people count"
+      why: "The extra people are spread over both groups in the same way, so they favour nobody. They only hide the difference."
+    - text: "The test is over sooner, because it has 20 times more people"
+      why: "More people help only if they can react to the change. These add noise, so the test needs longer."
+
+- building-blocks/storage: "How do you change the local database when old versions of the app are still out there?"
+  points:
+    - "Each phone goes from its own old version, and may skip five releases"
+    - "One step per version, run in order, tested with files from real old versions"
+    - "Only adds columns or tables where possible"
+    - "Data that exists only on the phone is the risk, such as the outbox"
+    - "The server still accepts the old format for some months"
+  ask: "Someone hasn't updated for a year. Their app jumps from database version 4 to 9, and it holds edits that were never sent. How do you get the database there?"
+  right:
+    text: "Run the steps 4 to 5, 5 to 6 and so on, in order"
+    why: "Each step was written for one known starting point, so any old phone can join at its own place and keep its data."
+  wrong:
+    - text: "Delete the local database and load everything from the server"
+      why: "Fine for a pure copy. Here it deletes the unsent edits, which exist nowhere else."
+    - text: "Compare the tables with version 9 and add the columns that are missing"
+      why: "It gets the shape right, not the content. A step that split a name or filled a new column never runs."
+    - text: "Run the newest step, because it was tested on the last release"
+      why: "The step from 8 to 9 expects the tables of version 8. On version 4 it fails, or worse, it half works."
+
+- more-cases/shared-editing: "When is a simple lock better than real-time merging?"
+  points:
+    - "When the thing has one meaning that two people shouldn't shape at once"
+    - "Such as a contract clause, an invoice, or a form with rules between its fields"
+    - "The lock expires after a minute without a sign of life"
+    - "The server checks the lock on every save, not only when editing starts"
+    - "It doesn't work offline, so there I save both versions and let a person compare"
+  ask: "Your product has four things that two people sometimes edit at once. For which one is \"Ben is editing, you can read\" better than merging both people's changes live?"
+  right:
+    text: "An invoice, because its lines, discount and total must fit together"
+    why: "A merge could mix two correct edits into an invoice that nobody wanted. One person at a time keeps the meaning whole."
+  wrong:
+    - text: "Meeting notes, because many people type into them at the same time"
+      why: "That is the best case for merging. With a lock, one person writes and nine wait."
+    - text: "A shopping list, because two people may add milk at the same time"
+      why: "The worst result is milk on the list twice. A lock would stop two people in two shops for that."
+    - text: "An inspection report, because technicians fill it in without a network"
+      why: "Nobody can take a lock without a network. For offline work, keep both versions and let a person compare them."
+
+- the-method/the-45-minute-method: "How do you show staff-level thinking in 45 minutes without losing the design?"
+  points:
+    - "One or two sentences at the right moment, not a separate speech"
+    - "While writing the contract, says how it will change over two years"
+    - "While drawing, says which team owns which box"
+    - "In the wrap-up, names the cost that grows fastest and the number to watch"
+    - "The design itself must be solid first, for example it never loses a message"
+
+- more-cases/live-prices: "The app sends an order and gets no answer. What do you do?"
+  points:
+    - "Treats it as unknown, since the order was saved with its id before the first send"
+    - "Asks the server about that id, and shows its state if it's there"
+    - "If the question fails too, shows \"checking\" and keeps asking"
+    - "Never sends a new order, and never lets the old one leave an hour later"
+    - "If the server never saw it, cancels the id, and then the user decides again"
+  ask: "An order to buy shares got no answer. The app asks the server about the order's id, and the server says \"I don't know it\". What must happen before the user may place a new order?"
+  right:
+    text: "The app cancels the old id, and the server confirms the cancel"
+    why: "The first request may still be on its way. After the cancel, a late copy is refused, and the user can't end up with two orders."
+  wrong:
+    - text: "Nothing, because an order that had arrived would be known"
+      why: "Not known yet doesn't mean never. A slow proxy or a retry can deliver the first request a few seconds later."
+    - text: "Nothing, because the new order gets an id of its own"
+      why: "That is exactly the problem. With two ids, the server sees two orders and carries out both."
+    - text: "The app waits a minute and then asks for the id once more"
+      why: "It makes a late copy less likely, not impossible, and prices move meanwhile. Only a cancel on the server makes it impossible."

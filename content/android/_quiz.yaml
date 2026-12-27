@@ -1,0 +1,1851 @@
+# The quick quiz and the checklists of the spoken drill, in the order of _must-know.yaml.
+# See "Quiz questions and checklists" in docs/content-guide.md.
+- concurrency/builders-scopes-and-structured-concurrency: "What is structured concurrency?"
+  points:
+    - "Every coroutine starts in a scope and becomes a child of its Job"
+    - "A scope isn't complete until all its children are"
+    - "When the owner ends, its coroutines are cancelled, so nothing leaks"
+    - "A failing child reaches its parent, so errors don't get lost"
+  ask: "A suspend function calls `coroutineScope { ... }`. Inside, it launches three uploads, and the block ends without any `join()`. When does the function return?"
+  right:
+    text: "When all three uploads are done, because the scope waits for its children"
+    why: "This is what structured concurrency promises: after `coroutineScope` returns, none of its work is still running."
+  wrong:
+    - text: "At once, because `launch` returns a `Job` and doesn't suspend its caller"
+      why: "`launch` does return at once, so the block ends quickly. But `coroutineScope` itself doesn't return before its children end."
+    - text: "At once, and the uploads are cancelled because their scope has ended"
+      why: "The end of the block doesn't cancel anything. Children are cancelled when the scope is cancelled or one of them fails."
+    - text: "At once, and the uploads go on because the caller's scope takes them over"
+      why: "Children don't move to another scope. That would be a hidden background job, which structured concurrency is there to prevent."
+
+- jetpack-libraries/viewmodel-and-savedstatehandle: "How does a ViewModel survive a configuration change?"
+  points:
+    - "The `ViewModel` lives in a `ViewModelStore`, not in the activity's fields"
+    - "On a configuration change, the old activity hands the store over as its non-configuration instance"
+    - "The system keeps it in memory and gives it to the new activity"
+    - "`ViewModelProvider` finds the instance under its key and doesn't call the factory"
+    - "The store is cleared only if `isChangingConfigurations()` is false"
+  ask: "The phone rotates. The old activity is destroyed and a new one is created. Where is the `ViewModel` in between?"
+  right:
+    text: "In memory, inside a store that the system passes from the old activity to the new one"
+    why: "It is the same object before and after. That is also why it doesn't survive when the process is killed."
+  wrong:
+    - text: "In the saved state `Bundle`, from which the new activity builds an equal copy"
+      why: "The `Bundle` holds small saved values, such as those in `SavedStateHandle`. The `ViewModel` itself is never serialized."
+    - text: "In the `Application`, in a map that has the activity class as its key"
+      why: "Then two instances of one activity would share it. Each activity instance has its own store, and hands it on."
+    - text: "In the old activity, which stays in memory until the `ViewModel` is copied"
+      why: "The old activity is destroyed and can be collected. Only its store is kept, and nothing is copied."
+
+- jetpack-compose/recomposition-stability-and-skipping: "What is recomposition, and what triggers it?"
+  points:
+    - "Compose calls composable functions again, so that the UI matches new inputs"
+    - "Main trigger: a write to state that the function read"
+    - "Also: new arguments from the parent, or a changed `CompositionLocal`"
+    - "Only the scopes that read the changed state run again, not the whole screen"
+    - "It isn't a redraw: layout and drawing come after it, if needed"
+  ask: "A `Text` shows `user.name`, where `User` is a normal class with `var name: String`. A button sets `user.name = \"Sara\"`, and the text stays the same. Why?"
+  right:
+    text: "`name` isn't Compose state, so nobody is told about the write"
+    why: "Compose tracks reads and writes of snapshot state only. Use `mutableStateOf`, or an immutable `User` held in state."
+  wrong:
+    - text: "`User` is unstable, so Compose compared it and skipped the `Text`"
+      why: "Skipping is a decision during recomposition. Here no recomposition was started, so nothing was compared."
+    - text: "The write is in a click handler, and those are outside of composition"
+      why: "That is exactly where state should be written. With real Compose state, this click would update the text."
+    - text: "The button and the text are siblings, so the write must go through a parent"
+      why: "Any code that has the state object may write to it, from anywhere. Everything that read it is recomposed."
+
+- android-fundamentals/configuration-changes-and-process-death: "What is process death, when does it happen, and what does the user see?"
+  points:
+    - "The system kills the process in the background, usually to get memory back"
+    - "The task stays in Recents, and the system rebuilds the top activity when the user returns"
+    - "Everything in memory is gone: ViewModels, singletons, static fields, coroutines"
+    - "Saved state, the intents and persistent storage come back"
+    - "Swiping the app away or a force stop is different: saved state is gone too"
+  ask: "A user comes back from Recents after an hour. The profile screen opens with its scroll position, then crashes, because the `Session.user` singleton is null. The login screen always sets it. What happened?"
+  right:
+    text: "The process was killed, and only the screen came back from saved state"
+    why: "The system opens the last screen directly in a new process, so the login code never ran. Load the session from storage."
+  wrong:
+    - text: "The activity was recreated, and a recreation also resets static fields"
+      why: "Recreating an activity, as in a rotation, happens in the same process. Static fields and singletons keep their values."
+    - text: "The system froze the app in the background, and a freeze clears its memory"
+      why: "A frozen app gets no CPU time, but its memory stays. After a freeze, the singleton would still be there."
+    - text: "The garbage collector freed the object, because nobody used it for an hour"
+      why: "The collector looks at references, not at age. A singleton is reachable for as long as the process lives."
+
+- architecture-patterns/clean-architecture-and-modern-app-architecture: "Describe Google's recommended app architecture."
+  points:
+    - "UI layer: composables or Views, and `ViewModel`s that hold the UI state"
+    - "Data layer: one repository per type of data, in front of Room, DataStore and the network"
+    - "The domain layer with use cases is optional"
+    - "Each piece of data has one source of truth, and the UI is driven from it"
+    - "State goes down, events go up"
+  ask: "You build a small app with three simple screens and one API, and you follow Google's architecture guide. What may you leave out?"
+  right:
+    text: "The domain layer, so the `ViewModel`s call the repositories"
+    why: "Google calls this layer optional. It pays off when logic is complex or shared by several `ViewModel`s."
+  wrong:
+    - text: "The repositories, so the `ViewModel`s call the API service"
+      why: "Google recommends a repository even with a single data source. It hides the API and gives you a place for caching."
+    - text: "The `ViewModel`s, so the screens call the repositories"
+      why: "Screens with data and logic need a state holder that survives rotation. In the guide that is the `ViewModel`."
+    - text: "The single source of truth, so each screen loads its own copy"
+      why: "This is a principle of the guide for any size of app. With separate copies, two screens soon show different values."
+
+- concurrency/exception-handling-and-supervision: "How do exceptions propagate in coroutines?"
+  points:
+    - "Inside a coroutine, `try/catch` works as usual"
+    - "An exception that gets out fails the coroutine and goes up to its parent"
+    - "A normal parent cancels itself and the other children"
+    - "A supervisor refuses it, so the siblings go on"
+    - "In a root `launch` it goes to the `CoroutineExceptionHandler`, or crashes the app"
+  ask: "In `viewModelScope.launch { ... }` you start `launch(handler) { load() }` with a `CoroutineExceptionHandler`. `load()` throws, and the app crashes. Why didn't the handler help?"
+  right:
+    text: "The inner coroutine passes its failure to the parent and skips its own handler"
+    why: "A handler is used only where the failure stops going up. Put it on the outer `launch`, or catch the error inside."
+  wrong:
+    - text: "The handler only sees exceptions of `async`, which reports them at `await`"
+      why: "It's the other way round. The handler is for `launch`, and `async` keeps the exception for whoever calls `await()`."
+    - text: "The `SupervisorJob` of `viewModelScope` takes the failure before the handler"
+      why: "A supervisor takes no failures. It refuses them, and that is why the handler of its direct child would be used."
+    - text: "The handler runs, but the exception goes on to crash the app afterwards"
+      why: "When a handler is used, the exception ends there and the app doesn't crash. This one was never called."
+
+- concurrency/stateflow-sharedflow-and-hot-flows: "What is the difference between a hot and a cold flow?"
+  points:
+    - "A cold flow runs its code when collected, once for each collector"
+    - "A hot flow is active with or without collectors, and they share its values"
+    - "`flow {}` is cold, `StateFlow` and `SharedFlow` are hot"
+    - "`stateIn` and `shareIn` turn a cold flow into a hot one"
+    - "Typical split: cold flows from repositories, one hot `StateFlow` in the ViewModel"
+  ask: "A repository offers `val profile = flow { emit(api.loadProfile()) }`. The header and the menu both collect it. How many requests go out?"
+  right:
+    text: "Two, because the block runs again for every collector"
+    why: "The flow is cold. Share it with `stateIn` in the ViewModel, and both get the result of one request."
+  wrong:
+    - text: "One, because the second collector joins the flow that runs"
+      why: "That is how a hot flow works. A cold flow has nothing to join, because each collection is a run of its own."
+    - text: "One, because the flow is a `val` and keeps its last result"
+      why: "The `val` keeps the recipe, not the result. A `StateFlow` is the one that keeps the last value."
+    - text: "None, because a cold flow must be started with `stateIn` first"
+      why: "Collecting is what starts a cold flow. `stateIn` only shares one run between several collectors."
+
+- android-fundamentals/activity-lifecycle-tasks-and-back-stack: "Walk me through the activity lifecycle and what you would put in each callback."
+  points:
+    - "`onCreate` once per instance: content, ViewModel, restored state"
+    - "`onStart` and `onStop` for what is needed while the activity is visible"
+    - "`onResume` and `onPause` for what needs focus, and `onPause` must be short"
+    - "`onDestroy` isn't guaranteed, so nothing important is saved there"
+    - "Acquire in one callback and release in its mirror"
+  ask: "A video player stops in `onPause`. When a permission dialog opens on top, the video stops too, although the user can still see it. Where should it stop?"
+  right:
+    text: "In `onStop`, because the activity stays visible until then"
+    why: "`onPause` only means that the activity lost the foreground. Start again in the mirror callback, `onStart`."
+  wrong:
+    - text: "In `onDestroy`, because it's the only callback that means the user has left"
+      why: "After Home the activity is only stopped, so the video would go on in the background. `onDestroy` may never come."
+    - text: "In `onSaveInstanceState`, because it only runs when the screen goes away"
+      why: "It isn't called when the activity is closed for good, for example with `finish()`, so the player would go on after that."
+    - text: "In `onWindowFocusChanged`, because a dialog doesn't take the focus away"
+      why: "A dialog takes the window focus, so the video would stop in the same situation as before."
+
+- jetpack-compose/state-snapshots-and-state-hoisting: "What is the difference between `remember`, `rememberSaveable`, `retain` and a ViewModel?"
+  points:
+    - "`remember` survives recomposition only"
+    - "`retain` also survives a rotation, with the same object, but not process death"
+    - "`rememberSaveable` survives both, with a copy that must fit in a `Bundle`"
+    - "The ViewModel holds screen state and business logic, and survives a rotation"
+    - "Choose by asking what the user loses if the value is gone"
+  ask: "A reusable video composable creates its own player. The same player object should live on through a rotation, and may be lost with the process. It can't be written to a `Bundle`. Which one do you use?"
+  right:
+    text: "`retain`, because it hands the same object to the new composition"
+    why: "It was made for objects that are costly to rebuild and can't be saved. Build the player with the application context."
+  wrong:
+    - text: "`rememberSaveable`, because it covers rotation and process death"
+      why: "It covers both by writing a copy to a `Bundle`, and a player can't be written there. It's right for typed text."
+    - text: "`remember`, because a rotation only recomposes the same functions"
+      why: "By default a rotation creates a new activity and a new composition, so everything in `remember` is gone."
+    - text: "`rememberUpdatedState`, because it always holds the current player"
+      why: "It gives a running effect the latest value of a parameter. It's a `remember` inside, so it's lost on rotation."
+
+- system-design/system-design-framework: "Which clarifying questions change an Android architecture the most?"
+  points:
+    - "What is the one action that must never fail? It gets an outbox and idempotency"
+    - "Can we count on Google Play services?"
+    - "Must it work offline, for how long, and how fresh must data be?"
+    - "Which minimum Android version, and phones only or tablets and foldables too?"
+    - "Is there existing code to migrate, and are there rules for payments, health data or children?"
+  ask: "You design a chat app. The interviewer says that it must also run on phones without Google Play services. Which part of your usual design do you have to replace?"
+  right:
+    text: "Push messages, because FCM is part of Play services"
+    why: "You need another push service or your own connection. Fused location and Play Integrity are missing on such phones too."
+  wrong:
+    - text: "Background sync, because WorkManager runs through Play services"
+      why: "WorkManager uses the platform's `JobScheduler`, so it runs on these phones too."
+    - text: "Token storage, because the Android Keystore belongs to Play services"
+      why: "The Keystore is part of Android itself. Play Integrity is the security feature that needs Google's services."
+    - text: "The local database, because Room gets SQLite updates from Play services"
+      why: "Room uses the platform's SQLite or one that you ship in the app. It doesn't need Play services."
+
+- concurrency/builders-scopes-and-structured-concurrency: "What is the difference between `launch` and `async`?"
+  points:
+    - "`launch` returns a `Job`, for work without a result value"
+    - "`async` returns a `Deferred`, and `await()` gives the value or throws"
+    - "A failing `async` also cancels a normal parent at once, before anyone awaits it"
+    - "`async` is for parallel work that you will await"
+    - "For one task on another dispatcher, use `withContext`"
+  ask: "In a `coroutineScope` you start `a` and `b` with `async`, then call `a.await()` and `b.await()`. While `a` still needs two seconds, `b` throws. What happens?"
+  right:
+    text: "`a` is cancelled right away, and the scope rethrows the exception of `b`"
+    why: "A failing `async` tells its parent at once. It doesn't wait for someone to call `await()`."
+  wrong:
+    - text: "`a` finishes first, then `b.await()` throws the exception it has kept"
+      why: "`b` does keep the exception for `await()`, but it cancels the parent too. This is how it would go in a `supervisorScope`."
+    - text: "The app crashes at once, because nobody was awaiting `b` when it failed"
+      why: "`coroutineScope` gives the exception to its caller, who can catch it. The app crashes only if nobody does."
+    - text: "`a` finishes and gives its value, and the failure of `b` is dropped silently"
+      why: "Losing errors is what structured concurrency prevents. The failure of a child always reaches its scope here."
+
+- runtime-and-memory/memory-leaks-and-leakcanary: "What is a memory leak on Android?"
+  points:
+    - "An object whose lifecycle has ended but that can't be collected"
+    - "The reason: strong references still lead to it from a GC root"
+    - "A typical example, such as a destroyed activity or a fragment's view after `onDestroyView`"
+    - "It isn't the same as a cache that keeps growing, or as high but stable memory"
+    - "The cost is more than memory: leaked screens keep working and the process is killed sooner"
+  ask: "Which of these is a leak in the sense that LeakCanary uses the word?"
+  right:
+    text: "A destroyed activity that is still in a singleton's list of listeners"
+    why: "Its lifecycle is over, but the list still leads to it from a GC root, so it can't be collected."
+  wrong:
+    - text: "An image cache with no size limit that grows while the user scrolls"
+      why: "That is unbounded growth. Nothing in the cache has reached the end of a lifecycle, so you find it by comparing heaps."
+    - text: "A closed activity and its presenter that hold strong references to each other"
+      why: "Android's collector starts from GC roots, so a cycle that nothing else reaches is collected. Pure reference counting would leak it."
+    - text: "A ViewModel that holds 5,000 rows while its screen is on the back stack"
+      why: "The user can still return to that screen, so the data is in use. It may be too much memory, but it isn't leaked."
+
+- jetpack-compose/side-effects-and-effect-handlers: "What is the difference between `LaunchedEffect` and `rememberCoroutineScope`?"
+  points:
+    - "`LaunchedEffect` starts because of the composition: on entering or when a key changes"
+    - "`rememberCoroutineScope` gives a scope to start work from an event, such as a click"
+    - "Both are cancelled when they leave the composition"
+    - "Never call `scope.launch` in the body, because it runs on each recomposition"
+  ask: "A tap on the \"To top\" button should call `listState.animateScrollToItem(0)`, which is a suspend function. Where do you call it?"
+  right:
+    text: "In `onClick`, with a scope from `rememberCoroutineScope()`"
+    why: "A tap is an event, and this scope is for events. It also has the frame clock that the animation needs."
+  wrong:
+    - text: "In `onClick`, inside a `LaunchedEffect(Unit)` block"
+      why: "It doesn't compile. `LaunchedEffect` is a composable, and `onClick` is a normal lambda."
+    - text: "In the ViewModel, with `viewModelScope`, called by `onClick`"
+      why: "It throws, because `viewModelScope` has no `MonotonicFrameClock`. The scroll state is also a matter of the UI."
+    - text: "In a `LaunchedEffect(taps)`, with a counter raised by `onClick`"
+      why: "The effect also runs when the screen first appears, without any tap. And the counter is state that no part of the UI shows."
+
+- concurrency/dispatchers-and-thread-switching: "Describe the built-in dispatchers and when you use each."
+  points:
+    - "`Default` for CPU work, with about one thread per core"
+    - "`IO` for blocking calls, with 64 or more at the same time"
+    - "`Main` only for UI updates, never for heavy work"
+    - "`Main.immediate` runs at once if already on the main thread, and `viewModelScope` uses it"
+    - "`Unconfined` isn't for normal app code"
+  ask: "Twenty calls to an old blocking SDK run in `withContext(Dispatchers.Default)`. While they wait for the network, JSON parsing elsewhere in the app stands still. Why?"
+  right:
+    text: "They occupy all the threads of `Default`, which has only about one per core"
+    why: "A waiting thread uses no CPU but still takes one of the few places. Blocking calls belong on `Dispatchers.IO`."
+  wrong:
+    - text: "`Default` and `IO` share threads, so a blocking call always stops both"
+      why: "They share threads, but each has its own limit. The same calls on `IO` would leave the places of `Default` free."
+    - text: "`Default` runs its tasks one after another, so the parsing has to queue"
+      why: "`Default` runs tasks in parallel, one per core. For one at a time you would use `limitedParallelism(1)`."
+    - text: "`Default` moves work to the main thread when all its threads are busy"
+      why: "A dispatcher never moves work to another one. The parsing simply waits for a free thread of `Default`."
+
+- concurrency/jobs-cancellation-and-timeouts: "What does \"cancellation is cooperative\" mean?"
+  points:
+    - "`cancel()` only marks the job, it doesn't stop running code"
+    - "The coroutine stops at the next suspension point that checks, with a `CancellationException`"
+    - "Long CPU loops must check themselves, with `ensureActive()` or `isActive`"
+    - "The reason: code stops only at safe places, and `finally` can clean up"
+  ask: "In `viewModelScope`, `withContext(Dispatchers.Default)` runs a plain loop that hashes 10,000 files. The user closes the screen after 100 files. What does the loop do?"
+  right:
+    text: "It hashes all 10,000, because nothing in the loop checks for cancellation"
+    why: "`cancel()` only changes the job's state. Call `ensureActive()` in the loop, and it stops at the next file."
+  wrong:
+    - text: "It stops during file 101, because `cancel()` throws into the running code"
+      why: "The exception is thrown only at a point that checks for it, such as `delay` or `ensureActive()`. This loop has none."
+    - text: "It stops at once, because `Dispatchers.Default` interrupts its thread"
+      why: "Dispatchers don't interrupt threads on cancellation. Only `runInterruptible` does, and only for blocking calls that support it."
+    - text: "It hashes all 10,000, because `withContext` isn't a child of the scope"
+      why: "`withContext` keeps the caller's job as parent, so the cancellation does reach it. The loop never looks at it."
+
+- jetpack-compose/recomposition-stability-and-skipping: "What does \"stable\" mean for a type?"
+  points:
+    - "Compose can trust `equals`: two equal instances stay equal"
+    - "Or Compose is told about every change of a public property"
+    - "Stable: primitives, `String`, and classes with only `val`s of stable types"
+    - "Unstable: a plain `var`, a `List`, or a class from a module without the Compose compiler"
+    - "The use: a stable parameter is compared with `equals` and the function can be skipped"
+  ask: "`data class Price(val cents: Long)` is in a plain Kotlin module, without the Compose compiler. `PriceTag(price)` recomposes each time it gets a new but equal `Price`. Why isn't it skipped?"
+  right:
+    text: "Compose can't tell that `Price` is stable, so it compares instances"
+    why: "The type comes from a module that the Compose compiler never saw. Add it to the stability configuration file."
+  wrong:
+    - text: "Compose compares every parameter by instance, whatever its type"
+      why: "Only unstable parameters are compared with `===`. Stable ones are compared with `equals`, and then this call is skipped."
+    - text: "A data class needs `@Immutable`, or Compose treats it as unstable"
+      why: "In a module with the Compose compiler, a class with only stable `val`s is recognised as stable without any annotation."
+    - text: "A `Long` in a data class is boxed, and two boxes are never equal"
+      why: "The property is stored as a primitive `long`, and `equals` of a data class compares the number."
+
+- android-fundamentals/configuration-changes-and-process-death: "Compare `ViewModel`, saved instance state and persistent storage."
+  points:
+    - "The ViewModel survives a configuration change but not process death"
+    - "Saved state survives both, but not when the user finishes or swipes away the screen"
+    - "Persistent storage survives all of it"
+    - "Saved state is small: inputs and IDs, not loaded data"
+    - "Used together: the ViewModel loads from storage, and saved state holds the few inputs to rebuild it"
+  ask: "A search screen shows 2,000 results. After process death the user should land in the same search. What do you put in `SavedStateHandle`?"
+  right:
+    text: "The query and the scroll position, and load the results again"
+    why: "They are a few bytes and enough to rebuild the screen. The results belong in a database or come from the server."
+  wrong:
+    - text: "The results as a JSON string, because only `Parcelable` data has a size limit"
+      why: "The limit is on the whole saved state, whatever its type. It travels through Binder, and too much of it crashes the app."
+    - text: "The complete UI state object, so that all parts of the screen fit together"
+      why: "It includes the 2,000 rows, far more than the roughly 50 KB that is safe, and it brings back old data."
+    - text: "Nothing, because the ViewModel comes back with its data when the user returns"
+      why: "That is true after a rotation. After process death the ViewModel is a new object with empty fields."
+
+- performance/jank-rendering-and-anrs: "What ANR types exist, and what are their thresholds?"
+  points:
+    - "Input: no response to a touch or key within 5 seconds"
+    - "Broadcast: `onReceive` over 10 seconds for foreground priority, 60 seconds for the rest"
+    - "Service: its callbacks take over 20 seconds in the foreground, 200 in the background"
+    - "`startForeground` not called within 5 seconds, which also crashes the app"
+    - "Only input ANRs count for Play's user-perceived ANR rate"
+  ask: "A receiver starts in your visible app, and its `onReceive` blocks the main thread for 8 seconds. The user taps the screen right at the start. What do they get?"
+  right:
+    text: "An input ANR, because the tap waited for more than 5 seconds"
+    why: "The receiver is within its own limit, but it holds the thread that has to answer the tap. The shorter limit wins."
+  wrong:
+    - text: "A broadcast ANR, because a receiver has only 5 seconds"
+      why: "A receiver has at least 10 seconds by default. The 5 seconds are the limit for input."
+    - text: "No ANR, because a receiver has at least 10 seconds"
+      why: "True for the broadcast. But the tap waits for the same thread, and input has its own limit of 5 seconds."
+    - text: "No ANR but frozen frames, because the thread is free again in the end"
+      why: "The frames do freeze, but the system doesn't wait for the end. After 5 seconds without an answer it reports an ANR."
+
+- architecture-patterns/mvi-and-unidirectional-data-flow: "What is unidirectional data flow, and what problem does it solve?"
+  points:
+    - "State flows down from one owner to the UI, events flow up to that owner"
+    - "The UI never changes the state itself"
+    - "It solves inconsistency, such as a spinner and an error at the same time"
+    - "On Android: a `ViewModel` with a `StateFlow<UiState>` and functions for events"
+    - "In Compose it is state hoisting: `value` down, `onValueChange` up"
+  ask: "A screen sometimes shows a spinner and an error together. The `ViewModel` shows the spinner, and the fragment shows the error from its own callback. What removes the cause?"
+  right:
+    text: "One state object that only the `ViewModel` changes, and a UI that only draws it"
+    why: "With one writer, loading and error can't disagree. The screen always shows one complete state."
+  wrong:
+    - text: "Two-way binding, so the fragment and the `ViewModel` always have the same values"
+      why: "That gives you two writers again, now connected. It gets harder to see who changed a value and in which order."
+    - text: "A line in the error callback that hides the spinner before it shows the error"
+      why: "It fixes this one case. The next callback can forget it, because there are still two owners."
+    - text: "Two flows, one for loading and one for errors, that the fragment collects"
+      why: "The flows change independently, so the screen can still show both for a moment, or for good."
+
+- dependency-injection/dagger-and-hilt: "What does a scope annotation actually do?"
+  points:
+    - "Inside one component instance, a scoped binding returns the same object each time"
+    - "Without a scope, each injection gets a new object"
+    - "The object lives as long as its component, no longer"
+    - "`@Singleton` means one per `SingletonComponent`, which is one per process in Hilt"
+    - "A scope keeps memory in use, so unscoped is the right default for classes without state"
+  ask: "`UserRepository` is bound in a module installed in `SingletonComponent`, but it has no scope annotation. Two `ViewModel`s inject it. How many instances exist?"
+  right:
+    text: "Two, because each injection creates a new one"
+    why: "`@InstallIn` only says where the binding is visible. Add `@Singleton` if both must share its cache."
+  wrong:
+    - text: "One, because the module is installed in `SingletonComponent`"
+      why: "`@InstallIn` decides who can see the binding, not how long an instance lives. Many people mix these two up."
+    - text: "One, because Hilt keeps it as long as one of the `ViewModel`s uses it"
+      why: "Hilt doesn't count users. A scoped object lives as long as its component, and an unscoped one isn't kept at all."
+    - text: "Two, because it is cached once for each `ViewModelComponent`"
+      why: "That is what `@ViewModelScoped` does. Without a scope, one `ViewModel` can even get several instances."
+
+- networking-data/offline-first-and-sync: "Walk me through the read path of an offline-first screen."
+  points:
+    - "The screen observes a `Flow` from Room, through the repository and the `ViewModel`"
+    - "It shows at once what the database has"
+    - "The repository decides on its own when to refresh, for example when data is too old"
+    - "A refresh writes to Room, and Room makes the query emit again"
+    - "Content and refresh status are separate, so a failed refresh doesn't hide the content"
+  ask: "An offline-first news screen opens with yesterday's articles in Room. It starts a refresh, and the refresh fails. What should the user see?"
+  right:
+    text: "Yesterday's articles at once, and later a small message about the refresh"
+    why: "The content comes from the database and doesn't depend on the network. The refresh has its own status."
+  wrong:
+    - text: "A spinner during the refresh, and yesterday's articles once it has failed"
+      why: "That is network first, with the cache as a fallback. On a bad connection the user waits for data the phone already has."
+    - text: "Yesterday's articles at once, and later an error screen with a retry button"
+      why: "The articles are still useful. An error screen makes sense only when there is nothing to show."
+    - text: "An error screen with a retry button, because the articles are out of date"
+      why: "Old content with a note about its age is better than no content. That is the point of offline first."
+
+- concurrency/stateflow-sharedflow-and-hot-flows: "How should a ViewModel send one-off events such as navigation or a snackbar?"
+  points:
+    - "First choice: a field in the UI state that the UI clears after showing it"
+    - "It survives a rotation, can't get lost and is easy to test"
+    - "For navigation, a `Channel` exposed with `receiveAsFlow()` can also work"
+    - "Not a `SharedFlow` without replay: it drops events while nobody collects"
+    - "With replay, new collectors get old events again"
+  ask: "A ViewModel sends \"Payment done\" through a `MutableSharedFlow<Event>()` with default settings, and the screen collects it with `repeatOnLifecycle(STARTED)`. If the user is in another app at that moment, the snackbar never appears. Why?"
+  right:
+    text: "The UI wasn't collecting, and without replay the event is simply gone"
+    why: "Hold the message in the UI state until it was shown, and it will be there when the user returns."
+  wrong:
+    - text: "`emit()` waits for a collector, and the ViewModel is cleared before that"
+      why: "Without collectors `emit()` returns at once and waits for nobody. And the ViewModel isn't cleared in the background."
+    - text: "The stopped UI did collect it, but Android blocks snackbars in the background"
+      why: "`repeatOnLifecycle(STARTED)` cancels the collection when the screen stops. So the event never got there."
+    - text: "`SharedFlow` keeps only the newest event, and a later one replaced this one"
+      why: "By default it keeps no event at all, not even the newest. One kept value is what `StateFlow` has, or `replay = 1`."
+
+- concurrency/exception-handling-and-supervision: "What is the difference between `coroutineScope` and `supervisorScope`?"
+  points:
+    - "Both wait for all their children before they return"
+    - "`coroutineScope`: one failure cancels the siblings and is thrown to the caller"
+    - "`supervisorScope`: a failed child doesn't stop its siblings"
+    - "In `supervisorScope` each child must handle its own error"
+    - "All or nothing for a checkout, independent for dashboard widgets"
+  ask: "A dashboard loads five widgets, each with `launch` in a `coroutineScope`. One failure stops all five, so you change it to `supervisorScope`. What else is needed?"
+  right:
+    text: "Error handling inside each child, because no caller gets the exception now"
+    why: "The other four go on, but an uncaught exception in a `launch` child still goes to the handler or crashes the app."
+  wrong:
+    - text: "A `try` around `supervisorScope`, because it rethrows the first failure"
+      why: "`coroutineScope` rethrows it. `supervisorScope` completes normally when a child fails, so that `catch` never runs."
+    - text: "A `join()` for each child, because `supervisorScope` doesn't wait for them"
+      why: "It waits for all its children, like `coroutineScope`. The two differ only in what a failure does."
+    - text: "Nothing, because `supervisorScope` ignores the exceptions of its children"
+      why: "It ignores them for the siblings only. The exception itself still needs someone to handle it."
+
+- jetpack-libraries/workmanager-and-background-work: "How do you choose between a coroutine, WorkManager, a foreground service and an alarm?"
+  points:
+    - "Ask who started it, whether the user notices if it stops, and whether it must outlive the process"
+    - "Data for a visible screen: a coroutine in `viewModelScope`"
+    - "Must happen in the end, but can wait for conditions: WorkManager"
+    - "Ongoing and visible, such as navigation or playback: a foreground service of the right type"
+    - "An exact clock time: `AlarmManager`"
+  ask: "A user edits a note on a plane and closes the app. The edit has to reach the server some time after landing. What do you use?"
+  right:
+    text: "WorkManager, with a constraint that waits for a network"
+    why: "The work is stored on disk, so it survives a killed process and a reboot. It runs once the constraint is met."
+  wrong:
+    - text: "A coroutine in an application scope that waits for a network"
+      why: "It outlives the screen but not the process. The system can kill the closed app long before the plane lands."
+    - text: "A `dataSync` foreground service that runs until a network is back"
+      why: "It shows a notification for hours without doing anything, and Android limits how long this type may run."
+    - text: "An exact alarm that tries again every fifteen minutes"
+      why: "Exact alarms are for clock times the user cares about. This wakes the phone again and again without a network."
+
+- testing/testing-strategy-junit-and-mockk: "How do you test a ViewModel?"
+  points:
+    - "A plain local JVM test, with the `ViewModel` built by hand"
+    - "Fakes for the repositories and a real `SavedStateHandle`"
+    - "Replace `Dispatchers.Main` with a test dispatcher, through a rule"
+    - "Call its public functions, as the UI would"
+    - "Check the exposed state: the last value, or the sequence with Turbine"
+  ask: "Your first local test of a `ViewModel` fails as soon as it uses `viewModelScope`: there is no main dispatcher on the JVM. What do you do?"
+  right:
+    text: "Set `Dispatchers.Main` to a test dispatcher before each test, with a rule"
+    why: "`viewModelScope` uses `Dispatchers.Main.immediate`. The rule replaces it, and the test stays fast and local."
+  wrong:
+    - text: "Wrap the test in `runTest`, which replaces `Dispatchers.Main` for you"
+      why: "`runTest` brings its own scheduler, but it doesn't touch `Dispatchers.Main`. You need `Dispatchers.setMain` for that."
+    - text: "Move it to an instrumented test, because `viewModelScope` needs a real main thread"
+      why: "It would pass, but slowly and on a device. The scope only needs a dispatcher, and a test can provide one."
+    - text: "Inject an IO dispatcher into the repository, so nothing runs on the main one"
+      why: "The repository isn't the problem. `viewModelScope.launch` itself starts on the main dispatcher."
+
+- networking-data/retrofit-and-okhttp: "How do you implement token refresh when many requests fail with 401 at the same time?"
+  points:
+    - "An interceptor adds the token, an `Authenticator` handles the 401"
+    - "Take a lock, so that only one thread refreshes"
+    - "Inside the lock, compare the failed request's token with the stored one, and just retry if it changed"
+    - "Refresh with a separate client that has no `Authenticator`"
+    - "Sign out only if the refresh token is rejected, not when the network fails"
+  ask: "Five requests get a 401 at the same moment. The first one holds the lock and refreshes the token. The second one now enters the lock. What should it do?"
+  right:
+    text: "Compare its own token with the stored one, see that it changed, and retry"
+    why: "Another thread has already done the work. One refresh serves all five requests."
+  wrong:
+    - text: "Refresh once more, because its own request was also refused"
+      why: "It was refused with the old token. With rotating refresh tokens, extra refreshes can even end the session."
+    - text: "Return `null`, because the refresh is done, and let the screen load again"
+      why: "`null` gives up, and the user sees an error for a request that would work now."
+    - text: "Look for an earlier 401 in its response chain, and refresh if there is none"
+      why: "That check stops an endless loop for one request. It knows nothing about a refresh made by another thread."
+
+- build-and-modularization/modularization-strategies: "Why modularize an Android app? What do you actually gain?"
+  points:
+    - "Faster incremental builds: only changed modules and those that depend on their API recompile"
+    - "Ownership: a team owns its modules and can change the inside freely"
+    - "Encapsulation: `internal` and module dependencies let the compiler protect the architecture"
+    - "It costs build setup, navigation and DI plumbing"
+    - "A small team with a small app may be better off with one module"
+  ask: "Twenty feature modules depend on `:core:ui`. You change the body of one private function in `:core:ui`. Which modules does Gradle compile again?"
+  right:
+    text: "Only `:core:ui`, where the change is"
+    why: "Its public API is the same, so the others are up to date. Change a public signature, and the features compile too."
+  wrong:
+    - text: "`:core:ui` and all twenty features"
+      why: "That happens when the public API changes. For a private body, Gradle's compile avoidance skips the features."
+    - text: "`:core:ui` and `:app`, which puts them together"
+      why: "`:app` packages the new classes, but it doesn't have to compile its own code again."
+    - text: "`:core:ui` and the features that reach the function"
+      why: "They run the new code, but they are compiled against signatures, and those didn't change."
+
+- jetpack-compose/state-snapshots-and-state-hoisting: "What is state hoisting, and where should you hoist to?"
+  points:
+    - "The state moves to the caller, and the composable gets a value and a callback"
+    - "The caller becomes the single source of truth"
+    - "Hoist to the lowest common parent of everything that reads the state"
+    - "At least as high as the highest place that writes it, but not higher"
+  ask: "A search text is typed in a field, cleared by a button beside it and shown in the list's header. It isn't used for loading, and nothing else on the screen needs it. Where does this state live?"
+  right:
+    text: "In the closest parent that contains the field, the button and the header"
+    why: "All three read one source of truth, and nothing above them recomposes or passes the text along."
+  wrong:
+    - text: "In the text field, which sends each change to the others by callback"
+      why: "Then the others need their own copy of the text, and the button can't clear what the field owns."
+    - text: "In the composable at the root of the screen, so later parts can use it too"
+      why: "Every level in between must pass the text on, and more recomposes with each letter. Move it up when it's needed."
+    - text: "In the screen's ViewModel, because a composable shouldn't own any state"
+      why: "UI state that no business logic needs may stay in the UI. It moves to the ViewModel once the text is used for loading."
+
+- delivery-and-security/android-security: "Where would you store an OAuth refresh token on Android in 2026, and why?"
+  points:
+    - "In the app's private storage, encrypted with a key from the Android Keystore"
+    - "For example DataStore with Tink, whose keys are protected by a Keystore key"
+    - "Not `EncryptedSharedPreferences`, because the library is deprecated"
+    - "Leave the token out of backups, because the key can't move to another phone"
+    - "Keep tokens short-lived and rotating, and bind them to the device in high-risk apps"
+  ask: "Your refresh token is encrypted with an Android Keystore key. After a restore from backup on a new phone, the app crashes when it decrypts the token. What do you change?"
+  right:
+    text: "Leave the token out of the backup, and ask the user to sign in on the new phone"
+    why: "The key never leaves the old phone, so the restored file can't be read. Treat a failed decryption as signed out too."
+  wrong:
+    - text: "Add the Keystore key to the backup rules, so the key and the token arrive together"
+      why: "Backup rules cover files. A Keystore key can't be exported, and that is the reason to use it."
+    - text: "Create the key on the new phone with the same alias, and then decrypt the token"
+      why: "An alias is only a name. The new key has other random bytes, so it can't open the old data."
+    - text: "Store the token in plain `SharedPreferences`, because the system encrypts the files"
+      why: "That encryption protects a locked phone. It doesn't help on a rooted phone, and the token would now travel in the backup."
+
+- concurrency/flow-fundamentals-and-operators: "Explain `flatMapConcat`, `flatMapMerge` and `flatMapLatest`, with a use case for each."
+  points:
+    - "All three turn each value into an inner flow and flatten the results"
+    - "`flatMapConcat`: one inner flow after another, in order, such as an upload queue"
+    - "`flatMapMerge`: several at once, order is lost, such as parallel downloads"
+    - "`flatMapLatest`: a new value cancels the running inner flow, such as search as you type"
+  ask: "`userId.flatMapConcat { id -> dao.orders(id) }` feeds the order list, and `dao.orders` is a Room query that returns a `Flow`. After the user switches account, the list still shows the old account's orders. Why?"
+  right:
+    text: "The first Room flow never ends, so the second one is never started"
+    why: "`flatMapConcat` waits for the end of one inner flow before it starts the next. `flatMapLatest` fits here, because it drops the old query."
+  wrong:
+    - text: "Both queries are running, and the old rows arrive after the new ones"
+      why: "That can happen with `flatMapMerge`, which keeps several inner flows running. `flatMapConcat` runs one at a time."
+    - text: "Room sends rows only when a table changes, and a new ID changes no table"
+      why: "A Room flow sends its current rows as soon as it's collected. Here nobody has started to collect the new one."
+    - text: "The old query was cancelled, but the list keeps its rows until the next insert"
+      why: "Nothing is cancelled here, that is what `flatMapLatest` does. And a new query would send its rows at once."
+
+- senior-behavioral/behavioral-star: "Failure: Tell me about a production incident you were involved in."
+  points:
+    - "What broke, how many users it hit, and your role"
+    - "That you stopped the damage first: halted the rollout or turned off a flag"
+    - "That you kept others informed, with a time for the next update"
+    - "The cause, and how the fix went out in steps"
+    - "What the postmortem changed, and proof that it held"
+  ask: "A release is at 10 percent when its crash rate jumps. The cause is unknown, and no flag covers it. What do you do first?"
+  right:
+    text: "Halt the rollout, and only then start to look for the cause"
+    why: "It costs a little time if you are wrong and protects 90 percent of the users if you are right. Limit the damage, then diagnose."
+  wrong:
+    - text: "Read the retraced stack traces, then decide whether to halt"
+      why: "You need them, but not first. More users get the version while you read, and a halt can be undone."
+    - text: "Wait for a few more hours of data, then decide whether to halt"
+      why: "Small samples can mislead, but a clear jump is enough. You can collect more data while the rollout is halted."
+    - text: "Prepare a fix with a higher version code, then replace the release"
+      why: "You can't fix a cause you don't know. The fix comes later, and it starts small as well."
+
+- concurrency/stateflow-sharedflow-and-hot-flows: "Explain the `SharingStarted` policies and why `WhileSubscribed(5000)` is the common choice."
+  points:
+    - "`Eagerly` starts at once and `Lazily` with the first collector, and neither stops before the scope ends"
+    - "`WhileSubscribed` stops when the last collector has left"
+    - "So database or location updates stop while nobody is looking"
+    - "The 5 seconds cover a rotation, so the upstream isn't restarted"
+  ask: "A ViewModel shares a location flow with `stateIn(scope, WhileSubscribed(5_000), null)`. A colleague changes it to `WhileSubscribed(0)`. What gets worse?"
+  right:
+    text: "Each rotation stops the location updates and starts them again"
+    why: "The old UI leaves a moment before the new one arrives. The five seconds bridge that gap."
+  wrong:
+    - text: "The updates keep running while the app is in the background"
+      why: "They stop even sooner now. `Eagerly` and `Lazily` are the policies that keep running."
+    - text: "The last location is forgotten as soon as the screen is closed"
+      why: "A second parameter decides that, `replayExpirationMillis`. By default the last value stays."
+    - text: "The screen gets every update, not one every five seconds"
+      why: "The number is no interval between values. It's how long the upstream runs on without collectors."
+
+- runtime-and-memory/memory-leaks-and-leakcanary: "Why must a ViewModel never hold an Activity, View or Fragment?"
+  points:
+    - "A ViewModel survives a configuration change, and so does everything it references"
+    - "So the old, destroyed activity stays in memory after a rotation"
+    - "A lambda from the UI can capture the activity and cause the same leak"
+    - "The ViewModel exposes state, and the UI observes it"
+    - "Work that needs a `Context` goes in the UI or in classes with the application context"
+  ask: "On a button tap, an activity calls `viewModel.load(onError = { showErrorDialog() })`, and the ViewModel keeps the lambda in a property. The user rotates the phone before the answer arrives. What is wrong now?"
+  right:
+    text: "The lambda still holds the old activity and will call that one"
+    why: "`showErrorDialog()` belongs to the activity, so the lambda captured it. Expose the error as state, and the new activity reads it."
+  wrong:
+    - text: "Nothing is wrong, because a lambda isn't a `Context` or a `View`"
+      why: "The type looks harmless, but a lambda holds everything it captures. Here that is the whole activity."
+    - text: "The lambda is cleared on rotation, so the error is never shown"
+      why: "The ViewModel is carried to the new activity with all its properties. Nothing clears the lambda."
+    - text: "The app crashes, because a lambda can't be saved in the `Bundle`"
+      why: "A ViewModel stays in memory during a rotation and isn't written to a `Bundle`. Only saved state is."
+
+- performance/startup-performance-and-baseline-profiles: "Walk me through how you would find where cold start time goes."
+  points:
+    - "Record a Perfetto trace of a cold start, on a release build and a mid-range device"
+    - "On the main thread, look at `bindApplication`, `activityStart`, `activityResume` and the first frame"
+    - "Check the thread state of each long slice first"
+    - "Running means CPU work, sleeping means it waits for a lock, a binder call or the disk"
+    - "A lot of JIT compiling points to a missing or poor Baseline Profile"
+  ask: "In a cold start trace, `bindApplication` takes 900 ms, and the main thread is in the state Sleeping for most of it. What do you look for?"
+  right:
+    text: "What it waits for: a lock, a binder call or the result of another thread"
+    why: "A sleeping thread uses no CPU. Faster code doesn't help here, you have to remove the wait."
+  wrong:
+    - text: "Which of your functions is slow, with custom trace sections around them"
+      why: "That is the next step when the state is Running. Here the thread isn't computing anything."
+    - text: "Which hot methods the Baseline Profile misses, so they run uncompiled"
+      why: "Uncompiled code is slow, but it runs, so the state would be Running. Look at the JIT thread for this problem."
+    - text: "Which other threads take the CPU cores, so the main thread has to queue"
+      why: "A thread that waits for a free core is in the state Runnable, not Sleeping."
+
+- kotlin-language/classes-objects-data-sealed-and-value-classes: "Sealed class, sealed interface or enum?"
+  points:
+    - "Enum for a fixed set of values that all have the same shape"
+    - "Sealed type when the cases carry different data, like `Content(items)` and `Error(message)`"
+    - "All three give an exhaustive `when`"
+    - "Sealed interface by default: a case can extend another class and belong to several hierarchies"
+    - "Direct subtypes must be in the same module and package"
+  ask: "The core module has `sealed interface PaymentMethod`. A feature module wants to add its own `GiftCard : PaymentMethod`. What happens?"
+  right:
+    text: "It doesn't compile, because a direct subtype must be in the same module"
+    why: "The same package is required too. The declaring module owns the full list, and that is what makes `when` exhaustive."
+  wrong:
+    - text: "It compiles, because only sealed classes are closed, not interfaces"
+      why: "A sealed interface has the same rule as a sealed class. The interface only gives a case more freedom in what else it extends."
+    - text: "It compiles if `GiftCard` uses the same package name as `PaymentMethod`"
+      why: "The same package is needed, but it isn't enough. The subtype must be compiled in the same module too."
+    - text: "It compiles, but every `when` over the type then needs an `else` branch"
+      why: "That is how an open interface behaves. A sealed one never lets an unknown case in, so `else` isn't needed."
+
+- jetpack-libraries/room-database: "Walk me through Room migrations. What happens on open when the version changes?"
+  points:
+    - "Room compares the stored version and identity hash with the ones in the code"
+    - "It finds a path of migrations and runs them in one transaction"
+    - "Then it checks each table against the expected schema, and a mismatch throws"
+    - "No path and no destructive fallback means a crash on open"
+    - "Auto migrations cover additions, renames and deletions need an `AutoMigrationSpec`"
+  ask: "You rename the property `title` to `headline` in a Room entity, raise the version to 4 and add only `AutoMigration(from = 3, to = 4)`. What happens?"
+  right:
+    text: "The build fails, because Room can't tell a rename from a delete and an add"
+    why: "Room asks for an `AutoMigrationSpec` with `@RenameColumn`, or `@DeleteColumn` if you do want the data gone."
+  wrong:
+    - text: "The build passes, and the app crashes on open because no migration path exists"
+      why: "That is what happens without any migration from 3 to 4. Here the problem is found when Room compares the schemas at build time."
+    - text: "Room sees a column of the same type and renames it, so the data is kept"
+      why: "Room never guesses a rename. You have to name the old and the new column in an `AutoMigrationSpec`."
+    - text: "Room drops `title` and adds an empty `headline`, so the titles are lost"
+      why: "Room doesn't delete data without being told. It stops and asks you what you meant."
+
+- senior-behavioral/senior-engineering-questions: "Compose or Views for a team in 2026, and what is your migration policy?"
+  points:
+    - "Compose is the default for new screens, written down once as a decision"
+    - "Views only get critical fixes now, and new platform work lands in Compose"
+    - "An old screen moves when it changes a lot anyway, or when users have a reason"
+    - "Interop is planned: `ComposeView` in fragments, `AndroidView` for SDKs with only Views"
+    - "`ViewModel`s don't know which toolkit draws them"
+  ask: "During your migration, a fragment shows its new Compose content in a `ComposeView`. When should this composition be disposed?"
+  right:
+    text: "When the fragment's view is destroyed"
+    why: "That is `DisposeOnViewTreeLifecycleDestroyed`. The Compose state then lives exactly as long as the fragment's view."
+  wrong:
+    - text: "When the `ComposeView` is detached from its window"
+      why: "This is the default outside of lists. A fragment's view can be detached during a transition while it is still alive, and then `remember` state is lost."
+    - text: "When the fragment itself is destroyed"
+      why: "On the back stack, the view goes and the fragment stays. The old composition would stay in memory with it."
+    - text: "When the fragment's `ViewModel` is cleared"
+      why: "The `ViewModel` outlives the view, even on rotation. The composition would hold on to an old activity."
+
+- concurrency/threads-looper-handler-and-the-main-thread: "Explain Looper, MessageQueue, Handler and Message, and how they work together."
+  points:
+    - "One Looper per thread takes messages from its MessageQueue in a loop"
+    - "A Handler belongs to one Looper and puts messages or Runnables in its queue"
+    - "The work runs on the Looper's thread, not on the thread that posted it"
+    - "One message at a time, ordered by the time each is due"
+    - "The Looper thread sleeps when nothing is due"
+  ask: "The main thread is in the middle of a 300 ms layout. A background thread calls `mainHandler.post { showResult() }`. Where and when does the block run?"
+  right:
+    text: "On the main thread, after the layout and any earlier messages"
+    why: "The Looper takes one message at a time, in order of the time they are due. The posting thread only adds to the queue."
+  wrong:
+    - text: "On the main thread at once, because `post` interrupts the layout"
+      why: "Nothing interrupts a running message. This is why one slow message delays everything behind it."
+    - text: "On the background thread, because that is where `post` was called"
+      why: "The Handler's Looper decides the thread, not the caller. This Handler belongs to the main Looper."
+    - text: "On the main thread, at the start of the next frame after the layout"
+      why: "Only frame callbacks wait for the next frame, such as `postOnAnimation`. A posted block runs as soon as its turn comes."
+
+- system-design/system-design-framework: "Draw the client architecture you would start from."
+  points:
+    - "An `app` module that joins everything and hosts navigation"
+    - "Feature modules, split into `api` and `impl`, that never depend on another `impl`"
+    - "Core modules for domain, data, database, network and design system"
+    - "Room as the single source of truth, with repositories that expose `Flow`s"
+    - "An outbox that a unique worker sends, and platform services behind interfaces"
+
+- architecture-patterns/clean-architecture-and-modern-app-architecture: "What does \"single source of truth\" mean in the data layer?"
+  points:
+    - "Each piece of data has one owner that may change it, and all others read from it"
+    - "In an offline-first app the owner is the local database"
+    - "The network writes into Room, and the UI observes Room"
+    - "A write changes the source, and the stream brings the change to each screen"
+    - "It prevents two screens from showing different values for the same thing"
+  ask: "A user likes an article on the detail screen, but the list still shows it without the like. Both screens hold their own copy, loaded from Room. Which fix also works for screens you add later?"
+  right:
+    text: "Write the like to Room, and let each screen observe Room"
+    why: "Room is then the only owner. Any screen that observes the article gets the change without extra code."
+  wrong:
+    - text: "Send the like through a shared event flow, and let each screen update its copy"
+      why: "The copies stay, and each new screen has to handle each event. One that misses it is wrong again."
+    - text: "Keep the articles in an activity-scoped `ViewModel` that both screens share"
+      why: "Now memory and Room both claim to be right. A sync or a worker that writes to Room doesn't reach the screens."
+    - text: "Load the list from Room again each time it comes to the front"
+      why: "It repairs this case but not two panes side by side, or a sync that runs while the list is open."
+
+- senior-behavioral/ai-in-android-work: "How do you use AI coding tools in your work, and how do you check what they write?"
+  points:
+    - "You use them for work with a clear finish, and name one real example"
+    - "The tool must compile, test and lint before you look at the result"
+    - "You read the diff like a colleague's, with lifecycle, Gradle files and permissions first"
+    - "You test a minified build when JSON or reflection changed"
+    - "It gets no signing key, and you don't merge what you can't explain"
+
+- jetpack-compose/recomposition-stability-and-skipping: "Why is `List<T>` treated as unstable, and what should you do about it?"
+  points:
+    - "`List` is only a read-only interface, and an `ArrayList` behind it can still change"
+    - "With strong skipping it's compared by instance, so the same instance is skipped"
+    - "It's a problem only when each update makes a new but equal list"
+    - "First fix: keep the same instance and don't map unchanged data again"
+    - "`ImmutableList` or a wrapper only when a measurement shows a gain"
+  ask: "A clock field in your `UiState` changes every second. Each time, the ViewModel maps `rows` again, to a new but equal `List<Row>`, and the whole `Rows(rows)` recomposes. What helps?"
+  right:
+    text: "Map the rows only when the data changes, so that the instance stays the same"
+    why: "A `List` is compared with `===`. The same instance is enough for a skip, without any new types."
+  wrong:
+    - text: "Pass `rows.toList()` to the composable, because Compose trusts a fresh copy"
+      why: "A copy is a new instance each time, so it causes the very recomposition that you want to avoid."
+    - text: "Mark `Row` as `@Immutable`, because a list of stable items is stable too"
+      why: "It makes the single rows easier to skip. The `List` around them is still an interface, and so still unstable."
+    - text: "Turn on strong skipping, because it compares lists with `equals`"
+      why: "It's on by default since Kotlin 2.0.20, and it compares unstable parameters with `===`, not with `equals`."
+
+- jetpack-compose/compose-mental-model-and-runtime: "What are the three phases of a Compose frame, and why does it matter which phase reads state?"
+  points:
+    - "Composition decides what to show"
+    - "Layout measures and places it, and drawing draws it"
+    - "A state change restarts only the phase that read the state, and those after it"
+    - "`Modifier.offset { }` reads in layout, `drawBehind { }` and `graphicsLayer { }` in drawing"
+    - "Read values that change every frame as late as possible"
+  ask: "A chart reads the state `progress.value` only inside `Modifier.drawBehind { ... }`. The value changes on every frame. Which work does Compose repeat for the chart?"
+  right:
+    text: "Only the drawing, because this is the phase that reads the value"
+    why: "A change restarts the phase that read the state and what comes after it, and drawing is the last one. So it's a cheap place for a value that changes all the time."
+  wrong:
+    - text: "Composition, layout and drawing, because each state change starts a recomposition"
+      why: "Only a read during composition starts a recomposition. Here the composable function isn't called again."
+    - text: "Layout and drawing, because the chart is measured again before it's drawn"
+      why: "Nothing in layout has read the value. A read in the lambda of `Modifier.offset { }` would restart layout."
+    - text: "Composition and drawing, because the lambda has to be created with the new value"
+      why: "The lambda stays the same. It holds the state object, and reads the current value each time it draws."
+
+- jetpack-libraries/viewmodel-and-savedstatehandle: "When exactly is a ViewModel cleared?"
+  points:
+    - "When its owner is gone for good, not on a configuration change"
+    - "Activity: when it is destroyed because it finishes"
+    - "Fragment: when it is removed, not when only its view is destroyed on the back stack"
+    - "Navigation entry: when it is popped off the back stack"
+    - "On clear, `viewModelScope` is cancelled first, and `onCleared()` runs last"
+  ask: "You keep a text draft in a `ViewModel`. `onCleared()` writes it to disk with a blocking call. Some drafts are lost. When does that happen?"
+  right:
+    text: "When the system kills the process in the background"
+    why: "The process just ends and `onCleared()` isn't called. Save the draft while the user types, or in `SavedStateHandle`."
+  wrong:
+    - text: "When the user rotates the phone while typing"
+      why: "The `ViewModel` survives a rotation. It isn't cleared, and the draft is still in memory."
+    - text: "When the fragment goes on the back stack and its view is destroyed"
+      why: "Only the view is gone. The fragment and its `ViewModel` stay, so the draft is there when the user returns."
+    - text: "When the user goes back and the activity finishes"
+      why: "This is the normal case for clearing: the owner is gone for good, and `onCleared()` runs."
+
+- jetpack-libraries/viewmodel-and-savedstatehandle: "How do you scope ViewModels, and how do you share one between screens?"
+  points:
+    - "The scope is the owner whose store you use: a fragment, an activity, a navigation entry"
+    - "In Compose, `viewModel()` and `hiltViewModel()` use the current navigation entry by default"
+    - "To share in a flow, pass the back stack entry of the parent graph"
+    - "Pick the narrowest scope that covers the data's lifetime"
+    - "In a single-activity app, activity scope lives almost as long as the app and leaks state between flows"
+  ask: "Three checkout screens in Navigation Compose must share one `ViewModel`. When the user leaves the checkout, it must be gone. How do you get it?"
+  right:
+    text: "With `hiltViewModel()` on the back stack entry of the checkout graph"
+    why: "The entry lives as long as the flow. When the graph is popped, the `ViewModel` is cleared with it."
+  wrong:
+    - text: "With `hiltViewModel()` in each screen, which returns the same instance"
+      why: "By default the owner is the screen's own navigation entry, so each of the three screens gets its own instance."
+    - text: "With the activity as the owner, because it is the only one that all screens have"
+      why: "All screens see it, but it stays after the checkout. The next order starts with the state of the last one."
+    - text: "With `@Singleton` state that the last screen clears when the order is placed"
+      why: "If the user leaves in the middle, nobody clears it. The graph's entry does this for you."
+
+- android-fundamentals/activity-lifecycle-tasks-and-back-stack: "Activity A starts activity B. What is the exact order of callbacks, and then when the user presses back?"
+  points:
+    - "Start: A `onPause`, then B `onCreate`, `onStart`, `onResume`, then A `onStop`"
+    - "Back: B `onPause`, then A `onRestart`, `onStart`, `onResume`, then B `onStop`, `onDestroy`"
+    - "Slow work in A's `onPause` delays B"
+    - "If B is translucent, A only gets `onPause`, not `onStop`"
+  ask: "Activity A opens activity B. B does almost nothing in its own callbacks, but it appears half a second late. A saves a file on the main thread in one of its callbacks. Which one?"
+  right:
+    text: "`onPause`, because B isn't created until A's `onPause` has returned"
+    why: "The system lets the old screen pause first. Keep `onPause` short, and save the file on a background thread."
+  wrong:
+    - text: "`onStop`, because A has to be stopped before B can take its place"
+      why: "A stops only after B has been created and resumed, so slow work there can't delay B's start."
+    - text: "`onSaveInstanceState`, because the state is saved before B opens"
+      why: "The state is saved when A stops. B has already been created and resumed by then."
+    - text: "`onDestroy`, because A is taken apart when B covers it"
+      why: "A isn't destroyed here. It's only stopped and stays in the back stack, so that the user can return to it."
+
+- android-fundamentals/activity-lifecycle-tasks-and-back-stack: "Compare the launch modes."
+  points:
+    - "`standard` makes a new instance every time"
+    - "`singleTop` reuses the instance only when it's already on top, and calls `onNewIntent`"
+    - "`singleTask` keeps one instance and destroys the activities above it"
+    - "`singleInstance` is alone in its task"
+    - "For a single-activity app: `singleTop`, so a deep link reaches the running instance"
+  ask: "`MainActivity` is on screen. The user taps your notification and gets a second `MainActivity` on top of the first. Which change fixes it and still opens the right content?"
+  right:
+    text: "`singleTop`, and read the notification's intent in `onNewIntent`"
+    why: "The activity is already on top, so the system reuses it and passes the new intent to that instance."
+  wrong:
+    - text: "`singleTask`, and read the notification's intent in `onCreate`"
+      why: "The second copy is gone, but so is the content: the existing instance gets `onNewIntent`, not `onCreate`."
+    - text: "`singleInstance`, because only this mode guarantees one single copy"
+      why: "`singleTask` guarantees one too. `singleInstance` also puts the activity alone in its task, so screens it opens land in another task."
+    - text: "`standard` with `FLAG_ACTIVITY_NEW_TASK`, which reuses the running task"
+      why: "It brings the task to the front, but a `standard` activity is still created again on top of it."
+
+- android-fundamentals/fragments-lifecycle-and-transactions: "Why does a fragment have a `viewLifecycleOwner`, and when do you use it?"
+  points:
+    - "A fragment and its view have different lifetimes"
+    - "On the back stack the view is destroyed, while the fragment instance stays"
+    - "Everything that touches views is tied to `viewLifecycleOwner`"
+    - "With `this` as the owner, each return adds one more observer"
+    - "`this` is fine for work in `onCreate` that doesn't touch views"
+  ask: "A fragment calls `viewModel.items.observe(this) { ... }` in `onViewCreated`. The user opens a detail screen and returns, twice. Now each update runs the observer three times. Why?"
+  right:
+    text: "The fragment itself was never destroyed, so the old observers are still active"
+    why: "Only its view was destroyed. With `viewLifecycleOwner` each observer is removed together with the view it updates."
+  wrong:
+    - text: "The ViewModel was created again on each return, so there are three sources"
+      why: "The fragment's ViewModel stays while the fragment is on the back stack. There is one source with three observers."
+    - text: "`LiveData` keeps earlier values and sends all of them to the new view"
+      why: "`LiveData` keeps only the latest value. A new observer gets that one once, not a history."
+    - text: "The old views are still attached, and each of them observes the data"
+      why: "The old views were removed. The observers are what stayed, and they still write to those dead views."
+
+- jetpack-compose/side-effects-and-effect-handlers: "What do the keys of an effect do, and how do you choose them?"
+  points:
+    - "Keys are compared with `equals` on each recomposition"
+    - "A changed key stops the effect and starts it again"
+    - "Every value that should restart the effect is a key"
+    - "A value that must be fresh without a restart goes through `rememberUpdatedState`"
+    - "`Unit` only when the effect depends on nothing that changes"
+  ask: "`LaunchedEffect(uiState) { viewModel.loadDetails(uiState.itemId) }` calls a suspend function. A timer in `uiState` ticks each second, and the details never finish loading. The item can change while the screen is open. What is the fix?"
+  right:
+    text: "Use `uiState.itemId` as the key, so that a tick doesn't restart it"
+    why: "The effect depends on the ID alone. A tick leaves the load running, and a new item starts a new load."
+  wrong:
+    - text: "Use `Unit` as the key, so that the effect runs once per screen"
+      why: "The ticks no longer disturb it, but the effect also stays with the first item when the ID changes."
+    - text: "Read `uiState` with `rememberUpdatedState`, and use `Unit` as the key"
+      why: "That gives a running effect fresh values, but nothing starts a new load when the item changes."
+    - text: "Start it with `rememberCoroutineScope().launch` in the body, without keys"
+      why: "The body runs on each recomposition, so every tick would start one more request."
+
+- jetpack-compose/side-effects-and-effect-handlers: "When do you use `rememberUpdatedState`?"
+  points:
+    - "When a long effect needs the latest value but must not restart"
+    - "Typical case: a callback that is used after a delay or in a listener"
+    - "Without it, the effect keeps the value from when it started"
+    - "Inside, it's a remembered state object that gets the new value on each recomposition"
+  ask: "`LaunchedEffect(Unit) { delay(3_000); onTimeout() }`. After one second the parent passes a different `onTimeout`. The new one must be called, still after three seconds in total. What do you change?"
+  right:
+    text: "Wrap `onTimeout` in `rememberUpdatedState`, and call that in the effect"
+    why: "The effect holds a state object that never changes, and reads the newest lambda from it when the delay is over."
+  wrong:
+    - text: "Use `onTimeout` as the key, so the running effect gets the new lambda"
+      why: "A new key doesn't update the effect, it starts it again. The three seconds would begin from zero."
+    - text: "Wrap `onTimeout` in `remember(onTimeout)`, and call that in the effect"
+      why: "The body gets the new lambda, but the running effect has already captured the old one."
+    - text: "Nothing, because an effect always sees the current parameters"
+      why: "The effect's lambda captured the parameters when it started. With `Unit` as the key, it keeps them."
+
+- jetpack-compose/side-effects-and-effect-handlers: "Explain `DisposableEffect` and when it is the right choice."
+  points:
+    - "It runs a setup, and `onDispose` cleans up"
+    - "The cleanup runs when a key changes and when it leaves the composition"
+    - "For registrations that don't suspend, such as listeners and receivers"
+    - "Not when it should stop in the background: use `LifecycleStartEffect` there"
+  ask: "A compass screen registers a sensor listener in `DisposableEffect(Unit)` and removes it in `onDispose`. The user presses Home, and the listener is still registered. Why?"
+  right:
+    text: "The screen is still in the composition, so `onDispose` hasn't been called"
+    why: "Home stops the activity but doesn't remove the UI. `LifecycleStartEffect` cleans up when the screen stops."
+  wrong:
+    - text: "With `Unit` as the key, `onDispose` is never called for this effect"
+      why: "The key only controls restarts. When the composable leaves the composition, `onDispose` runs with any key."
+    - text: "`onDispose` waits for the next frame, and none is drawn in the background"
+      why: "No cleanup is waiting here. The composable hasn't left the composition, so there is nothing to clean up yet."
+    - text: "`onDispose` ran, but a recomposition then registered the listener again"
+      why: "A recomposition with the same key leaves the effect alone. It neither cleans up nor registers again."
+
+- concurrency/coroutines-under-the-hood: "What does the `suspend` keyword actually do?"
+  points:
+    - "The compiler adds a hidden `Continuation` parameter"
+    - "The function returns its result or the marker `COROUTINE_SUSPENDED`"
+    - "With suspension points it becomes a state machine that stores its step and locals"
+    - "It doesn't create or switch threads by itself"
+    - "It can only be called from another suspend function or a coroutine builder"
+  ask: "A function parses 5 MB of JSON in plain Kotlin. You add `suspend` to it, change nothing else, and call it in `viewModelScope.launch`. What happens to the UI?"
+  right:
+    text: "It freezes during the parsing, because nothing in the function suspends"
+    why: "`suspend` only allows a function to give up its thread. This one never does, so it needs `withContext(Dispatchers.Default)`."
+  wrong:
+    - text: "It stays smooth, because suspend functions run on `Dispatchers.Default`"
+      why: "The keyword picks no dispatcher. The function runs where its caller runs, and `viewModelScope` is on the main thread."
+    - text: "It stays smooth, because calling a suspend function frees the thread"
+      why: "The thread is free only when a function really suspends, for example in `delay`. A call alone doesn't do that."
+    - text: "It stutters, because the compiler cuts the function into short steps"
+      why: "The state machine has steps only between suspension points. There are none here, so the parsing is one long block."
+
+- concurrency/jobs-cancellation-and-timeouts: "Why must you never swallow `CancellationException`? What happens if you do?"
+  points:
+    - "The job stays cancelled, but the code after the catch still runs"
+    - "So it can update a closed screen or write data that nobody wants"
+    - "In a retry loop it never ends, because each suspending call throws again at once"
+    - "Catch specific exceptions, or rethrow `CancellationException`"
+    - "`runCatching` around a suspend call has the same problem"
+  ask: "`while (true) { try { poll(); delay(5_000) } catch (e: Exception) { log(e) } }` runs in `viewModelScope`. The user leaves the screen. What does the loop do?"
+  right:
+    text: "It spins without a pause and freezes the main thread"
+    why: "Each suspending call throws `CancellationException` at once, and the catch swallows it. So nothing ever waits again."
+  wrong:
+    - text: "It ends at the next `delay`, because cancellation can't be caught"
+      why: "`CancellationException` is a normal exception, and `catch (e: Exception)` takes it like any other. Rethrow it to end the loop."
+    - text: "It goes on polling every five seconds, with no screen to show it"
+      why: "The five seconds are gone: in a cancelled job, `delay` throws right away and doesn't wait."
+    - text: "It logs the exception once and ends, because the job is cancelled"
+      why: "A cancelled job doesn't stop its code. The coroutine ends only when the exception gets out of the loop."
+
+- concurrency/exception-handling-and-supervision: "Why doesn't a try/catch around `launch` catch its exception?"
+  points:
+    - "`launch` returns at once, so the `try` block is over when the body fails"
+    - "The exception belongs to the new coroutine and goes to its Job"
+    - "Put the `try` inside the coroutine, around the call that fails"
+    - "Or call the function directly, or use `coroutineScope` and catch around that"
+  ask: "`try { viewModelScope.launch { api.load() } } catch (e: IOException) { showError() }`. The request fails after a second, and the app crashes. Why doesn't the `catch` run?"
+  right:
+    text: "`launch` had already returned, so the `try` block was over by then"
+    why: "The failure belongs to the new coroutine and never travels through this code. Move the `try` inside `launch`."
+  wrong:
+    - text: "`launch` wraps the error in a `CancellationException`, so the type doesn't match"
+      why: "The type isn't changed: the crash shows the `IOException`. Even `catch (e: Throwable)` wouldn't see it here."
+    - text: "The request fails on another thread, and `catch` only sees its own thread"
+      why: "The thread doesn't decide. The coroutine resumes on Main here, and with `withContext` a `catch` works across threads."
+    - text: "The error is stored in the `Job` and is only thrown when you call `join()`"
+      why: "`join()` never throws the failure of the job. Storing the error for later is what `async` does, for `await()`."
+
+- concurrency/exception-handling-and-supervision: "What happens when a coroutine launched in `viewModelScope` throws an unhandled exception?"
+  points:
+    - "The app crashes, because `viewModelScope` has no exception handler"
+    - "Its `SupervisorJob` means the other coroutines and the scope aren't cancelled"
+    - "Expected errors are caught inside the coroutine and become UI state"
+    - "A crash for an unexpected error is a sensible default, because it makes the bug visible"
+  ask: "`viewModelScope.launch(handler) { save() }` fails, and your `CoroutineExceptionHandler` logs the error. Then the user taps Refresh, which launches in the same scope. What happens?"
+  right:
+    text: "It runs, because the scope's `SupervisorJob` isn't cancelled by a failed child"
+    why: "With a plain `Job()`, the failure would cancel the scope and every later `launch` would do nothing, handler or not."
+  wrong:
+    - text: "It runs, because the handler dealt with the error and so kept the scope alive"
+      why: "A handler can't save a scope. With a plain `Job()` the handler would log the error too, and the scope would still be dead."
+    - text: "Nothing, because the failed coroutine has cancelled the scope and its children"
+      why: "That is what happens in a scope with a plain `Job()`. `viewModelScope` uses a `SupervisorJob`."
+    - text: "It throws an `IllegalStateException`, because the scope has already failed"
+      why: "The scope hasn't failed. And in a cancelled scope, `launch` doesn't throw: it silently does nothing."
+
+- concurrency/builders-scopes-and-structured-concurrency: "Why is `GlobalScope` discouraged, and what do you use instead?"
+  points:
+    - "Its coroutines have no owner, so nothing cancels them when a screen closes or the user logs out"
+    - "Tests can't replace it or wait for its work"
+    - "Screen work goes in `viewModelScope` or `lifecycleScope`"
+    - "App-wide work goes in an injected application scope with a `SupervisorJob`"
+    - "Work that must survive process death goes to WorkManager"
+  ask: "In review you ask for an injected application scope in place of `GlobalScope`. A colleague says: \"Both live as long as the app, so what do we gain?\""
+  right:
+    text: "Tests can pass in their own scope and wait for the work to finish"
+    why: "It's also a place for a shared `CoroutineExceptionHandler`, and you can cancel it. `GlobalScope` offers none of that."
+  wrong:
+    - text: "Its coroutines go on after process death, which `GlobalScope` can't do"
+      why: "No coroutine survives the end of its process, whatever its scope. For that you need WorkManager."
+    - text: "Its coroutines are cancelled when the screen that started them closes"
+      why: "That is `viewModelScope`. An application scope is there for work that should go on after the screen is gone."
+    - text: "Its `SupervisorJob` stops a failed coroutine from crashing the app"
+      why: "`SupervisorJob` protects the other coroutines. An uncaught exception still crashes the app if no handler is installed."
+
+- concurrency/dispatchers-and-thread-switching: "Should you wrap Retrofit or Room suspend calls in `withContext(Dispatchers.IO)`?"
+  points:
+    - "No, both are main-safe already"
+    - "Retrofit suspends while OkHttp's own threads do the request"
+    - "Room runs suspend DAO functions on its own executor"
+    - "The wrap costs extra thread switches and suggests that suspend functions may block"
+    - "Switch for heavy work on the result, such as mapping thousands of rows"
+  ask: "You remove `withContext(Dispatchers.IO)` around a suspend `@GET` call of a Retrofit API in a ViewModel. What changes for the main thread?"
+  right:
+    text: "Nothing, because the call already ran on OkHttp's own threads"
+    why: "Retrofit suspends until OkHttp has the answer. You only saved two thread switches."
+  wrong:
+    - text: "It now blocks on the request, because `viewModelScope` runs on Main"
+      why: "The coroutine does start on Main, but it suspends there and doesn't block. Only `Call.execute()` would block."
+    - text: "It now parses the JSON, because the coroutine resumes on Main"
+      why: "Retrofit converts the body on OkHttp's thread, before the coroutine resumes. Main gets the finished object."
+    - text: "It now throws `NetworkOnMainThreadException` on the first request"
+      why: "That exception is for network calls made on the main thread itself. Here the socket work is on an OkHttp thread."
+
+- concurrency/dispatchers-and-thread-switching: "What is main-safety, and who owns the dispatcher switch?"
+  points:
+    - "Main-safe means: safe to call from the main thread without blocking it"
+    - "Every suspend function should be main-safe"
+    - "The class that does the blocking work switches, with `withContext` inside"
+    - "It knows what blocks, and callers shouldn't have to guess"
+  ask: "`suspend fun loadConfig()` in a data source reads a file with blocking calls. Four ViewModels use it through a repository. Where does `withContext(io)` go?"
+  right:
+    text: "In `loadConfig()` itself, because that is the code that knows it blocks"
+    why: "One switch protects all callers, and nobody above has to know that a file is involved."
+  wrong:
+    - text: "In each ViewModel, because the caller knows which thread it's on"
+      why: "Then four places must know that the data source blocks, and the fifth caller will forget the switch."
+    - text: "In the repository, because threads are a task for the middle layer"
+      why: "It would work until someone calls the data source directly. The switch belongs next to the blocking call."
+    - text: "Nowhere, because a suspend function never blocks the calling thread"
+      why: "That is the convention, not a guarantee. It's only true if the author of the function makes the switch."
+
+- jetpack-compose/state-snapshots-and-state-hoisting: "What does `derivedStateOf` do, and when is it the wrong tool?"
+  points:
+    - "It computes a value from other state and tells its readers only when the result changes"
+    - "Right when the input changes often and the result seldom, such as \"scrolled past item 3\""
+    - "Wrong when the result changes as often as the input"
+    - "A normal parameter inside it must be a key of `remember`, or it stays old"
+  ask: "`val showTop = listState.firstVisibleItemIndex > 3` stands in the body of a screen and shows a \"To top\" button. The screen recomposes for each item that scrolls past. What do you use for `showTop`?"
+  right:
+    text: "`remember { derivedStateOf { ... } }`, as it reports only a changed result"
+    why: "The index changes with every item, but the result changes only when the index passes 3. The screen now reads the result and not the index."
+  wrong:
+    - text: "`remember(listState.firstVisibleItemIndex) { ... }`, as the result is then cached"
+      why: "Composition still reads the index to compare the key, so each new index recomposes the screen as before."
+    - text: "`rememberUpdatedState(...)`, as it passes on a value only when it's different"
+      why: "Its argument is calculated in the body, so composition still reads the index. It's made for effects that need the latest value."
+    - text: "A `LaunchedEffect` with the index as key that sets a state, as effects run later"
+      why: "The effect runs later, but its key is read in the body. So the screen still recomposes for each new index."
+
+- jetpack-compose/lazy-lists-and-scrolling-performance: "Why do keys matter in lazy lists, and what makes a good key?"
+  points:
+    - "Without a key, an item's identity is its index"
+    - "After an insert, `remember` state then shows on the wrong row and the scroll position jumps"
+    - "With keys, state, animations and scroll position follow the data"
+    - "A good key is unique and stable, such as a database ID, not a content hash"
+    - "It must fit in a `Bundle`, and duplicate keys crash"
+  ask: "A list of posts uses `key = { it.hashCode() }`, and `Post` is a data class. The user expands a post and then likes it, and the post collapses. Why?"
+  right:
+    text: "The like changes the hash, so Compose treats the post as a new item"
+    why: "The state was stored under the old key. A database or server ID stays the same when the content changes."
+  wrong:
+    - text: "The expanded state is in `remember`, and only `rememberSaveable` survives an update of the list"
+      why: "`remember` survives an update as long as the key stays the same. With a new key, `rememberSaveable` starts again too."
+    - text: "The like creates a new list, so all rows lose their state and start again"
+      why: "A new list is normal. Rows are matched by key, so a row with the same key keeps its state."
+    - text: "A hash can't be stored in a `Bundle`, so the row's state is dropped"
+      why: "A hash is an `Int`, and that fits in a `Bundle`. A key of a type that doesn't fit crashes, it isn't dropped silently."
+
+- jetpack-compose/layout-phases-modifiers-and-custom-layouts: "Why does modifier order matter? Give concrete examples."
+  points:
+    - "A chain is a list of wrappers, read from outside to inside: each one affects what comes after it"
+    - "`background` before `padding` colours the padding, after it doesn't"
+    - "`clickable` before `padding` makes the padding tappable"
+    - "`clip` only shapes what comes later, so `background(Red).clip(CircleShape)` stays a square"
+    - "`fillMaxSize().size(50.dp)` is full size, because the constraints are already fixed"
+  ask: "A card uses `Modifier.clickable { open() }.clip(RoundedCornerShape(16.dp))`. When you press it, the ripple shows square corners. What do you change?"
+  right:
+    text: "Put `clip` before `clickable`, so the ripple is drawn inside the shape"
+    why: "A clip only affects the modifiers after it. In front of `clickable`, it cuts the ripple too."
+  wrong:
+    - text: "Add a `background` with the same shape after `clickable`, so the ripple follows it"
+      why: "The shape of `background` only shapes its own colour. The ripple belongs to `clickable` and doesn't look at it."
+    - text: "Add `clipToBounds()` at the end, so nothing is drawn outside"
+      why: "It comes after `clickable`, so the ripple isn't clipped. It also cuts to the rectangle, not to rounded corners."
+    - text: "Put `padding` before `clickable`, so the ripple stays away from the corners"
+      why: "The ripple gets smaller, but it is still a rectangle. And taps on the padding no longer count."
+
+- build-and-modularization/r8-shrinking-and-app-size: "Your app crashes only in release after enabling R8. How do you debug it?"
+  points:
+    - "Read the retraced stack trace: a missing class, method or field points to a missing keep rule"
+    - "`usage.txt` shows what was removed, `mapping.txt` shows what was renamed"
+    - "Reproduce it locally with a minified build signed with the debug key"
+    - "Write the narrowest rule that fixes it, or update the library"
+    - "Test that path on a minified build, so it doesn't come back"
+  ask: "After you turn on R8, a JSON parser that uses reflection returns objects with empty fields. Debug builds are fine. Which fix is best?"
+  right:
+    text: "A keep rule for the fields of the parsed models"
+    why: "R8 can't see reflection, so it renamed or removed the fields. A narrow rule saves them and lets R8 shrink the rest."
+  wrong:
+    - text: "A keep rule for the whole package of the app"
+      why: "The bug goes away, but so does most of what R8 does for your own code. The next reader can't see what needed the rule."
+    - text: "`-dontobfuscate`, so all fields keep their names"
+      why: "R8 can still remove fields that look unused. You also give up renaming in the whole app for a few models."
+    - text: "`-dontwarn` for the package of the parser"
+      why: "It only hides messages about missing classes in the build. It keeps nothing, so the fields stay empty."
+
+- performance/jank-rendering-and-anrs: "Walk me through reading an ANR trace."
+  points:
+    - "Start with the ANR type and the time, which tell you what timed out"
+    - "Then read the main thread's stack"
+    - "`Blocked`: find the thread that holds the lock and see what it does"
+    - "`BinderProxy.transactNative`: a call to another process, so move or cache it"
+    - "Group many reports by signature, because one trace can mislead"
+  ask: "A tap got no answer for 5 seconds, and the system reported an ANR. In the trace, the main thread sits in `nativePollOnce`. What does that tell you?"
+  right:
+    text: "The thread was idle at that moment, so its stack doesn't show the cause"
+    why: "It waits for its next message. Often the slow work ended just before the dump. Look at CPU usage, the other threads and your breadcrumbs."
+  wrong:
+    - text: "The thread is stuck in a slow function of a native library"
+      why: "The name sounds like it, but this is the normal idle state of the main looper. A slow library shows its own frames."
+    - text: "The thread waits for a lock that another thread holds"
+      why: "Then the trace says `Blocked` and `waiting to lock`, with the number of the thread that holds it."
+    - text: "The ANR is a fault of the system, so you can ignore the report"
+      why: "An overloaded system is one possible cause. But your own slow work may have ended just before the trace, so keep looking."
+
+- view-system/recyclerview-diffutil-and-lists: "How does DiffUtil work, and what is its complexity?"
+  points:
+    - "It finds the shortest list of inserts and removes between the old and the new list"
+    - "It uses Myers' algorithm: O(N + D²) time, where D is the number of edits"
+    - "Finding moves is an extra pass, which you can turn off"
+    - "`areItemsTheSame` checks identity, `areContentsTheSame` checks what is shown"
+    - "Large lists need a background thread, because it runs synchronously"
+  ask: "In a `DiffUtil.ItemCallback<Post>`, `areItemsTheSame` returns `old == new`, and `Post` is a data class. The user likes a post. What happens to its row?"
+  right:
+    text: "It's removed and a new row is inserted, as if it were another post"
+    why: "The like changed the object, so the identity check fails. Compare `old.id == new.id` there."
+  wrong:
+    - text: "It's updated in place, because `areContentsTheSame` sees the like"
+      why: "`areContentsTheSame` is only asked for two items that `areItemsTheSame` has already matched. That fails here."
+    - text: "It stays as it was, because the post is still at the same position"
+      why: "`DiffUtil` compares items through your callback. An equal position alone doesn't make two items the same."
+    - text: "It's redrawn with all others, as after `notifyDataSetChanged()`"
+      why: "The other posts still equal their old versions, so they are matched and stay untouched."
+
+- android-fundamentals/intents-deep-links-and-app-links: "What is a PendingIntent and why is it dangerous to get wrong?"
+  points:
+    - "A token that lets another app or the system run an intent later"
+    - "It runs as your app, with your permissions, even on components that aren't exported"
+    - "If it's mutable, the holder can fill in empty fields and redirect it"
+    - "So: immutable by default, and always an explicit component"
+    - "Mutable only where the system must add data, such as an inline reply"
+  ask: "You add an inline reply action to a chat notification, in an app that targets the newest Android version. Which `PendingIntent` does it need?"
+  right:
+    text: "A mutable one, with an explicit intent that names your own receiver class"
+    why: "The system must write the typed text into the intent, so it can't be immutable. The explicit target stops others from redirecting it."
+  wrong:
+    - text: "A mutable one, with an implicit intent that your receiver filters for"
+      why: "This is the dangerous combination: the holder could choose the target. Since Android 14 it throws for apps that target 34 or higher."
+    - text: "An immutable one, because the reply is delivered next to the intent"
+      why: "The reply is added to the intent itself. With an immutable one, your receiver never gets the text."
+    - text: "An immutable one with `FLAG_UPDATE_CURRENT`, which allows changes later"
+      why: "That flag lets your own app replace the extras when it creates the token again. The system still can't add the reply."
+
+- concurrency/coroutines-on-android: "A user taps \"Save\" and immediately presses back. The save sometimes does not happen. Why, and how do you fix it?"
+  points:
+    - "Back clears the ViewModel, which cancels `viewModelScope` and the save in it"
+    - "A local write that must finish goes in an injected application scope"
+    - "A server call that must happen: save it locally, then use WorkManager"
+    - "Not `GlobalScope`, because tests can't replace it"
+    - "It's a product decision what must survive: the screen, the process or neither"
+  ask: "A chat message must reach the server, even if the user has no network now and the app is killed a minute later. What do you do when the user taps Send?"
+  right:
+    text: "Store it in the database, then enqueue unique work with WorkManager"
+    why: "Both the message and the job are on disk, so a new process can send it when the network is back."
+  wrong:
+    - text: "Send it in an application scope, which goes on after the screen is closed"
+      why: "That solves the back button. But the scope lives in memory, and the message dies with the process."
+    - text: "Send it in `withContext(NonCancellable)`, which nothing can stop halfway"
+      why: "It only protects against cancellation of the coroutine. It can't stop the system from killing the process."
+    - text: "Send it from a foreground service, which the system isn't allowed to kill"
+      why: "It's killed less often, but it can be, and the message is then lost. A short send also doesn't justify such a service."
+
+- concurrency/stateflow-sharedflow-and-hot-flows: "What are the defining properties of StateFlow?"
+  points:
+    - "It always has a value, which you can read with `value`"
+    - "A new collector gets the current value at once"
+    - "A slow collector gets the latest value, not every value"
+    - "Setting a value equal to the current one emits nothing"
+    - "So it's for state, not for events"
+  ask: "`val list = state.value; list.add(item); state.value = list`, where `state` is a `MutableStateFlow<MutableList<Item>>`. The item is in the list, but the UI doesn't change. Why?"
+  right:
+    text: "It's still the same list object, so the new value equals the old one"
+    why: "`StateFlow` compares with `equals` and emits nothing. Use a read-only list and set a new one: `state.value + item`."
+  wrong:
+    - text: "Setting `value` only stores the list, and `emit()` tells the collectors"
+      why: "Both do the same thing in a `StateFlow`: they store the value and tell the collectors, if it's different."
+    - text: "The collector was busy, and `StateFlow` drops what arrives meanwhile"
+      why: "It can skip values in between, but a slow collector always gets the latest one in the end."
+    - text: "It was set off the main thread, where only `postValue()` is allowed"
+      why: "That is the rule of `LiveData`. You can set a `StateFlow`'s `value` from any thread."
+
+- concurrency/stateflow-sharedflow-and-hot-flows: "How does `MutableStateFlow.update {}` work, and why use it?"
+  points:
+    - "It reads the value, runs your lambda and sets the result only if the value hasn't changed since"
+    - "If it has changed, the lambda runs again with the new value"
+    - "Read, copy and set by hand can lose one of two updates at the same time"
+    - "The lambda must be fast and without side effects, because it can run more than once"
+  ask: "Twenty coroutines on `Dispatchers.Default` each run `state.value = state.value.copy(count = state.value.count + 1)` once. The count sometimes ends at 18. Which change fixes it?"
+  right:
+    text: "`state.update { it.copy(count = it.count + 1) }`, which checks for changes before it writes"
+    why: "Two coroutines can read the same old count, and one of the two writes is then lost. `update` writes only if the value is still the one it read."
+  wrong:
+    - text: "`state.emit(...)` with the same copy, which lets one coroutine in at a time"
+      why: "On a `MutableStateFlow`, `emit` does the same as setting `value`. The count is read before that, so two coroutines can still start from the same one."
+    - text: "Reading `state.value` into a local `val` first, so that the count can't change"
+      why: "The local copy can't change, but the state can. Another coroutine may write between this read and your write, and its change is lost."
+    - text: "A `SharedFlow` with a buffer, as `StateFlow` drops values that come too fast"
+      why: "A slow collector can miss values, but the state itself always holds the last write. That write was calculated from an old count."
+
+- concurrency/flow-fundamentals-and-operators: "Where does `flowOn` apply, and how does it work internally?"
+  points:
+    - "It changes the context of the operators above it, up to the previous `flowOn`"
+    - "Everything below it runs in the collector's context"
+    - "It runs the upstream in its own coroutine and passes values through a channel"
+    - "So the upstream can run ahead by the size of the buffer"
+    - "The layer that does the heavy work applies it, not the caller"
+  ask: "`rows.map(::parse).flowOn(Dispatchers.IO).map(::toUi)` is collected in `viewModelScope`. Where does `toUi` run?"
+  right:
+    text: "On the main thread, because `flowOn` only affects what is above it"
+    why: "`parse` runs on IO, and everything below `flowOn` uses the collector's context, which is Main here."
+  wrong:
+    - text: "On the main thread, because `flowOn` moves the source but not `map`"
+      why: "The place is right, the reason isn't: `flowOn` also moves `map(::parse)`, because it stands above it."
+    - text: "On an IO thread, because `flowOn` sets the dispatcher of the whole flow"
+      why: "It never touches what comes after it. Otherwise a repository could change the thread on which your UI collects."
+    - text: "On an IO thread, because values stay there until the next `flowOn`"
+      why: "That is `observeOn` in RxJava, which acts on what comes below it. `flowOn` acts on what comes above."
+
+- concurrency/flow-fundamentals-and-operators: "What do `buffer`, `conflate` and `collectLatest` do, and when do you use each?"
+  points:
+    - "All three help when the producer is faster than the collector"
+    - "`buffer` queues the values and loses none"
+    - "`conflate` keeps only the newest value and skips those in between"
+    - "`collectLatest` cancels the work on the old value when a new one arrives"
+    - "`conflate` lets the current work finish, `collectLatest` interrupts it"
+  ask: "Download progress arrives every 10 ms, and your collector needs 50 ms (suspending) to show one value. With `collectLatest` the bar only moves at the very end. What fits better?"
+  right:
+    text: "`conflate()`, which finishes one value and then takes the newest"
+    why: "The bar moves about every 50 ms and skips the steps in between, which nobody misses."
+  wrong:
+    - text: "`debounce(50)`, which lets one value through every 50 ms"
+      why: "`debounce` waits for 50 ms of silence, and there is none until the end. One value per period is `sample(50)`."
+    - text: "`buffer()`, which stops the download from getting ahead of the bar"
+      why: "It does the opposite: values wait in a queue and every one is shown, so the bar falls behind the download."
+    - text: "`distinctUntilChanged()`, which skips the values in between"
+      why: "It only skips a value that equals the one before. Progress values are all different, so nothing is skipped."
+
+- concurrency/flow-fundamentals-and-operators: "What is the difference between `combine`, `zip` and `merge`?"
+  points:
+    - "`combine` emits on every change, with the latest value of each source"
+    - "`combine` waits until each source has emitted once"
+    - "`zip` pairs values by position and ends when one side ends"
+    - "`merge` passes values of one type through as they arrive"
+    - "Give a slow source a first value with `onStart { emit(default) }`"
+  ask: "A home screen uses `combine(orders, profile, promo)`. The promo service is slow today and its flow hasn't emitted yet. Orders and profile are ready, but the screen stays empty. What do you change?"
+  right:
+    text: "Start `promo` with `onStart { emit(null) }`, as `combine` waits for every source"
+    why: "`combine` can't build its first result until each source has a value. A default lets the screen show the rest."
+  wrong:
+    - text: "Use `merge` in place of `combine`, as it passes on whatever arrives first"
+      why: "It does, but as single, unrelated values. The screen needs orders and profile together in one state."
+    - text: "Use `zip` in place of `combine`, as it emits when either side has a value"
+      why: "`zip` is stricter: it needs a new partner for every value. Orders would wait for the promo each time."
+    - text: "Add `catch { emit(null) }` to `promo`, as its failure stops the `combine`"
+      why: "Nothing has failed, so `catch` never runs. It's still a good idea for the day when the service returns an error."
+
+- architecture-patterns/mvc-mvp-and-mvvm: "How do you collect ViewModel state safely in Views and in Compose?"
+  points:
+    - "In a fragment, `viewLifecycleOwner.repeatOnLifecycle(STARTED)` around `collect`"
+    - "Use the view's lifecycle, because the fragment outlives its view on the back stack"
+    - "In Compose, use `collectAsStateWithLifecycle()`"
+    - "Both stop collecting in the background, which lets `WhileSubscribed` stop the work upstream"
+    - "`launchWhenStarted` only paused the collector, so the upstream kept running"
+  ask: "A fragment collects with `viewLifecycleOwner.lifecycleScope.launch { vm.state.collect(::render) }`. The state uses `WhileSubscribed`, but GPS stays on in the background. What do you change?"
+  right:
+    text: "Wrap `collect` in `repeatOnLifecycle(STARTED)`, which cancels it when the app isn't visible"
+    why: "With no subscriber left, `WhileSubscribed` stops the location flow. Collecting starts again when the view is visible."
+  wrong:
+    - text: "Use `launchWhenStarted`, which stops collecting while the app isn't visible"
+      why: "It only pauses the collector. The subscription stays, so the upstream keeps running. That is why it is deprecated."
+    - text: "Use the fragment's own `lifecycleScope`, which knows when the fragment stops"
+      why: "A lifecycle scope is cancelled on destroy, not on stop. The fragment's scope even lives longer than its view."
+    - text: "Collect in `viewModelScope` and let the fragment read `state.value`"
+      why: "The `ViewModel` then subscribes all the time, so GPS never stops. The fragment also misses updates."
+
+- architecture-patterns/mvi-and-unidirectional-data-flow: "How does MVI differ from MVVM in practice?"
+  points:
+    - "MVVM with one-way flow already has a `ViewModel` that exposes state and receives events"
+    - "MVI adds one entry point with a sealed type for all inputs"
+    - "Changes happen in one pure reducer, and effects have their own type"
+    - "It costs more code, but each input can be logged and replayed"
+    - "Choose per screen: a checkout gains from it, a settings screen with three toggles doesn't"
+  ask: "A `ViewModel` exposes one immutable `StateFlow<UiState>` and has functions such as `onLike(id)` and `onRetry()`. What would a move to MVI add?"
+  right:
+    text: "One sealed type for all inputs, and one reducer that handles them"
+    why: "Each input becomes a value that you can log and replay, and all changes to the state are in one place."
+  wrong:
+    - text: "One direction of data, with state going down and events going up"
+      why: "This `ViewModel` has it already. MVVM with a read-only state and event functions is one-way too."
+    - text: "One source of truth for the screen, in place of several"
+      why: "The single `StateFlow<UiState>` already is that. MVI is about how the state changes, not about where it lives."
+    - text: "One sealed state with loading, content and error cases, in place of a class with flags"
+      why: "That is a choice about the shape of the state. You can make it in MVVM as well as in MVI."
+
+- architecture-patterns/clean-architecture-and-modern-app-architecture: "What is a use case, and when do you create one?"
+  points:
+    - "A class for one piece of business logic, usually with `operator fun invoke`"
+    - "It has no state of its own, is safe to call on the main thread and returns domain types"
+    - "Create one when it combines repositories or is reused by several `ViewModel`s"
+    - "Or when it holds a business rule that deserves its own test"
+    - "Don't create one that only forwards a call to a repository"
+  ask: "Your team wants use cases only where they earn their place. Which of these gets one?"
+  right:
+    text: "Placing an order: check the stock, take the payment, then empty the cart"
+    why: "It is a business process over several repositories, and it is worth testing on its own."
+  wrong:
+    - text: "Loading a profile: one call to `UserRepository`, for one screen"
+      why: "It would only forward the call. That is a file, a binding and a test that protect nothing."
+    - text: "Remembering which tab of a screen is open, so it survives a rotation"
+      why: "That is UI state and belongs in the `ViewModel`. A use case keeps no state."
+    - text: "Turning the JSON model of an API into a domain model, for one repository"
+      why: "This is a job of the data layer. The repository does it, and nobody above should know the JSON model."
+
+- architecture-patterns/clean-architecture-and-modern-app-architecture: "How do you handle errors across layers?"
+  points:
+    - "Each layer translates errors into the words of the next one"
+    - "`HttpException` never leaves the data layer"
+    - "Expected failures come back as typed results, such as not found or offline"
+    - "The `ViewModel` turns them into UI state: a message, a retry, a full-screen error"
+    - "Rethrow `CancellationException`, and let programming errors crash"
+  ask: "Retrofit throws an `HttpException` with code 404. In which place does it become \"this order doesn't exist\"?"
+  right:
+    text: "In the repository, which returns a not-found result to the layers above"
+    why: "It knows the API and what a 404 means for this call. Nobody above needs to know about HTTP."
+  wrong:
+    - text: "In the `ViewModel`, because it decides what the user gets to see"
+      why: "It picks the message, but from a domain result. If it catches `HttpException`, the UI layer depends on Retrofit."
+    - text: "In the use case, because a missing order is a business rule"
+      why: "A use case adds rules such as out of stock. It shouldn't read HTTP codes, so the translation comes earlier."
+    - text: "In an OkHttp interceptor, because it sees every response in one place"
+      why: "It doesn't know the meaning. A 404 on an order is normal, but a 404 from a wrong URL is a bug."
+
+- senior-behavioral/behavioral-star: "Conflict: Tell me about a time you disagreed with your manager."
+  points:
+    - "What your manager wanted, and why you saw a risk"
+    - "That you first asked which goal it served"
+    - "The data you collected, and the alternative you offered with a checkpoint"
+    - "That you raised it in private and in terms of their goal"
+    - "The result, and that you would have supported a no"
+
+- senior-behavioral/senior-engineering-questions: "How do you prioritise technical debt?"
+  points:
+    - "By cost of delay: debt in code that changes often comes first"
+    - "Make it visible in a short list, with the impact in words the business understands"
+    - "Improve the code you are changing anyway"
+    - "Reserve a steady share of each cycle, for example 15 to 20 percent"
+    - "Large items become projects with a number before and after"
+  ask: "You have time to clean up one module this month. Which one do you pick?"
+  right:
+    text: "The checkout, with tangled code that slows down work in most sprints"
+    why: "This debt costs you something each sprint, so waiting is expensive. That is the measure, not how ugly the code is."
+  wrong:
+    - text: "The export, with the worst code of the app and no change in three years"
+      why: "It is ugly but costs nothing while nobody touches it. It can wait until it has to change."
+    - text: "The login, with stable code that still uses RxJava instead of coroutines"
+      why: "Old technology alone is no reason. It works, and a rewrite adds risk to a part that all users need."
+    - text: "The old chat, with the lowest test coverage and a replacement due in spring"
+      why: "Tests for code that is about to be deleted don't pay back. Put the time into the new version."
+
+- networking-data/offline-first-and-sync: "Two devices edit the same note offline. How do you resolve the conflict?"
+  points:
+    - "Ask what the product needs first, because no single rule fits all data"
+    - "Last write wins is simple, but it silently drops an edit"
+    - "Each write carries its base version, and the server refuses old ones with a 409"
+    - "A three-way merge keeps both edits when they touch different fields"
+    - "For the same field, keep both versions or ask the user, and never trust device clocks"
+  ask: "You want to merge two offline edits of a note, field by field. The phone has its own copy and has fetched the server's. What else does it need?"
+  right:
+    text: "The copy from the last sync, to see which side changed which field"
+    why: "Without this base, a difference in the title doesn't tell you who changed it. So store the base at each sync."
+  wrong:
+    - text: "The edit time of both copies, to let the newer copy win"
+      why: "That is last write wins: the older edit is lost, even in other fields. And device clocks can be wrong."
+    - text: "The version number of both copies, to see whether the phone's edit is out of date"
+      why: "Versions show that there is a conflict. They don't show which fields were changed on each side."
+    - text: "A hash of the last synced copy, to see whether the server's note has changed"
+      why: "A hash tells you that something changed, but not which field. A merge needs the old values."
+
+- networking-data/offline-first-and-sync: "Explain the outbox pattern and why it must be transactional."
+  points:
+    - "An outbox is a table of changes that still have to go to the server"
+    - "One transaction updates the local row and inserts the outbox row"
+    - "Otherwise a crash between the two leaves a change that is never sent"
+    - "A worker sends each row, with an idempotency key"
+    - "After success, one transaction deletes the row and marks the data as synced"
+  ask: "Your repository calls `noteDao.update(note)` and then `outboxDao.insert(op)`, without a shared transaction. What can go wrong?"
+  right:
+    text: "The process dies between the calls, and the edit is never sent"
+    why: "The note looks saved on the phone, and nothing knows that the server doesn't have it. One transaction writes both rows or neither."
+  wrong:
+    - text: "The sync worker runs between the calls and sends the old note"
+      why: "The note is already updated at that moment. This edit has no outbox row yet, so the worker doesn't send it at all."
+    - text: "The worker finds the outbox row twice and sends the edit two times"
+      why: "One insert makes one row. Double sends come from a lost response, and the idempotency key handles those."
+    - text: "Nothing serious, because Room runs each DAO write in its own transaction"
+      why: "Each write is safe alone. The problem is the gap between them, and only one shared transaction closes it."
+
+- networking-data/retrofit-and-okhttp: "Explain the OkHttp interceptor chain in order."
+  points:
+    - "Application interceptors come first, and each runs once per call"
+    - "Then retry and redirects, then the bridge that adds headers, cookies and gzip"
+    - "Then the cache, then the connection"
+    - "Network interceptors come after that: once per network attempt, never on a cache hit"
+    - "Each one calls `chain.proceed` and sees the response on the way back"
+  ask: "Your logging interceptor must show each redirect hop, and also the `Accept-Encoding: gzip` header that OkHttp adds. Where do you add it?"
+  right:
+    text: "With `addNetworkInterceptor`, which runs for each request on the wire"
+    why: "It sits after the redirect and the bridge step, so it sees each hop with its final headers. It doesn't see cache hits."
+  wrong:
+    - text: "With `addInterceptor`, as the last one, so it sits next to the network"
+      why: "Last in that list is still in front of all of OkHttp's own steps. It sees one request and the final response."
+    - text: "With `addInterceptor`, as the first one, so it sees everything that happens after it"
+      why: "It wraps the whole call, but it only sees the request that goes in and the response that comes out."
+    - text: "In an `Authenticator`, which OkHttp calls for each follow-up request"
+      why: "OkHttp only calls it for a 401 or a 407. A redirect is a follow-up too, but it never gets there."
+
+- networking-data/retrofit-and-okhttp: "How would you add retries, and what makes a retry safe?"
+  points:
+    - "A retry is safe when the request is idempotent, or a `POST` has an idempotency key"
+    - "A timeout doesn't mean failure: the server may have done the work"
+    - "OkHttp already repeats some requests after connection failures, `POST` too"
+    - "Retry 429, 502, 503 and 504 with exponential backoff, jitter and a small cap"
+    - "Retry in the repository, or in WorkManager if it must survive the process"
+  ask: "`POST /payments` times out while you wait for the response. How do you try again without a risk of charging twice?"
+  right:
+    text: "Send it again with the same idempotency key, which the server checks"
+    why: "If the first request did arrive, the server sees the key again and returns the first result."
+  wrong:
+    - text: "Send it again with a new idempotency key for each attempt, so the keys stay unique"
+      why: "A new key means a new payment for the server. The key belongs to the payment, not to the attempt."
+    - text: "Send it again after a backoff with jitter, because a timeout means it never arrived"
+      why: "A timeout only means that no answer came. The server may have charged the card already."
+    - text: "Turn off `retryOnConnectionFailure`, then send it again from the repository"
+      why: "This only removes OkHttp's own retries. Your second request is still a second payment."
+
+- dependency-injection/dagger-and-hilt: "What is the difference between `@Provides` and `@Binds`?"
+  points:
+    - "`@Provides` is a function with a body that builds the object"
+    - "Use it for types you don't own, such as OkHttp or Room, or when creation needs logic"
+    - "`@Binds` is abstract and only says which implementation an interface gets"
+    - "`@Binds` is cheaper, because Dagger generates no factory for it"
+    - "If one module needs both, put `@Provides` in a companion object"
+  ask: "Your abstract Hilt module has a `@Binds` function. You add a normal `@Provides` function for `OkHttpClient`, and Dagger refuses the module. What is the right fix?"
+  right:
+    text: "Move the `@Provides` function into the module's companion object"
+    why: "Dagger never creates an instance of an abstract module. In a companion object, it can call the function without one."
+  wrong:
+    - text: "Turn the module into an `object`, so Dagger can call both functions"
+      why: "An `object` can't have abstract members, and `@Binds` has to be abstract. An `object` suits a module with only `@Provides`."
+    - text: "Make the function abstract too, and let `@Binds` return the `OkHttpClient`"
+      why: "`@Binds` only links a type to an implementation that Dagger can already create. Somebody still has to build the client."
+    - text: "Remove `abstract` from the module, so Dagger can create an instance of it"
+      why: "Then the abstract `@Binds` function no longer compiles. You would have to replace it with a `@Provides` function."
+
+- dependency-injection/dagger-and-hilt: "Describe Hilt's component hierarchy and explain why a ViewModel cannot inject an `@ActivityScoped` object."
+  points:
+    - "`SingletonComponent` is the root, with `ActivityRetainedComponent` below it"
+    - "`ActivityRetainedComponent` survives rotation and is the parent of the `ViewModel` and activity components"
+    - "A child sees the bindings of its ancestors, not those of its siblings"
+    - "A `ViewModel` outlives the activity on rotation, so it would leak the object"
+    - "It is a compile error, not a runtime crash"
+  ask: "An activity and its `ViewModel` need the same `SessionTracker`. It must survive rotation, and each activity needs its own, gone when it finishes. Which scope?"
+  right:
+    text: "`@ActivityRetainedScoped`"
+    why: "Its component is the parent of both, so both see it. It survives rotation and ends when the activity finishes."
+  wrong:
+    - text: "`@ActivityScoped`"
+      why: "The `ViewModel` can't see it, because the two components are siblings. It would also be created again on rotation."
+    - text: "`@ViewModelScoped`"
+      why: "It lives in the `ViewModel`'s own component. The activity can't inject from there."
+    - text: "`@Singleton`"
+      why: "Both can inject it, but there is one for the whole process. All activities share it, and it never goes away."
+
+- testing/testing-strategy-junit-and-mockk: "Why do many teams prefer fakes over mocks?"
+  points:
+    - "Fakes test behaviour, mocks often test which calls were made"
+    - "So a refactoring that changes nothing for the user doesn't break the tests"
+    - "Fakes act like the real thing: what you save, you can read back"
+    - "They cost work and can drift from the real class"
+    - "Run the same contract test against the fake and the real implementation"
+  ask: "You replace two repository calls in a `ViewModel` with one that does the same. The screen behaves as before, but 40 tests with `verify` fail. What do you change for the long run?"
+  right:
+    text: "Use a fake repository, and check the state that the screen gets"
+    why: "These tests ask what the user would see. They fail when behaviour changes, not when the code is arranged in another way."
+  wrong:
+    - text: "Use relaxed mocks, so a call without a stub no longer fails the test"
+      why: "The `verify` lines still expect the old calls. Relaxed mocks also return empty values that can hide real bugs."
+    - text: "Update the `verify` lines, because a new call means new behaviour"
+      why: "Nothing changed for the user. The tests describe the implementation, so the next refactoring breaks them again."
+    - text: "Use the real repository, and mock the DAO and the API below it"
+      why: "It moves the problem one layer down. Now the `ViewModel` tests break when the repository changes its calls."
+
+- testing/testing-coroutines-and-flow: "What is the difference between `StandardTestDispatcher` and `UnconfinedTestDispatcher`?"
+  points:
+    - "Standard puts new coroutines in a queue, and nothing runs until the test yields or advances"
+    - "Unconfined starts a new coroutine at once, up to its first suspension"
+    - "With both, a `delay` still waits for the test's virtual time"
+    - "Standard for the code under test, Unconfined for collectors that must be ready first"
+    - "Both must share one scheduler"
+  ask: "In `runTest`, you `launch` a collector for a `SharedFlow` without replay. Then you call `vm.save()`, which emits at once. The test receives nothing. How do you fix the test?"
+  right:
+    text: "Launch the collector on an `UnconfinedTestDispatcher` with the same scheduler"
+    why: "It then subscribes before `save()` is called. On the standard dispatcher it was still waiting in the queue."
+  wrong:
+    - text: "Call `advanceUntilIdle()` after `vm.save()`, so all waiting coroutines run"
+      why: "The collector starts, but the event is already gone. Without replay, a late subscriber gets nothing."
+    - text: "Collect with `first()`, so the test waits until the event is there"
+      why: "It still subscribes too late. The event has passed, so `first()` waits for one that never comes."
+    - text: "Add a `delay(1_000)` after `vm.save()`, so the event has time to arrive"
+      why: "Virtual time moves on and the collector starts, but the event was emitted before that and nobody kept it."
+
+- kotlin-language/classes-objects-data-sealed-and-value-classes: "How do sealed types help when modelling UI state, and what are the trade-offs against a single data class with flags?"
+  points:
+    - "Flags in one data class allow impossible combinations, such as loading together with an error"
+    - "Sealed types give each state only its own data, and `when` forces the UI to handle each one"
+    - "The cost: overlapping data, like a list that stays visible during a refresh, gets lost or duplicated"
+    - "In practice both: a data class for the screen, sealed types for the parts that exclude each other"
+  ask: "Your screen state is sealed: `Loading`, `Content(items)`, `Error(message)`. On pull to refresh the list disappears behind a full-screen spinner. Which change removes the cause?"
+  right:
+    text: "Put an `isRefreshing` field next to the items in `Content`, and set only that"
+    why: "Refreshing and showing a list can be true together, so one state has to hold both."
+  wrong:
+    - text: "Add a `Refreshing` object as a fourth case, so that `when` handles it"
+      why: "A `Refreshing` object carries no items, so the list still disappears. The new case only gives the gap a name."
+    - text: "Keep the last items in a `remember` and draw them during `Loading`"
+      why: "Then the list lives in two places. The copy in the UI is gone after a rotation, and tests of the state can't see it."
+    - text: "Send `Loading` 300 ms later, so that quick refreshes never show it"
+      why: "It hides the problem on a fast network. A slow refresh still throws the list away."
+
+- kotlin-language/functions-lambdas-and-inline-functions: "What does `inline` do, and when should you not use it?"
+  points:
+    - "The compiler copies the function body and its lambda arguments into each call site"
+    - "That saves the lambda object and the `invoke` call"
+    - "It makes `reified` type parameters and non-local returns possible"
+    - "Not for large bodies or functions without a lambda parameter"
+    - "Careful in public libraries: callers keep the old body until they are recompiled"
+  ask: "A utility library fixes a bug inside a public `inline` function. Another library in your app calls it and was compiled against the old version. You only update the utility library. Which body does the other library run?"
+  right:
+    text: "The old one, because the body was copied in when that library was built"
+    why: "The fix reaches that library only when it's compiled again. This is why public inline bodies should be small and stable."
+  wrong:
+    - text: "The new one, because the call is resolved when the class is loaded"
+      why: "That is true for a normal function. For an inline one, no call to the utility library is left in the bytecode."
+    - text: "The new one, because R8 inlines the function during your app's build"
+      why: "R8 has its own inlining, but it works on finished bytecode, and the Kotlin compiler has already copied the old body there."
+    - text: "Neither, because an inline function has no method and the call crashes"
+      why: "A public inline function does have a method, for Java callers, and Kotlin callers don't call it. So nothing crashes."
+
+- android-fundamentals/services-and-foreground-services: "What is a foreground service, and what does Android 14 require?"
+  points:
+    - "A started service with an ongoing notification that the system almost never kills"
+    - "Android 14: a `foregroundServiceType` in the manifest"
+    - "The matching `FOREGROUND_SERVICE_<TYPE>` permission as well"
+    - "The type's own condition must be met at start, such as the location permission"
+    - "The types and their use are declared in Play Console"
+  ask: "Your recorder targets Android 14 or higher. The manifest has the `microphone` type and both foreground service permissions. The user taps Record, and `startForeground` throws a `SecurityException`. What is missing?"
+  right:
+    text: "The user hasn't granted `RECORD_AUDIO` yet, which this type checks at start"
+    why: "Each type has its own condition, checked when `startForeground` is called. Ask for the permission first, then start the service."
+  wrong:
+    - text: "The user hasn't granted `POST_NOTIFICATIONS`, which every such service needs"
+      why: "The service starts without it. Its notification is then missing from the drawer, but the user still sees the service in the Task Manager."
+    - text: "The type hasn't been approved in Play Console, which the system checks at start"
+      why: "The declaration is a condition for publishing on Google Play. The phone doesn't check it."
+    - text: "The type is only in the manifest and wasn't passed to `startForeground` as well"
+      why: "Without that argument the manifest types are used. A type missing from the manifest gives `MissingForegroundServiceTypeException`."
+
+- system-design/system-design-framework: "How do you roll out a risky change when you cannot roll back the APK?"
+  points:
+    - "Ship it behind a flag that is off by default in the code"
+    - "Internal track first, then a closed track, then a staged rollout such as 1, 5, 20, 50, 100 percent"
+    - "Watch crash-free users, ANRs and the funnel, and halt if they move"
+    - "Turn the flag on in steps, separate from the rollout of the app"
+    - "If the app itself is broken, ship a fix with a higher version code"
+  ask: "5 percent of your users have the new version. The new feature, which sits behind a remote flag, crashes when they open it. What helps these users fastest?"
+  right:
+    text: "Turning the flag off, so the app hides the feature"
+    why: "The installed app gets it with its next config fetch, often within minutes, and needs no new version. Then you decide what to do with the rollout."
+  wrong:
+    - text: "Halting the staged rollout, so Play takes the version back"
+      why: "Halting only stops new users from getting it. Those who have the version keep it."
+    - text: "Rolling out the previous release again, so Play installs the old version"
+      why: "Android doesn't install a lower version code over a higher one. The old code would have to ship as a new version."
+    - text: "Releasing a fix with the immediate in-app update, so they must install it"
+      why: "It works for a broken app, but the build, the review and the download take hours or more."
+
+- architecture-patterns/mvi-and-unidirectional-data-flow: "Why must a reducer be pure?"
+  points:
+    - "Pure means the same state and input always give the same new state, with no side effects"
+    - "`MutableStateFlow.update` can run the lambda more than once"
+    - "A test is one `assertEquals`, without mocks or dispatchers"
+    - "Logged inputs are enough to replay a bug"
+    - "Time, random IDs and logging go outside, and come in as data"
+  ask: "You call `analytics.track(\"like\")` inside the lambda of `_state.update { ... }`. The dashboard shows slightly more likes than users made. Why?"
+  right:
+    text: "`update` runs the lambda again if another thread changed the state first"
+    why: "It is a compare-and-set loop. The state is still right, but each extra run tracks the event once more."
+  wrong:
+    - text: "`StateFlow` runs the lambda once for each collector of the state"
+      why: "Collectors only receive the finished value. The lambda belongs to the writer, so their number doesn't matter."
+    - text: "`StateFlow` replays its last update to a new collector after a rotation"
+      why: "It replays the last value, not the lambda that made it. This would be the cause if you tracked in the collector."
+    - text: "Compose runs the lambda again each time the screen recomposes"
+      why: "Recomposition reads the state again. It doesn't repeat a call that happened in the `ViewModel`."
+
+- concurrency/jobs-cancellation-and-timeouts: "How do you run suspending cleanup after a coroutine was cancelled?"
+  points:
+    - "In `finally`, inside `withContext(NonCancellable)`"
+    - "Without it, the first suspending call in `finally` throws `CancellationException`"
+    - "Keep it short and add a timeout, because the parent waits for it"
+    - "Never pass `NonCancellable` to `launch` or `async`"
+  ask: "A booking coroutine calls the suspend function `api.releaseSeat()` in `finally`. When the user leaves the screen, the server never gets the call. How do you fix it?"
+  right:
+    text: "Run it in `withContext(NonCancellable)`, whose job is always active"
+    why: "In `finally` the coroutine's own job is already cancelled. Add a timeout, because the scope waits for this block."
+  wrong:
+    - text: "Run it in `supervisorScope`, which ignores the parent's cancellation"
+      why: "A supervisor stops failures that come up from children. Cancellation from the parent still comes down to it."
+    - text: "Run it in `withContext(Dispatchers.IO)`, whose threads aren't cancelled"
+      why: "The dispatcher changes the thread, not the job. The job is still cancelled, so the block throws at once."
+    - text: "Run it in `launch(NonCancellable)`, which the cancelled scope waits for"
+      why: "The call would go out, but as a coroutine without a parent. The scope doesn't wait for it, and doesn't see its errors."
+
+- android-fundamentals/fragments-lifecycle-and-transactions: "Explain \"IllegalStateException: Can not perform this action after onSaveInstanceState\". Why does it exist, and how do you fix it properly?"
+  points:
+    - "The state is already saved, so a later fragment change would be missing after a restore"
+    - "`commit` throws so that the change isn't lost silently"
+    - "The usual cause: async work that finishes while the app is in the background"
+    - "Fix: put the result in state and apply it while the fragment is at least STARTED"
+    - "`commitAllowingStateLoss` only when losing the change is fine"
+  ask: "A payment result arrives while the app is in the background, and `ResultDialog().show(...)` crashes with \"Can not perform this action after onSaveInstanceState\". The user must see the result. What do you change?"
+  right:
+    text: "Keep the result in state, and show the dialog once the screen is STARTED"
+    why: "The result waits until the user returns, for example with `repeatOnLifecycle(STARTED)`, and then the commit is allowed."
+  wrong:
+    - text: "Commit with `commitAllowingStateLoss()`, which saves the dialog a bit later"
+      why: "It only turns the check off. The dialog isn't in the saved state, so the user never sees it if the process is killed."
+    - text: "Post the call with a `Handler`, so that it runs after the save has finished"
+      why: "After the save is exactly when it's forbidden. A commit is allowed again only when the screen starts again."
+    - text: "Check `isAdded` first, because the fragment is detached in the background"
+      why: "The fragment is still added in the background, so the check passes and the call crashes as before."
+
+- jetpack-compose/compose-performance-and-debugging: "A composable recomposes far more often than you expect. How do you find out why?"
+  points:
+    - "Start with recomposition and skip counts in Layout Inspector, on a debuggable build"
+    - "Many recompositions and no skips: look for arguments that change every time, from the parent"
+    - "Compose compiler reports show whether the parameters are stable and the composable is skippable"
+    - "If arguments don't change, look for a state read inside it, and move the read later or lower"
+    - "For timing, use a Perfetto trace with composition tracing on a release build"
+  ask: "A header recomposes on every frame while the list below it scrolls. Its arguments never change, and the compiler report calls it skippable. What is the likely cause?"
+  right:
+    text: "Its own body reads a state that changes on scroll, such as the offset"
+    why: "Skipping only helps when the parent calls it. A state read in its own body restarts it directly. Move the read into the layout or draw phase."
+  wrong:
+    - text: "Its parent recomposes on every frame and takes the header along with it"
+      why: "The parent may well run again, but a skippable composable with unchanged arguments is then skipped."
+    - text: "One of its parameters has an unstable type, so Compose can't skip it"
+      why: "With strong skipping, an unstable argument is compared by instance. If it's the same object, the header is skipped."
+    - text: "It sits above a `LazyColumn`, which recomposes its surroundings on scroll"
+      why: "Scrolling changes the list's layout. It doesn't recompose neighbours, unless they read the scroll state."
+
+- runtime-and-memory/memory-leaks-and-leakcanary: "How does LeakCanary detect that an object leaked?"
+  points:
+    - "It watches objects when their lifecycle ends, such as destroyed activities and cleared ViewModels"
+    - "It holds each one through a weak reference with a `ReferenceQueue`"
+    - "After 5 seconds and a forced GC, what is still there counts as retained"
+    - "With enough retained objects it dumps the heap"
+    - "It then shows the shortest strong path from a GC root to the object"
+  ask: "You're using a debug build. LeakCanary says that one activity is retained, but it makes no heap dump. Why not?"
+  right:
+    text: "It waits for five retained objects while the app is visible, as a dump freezes it"
+    why: "The freeze lasts for seconds, so one dump should cover several objects. Once the app isn't visible, one object is enough."
+  wrong:
+    - text: "It waits until memory is nearly full, as a dump needs an `OutOfMemoryError`"
+      why: "A dump can be made at any time with `Debug.dumpHprofData`. LeakCanary counts retained objects and doesn't look at free memory."
+    - text: "It isn't sure yet, as the garbage collector may not have run since then"
+      why: "It has already forced a GC and checked again. That is what makes the object retained and not only watched."
+    - text: "It dumps on the next app start, as a running process can't be dumped"
+      why: "It dumps the running process, which freezes meanwhile. That freeze is the reason why it doesn't dump for every object."
+
+- build-and-modularization/modularization-strategies: "What is the api/impl split and when do you need it?"
+  points:
+    - "The api module holds the public contract: navigation keys, small interfaces, value types"
+    - "The impl module holds screens and `ViewModel`s, all `internal`"
+    - "Other features depend on the api only, and `:app` joins the impl modules"
+    - "You need it when another feature has to open or ask this one"
+    - "It prevents cycles, and a change in an impl doesn't recompile other features"
+  ask: "Cart opens Profile, Profile opens Cart, and Gradle reports a dependency cycle. How do you cut it with an api/impl split?"
+  right:
+    text: "Each impl depends on the other feature's api, and `:app` depends on both impls"
+    why: "The api modules hold only navigation keys and small interfaces and don't know each other, so no cycle is left."
+  wrong:
+    - text: "Each api depends on the other feature's api, and each impl only on its own api"
+      why: "Then the two api modules form the cycle. An api should depend on almost nothing."
+    - text: "Each api depends on its own impl, and other features see only the api"
+      why: "The arrow points the wrong way. Each api pulls its impl in, and the impls still need each other's api: a cycle."
+    - text: "Each impl depends on the other impl, but with `compileOnly` in place of `implementation`"
+      why: "The configuration changes the classpath, not the order of tasks. The two still need each other to compile."
+
+- jetpack-libraries/workmanager-and-background-work: "What is unique work, and how do the policies differ?"
+  points:
+    - "Unique work has a name, so enqueueing it again follows a policy and makes no duplicate"
+    - "`KEEP` ignores the new request while the old one is unfinished"
+    - "`REPLACE` cancels the old one and starts the new one"
+    - "`APPEND` waits for the old chain and fails with it, `APPEND_OR_REPLACE` starts fresh"
+    - "For periodic work, `UPDATE` changes the settings without stopping a running worker"
+  ask: "Messages of a chat go out in order, as unique work with `APPEND`. One message fails for good, and after that no new message is sent. What do you change?"
+  right:
+    text: "The policy, to `APPEND_OR_REPLACE`, so a new message starts a fresh chain"
+    why: "With `APPEND`, work added to a failed chain fails too. `APPEND_OR_REPLACE` keeps the order and gets past the failure."
+  wrong:
+    - text: "The policy, to `REPLACE`, so a new message removes the failed one"
+      why: "`REPLACE` also cancels messages that are still waiting or being sent, so some would be lost."
+    - text: "The policy, to `KEEP`, so the failed message no longer blocks the chain"
+      why: "`KEEP` ignores the new request while older work is unfinished. A second message, sent quickly, would never go out."
+    - text: "The name, to one per message, so a failure only stops its own message"
+      why: "The failure is isolated, but the messages now run side by side and can arrive in the wrong order."
+
+- delivery-and-security/android-security: "What vulnerabilities come from exported components, and how do you audit for them?"
+  points:
+    - "An exported component can be called by any app on the device"
+    - "Intent redirection: an exported activity starts an `Intent` that it got from outside"
+    - "Providers open to SQL injection or path traversal, receivers that trust their extras"
+    - "List all exported components in the merged manifest, because libraries add some"
+    - "Close what nobody needs, use `signature` permissions and check every extra"
+  ask: "Your own manifest exports only the launcher activity. A scan of the APK, which targets a current SDK, finds three more exported components. Where do they come from?"
+  right:
+    text: "From libraries, whose manifests are merged into yours"
+    why: "Audit the merged manifest, not the file you write. Your own manifest can override an entry that comes from a library."
+  wrong:
+    - text: "From intent filters, which export a component by default"
+      why: "That was the old rule. Since Android 12 as target, a component with a filter must state `android:exported` itself."
+    - text: "From content providers, which are exported unless you say no"
+      why: "That was true for apps that target Android 4.1 or lower. Today a provider is private by default."
+    - text: "From targets of a `PendingIntent`, which the system has to reach"
+      why: "A `PendingIntent` runs with your app's identity, so it can open a component that isn't exported."
+
+- performance/startup-performance-and-baseline-profiles: "Why is the first launch after an install or update usually the slowest?"
+  points:
+    - "The new code has no compilation state yet"
+    - "ART compiles ahead of time from profiles, and a new version has no local profile"
+    - "Play's cloud profile needs time and enough users"
+    - "Until then the code is interpreted and JIT compiled"
+    - "A Baseline Profile in the app lets the installer compile the listed methods first"
+  ask: "After each release, cold start is 30 percent slower for a few days and then recovers. The trace shows the same work as before, but much more JIT compiling. What fixes the cause?"
+  right:
+    text: "A Baseline Profile that ships inside each release"
+    why: "The listed methods are compiled at install, so the first users don't have to wait for profiles to build up."
+  wrong:
+    - text: "Play's cloud profile, which arrives with the first install"
+      why: "Play builds it from real users of this version. It is what ends the slow days, so it can't help the first ones."
+    - text: "A background thread for the start of each SDK"
+      why: "It can make the main thread shorter, but the code still runs uncompiled. The work itself didn't change here."
+    - text: "A splash screen that stays until the JIT is done"
+      why: "It hides the wait and doesn't make it shorter. The JIT also has no finish, it compiles whatever gets hot."
+
+- build-and-modularization/gradle-kts-and-version-catalogs: "What is the difference between `implementation` and `api`?"
+  points:
+    - "Both put the dependency on the module's own compile and runtime classpath"
+    - "`api` also puts it on the compile classpath of the module's consumers"
+    - "With `implementation`, a change in the dependency doesn't recompile the consumers"
+    - "Use `api` only when the dependency's types appear in your public signatures"
+  ask: "`:core:data` declares `:core:network` with `api`, but uses it only inside its own classes. What does that cost?"
+  right:
+    text: "All consumers can use `:core:network`, and changes to its public API recompile them"
+    why: "`implementation` would hide it from them. In a core module, one careless `api` can touch most of the app."
+  wrong:
+    - text: "`:core:network` is packed into the app twice, once for each path that leads to it"
+      why: "Gradle resolves each module once for the app. The keyword doesn't change that."
+    - text: "`:core:network` ends up in the app, which `implementation` would avoid"
+      why: "It is there in both cases, because `:core:data` needs it at runtime. To leave it out you would need `compileOnly`."
+    - text: "`:core:data` is recompiled more often, but its consumers don't notice"
+      why: "It is the other way round. `:core:data` compiles against it in both cases, and `api` adds the consumers."
+
+- kotlin-language/kotlin-fundamentals-and-null-safety: "`lateinit` or `lazy`: how do you choose?"
+  points:
+    - "`lateinit var` when something outside sets the value later: injection, `onCreate`, test setup"
+    - "`by lazy` when the class computes the value itself, on first access, and it never changes"
+    - "Reading a `lateinit` property too early throws `UninitializedPropertyAccessException`"
+    - "`lazy` is synchronised by default, `lateinit` has no thread safety"
+    - "`lateinit` doesn't work with primitives or nullable types"
+  ask: "A repository builds a big lookup table from its constructor values. Few calls need it, and several threads may ask for it first. How do you declare it?"
+  right:
+    text: "`val table by lazy { build() }`, because the default mode takes a lock"
+    why: "Only one thread builds the table, and nobody pays for it until the first call needs it."
+  wrong:
+    - text: "`lateinit var table: Table`, because it's created on the first read"
+      why: "`lateinit` creates nothing. It waits for someone else to set the value, and a read before that throws."
+    - text: "`val table by lazy(NONE) { build() }`, because a `val` is thread-safe anyway"
+      why: "`NONE` removes the lock, so it only suits values that one thread uses, such as main-thread-only ones."
+    - text: "`val table get() = build()`, because a getter runs only when it's needed"
+      why: "It runs only when needed, but on every read, so each call builds the whole table again."

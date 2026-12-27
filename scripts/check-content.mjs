@@ -5,12 +5,14 @@
  * Checks every topic for: closed code fences with a language, question numbering without gaps,
  * and no level-1 headings.
  * Checks every `_must-know.yaml` and `_follow-ups.yaml`: each topic and question they name must exist, word for word.
+ * Checks every `_quiz.yaml` and `_code.yaml`, see scripts/check-quiz.mjs.
  * Checks every page in `_compare`: its parts, its table and the questions it is built from.
  * Checks every career path in `_paths`: its texts, and that each topic, section, stage and path it names exists.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
+import { checkCode, checkQuiz } from './check-quiz.mjs';
 
 const root = path.resolve('content');
 const problems = [];
@@ -156,6 +158,25 @@ function checkFollowUps(track) {
   }
 }
 
+let quizzes = 0;
+let snippets = 0;
+/** The quick quiz with its checklists, and the code questions. A track without the files has neither. */
+function checkQuick(track) {
+  const load = (name) => (fs.existsSync(path.join(root, track, name)) ? parseYaml(fs.readFileSync(path.join(root, track, name), 'utf8')) : null);
+  const known = (topic) => (typeof topic === 'string' && topic.includes('/') ? questionsOf(track, topic) : null);
+  const say = (name) => (message) => problems.push(`${track}/${name}: ${message}`);
+  const quiz = load('_quiz.yaml');
+  if (quiz) {
+    const critical = (load('_must-know.yaml')?.questions ?? []).map((entry) => Object.entries(entry)[0].join(' '));
+    quizzes += checkQuiz(quiz, { known, critical, report: say('_quiz.yaml') })?.quizzes ?? 0;
+  }
+  const code = load('_code.yaml');
+  if (code) {
+    checkCode(code, { known, report: say('_code.yaml') });
+    snippets += code.length;
+  }
+}
+
 const COMPARED = { ios: 'iOS', android: 'Android', flutter: 'Flutter', 'react-native': 'React Native' };
 
 function checkComparison(file) {
@@ -282,6 +303,7 @@ for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
   if (!entry.isDirectory()) continue;
   checkMustKnow(entry.name);
   checkFollowUps(entry.name);
+  checkQuick(entry.name);
 }
 const compared = path.join(root, '_compare');
 if (fs.existsSync(compared)) for (const name of fs.readdirSync(compared)) if (name.endsWith('.md')) checkComparison(path.join(compared, name));
@@ -292,4 +314,4 @@ if (problems.length) {
   console.error(`\n${problems.length} problem(s) in ${topics} topics.`);
   process.exit(1);
 }
-console.log(`OK: ${topics} topics, ${questions} questions.`);
+console.log(`OK: ${topics} topics, ${questions} questions, ${quizzes} quizzes, ${snippets} code questions.`);

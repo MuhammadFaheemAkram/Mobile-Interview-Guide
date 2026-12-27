@@ -1,0 +1,815 @@
+# Code questions of the drill. See "Code questions" in docs/content-guide.md.
+- id: append-while-looping
+  topic: swift-language/value-and-reference-types
+  language: swift
+  ask: "The loop adds to the array it walks through. What does this print?"
+  code: |
+    var queue = [1, 2, 3]
+    for number in queue {
+      if number < 30 {
+        queue.append(number * 10)
+      }
+    }
+    print(queue)
+  right:
+    text: "[1, 2, 3, 10, 20, 30]"
+    why: "`for in` makes its iterator once, from the array's value at that moment. The first `append` copies the storage, so the loop still sees only 1, 2 and 3."
+  wrong:
+    - text: "[1, 2, 3, 10, 20, 30, 100, 200]"
+      why: "This is what you get if the loop also visits the new elements. The iterator holds its own copy of the array, so it never sees them."
+    - text: "[1, 2, 3]"
+      why: "The loop reads a copy, but `append` changes the variable `queue` itself. The new numbers stay in it."
+    - text: "It crashes"
+      why: "`NSMutableArray` throws when it changes during fast enumeration. A Swift array is a value, so the loop and the variable can't disturb each other."
+
+- id: private-is-not-overridden
+  topic: swift-language/method-dispatch-and-compiler-performance
+  language: swift
+  ask: "Everything is in one file. What does this print?"
+  code: |
+    class Screen {
+      init() {
+        setUp()
+        load()
+      }
+      private func setUp() { print("screen setUp") }
+      func load() { print("screen load") }
+    }
+    final class CartScreen: Screen {
+      func setUp() { print("cart setUp") }
+      override func load() { print("cart load") }
+    }
+    _ = CartScreen()
+  right:
+    text: |-
+      screen setUp
+      cart load
+    why: "`CartScreen` can't see the private `setUp`, so it declares a new method with the same name. The call in `Screen` stays direct. `load` is a real override and is found through the object's class."
+  wrong:
+    - text: |-
+        cart setUp
+        cart load
+      why: "Only `load` is overridden. The missing `override` keyword shows it: to the compiler the two `setUp` methods have nothing to do with each other."
+    - text: |-
+        screen setUp
+        screen load
+      why: "In C++ a base constructor calls the base version. In Swift the object already has its final class when `Screen.init` runs its body, so the override of `load` runs."
+    - text: "It doesn't compile"
+      why: "`override` is needed only for a method the subclass can see. A private method of the superclass is hidden from it, so the same name is allowed."
+
+- id: near-miss-requirement
+  topic: swift-language/protocols-and-protocol-oriented-programming
+  language: swift
+  ask: "What does this print?"
+  code: |
+    protocol Row {
+      func height(for width: Double) -> Int
+    }
+    extension Row {
+      func height(for width: Double) -> Int { 44 }
+    }
+    struct PhotoRow: Row {
+      func height(for width: Int) -> Int { 120 }
+    }
+    let row: any Row = PhotoRow()
+    print(row.height(for: 320))
+    print(PhotoRow().height(for: 320))
+  right:
+    text: |-
+      44
+      120
+    why: "The method in `PhotoRow` takes `Int`, so it doesn't fulfil the requirement, and the default does. On the concrete type both methods fit, and a whole-number literal prefers `Int`."
+  wrong:
+    - text: |-
+        120
+        120
+      why: "A type fulfils a requirement only with matching parameter types. `Int` is not `Double`, so the call through the protocol never reaches this method."
+    - text: |-
+        44
+        44
+      why: "On the concrete type the compiler sees both methods. The literal `320` is an `Int` unless something asks for another type, so `PhotoRow`'s own method wins."
+    - text: "It doesn't compile"
+      why: "Without the default it wouldn't. With the default, the requirement is met and the method in `PhotoRow` counts as one more overload, so the mistake stays silent."
+
+- id: opened-existential
+  topic: swift-language/generics-opaque-and-existential-types
+  language: swift
+  ask: "What does this print in Swift 6?"
+  code: |
+    protocol Shape {}
+    struct Circle: Shape {}
+
+    func kind<T: Shape>(_ shape: T) -> String {
+      "\(T.self)"
+    }
+
+    let hidden: some Shape = Circle()
+    let boxed: any Shape = Circle()
+    print(kind(hidden))
+    print(kind(boxed))
+  right:
+    text: |-
+      Circle
+      Circle
+    why: "`some Shape` is one real type whose name is hidden. For `any Shape`, Swift opens the box at the call and binds `T` to the type of the value inside."
+  wrong:
+    - text: |-
+        Circle
+        any Shape
+      why: "`T` must conform to `Shape`, and the box type `any Shape` doesn't conform to its own protocol. So `T` becomes the type inside the box."
+    - text: |-
+        some Shape
+        any Shape
+      why: "`some` is not a type of its own at run time. It hides a name from the caller, and the generic function still gets `Circle`."
+    - text: "It doesn't compile"
+      why: "True before Swift 5.7: `any Shape` could not be passed to a generic parameter. Since then the compiler opens the box for a single value. An array `[any Shape]` still can't be passed as `[T]`."
+
+- id: lazy-map-counts-calls
+  topic: swift-language/closures-and-functions
+  language: swift
+  ask: "What does this print?"
+  code: |
+    var calls = 0
+    let prices = [1, 2, 3].lazy.map { price in
+      calls += 1
+      return price * 10
+    }
+    let total = prices.reduce(0, +)
+    let highest = prices.max() ?? 0
+    print(total, highest, calls)
+  right:
+    text: "60 30 6"
+    why: "`lazy.map` stores the array and the closure, never the results. Each pass over `prices` runs the closure for all three elements again."
+  wrong:
+    - text: "60 30 3"
+      why: "This is what the eager `map` gives: it runs once and keeps an array. The lazy version keeps no results, so the second pass pays again."
+    - text: "60 0 3"
+      why: "This would need a sequence that is used up after one pass. A lazy map over an array is a collection, and you can walk through it as often as you like."
+    - text: "60 30 0"
+      why: "The closure has no capture list, so it changes the variable `calls` itself and not a copy of it."
+
+- id: method-reference-holds-object
+  topic: memory-management/arc-and-reference-counting
+  language: swift
+  ask: "What does this print?"
+  code: |
+    final class Player {
+      func stop() { print("stop") }
+      deinit { print("freed") }
+    }
+
+    func close() {
+      var player: Player? = Player()
+      let onClose = player!.stop
+      player = nil
+      print("closed")
+      onClose()
+    }
+    close()
+  right:
+    text: |-
+      closed
+      stop
+      freed
+    why: "`player!.stop` is a closure that holds the object strongly. The player lives until `onClose` is gone, which is after its last call."
+  wrong:
+    - text: |-
+        freed
+        closed
+        stop
+      why: "A method needs its object. `onClose` keeps a strong reference to the player, so it can't be freed before the call."
+    - text: |-
+        freed
+        closed
+      why: "This is how a closure with `[weak self]` behaves. A method reference has no weak form: it always holds the object strongly."
+    - text: |-
+        closed
+        stop
+      why: "This would be a leak. The closure holds the player, but the player doesn't hold the closure, so there is no cycle and both go when `close` ends."
+
+- id: task-local-in-detached
+  topic: concurrency/async-await-and-tasks
+  language: swift
+  ask: "What does this print?"
+  code: |
+    enum Trace {
+      @TaskLocal static var id = "none"
+    }
+
+    await Trace.$id.withValue("A1") {
+      let child = Task { Trace.id }
+      let detached = Task.detached { Trace.id }
+      print(await child.value)
+      print(await detached.value)
+    }
+  right:
+    text: |-
+      A1
+      none
+    why: "`Task { }` copies the task-local values, the priority and the actor of the place that starts it. `Task.detached` inherits none of them, so it reads the default."
+  wrong:
+    - text: |-
+        A1
+        A1
+      why: "Both tasks are written inside `withValue`, but the binding belongs to the running task, not to the braces. A detached task starts without it."
+    - text: |-
+        none
+        none
+      why: "`Task { }` is unstructured, yet it still copies the task-local values at the moment it's created. Only its cancellation is separate."
+    - text: "It doesn't compile"
+      why: "A global `static var` is an error in Swift 6 when nothing protects it. `@TaskLocal` makes it safe, because each task sees only its own binding."
+
+- id: add-after-cancel-all
+  topic: concurrency/structured-concurrency-and-task-groups
+  language: swift
+  ask: "What does this print?"
+  code: |
+    await withTaskGroup(of: Int.self) { group in
+      group.addTask { 1 }
+      group.cancelAll()
+      group.addTask { Task.isCancelled ? 10 : 20 }
+      let added = group.addTaskUnlessCancelled { 100 }
+
+      var sum = 0
+      for await value in group { sum += value }
+      print(added, sum)
+    }
+  right:
+    text: "false 11"
+    why: "`cancelAll` only sets a flag. The first child still returns 1, and `addTask` still starts a child, already cancelled. Only `addTaskUnlessCancelled` checks the flag and refuses."
+  wrong:
+    - text: "false 1"
+      why: "`addTask` doesn't look at the flag. In a cancelled group it still runs the new child, which then sees `Task.isCancelled` as true."
+    - text: "true 121"
+      why: "This needs `cancelAll` to touch only the children that are there already. It cancels the group itself, so later children start cancelled too."
+    - text: "false 0"
+      why: "Cancelling throws no result away. A child that never checks for cancellation finishes as usual, and the loop still receives its value."
+
+- id: cancelled-work-item
+  topic: concurrency/gcd-queues-and-qos
+  language: swift
+  ask: "What does this print?"
+  code: |
+    import Dispatch
+
+    func demo() {
+      let queue = DispatchQueue(label: "mail")
+      let first = DispatchWorkItem { print("first") }
+      let second = DispatchWorkItem { print("second") }
+
+      queue.suspend()
+      queue.async(execute: first)
+      queue.async(execute: second)
+      first.cancel()
+      print("ready")
+      queue.resume()
+      queue.sync { print("last") }
+    }
+    demo()
+  right:
+    text: |-
+      ready
+      second
+      last
+    why: "A suspended queue starts nothing, so `first` is cancelled before its turn and is skipped. After `resume`, `sync` waits behind `second`, because the queue is serial."
+  wrong:
+    - text: |-
+        ready
+        first
+        second
+        last
+      why: "`cancel` can't stop a block that is already running, but `first` has not started. A cancelled item that is still waiting is skipped."
+    - text: |-
+        ready
+        last
+        second
+      why: "`sync` doesn't jump the queue. On a serial queue its block waits for everything that was added before it."
+    - text: |-
+        second
+        ready
+        last
+      why: "`async` on a suspended queue only stores the block. Nothing can run before `resume`, which comes after `ready`."
+
+- id: isolated-region-append
+  topic: concurrency/sendable-and-swift-6-data-race-safety
+  language: swift
+  ask: "The Swift 6 language mode is on. What does this print?"
+  code: |
+    final class Basket {
+      var items: [String] = []
+    }
+
+    func fill() async {
+      let basket = Basket()
+      let task = Task.detached {
+        basket.items.append("tea")
+      }
+      basket.items.append("milk")
+      await task.value
+      print(basket.items.count)
+    }
+    await fill()
+  right:
+    text: "It doesn't compile"
+    why: "The detached task and `fill` could change `basket` at the same time. The class isn't `Sendable`, so the compiler lets you hand it over only if you don't touch it while the task may run."
+  wrong:
+    - text: "2"
+      why: "In the Swift 5 mode it builds and often prints 2, but that is luck: two threads may append at once. Awaiting the task protects only the lines after the `await`."
+    - text: "1"
+      why: "`Basket` is a class, so both appends go to the same object. A lost append is a real risk here, and that data race is what the compiler refuses."
+    - text: "0"
+      why: "This would need `fill` and the task to work on copies. `Basket` is a class, so the closure captures a reference to the same object that `fill` changes and reads."
+
+- id: snake-case-url
+  topic: networking-data/api-layer-design-and-codable
+  language: swift
+  ask: "What does this print?"
+  code: |
+    import Foundation
+
+    struct User: Decodable {
+      let userName: String
+      let avatarURL: String?
+    }
+    let json = """
+      {"user_name": "ana", "avatar_url": "a.png"}
+      """
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let user = try decoder.decode(
+      User.self, from: Data(json.utf8))
+    print(user.userName, user.avatarURL ?? "none")
+  right:
+    text: "ana none"
+    why: "The strategy turns `avatar_url` into `avatarUrl`, which doesn't match `avatarURL`. The property is optional, so a missing key becomes `nil` without an error."
+  wrong:
+    - text: "ana a.png"
+      why: "The strategy knows nothing about short forms like URL or ID. It writes a capital for the first letter only: `avatarUrl`."
+    - text: "It throws keyNotFound"
+      why: "It would for a property of type `String`. For `String?` the generated code uses `decodeIfPresent`, which returns `nil` when the key is missing."
+    - text: "none none"
+      why: "`user_name` becomes `userName` and matches. If it didn't, decoding would fail, because that property isn't optional."
+
+- id: observation-fires-once
+  topic: swiftui/observation-framework
+  language: swift
+  ask: "What does this print?"
+  code: |
+    import Observation
+
+    @Observable final class Cart {
+      var count = 0
+      var note = ""
+    }
+
+    let cart = Cart()
+    withObservationTracking {
+      _ = cart.count
+    } onChange: {
+      print("changed")
+    }
+    cart.note = "gift"
+    cart.count = 1
+    cart.count = 2
+    print(cart.count)
+  right:
+    text: |-
+      changed
+      2
+    why: "Only `count` was read, so a new `note` tells nobody. `onChange` runs for the first change of `count` and then the tracking is over. SwiftUI starts it again with each `body`."
+  wrong:
+    - text: |-
+        changed
+        changed
+        2
+      why: "One call of `withObservationTracking` reports one change. To hear about the next one, you must read the properties inside a new call."
+    - text: |-
+        changed
+        changed
+        changed
+        2
+      why: "This is closer to `ObservableObject`, where every `@Published` change is announced. Here only properties that were read count, and only the first change."
+    - text: "2"
+      why: "`onChange` isn't put off until a later turn of the run loop. It runs inside the assignment, just before the new value is stored."
+
+- id: failed-refresh-stays
+  topic: concurrency/actors-and-isolation
+  language: swift
+  ask: "The connection drops once during a token refresh. From then on every refresh fails at once, until the app is restarted. Tap the line where this goes wrong."
+  code: |
+    actor TokenStore {
+      private var token: String
+      private var running: Task<String, any Error>?
+      private let api: AuthAPI
+
+      init(token: String, api: AuthAPI) {
+        self.token = token
+        self.api = api
+      }
+      func refresh(replacing old: String) async throws
+        -> String {
+        if token != old { return token }
+        if let running { return try await running.value }
+        let task = Task { try await api.newToken() }
+        running = task
+        token = try await task.value
+        running = nil
+        return token
+      }
+    }
+  bug: [16, 17]
+  why: "When the task fails, `try` leaves the function before `running = nil`. The failed task stays in `running`, and each later caller waits for it and gets the same old error. Cleaning up in `defer` works on both ways out."
+  fix: |-
+    defer { running = nil }
+    token = try await task.value
+  fine:
+    - line: 12
+      why: "A caller that arrives late finds a new token here and doesn't refresh a second time."
+    - line: 13
+      why: "Sharing one running task is the point: ten requests with a 401 cause one refresh. A task's value can be awaited many times."
+    - line: 15
+      why: "There is no `await` between line 13 and this one, so no other call can slip in and start a second task."
+
+- id: last-seat-sold-twice
+  topic: concurrency/thread-safety-and-synchronization
+  language: swift
+  ask: "Every access is locked and Thread Sanitizer reports nothing. Still, the last seat is sometimes sold twice. Tap the line where this goes wrong."
+  code: |
+    import Synchronization
+
+    final class SeatStock: Sendable {
+      private let free: Mutex<Int>
+
+      init(seats: Int) { free = Mutex(seats) }
+
+      func reserve() -> Bool {
+        guard free.withLock({ $0 }) > 0 else {
+          return false
+        }
+        free.withLock { $0 -= 1 }
+        return true
+      }
+      func cancelReservation() {
+        free.withLock { $0 += 1 }
+      }
+    }
+  bug: [9, 12]
+  why: "The check and the change take the lock separately. Between them another thread can pass the same check. There is no data race, but there is a race condition: both steps belong in one `withLock`."
+  fix: |-
+    return free.withLock { seats in
+      guard seats > 0 else { return false }
+      seats -= 1
+      return true
+    }
+  fine:
+    - line: 4
+      why: "A `Mutex` is declared with `let`. The value inside can still change, through `withLock`."
+    - line: 3
+      why: "Plain `Sendable` is enough. The class is final and its only property is a `Mutex`, which is `Sendable` itself."
+    - line: 16
+      why: "Reading, adding and storing all happen inside one closure, so nobody can get in between."
+
+- id: keyboard-closes-each-letter
+  topic: swiftui/view-identity-lifetime-and-rendering
+  language: swift
+  ask: "In this list the keyboard closes after every letter you type. Tap the line that causes it."
+  code: |
+    struct Todo: Identifiable {
+      let id: UUID
+      var title: String
+    }
+
+    struct TodoList: View {
+      @Binding var todos: [Todo]
+
+      var body: some View {
+        List {
+          ForEach($todos, id: \.title) { $todo in
+            TextField("Title", text: $todo.title)
+          }
+        }
+      }
+    }
+  bug: 11
+  why: "The title is the row's identity, and typing changes the title. For SwiftUI the old row is gone and a new one has come, so the text field is made again and loses focus. The identity must stay the same while the content changes."
+  fix: "ForEach($todos) { $todo in"
+  fine:
+    - line: 2
+      why: "An `id` that is stored once and never changes is exactly what a row needs."
+    - line: 7
+      why: "The list edits an array that a parent owns, so a binding is right. Writing through it doesn't reset the rows."
+    - line: 12
+      why: "Binding a text field to a property of the element is normal, and each letter may update the array."
+
+- id: player-made-on-every-update
+  topic: swiftui/state-and-data-flow
+  language: swift
+  ask: "Each time the parent view updates, a new `Player` is created and thrown away, while the first one keeps playing. Tap the line where this goes wrong."
+  code: |
+    struct PlayerView: View {
+      @StateObject private var player: Player
+      private let title: String
+
+      init(url: URL, title: String) {
+        let player = Player(url: url)
+        _player = StateObject(wrappedValue: player)
+        self.title = title
+      }
+
+      var body: some View {
+        VStack {
+          Text(title)
+          PlayerControls(player: player)
+        }
+      }
+    }
+  bug: [6, 7]
+  why: "`StateObject(wrappedValue:)` takes an autoclosure and runs it once per view identity. Here the player is made before that, on its own line, so every `init` of the struct makes one. Create it inside the argument."
+  fix: "_player = StateObject(wrappedValue: Player(url: url))"
+  fine:
+    - line: 2
+      why: "This view creates the player, so `@StateObject` is right. It keeps the first object for as long as the view's identity lives."
+    - line: 8
+      why: "A plain value is passed in again with each update, so the title on screen stays current."
+    - line: 14
+      why: "The child gets the object that already exists. Passing it on creates nothing."
+
+- id: likes-pile-up
+  topic: uikit/table-and-collection-views
+  language: swift
+  ask: "After some scrolling, one tap on Like sends a like for several posts. Tap the line where this goes wrong."
+  code: |
+    final class PostCell: UITableViewCell {
+      @IBOutlet private var titleLabel: UILabel!
+      @IBOutlet private var likeButton: UIButton!
+
+      func configure(
+        with post: Post,
+        onLike: @escaping (Post.ID) -> Void
+      ) {
+        titleLabel.text = post.title
+        let id = post.id
+        let like = UIAction { _ in onLike(id) }
+        likeButton.addAction(like, for: .touchUpInside)
+      }
+    }
+  bug: [11, 12]
+  why: "The cell is reused, and each `configure` adds one more action to the same button. The old ones still hold the ids of earlier posts. An action with a fixed identifier takes the place of the one before it."
+  fix: |-
+    let like = UIAction(identifier: .init("like")) { _ in
+      onLike(id)
+    }
+    likeButton.addAction(like, for: .touchUpInside)
+  fine:
+    - line: 3
+      why: "A strong outlet is fine. The cell owns its button, and the button doesn't own the cell."
+    - line: 7
+      why: "The button keeps the closure for later, so it must be `@escaping`. It captures no `self` of the cell, so there is no cycle here."
+    - line: 9
+      why: "Assigning replaces the old text, so a reused cell can't show the title of another post."
+
+- id: gradient-after-rotation
+  topic: uikit/view-controller-lifecycle-and-containment
+  language: swift
+  ask: "On iPad, the coloured background covers only a part of the screen after a rotation. Tap the line where this goes wrong."
+  code: |
+    final class WelcomeViewController: UIViewController {
+      private let gradient = CAGradientLayer()
+
+      override func viewDidLoad() {
+        super.viewDidLoad()
+        gradient.colors = [
+          UIColor.purple.cgColor,
+          UIColor.orange.cgColor,
+        ]
+        view.layer.insertSublayer(gradient, at: 0)
+        gradient.frame = view.bounds
+      }
+    }
+  bug: 11
+  why: "`viewDidLoad` runs once, before the view has its final size, and a layer you add yourself doesn't follow its parent. Set the frame in `viewDidLayoutSubviews`, which runs after each layout of the view."
+  fix: |-
+    override func viewDidLayoutSubviews() {
+      super.viewDidLayoutSubviews()
+      gradient.frame = view.bounds
+    }
+  fine:
+    - line: 10
+      why: "Adding the layer belongs in `viewDidLoad`, because it must happen once. Index 0 puts it behind the layers of the subviews."
+    - line: 7
+      why: "Layers take `CGColor`, which doesn't follow dark mode. These two colours are fixed, so nothing has to be updated."
+    - line: 2
+      why: "The layer needs no view to exist, so it can be made together with the controller."
+
+- id: models-stay-in-memory
+  topic: memory-management/retain-cycles-and-leak-debugging
+  language: swift
+  ask: "Open and close the screen ten times, and the memory graph shows ten `BadgeModel` objects. Tap the line that keeps them alive."
+  code: |
+    final class BadgeModel: ObservableObject {
+      @Published private(set) var text = ""
+      private var bag = Set<AnyCancellable>()
+
+      init(unread: AnyPublisher<Int, Never>) {
+        unread
+          .removeDuplicates()
+          .receive(on: DispatchQueue.main)
+          .map { $0 > 99 ? "99+" : String($0) }
+          .assign(to: \.text, on: self)
+          .store(in: &bag)
+      }
+    }
+  bug: 10
+  why: "`assign(to:on:)` holds its object strongly for as long as the subscription lives. The model holds the subscription in `bag`, so the two keep each other. A weak capture breaks the cycle. `assign(to: &$text)` does too, and needs no `bag`."
+  fix: ".sink { [weak self] in self?.text = $0 }"
+  fine:
+    - line: 11
+      why: "The model has to own its subscription, or it would end at once. The problem is the reference that goes back to the model."
+    - line: 9
+      why: "This closure uses only its own argument. It captures no `self`, so it needs no `[weak self]`."
+    - line: 8
+      why: "The hop to the main queue comes early enough: everything after it runs on the main thread, and so does the change of `text`."
+
+- id: finished-download-missing
+  topic: networking-data/networking-with-urlsession
+  language: swift
+  ask: "Downloads reach 100 percent, but no episode appears, and the log says that the file doesn't exist. Tap the line where this goes wrong."
+  code: |
+    extension EpisodeLoader: URLSessionDownloadDelegate {
+      func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+      ) {
+        guard hasGoodStatus(downloadTask) else {
+          return logFailure(.badStatus)
+        }
+        let target = makeUniqueFileURL()
+        DispatchQueue.main.async {
+          do {
+            try FileManager.default.moveItem(
+              at: location, to: target)
+            self.show(target)
+          } catch { self.logFailure(.disk(error)) }
+        }
+      }
+    }
+  bug: 11
+  why: "The system deletes the temporary file as soon as this method returns. `async` returns at once, so the move runs too late. Move the file first, here on the delegate's queue, and only then go to the main queue."
+  fix: |-
+    do {
+      try FileManager.default.moveItem(
+        at: location, to: target)
+      DispatchQueue.main.async { self.show(target) }
+    } catch { logFailure(.disk(error)) }
+  fine:
+    - line: 7
+      why: "Needed: a 404 also ends as a finished download, with the error page as its file."
+    - line: 13
+      why: "Moving is right, and on the same volume it's only a rename. It just has to happen before the method returns."
+    - line: 10
+      why: "A new name for each file matters, because `moveItem` fails when something is already there."
+
+- id: no-token-while-locked
+  topic: networking-data/storage-options-caching-and-keychain
+  language: swift
+  ask: "Background refresh works while the phone is in use. With the phone locked, reading the token fails with `errSecInteractionNotAllowed`. Tap the line where this goes wrong."
+  code: |
+    func save(_ token: String) throws {
+      var item: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "com.example.api",
+        kSecAttrAccount as String: "refresh-token",
+      ]
+      SecItemDelete(item as CFDictionary)
+      item[kSecValueData as String] = Data(token.utf8)
+      item[kSecAttrAccessible as String] =
+        kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+      let status = SecItemAdd(item as CFDictionary, nil)
+      guard status == errSecSuccess else {
+        throw KeychainError(status: status)
+      }
+    }
+  bug: [9, 10]
+  why: "An item with `WhenUnlocked` can be read only while the phone is unlocked. Background work also runs while it's locked, so its token needs `AfterFirstUnlock`: readable from the first unlock after a restart."
+  fix: |-
+    item[kSecAttrAccessible as String] =
+      kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+  fine:
+    - line: 7
+      why: "The result can be ignored. On the first save there is nothing to delete, and a real problem shows up in `SecItemAdd`."
+    - line: 5
+      why: "The account name isn't secret. It only says which item is meant, and the token itself is in `kSecValueData`."
+    - line: 8
+      why: "The Keychain encrypts the data itself. You hand over the plain bytes."
+
+- id: test-sees-empty-list
+  topic: testing/mocking-dependency-injection-and-async-tests
+  language: swift
+  ask: "In the app the trips appear, so the model stays as it is. The test fails on every run, because the list is still empty. Tap the line that has to change."
+  code: |
+    @MainActor @Observable
+    final class TripsModel {
+      private(set) var names: [String] = []
+      private let api: any TripsAPI
+      init(api: any TripsAPI) { self.api = api }
+
+      @discardableResult
+      func load() -> Task<Void, Never> {
+        Task { names = await api.tripNames() }
+      }
+    }
+
+    @MainActor @Test func showsTripNames() async {
+      let model = TripsModel(api: FakeAPI(["Oslo"]))
+      model.load()
+      #expect(model.names == ["Oslo"])
+    }
+  bug: 15
+  why: "`load` only starts a task. The task runs on the main actor, and the test holds the main actor until it ends, so the check always comes first. Waiting for the returned task lets it finish before the check."
+  fix: "await model.load().value"
+  fine:
+    - line: 7
+      why: "A button only starts the loading and doesn't wait for it. The attribute lets it ignore the task without a warning."
+    - line: 9
+      why: "The task holds the model only until the loading is done. That is no cycle, and `[weak self]` would add nothing."
+    - line: 13
+      why: "The model lives on the main actor, so its test does too. That lets it read `names` without `await`."
+
+- id: hang-when-catalogue-arrives
+  topic: performance/performance-and-instruments
+  language: swift
+  ask: "Scrolling freezes for half a second whenever the 8 MB catalogue arrives. Tap the line that blocks the main thread."
+  code: |
+    @MainActor @Observable
+    final class CatalogueModel {
+      private(set) var products: [Product] = []
+      private let session: URLSession
+      private let url: URL
+      init(session: URLSession, url: URL) {
+        self.session = session
+        self.url = url
+      }
+      func reload() async throws {
+        let (data, response) =
+          try await session.data(from: url)
+        try checkStatus(of: response)
+        let all = try JSONDecoder().decode(
+          [Product].self, from: data)
+        products = all.filter(\.isInStock)
+      }
+    }
+  bug: [14, 15]
+  why: "`reload` belongs to the main actor, so after the `await` it goes on there. Decoding is synchronous work with no `await`, so it holds the main thread to the end. `async` on the function doesn't move it, but `@concurrent` does."
+  fix: |-
+    let all = try await Self.decode(data)
+
+    // and in the class:
+    @concurrent private nonisolated static func decode(
+      _ data: Data) async throws -> [Product] {
+      try JSONDecoder().decode([Product].self, from: data)
+    }
+  fine:
+    - line: 12
+      why: "The download takes much longer, but `await` frees the main thread while it runs."
+    - line: 16
+      why: "One pass over values that are already in memory takes a very small part of the time that decoding needs."
+    - line: 1
+      why: "State that the UI reads belongs on the main actor. Only the heavy work has to leave it."
+
+- id: orders-sent-twice
+  topic: networking-data/offline-first-and-sync
+  language: swift
+  ask: "After a bad connection some orders exist twice, although the server ignores an `Idempotency-Key` it has seen before. Tap the line where this goes wrong."
+  code: |
+    func sendPendingOrders() async {
+      guard !isSending else { return }
+      isSending = true
+      defer { isSending = false }
+      for order in outbox.pending() {
+        var request = order.request
+        request.setValue(
+          UUID().uuidString,
+          forHTTPHeaderField: "Idempotency-Key")
+        do {
+          try await api.send(request)
+          outbox.delete(order)
+        } catch {
+          outbox.markFailed(order, error: error)
+          return
+        }
+      }
+    }
+  bug: [7, 8, 9]
+  why: "The server may have saved the order although the answer got lost. The next try then carries a new key, so the server takes it for a new order. The key must be made once, with the order, and stay the same for every try."
+  fix: |-
+    request.setValue(
+      order.id.uuidString,
+      forHTTPHeaderField: "Idempotency-Key")
+  fine:
+    - line: 12
+      why: "Deleting after the answer is right. If the app dies in between, the order is sent again, which a stable key makes harmless."
+    - line: 15
+      why: "Stopping keeps the orders in sequence. The failed one stays in the outbox with its error, and the next run starts there."
+    - line: 4
+      why: "`defer` resets the flag on every way out, also after an error."

@@ -1,0 +1,864 @@
+# Code questions of the drill. See "Code questions" in docs/content-guide.md.
+- id: return-inside-try
+  topic: async-concurrency/futures-and-async-await
+  language: dart
+  ask: "The server is down. What does this print?"
+  code: |
+    Future<String> load() async =>
+        throw Exception('offline');
+
+    Future<String> title() async {
+      try {
+        return load();
+      } catch (_) {
+        return 'cached';
+      } finally {
+        print('closed');
+      }
+    }
+
+    void main() async {
+      print(await title().catchError((_) => 'failed'));
+    }
+  right:
+    text: |-
+      closed
+      failed
+    why: "`return load()` hands over the future without waiting for it, so the `try` block ends before the error arrives. Only `return await load()` lets this `catch` see it."
+  wrong:
+    - text: |-
+        closed
+        cached
+      why: "This is the output of `return await load()`. Without `await`, the error skips this `catch` and goes to the caller."
+    - text: |-
+        cached
+        closed
+      why: "Two mistakes: the `catch` never sees the error, and `finally` always runs before the caller gets a result."
+    - text: |-
+        failed
+        closed
+      why: "The caller hears about the error only after `title()` has left its `try`, and leaving it runs `finally` first."
+
+- id: loop-of-awaits
+  topic: async-concurrency/event-loop-and-microtasks
+  language: dart
+  ask: "The loop waits for a flag that a future sets. What does this print?"
+  code: |
+    void main() async {
+      var stop = false;
+      Future(() => stop = true);
+
+      var turns = 0;
+      while (!stop && turns < 1000) {
+        await null;
+        turns++;
+      }
+      print('$turns $stop');
+
+      await Future(() {});
+      print(stop);
+    }
+  right:
+    text: |-
+      1000 false
+      true
+    why: "`await null` continues in a microtask, and `Future(...)` is an event. All microtasks run before the next event, so the flag can't change during the loop."
+  wrong:
+    - text: |-
+        1 true
+        true
+      why: "One `await` doesn't let the event queue run. It only lets other microtasks run, and the flag is set by an event."
+    - text: |-
+        0 true
+        true
+      why: "`Future(...)` doesn't run its function at once. It puts it in the event queue. `Future.sync` would run it now."
+    - text: |-
+        1000 false
+        false
+      why: "`await Future(() {})` waits for an event that is queued behind the first one, so the flag is already set when it returns."
+
+- id: total-plus-await
+  topic: async-concurrency/concurrency-patterns
+  language: dart
+  ask: "Three prices are added at the same time. What does this print?"
+  code: |
+    var total = 0;
+
+    Future<int> price(int value) async => value;
+
+    Future<void> add(int value) async {
+      total += await price(value);
+    }
+
+    void main() async {
+      await Future.wait([add(10), add(20), add(30)]);
+      print(total);
+    }
+  right:
+    text: "30"
+    why: "`total += await x` reads `total` first and waits after that. All three calls read 0, and the last one to write wins. Await into a local variable first, then add."
+  wrong:
+    - text: "60"
+      why: "Dart has one thread here, but an `await` in the middle of `+=` still lets the other calls run between the read and the write."
+    - text: "10"
+      why: "The calls continue in the order they started, so `add(30)` writes last, not `add(10)`."
+    - text: "0"
+      why: "`Future.wait` finishes only when all three calls are done, so each has written its result by then."
+
+- id: break-out-of-await-for
+  topic: async-concurrency/streams
+  language: dart
+  ask: "The listener leaves the loop early. What does this print?"
+  code: |
+    Stream<int> pages() async* {
+      try {
+        for (var page = 1; page <= 5; page++) {
+          print('load $page');
+          yield page;
+        }
+      } finally {
+        print('close');
+      }
+    }
+
+    void main() async {
+      await for (final page in pages()) {
+        if (page == 2) break;
+        print('show $page');
+      }
+      print('end');
+    }
+  right:
+    text: |-
+      load 1
+      show 1
+      load 2
+      close
+      end
+    why: "An `async*` function stops at each `yield` until the listener is ready. `break` cancels the subscription, and the loop waits until the generator's `finally` has run."
+  wrong:
+    - text: |-
+        load 1
+        show 1
+        load 2
+        end
+      why: "Cancelling a generator ends it at its `yield` as if it returned there, so its `finally` still runs."
+    - text: |-
+        load 1
+        show 1
+        load 2
+        end
+        close
+      why: "`break` in `await for` waits for the future of `cancel()`, and that completes after the generator's `finally`."
+    - text: |-
+        load 1
+        load 2
+        show 1
+        close
+        end
+      why: "The generator doesn't run ahead. It continues after a `yield` only when the loop body has finished with that value."
+
+- id: isolate-has-own-globals
+  topic: async-concurrency/isolates
+  language: dart
+  ask: "The same counter and list are used in two isolates. What does this print?"
+  code: |
+    import 'dart:isolate';
+
+    int opened = 1;
+
+    void main() async {
+      opened = 5;
+      final names = ['Ana'];
+      final inside = await Isolate.run(() {
+        opened++;
+        names.add('Ben');
+        return '$opened ${names.length}';
+      });
+      print(inside);
+      print('$opened ${names.length}');
+    }
+  right:
+    text: |-
+      2 2
+      5 1
+    why: "Captured variables are copied into the new isolate. Globals are not: each isolate runs their initialisers again, so `opened` starts at 1 there. Nothing comes back but the result."
+  wrong:
+    - text: |-
+        6 2
+        6 2
+      why: "This is how threads with shared memory behave. Isolates share no mutable state, so the main isolate never sees these changes."
+    - text: |-
+        6 2
+        5 1
+      why: "The list is copied because the closure captures it. A global isn't captured, so the new isolate starts from its initial value, not from 5."
+    - text: "It throws: a closure can't be sent to an isolate"
+      why: "`Isolate.run` accepts closures. It fails only when a captured object can't be sent, such as a socket or a `ReceivePort`."
+
+- id: field-late-and-getter
+  topic: dart-language/dart-fundamentals
+  language: dart
+  ask: "Three ways to declare a value. What does this print?"
+  code: |
+    var clock = 0;
+    int tick() => ++clock;
+
+    class Report {
+      final a = tick();
+      late final b = tick();
+      int get c => tick();
+    }
+
+    void main() {
+      final report = Report();
+      print('${report.c} ${report.b} ${report.a}');
+      print('${report.c} ${report.b} ${report.a}');
+    }
+  right:
+    text: |-
+      2 3 1
+      4 3 1
+    why: "A plain field is set when the object is made. A `late` field with an initialiser is set at its first read, once. A getter runs on every read."
+  wrong:
+    - text: |-
+        3 2 1
+        4 2 1
+      why: "This would need `b` to be set when the object is made. `late` with an initialiser waits for the first read."
+    - text: |-
+        2 3 1
+        4 5 1
+      why: "Only the getter runs again. `late final` keeps the value of its first read."
+    - text: |-
+        1 2 3
+        4 2 3
+      why: "`a` isn't lazy. A field without `late` gets its value while the object is made, before the first `print`."
+
+- id: getter-in-super-constructor
+  topic: dart-language/classes-constructors-modifiers
+  language: dart
+  ask: "The parent's constructor reads a getter that the child overrides. What does this print?"
+  code: |
+    class Screen {
+      Screen() {
+        print('open $title');
+      }
+      String get title => 'unknown';
+    }
+
+    class CartScreen extends Screen {
+      final name = 'cart';
+      @override
+      String get title => name;
+    }
+
+    void main() => CartScreen();
+  right:
+    text: "open cart"
+    why: "Dart sets the child's fields before any constructor body runs. So the parent's body can call an overridden getter and find the child's fields ready."
+  wrong:
+    - text: "open null"
+      why: "Java and Kotlin can show this, because their child fields are set after the parent's constructor. In Dart, a non-nullable field is never seen as null."
+    - text: "open unknown"
+      why: "This is how C++ behaves. In Dart the object is a `CartScreen` from the start, so the overridden getter is called."
+    - text: "It doesn't compile"
+      why: "Dart allows calls to overridable members in a constructor body. In the initialiser list, `this` isn't available yet."
+
+- id: json-with-patterns
+  topic: dart-language/records-patterns-sealed
+  language: dart
+  ask: "A switch reads JSON from the server. What does this print?"
+  code: |
+    String read(Object? json) => switch (json) {
+      {'id': int id, 'name': String name} => '$id $name',
+      {'id': int id} => '$id guest',
+      [final first, ...] => 'list of $first',
+      _ => 'bad data',
+    };
+
+    void main() {
+      print(read({'id': 7, 'name': 'Ana', 'age': 30}));
+      print(read({'id': 7, 'name': null}));
+      print(read({'id': '7', 'name': 'Ana'}));
+      print(read([]));
+    }
+  right:
+    text: |-
+      7 Ana
+      7 guest
+      bad data
+      bad data
+    why: "A map pattern checks only the keys it names and ignores the others. `[first, ...]` needs at least one element, so an empty list falls through."
+  wrong:
+    - text: |-
+        bad data
+        bad data
+        bad data
+        bad data
+      why: "Map patterns don't ask for an exact match. Extra keys, such as `age` or an unread `name`, are ignored."
+    - text: |-
+        7 Ana
+        7 guest
+        7 Ana
+        bad data
+      why: "A pattern tests the type and never converts. `'7'` is a `String`, so `int id` doesn't match it."
+    - text: |-
+        7 Ana
+        7 null
+        bad data
+        bad data
+      why: "`String name` doesn't match null, so the first case fails. The second case matches, because it never looks at `name`."
+
+- id: extension-types-at-runtime
+  topic: dart-language/mixins-extensions-extension-types
+  language: dart
+  ask: "Two id types keep users and orders apart. What does this print?"
+  code: |
+    extension type UserId(String value) {}
+    extension type OrderId(String value) {}
+
+    void main() {
+      final user = UserId('7');
+      final Object? order = OrderId('7');
+
+      print(order is UserId);
+      print(user == order);
+      print(<Object?>{user, order}.length);
+    }
+  right:
+    text: |-
+      true
+      true
+      1
+    why: "Extension types exist only for the compiler. At run time both ids are the same plain `String`, so type tests, `==` and sets can't tell them apart."
+  wrong:
+    - text: |-
+        false
+        false
+        2
+      why: "This is what two real wrapper classes would print. An extension type makes no object of its own."
+    - text: |-
+        true
+        false
+        2
+      why: "An extension type can't declare its own `==`. The comparison is the one of `String`, and both strings are `7`."
+    - text: "It doesn't compile"
+      why: "Passing an `OrderId` where a `UserId` is expected wouldn't compile. But both may be stored as `Object?`, and there the protection ends."
+
+- id: timeout-and-the-payment
+  topic: data-networking/networking
+  language: dart
+  ask: "The payment takes two seconds, the app waits one. What does this print?"
+  code: |
+    Future<String> pay() async {
+      await Future.delayed(const Duration(seconds: 2));
+      print('card charged');
+      return 'paid';
+    }
+
+    void main() async {
+      final result = await pay().timeout(
+        const Duration(seconds: 1),
+        onTimeout: () => 'please try again',
+      );
+      print(result);
+    }
+  right:
+    text: |-
+      please try again
+      card charged
+    why: "`timeout` only stops the waiting. The work goes on, and its result is dropped. So a retry needs an idempotency key, or the user may pay twice."
+  wrong:
+    - text: "please try again"
+      why: "This would need the work to be cancelled. A Dart future can't be cancelled, so `pay()` runs to its end."
+    - text: |-
+        card charged
+        please try again
+      why: "The `await` ends after one second with the value of `onTimeout`. It doesn't wait until `pay()` is done."
+    - text: |-
+        card charged
+        paid
+      why: "`onTimeout` replaces the result after one second. What `pay()` returns later is ignored."
+
+- id: exception-or-error
+  topic: architecture-patterns/clean-architecture
+  language: dart
+  ask: "A repository turns bad JSON into a safe value. What does this print? (`dart:convert` is imported.)"
+  code: |
+    String nameOf(String body) {
+      try {
+        return jsonDecode(body)['name'] as String;
+      } on Exception {
+        return 'bad data';
+      }
+    }
+
+    void main() {
+      try {
+        print(nameOf('<html>'));
+        print(nameOf('{"name": 5}'));
+      } catch (_) {
+        print('escaped');
+      }
+    }
+  right:
+    text: |-
+      bad data
+      escaped
+    why: "Invalid JSON throws a `FormatException`, which is an `Exception`. A failed cast throws a `TypeError`, which is an `Error`, so `on Exception` lets it through."
+  wrong:
+    - text: |-
+        bad data
+        bad data
+      why: "`Exception` and `Error` are separate types in Dart. `on Exception` doesn't catch a failed cast."
+    - text: "escaped"
+      why: "`FormatException` implements `Exception`, so the first call is handled inside `nameOf`."
+    - text: |-
+        bad data
+        5
+      why: "`as` checks the type and never converts. An `int` isn't a `String`, so the cast throws."
+
+- id: copywith-and-null
+  topic: dart-language/null-safety
+  language: dart
+  ask: "The user clears the city and sets the highest price to zero. What does this print?"
+  code: |
+    class Filter {
+      const Filter({this.city, this.max});
+      final String? city;
+      final int? max;
+
+      Filter copyWith({String? city, int? max}) => Filter(
+        city: city ?? this.city,
+        max: max ?? this.max,
+      );
+    }
+
+    void main() {
+      const old = Filter(city: 'Oslo', max: 50);
+      final next = old.copyWith(city: null, max: 0);
+      print('${next.city} ${next.max}');
+    }
+  right:
+    text: "Oslo 0"
+    why: "Inside `copyWith`, a null argument looks the same as a missing one, so `??` keeps the old city. Clearing needs its own way, such as a `clearCity` method or a generated `copyWith`."
+  wrong:
+    - text: "null 0"
+      why: "This is what the caller wants. But `null ?? this.city` gives the old city, because the method can't see that null was passed on purpose."
+    - text: "Oslo 50"
+      why: "`??` replaces only null. Zero is a normal value in Dart, so it stays. JavaScript's `||` would drop it."
+    - text: "It doesn't compile"
+      why: "Both parameters are nullable, so null is a legal argument. That's why nobody gets a warning about this."
+
+- id: index-as-key
+  topic: flutter-internals/keys
+  language: dart
+  ask: "Each `PhoneField` holds its own `TextEditingController`. The user deletes the first of three numbers. The deleted text stays, and the last number is gone. Tap the line that causes it."
+  code: |
+    class PhoneFields extends StatelessWidget {
+      const PhoneFields(this.phones, {super.key});
+      final List<Phone> phones;
+
+      @override
+      Widget build(BuildContext context) {
+        return Column(
+          children: [
+            for (final (i, phone) in phones.indexed)
+              PhoneField(
+                key: ValueKey(i),
+                label: 'Phone ${i + 1}',
+                phone: phone,
+              ),
+          ],
+        );
+      }
+    }
+  bug: 11
+  why: "The key names the slot, not the phone. After the delete, slot 0 still has key 0, so its state and its text stay, and the state of the last slot is thrown away. A key must come from the item."
+  fix: "            key: ValueKey(phone.id),"
+  fine:
+    - line: 12
+      why: "The label belongs to the position, so the index is right here. It arrives with every rebuild and isn't kept in the state."
+    - line: 9
+      why: "Reading the index in the loop is normal. It's wrong only as the identity of a row."
+    - line: 2
+      why: "The key of the whole group is optional. It plays no part in how the rows are matched."
+
+- id: future-in-late-final
+  topic: flutter-internals/stateful-lifecycle-and-setstate
+  language: dart
+  ask: "On a tablet, the list is on the left and this pane on the right. Tapping another user changes `id`, but the pane keeps showing the first one. Tap the line to change."
+  code: |
+    class _UserPaneState extends State<UserPane> {
+      late final _user = widget.api.user(widget.id);
+
+      @override
+      Widget build(BuildContext context) {
+        return FutureBuilder<User>(
+          future: _user,
+          builder: (context, snap) {
+            if (snap.connectionState != .done) {
+              return const Loading();
+            }
+            if (snap.hasError) return const LoadError();
+            return UserCard(snap.requireData);
+          },
+        );
+      }
+    }
+  bug: 2
+  why: "The parent gives a new widget with the same type and key, so Flutter keeps this `State`. A `late final` field is set only once, so it holds the first user's future for ever. When the config changes, `didUpdateWidget` must load again."
+  fix: |-
+    late Future<User> _user = widget.api.user(widget.id);
+
+    @override
+    void didUpdateWidget(UserPane old) {
+      super.didUpdateWidget(old);
+      if (old.id != widget.id) {
+        _user = widget.api.user(widget.id);
+      }
+    }
+  fine:
+    - line: 7
+      why: "The future must come from a field. Starting the request here would load again at every rebuild."
+    - line: 9
+      why: "Correct, also with the repaired line: when the future changes, the builder still has the old data for a while, and this check hides it."
+    - line: 13
+      why: "Safe here, because the future is done and has no error."
+
+- id: context-above-the-provider
+  topic: flutter-internals/buildcontext-and-inheritedwidget
+  language: dart
+  ask: "The list shows, but a tap on the button fails. The log says: \"Could not find the correct Provider<CartCubit> above this CartPage Widget\". Tap the line that looks in the wrong place."
+  code: |
+    class CartPage extends StatelessWidget {
+      const CartPage({super.key});
+
+      @override
+      Widget build(BuildContext context) {
+        return BlocProvider(
+          create: (_) => CartCubit()..load(),
+          child: Scaffold(
+            body: const CartList(),
+            floatingActionButton: FloatingActionButton(
+              onPressed: () =>
+                  context.read<CartCubit>().pay(),
+              child: const Icon(Icons.payment),
+            ),
+          ),
+        );
+      }
+    }
+  bug: 12
+  why: "A context finds only what is above its own element. This one belongs to `CartPage`, and the provider is built below it. A `Builder`, or a small button widget of its own, gives a context under the provider."
+  fix: |-
+    floatingActionButton: Builder(
+      builder: (context) => FloatingActionButton(
+        onPressed: () =>
+            context.read<CartCubit>().pay(),
+        child: const Icon(Icons.payment),
+      ),
+    ),
+  fine:
+    - line: 9
+      why: "`CartList` has its own context, which is below the provider. So it finds the cubit, even with `const`."
+    - line: 7
+      why: "`create` makes the cubit once, at its first use, and the provider closes it. The cascade starts the loading."
+
+- id: search-transformer
+  topic: state-management/bloc-and-cubit
+  language: dart
+  ask: "The text field already waits 300 ms between letters. On a slow network the user types \"piz\", stops, and then finishes \"pizza\". The list stays on results for \"piz\". Tap the line to change."
+  code: |
+    class SearchBloc extends Bloc<SearchEvent, Results> {
+      SearchBloc(this._places) : super(const NoQuery()) {
+        on<QueryChanged>(
+          _onQuery,
+          transformer: droppable(),
+        );
+        on<PlaceSaved>(
+          (event, emit) => _places.save(event.place),
+          transformer: sequential(),
+        );
+      }
+      final PlacesRepo _places;
+
+      Future<void> _onQuery(
+        QueryChanged event,
+        Emitter<Results> emit,
+      ) async {
+        emit(await _places.search(event.text));
+      }
+    }
+  bug: 5
+  why: "`droppable()` ignores new events while a handler runs. The search for \"piz\" is still running when \"pizza\" arrives, so \"pizza\" is dropped. `restartable()` stops the old handler and keeps the newest query."
+  fix: "      transformer: restartable(),"
+  fine:
+    - line: 9
+      why: "Saves must not overlap and none may be lost, so a queue is right. The transformer counts only for this event type."
+    - line: 18
+      why: "Emitting after an `await` is safe in a Bloc handler while it's awaited. With `restartable()`, a stopped handler's `emit` does nothing."
+    - line: 8
+      why: "It returns the future of `save`, so the bloc knows when the handler is done."
+
+- id: list-as-family-argument
+  topic: state-management/riverpod
+  language: dart
+  ask: "The spinner never goes away, and the server gets the same request again and again. Tap a line that causes it."
+  code: |
+    final placesProvider = FutureProvider.autoDispose
+        .family<List<Place>, List<String>>(
+      (ref, tags) => ref.watch(apiProvider).places(tags),
+    );
+
+    class PlacesView extends ConsumerWidget {
+      const PlacesView(this.city, this.kind, {super.key});
+      final String city, kind;
+
+      @override
+      Widget build(BuildContext context, WidgetRef ref) {
+        return PlaceList(
+          ref.watch(placesProvider([city, kind])),
+        );
+      }
+    }
+  bug: [2, 13]
+  why: "A family finds its provider by comparing arguments with `==`, and two lists with the same content aren't equal. Each build asks for a new provider, its answer causes a new build, and so on. Use a record or a class with value equality."
+  fix: |-
+    .family<List<Place>, (String, String)>(
+      (ref, tags) => ref.watch(apiProvider)
+          .places([tags.$1, tags.$2]),
+    // and in build:
+    ref.watch(placesProvider((city, kind))),
+  fine:
+    - line: 1
+      why: "`autoDispose` frees the result when nobody watches it. That's what you want here, and with equal arguments the provider stays alive."
+    - line: 3
+      why: "Watching inside a provider is right: if the API client changes, the places load again."
+
+- id: remove-listener-closure
+  topic: dart-language/memory-and-garbage-collection
+  language: dart
+  ask: "`cart` and `session` live as long as the app. After opening and closing this screen ten times, ten `_HeaderState` objects are in memory, and a sign-out logs \"setState() called after dispose()\". Tap the line at fault."
+  code: |
+    class _HeaderState extends State<Header> {
+      @override
+      void initState() {
+        super.initState();
+        cart.addListener(_refresh);
+        session.addListener(_refresh);
+      }
+
+      void _refresh() => setState(() {});
+
+      @override
+      void dispose() {
+        cart.removeListener(_refresh);
+        session.removeListener(() => _refresh());
+        super.dispose();
+      }
+
+      // build() shows cart.count and session.name
+    }
+  bug: 14
+  why: "`removeListener` looks for an equal function. A closure written here is a new object, equal to nothing in the list, so nothing is removed and there is no error. The session keeps the listener, and the listener keeps the state."
+  fix: "    session.removeListener(_refresh);"
+  fine:
+    - line: 13
+      why: "Two tear-offs of the same method on the same object are equal in Dart, so this really removes the listener."
+    - line: 9
+      why: "An empty `setState` is fine. The values live in `cart` and `session`, and the call only asks for a new build."
+    - line: 15
+      why: "`super.dispose()` belongs at the end, after your own clean-up."
+
+- id: full-size-thumbnails
+  topic: performance/performance-optimization
+  language: dart
+  ask: "The server has only the 12 megapixel originals. Scrolling this grid stutters, and memory grows by hundreds of megabytes. Tap the line that costs the memory."
+  code: |
+    @override
+    Widget build(BuildContext context) {
+      return GridView.builder(
+        gridDelegate: _threeColumns,
+        itemCount: photos.length,
+        itemBuilder: (context, i) {
+          final photo = photos[i];
+          return GestureDetector(
+            onTap: () => openPhoto(photo),
+            child: Image.network(photo.url, fit: .cover),
+          );
+        },
+      );
+    }
+  bug: 10
+  why: "A decoded image takes width x height x 4 bytes, so each original needs about 48 MB, however small it looks on the screen. `cacheWidth` decodes it near the size of the cell. By default it counts physical pixels, so multiply by the pixel ratio."
+  fix: |-
+    child: Image.network(
+      photo.url,
+      fit: .cover,
+      cacheWidth: (_cellWidth *
+              MediaQuery.devicePixelRatioOf(context))
+          .round(),
+    ),
+  fine:
+    - line: 3
+      why: "The builder makes only the cells on the screen and a few around it. The memory goes into the size of each picture, not into the number of cells."
+    - line: 9
+      why: "A new closure for each build is a tiny object. It costs nothing you can measure."
+    - line: 5
+      why: "Giving the count doesn't build all the cells. It tells the grid where to stop."
+
+- id: ellipsis-that-overflows
+  topic: flutter-internals/build-layout-paint-pipeline
+  language: dart
+  ask: "With a long name, yellow and black stripes appear: \"A RenderFlex overflowed by 86 pixels on the right\". The dots of the ellipsis never show. Tap the line where the missing widget belongs."
+  code: |
+    Row(
+      children: [
+        const CircleAvatar(child: Icon(Icons.person)),
+        const SizedBox(width: 12),
+        Column(
+          crossAxisAlignment: .start,
+          children: [
+            Text(
+              user.name,
+              maxLines: 1,
+              overflow: .ellipsis,
+            ),
+            const Text('Online'),
+          ],
+        ),
+        const Icon(Icons.chevron_right),
+      ],
+    )
+  bug: 5
+  why: "A `Row` gives children without a flex factor unlimited width. So the `Column`, and the `Text` in it, may be as wide as they like, and nothing is ever too long. `Expanded` gives the `Column` the width that is left, and then the text can cut itself."
+  fix: "    Expanded(child: Column(   // close it after the Column"
+  fine:
+    - line: 11
+      why: "The setting is right, but it works only when the text gets a maximum width. Here that maximum is infinite."
+    - line: 8
+      why: "`Expanded` around the `Text` would be wrong. Its parent is a `Column`, so it would share out height, not width."
+    - line: 16
+      why: "The icon has a fixed size. The `Row` measures it before it divides the free space, so it stays visible after the repair."
+
+- id: router-inside-build
+  topic: navigation/navigation-and-routing
+  language: dart
+  ask: "A user is three pages deep and turns on dark mode. The colours change, and the app jumps back to the home page. Tap the line that causes the jump."
+  code: |
+    class App extends StatelessWidget {
+      const App({super.key});
+
+      @override
+      Widget build(BuildContext context) {
+        final mode = context.watch<ThemeCubit>().state;
+        final router = GoRouter(routes: appRoutes);
+
+        return MaterialApp.router(
+          theme: lightTheme,
+          darkTheme: darkTheme,
+          themeMode: mode,
+          routerConfig: router,
+        );
+      }
+    }
+  bug: 7
+  why: "The router holds the current location and its stack. Each build of `App` makes a new one, and that starts at its first location again. Create the router once, outside `build`."
+  fix: |-
+    // a field of the class, outside build
+    static final router = GoRouter(routes: appRoutes);
+  fine:
+    - line: 6
+      why: "Watching the theme here is right: `themeMode` has to change with it. A rebuild of `App` must never cost the user's place."
+    - line: 13
+      why: "This is how go_router is connected. With the same router object in every build, nothing moves."
+
+- id: key-made-at-send-time
+  topic: data-networking/offline-first-and-sync
+  language: dart
+  ask: "Orders made offline wait in an outbox. On bad networks some of them reach the kitchen twice, although the server checks the idempotency key. Tap the line that breaks this check."
+  code: |
+    Future<void> sendPending() async {
+      for (final row in await outbox.oldestFirst()) {
+        try {
+          await api.createOrder(
+            row.payload,
+            idempotencyKey: const Uuid().v4(),
+          );
+          await outbox.delete(row.id);
+        } on TimeoutException {
+          return; // the next run starts with this row
+        }
+      }
+    }
+  bug: 6
+  why: "A timeout doesn't say whether the server took the order. The row is sent again, but with a new key, so the server sees a new order. The key must be made once, with the order, and saved in the row."
+  fix: "        idempotencyKey: row.idempotencyKey,"
+  fine:
+    - line: 8
+      why: "Deleting after the answer is right. If the app dies before the delete, the row goes out again, and a stable key makes that harmless."
+    - line: 10
+      why: "Stopping keeps the order of the changes. Going on would send later rows before this one."
+    - line: 2
+      why: "One row at a time is on purpose: a later change may depend on an earlier one."
+
+- id: typed-list-from-channel
+  topic: platform-integration/platform-channels-and-native-interop
+  language: dart
+  ask: "The native side returns a list of strings. Dart still logs: \"type 'List<Object?>' is not a subtype of type 'List<String>?'\". Tap the line that must change."
+  code: |
+    class ContactsBridge {
+      static const _channel = MethodChannel('contacts');
+
+      Future<List<String>> names() async {
+        try {
+          final names = await _channel
+              .invokeMethod<List<String>>('names');
+          return names ?? const [];
+        } on PlatformException catch (e) {
+          log('contacts failed: ${e.code}');
+          return const [];
+        }
+      }
+    }
+  bug: 7
+  why: "The channel's codec rebuilds every list as a `List<Object?>`, whatever is in it. Dart checks the list's own type, not its elements, so the cast fails. `invokeListMethod` casts the elements for you, and `invokeMapMethod` does it for maps."
+  fix: "          .invokeListMethod<String>('names');"
+  fine:
+    - line: 8
+      why: "The result of a channel call can be null, so a default is right."
+    - line: 9
+      why: "Errors that the native side reports arrive as a `PlatformException`. The failed cast is a `TypeError`, so it isn't hidden here."
+    - line: 2
+      why: "A channel is only a name and a codec, so one `const` object for the whole app is normal."
+
+- id: listen-before-you-act
+  topic: testing/testing-strategy-and-unit-tests
+  language: dart
+  ask: "The cubit works in the app, and the fake API answers at once. But this test hangs for 30 seconds and then fails with a timeout. Tap a line that is in the wrong place."
+  code: |
+    test('shows loading, then the orders', () async {
+      final cubit = OrdersCubit(FakeOrdersApi());
+      addTearDown(cubit.close);
+
+      await cubit.load();
+
+      await expectLater(
+        cubit.stream,
+        emitsInOrder([isA<Loading>(), isA<Loaded>()]),
+      );
+    });
+  bug: [5, 7]
+  why: "A cubit's stream is a broadcast stream, so states without a listener are lost. When `expectLater` starts to listen, both states are gone, and it waits for events that never come. Start the expectation first, then act, then await it."
+  fix: |-
+    final states = expectLater(
+      cubit.stream,
+      emitsInOrder([isA<Loading>(), isA<Loaded>()]),
+    );
+    await cubit.load();
+    await states;
+  fine:
+    - line: 9
+      why: "The matcher is right: it checks both states and their order, one event after the other."
+    - line: 3
+      why: "`addTearDown` closes the cubit even when the test fails. It runs after the test body, so it can't close the stream too early."

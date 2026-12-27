@@ -166,6 +166,65 @@ cases:                  # the two design cases asked most often, the likelier on
 - Don't pick a question that needs the code or table of its own page to make sense.
 - `npm run check:content` names every line that no longer matches.
 
+## Quiz questions and checklists
+
+`_quiz.yaml`, next to `_must-know.yaml`, has one entry for every critical question. The `points` are the checklist of the spoken drill: the reader answers out loud, then ticks what they said. The rest is the quick quiz.
+
+```yaml
+- memory-management/arc-and-reference-counting: "Explain strong, weak and unowned. When do you use each?"
+  points:               # three to five, each one thing a strong answer says
+    - "`strong` keeps the object alive, and it is the default"
+    - "`weak` doesn't keep it alive and becomes `nil` when the object goes away"
+    - "`unowned` doesn't either, but reading it after the object is gone crashes"
+  ask: "A download closure stored by a long-lived service uses a view controller that the user may close at any time. How should it capture the controller?"
+  right:
+    text: "`weak`, because the controller can be gone before the download ends"
+    why: "The closure doesn't keep the closed screen alive, and `self` is simply `nil` when the result arrives late."
+  wrong:                # three
+    - text: "`unowned`, because the service doesn't own the controller"
+      why: "Not owning it is only half of the rule. The controller can go first here, and reading it then crashes."
+```
+
+- `ask` is a question of its own: a small situation with one right answer. An open question or a story has no quiz, so leave out `ask`, `right` and `wrong`.
+- Wrong options are mistakes that working engineers make. Each `why` says what is true instead.
+- The page shuffles the options, so no text may name another one by its place. The right one must not stand out by its length: the check compares them, for each question and for the whole file.
+- A reader's history belongs to the critical question. Changing `ask` or an option keeps it.
+
+## Code questions
+
+`_code.yaml` holds the code questions of a track, in two kinds. An entry with `right` and `wrong` asks what the code prints. An entry with `bug` asks for the line to tap.
+
+```yaml
+- id: capture-list-copies            # stays the same for good: the reader's history hangs on it
+  topic: swift-language/closures-and-functions
+  language: swift
+  ask: "What does this print?"
+  code: |
+    ...
+  right:
+    text: |-
+      1
+      2
+    why: "`[count]` copies the value when the closure is made."
+  wrong: [...]                       # three outputs that a working engineer would expect
+- id: last-seat-sold-twice
+  topic: concurrency/actors-and-isolation
+  language: swift
+  ask: "Two people got the same seat. Tap the line that let it happen."
+  code: |
+    ...
+  bug: 7                             # or a list, when more than one line can be defended
+  why: "..."
+  fix: "..."                         # what the line becomes
+  fine:                              # two or three lines that look wrong and are not
+    - line: 4
+      why: "..."
+```
+
+- Run the code. The right output is the real one, and the bug shows with the wrong line and goes with the fix.
+- At most 20 lines of 54 characters. On a phone longer lines wrap.
+- `npm run check:content` checks both files. To check one while you write it: `node scripts/check-quiz.mjs content/ios/_quiz.yaml`.
+
 ## One question, four platforms
 
 Each file in `content/_compare/` is one page under `/compare`. It answers one interview question for iOS, Android, Flutter and React Native.

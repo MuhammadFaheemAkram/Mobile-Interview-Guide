@@ -1,0 +1,807 @@
+# Code questions of the drill. See "Code questions" in docs/content-guide.md.
+- id: cancelled-scope-stays-cancelled
+  topic: concurrency/builders-scopes-and-structured-concurrency
+  language: kotlin
+  ask: "Ana signs out, then Bo signs in, and the same scope is used again. What does this print?"
+  code: |
+    fun main() = runBlocking {
+      val scope = CoroutineScope(coroutineContext + Job())
+      scope.launch { println("sync Ana") }.join()
+      scope.cancel()
+
+      val job = scope.launch { println("sync Bo") }
+      job.join()
+      println("cancelled: ${job.isCancelled}")
+    }
+  right:
+    text: |-
+      sync Ana
+      cancelled: true
+    why: "A cancelled scope stays cancelled. A new `launch` in it becomes a cancelled job, and its body never runs. To use a scope again, cancel only its children with `coroutineContext.cancelChildren()`."
+  wrong:
+    - text: |-
+        sync Ana
+        sync Bo
+        cancelled: false
+      why: "This is what you get with `scope.coroutineContext.cancelChildren()`. `scope.cancel()` ends the scope's own job, and a job never becomes active again."
+    - text: |-
+        sync Ana
+        cancelled: false
+      why: "The body is skipped because the new job is born cancelled, and `isCancelled` says so."
+    - text: "sync Ana, then an IllegalStateException"
+      why: "`launch` in a cancelled scope throws nothing and logs nothing. That's why this bug is hard to find in a real app."
+
+- id: supervision-one-level
+  topic: concurrency/exception-handling-and-supervision
+  language: kotlin
+  ask: "What does this print?"
+  code: |
+    fun main() = runBlocking<Unit> {
+      val handler = CoroutineExceptionHandler { _, e ->
+        println("handler: ${e.message}")
+      }
+      supervisorScope {
+        launch(handler) {
+          launch { delay(10); error("no network") }
+          launch { delay(50); println("photos") }
+        }
+        launch { delay(100); println("messages") }
+      }
+    }
+  right:
+    text: |-
+      handler: no network
+      messages
+    why: "`supervisorScope` protects only its direct children from each other. The first child has an ordinary job, so one failure inside it cancels `photos` too. `messages` is a direct child and goes on."
+  wrong:
+    - text: |-
+        handler: no network
+        photos
+        messages
+      why: "Supervision isn't inherited. The two inner coroutines have an ordinary `Job` as parent, so the failure of one cancels the other."
+    - text: |-
+        handler: no network
+      why: "In `supervisorScope`, a failed child doesn't cancel the scope or its other children. `coroutineScope` would cancel `messages`, but it would also throw the error and ignore this handler."
+    - text: "It crashes with IllegalStateException"
+      why: "A handler is ignored on an ordinary child. This one sits on a direct child of a supervisor, which has to report its own failure, so the handler gets it."
+
+- id: cancel-before-first-line
+  topic: concurrency/jobs-cancellation-and-timeouts
+  language: kotlin
+  ask: "What does this print?"
+  code: |
+    fun main() = runBlocking {
+      val upload = launch {
+        try {
+          println("upload")
+        } finally {
+          println("close file")
+        }
+      }
+      upload.cancel()
+      upload.join()
+      println("done")
+    }
+  right:
+    text: "done"
+    why: "`launch` only puts the coroutine in the queue. It's cancelled before its first line runs, so the `try` is never entered and its `finally` never runs. Don't open a file before `launch` and count on that `finally` to close it."
+  wrong:
+    - text: |-
+        close file
+        done
+      why: "A `finally` runs only if its `try` was entered. This coroutine was cancelled while it still waited for its first turn."
+    - text: |-
+        upload
+        close file
+        done
+      why: "`launch` doesn't run the body at once here. The body of `runBlocking` keeps the thread, and cancels the job, before the new coroutine gets its turn."
+    - text: "Nothing: `join` waits for ever"
+      why: "A coroutine that is cancelled before it starts still completes, as cancelled. So `join` returns."
+
+- id: with-context-same-dispatcher
+  topic: concurrency/dispatchers-and-thread-switching
+  language: kotlin
+  ask: "What does this print?"
+  code: |
+    fun main() = runBlocking {
+      launch { println("A") }
+      withContext(CoroutineName("db")) {
+        println("B")
+      }
+      println("C")
+    }
+  right:
+    text: |-
+      B
+      C
+      A
+    why: "`withContext` goes through a queue only when the dispatcher changes. Here only the name changes, so the block runs at once and nothing suspends. `A` waits until the body ends."
+  wrong:
+    - text: |-
+        A
+        B
+        C
+      why: "That needs a real suspension before `B`. With the same dispatcher, `withContext` runs its block in place, ahead of the queued coroutine."
+    - text: |-
+        B
+        A
+        C
+      why: "`withContext` returns without suspending when its block doesn't suspend and the dispatcher is the same. So the thread is never free for `A` before `C`."
+    - text: |-
+        C
+        A
+        B
+      why: "That would be a second `launch`. `withContext` isn't fire and forget: the next line waits for its result."
+
+- id: flat-map-latest-late-result
+  topic: concurrency/flow-fundamentals-and-operators
+  language: kotlin
+  ask: "The user types `a`, then `ab` while the first search still runs. What does this print?"
+  code: |
+    fun search(query: String) = flow {
+      emit("$query: loading")
+      delay(300)
+      emit("$query: result")
+    }
+
+    fun main() = runBlocking {
+      flow { emit("a"); delay(100); emit("ab") }
+        .flatMapLatest { search(it) }
+        .collect { println(it) }
+    }
+  right:
+    text: |-
+      a: loading
+      ab: loading
+      ab: result
+    why: "A new query cancels the inner flow of the old one. `a` had already sent `loading`, but it's cancelled in its `delay`, so its result never comes."
+  wrong:
+    - text: |-
+        a: loading
+        a: result
+        ab: loading
+        ab: result
+      why: "This is `flatMapConcat`: it finishes one inner flow before it starts the next."
+    - text: |-
+        a: loading
+        ab: loading
+        a: result
+        ab: result
+      why: "This is `flatMapMerge`: both searches go on side by side, and an old result can arrive on the screen of a new query."
+    - text: |-
+        ab: loading
+        ab: result
+      why: "This is what a `debounce` before the search would give. `flatMapLatest` starts at once for every value, and values it already sent aren't taken back."
+
+- id: state-in-without-collector
+  topic: concurrency/stateflow-sharedflow-and-hot-flows
+  language: kotlin
+  ask: "What does this print?"
+  code: |
+    fun main() = runBlocking {
+      val scope = CoroutineScope(coroutineContext + Job())
+      val ui = flow { delay(10); emit("ready") }.stateIn(
+        scope,
+        SharingStarted.WhileSubscribed(5_000),
+        "loading",
+      )
+      delay(200)
+      println(ui.value)
+      println(ui.first { it == "ready" })
+      println(ui.value)
+      scope.cancel()
+    }
+  right:
+    text: |-
+      loading
+      ready
+      ready
+    why: "Reading `value` doesn't count as a subscriber, so nothing starts the upstream in the first 200 ms. `first` collects, which starts it. The last value then stays, also after the collector has left."
+  wrong:
+    - text: |-
+        ready
+        ready
+        ready
+      why: "This is `SharingStarted.Eagerly`. `WhileSubscribed` starts the upstream only when somebody collects."
+    - text: |-
+        loading
+        ready
+        loading
+      why: "The value doesn't go back when the last collector leaves. That needs `replayExpirationMillis`, and its default keeps the value for ever."
+    - text: "loading, then it waits for ever"
+      why: "`first` is a collector like any other. It starts the upstream, and `ready` arrives 10 ms later."
+
+- id: update-runs-again
+  topic: architecture-patterns/mvi-and-unidirectional-data-flow
+  language: kotlin
+  ask: "Another writer changes the state while the `update` block runs. What does this print?"
+  code: |
+    fun main() {
+      val state = MutableStateFlow(0)
+      var otherWriter = true
+      state.update { old ->
+        println("reduce $old")
+        if (otherWriter) {
+          otherWriter = false
+          state.value = 10
+        }
+        old + 1
+      }
+      println(state.value)
+    }
+  right:
+    text: |-
+      reduce 0
+      reduce 10
+      11
+    why: "`update` compares and sets in a loop. The value is no longer 0, so the result 1 is thrown away and the block runs again with 10. That's why a reducer must have no side effects."
+  wrong:
+    - text: |-
+        reduce 0
+        1
+      why: "This is `state.value = state.value + 1`: the last write wins and the 10 is lost. `update` checks that the old value is still there before it writes."
+    - text: |-
+        reduce 0
+        10
+      why: "`update` never gives up on a change. When the check fails, it runs the block again with the new value."
+    - text: "It never ends"
+      why: "The loop goes on only while someone else changes the value during the block. The second run isn't disturbed, so it succeeds."
+
+- id: initialiser-skips-setter
+  topic: kotlin-language/kotlin-fundamentals-and-null-safety
+  language: kotlin
+  ask: "What does this print?"
+  code: |
+    class Volume(start: Int) {
+      var level = start
+        set(value) { field = value.coerceIn(0, 10) }
+    }
+
+    fun main() {
+      val volume = Volume(15)
+      println(volume.level)
+      volume.level += 1
+      println(volume.level)
+      volume.level = -4
+      println(volume.level)
+    }
+  right:
+    text: |-
+      15
+      10
+      0
+    why: "A property initialiser writes the backing field directly, so the setter's check is skipped for the first value. Every later write, `+=` too, goes through the setter. Check the start value as well."
+  wrong:
+    - text: |-
+        10
+        10
+        0
+      why: "The setter isn't called for the initialiser. `15` goes straight into the field."
+    - text: |-
+        15
+        16
+        0
+      why: "`+=` on a property reads with the getter, adds, and then calls the setter. So 16 becomes 10."
+    - text: "15, then a StackOverflowError"
+      why: "`field` is the stored value itself, so writing it doesn't call the setter. Writing `level = value` inside the setter would call it again and again."
+
+- id: loop-variable-in-lambda
+  topic: kotlin-language/functions-lambdas-and-inline-functions
+  language: kotlin
+  ask: "What does this print?"
+  code: |
+    fun main() {
+      val seen = mutableListOf<Int>()
+      val tasks = mutableListOf<() -> Unit>()
+
+      for (i in 1..3) tasks += { seen += i }
+
+      var n = 1
+      while (n <= 3) {
+        tasks += { seen += n }
+        n++
+      }
+
+      tasks.forEach { it() }
+      println(seen)
+    }
+  right:
+    text: "[1, 2, 3, 4, 4, 4]"
+    why: "Each round of a `for` loop has its own `i`, so each lambda keeps its own value. `n` is one `var` that all three lambdas share, and they run after the loop has left it at 4."
+  wrong:
+    - text: "[1, 2, 3, 1, 2, 3]"
+      why: "A Kotlin lambda holds the variable `n` itself, not a copy of its value. By the time the lambdas run, `n` is 4."
+    - text: "[1, 2, 3, 3, 3, 3]"
+      why: "The loop ends when `n <= 3` is false, so `n++` has already made it 4."
+    - text: "[3, 3, 3, 4, 4, 4]"
+      why: "This would need one `i` for the whole loop. In Kotlin, `i` is a new `val` in every round."
+
+- id: duplicate-ids-first-or-last
+  topic: kotlin-language/collections-and-sequences
+  language: kotlin
+  ask: "Two pages overlap, so post 1 comes twice. What does this print?"
+  code: |
+    data class Post(val id: Int, val title: String)
+
+    fun main() {
+      val posts = listOf(
+        Post(1, "old"),
+        Post(2, "other"),
+        Post(1, "new"),
+      )
+      val a = posts.distinctBy { it.id }
+      val b = posts.associateBy { it.id }.values
+      println(a.map { it.title })
+      println(b.map { it.title })
+    }
+  right:
+    text: |-
+      [old, other]
+      [new, other]
+    why: "`distinctBy` keeps the first element of each key. `associateBy` keeps the last, because it writes over the map entry. The entry keeps its place, so `new` still comes first."
+  wrong:
+    - text: |-
+        [old, other]
+        [old, other]
+      why: "The two functions treat a repeated key differently. `associateBy` puts every element in the map, so the later one replaces the earlier one."
+    - text: |-
+        [old, other]
+        [other, new]
+      why: "The map remembers the order in which keys were first added. Writing a new value to key 1 doesn't move it to the end."
+    - text: |-
+        [new, other]
+        [new, other]
+      why: "`distinctBy` skips an element whose key it has already seen, so the older post stays."
+
+- id: race-on-one-thread
+  topic: concurrency/shared-mutable-state-and-mutex
+  language: kotlin
+  ask: "One item is left, and all of this runs on one thread. What does this print?"
+  code: |
+    var stock = 1
+
+    suspend fun buy(name: String) {
+      if (stock > 0) {
+        delay(10)
+        stock--
+        println("$name gets it")
+      }
+    }
+
+    fun main() = runBlocking {
+      coroutineScope {
+        launch { buy("Ana") }
+        launch { buy("Bo") }
+      }
+      println("stock $stock")
+    }
+  right:
+    text: |-
+      Ana gets it
+      Bo gets it
+      stock -1
+    why: "Ana's coroutine suspends between the check and the change, and Bo's then checks the same old stock. One thread stops data races, not this. Keep both steps in one `Mutex.withLock`."
+  wrong:
+    - text: |-
+        Ana gets it
+        stock 0
+      why: "This needs the check and the change to happen as one step. The `delay` between them lets the other coroutine in."
+    - text: |-
+        Ana gets it
+        Bo gets it
+        stock 0
+      why: "Losing one of two `stock--` needs two threads at the same moment. Here both run fully, one after the other."
+    - text: |-
+        stock 1
+        Ana gets it
+        Bo gets it
+      why: "`coroutineScope` returns only when its children are finished, so the last line runs after both."
+
+- id: test-dispatchers-order
+  topic: testing/testing-coroutines-and-flow
+  language: kotlin
+  ask: "What does this test print?"
+  code: |
+    fun main() = runTest {
+      launch { println("A") }
+      launch(UnconfinedTestDispatcher(testScheduler)) {
+        println("B")
+      }
+      println("C")
+      runCurrent()
+      println("D")
+    }
+  right:
+    text: |-
+      B
+      C
+      A
+      D
+    why: "`runTest` uses a `StandardTestDispatcher`, which only queues a new coroutine. `UnconfinedTestDispatcher` starts it at once. `runCurrent` then runs what is waiting in the queue."
+  wrong:
+    - text: |-
+        A
+        B
+        C
+        D
+      why: "With the default `StandardTestDispatcher`, `launch` doesn't run the body. `A` waits until the test suspends or moves the scheduler."
+    - text: |-
+        C
+        A
+        B
+        D
+      why: "This is the order if both used the standard dispatcher. The unconfined one doesn't wait in the queue."
+    - text: |-
+        B
+        C
+        D
+        A
+      why: "This is the order without `runCurrent()`. That call runs all tasks that are due now, before it returns."
+
+- id: draft-saved-too-late
+  topic: jetpack-libraries/viewmodel-and-savedstatehandle
+  language: kotlin
+  ask: "A user types a note and presses back. The draft is never saved, and there is no crash and no log. Tap the line that fails in silence."
+  code: |
+    class NoteViewModel(
+      private val repo: NoteRepository,
+      private val appScope: CoroutineScope,
+    ) : ViewModel() {
+      private val _draft = MutableStateFlow("")
+      val draft = _draft.asStateFlow()
+
+      fun onType(text: String) { _draft.value = text }
+
+      fun onPin() {
+        appScope.launch { repo.pin() }
+      }
+
+      override fun onCleared() {
+        viewModelScope.launch { repo.save(_draft.value) }
+      }
+    }
+  bug: 15
+  why: "`viewModelScope` is cancelled just before `onCleared` runs. A `launch` in a cancelled scope does nothing and reports nothing. Work that must outlive the screen needs a scope that does. `onCleared` isn't called when the process is killed, so an important draft is saved while typing."
+  fix: "    appScope.launch { repo.save(_draft.value) }"
+  fine:
+    - line: 11
+      why: "The app's scope lives longer than the screen, so the pin is saved even if the user leaves at once."
+    - line: 14
+      why: "`onCleared` does run when the user presses back. The callback is right, the scope inside it is already dead."
+    - line: 8
+      why: "Writing `value` is safe on the main thread, and the last text is still there in `onCleared`."
+
+- id: derived-state-plain-parameter
+  topic: jetpack-compose/state-snapshots-and-state-hoisting
+  language: kotlin
+  ask: "The user types in the search field, and `ContactList` recomposes with the new `query`. The rows on the screen don't change. Tap the line that keeps the old result."
+  code: |
+    @Composable
+    fun ContactList(all: List<Contact>, query: String) {
+      val listState = rememberLazyListState()
+      val shown by remember {
+        derivedStateOf {
+          all.filter { query in it.name }
+        }
+      }
+      LazyColumn(state = listState) {
+        items(shown, key = { it.id }) { contact ->
+          ContactRow(contact)
+        }
+      }
+    }
+  bug: [4, 5, 6]
+  why: "`derivedStateOf` watches only snapshot state that its block reads. `all` and `query` are plain parameters, and `remember` without keys keeps the first block, with the first values in it. The result changes with every input change anyway, so `remember` with keys is the right tool."
+  fix: "  val shown = remember(all, query) {\n    all.filter { query in it.name }\n  }"
+  fine:
+    - line: 10
+      why: "The key makes a row follow its contact when the list changes. It doesn't stop new rows."
+    - line: 3
+      why: "The scroll position should be the same object in every recomposition. It holds no contacts."
+
+- id: scroll-read-in-composition
+  topic: jetpack-compose/recomposition-stability-and-skipping
+  language: kotlin
+  ask: "Layout Inspector shows that `CoverHeader` recomposes on every frame of a scroll. Tap the line that causes it."
+  code: |
+    @Composable
+    fun CoverHeader(cover: Painter, scroll: ScrollState) {
+      Image(
+        painter = cover,
+        contentDescription = null,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(240.dp)
+          .offset { IntOffset(0, scroll.value / 2) }
+          .alpha(fadeFor(scroll.value)),
+      )
+    }
+
+    private fun fadeFor(scrolled: Int): Float =
+      (1f - scrolled / 600f).coerceIn(0f, 1f)
+  bug: 11
+  why: "The argument of `alpha()` is worked out during composition, so `CoverHeader` reads the scroll position there and is invalidated at every pixel. Inside the `graphicsLayer` block the read moves to a later phase, and only the layer is updated."
+  fix: "      .graphicsLayer { alpha = fadeFor(scroll.value) },"
+  fine:
+    - line: 10
+      why: "This reads the same value, but in a lambda that runs in the layout phase. It places the image again and doesn't recompose."
+    - line: 2
+      why: "Passing the `ScrollState` object is fine. It's always the same object, and only reading its `value` subscribes."
+    - line: 16
+      why: "A cheap, pure calculation. What matters is the phase that calls it, not the function."
+
+- id: banner-never-closes
+  topic: jetpack-compose/side-effects-and-effect-handlers
+  language: kotlin
+  ask: "The banner should close by itself after five seconds. It does in the demo, but with live prices that change every second it stays for ever. Tap the line that keeps it open."
+  code: |
+    @Composable
+    fun OfferBanner(price: Price, onClose: () -> Unit) {
+      val currentOnClose by rememberUpdatedState(onClose)
+
+      LaunchedEffect(price) {
+        delay(5_000)
+        currentOnClose()
+      }
+
+      Row(Modifier.fillMaxWidth().padding(16.dp)) {
+        Text(price.label, Modifier.weight(1f))
+        TextButton(onClick = onClose) { Text("Close") }
+      }
+    }
+  bug: 5
+  why: "When a key changes, the effect is cancelled and starts again. A new price every second starts the five seconds again every second. The timer belongs to the banner, not to the price, so it needs a key that doesn't change."
+  fix: "  LaunchedEffect(Unit) {"
+  fine:
+    - line: 3
+      why: "This lets a long effect call the newest `onClose` without starting again. It's the right partner for a constant key."
+    - line: 6
+      why: "`delay` doesn't block the main thread, and it's cancelled when the banner leaves the screen."
+    - line: 12
+      why: "The button gets the `onClose` of the latest recomposition, so it needs no `rememberUpdatedState`."
+
+- id: saved-after-return
+  topic: android-fundamentals/activity-lifecycle-tasks-and-back-stack
+  language: kotlin
+  ask: "The user edits a title and presses back. The list still shows the old title. After a rotation it shows the new one. Tap the line that comes too late."
+  code: |
+    class EditActivity : ComponentActivity() {
+      lateinit var input: EditText // set in onCreate
+
+      override fun onStop() {
+        super.onStop()
+        TitleCache.title = input.text.toString()
+      }
+    }
+
+    class ListActivity : ComponentActivity() {
+      lateinit var row: TextView // set in onCreate
+
+      override fun onStart() {
+        super.onStart()
+        row.text = TitleCache.title
+      }
+    }
+  bug: [4, 6]
+  why: "On back, the order is: `EditActivity` pauses, then `ListActivity` starts and resumes, and only then `EditActivity` stops. So the list reads the title before it's written. `onPause` comes before the other screen starts, and a write to memory is short enough for it."
+  fix: "  override fun onPause() {\n    super.onPause()\n    TitleCache.title = input.text.toString()"
+  fine:
+    - line: 13
+      why: "`onStart` does run when the user comes back. Moving this to `onResume` doesn't help, because that also comes before the other activity's `onStop`."
+    - line: 15
+      why: "It reads the cache each time the list becomes visible. The value just isn't there yet."
+
+- id: cursor-before-rows
+  topic: networking-data/offline-first-and-sync
+  language: kotlin
+  ask: "A few users miss some notes on one phone, and later syncs never bring them. The logs show that the app was killed during a sync. Tap the line that loses the notes."
+  code: |
+    class NoteSync(
+      private val api: NoteApi,
+      private val dao: NoteDao,
+      private val prefs: SyncPrefs,
+    ) {
+      suspend fun pull() {
+        do {
+          val page = api.changes(since = prefs.cursor())
+          prefs.saveCursor(page.next)
+          dao.upsertAll(page.notes.map { it.toEntity() })
+        } while (page.hasMore)
+      }
+    }
+  bug: 9
+  why: "The cursor says \"I have everything up to here\", but it's saved before the notes are. If the process dies between the two lines, the next sync starts after a page that was never stored. Save the notes first, or save both in one transaction."
+  fix: "      dao.upsertAll(page.notes.map { it.toEntity() })\n      prefs.saveCursor(page.next)"
+  fine:
+    - line: 10
+      why: "If the app dies after this write, the same page comes again. An upsert makes that harmless, so this is the step that may repeat."
+    - line: 8
+      why: "Reading the saved cursor in each round is right. It's how a stopped sync goes on where it was."
+
+- id: six-token-refreshes
+  topic: networking-data/retrofit-and-okhttp
+  language: kotlin
+  ask: "The access token expires and six calls get a 401 together. The server logs six refreshes, sees an old refresh token used again, and signs the user out. Tap the line that needs a check first."
+  code: |
+    class TokenAuthenticator(
+      private val store: TokenStore,
+      private val authApi: AuthApi, // has its own client
+    ) : Authenticator {
+      @Synchronized
+      override fun authenticate(
+        route: Route?,
+        response: Response,
+      ): Request? {
+        if (response.priorResponse?.code == 401)
+          return null
+        val token = authApi.refresh(store.token.refresh)
+        store.token = token
+        return response.request.newBuilder()
+          .header("Authorization", token.asBearer())
+          .build()
+      }
+    }
+  bug: 12
+  why: "The lock makes the six calls wait, but then each one refreshes in turn. Inside the lock, compare the token that the failed request sent with the stored one. If they differ, another call has already refreshed, so use the stored token."
+  fix: "    val sent = response.request.header(\"Authorization\")\n    val token = store.token\n      .takeIf { it.asBearer() != sent }\n      ?: authApi.refresh(store.token.refresh)"
+  fine:
+    - line: 5
+      why: "OkHttp calls this on background threads, so waiting here is fine. The lock is needed, it just isn't enough alone."
+    - line: 10
+      why: "It stops an endless loop: if the call with a new token also gets a 401, the user really has no access."
+    - line: 13
+      why: "Saving inside the lock lets the next waiting call see the new token."
+
+- id: digest-on-every-start
+  topic: jetpack-libraries/workmanager-and-background-work
+  language: kotlin
+  ask: "Each phone should upload a digest once a day. People who open the app often send it ten times a day. Tap the line that causes the extra uploads."
+  code: |
+    class NewsApp : Application() {
+      override fun onCreate() {
+        super.onCreate()
+        val online = Constraints.Builder()
+          .setRequiredNetworkType(NetworkType.CONNECTED)
+          .build()
+        val digest = PeriodicWorkRequestBuilder<Digest>(
+          24, TimeUnit.HOURS,
+        ).setConstraints(online).build()
+
+        val workManager = WorkManager.getInstance(this)
+        workManager.enqueueUniquePeriodicWork(
+          "digest",
+          ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
+          digest,
+        )
+      }
+    }
+  bug: 14
+  why: "At each start of the process, this policy cancels the waiting work and enqueues new work. The first run of new periodic work comes as soon as its constraints are met, so every start uploads. `UPDATE` keeps the timing of the existing work and takes over a changed request."
+  fix: "      ExistingPeriodicWorkPolicy.UPDATE,"
+  fine:
+    - line: 12
+      why: "Enqueueing at every start is normal. The unique name and the policy decide what happens to work that already exists."
+    - line: 8
+      why: "One run in each period of 24 hours is what we want. The minimum is 15 minutes."
+    - line: 5
+      why: "The work waits for a network. It doesn't run again each time the network comes back."
+
+- id: two-databases
+  topic: dependency-injection/dagger-and-hilt
+  language: kotlin
+  ask: "The sync worker and the list both inject `NoteDao`. The worker inserts notes, but the open list, which collects a Room `Flow`, shows them only after a restart. Tap the declaration that causes it."
+  code: |
+    @Module
+    @InstallIn(SingletonComponent::class)
+    object DataModule {
+      @Provides
+      fun notesDb(
+        @ApplicationContext app: Context,
+      ): NotesDb = Room.databaseBuilder(
+        app,
+        NotesDb::class.java,
+        "notes.db",
+      ).build()
+
+      @Provides
+      fun noteDao(db: NotesDb): NoteDao = db.noteDao()
+    }
+  bug: [4, 5, 7]
+  why: "Without a scope, Dagger calls this function for every injection. The worker and the list get two `NotesDb` objects on one file, and each has its own invalidation tracker. A write through one doesn't tell the flows of the other. `@Singleton` gives one database for the process."
+  fix: "  @Provides @Singleton\n  fun notesDb("
+  fine:
+    - line: 2
+      why: "This only says which component holds the binding. It doesn't make one shared object, that's the job of `@Singleton`."
+    - line: 14
+      why: "One database always hands out the same DAO object. A scope here would only hide the problem: the next class that injects `NotesDb` would open a second database again."
+
+- id: listener-never-removed
+  topic: runtime-and-memory/memory-leaks-and-leakcanary
+  language: kotlin
+  ask: "The GPS icon stays on after the map is closed. Each visit to the map leaves one more listener in the client. Tap the line that makes the cleanup fail."
+  code: |
+    fun interface PositionListener {
+      fun onPosition(position: Position)
+    }
+
+    class PositionSource(private val client: GpsClient) {
+      fun positions(): Flow<Position> = callbackFlow {
+        val listener = PositionListener { position ->
+          if (position.accuracy < 50) trySend(position)
+        }
+        client.addListener { listener.onPosition(it) }
+        awaitClose { client.removeListener(listener) }
+      }.conflate()
+    }
+  bug: 10
+  why: "The braces make a second listener that only calls the first. The client keeps the second one, and `removeListener` looks for the first, finds nothing and says nothing. The client then holds the listener, and through it the closed flow. Add and remove the same object."
+  fix: "    client.addListener(listener)"
+  fine:
+    - line: 11
+      why: "`awaitClose` does run when the collector is cancelled. It asks for the right object, but the client was given another one."
+    - line: 8
+      why: "`trySend` may drop a value when the buffer is full. With `conflate` the newest position always replaces the old one."
+
+- id: network-call-in-lock
+  topic: performance/jank-rendering-and-anrs
+  language: kotlin
+  ask: "An ANR trace shows the main thread as `Blocked` in `current()`, waiting for a lock that a worker thread holds. Tap the line that makes it wait for seconds."
+  code: |
+    class UserCache(private val api: UserApi) {
+      private val lock = Any()
+      private var user: User? = null
+
+      /** The toolbar calls this on the main thread. */
+      fun current(): User? = synchronized(lock) { user }
+
+      /** A worker calls this on a background thread. */
+      fun refresh() {
+        synchronized(lock) {
+          val fresh = api.loadUserBlocking()
+          user = fresh
+        }
+      }
+    }
+  bug: [10, 11]
+  why: "The network call runs while the lock is held, so everyone who wants to read the user waits for the server. The slow work is on a background thread, but the main thread waits for it all the same. Load first, then take the lock only to store the result."
+  fix: "    val fresh = api.loadUserBlocking()\n    synchronized(lock) { user = fresh }"
+  fine:
+    - line: 6
+      why: "Taking a lock on the main thread is fine when everybody holds it for a very short time. This line shows up in the trace, but it isn't the cause."
+    - line: 3
+      why: "It needs no `@Volatile`, because every read and write happens inside the same lock."
+
+- id: host-ends-with
+  topic: delivery-and-security/android-security
+  language: kotlin
+  ask: "Another app started this activity of the `bakery.example` app with the link `https://my-bakery.example`. The phishing page opened inside our app. Tap the line that let it in."
+  code: |
+    /** Opens links to our site inside the app. */
+    class SiteLinkActivity : ComponentActivity() {
+      override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        val link = intent.data
+        if (link == null || !isOurs(link)) return finish()
+        val web = WebView(this)
+        web.settings.javaScriptEnabled = true
+        setContentView(web)
+        web.loadUrl(link.toString())
+      }
+
+      private fun isOurs(link: Uri): Boolean {
+        val host = link.host ?: return false
+        if (link.scheme != "https") return false
+        return host.endsWith("bakery.example")
+      }
+    }
+  bug: 16
+  why: "`my-bakery.example` also ends with `bakery.example`, and anyone can register such a name. Compare the whole host, or check for a subdomain with the dot in front. An exported activity can get any link from any app, so this check is the only gate."
+  fix: "    return host == \"bakery.example\" ||\n      host.endsWith(\".bakery.example\")"
+  fine:
+    - line: 15
+      why: "Only `https` may pass, which also stops `javascript:` and `file:` links. It says nothing about who owns the page."
+    - line: 8
+      why: "Our page needs JavaScript. It's a risk only when a page that isn't ours gets this far."
+    - line: 10
+      why: "Loading the link is right once the host is checked. The check above it is what fails."

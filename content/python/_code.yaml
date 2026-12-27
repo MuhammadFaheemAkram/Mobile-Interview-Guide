@@ -1,0 +1,834 @@
+# Code questions of the drill. See "Code questions" in docs/content-guide.md.
+- id: copied-settings-share-tags
+  topic: python-language/names-objects-and-mutability
+  language: python
+  ask: "Two users start from the same settings. What does this print?"
+  code: |
+    base = {"lang": "en", "tags": ["new"]}
+    ana = base.copy()
+    ben = base | {"lang": "de"}
+
+    ana["lang"] = "fr"
+    ana["tags"].append("vip")
+    ben["tags"] += ["beta"]
+
+    print(base["lang"], base["tags"])
+    print(ben["tags"] is ana["tags"])
+  right:
+    text: |-
+      en ['new', 'vip', 'beta']
+      True
+    why: "`copy()` and `|` both make a new outer dict, but they put the same inner list in it. Setting `lang` changes one dict, while all three see every change to the list."
+  wrong:
+    - text: |-
+        en ['new']
+        False
+      why: "That needs `copy.deepcopy`, or a new list for each user. `copy()` and `|` copy only the first level."
+    - text: |-
+        en ['new', 'vip']
+        False
+      why: "`|` makes a new dict, but not a new list. `+=` then extends the shared list in place, so `beta` lands in `base` too."
+    - text: |-
+        fr ['new', 'vip', 'beta']
+        True
+      why: "The outer dicts are separate objects. `ana[\"lang\"] = \"fr\"` puts a new value in `ana` only."
+
+- id: equal-price-keeps-first-key
+  topic: python-language/the-data-model-and-dunder-methods
+  language: python
+  ask: "What does this print?"
+  code: |
+    from dataclasses import dataclass, field
+
+    @dataclass(frozen=True)
+    class Price:
+        cents: int
+        source: str = field(compare=False)
+
+    web = Price(500, "web")
+    app = Price(500, "app")
+    seen = {web: "first"}
+    seen[app] = "second"
+
+    print(len(seen), seen[web])
+    print([p.source for p in seen])
+  right:
+    text: |-
+      1 second
+      ['web']
+    why: "`compare=False` takes `source` out of `==` and of the hash, so both prices are the same key. Writing to an existing key replaces the value and keeps the key object that came first."
+  wrong:
+    - text: |-
+        2 first
+        ['web', 'app']
+      why: "They would be two keys if `source` counted. With `compare=False`, only `cents` decides `==` and the hash."
+    - text: |-
+        1 second
+        ['app']
+      why: "The value is replaced, the key isn't. A dict keeps the key object it stored first, here the one from `web`."
+    - text: |-
+        1 first
+        ['web']
+      why: "The second write finds the equal key and replaces its value. `setdefault` would leave the old value there."
+
+- id: base-call-skips-audit
+  topic: python-language/classes-inheritance-and-mro
+  language: python
+  ask: "`OrderRepo` should cache, write an audit line and save. What does this print?"
+  code: |
+    class Repo:
+        def save(self):
+            return ["save"]
+
+    class Audited(Repo):
+        def save(self):
+            return ["audit"] + super().save()
+
+    class Cached(Repo):
+        def save(self):
+            return ["cache"] + Repo.save(self)
+
+    class OrderRepo(Cached, Audited):
+        pass
+
+    print(OrderRepo().save())
+  right:
+    text: "['cache', 'save']"
+    why: "The MRO is OrderRepo, Cached, Audited, Repo. `Repo.save(self)` names a class directly, so it jumps over `Audited`. `super().save()` would go to the next class in the MRO."
+  wrong:
+    - text: "['cache', 'audit', 'save']"
+      why: "This is what `super().save()` in `Cached` would give. A call through the class name doesn't follow the MRO."
+    - text: "['cache', 'save', 'audit', 'save']"
+      why: "Python calls only the first `save` in the MRO. The other parents run only if that method passes the call on."
+    - text: "['audit', 'save']"
+      why: "The search goes from left to right, and `Cached` stands first in the list of parents. So its `save` is found first."
+
+- id: limit-shared-by-two-functions
+  topic: advanced-python/decorators
+  language: python
+  ask: "One decorator is made once and used on two functions. What does this print?"
+  code: |
+    def limit(times):
+        used = 0
+        def decorator(func):
+            def wrapper(text):
+                nonlocal used
+                used += 1
+                ok = used <= times
+                return func(text) if ok else "limit"
+            return wrapper
+        return decorator
+
+    twice = limit(2)
+    upper = twice(str.upper)
+    lower = twice(str.lower)
+    print(upper("Hi"), lower("Hi"), upper("Yo"))
+  right:
+    text: "HI hi limit"
+    why: "`used` belongs to the one call `limit(2)`, so both wrappers count in the same variable. For a counter per function, `used = 0` must stand inside `decorator`."
+  wrong:
+    - text: "HI hi YO"
+      why: "Each function would need its own counter for this. `used` is created when `limit(2)` runs, and that happens once."
+    - text: "limit limit limit"
+      why: "Decorating isn't a use. `twice(str.upper)` only creates a wrapper, and `used` grows when a wrapper is called."
+    - text: "HI limit limit"
+      why: "The check is `used <= times` after adding one. Calls 1 and 2 pass, and only the third one is refused."
+
+- id: next-inside-a-generator
+  topic: advanced-python/iterators-and-generators
+  language: python
+  ask: "The list has an odd number of names. What does Python 3.13 print?"
+  code: |
+    def pairs(items):
+        it = iter(items)
+        while True:
+            first = next(it)
+            yield first, next(it)
+
+    try:
+        for a, b in pairs(["Ana", "Bo", "Cy"]):
+            print(a, b)
+    except StopIteration:
+        print("stopped")
+    except RuntimeError:
+        print("broken")
+    else:
+        print("done")
+  right:
+    text: |-
+      Ana Bo
+      broken
+    why: "A `StopIteration` that escapes from a generator's body becomes a `RuntimeError` (since Python 3.7). Catch it inside and `return`, or use `itertools.batched`."
+  wrong:
+    - text: |-
+        Ana Bo
+        done
+      why: "Python 2 and early Python 3 ended the loop like this and lost `Cy` without a word. PEP 479 turned that silence into an error."
+    - text: |-
+        Ana Bo
+        stopped
+      why: "`next(it)` does raise `StopIteration`, but Python replaces it with `RuntimeError` when it leaves the generator."
+    - text: |-
+        Ana Bo
+        Cy None
+        done
+      why: "`next(it)` returns `None` at the end only if you pass a default: `next(it, None)`. Without one, it raises."
+
+- id: weak-set-of-listeners
+  topic: runtime-internals/memory-reference-counting-and-gc
+  language: python
+  ask: "A `WeakSet` doesn't keep its items alive. What does CPython 3.13 print?"
+  code: |
+    from weakref import WeakSet
+
+    class Cart:
+        def reload(self):
+            print("reload")
+
+    cart = Cart()
+    listeners = WeakSet()
+
+    listeners.add(cart.reload)
+    print(len(listeners))
+    listeners.add(cart)
+    print(len(listeners))
+    del cart
+    print(len(listeners))
+  right:
+    text: |-
+      0
+      1
+      0
+    why: "`cart.reload` creates a new bound method object. Nobody else holds it, so its count drops to zero at once and the set is empty. For methods there is `weakref.WeakMethod`."
+  wrong:
+    - text: |-
+        1
+        2
+        0
+      why: "The method doesn't live as long as `cart`. Every `cart.reload` makes a new small object, and this one is freed right after `add`."
+    - text: |-
+        1
+        2
+        1
+      why: "The method object isn't stored on `cart` or anywhere else. The set's weak reference can't keep it, so it never counts."
+    - text: |-
+        0
+        1
+        1
+      why: "`del cart` removes the last strong reference. There is no cycle here, so reference counting frees the cart at once, without the collector."
+
+- id: await-does-not-always-pause
+  topic: concurrency/the-event-loop-and-coroutines
+  language: python
+  ask: "`get` finds its answer in memory. What does this print?"
+  code: |
+    import asyncio
+
+    async def get(key):
+        return {"a": 1, "b": 2}[key]
+
+    async def heartbeat():
+        print("beat")
+
+    async def main():
+        task = asyncio.create_task(heartbeat())
+        print(await get("a"))
+        print(await get("b"))
+        print("done")
+        await task
+
+    asyncio.run(main())
+  right:
+    text: |-
+      1
+      2
+      done
+      beat
+    why: "`await get(key)` never has to wait, so it doesn't give control to the event loop. The task gets its first turn at `await task`, where `main` really pauses."
+  wrong:
+    - text: |-
+        beat
+        1
+        2
+        done
+      why: "`create_task` only puts the task in the loop's queue. It can't start while `main` is still running."
+    - text: |-
+        1
+        beat
+        2
+        done
+      why: "This would be right if `get` really paused, for example with `asyncio.sleep(0)`. An `await` on ready work goes straight on."
+    - text: |-
+        1
+        2
+        beat
+        done
+      why: "Two awaits that never wait don't make a pause. No other task runs until `main` really has to wait, and `print(\"done\")` comes before that."
+
+- id: task-and-coroutine-awaited-twice
+  topic: concurrency/tasks-taskgroups-and-cancellation
+  language: python
+  ask: "Both a task and a coroutine are awaited twice. What does this print?"
+  code: |
+    import asyncio
+
+    async def load():
+        print("load")
+        return 5
+
+    async def main():
+        task = asyncio.create_task(load())
+        print(await task + await task)
+        coro = load()
+        try:
+            print(await coro + await coro)
+        except RuntimeError:
+            print("used up")
+
+    asyncio.run(main())
+  right:
+    text: |-
+      load
+      10
+      load
+      used up
+    why: "A task runs its body once and keeps the result, so you can await it again. A coroutine object can be awaited only once: the second try raises `RuntimeError`."
+  wrong:
+    - text: |-
+        load
+        10
+        load
+        10
+      why: "Only a task (or a future) keeps its result. A finished coroutine has nothing left to give, so the second `await` raises."
+    - text: |-
+        load
+        load
+        10
+        load
+        used up
+      why: "Awaiting a finished task doesn't run the function again. It returns the result that the task has stored."
+    - text: |-
+        load
+        10
+        used up
+      why: "Python evaluates from left to right. The first `await coro` runs the body and prints `load`, and only then does the second one fail."
+
+- id: offset-page-after-insert
+  topic: web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits
+  language: python
+  ask: "A post arrives while the user scrolls. The feed shows the newest post first, two per page. What does this print?"
+  code: |
+    feed = [50, 40, 30, 20, 10]
+
+    def by_offset(offset):
+        return feed[offset:offset + 2]
+
+    def by_cursor(last_id):
+        return [i for i in feed if i < last_id][:2]
+
+    page = by_offset(0)
+    feed.insert(0, 60)
+
+    print(page)
+    print(by_offset(2))
+    print(by_cursor(page[-1]))
+  right:
+    text: |-
+      [50, 40]
+      [40, 30]
+      [30, 20]
+    why: "An offset counts from the top, and the top has moved, so the user sees 40 twice. The cursor continues after the last post the user saw, wherever it stands now."
+  wrong:
+    - text: |-
+        [50, 40]
+        [30, 20]
+        [30, 20]
+      why: "This would be true for a feed that never changes. The new post moves every older one down, so position 2 now holds 40."
+    - text: |-
+        [50, 40]
+        [40, 30]
+        [40, 30]
+      why: "The cursor doesn't count positions. It asks for ids below 40, so the new post at the top changes nothing."
+    - text: |-
+        [60, 50]
+        [40, 30]
+        [30, 20]
+      why: "`page` was cut from the feed before the new post came. A slice is a new list and doesn't follow later changes."
+
+- id: left-join-and-counts
+  topic: databases-and-sqlalchemy/the-sql-behind-the-orm
+  language: sql
+  ask: "What does Postgres return? Each line is one row, with `|` between the columns and `NULL` for a null."
+  code: |
+    CREATE TABLE users (id int, name text);
+    CREATE TABLE orders (user_id int, cents int);
+    INSERT INTO users VALUES (1, 'Ana'), (2, 'Bo');
+    INSERT INTO orders VALUES (1, 200), (1, NULL);
+
+    SELECT u.name, count(*), count(o.cents),
+           sum(o.cents)
+    FROM users u
+    LEFT JOIN orders o ON o.user_id = u.id
+    GROUP BY u.name
+    ORDER BY u.name;
+  right:
+    text: |-
+      Ana|2|1|200
+      Bo|1|0|NULL
+    why: "`count(*)` counts rows, and the left join gives Bo one row full of nulls. `count(column)` and `sum` skip nulls, and a `sum` with no value left is null, not 0."
+  wrong:
+    - text: |-
+        Ana|2|1|200
+        Bo|0|0|NULL
+      why: "A left join keeps Bo as one row without an order, and `count(*)` counts that row. To get 0, count a column of `orders` that is never null."
+    - text: |-
+        Ana|2|1|NULL
+        Bo|1|0|NULL
+      why: "`200 + NULL` is null, but `sum` isn't a chain of `+`. Aggregates skip nulls, so Ana's sum is 200."
+    - text: |-
+        Ana|2|1|200
+        Bo|1|0|0
+      why: "`sum` over no values gives null in SQL. For a zero you write `coalesce(sum(o.cents), 0)`."
+
+- id: rowcount-tells-who-won
+  topic: databases-and-sqlalchemy/transactions-isolation-and-locking
+  language: python
+  ask: "Two seats, three buyers, one atomic update for each. What does this print?"
+  code: |
+    import sqlite3
+
+    db = sqlite3.connect(":memory:")
+    db.execute("CREATE TABLE show (seats INT)")
+    db.execute("INSERT INTO show VALUES (2)")
+    take = """UPDATE show SET seats = seats - 1
+              WHERE seats > 0"""
+
+    for name in ("Ana", "Bo", "Cy"):
+        print(name, db.execute(take).rowcount)
+    print(*db.execute("SELECT seats FROM show"))
+  right:
+    text: |-
+      Ana 1
+      Bo 1
+      Cy 0
+      (0,)
+    why: "`rowcount` is the number of rows the `UPDATE` changed. For Cy no row matches `seats > 0`, so nothing happens and there is no error. Your code must check for 0."
+  wrong:
+    - text: |-
+        Ana 1
+        Bo 1
+        Cy 1
+        (-1,)
+      why: "The condition and the change are one statement. When `seats` is 0, the row doesn't match, so it can't go below zero."
+    - text: |-
+        Ana 1
+        Bo 0
+        Cy 0
+        (0,)
+      why: "`rowcount` doesn't show the seats that are left. It shows how many rows changed, and Bo's update changed one."
+    - text: |-
+        Ana 1
+        Bo 1
+        It raises an error for Cy
+      why: "An `UPDATE` that matches no row is a success in SQL. That's why code that ignores `rowcount` tells Cy that the seat is booked."
+
+- id: mock-list-of-answers
+  topic: testing/mocks-fakes-and-test-doubles
+  language: python
+  ask: "The fake API fails once and then answers. What does this print?"
+  code: |
+    from unittest.mock import Mock
+    fetch = Mock(side_effect=[TimeoutError, "ok"])
+
+    def load(tries):
+        for attempt in range(1, tries + 1):
+            try:
+                return attempt, fetch()
+            except TimeoutError:
+                print("retry")
+
+    print(load(3), fetch.call_count)
+    try:
+        fetch()
+    except Exception as error:
+        print(type(error).__name__)
+  right:
+    text: |-
+      retry
+      (2, 'ok') 2
+      StopIteration
+    why: "With a list, `side_effect` uses one item per call and raises it if it is an exception. Failed calls count too. When the list is empty, the next call raises `StopIteration`."
+  wrong:
+    - text: |-
+        retry
+        (2, 'ok') 1
+        StopIteration
+      why: "A mock records the call before it answers. So a call that raises is in `call_count` as well."
+    - text: |-
+        retry
+        (2, 'ok') 2
+        TimeoutError
+      why: "The list doesn't start again from the front. After the last item there is no answer left, and the mock raises `StopIteration`."
+    - text: |-
+        (1, <class 'TimeoutError'>) 1
+      why: "With `return_value=TimeoutError` you would get the class back like this. `side_effect` raises an item that is an exception class or instance."
+
+- id: new-lock-for-each-caller
+  topic: runtime-internals/the-gil-and-free-threaded-python
+  language: python
+  ask: "One process serves this with many threads. A customer has 100, taps twice, and both withdrawals of 80 succeed. Tap the line that allows it."
+  code: |
+    locks: dict[int, threading.Lock] = {}
+
+    def withdraw(user_id: int, cents: int) -> bool:
+        lock = locks.get(user_id, threading.Lock())
+        with lock:
+            balance = store.read(user_id)
+            if balance < cents:
+                return False
+            store.write(user_id, balance - cents)
+            return True
+  bug: 4
+  why: "`get` returns the default but never stores it. So `locks` stays empty, each call gets its own new lock, and nobody ever waits. `setdefault` stores the lock and gives the same one to every thread."
+  fix: "    lock = locks.setdefault(user_id, threading.Lock())"
+  fine:
+    - line: 8
+      why: "Returning inside `with` is safe. The lock is released on every way out of the block."
+    - line: 9
+      why: "A write that uses an older read is a lost update only if another thread can come between. One shared lock around both prevents that."
+    - line: 1
+      why: "A module-level dict is shared by all threads, and that is the plan here. With several processes, the database would have to do the locking."
+
+- id: login-stops-the-worker
+  topic: concurrency/mixing-sync-and-async-code
+  language: python
+  ask: "When many people log in at once, every other endpoint of the worker gets slow too. The database is fast and has free connections. Tap the line behind it."
+  code: |
+    @router.post("/login")
+    async def login(form: LoginIn, session: SessionDep):
+        user = await session.scalar(
+            select(User).where(User.email == form.email)
+        )
+        stored = user.password_hash if user else FAKE_HASH
+        ok = hasher.verify(form.password, stored)
+        if user is None or not ok:
+            raise HTTPException(401, "Wrong login")
+        return {"access_token": create_token(user.id)}
+  bug: 7
+  why: "A password hash like Argon2 is slow on purpose and uses the CPU for a long moment. In `async def` that runs on the event loop, so no other request moves. The library releases the GIL, so a worker thread is enough."
+  fix: |2-
+        ok = await asyncio.to_thread(
+            hasher.verify, form.password, stored)
+  fine:
+    - line: 6
+      why: "Checking a fake hash for an unknown email is deliberate. Otherwise a fast answer would tell an attacker that the account doesn't exist."
+    - line: 3
+      why: "This query is awaited, so the loop serves other requests while the database works."
+    - line: 10
+      why: "Signing a token is CPU work as well, but a normal signature takes about a millisecond or less."
+
+- id: prices-under-wrong-products
+  topic: concurrency/tasks-taskgroups-and-cancellation
+  language: python
+  ask: "Now and then two products show each other's price. The price service always answers correctly. Tap the line that mixes them up."
+  code: |
+    async def load_prices(ids: list[int]):
+        # ids: one page, 20 at most
+        prices: dict[int, int] = {}
+        async with asyncio.TaskGroup() as group:
+            tasks = [
+                group.create_task(fetch_price(product_id))
+                for product_id in ids
+            ]
+            ready = asyncio.as_completed(tasks)
+            for product_id, task in zip(ids, ready):
+                prices[product_id] = await task
+        return prices
+  bug: [10, 9]
+  why: "`as_completed` gives results in the order they finish, but `ids` is in the order they started. `zip` puts the first id with the fastest answer. The list `tasks` has the same order as `ids`, so pair those two."
+  fix: |2-
+            # the line with `ready` can go
+            for product_id, task in zip(ids, tasks):
+  fine:
+    - line: 6
+      why: "Each task gets its own id when the call is made. The comprehension can't give two tasks the same one."
+    - line: 11
+      why: "Awaiting one task after the other isn't slow here. All of them already run, and the loop only collects the results."
+    - line: 4
+      why: "If one call fails, the group cancels the others and raises. No task is left without an owner."
+
+- id: patch-clears-other-fields
+  topic: web-apis-and-fastapi/http-and-rest-api-design
+  language: python
+  ask: "Users who change only their bio lose their phone number. The app sends `{\"bio\": \"...\"}` and nothing else. Tap the line to repair."
+  code: |
+    class ProfilePatch(BaseModel):
+        bio: str | None = None
+        phone: str | None = None
+
+    @router.patch("/me", status_code=204)
+    async def update_profile(
+        patch: ProfilePatch,
+        user: CurrentUser,
+        session: SessionDep,
+    ) -> None:
+        for field, value in patch.model_dump().items():
+            setattr(user, field, value)
+        await session.commit()
+  bug: 11
+  why: "`model_dump()` returns every field, also the ones the client didn't send. So `phone` arrives as its default `None` and overwrites the number. With `exclude_unset=True` you get only what was in the request."
+  fix: |2-
+        changes = patch.model_dump(exclude_unset=True)
+        for field, value in changes.items():
+  fine:
+    - line: 3
+      why: "The default makes the field optional in the request, and `null` stays possible for a user who really wants to remove the number."
+    - line: 12
+      why: "It only writes what the loop gives it. The names come from the model, not from the client, so a sent `is_admin` never gets here."
+    - line: 13
+      why: "The session tracks `user`, which the login dependency loaded with this same session. So the commit writes the change without an `add`."
+
+- id: created-but-never-saved
+  topic: web-apis-and-fastapi/dependency-injection-in-fastapi
+  language: python
+  ask: "About once a week the app shows \"Order placed\", but the order doesn't exist. The log shows a `201` and then a database error for the same request. Tap the line that raises this error."
+  code: |
+    async def get_session():
+        async with SessionLocal() as session:
+            yield session
+            await session.commit()
+
+    SessionDep = Annotated[
+        AsyncSession, Depends(get_session)
+    ]
+
+    @router.post("/orders", status_code=201)
+    async def create(body: OrderIn, session: SessionDep):
+        order = Order(**body.model_dump())
+        session.add(order)
+        await session.flush()
+        return OrderOut(id=order.id)
+  bug: 4
+  why: "By default, FastAPI runs the code after `yield` when the response is already sent. If the commit fails then, the client has its `201` and the order is gone. Commit before the `return`, or use `Depends(get_session, scope=\"function\")`."
+  fix: |2-
+        # not in get_session, but in create, before the return
+        await session.commit()
+  fine:
+    - line: 14
+      why: "`flush` sends the `INSERT` inside the open transaction, so the order has its id. If it failed, the client would get a `500` and not a `201`."
+    - line: 2
+      why: "No `try` is missing. If something raises, `async with` closes the session, and that rolls the transaction back."
+    - line: 7
+      why: "`Depends` without a `scope` is common and raises nothing. It does decide the moment, though: the code after `yield` runs after the response."
+
+- id: one-query-per-product
+  topic: databases-and-sqlalchemy/relationships-and-loading-strategies
+  language: python
+  ask: "This page should need a fixed number of queries. The log shows 2 for the orders and their items, and then about 100 small ones. Tap the line to repair."
+  code: |
+    def list_orders(session: Session, user_id: int):
+        stmt = (
+            select(Order)
+            .where(Order.user_id == user_id)
+            .options(selectinload(Order.items))
+            .order_by(Order.created_at.desc())
+            .limit(50)
+        )
+        page = []
+        for order in session.scalars(stmt):
+            names = [i.product.name for i in order.items]
+            page.append(Card(id=order.id, names=names))
+        return page
+  bug: 5
+  why: "Eager loading covers only the path you name. `Order.items` is loaded, but each item's `product` is still lazy, so every new product costs one query. Continue the path one level deeper."
+  fix: |2-
+            .options(selectinload(Order.items)
+                     .joinedload(Item.product))
+  fine:
+    - line: 11
+      why: "The small queries start here, but reading a relationship is normal. When the query has loaded the products, this line sends nothing."
+    - line: 7
+      why: "`selectinload` fetches the items in a second query, so the limit counts orders. The extra rows of a join can't disturb it."
+    - line: 10
+      why: "Looping over the result directly is fine. The items of all 50 orders come with one more query, not one for each order."
+
+- id: index-in-the-wrong-order
+  topic: databases-and-sqlalchemy/indexes-and-query-performance
+  language: python
+  ask: "Fast for active users. For a user whose last event is a year old, Postgres reads millions of index entries to find 20 rows. Tap the line to repair."
+  code: |
+    class Event(Base):
+        __tablename__ = "events"
+        __table_args__ = (
+            Index("ix_events", "created_at", "user_id"),
+        )
+        id: Mapped[int] = mapped_column(primary_key=True)
+        user_id: Mapped[int] = mapped_column(
+            ForeignKey("users.id"))
+        created_at: Mapped[datetime] = mapped_column(
+            DateTime(timezone=True))
+
+    def latest(session: Session, user_id: int):
+        return session.scalars(
+            select(Event)
+            .where(Event.user_id == user_id)
+            .order_by(Event.created_at.desc())
+            .limit(20)
+        ).all()
+  bug: 4
+  why: "This index is sorted by time first, so Postgres walks back through everybody's events until it has 20 of this user. Put the column with `=` first. Then one user's events stand together, already sorted by time."
+  fix: "        Index(\"ix_events\", \"user_id\", \"created_at\"),"
+  fine:
+    - line: 7
+      why: "The foreign key needs no index of its own. Once the composite index starts with `user_id`, it serves every search by user."
+    - line: 16
+      why: "Descending order needs no special index. Postgres can read a B-tree backwards."
+    - line: 17
+      why: "The limit lets Postgres stop early. It helps as soon as the index holds one user's events next to each other."
+
+- id: two-transfers-block-each-other
+  topic: databases-and-sqlalchemy/transactions-isolation-and-locking
+  language: python
+  ask: "Ana pays Bo at the moment when Bo pays Ana. Sometimes one of them gets an error, and Postgres logs `deadlock detected`. Tap the line to repair."
+  code: |
+    def transfer(src: int, dst: int, cents: int) -> None:
+        # src and dst differ, and cents is above zero
+        with SessionLocal.begin() as session:
+            rows: dict[int, Account] = {}
+            for account_id in (src, dst):
+                rows[account_id] = session.get_one(
+                    Account, account_id,
+                    with_for_update=True,
+                )
+            if rows[src].cents < cents:
+                raise NotEnoughMoney(src)
+            rows[src].cents -= cents
+            rows[dst].cents += cents
+  bug: 5
+  why: "Each transfer locks its own sender first. So one holds Ana's row and wants Bo's, while the other holds Bo's and wants Ana's. If all code locks rows in the same order, such as by id, the second transfer simply waits."
+  fix: "        for account_id in sorted((src, dst)):"
+  fine:
+    - line: 8
+      why: "The row lock is needed. Without it, two transfers could read the same balance, and one change would be lost."
+    - line: 11
+      why: "Raising inside `begin()` rolls the transaction back, and that releases both locks."
+    - line: 12
+      why: "Calculating in Python is safe here, because the row is locked from the read until the commit."
+
+- id: price-in-wrong-currency
+  topic: caching-queues-and-integration/redis-and-caching
+  language: python
+  ask: "Some customers in Norway see a price in euros, and a few minutes later the right one. The price service has no errors. Tap the line behind it."
+  code: |
+    async def get_price(
+        redis: Redis, product_id: int, currency: str
+    ) -> Price:
+        key = f"price:{product_id}"
+        cached = await redis.get(key)
+        if cached is not None:
+            return Price.model_validate_json(cached)
+        price = await load_price(product_id, currency)
+        await redis.set(
+            key, price.model_dump_json(), ex=300)
+        return price
+  bug: 4
+  why: "The answer depends on the product and the currency, but the key names only the product. The first visitor's currency is then served to everyone until the entry expires. A key must hold every input that changes the result."
+  fix: "    key = f\"price:{product_id}:{currency}\""
+  fine:
+    - line: 10
+      why: "Five minutes of life limits the damage, but it isn't the cause. With a complete key, this value is right for a price that may be slightly old."
+    - line: 6
+      why: "`redis.get` returns `None` for a missing key, so this is the exact test for a miss."
+    - line: 8
+      why: "Two requests can miss at the same moment and both load. That costs one extra call, but it can't mix currencies."
+
+- id: charged-twice-after-timeout
+  topic: caching-queues-and-integration/background-jobs-and-workers
+  language: python
+  ask: "On days when the payment provider is slow, some customers are charged twice for one order. The provider supports idempotency keys. Tap the line to repair."
+  code: |
+    async def charge(http: AsyncClient, order: Order):
+        body = {"order": order.id, "cents": order.cents}
+        for delay in (0, 1, 4, 15):
+            await asyncio.sleep(delay * random())
+            key = str(uuid4())
+            try:
+                response = await http.post(
+                    "/charges", json=body,
+                    headers={"Idempotency-Key": key},
+                )
+            except TransportError:
+                continue
+            response.raise_for_status()
+            return response.json()["id"]
+        raise ChargeUnknown(order.id)
+  bug: 5
+  why: "After a timeout the first charge may have worked. A new key makes the next try look like a new payment. Build the key from the order, so that every try, also in a job that starts again, sends the same one."
+  fix: "        key = f\"charge-order-{order.id}\""
+  fine:
+    - line: 12
+      why: "Trying again after a network error is right, although the result is unknown. The same key on each try is what makes it safe."
+    - line: 4
+      why: "The random part is jitter. It keeps many jobs from coming back at the same second."
+    - line: 15
+      why: "After the last try nobody knows if the money moved. A separate error for \"unknown\" is better than calling it failed."
+
+- id: task-from-another-project
+  topic: delivery-and-operations/api-security
+  language: python
+  ask: "A customer's tasks were renamed by a stranger, who used a normal account and the id of their own project in the URL. Tap the line that let it happen."
+  code: |
+    @router.patch(
+        "/projects/{project_id}/tasks/{task_id}",
+        status_code=204)
+    async def rename_task(
+        project_id: int, task_id: int, body: TaskIn,
+        user: CurrentUser, session: SessionDep,
+    ) -> None:
+        project = await session.get(Project, project_id)
+        if project is None or project.owner_id != user.id:
+            raise HTTPException(404)
+        task = await session.get(Task, task_id)
+        if task is None:
+            raise HTTPException(404)
+        task.title = body.title
+        await session.commit()
+  bug: [11, 12]
+  why: "The project is checked, but the task is loaded by its id alone. Any task id works, also one from another customer's project. The check on the parent counts only if the query ties the child to it."
+  fix: |2-
+        task = await session.scalar(select(Task).where(
+            Task.id == task_id,
+            Task.project_id == project.id))
+  fine:
+    - line: 9
+      why: "This check is right: the project must belong to the caller. It says nothing about the task, though."
+    - line: 10
+      why: "`404` instead of `403` is deliberate. A stranger doesn't learn that the project exists."
+    - line: 14
+      why: "Only the title is copied from the body, so the client can't change other columns of the task."
+
+- id: green-test-checks-nothing
+  topic: testing/pytest-fundamentals
+  language: python
+  ask: "In production, a second refund raises the right error but sends the money again. This test covers exactly that case, and it is green. Tap the line to repair."
+  code: |
+    @pytest.fixture
+    def shop() -> Shop:
+        return Shop(bank=FakeBank())
+
+    def test_second_refund_is_refused(shop: Shop):
+        order = shop.pay(cents=500)
+        shop.refund(order)
+        with pytest.raises(AlreadyRefunded):
+            shop.refund(order)
+            assert shop.bank.refunds == [500]
+  bug: 10
+  why: "The call above it raises, and the exception leaves the `with` block at once. So this `assert` never runs. Keep only the call that raises inside `pytest.raises`, and check the state after the block."
+  fix: "    assert shop.bank.refunds == [500]"
+  fine:
+    - line: 3
+      why: "A fake bank is a good choice here. It remembers each refund, so the test can check the money and not only the error."
+    - line: 7
+      why: "The first refund must work, so it belongs outside the `raises` block. If it fails, the test fails."
+    - line: 8
+      why: "The exact exception type is right. With `Exception`, the test would also accept a typo in the code."

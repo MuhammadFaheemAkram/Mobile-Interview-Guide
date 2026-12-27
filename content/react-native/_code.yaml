@@ -1,0 +1,831 @@
+# Code questions of the drill. See "Code questions" in docs/content-guide.md.
+- id: loading-guard-order
+  topic: javascript-typescript/event-loop-microtasks-and-timers
+  language: typescript
+  ask: "A list screen uses this guard for its pages. What does it print?"
+  code: |
+    let loading = false;
+
+    async function load(page: number) {
+      if (loading) return console.log("skip", page);
+      loading = true;
+      await null; // the request
+      console.log("page", page);
+      loading = false;
+    }
+
+    load(1);
+    load(2);
+    queueMicrotask(() => load(3));
+  right:
+    text: |-
+      skip 2
+      page 1
+      page 3
+    why: "`load(1)` runs as far as its `await`, so `load(2)` finds the flag set. The rest of `load(1)` was queued before `load(3)`, so the flag is already cleared when `load(3)` starts."
+  wrong:
+    - text: |-
+        page 1
+        skip 2
+        page 3
+      why: "`await` always gives control back, even for a value that's ready. The code after it waits until the script has finished, and `load(2)` is part of the script."
+    - text: |-
+        skip 2
+        skip 3
+        page 1
+      why: "Microtasks run first in, first out. The continuation of `load(1)` was queued first, and it clears the flag before `load(3)` runs."
+    - text: |-
+        page 1
+        page 2
+        page 3
+      why: "This needs a flag that is set too late. Here `loading = true` runs before the `await`, in the same synchronous step as the check."
+
+- id: cached-rejection
+  topic: javascript-typescript/promises-and-async-await
+  language: typescript
+  ask: "The first request fails, and the network is back for the second one. What does this print?"
+  code: |
+    const cache = new Map<string, Promise<string>>();
+    let calls = 0;
+
+    async function fetchName(id: string) {
+      calls += 1;
+      if (calls === 1) throw new Error("offline");
+      return `user ${id}`;
+    }
+    function getName(id: string) {
+      if (!cache.has(id)) cache.set(id, fetchName(id));
+      return cache.get(id)!;
+    }
+    const show = (e: Error) => console.log(e.message);
+    await getName("7").then(console.log, show);
+    await getName("7").then(console.log, show);
+    console.log(calls);
+  right:
+    text: |-
+      offline
+      offline
+      1
+    why: "The map keeps the promise, and a rejected promise stays rejected. A cache of promises has to delete the entry when the request fails."
+  wrong:
+    - text: |-
+        offline
+        user 7
+        2
+      why: "This needs a cache that removes failed entries. Here `cache.has` is true after a failure too, so no second request starts."
+    - text: |-
+        offline
+        undefined
+        1
+      why: "The failed promise is still in the map, and it still holds its error. Reading it again gives the same rejection, not an empty value."
+    - text: |-
+        offline
+        offline
+        2
+      why: "The second message comes from the same stored promise. `fetchName` isn't called again, so the counter stays at 1."
+
+- id: session-token-copies
+  topic: javascript-typescript/scope-closures-and-this
+  language: typescript
+  ask: "What does this print?"
+  code: |
+    function createSession() {
+      let token = "old";
+      return {
+        token,
+        get live() { return token; },
+        refresh() { token = "new"; },
+      };
+    }
+
+    const session = createSession();
+    const { live } = session;
+    session.refresh();
+    console.log(session.token, session.live, live);
+  right:
+    text: "old new old"
+    why: "Only the getter reads the closure's variable at the moment you ask. The `token` property and the destructured `live` are copies, made before the refresh."
+  wrong:
+    - text: "new new new"
+      why: "A closure shares the variable, but `{ token }` copies its value into a property. Destructuring copies too: it calls the getter once."
+    - text: "old new new"
+      why: "Destructuring a getter doesn't keep it live. It runs the getter once and stores the string in a new constant."
+    - text: "new new old"
+      why: "`token` in the returned object is a plain property with its own value. `refresh` changes the variable in the closure, not that property."
+
+- id: state-set-in-render
+  topic: react-fundamentals/state-and-the-render-cycle
+  language: tsx
+  ask: "React renders `<Stepper goal={1} />` for the first time, without Strict Mode. What does this print?"
+  code: |
+    function Shown({ step }: { step: number }) {
+      console.log("child", step);
+      return null;
+    }
+    function Stepper({ goal }: { goal: number }) {
+      const [step, setStep] = useState(0);
+      if (step < goal) setStep(step + 1);
+      console.log("parent", step);
+      return <Shown step={step} />;
+    }
+  right:
+    text: |-
+      parent 0
+      parent 1
+      child 1
+    why: "A component may set its own state while it renders. React lets the call finish, throws its result away, and calls the component again before it goes on to the children."
+  wrong:
+    - text: |-
+        parent 0
+        child 0
+        parent 1
+        child 1
+      why: "This is the order when an effect sets the state after the commit. Here React knows about the new state before it starts with the child."
+    - text: |-
+        parent 1
+        child 1
+      why: "`setStep` never changes the `step` of the running call. That constant stays 0 until the component is called again."
+    - text: "It throws \"Too many re-renders\""
+      why: "That error needs a component that sets state on every pass. The condition is false on the second pass, so the loop ends."
+
+- id: cast-converts-nothing
+  topic: javascript-typescript/typescript-essentials
+  language: typescript
+  ask: "The backend sends the fare as text by mistake. What does this print?"
+  code: |
+    type Ride = { id: number; fare: number };
+
+    const body = '{"id":7,"fare":"12"}';
+    const ride = JSON.parse(body) as Ride;
+
+    console.log(ride.fare + 3);
+    console.log(ride.fare * 2);
+    console.log(typeof ride.fare);
+  right:
+    text: |-
+      123
+      24
+      string
+    why: "`as` only tells the compiler what to believe. At runtime `fare` is still the string `\"12\"`: `+` joins it with 3, and `*` turns it into a number first."
+  wrong:
+    - text: |-
+        15
+        24
+        number
+      why: "`as Ride` doesn't convert or check anything. Types are removed before the code runs, so the string stays a string."
+    - text: |-
+        123
+        NaN
+        string
+      why: "`*` has no meaning for text, so JavaScript converts both sides to numbers. `\"12\"` becomes 12. Only text that isn't a number gives `NaN`."
+    - text: "It doesn't compile"
+      why: "`JSON.parse` returns `any`, and `any` can be cast to every type. The compiler can't see what is inside the text."
+
+- id: selector-snapshots
+  topic: performance-debugging/rendering-performance-and-re-renders
+  language: typescript
+  ask: "A store re-renders a component when its selector returns a different value. The state doesn't change here. What does this print?"
+  code: |
+    type Ride = { id: string; done: boolean };
+    const state = {
+      rides: [{ id: "a", done: false }] as Ride[],
+    };
+
+    const open = (s: typeof state) =>
+      s.rides.filter((r) => !r.done);
+    const openCount = (s: typeof state) => open(s).length;
+    const first = (s: typeof state) => s.rides[0];
+
+    for (const select of [open, openCount, first]) {
+      const a = select(state);
+      const b = select(state);
+      console.log(Object.is(a, b));
+    }
+  right:
+    text: |-
+      false
+      true
+      true
+    why: "`filter` builds a new array on every call, so `open` looks changed every time. A number is compared by value, and `rides[0]` is the same object both times."
+  wrong:
+    - text: |-
+        true
+        true
+        true
+      why: "`Object.is` doesn't look inside arrays. Two arrays with the same items are still two arrays, and `filter` makes a new one on each call."
+    - text: |-
+        false
+        false
+        true
+      why: "`openCount` also builds an array on the way, but it returns only the length. The store compares what the selector returns, and 1 is equal to 1."
+    - text: |-
+        false
+        true
+        false
+      why: "`first` doesn't build an object, it hands out the one in the state. The reference is the same until the state gets a new object there."
+
+- id: context-nearest-provider
+  topic: react-fundamentals/context
+  language: tsx
+  ask: "React renders `App` once, without Strict Mode. What does this print?"
+  code: |
+    const Lang = createContext<string | undefined>("en");
+
+    function Label({ at }: { at: string }) {
+      console.log(at, useContext(Lang));
+      return null;
+    }
+    function App() {
+      console.log("app", useContext(Lang));
+      return (
+        <Lang value="de">
+          <Label at="card" />
+          <Lang value={undefined}>
+            <Label at="badge" />
+          </Lang>
+        </Lang>
+      );
+    }
+  right:
+    text: |-
+      app en
+      card de
+      badge undefined
+    why: "`useContext` reads the nearest provider above the component. `App` has none, so it gets the default. A provider with the value `undefined` is still a provider."
+  wrong:
+    - text: |-
+        app en
+        card de
+        badge en
+      why: "The default is only for a component with no provider above it. A provider that passes `undefined` really gives `undefined`."
+    - text: |-
+        app de
+        card de
+        badge undefined
+      why: "A component doesn't see the provider that it returns itself. The search starts above `App`, and there is no provider there."
+    - text: |-
+        app en
+        card de
+        badge de
+      why: "React stops at the nearest provider, whatever its value is. It doesn't go further up because the value is `undefined`."
+
+- id: try-around-jsx
+  topic: react-fundamentals/component-patterns-and-error-boundaries
+  language: tsx
+  ask: "What does this print?"
+  code: |
+    function Price({ cents }: { cents?: number }) {
+      console.log("price");
+      return <b>{cents!.toFixed(2)}</b>;
+    }
+    function App() {
+      try {
+        return <Price />;
+      } catch {
+        console.log("caught in App");
+        return null;
+      } finally {
+        console.log("App done");
+      }
+    }
+    try { renderToString(<App />); }
+    catch { console.log("escaped"); }
+  right:
+    text: |-
+      App done
+      price
+      escaped
+    why: "`<Price />` only describes what to render. React calls `Price` after `App` has returned, so the `try` in `App` is already over. That's why error boundaries exist."
+  wrong:
+    - text: |-
+        price
+        caught in App
+        App done
+      why: "This is what `Price({})`, a direct call, would do. JSX makes an element and returns at once, without running the component."
+    - text: |-
+        price
+        App done
+        escaped
+      why: "`App` has to return before React knows that there is a `Price` to render. So `App done` comes first."
+    - text: |-
+        App done
+        price
+        caught in App
+      why: "`Price` does run after `App`, but then the `try` block of `App` has ended. A finished function can't catch a later error."
+
+- id: abort-listeners
+  topic: concurrency-threading/async-patterns-cancellation-and-races
+  language: typescript
+  ask: "What does this print?"
+  code: |
+    const controller = new AbortController();
+    const { signal } = controller;
+
+    signal.addEventListener("abort", () => {
+      console.log("first");
+    });
+    controller.abort();
+    controller.abort();
+    signal.addEventListener("abort", () => {
+      console.log("late");
+    });
+    console.log("aborted", signal.aborted);
+  right:
+    text: |-
+      first
+      aborted true
+    why: "A signal fires `abort` once, at the first call. A listener added later is never told, so code that takes a signal has to check `signal.aborted` first."
+  wrong:
+    - text: |-
+        first
+        first
+        aborted true
+      why: "An aborted signal stays aborted. The second `abort()` changes nothing, so there is no second event."
+    - text: |-
+        first
+        late
+        aborted true
+      why: "A promise tells late listeners about its result, but an event doesn't. Whoever listens after the event has missed it."
+    - text: |-
+        aborted true
+        first
+      why: "`abort()` calls the listeners synchronously, before it returns. They aren't queued as microtasks."
+
+- id: single-flight-refresh
+  topic: networking-data/networking-and-api-layer
+  language: typescript
+  ask: "Three requests need a new access token, the third one a little later. What does this print?"
+  code: |
+    let refreshing: Promise<string> | null = null;
+    let count = 0;
+
+    async function refresh() {
+      count += 1;
+      return `t${count}`;
+    }
+    function getToken() {
+      refreshing ??= refresh().finally(() => {
+        refreshing = null;
+      });
+      return refreshing;
+    }
+
+    console.log(
+      await Promise.all([getToken(), getToken()]),
+      await getToken(),
+    );
+  right:
+    text: "[ 't1', 't1' ] t2"
+    why: "Calls made while a refresh runs share its promise. `finally` clears the variable before the waiting callers go on, so the later call starts a new refresh."
+  wrong:
+    - text: "[ 't1', 't2' ] t3"
+      why: "`??=` assigns only when the variable is `null`. The second call finds the promise of the first one and starts nothing."
+    - text: "[ 't1', 't1' ] t1"
+      why: "This is what you get without the `finally`: the finished promise would stay there, and everybody would get the old token for ever."
+    - text: "[ 't1', undefined ] t2"
+      why: "`finally` clears the variable, not the promise. Both callers already hold the promise, and it passes the token on."
+
+- id: draft-round-trip
+  topic: networking-data/storage-asyncstorage-mmkv-and-secure-storage
+  language: typescript
+  ask: "A draft is saved as text and read back. What does this print?"
+  code: |
+    const draft = {
+      note: undefined,
+      tags: new Set(["home"]),
+      due: new Date(0),
+      price: NaN,
+    };
+
+    const text = JSON.stringify(draft);
+    const saved = JSON.parse(text);
+
+    console.log("note" in saved);
+    console.log(saved.tags);
+    console.log(typeof saved.due, saved.price);
+  right:
+    text: |-
+      false
+      {}
+      string null
+    why: "JSON has no `undefined`, `Set`, date or `NaN`. The key with `undefined` is dropped, the set becomes `{}`, the date becomes text, and `NaN` becomes `null`."
+  wrong:
+    - text: |-
+        true
+        {}
+        string null
+      why: "`JSON.stringify` leaves out object keys whose value is `undefined`. Only in an array does `undefined` turn into `null`."
+    - text: |-
+        false
+        [ 'home' ]
+        string null
+      why: "A `Set` has no `toJSON` and no own properties to write, so its items are lost. Save `[...tags]` instead."
+    - text: |-
+        false
+        {}
+        object NaN
+      why: "`JSON.parse` can't know that a text was a date, so it stays a string. JSON has no `NaN` either, and it's written as `null`."
+
+- id: error-to-json
+  topic: delivery-security/observability-and-release-quality
+  language: typescript
+  ask: "A logger sends the error in both of these forms. What does this print?"
+  code: |
+    class ApiError extends Error {
+      status: number;
+      constructor(status: number, message: string) {
+        super(message);
+        this.status = status;
+      }
+    }
+
+    const error = new ApiError(503, "Maintenance");
+    console.log(JSON.stringify(error));
+    console.log(String(error));
+  right:
+    text: |-
+      {"status":503}
+      Error: Maintenance
+    why: "`message` and `stack` aren't enumerable, so `JSON.stringify` skips them. `String` uses the `name` property, and a subclass keeps `Error` there until you set it."
+  wrong:
+    - text: |-
+        {"status":503,"message":"Maintenance"}
+        Error: Maintenance
+      why: "`message` is an own property, but not an enumerable one, and JSON only takes those. A logger has to copy the message and the stack itself."
+    - text: |-
+        {"status":503}
+        ApiError: Maintenance
+      why: "`String(error)` reads `error.name`, not the name of the class. Without `this.name = \"ApiError\"` it's the `Error` that is inherited."
+    - text: |-
+        {}
+        Error: Maintenance
+      why: "A plain `Error` does give `{}`. But `status` is assigned like any normal field, so it is enumerable and gets written."
+
+- id: day-list-opens-early
+  topic: core-ui/lists-flatlist-sectionlist-and-flashlist
+  language: tsx
+  ask: "The list has a row for each day of the year and should open on today. On 1 January it does. In December it opens about a month too early. Tap the line that moves it."
+  code: |
+    const ROW = 72;
+    const GAP = 8;
+    const Gap = () => <View style={{ height: GAP }} />;
+
+    export function DayList({ days, today }: Props) {
+      return (
+        <FlatList
+          data={days}
+          renderItem={renderDay}
+          ItemSeparatorComponent={Gap}
+          initialScrollIndex={today}
+          getItemLayout={(_, index) => ({
+            length: ROW, offset: ROW * index, index,
+          })}
+        />
+      );
+    }
+  bug: 13
+  why: "`offset` is where a row starts, so it has to count the separators above it. Each row adds an error of 8 points. After 340 rows that's 2,720 points, or 34 days."
+  fix: "        length: ROW, offset: (ROW + GAP) * index, index,"
+  fine:
+    - line: 11
+      why: "`initialScrollIndex` is made for this, and it needs `getItemLayout`. It trusts the offset that it gets."
+    - line: 10
+      why: "The separator is a stable component from outside. It's drawn between the rows, and FlatList doesn't add its height to your numbers."
+
+- id: order-status-stays-old
+  topic: react-fundamentals/memoization-and-the-react-compiler
+  language: tsx
+  ask: "An order is delivered and the list gets the new data, but its row says \"On the way\" until the screen is opened again. Tap the line that keeps the old text."
+  code: |
+    type Props = {
+      order: Order;
+      onOpen: (id: string) => void;
+    };
+
+    export const OrderRow = memo(
+      function OrderRow({ order, onOpen }: Props) {
+        return (
+          <Pressable onPress={() => onOpen(order.id)}>
+            <Text>{order.title}</Text>
+            <Text>{order.status}</Text>
+          </Pressable>
+        );
+      },
+      (a, b) => a.order.id === b.order.id,
+    );
+  bug: 15
+  why: "The second argument of `memo` says when two sets of props count as equal. The id never changes, so React skips every later render of the row. Compare everything the row uses, or leave the function out."
+  fix: "  // no second argument: memo compares every prop itself"
+  fine:
+    - line: 9
+      why: "The new arrow function goes to `Pressable`, inside the row. It costs little and has no effect on whether the row renders."
+    - line: 6
+      why: "`memo` on a list row is a normal choice. By default it compares each prop with `Object.is`, which would notice the new `order`."
+
+- id: mute-rejoins-room
+  topic: react-fundamentals/useeffect-and-the-component-lifecycle
+  language: tsx
+  ask: "Each tap on the mute button makes the phone leave the chat room and join it again. Tap the line that causes it."
+  code: |
+    export function useRoom(id: string, muted: boolean) {
+      const onMessage = useEffectEvent((m: Message) => {
+        addToStore(m);
+        if (!muted) playSound();
+      });
+
+      useEffect(() => {
+        const room = joinRoom(id);
+        room.on("message", (m) => onMessage(m));
+        return () => room.leave();
+      }, [id, muted]);
+    }
+  bug: 11
+  why: "A dependency means: when this changes, clean up and start again. The effect itself doesn't read `muted`. The effect event does, and it always sees the latest value, so only `id` belongs in the list."
+  fix: "  }, [id]);"
+  fine:
+    - line: 4
+      why: "`useEffectEvent` always runs with the props of the latest render, so `muted` is never an old value here."
+    - line: 9
+      why: "An effect event may be called from a callback that the effect made. It must not be in the dependency list."
+    - line: 10
+      why: "Leaving the room in the cleanup is right. The question is only why the cleanup runs so often."
+
+- id: empty-list-no-request
+  topic: state-management/tanstack-query-and-server-state
+  language: tsx
+  ask: "After a cold start the screen says \"No rides\" at once, with no spinner, and no request is sent. Opened again two minutes later, it loads the rides. Tap the line that causes both the text and the missing request."
+  code: |
+    export function RideList({ city }: { city: string }) {
+      const rides = useQuery({
+        queryKey: ["rides", city],
+        queryFn: ({ signal }) => fetchRides(city, signal),
+        initialData: [],
+        staleTime: 60_000,
+      });
+
+      if (rides.isPending) return <Spinner />;
+      if (rides.isError) return <Retry query={rides} />;
+      const { data } = rides;
+      if (data.length === 0) return <Text>No rides</Text>;
+      return <FlatList data={data} renderItem={toRow} />;
+    }
+  bug: 5
+  why: "`initialData` goes into the cache as if the server had just sent it. With a `staleTime` of a minute the empty list counts as fresh, so nothing is fetched. Without it, `isPending` covers the first load."
+  fix: "    // no initialData: the first mount has to fetch"
+  fine:
+    - line: 6
+      why: "A minute is a normal value for a list. With 0 the request would start, but the screen would still say \"No rides\" until the answer comes."
+    - line: 4
+      why: "Passing the `signal` lets TanStack Query cancel the request when nobody needs it any more. It doesn't stop the first one."
+    - line: 9
+      why: "`isPending` is the right check for \"no data yet\". It's never true here, because the cache starts with an empty list."
+
+- id: navigate-after-sign-in
+  topic: navigation/deep-links-auth-flows-and-navigation-state
+  language: tsx
+  ask: "Signing in works. But the log says: \"The action 'NAVIGATE' with payload {\"name\":\"Home\"} was not handled by any navigator.\" Tap the line that shouldn't be there."
+  code: |
+    const { Navigator, Screen } = Stack;
+    export function RootStack() {
+      const user = useSession((s) => s.user);
+      return (
+        <Navigator>
+          {user
+            ? <Screen name="Home" component={Home} />
+            : <Screen name="SignIn" component={SignIn} />}
+        </Navigator>
+      );
+    }
+
+    function SignIn({ navigation }: Props) {
+      const submit = async (form: Credentials) => {
+        const user = await api.signIn(form);
+        useSession.setState({ user });
+        navigation.navigate("Home");
+      };
+      return <SignInForm onSubmit={submit} />;
+    }
+  bug: 17
+  why: "The set of screens depends on `user`. When this line runs, React hasn't rendered the stack with the new user yet, so there is no `Home` to go to. The navigator changes to it by itself."
+  fix: "    // no call: the new user swaps the screens"
+  fine:
+    - line: 6
+      why: "Choosing the screens by state is the recommended way. A signed-out user can't reach `Home`, and can't go back to it either."
+    - line: 16
+      why: "Zustand stores have `setState` outside of React too. This one change is all that sign-in has to do."
+    - line: 15
+      why: "The error of a failed sign-in goes to the form, which waits for `onSubmit` and shows it."
+
+- id: sticker-never-moves
+  topic: animations-gestures/reanimated-and-worklets
+  language: tsx
+  ask: "The sticker should follow the finger and jump back on release. It never moves, though a log in `onUpdate` shows the right numbers. Tap a line that keeps it still."
+  code: |
+    export function Sticker() {
+      const pos = useSharedValue({ x: 0, y: 0 });
+      const pan = usePanGesture({
+        onUpdate: (e) => {
+          pos.value.x = e.translationX;
+          pos.value.y = e.translationY;
+        },
+        onFinalize: () => {
+          pos.value = { x: 0, y: 0 };
+        },
+      });
+      const style = useAnimatedStyle(() => ({
+        transform: [
+          { translateX: pos.value.x },
+          { translateY: pos.value.y },
+        ],
+      }));
+      return <DragView gesture={pan} style={style} />;
+    }
+  bug: [5, 6]
+  why: "Reanimated notices when `.value` itself is assigned. Changing a field inside the object tells nobody, so the animated style doesn't run again. Assign a new object, or use two shared values."
+  fix: "      pos.value = { x: e.translationX, y: e.translationY };"
+  fine:
+    - line: 9
+      why: "This assigns a new object, so the style does run. The jump back works, there's just nothing to see."
+    - line: 14
+      why: "Reading `.value` inside `useAnimatedStyle` is right. That's how Reanimated learns which shared values the style depends on."
+    - line: 2
+      why: "A shared value may hold an object. It only has to be replaced as a whole."
+
+- id: chart-flashes-spinner
+  topic: performance-debugging/startup-time-bundle-size-and-memory
+  language: tsx
+  ask: "The app doesn't use the React Compiler. The chart is loaded, but each letter typed in the filter makes it vanish behind the spinner for a moment. Tap the line that causes it."
+  code: |
+    export function ReportsScreen() {
+      const [filter, setFilter] = useState("");
+      const Chart = lazy(() => import("./Chart"));
+
+      return (
+        <View>
+          <TextInput
+            value={filter}
+            onChangeText={setFilter}
+          />
+          <Suspense fallback={<ActivityIndicator />}>
+            <Chart filter={filter} />
+          </Suspense>
+        </View>
+      );
+    }
+  bug: 3
+  why: "Every render calls `lazy` again and gets a new lazy component. That one has not loaded anything yet, so React has to wait for its `import()` and shows the fallback, even if the module is already in memory. Call `lazy` once, at the top level of the file."
+  fix: "const Chart = lazy(() => import(\"./Chart\")); // above it"
+  fine:
+    - line: 12
+      why: "A new `filter` renders the chart again, and that's all it does. A changed prop alone never makes a loaded component wait."
+    - line: 11
+      why: "The fallback belongs here, close to the chart. With a stable component it shows once, at the first load."
+
+- id: test-without-the-message
+  topic: testing/component-testing-with-react-native-testing-library
+  language: tsx
+  ask: "Somebody deleted the \"Saved\" message from the form, and this test is still green. Tap the line that should have failed."
+  code: |
+    it("says that the profile is saved", async () => {
+      const user = userEvent.setup();
+      await render(<ProfileForm api={fakeApi()} />);
+
+      const name = screen.getByLabelText("Name");
+      await user.type(name, "Ada");
+      await user.press(screen.getByText("Save"));
+
+      await waitFor(() => screen.queryByText("Saved"));
+      expect(screen.queryByText("Try again")).toBeNull();
+    });
+  bug: 9
+  why: "`waitFor` repeats its callback until it stops throwing. `queryByText` returns `null` when it finds nothing and never throws, so the wait ends at once. `findByText` waits and fails when the text doesn't come."
+  fix: "  expect(await screen.findByText(\"Saved\")).toBeVisible();"
+  fine:
+    - line: 10
+      why: "`queryBy` is the right one to show that something is absent: it gives `null`, where `getBy` would throw."
+    - line: 5
+      why: "`getBy` throws when the field is missing, so this line does fail if the form is broken."
+    - line: 3
+      why: "`render` is async in the current version of the library, so the `await` belongs here."
+
+- id: cancelled-face-id
+  topic: delivery-security/security
+  language: tsx
+  ask: "A user cancels the Face ID prompt, and the balance shows anyway. Tap the line that lets everybody in."
+  code: |
+    export function BalanceGate({ children }: Props) {
+      const [open, setOpen] = useState(false);
+
+      const unlock = async () => {
+        const result =
+          await LocalAuthentication.authenticateAsync({
+            promptMessage: "Show your balance",
+          });
+        if (result) setOpen(true);
+      };
+
+      if (open) return children;
+      return <Button title="Show" onPress={unlock} />;
+    }
+  bug: 9
+  why: "A cancelled prompt doesn't reject. The promise gives an object, `{ success: false, error }`, and every object is truthy. TypeScript accepts it, because any value may stand in an `if`."
+  fix: "    if (result.success) setOpen(true);"
+  fine:
+    - line: 12
+      why: "Fine for hiding a number from people nearby. It isn't protection for a secret: a token needs a key that the system releases only after the check."
+    - line: 6
+      why: "The call also gives a result for a cancel, a lockout or a phone without Face ID set up, so there's no error to catch for them."
+
+- id: update-crashes-old-builds
+  topic: delivery-security/ota-updates-and-release-strategy
+  language: typescript
+  ask: "Version 3.2.0 adds the camera. An over-the-air update made from this code crashes phones that still have 3.1.0: \"Cannot find native module 'ExpoCamera'\". Tap the line that let it reach them."
+  code: |
+    import type { ExpoConfig } from "expo/config";
+    import { base, projectId } from "./app.base";
+
+    const config: ExpoConfig = {
+      ...base,
+      name: "Rides",
+      version: "3.2.0",
+      runtimeVersion: "1.0.0",
+      updates: {
+        url: `https://u.expo.dev/${projectId}`,
+        checkAutomatically: "ON_LOAD",
+        fallbackToCacheTimeout: 0,
+      },
+      plugins: ["expo-camera"],
+    };
+
+    export default config;
+  bug: 8
+  why: "A build accepts every update with the same runtime version as its own. A fixed text says that all builds have the same native code. The `fingerprint` policy computes a new value when native code changes, so old builds don't get the update."
+  fix: "  runtimeVersion: { policy: \"fingerprint\" },"
+  fine:
+    - line: 7
+      why: "`version` is what the store shows. With a fixed runtime version, it plays no part in who gets an update."
+    - line: 12
+      why: "Zero means that a start never waits for the network. The update runs at a later start, which is the usual choice."
+    - line: 11
+      why: "Looking for an update at each cold start is the default. What may be installed is decided by the runtime version."
+
+- id: charged-twice
+  topic: networking-data/networking-and-api-layer
+  language: typescript
+  ask: "On weak networks some customers pay twice for one order. The server stores one payment per idempotency key. Tap the line that causes the second charge."
+  code: |
+    export async function pay(order: Order) {
+      for (let attempt = 1; ; attempt++) {
+        const key = randomUUID();
+        try {
+          return await api.post("/payments", order, {
+            headers: { "Idempotency-Key": key },
+          });
+        } catch (error) {
+          if (!isTransient(error)) throw error;
+          if (attempt === 3) throw error;
+          await sleep(backoffWithJitter(attempt));
+        }
+      }
+    }
+  bug: 3
+  why: "A timeout doesn't say whether the server took the payment. With the same key the server can recognise the retry. Here each attempt gets a new key, so a retry looks like a new payment. Make the key once, before the loop. Better still, save it with the order, so that a second tap on Pay sends it too."
+  fix: "  const key = randomUUID(); // above the for loop"
+  fine:
+    - line: 5
+      why: "`return await` is needed. Without `await` the rejection would leave the function and skip the `catch`."
+    - line: 11
+      why: "Repeating a `POST` is safe when the server knows the key. Waiting longer each time, with jitter, is good for a server in trouble."
+    - line: 2
+      why: "A loop without a condition is fine here. Each round returns, throws, or waits before one of three attempts."
+
+- id: taps-dead-during-pdf
+  topic: architecture/turbomodules-and-codegen
+  language: typescript
+  ask: "While a PDF of 300 invoices is made, taps do nothing, and the counter that React draws from `onPage` stays at 0 until the end. Tap the line that has to change first."
+  code: |
+    import {
+      type CodegenTypes,
+      type TurboModule,
+      TurboModuleRegistry,
+    } from "react-native";
+
+    export interface Spec extends TurboModule {
+      getPaperSize(): string;
+      makePdf(invoiceIds: string[]): string;
+      share(path: string): Promise<void>;
+      readonly onPage: CodegenTypes.EventEmitter<number>;
+    }
+
+    export default
+      TurboModuleRegistry.getEnforcing<Spec>("Invoices");
+  bug: 9
+  why: "A spec method that returns a plain value is synchronous: native code runs on the JS thread, and JavaScript waits for it. Events and taps stay in the queue. With a `Promise`, the native work moves to another thread."
+  fix: "  makePdf(invoiceIds: string[]): Promise<string>;"
+  fine:
+    - line: 8
+      why: "Synchronous too, but it reads one small setting that is already in memory. That takes microseconds."
+    - line: 11
+      why: "A typed event emitter is the right way to send progress. Its events do arrive, but the busy JS thread can't handle them."
+    - line: 15
+      why: "`getEnforcing` throws at once when the native module is missing, which is better than a silent `null`."

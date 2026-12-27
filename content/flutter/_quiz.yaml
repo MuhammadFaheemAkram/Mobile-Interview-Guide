@@ -1,0 +1,1835 @@
+# The quick quiz and the checklists of the spoken drill, in the order of _must-know.yaml.
+# See "Quiz questions and checklists" in docs/content-guide.md.
+- flutter-internals/widget-element-renderobject-trees: "What are the three main trees in Flutter and why are there three?"
+  points:
+    - "Widgets: immutable descriptions, cheap to make again"
+    - "Elements: long-lived, they hold the position and the state and decide what is reused"
+    - "Render objects: layout, painting and hit testing"
+    - "They are separate so that you can describe the UI again while the costly objects stay"
+  ask: "`setState` changes a label from `Text('1')` to `Text('2')` in the same place. What happens in the three trees?"
+  right:
+    text: "A new widget, but the same element and the same render object, updated"
+    why: "Type and position match, so the element takes the new widget and gives the new text to its render object."
+  wrong:
+    - text: "A new widget and a new element, but the same render object, repainted"
+      why: "The element is what survives. It keeps the state and the link to the render object from one widget to the next."
+    - text: "The same widget with a new text, and a repaint of its render object"
+      why: "Widgets are immutable. A change always means a new widget, and that is why they must be cheap."
+    - text: "A new widget, element and render object, because the text differs"
+      why: "That happens when the type or the key differs. A different value in the same type of widget is only an update."
+
+- flutter-internals/stateful-lifecycle-and-setstate: "List the StatefulWidget lifecycle methods in order."
+  points:
+    - "Start: `createState`, `initState`, `didChangeDependencies`, `build`"
+    - "New config from the parent: `didUpdateWidget`, then `build`"
+    - "`setState` or a changed inherited widget: `build` again"
+    - "Removal: `deactivate`, then `dispose` at the end of the frame"
+    - "With a `GlobalKey` it can come back in between, through `activate`"
+  ask: "A colleague closes the chat socket in `deactivate` and not in `dispose`. In which case does that break the screen?"
+  right:
+    text: "When a `GlobalKey` moves the widget to another parent"
+    why: "`deactivate` runs, then `activate` in the same frame. The same `State` goes on, now with a closed socket."
+  wrong:
+    - text: "When the user sends the app to the background"
+      why: "The widget lifecycle doesn't follow the app's. For that you use an `AppLifecycleListener`."
+    - text: "When another screen is pushed on top of this one"
+      why: "The covered screen stays in the tree, so `deactivate` doesn't run. It runs when the screen is removed."
+    - text: "When the screen is popped, because only `dispose` runs"
+      why: "Both run on removal, `deactivate` first. In this simple case the socket is closed correctly."
+
+- async-concurrency/event-loop-and-microtasks: "What is the difference between the event queue and the microtask queue?"
+  points:
+    - "Microtasks are short follow-ups: `scheduleMicrotask` and most code after an `await`"
+    - "The event queue holds timers, I/O, taps, frames and messages"
+    - "The loop empties all microtasks before it takes one event"
+    - "So too many microtasks starve the UI"
+  ask: "By mistake, a microtask schedules a new microtask each time it runs, without end. What does the user see?"
+  right:
+    text: "A frozen screen, because the loop never gets to frames and taps"
+    why: "The microtask queue must be empty before the next event. Here it never is."
+  wrong:
+    - text: "A smooth app, because each microtask gives control back to the loop"
+      why: "The loop gets control back, but it takes the next microtask first. A chain of `Timer.run` calls would let frames through."
+    - text: "A slower app, because the loop takes turns between the two queues"
+      why: "There are no turns. Microtasks have strict priority over events."
+    - text: "A crash, because the chain of calls overflows the stack"
+      why: "Each microtask starts with a fresh stack, so nothing overflows. That happens with a function that calls itself directly."
+
+- async-concurrency/isolates: "What is an isolate and how is it different from a thread?"
+  points:
+    - "An isolate has its own heap, its own event loop and its own thread"
+    - "Isolates share no mutable memory, threads do"
+    - "So there are no data races and no locks in Dart code"
+    - "They talk only by sending messages through ports"
+  ask: "A long-running worker isolate needs the current cart, and the cart keeps changing in the main isolate. How does the worker see the changes?"
+  right:
+    text: "The main isolate sends each change to a port of the worker"
+    why: "Isolates share no mutable memory, so they talk by messages. That is also why Dart code needs no locks."
+  wrong:
+    - text: "Both isolates put a lock around the cart, so that they can share it safely"
+      why: "A lock protects memory that two threads share. The worker has its own copy of the cart, so there is nothing to protect."
+    - text: "The closure that started the worker holds a reference to the cart"
+      why: "The closure is copied at the start, with everything it captures. The worker keeps the cart as it was then."
+    - text: "The cart is a global variable, so every isolate reads the same one"
+      why: "That works for threads in Kotlin or Swift. An isolate has its own globals, so the worker never sees the change."
+
+- performance/performance-optimization: "A screen is janky. Walk me through how you diagnose it."
+  points:
+    - "Reproduces it in profile mode on a real, slow phone"
+    - "Records in DevTools and checks which bar is tall: UI or raster"
+    - "UI: finds the expensive build, layout or Dart code in the events and the CPU profiler"
+    - "Raster: looks for offscreen layers and big images"
+    - "Changes one thing, measures again and compares percentiles"
+  ask: "In profile mode, the janky frames have a short UI bar and a tall raster bar. Where do you look for the cause?"
+  right:
+    text: "At blurs, masks and other offscreen layers, and at very large images"
+    why: "These cost time when the layers become pixels, which is the raster thread's work. The Dart code was already done."
+  wrong:
+    - text: "At widgets that rebuild too often, with \"Track widget builds\" on"
+      why: "Rebuilds run on the UI thread, so they would make the UI bar tall."
+    - text: "At slow Dart functions, in the CPU profiler's flame chart"
+      why: "Dart code on the UI isolate shows in the UI bar. That bar is short here."
+    - text: "At deep layouts and intrinsic sizes, with \"Track layouts\" on"
+      why: "Layout is part of the UI thread's work, together with build and paint. It would show in the other bar."
+
+- state-management/choosing-state-management: "Which state management do you use and why?"
+  points:
+    - "Starts from criteria (team size, testing, caching), not from a favourite package"
+    - "Names a real choice and where it was used, such as BLoC for flows and Riverpod for cached data"
+    - "Uses `setState` or `ValueNotifier` for local UI state"
+    - "Says what would change for a smaller app: MVVM or Riverpod alone"
+    - "Names a cost to watch, such as boilerplate or too many rebuilds"
+  ask: "A help panel on one screen opens and closes. No other widget reads that value, and nothing saves it. The app uses BLoC. Where does the value go?"
+  right:
+    text: "In `setState`, because only this widget needs it"
+    why: "Short-lived state of one widget belongs in that widget. The app's main pattern is for state that is shared or has rules."
+  wrong:
+    - text: "In a Cubit, because an app should keep all state in one pattern"
+      why: "One pattern is for shared state and business flows. A Cubit for one open panel adds files and gives nothing back."
+    - text: "In a Cubit, because state inside a widget can't be tested"
+      why: "A widget test can tap the panel and check what shows. That is the right test for a value like this."
+    - text: "In an `InheritedWidget`, because `setState` rebuilds the whole screen"
+      why: "`setState` rebuilds only the widget that owns the state and what it builds. Make the panel its own small widget."
+
+- state-management/bloc-and-cubit: "Cubit vs Bloc: when do you use each?"
+  points:
+    - "Cubit: you call methods that emit states, less code, good for simple screens"
+    - "Bloc: you send events, and handlers turn them into states"
+    - "Bloc records which event caused each state"
+    - "Bloc can control each event type with transformers: debounce, drop, restart"
+    - "Start with a Cubit and change later, the widgets stay almost the same"
+  ask: "The checkout uses a `Cubit`. Which new wish is the best reason to turn it into a `Bloc`?"
+  right:
+    text: "The logs must show which user action led to each state"
+    why: "Every state change in a Bloc carries its event, and a `BlocObserver` can log the pair. A Cubit only knows the old and the new state."
+  wrong:
+    - text: "The state must become a sealed class with five cases"
+      why: "The type of the state has nothing to do with it. A Cubit emits sealed states just as well."
+    - text: "The state must be shared by two screens of the flow"
+      why: "Where you place the `BlocProvider` decides that, and it works the same for both."
+    - text: "The logic must be covered by tests with `bloc_test`"
+      why: "`blocTest` works with a Cubit too. In `act` you call a method instead of adding an event."
+
+- flutter-internals/keys: "Why do keys exist in Flutter?"
+  points:
+    - "Without keys, Flutter matches children by type and position"
+    - "State lives in the element, so it stays in place when the widgets move"
+    - "A key gives a widget an identity, so its state moves with it"
+    - "You need them when stateful items of one type are reordered, added or removed"
+  ask: "A `Column` shows four to-do rows. Each keeps its tick in its own `State`, and none has a key. Rows 1 and 3 are ticked, and the user deletes row 1. What shows on the screen?"
+  right:
+    text: "Ticks at positions 1 and 3, now next to the wrong tasks"
+    why: "Without keys, states are matched by position. Each task moves up one place, but the ticks stay. Give each row a `ValueKey(todo.id)`."
+  wrong:
+    - text: "One tick, at position 2, next to its own task"
+      why: "This is what you want, and what you get with a key per task. Without keys, the state doesn't move with its row."
+    - text: "No ticks, because a changed list builds new states"
+      why: "The old elements are reused, since the type and the missing key match. State is only lost when they don't."
+    - text: "An error that asks for a key on each of the rows"
+      why: "React prints a warning about missing keys. Flutter says nothing, so this bug is easy to ship."
+
+- system-design/system-design-framework: "Walk me through how you structure a 45-minute design round."
+  points:
+    - "Starts with a few minutes on the product and its business-critical action"
+    - "Then requirements with a few numbers, then the API and data models"
+    - "Draws the client architecture and traces one flow with its source of truth"
+    - "Spends the most time on two deep dives, chosen by risk or by the interviewer"
+    - "Keeps time for testing, rollout, trade-offs and what changes at 10x"
+
+- flutter-internals/stateful-lifecycle-and-setstate: "What does setState actually do?"
+  points:
+    - "Runs your callback right away, so it must not be `async`"
+    - "Marks the element as dirty and asks for a frame"
+    - "The rebuild happens in the next frame, not inside `setState`"
+    - "Several calls before that frame give one rebuild"
+  ask: "One tap handler calls `setState` three times in a row, each time with a different change. What happens?"
+  right:
+    text: "One build in the next frame, with all three changes"
+    why: "Each callback runs at once. After that the element is only marked dirty, and it can't be dirty more than once."
+  wrong:
+    - text: "Three builds, one directly after each call"
+      why: "`setState` never builds by itself. It marks the element and leaves the build to the next frame."
+    - text: "One build in the next frame, with the last change only"
+      why: "All three callbacks run at once and change the fields. No call replaces an earlier one."
+    - text: "Three builds, one in each of the next three frames"
+      why: "Calls aren't queued. After the first build the element is clean, and nothing is left to do."
+
+- data-networking/networking: "How do you handle token refresh when several requests fail with 401 at once?"
+  points:
+    - "Uses a `QueuedInterceptor`, so errors are handled one at a time"
+    - "The first 401 refreshes through a separate `Dio` without the auth interceptor"
+    - "Later errors compare their token with the current one and only retry if it changed"
+    - "A second 401 after the replay is final"
+    - "Logs out only when the server rejects the refresh token, not on a timeout or 5xx"
+  ask: "Three requests fail with 401 at once. A `QueuedInterceptor` handles the first one and gets a new token. What should it do with the second one?"
+  right:
+    text: "See that the token has changed since it was sent, and replay it"
+    why: "One refresh serves all three. A second refresh is wasted, and with rotating refresh tokens it can even end the session."
+  wrong:
+    - text: "Refresh once more, because this request was refused as well"
+      why: "It was refused with the old token. The new one is already there, and a server that rotates refresh tokens may see a second refresh as abuse."
+    - text: "Pass the error on, because only the first request may be replayed"
+      why: "Then two of three calls fail for the user, though a valid token is ready. Each request may be replayed once."
+    - text: "Replay it as it is, because the server now knows the new token"
+      why: "The request still carries the old token in its header. The replay needs the new one, or it fails again."
+
+- architecture-patterns/clean-architecture: "What is the dependency rule?"
+  points:
+    - "Source code dependencies point only inward, to the business rules"
+    - "The domain knows nothing about Flutter, HTTP or databases"
+    - "Data implements the domain's interfaces; presentation calls the domain"
+    - "Gives a check: no `package:flutter`, `package:dio` or `/data/` imports in `domain/`"
+    - "The gain: rules run in plain Dart tests and survive a new backend or framework"
+  ask: "`RequestRide` in the domain layer needs a repository that calls the backend with Dio. Where do the pieces go, if you follow the dependency rule?"
+  right:
+    text: "The interface goes in domain, and the class that uses Dio in data"
+    why: "The data layer then imports the domain, and never the reverse, though at run time the call goes outward."
+  wrong:
+    - text: "Both go in data, and domain imports nothing but the interface"
+      why: "An interface doesn't help if it lives in the outer layer. The domain would still depend on the data package."
+    - text: "Both go in domain, as long as Dio is passed in from outside"
+      why: "Injection changes who creates the object, not the import. The domain would still know `package:dio`."
+    - text: "`RequestRide` moves to data, because it can't work without the network"
+      why: "It holds a business rule, so it belongs in the domain. The interface keeps the network out of it."
+
+- flutter-internals/build-layout-paint-pipeline: "Explain \"constraints go down, sizes go up, parent sets position\"."
+  points:
+    - "The parent gives each child a minimum and a maximum width and height"
+    - "The child picks a size inside those limits and reports it"
+    - "The parent then decides where the child goes"
+    - "One pass down and up, so the cost grows only with the number of nodes"
+  ask: "A `SizedBox` of 300 by 300 has a `Container` with `width: 100, height: 100` as its direct child. How big is the container?"
+  right:
+    text: "300 by 300, because the box gives it tight constraints"
+    why: "Minimum and maximum are both 300, so there is nothing to choose. Put an `Align` or a `Center` between them to get 100."
+  wrong:
+    - text: "100 by 100 in the centre, because its own size counts"
+      why: "A child can only choose within its constraints. You see this result with a `Center` in between."
+    - text: "100 by 100 at the top left, because no one aligns it"
+      why: "You need an `Align` with `Alignment.topLeft` for that. Without one, the tight constraints stretch the container."
+    - text: "It has no valid size, so Flutter throws a layout error"
+      why: "There is no conflict for Flutter: the 100 is simply forced to fit the constraints, without a message."
+
+- flutter-internals/buildcontext-and-inheritedwidget: "How does an InheritedWidget change cause dependents to rebuild?"
+  points:
+    - "The parent rebuilds and gives a new `InheritedWidget`"
+    - "`updateShouldNotify(old)` decides whether anyone is told"
+    - "Each widget that registered gets `didChangeDependencies` and is marked dirty"
+    - "It goes straight to them, even under a `const` widget"
+  ask: "A small label deep in the page uses `Theme.of(context)`. One of its ancestors is a `const` widget. The user switches to dark mode. What happens to the label?"
+  right:
+    text: "It rebuilds with the new theme, and the `const` ancestor is left alone"
+    why: "`Theme.of` registered the label with the theme, so it is marked dirty directly. The rebuild doesn't need the way through its ancestors."
+  wrong:
+    - text: "It keeps the old colours, because a `const` ancestor stops the rebuild"
+      why: "It only stops the normal rebuild from parent to child. A widget that registered is told directly."
+    - text: "It rebuilds with the new theme, and so do all ancestors on the way"
+      why: "Nothing walks down through the ancestors. Only the widgets that asked for the theme are marked dirty."
+    - text: "It keeps the old colours until something else calls `setState` near it"
+      why: "Calling `Theme.of` in `build` was the subscription. The label rebuilds in the same frame as the change."
+
+- dart-language/dart-fundamentals: "What is the difference between `const` and `final`?"
+  points:
+    - "Both can be assigned only once"
+    - "`final` gets its value at runtime and fixes only the reference, not the object"
+    - "`const` is a compile-time constant and can't be changed at any depth"
+    - "Equal `const` expressions share one instance"
+    - "Flutter skips the update of a `const` widget, because it is the same instance"
+  ask: "A class has the field `final tags = <String>['new'];`. Later, some code calls `tags.add('sale')`. What happens?"
+  right:
+    text: "It works, and the list now holds two tags"
+    why: "`final` only stops you from pointing `tags` at another list. The list itself can still change."
+  wrong:
+    - text: "It doesn't compile, because `tags` is `final`"
+      why: "The compiler only rejects a new assignment, `tags = ...`. A method call on the list is fine."
+    - text: "It throws, because the list can't be modified"
+      why: "That is what a `const` list does. A list held by a `final` field is an ordinary, growable list."
+    - text: "It works, but only on a copy of the list"
+      why: "Dart lists have no copy on write. Everyone who holds this list sees the new tag."
+
+- async-concurrency/streams: "When would you use a single-subscription stream versus a broadcast stream?"
+  points:
+    - "Single-subscription for one full sequence in order, such as a file or an HTTP body"
+    - "It holds its events back until the one listener comes"
+    - "Broadcast for many listeners who only care about what happens from now on"
+    - "Broadcast doesn't replay, so a late listener misses earlier events"
+    - "To get the current value on listen, use a `BehaviorSubject` or a state holder"
+  ask: "A repository sends cart changes on a broadcast stream. A badge on a screen opened later stays empty until the next change. Why?"
+  right:
+    text: "A broadcast stream doesn't replay, so the badge missed what was sent before"
+    why: "Give the badge the current value first, for example from a state holder or a `BehaviorSubject`."
+  wrong:
+    - text: "A broadcast stream keeps its events for the first listener, which took them all"
+      why: "It keeps nothing for anyone. A single-subscription stream holds events back until its one listener comes."
+    - text: "A broadcast stream has room for one listener, so the badge must take its own copy"
+      why: "Many listeners are what broadcast is for. A second `listen` fails only on a single-subscription stream."
+    - text: "A broadcast stream starts paused, so the badge has to call `resume` once"
+      why: "A new subscription is active right away. You call `resume` only after your own `pause`."
+
+- platform-integration/platform-channels-and-native-interop: "What are the three kinds of platform channel and when do you use each?"
+  points:
+    - "`MethodChannel`: one call, one result or error, such as the battery level"
+    - "`EventChannel`: a stream from native to Dart, such as sensors or location"
+    - "`BasicMessageChannel`: free messages in both directions with a codec you choose"
+    - "`BinaryCodec` for large byte buffers"
+    - "All three use the same `BinaryMessenger`; only the envelope and meaning differ"
+  ask: "A native Bluetooth scan finds devices one after another until the user stops it. Which bridge to Dart fits best?"
+  right:
+    text: "`EventChannel`, because Dart can listen to it and cancel it"
+    why: "Native code starts the scan in `onListen` and stops it in `onCancel`, so the scan lives as long as the Dart subscription."
+  wrong:
+    - text: "`MethodChannel`, because its result callback can be called for each device"
+      why: "A method call gets exactly one result. On Android, a second reply to the same call throws."
+    - text: "`BasicMessageChannel`, because it's the only one where native can speak first"
+      why: "Native code can start a message on a `MethodChannel` too, and an `EventChannel` is made for native events."
+    - text: "`dart:ffi`, because a channel can't carry an open-ended stream"
+      why: "`EventChannel` does exactly that. FFI is for calling C code, and the Bluetooth APIs here are Kotlin and Swift ones."
+
+- dart-language/null-safety: "What is sound null safety?"
+  points:
+    - "Types are non-nullable by default, and you opt in to `null` with `?`"
+    - "A non-nullable variable can never hold `null` at runtime"
+    - "Sound means that it holds for the whole program, so the compiler can rely on it"
+    - "Every Dart 3 program is fully sound, the old mixed mode is gone"
+  ask: "The server sends `\"name\": null`, and your model reads it with `json['name'] as String` from a `Map<String, dynamic>`. What happens?"
+  right:
+    text: "The cast throws a type error on that line, before a `null` can get into the model"
+    why: "This is the sound part: a `String` never holds `null`, so bad data stops at the border. Use `as String?` if it may be missing."
+  wrong:
+    - text: "The model is created, and the app fails later, when some widget reads the name"
+      why: "TypeScript works like that, because its types are gone at runtime. Dart checks the cast when it runs."
+    - text: "The code doesn't compile, because a value from a JSON map may always be `null`"
+      why: "The value is `dynamic`, so the compiler lets you cast it. The check moves to runtime."
+    - text: "The name becomes the text \"null\", because `as String` converts the value"
+      why: "`as` never converts, it only checks the type. You would get that text from `toString()` or string interpolation."
+
+- dart-language/memory-and-garbage-collection: "What are the most common memory leaks in Flutter apps?"
+  points:
+    - "Controllers and focus nodes that are never disposed"
+    - "Stream subscriptions and timers that are never cancelled"
+    - "Listeners on singletons or app-wide notifiers that are never removed"
+    - "Caches without a limit, and images decoded at full size"
+    - "The root cause: something long-lived holds a reference to something short-lived"
+  ask: "Which of these keeps a screen's `State` in memory after the screen is closed?"
+  right:
+    text: "It added a listener to an app-wide `ChangeNotifier` and never removed it"
+    why: "The notifier lives as long as the app, and its listener list points to the `State`. Remove the listener in `dispose`."
+  wrong:
+    - text: "It holds a helper object, and the helper holds a reference back to it"
+      why: "That is a leak with reference counting, as in Swift. Dart's collector traces from the roots, so a cycle that nobody reaches is freed."
+    - text: "It passed one of its own methods as a callback to a child widget"
+      why: "The child goes away together with the screen, so nothing long-lived holds the callback."
+    - text: "It keeps a large list in a field and doesn't clear it in `dispose`"
+      why: "The list is freed together with the `State`. Clearing it by hand only matters if something else keeps the `State` alive."
+
+- testing/testing-strategy-and-unit-tests: "Describe your testing pyramid for a Flutter app."
+  points:
+    - "Most are unit tests on plain Dart: rules, mappers, repositories, state holders"
+    - "Many widget tests, which are cheap because they run without a device"
+    - "A small set of golden tests for the design system and key screens"
+    - "A handful of integration tests for critical journeys on real devices"
+    - "The rule: test at the lowest layer that can catch the bug"
+  ask: "After a tap on Save, an empty name field must show an error under it. Which test covers this behaviour at the lowest cost?"
+  right:
+    text: "A widget test, because it can tap and read the screen without a device"
+    why: "It covers the tap, the validation and the text together, and it still runs in about a second."
+  wrong:
+    - text: "A unit test of the validator, because it's the cheapest layer"
+      why: "It proves the rule, but it stays green if Save never calls the validator or the text never shows."
+    - text: "An integration test, because taps need the real Flutter engine"
+      why: "Widget tests can tap, type and scroll without a device. Keep integration tests for journeys with real plugins."
+    - text: "A golden test, because the error is something the user sees"
+      why: "A golden compares pixels, so it also breaks when a colour changes. A text finder says directly what must be there."
+
+- async-concurrency/isolates: "`Isolate.run`, `compute` or `Isolate.spawn`: which do you choose?"
+  points:
+    - "`Isolate.run` for one computation: simple, and errors come back to the caller"
+    - "`compute` is Flutter's version of the same, and it also works on the web"
+    - "`Isolate.spawn` for a worker that lives long, keeps state or streams results"
+    - "The price of `spawn` is your own ports, request ids and shutdown"
+  ask: "A camera screen checks five images per second with a Dart model that takes 800 ms to load. How do you run it off the UI isolate?"
+  right:
+    text: "One long-lived worker from `Isolate.spawn` that loads the model once"
+    why: "The costly state stays in the worker, and only images and results travel. The extra port code pays off here."
+  wrong:
+    - text: "`Isolate.run` for each image, because it returns results without a copy"
+      why: "Every call starts a new isolate, which has to load the model again. 800 ms per image can't keep up."
+    - text: "`compute` for each image, because Flutter keeps its isolate alive"
+      why: "`compute` keeps nothing. On mobile it is `Isolate.run` underneath, so the model would load for every image."
+    - text: "`Isolate.run` for each image, with the model loaded once in a global"
+      why: "A global belongs to one isolate. Each new worker starts with an empty one and loads the model again."
+
+- delivery-cicd/security: "Where do you store tokens and other secrets on the device?"
+  points:
+    - "Refresh tokens in the iOS Keychain and in Keystore-backed storage on Android"
+    - "Access tokens in memory, with a short lifetime"
+    - "Nothing secret in `SharedPreferences`, plain files, logs or analytics"
+    - "A Keychain class for this device only, readable after the first unlock"
+    - "Keychain items survive an uninstall, so the first launch clears old ones"
+  ask: "Someone deletes your app from an iPhone and installs it again a month later. It opens signed in. The refresh token was in `flutter_secure_storage`. Why?"
+  right:
+    text: "Keychain items stay on the phone when the app is deleted"
+    why: "Apple doesn't promise this, but iOS works this way. Keep a \"has run before\" flag in `shared_preferences`, which goes with the app. If it's missing, clear the Keychain."
+  wrong:
+    - text: "iOS keeps the app's files for some time after a delete"
+      why: "Deleting removes the app's files at once. Only offloading an app keeps its data, and that is a different action."
+    - text: "The new install got the old app data back from iCloud Backup"
+      why: "Android's Auto Backup restores data at every install. An iCloud backup comes back only when the whole iPhone is set up."
+    - text: "The server never ended the session, so it knew the phone again"
+      why: "The open session made it possible, but the server knows nobody without a token. The app must have found the old one."
+
+- state-management/riverpod: "Explain ref.watch, ref.read and ref.listen."
+  points:
+    - "`watch` gives the value and runs you again when it changes, use it in `build`"
+    - "`read` gives the value once, use it in callbacks and notifier methods"
+    - "`listen` runs a side effect on a change, such as a snackbar, without a rebuild"
+    - "`select` narrows it to one part of the state"
+  ask: "In Riverpod, the `build` of a list notifier calls `ref.read(filterProvider)`. The user picks another filter and the list stays the same. What do you change?"
+  right:
+    text: "Use `ref.watch`, so that the notifier's `build` runs again"
+    why: "`watch` makes the filter a dependency. `read` took its value once and didn't subscribe."
+  wrong:
+    - text: "Use an empty `ref.listen`, so that the notifier depends on it"
+      why: "`listen` only runs its callback. It doesn't run `build` again, so an empty one changes nothing."
+    - text: "Keep `ref.read`, and call `setState` in the widget after each pick"
+      why: "The widget would rebuild and get the same list, because the notifier keeps its state until something runs it again."
+    - text: "Keep `ref.read`, and make the filter provider `autoDispose`"
+      why: "This decides when the filter's state is thrown away. It doesn't tell the list about a change."
+
+- architecture-patterns/dependency-injection-and-modularization: "What is dependency injection and why does it matter in Flutter?"
+  points:
+    - "A class gets its collaborators from outside; it doesn't create or look them up"
+    - "Constructors then show what a class needs"
+    - "Tests can replace the network, storage, clock or SDK with fakes"
+    - "Flavors can swap implementations, and lifetimes are decided in one place"
+    - "Business logic doesn't need a `BuildContext`, so it also works in background isolates"
+  ask: "`OrderRepository` creates its own `Dio`, so its tests hit the real network. Which change is dependency injection?"
+  right:
+    text: "It takes the `Dio` as a constructor parameter, and `main` passes one in"
+    why: "The class shows what it needs, and a test passes its own `Dio` without touching any global state."
+  wrong:
+    - text: "It asks `GetIt` for the `Dio` inside the method that needs one"
+      why: "That is a service locator. The need is hidden inside the method, and each test must set up the global registry first."
+    - text: "It uses one shared `Dio` singleton that all repositories import"
+      why: "Sharing is not injecting. The class still chooses its own dependency, and a test can't give it another one."
+    - text: "It creates the `Dio` in a protected method that a test subclass overrides"
+      why: "This can work in a test, but the class still builds its own dependency, and you now test a subclass."
+
+- performance/performance-optimization: "What techniques reduce rebuild scope?"
+  points:
+    - "`const` constructors for static parts"
+    - "Small widget classes, with state pushed down to the leaf that needs it"
+    - "Fine subscriptions: `select`, `BlocSelector`, `buildWhen`"
+    - "The `child` parameter of `AnimatedBuilder` and similar builders"
+    - "No new controllers, streams or futures inside `build`"
+  ask: "An `AnimatedBuilder` rotates a large card, and its `builder` creates the card again on every tick. How do you stop the card from being rebuilt?"
+  right:
+    text: "Create the card once as `child`, and use that `child` in the `builder`"
+    why: "The same widget instance comes back on each tick, so Flutter skips its subtree and only changes the rotation."
+  wrong:
+    - text: "Wrap the card in a `RepaintBoundary` inside the `builder`"
+      why: "A boundary separates painting. The `builder` would still create and rebuild the card on each tick."
+    - text: "Give the card a `ValueKey`, so that Flutter knows it's the same one"
+      why: "Flutter already reuses the element here. A new widget instance is still built, whatever its key is."
+    - text: "Replace the `AnimatedBuilder` with a listener that calls `setState`"
+      why: "This does the same rebuild, and usually a bigger one, because the whole widget's `build` runs on each tick."
+
+- flutter-internals/widget-element-renderobject-trees: "What exactly is a BuildContext?"
+  points:
+    - "It is the `Element` of the widget: `Element` implements `BuildContext`"
+    - "It knows its place in the tree, so lookups go up to the ancestors"
+    - "`build` gets the context of the widget itself, not of what it returns"
+    - "It is no longer valid once the element is unmounted"
+  ask: "A `StatelessWidget` prints `identityHashCode(context)` in its `build`. The parent rebuilds three times, each time with a new instance of this widget. What do you see?"
+  right:
+    text: "The same number, because the context is the element, and it stays"
+    why: "`Element` implements `BuildContext`. A new widget is only handed to the element that is already in that place."
+  wrong:
+    - text: "A new number each time, because the context belongs to the new widget"
+      why: "The widget is only the description. The context is the element that holds it, and this rebuild keeps the element."
+    - text: "A new number each time, because every `build` gets a fresh copy"
+      why: "`build` gets the live element itself, not a copy. So you can keep a context, but check `mounted` before you use it later."
+    - text: "The same number, because all widgets of a screen share one context"
+      why: "Each widget in the tree has its own element, and so its own context. That's why it matters where a lookup starts."
+
+- async-concurrency/futures-and-async-await: "How does `await` work?"
+  points:
+    - "The compiler turns the function into a state machine"
+    - "`await` registers the rest of the function to run when the future completes"
+    - "The function is suspended and control goes back to the event loop"
+    - "It resumes with the value, or throws the error at the `await`"
+    - "No thread is blocked"
+  ask: "You mark a slow JSON parsing function as `async` and call it with `await`. The spinner still freezes while it parses. Why?"
+  right:
+    text: "`async` doesn't move work away: the parsing still runs on the UI isolate"
+    why: "`await` only frees the loop while something else does the work. For heavy CPU work you need another isolate."
+  wrong:
+    - text: "`await` blocks the UI thread until the future completes; `then` would not"
+      why: "`await` never blocks a thread. `then` would freeze the spinner too, because the same code runs on the same isolate."
+    - text: "The parsing must be wrapped in `Future(() => ...)` to run in the background"
+      why: "That only moves it to a later event on the same isolate. The freeze starts a bit later and lasts as long."
+    - text: "The code runs as a microtask; as a normal event it would let frames through"
+      why: "One long piece of code blocks the loop in either queue. Dart can't stop it in the middle to draw a frame."
+
+- system-design/system-design-framework: "Which clarifying questions do you always ask?"
+  points:
+    - "Which journeys matter most, and which action is critical for the business"
+    - "Which platforms, and whether any part is native"
+    - "How fresh the data must be, and whether offline is needed and for how long"
+    - "Rules for payments or health data, and rough scale per user"
+    - "On \"your call\", states an assumption and writes it down"
+  ask: "You're asked to design the client of a notes app and have time for one more question. Which answer changes your client architecture most?"
+  right:
+    text: "Must people be able to edit notes offline, and for how long?"
+    why: "A yes brings a local database as source of truth, an outbox, sync and conflict rules. A no needs little more than a cache."
+  wrong:
+    - text: "How many registered users does the product expect in a year?"
+      why: "That number shapes the backend. For the client, scale per user matters: how many notes, and how large."
+    - text: "Which state management package does the team like to use?"
+      why: "It changes how the code looks, not where the data lives or how it moves. You can choose one and say why."
+    - text: "Which is the oldest iOS and Android version we support?"
+      why: "It can rule out an API or two. The layers and the flow of data stay the same."
+
+- navigation/navigation-and-routing: "When do you use context.go versus context.push in go_router?"
+  points:
+    - "`go` sets the location and builds the stack from the route hierarchy"
+    - "`push` adds a page on top of whatever is there"
+    - "`push` returns a future, so the page can give back a result"
+    - "`go` for sections, deep links and after login; `push` for drill-down and pickers"
+    - "Names a mistake: `push` between sections grows the stack, `go` for a picker loses the result"
+  ask: "A drawer switches between Orders, Wallet and Profile with go_router. After ten switches, the Android back button walks through all ten pages. What is the cause?"
+  right:
+    text: "The drawer calls `push`, which adds a page on top each time"
+    why: "Switching sections should call `go`, which replaces the stack with the one that the route hierarchy describes."
+  wrong:
+    - text: "The drawer calls `go`, which keeps every old location under the new one"
+      why: "`go` replaces the stack. Only the parent routes of the new location are under it."
+    - text: "The three pages aren't in a `ShellRoute`, which is what clears the stack"
+      why: "A `ShellRoute` keeps shared UI, such as a bottom bar, around its pages. It doesn't clear pages that were pushed."
+    - text: "The three routes are siblings, and `go` can only replace a child route"
+      why: "`go` can move to any location, siblings included. The stack is built again from the new location."
+
+- performance/performance-optimization: "How do images cause jank and memory pressure, and how do you fix it?"
+  points:
+    - "A decoded image takes width × height × 4 bytes, whatever the file size"
+    - "Full-size photos as thumbnails fill the image cache and drop frames"
+    - "Decode at display size with `cacheWidth`, `cacheHeight` or `ResizeImage`"
+    - "Let the server send smaller images in modern formats"
+    - "`precacheImage` before a transition, or placeholders with `FadeInImage`"
+  ask: "A 4000 × 3000 JPEG of 2 MB is shown as a small thumbnail with a plain `Image.network`. About how much memory does the decoded image take?"
+  right:
+    text: "About 48 MB, because each pixel takes 4 bytes"
+    why: "Size on screen and file size don't matter after decoding. Set `cacheWidth` to decode only what the thumbnail needs."
+  wrong:
+    - text: "About 2 MB, because Flutter keeps the compressed file"
+      why: "To draw it, Flutter decodes the file into raw pixels. The compression is gone at that point."
+    - text: "Under 1 MB, because Flutter decodes at the size shown"
+      why: "That happens only if you ask for it with `cacheWidth`, `cacheHeight` or `ResizeImage`."
+    - text: "About 36 MB, because a JPEG has 3 bytes for each pixel"
+      why: "A JPEG has no transparency, but Flutter still decodes it to four channels, so it is 4 bytes a pixel."
+
+- dart-language/dart-fundamentals: "Why does Flutter use Dart, and what do JIT and AOT each give you?"
+  points:
+    - "Debug builds use the JIT, which gives hot reload with the state kept"
+    - "Release and profile builds use AOT: native machine code, fast start, no warm-up"
+    - "iOS doesn't allow JIT for App Store apps, so AOT is required there"
+    - "Dart also brings a sound type system and a GC made for many short-lived objects"
+  ask: "You run a debug build on a real phone and a list drops frames while scrolling. What do you do first?"
+  right:
+    text: "Run it again in profile mode, because debug runs JIT code with extra checks"
+    why: "Profile mode uses AOT code like release, but keeps the tracing. Debug numbers say little about what users will feel."
+  wrong:
+    - text: "Fix the list first, because a real phone gives real numbers in any mode"
+      why: "A real phone is needed, but so is AOT code. Debug adds JIT compilation and asserts, so the list may already be fine."
+    - text: "Scroll a few more times, because JIT code reaches release speed once it is warm"
+      why: "Warm JIT code is faster, but the asserts and debug checks stay. It never becomes a fair measure of release."
+    - text: "Run it in release mode with DevTools, because only release code is AOT"
+      why: "Profile is AOT too. Release removes the service that DevTools connects to, so you couldn't see the frames there."
+
+- data-networking/offline-first-and-sync: "Explain the outbox pattern."
+  points:
+    - "A local change writes the data and an outbox row in one transaction"
+    - "The row holds the operation, the payload, the base version and an idempotency key"
+    - "A sync worker sends the rows in order"
+    - "A row is deleted only after the server confirms"
+    - "It closes the gap where data is saved but the intent to sync is lost"
+  ask: "Some notes stay on the phone and never reach the server. The code saves the note, then adds a row to a sync table. Sometimes the app is killed in between. What is the fix?"
+  right:
+    text: "Write the note and the sync row in one database transaction"
+    why: "Either both exist or neither does. The worker can then always find what it still has to send."
+  wrong:
+    - text: "Write the sync row first, and save the note after it"
+      why: "The gap only turns round: the app can now die with a sync row for a note that was never saved."
+    - text: "Send the note to the server first, and save it when that works"
+      why: "Then nothing can be saved offline, and the app can still die between the two writes."
+    - text: "Catch the error, and add the sync row again in the `catch` block"
+      why: "When the system kills the app, no exception is thrown and no `catch` block runs."
+
+- async-concurrency/concurrency-patterns: "How do you prevent a slow, old search response from overwriting a newer one?"
+  points:
+    - "Number each request and ignore a response that isn't from the latest one"
+    - "Also cancel the old request, for example with a `CancelToken`"
+    - "With streams, `switchMap` does this for you"
+    - "In Bloc, use the `restartable()` transformer"
+  ask: "Search waits 300 ms after the last letter before it sends. Still, results for \"par\" sometimes replace the results for \"paris\". What fixes it every time?"
+  right:
+    text: "Ignore every response that doesn't belong to the latest query"
+    why: "Responses can come back in any order. Only a check when they arrive, or cancelling the old request, is safe."
+  wrong:
+    - text: "Raise the delay to 600 ms, so that two requests can't overlap"
+      why: "The delay only lowers the number of requests. A response that takes two seconds still arrives after the newer one."
+    - text: "Check `mounted` before you show the results of a request"
+      why: "The screen is still open, so `mounted` is true for both responses. It protects against a closed screen only."
+    - text: "Skip new queries while an earlier request is still running"
+      why: "Then \"paris\" is never sent, and the user keeps the results for \"par\". That rule fits a pay button."
+
+- delivery-cicd/ci-cd-pipelines: "Walk me through a CI/CD pipeline for a Flutter app."
+  points:
+    - "Pull request: format, `flutter analyze`, tests and a fast Android build"
+    - "iOS builds only when iOS files change, and always on main"
+    - "Main: the same checks, then signed internal builds for testers"
+    - "Release: a branch, signed and obfuscated builds, symbols uploaded, TestFlight and Play"
+    - "Staged rollout watched through crash-free rate, and all of it scripted"
+  ask: "Pull request checks take 40 minutes, and the iOS build on a Mac runner is most of it. Most pull requests change only Dart code. What do you change first?"
+  right:
+    text: "Run the iOS build only when iOS files change, and always on main"
+    why: "Dart mistakes are still caught by the analyser, the tests and the Android build. Main catches the rare iOS break the same day."
+  wrong:
+    - text: "Run the iOS build on a Linux runner with `--no-codesign`"
+      why: "The flag only skips signing. An iOS build needs Xcode, and Xcode runs only on a Mac."
+    - text: "Run the unit and widget tests on main, and keep both builds on pull requests"
+      why: "Those tests are the cheap checks that catch most mistakes. Moving them saves little and lets bugs reach main."
+    - text: "Run the iOS build once, when the release branch is cut"
+      why: "Weeks of changes then break together at the worst moment. A build on each merge to main finds it early."
+
+- senior-behavioral/senior-engineering-questions: "How do you handle tech debt?"
+  points:
+    - "Makes it visible in a list, with an impact the business understands"
+    - "Orders it by cost of delay: code that changes every sprint comes first"
+    - "Fixes small debt during feature work, and reserves 15 to 20 percent of capacity"
+    - "Runs large items as projects with a before and after number"
+    - "Gives one example with a number, such as CI time from 14 to 5 minutes"
+  ask: "You have time to clean up one part of the app this quarter. Which one do you choose?"
+  right:
+    text: "Checkout, because every sprint changes it and each change takes days longer"
+    why: "The team pays for this debt again and again, so the work pays back soonest. That is cost of delay."
+  wrong:
+    - text: "The old export module, because its code is the oldest and nobody has touched it"
+      why: "Age alone costs nothing. Debt in stable code that nobody changes can wait."
+    - text: "The settings screens, because they're the last ones on the old state management"
+      why: "One pattern everywhere is nice to have. Without slow work or bugs behind it, it is hard to justify."
+    - text: "The chat package, because it has the most analyser warnings by far"
+      why: "Warnings are easy to count, but the number doesn't say what they cost. Look for slow changes, crashes and incidents."
+
+- flutter-internals/architecture-overview: "Walk me through how a single frame is produced."
+  points:
+    - "Something asks for a frame, and Flutter waits for the next vsync"
+    - "Tickers move the animations forward"
+    - "Then build, layout and paint, only for what is dirty"
+    - "Post-frame callbacks run after that"
+    - "The raster thread draws the layer tree, while the next frame can already be built"
+  ask: "You need the size of a widget right after it appears for the first time, to place a tooltip. Where can you read it?"
+  right:
+    text: "In a callback from `addPostFrameCallback`"
+    why: "Post-frame callbacks run after build, layout and paint, so the size is known."
+  wrong:
+    - text: "In `initState`, once the element exists"
+      why: "The element exists, but this is still the build phase. Layout comes later, so there is no size yet."
+    - text: "In `didChangeDependencies`, with `context.size`"
+      why: "It runs right before the first build. `context.size` fails there, because layout hasn't happened."
+    - text: "At the end of `build`, after the children are made"
+      why: "`build` only returns a description of the children. They get their size in the layout phase, after all builds."
+
+- dart-language/mixins-extensions-extension-types: "What is a mixin and how is it different from inheritance?"
+  points:
+    - "A set of members that you add to a class with `with`"
+    - "A class has one superclass, but it can use many mixins"
+    - "A mixin models an ability (\"can log\"), not an \"is a\" relation"
+    - "It can't be instantiated and has no constructors"
+    - "Mixins form one line of superclasses, so there is no ambiguity"
+  ask: "`class Api extends Base with Audit, Metrics {}`. `Base`, `Audit` and `Metrics` each have a `log()` method, and `Api` has none. Nobody calls `super`. Which one runs on `api.log()`?"
+  right:
+    text: "The one in `Metrics`, because the last mixin sits closest to `Api`"
+    why: "Each mixin is put on top of the one before it, so the last in the list is found first."
+  wrong:
+    - text: "The one in `Audit`, because the first mixin has priority"
+      why: "It is the other way round. `Metrics` is applied after `Audit` and overrides its `log()`."
+    - text: "The one in `Base`, because a superclass wins over mixins"
+      why: "Mixins are applied on top of `Base`, so their methods override the ones it has."
+    - text: "None yet: it doesn't compile until `Api` overrides `log()`"
+      why: "Kotlin asks for that when two interfaces bring the same method body. Dart puts mixins in one line, so there is no conflict."
+
+- dart-language/records-patterns-sealed: "How does exhaustiveness checking work with sealed classes?"
+  points:
+    - "`sealed` means abstract, with all direct subtypes in the same library"
+    - "So the compiler knows every subtype and reports a `switch` that misses one"
+    - "It works through nested sealed types and records"
+    - "Enums and `bool` are covered too, and a nullable type needs a `null` case"
+  ask: "A `switch` on the sealed class `PaymentState` handles two subtypes and ends with a `_` case. A teammate adds the subtype `Refunded`. What does the compiler say about this `switch`?"
+  right:
+    text: "Nothing, because `_` already covers `Refunded`"
+    why: "The wildcard makes any switch exhaustive. Name each subtype instead, and a new one shows you every place to update."
+  wrong:
+    - text: "An error, because sealed subtypes must be named"
+      why: "The rule is that every value is covered, not that every subtype is named. `_` covers them all."
+    - text: "A warning that `_` now hides a subtype"
+      why: "The compiler is happy with the wildcard. That silence is the reason to avoid `_` on sealed types."
+    - text: "An error, but only in the file that declares the class"
+      why: "All direct subtypes live in that library, but switches are checked wherever they are. This one is complete because of `_`."
+
+- senior-behavioral/behavioral-star: "Tell me about a time you disagreed with a teammate on a technical decision."
+  points:
+    - "A real decision with something at stake"
+    - "Both views told fairly, with what was right about theirs"
+    - "What you did: agreed criteria, a small spike or data, a third view if stuck"
+    - "A decision that the team committed to, even if it wasn't yours"
+    - "What you learned about settling disagreements faster"
+
+- async-concurrency/futures-and-async-await: "How do you run several futures in parallel and collect their results?"
+  points:
+    - "Start all of them first, then wait"
+    - "`Future.wait` for a list of one type"
+    - "`(fa, fb).wait` for different types, and each keeps its own type"
+    - "`Future.wait` gives the first error, `.wait` a `ParallelWaitError` with partial results"
+    - "Two lines with `await` one after the other are sequential, not parallel"
+  ask: "`final (user, cart) = await (loadUser(), loadCart()).wait;` The user loads, the cart fails. What do you get?"
+  right:
+    text: "A `ParallelWaitError` that holds the loaded user and the cart's error"
+    why: "The record version waits for both and keeps partial results in `values` and `errors`, so you can still show the user."
+  wrong:
+    - text: "The cart's own error as soon as it fails, and the user is lost"
+      why: "`Future.wait` with `eagerError: true` is like that. The record version waits for both and keeps the user."
+    - text: "A record with the loaded user, and `null` in place of the cart"
+      why: "The type of `cart` isn't nullable, so that can't be returned. The call throws, and the `null` is in the error's `values`."
+    - text: "The cart's own error, but only after both calls have finished"
+      why: "That is `Future.wait` with its default settings. `.wait` on a record wraps the errors together with the results."
+
+- senior-behavioral/ai-in-flutter-work: "How do you use AI coding tools in your work, and how do you check what they write?"
+  points:
+    - "Uses an agent for work with a clear finish line, and gives it the goal and limits"
+    - "Decides architecture, money and login code personally"
+    - "The agent must pass the analyser and the tests first"
+    - "Reads the diff for missing `dispose`, `context` after an `await` and new packages"
+    - "Gives it no signing keys, and merges nothing they can't explain"
+  ask: "An agent wrote a plugin that asks for the camera permission. The analyser is clean, and all Dart tests pass. What shows you that the permission really works?"
+  right:
+    text: "Running the app on an iPhone and on an Android phone"
+    why: "Dart tests never run the Kotlin and Swift code. A missing manifest line or `Info.plist` text shows only on a device."
+  wrong:
+    - text: "Adding Dart tests with a mock handler for the channel"
+      why: "The mock replaces the native side, so these tests pass even if the real plugin doesn't work at all."
+    - text: "Asking a second agent to review the native code"
+      why: "A review can find mistakes, but it doesn't run anything. The permission dialog has to appear on a real system."
+    - text: "Reading the Kotlin and Swift parts of the diff line by line"
+      why: "Do read them, but you may miss what isn't there, such as an entry in the manifest. Running it shows that."
+
+- flutter-internals/widget-element-renderobject-trees: "How does Flutter decide whether to reuse an element when a parent rebuilds?"
+  points:
+    - "`Widget.canUpdate`: same `runtimeType` and same `key`"
+    - "If both match, the element stays and so does its state"
+    - "If not, the old element is removed and a new one is made, so the state is lost"
+    - "If the widget is the identical instance, the child isn't rebuilt at all"
+  ask: "In portrait you return `Padding(child: OrderForm())`, in landscape `Center(child: OrderForm())`. After a rotation, the text typed in the form is gone. Why?"
+  right:
+    text: "The parent's type changed, so everything below it was made again"
+    why: "`Padding` and `Center` don't match, so that element is thrown away with its whole subtree. Keep the outer type the same in both layouts."
+  wrong:
+    - text: "The form got new constraints, and a new layout resets the state"
+      why: "Layout never touches the state. A form that stays in the same place in the tree keeps its text when the screen turns."
+    - text: "The form isn't `const`, so each rebuild gives it a new state"
+      why: "State survives rebuilds without `const`. That word only lets Flutter skip a rebuild."
+    - text: "The form has no `ValueKey` to find it again under a new parent"
+      why: "A `ValueKey` is only compared among the children of one parent, so it can't find the form under a new one."
+
+- flutter-internals/widget-element-renderobject-trees: "Why is rebuilding widgets cheap if it happens so often?"
+  points:
+    - "Widgets are small immutable objects that the GC removes cheaply"
+    - "Elements and render objects are reused"
+    - "Layout and paint only run when a value really changed"
+    - "`const` widgets are skipped"
+    - "`setState` only touches the part of the tree below it"
+  ask: "A parent rebuilds and creates `PriceTag(price: 5)` again, without `const` and with the same price. `PriceTag` is a `StatelessWidget` that shows a `Text`. How much work is that?"
+  right:
+    text: "Its `build` runs again, but there is no new layout or paint"
+    why: "The render object gets the same text and style, so it marks nothing as dirty. That is why most rebuilds are cheap."
+  wrong:
+    - text: "None, because Flutter sees that the price is still the same"
+      why: "Flutter doesn't compare fields, only the instance. It skips a child when it is the identical object, as with `const`."
+    - text: "All of it, because a new widget gets a new render object"
+      why: "The type and the key match, so the element and the render object stay. Only the widget is new."
+    - text: "Its `build` runs and it paints again, but layout is skipped"
+      why: "Paint is skipped too. It would run without layout if only the text's colour had changed."
+
+- flutter-internals/stateful-lifecycle-and-setstate: "When is didUpdateWidget called, and what is a common bug around it?"
+  points:
+    - "When the parent rebuilds with a new widget of the same type and key"
+    - "The `State` stays, only `widget` is new"
+    - "Compare `oldWidget` with `widget` and update what you built from it"
+    - "The bug: subscribing to `widget.id` in `initState` only, so a new id is ignored"
+  ask: "On a tablet, `OrderPane(id: selectedId)` subscribes to its order in `initState`. You tap another order: the title with `widget.id` changes, the details don't. What is missing in `OrderPane`?"
+  right:
+    text: "A new subscription in `didUpdateWidget` when the id changed"
+    why: "The type and the position are the same, so the `State` is kept and `initState` doesn't run again. Cancel the old subscription too."
+  wrong:
+    - text: "A new subscription in `didChangeDependencies` when the id changed"
+      why: "That method reacts to inherited widgets, such as the theme. A new constructor argument doesn't call it."
+    - text: "A call to `setState` in `OrderPane` when the id changed"
+      why: "`build` already runs with the new id, which is why the title is right. The subscription still points to the old order."
+    - text: "A field that copies `widget.id` in `initState`"
+      why: "`initState` runs once, so the copy would keep the old id. It is the same bug in another place."
+
+- flutter-internals/stateful-lifecycle-and-setstate: "When is didChangeDependencies called, and what belongs there?"
+  points:
+    - "Right after `initState`, before the first `build`"
+    - "Again each time an inherited widget that it uses changes, such as the locale"
+    - "It is the place for work that depends on such a value"
+    - "It can run often, so compare with the old value before costly work"
+  ask: "A screen loads its help text for the current locale. If the user changes the language while it is open, it must load again. Where do you start the load?"
+  right:
+    text: "In `didChangeDependencies`, if the locale differs from the last one"
+    why: "It runs before the first build and again when the locale changes. The check avoids a second load for other changes."
+  wrong:
+    - text: "In `initState`, because it runs again for each new locale"
+      why: "`initState` runs once per `State`. It is also too early to subscribe to the locale there."
+    - text: "In `didUpdateWidget`, if the locale differs from the last one"
+      why: "It runs when the parent passes a new widget. A new locale doesn't come through the parent's parameters."
+    - text: "In `build`, because it runs again for each new locale"
+      why: "It does, but also for every other reason, such as the keyboard or an animation. Each time would start a load."
+
+- flutter-internals/buildcontext-and-inheritedwidget: "How do you safely use a context after an await?"
+  points:
+    - "Check `context.mounted` after the `await`, and return if it is false"
+    - "Or take the navigator or messenger before the `await` and use it later"
+    - "Still check `mounted` before you pop, or you may close the wrong screen"
+    - "The lint `use_build_context_synchronously` finds the unsafe places"
+  ask: "You store `final navigator = Navigator.of(context);`, then `await save();`, then call `navigator.pop()`. While it saves, the user goes back. What does your `pop()` do?"
+  right:
+    text: "It closes the screen that the user went back to"
+    why: "The navigator is still alive and closes whatever is on top. Check `mounted` before you pop."
+  wrong:
+    - text: "It throws, because the screen's context is no longer valid"
+      why: "`Navigator.of(context)` after the `await` would fail like that. You took the navigator before, so it doesn't need the context."
+    - text: "It does nothing, because the saved screen is already closed"
+      why: "`pop` isn't tied to your screen. The navigator only knows its stack and removes the top."
+    - text: "It does nothing, because the user's back tap ends the function"
+      why: "Closing a screen doesn't stop its running `async` functions. The code after the `await` still runs."
+
+- async-concurrency/event-loop-and-microtasks: "Dart is single-threaded. How can it do several things at once?"
+  points:
+    - "One isolate has one thread and one event loop"
+    - "Network and file work happens outside Dart code, in the VM or the OS"
+    - "The result comes back as an event, and the loop runs other events meanwhile"
+    - "That is concurrency; parallel CPU work needs more isolates"
+  ask: "A screen starts three network calls at the same time from the main isolate and stays smooth. Who does the waiting?"
+  right:
+    text: "The VM and the operating system, outside your Dart code"
+    why: "Each answer comes back as an event. Between those events the loop is free for frames and taps."
+  wrong:
+    - text: "Three background isolates that Dart starts, one per call"
+      why: "Dart starts no isolates for your I/O. You create isolates yourself, and only for CPU work."
+    - text: "The event loop, which gives each call a few milliseconds in turn"
+      why: "The loop doesn't divide time between tasks. It runs one event to its end, and a waiting call needs no Dart time at all."
+    - text: "The microtask queue, which checks the calls between two frames"
+      why: "Nothing polls. The finished call is announced by an event, and microtasks only run the code that follows."
+
+- async-concurrency/futures-and-async-await: "What happens to an error in a future nobody listens to?"
+  points:
+    - "It becomes an unhandled async error and goes to the zone's error handler"
+    - "In Flutter it ends in `PlatformDispatcher.instance.onError`, where you report crashes"
+    - "The app keeps running, so nobody notices unless you report it"
+    - "If you mean to ignore it, write `future.ignore()`"
+  ask: "Inside a `try/catch`, you call the `async` function `sendReport()` without `await`. A moment later its future fails. Where does the error go?"
+  right:
+    text: "Past the `catch`, to the app's handler for uncaught async errors"
+    why: "The `try` block was left long before the error came. In Flutter you see it in `PlatformDispatcher.instance.onError`."
+  wrong:
+    - text: "To the `catch`, because the call was made inside the `try`"
+      why: "It would with `await`. Without it, the `try` is over once the call returns. An `async` function puts even an early error into its future."
+    - text: "Nowhere: Dart drops the error of a future that nobody awaits"
+      why: "Dart reports it as unhandled. It is only dropped when you ask for that with `future.ignore()`."
+    - text: "To the operating system, which closes the app with a crash"
+      why: "An uncaught Dart error doesn't end a Flutter app. It keeps running, so the error stays invisible unless you report it."
+
+- flutter-internals/rendering-engine-impeller: "What is Impeller and why did Flutter build it?"
+  points:
+    - "Flutter's own renderer, in place of Skia"
+    - "Skia compiled shaders during the first animation, which dropped frames"
+    - "Impeller has a fixed set of shaders, compiled when the engine is built"
+    - "It uses Metal and Vulkan directly, with OpenGL ES as a fallback"
+  ask: "With Skia, a page transition stuttered the first time and was smooth after that. Impeller doesn't have this problem. What does it do differently?"
+  right:
+    text: "Its shaders are compiled when the engine is built"
+    why: "There is a fixed set of them, so no new shader has to be compiled in the middle of an animation."
+  wrong:
+    - text: "It ships shaders recorded during a test run of your app"
+      why: "That was the old workaround for Skia, with an SkSL file per app. Impeller made it unnecessary."
+    - text: "It compiles each shader in the background on first use"
+      why: "Then the first animation would still have to wait for its shader. Impeller has nothing left to compile at that time."
+    - text: "It hands the transition over to the platform's animations"
+      why: "Flutter still draws every frame itself. Only the renderer underneath has changed."
+
+- async-concurrency/streams: "Explain the StreamSubscription lifecycle and how leaks happen."
+  points:
+    - "`listen` creates it; then you can pause, resume and cancel it"
+    - "It ends with a done event or with `cancel`"
+    - "It leaks when it outlives its owner, such as a `State` that never cancels"
+    - "The callback keeps the owner, and all that the owner holds, in memory"
+    - "Cancel in `dispose` or `close`, or let `StreamBuilder` or `emit.forEach` do it"
+  ask: "A screen listens to an app-wide stream and never cancels. To stop the \"setState after dispose\" error, a colleague adds `if (!mounted) return;` to the callback. What is still wrong?"
+  right:
+    text: "The subscription still holds the closed screen and runs on every event"
+    why: "The check hides the error, not the leak. Keep the subscription in a field and cancel it in `dispose`."
+  wrong:
+    - text: "Nothing: Dart cancels a subscription when the `State` behind it is disposed"
+      why: "Dart doesn't know which `State` a subscription belongs to. Only `cancel` or the end of the stream stops it."
+    - text: "Nothing: the callback now returns early, so the closed screen can be freed"
+      why: "What the callback does isn't important. The stream points to the callback, and the callback points to the `State`."
+    - text: "The check itself: reading `mounted` after `dispose` throws an error too"
+      why: "`mounted` is safe to read at any time and is simply false. It is `context` that you can't use after `dispose`."
+
+- state-management/bloc-and-cubit: "How do event transformers work? Give a real example of each."
+  points:
+    - "A transformer decides how the events of one type reach their handler"
+    - "`concurrent` is the default: all handlers run at the same time"
+    - "`sequential` queues them, for changes to a cart"
+    - "`droppable` ignores new events while one runs, for a payment"
+    - "`restartable` cancels the old handler when a new event comes, for search"
+  ask: "`on<PayPressed>` calls the payment API and has no transformer. A user taps Pay twice, quickly. Which transformer stops the second payment?"
+  right:
+    text: "`droppable()`, because it ignores taps while a payment runs"
+    why: "Without a transformer both handlers run at the same time. Disable the button too, and send an idempotency key to the server."
+  wrong:
+    - text: "`restartable()`, because it cancels the first payment on the second tap"
+      why: "It only drops the states that the first handler still emits. The first request goes on, and the second one pays again."
+    - text: "`sequential()`, because it handles the taps one at a time"
+      why: "One at a time still means both. The second payment starts when the first one is done."
+    - text: "None: a Bloc finishes one event before it starts the next one"
+      why: "That was the rule before version 7.2 brought `on<E>`. Now handlers run at the same time unless you say otherwise."
+
+- state-management/bloc-and-cubit: "Explain buildWhen, listenWhen and BlocSelector."
+  points:
+    - "`buildWhen` decides if a `BlocBuilder` rebuilds for a change of state"
+    - "`listenWhen` does the same for the side effects in a `BlocListener`"
+    - "`BlocSelector` picks a value and rebuilds only when that value changes"
+    - "The conditions run on every state, so keep them cheap and pure"
+  ask: "The state holds `items` and `error`. A `BlocListener` shows a snackbar when `error` isn't null. The user then ticks an item, and the same snackbar comes again. What fixes it?"
+  right:
+    text: "A `listenWhen` that compares the old `error` with the new one"
+    why: "Ticking an item emits a new state with the same `error` in it. The listener should only react when the error changes."
+  wrong:
+    - text: "A `buildWhen` that ignores states in which `error` is set"
+      why: "It only controls the rebuilds of a `BlocBuilder`. The listener still runs for each new state."
+    - text: "An `Equatable` state, so that equal states are skipped"
+      why: "The two states aren't equal, because the items differ. So the second one still reaches the listener."
+    - text: "A `BlocSelector` on `error` that shows the snackbar in its builder"
+      why: "A debug build throws when you show a snackbar during `build`. Side effects belong in a listener, which runs outside of it."
+
+- state-management/bloc-and-cubit: "How should two blocs communicate?"
+  points:
+    - "Not by holding a reference to each other"
+    - "Best: both use one repository, and each listens to its stream"
+    - "Or a `BlocListener` on the first bloc adds an event to the second"
+    - "Direct references tie their lifetimes together and make tests harder"
+  ask: "`CartBloc` must empty the cart when the user logs out. `AuthBloc` handles the logout. How do they work together without knowing each other?"
+  right:
+    text: "`CartBloc` listens to a login stream from the auth repository"
+    why: "Both depend on the layer below, which is the single source of truth. Each can be tested with a fake repository."
+  wrong:
+    - text: "`AuthBloc` gets the `CartBloc` and adds a `CartCleared` event"
+      why: "Now one knows the other, and must also know if it is still open. Each new feature would add one more reference."
+    - text: "`CartBloc` finds the `AuthBloc` through a `BuildContext` in its event"
+      why: "It hides the reference, but it is still there. It also ties the logic to the widget tree, so tests need widgets."
+    - text: "A global `BlocObserver` sees the logout and adds an event to the cart"
+      why: "An observer is for logs and crash reports. App logic there is invisible to both blocs, and missing in most tests."
+
+- state-management/riverpod: "What is AsyncValue and why is it better than a status enum plus nullable fields?"
+  points:
+    - "A sealed type with three cases: data, error and loading"
+    - "A `switch` without `_` must handle all three"
+    - "It keeps the last value during a refresh, so the screen doesn't go blank"
+    - "An enum with nullable fields allows combinations that make no sense"
+    - "`AsyncValue.guard` turns a future into data or error without `try/catch`"
+  ask: "A list from a Riverpod `FutureProvider` is on the screen. The user pulls to refresh, and you call `ref.refresh`. What does the provider's `AsyncValue` hold while the new data loads?"
+  right:
+    text: "The old list, with `isLoading` set to true"
+    why: "So you can keep the list on the screen and show a small spinner, without a copy of your own."
+  wrong:
+    - text: "Only a loading state, so you keep a copy of the list"
+      why: "Loading and data don't exclude each other here. The last value is carried along during a refresh."
+    - text: "The old list, with no sign that a refresh is running"
+      why: "The value stays, but listeners are told: `isLoading` and `isRefreshing` are true until the new data is there."
+    - text: "An empty list, until the first new item has arrived"
+      why: "Riverpod knows nothing about items. It keeps the last value and replaces it when the future completes."
+
+- state-management/riverpod: "Why does Riverpod exist if Provider works?"
+  points:
+    - "Provider looks up by type through `BuildContext`, so a missing one fails at runtime"
+    - "Two providers of the same type hide each other"
+    - "Riverpod providers are global constants, so the compiler checks each reference"
+    - "They read each other through `ref`, without a context"
+    - "It adds `AsyncValue`, families, auto-dispose and easy overrides in tests"
+  ask: "With the Provider package, you register the base URL as `Provider<String>`, and below it the token, also as `Provider<String>`. What does `context.read<String>()` give a widget below both?"
+  right:
+    text: "The token, and the base URL is out of reach"
+    why: "Provider finds the nearest match by type. In Riverpod each provider is its own object, so both can hold a `String`."
+  wrong:
+    - text: "The base URL, because it was registered first"
+      why: "The order in time isn't used. The lookup starts at the widget and stops at the nearest `String` above it."
+    - text: "An error, until you give each of them a name"
+      why: "Names are a feature of service locators such as `get_it`. Provider has only the type, and says nothing about the clash."
+    - text: "An error at startup, because the type exists twice"
+      why: "Provider allows it, and in nested trees it is even useful. The inner one just hides the outer one."
+
+- state-management/choosing-state-management: "How would you pick state management for a new app with a team of 20?"
+  points:
+    - "Puts consistency and quick onboarding first"
+    - "Names candidates that fit: BLoC, or Riverpod with conventions and `riverpod_lint`"
+    - "Builds one realistic feature in the top two candidates"
+    - "Compares code size and test effort"
+    - "Writes the decision and its reasons in an architecture decision record"
+  ask: "Twenty engineers will share one new app. BLoC and Riverpod are the two candidates left. What gives you the best evidence for the choice?"
+  right:
+    text: "Build one real feature in both, with paging, errors and tests"
+    why: "The hard parts show the real cost: code size, test effort and how fast a new colleague can follow it."
+  wrong:
+    - text: "Build the counter app in both and compare the lines of code"
+      why: "A counter has no loading, no errors and no cache, so it hides exactly the parts where the two differ."
+    - text: "Let each team use its favourite for a year and keep the winner"
+      why: "By then you own two patterns and a big migration. With 20 people, one shared pattern from the start is the main goal."
+    - text: "Compare how fast each one rebuilds ten thousand small widgets"
+      why: "Both are fast enough when the state is split well. Consistency, onboarding and testing decide it for a big team."
+
+- performance/performance-optimization: "What is the frame budget and how do the UI and raster threads share it?"
+  points:
+    - "16.6 ms per frame at 60 Hz, 8.3 ms at 120 Hz"
+    - "The UI thread runs build, layout and paint, and makes a layer tree"
+    - "The raster thread turns that tree into GPU work"
+    - "They work as a pipeline, so each thread has the full budget for itself"
+    - "Example: 10 ms on the UI thread is fine at 60 Hz and janky at 120 Hz"
+  ask: "On a 120 Hz phone, each frame takes 6 ms on the UI thread and 6 ms on the raster thread. Is the animation smooth?"
+  right:
+    text: "Yes, because each thread has 8.3 ms and they work at the same time"
+    why: "While the raster thread draws one frame, the UI thread already builds the next one."
+  wrong:
+    - text: "No, because the two together need 12 ms and the budget is 8.3 ms"
+      why: "The times aren't added up. The threads form a pipeline, so each one only has to stay under 8.3 ms by itself."
+    - text: "No, because the two threads split the budget and get about 4 ms each"
+      why: "Nothing is split. They run in parallel on consecutive frames, and each has the full 8.3 ms."
+    - text: "Yes, because 12 ms is under 16.6 ms, the budget of a Flutter frame"
+      why: "The budget depends on the display: 16.6 ms is for 60 Hz. At 120 Hz, a thread that needs 12 ms would drop frames."
+
+- performance/performance-optimization: "How do you make long lists fast?"
+  points:
+    - "`ListView.builder` or slivers, so only visible items and a small cache are built"
+    - "`itemExtent` or `prototypeItem` when the heights are known"
+    - "Cheap, `const` item widgets with stable keys"
+    - "Images decoded at display size, and data loaded in pages"
+    - "No `shrinkWrap` and no nested scrolling; slivers in a `CustomScrollView`"
+  ask: "A `ListView.builder` has 10,000 rows of the same height. Normal scrolling is smooth, but jumping to the middle freezes for a moment. What helps most?"
+  right:
+    text: "Setting `itemExtent`, so positions are calculated and not measured"
+    why: "Without it, the list lays out the rows on the way to know where the middle is. With it, the position is one multiplication."
+  wrong:
+    - text: "Setting `shrinkWrap: true`, so the list knows its full height"
+      why: "It makes the list as tall as its rows. Inside another scroll view, that means building all 10,000 at once. It doesn't make a jump cheaper."
+    - text: "Setting a larger cache extent, so more rows are ready in advance"
+      why: "It builds a few more rows near the screen. The middle is thousands of rows away, and normal scrolling gets heavier."
+    - text: "Giving each row a `ValueKey`, so Flutter can find the row at once"
+      why: "Keys help to match rows when the data moves. They say nothing about where a row is on the scroll axis."
+
+- flutter-internals/build-layout-paint-pipeline: "Why does a ListView inside a Column throw, and how do you fix it?"
+  points:
+    - "`Column` gives its children unlimited height"
+    - "A `ListView` fills the height it gets, so it needs a limit"
+    - "`Expanded` gives it the height that is left"
+    - "A fixed height or one `CustomScrollView` with slivers works too"
+    - "`shrinkWrap: true` lays out every item, so it is only for short lists"
+  ask: "A chat screen is a `Column` with a header, a `ListView` of 5,000 messages and a text field. It throws \"Vertical viewport was given unbounded height\". What do you change?"
+  right:
+    text: "Wrap the `ListView` in an `Expanded`, so that it gets the height that is left"
+    why: "The list now has a fixed height, scrolls inside it and builds only the messages you can see."
+  wrong:
+    - text: "Set `shrinkWrap: true`, so that the `ListView` takes the height of its content"
+      why: "The list is then as tall as all 5,000 messages. Every one is laid out, and the column overflows."
+    - text: "Wrap the `Column` in a `SingleChildScrollView`, so that everything scrolls together"
+      why: "The list still gets unlimited height, so the same error comes back."
+    - text: "Set `mainAxisSize: MainAxisSize.min`, so that the `Column` fits its children"
+      why: "This changes the column's own height, not the constraints for its children. The list still has no limit."
+
+- flutter-internals/keys: "What is the difference between ValueKey, ObjectKey and UniqueKey?"
+  points:
+    - "`ValueKey` compares its value with `==`, good for a stable id"
+    - "`ObjectKey` compares the instance with `identical`"
+    - "`UniqueKey` equals only itself, so a new one forces a new element"
+    - "All three only need to be unique among siblings"
+  ask: "A colleague writes `TodoRow(key: UniqueKey(), todo: todo)` inside `build`. What does it do to the rows?"
+  right:
+    text: "They lose their state every time the list rebuilds"
+    why: "Each build makes new keys that match nothing, so every row is created again. Use a key made from the task's id."
+  wrong:
+    - text: "They keep their state, also when the list is sorted"
+      why: "That needs a key that is the same in the next build, such as `ValueKey(todo.id)`."
+    - text: "They keep their state until the list is sorted"
+      why: "That is how rows without any key behave. A new `UniqueKey` breaks the match on every rebuild, sorted or not."
+    - text: "They throw an error, because keys must not change"
+      why: "Flutter accepts a changed key. It takes it as a different widget and builds a new element without a message."
+
+- flutter-internals/keys: "What can a GlobalKey do that a local key cannot?"
+  points:
+    - "Move a subtree to another parent in the same frame, with its state"
+    - "Reach `currentState`, `currentContext` and `currentWidget` from elsewhere"
+    - "It must be unique in the whole app, a local key only among siblings"
+  ask: "`ClipPlayer` creates its video controller in its own `State`. It plays inside a `Card`. On tap you show it in a `Stack` elsewhere on the same page instead. It must keep playing. What does the job?"
+  right:
+    text: "The same `GlobalKey` on the player in both places"
+    why: "Flutter finds the element by this key and moves it to the new parent within the frame, with its state, so the controller lives on."
+  wrong:
+    - text: "The same `ValueKey` with the video's id in both places"
+      why: "A `ValueKey` is only compared among the children of one parent. Under a new parent the player starts again."
+    - text: "A `PageStorageKey` on the player, so its state is stored"
+      why: "It stores small values that a widget saves itself, such as a scroll position. The `State` object is still thrown away."
+    - text: "A `const` player, so both places share one instance"
+      why: "Only the widget would be shared. Each place in the tree has its own element, and so its own state."
+
+- data-networking/local-storage-and-caching: "How do you choose a local storage solution?"
+  points:
+    - "Chooses by type of data and how it is read"
+    - "`shared_preferences` for small settings, `flutter_secure_storage` for secrets"
+    - "SQLite through drift for structured data with queries or live updates"
+    - "Files for blobs, with their metadata in the database"
+    - "Hides them behind repositories, and weighs migrations, web support and maintenance"
+  ask: "The app keeps 5,000 saved places. The list is filtered by city, sorted by date, and must update itself when a place changes. Which storage fits?"
+  right:
+    text: "SQLite through drift, because it filters, sorts and can watch a query"
+    why: "A watched query sends a new result when its tables change, so the screen needs no extra refresh code."
+  wrong:
+    - text: "`shared_preferences`, because one JSON string is enough for one list"
+      why: "Every change would write all 5,000 places again, and you would filter and sort them by hand. It is for small settings."
+    - text: "A JSON file, because reading one file is faster than running queries"
+      why: "You would load and decode everything to show one city. With an index, SQLite reads only the rows it needs."
+    - text: "`flutter_secure_storage`, because saved places are personal data"
+      why: "It is made for a few small secrets and can't query. If the places need protection, encrypt the database and keep its key there."
+
+- flutter-internals/buildcontext-and-inheritedwidget: "How does Provider use InheritedWidget, and what is the difference between `watch`, `read` and `select`?"
+  points:
+    - "Provider wraps your object in an inherited widget and also creates and disposes it"
+    - "`watch` subscribes: the widget rebuilds on each notification"
+    - "`read` gets the value once, without subscribing, for callbacks"
+    - "`select` rebuilds only when the chosen part changes"
+  ask: "A header shows `context.watch<Cart>().total`. It also rebuilds when only the delivery note in the cart changes. What do you write instead?"
+  right:
+    text: "`context.select((Cart c) => c.total)`, so that only a new total counts"
+    why: "Provider runs the selector on each notification and rebuilds the header only if the result differs."
+  wrong:
+    - text: "`context.read<Cart>().total`, so that the header doesn't subscribe"
+      why: "Then it doesn't rebuild when the total changes either, and shows an old number. `read` is for callbacks."
+    - text: "`Consumer<Cart>` around the text, so that the cart is filtered"
+      why: "`Consumer` filters nothing. It rebuilds a smaller part, but still on every notification."
+    - text: "`context.watch<Cart>()` once in a variable, and `total` read from it"
+      why: "`watch` subscribes to the whole cart, whatever you do with the result afterwards."
+
+- flutter-internals/buildcontext-and-inheritedwidget: "Why should you use `MediaQuery.sizeOf(context)` rather than `MediaQuery.of(context).size`?"
+  points:
+    - "`MediaQuery.of` subscribes to every field"
+    - "`viewInsets` changes on each frame while the keyboard moves"
+    - "`sizeOf` subscribes to the size only"
+    - "So the screen doesn't rebuild while the keyboard opens"
+  ask: "On an iPhone, the `build` of a form screen reads `MediaQuery.of(context).size`. The user taps a field and the keyboard slides in. How often does the screen rebuild?"
+  right:
+    text: "On every frame, because `viewInsets` changes"
+    why: "`MediaQuery.of` listens to all fields, and the keyboard changes this one during the whole slide. `MediaQuery.sizeOf` would give no rebuild here."
+  wrong:
+    - text: "Never, because the size stays the same"
+      why: "The size does stay the same, but `MediaQuery.of` can't know that you only read the size. `sizeOf` can."
+    - text: "Once, when the keyboard is fully open"
+      why: "Flutter follows the animation, so the insets grow step by step and each step counts as a change."
+    - text: "On every frame, because `size` shrinks"
+      why: "`size` is the full view and doesn't shrink. The keyboard changes `viewInsets`, so `sizeOf` stays quiet."
+
+- data-networking/networking: "How do errors travel from the network to the UI?"
+  points:
+    - "Exceptions stop at the repository"
+    - "A helper turns `DioException` and parsing errors into a sealed `Failure`"
+    - "Names a few failures, such as network, timeout, unauthorized and server"
+    - "The repository returns `Result<T>`, and the state holder switches on it"
+    - "The UI knows nothing about HTTP, and tests treat failures as plain values"
+  ask: "Several Blocs catch `DioException` to choose an error message. Where should that exception be turned into the app's own failure type?"
+  right:
+    text: "In the repository, so that only typed failures leave the data layer"
+    why: "The repository also catches parsing errors, and the Blocs stay the same if you replace Dio."
+  wrong:
+    - text: "In a Dio interceptor, so that callers receive a `Failure` and not a `DioException`"
+      why: "Dio always throws a `DioException` to the caller, whatever an interceptor puts inside. Parsing in your models also happens after it."
+    - text: "In a base Bloc class, so that each Bloc maps the error in the same way"
+      why: "The mapping is shared then, but the state layer still knows about Dio. A change of HTTP client would reach every Bloc."
+    - text: "In `PlatformDispatcher.onError`, so that no screen has to handle it"
+      why: "That handler is for errors nobody expected. A failed request is expected, and the screen has to show a state for it."
+
+- data-networking/networking: "How do you implement retries safely?"
+  points:
+    - "Retries only transient failures: connection errors, timeouts, 502, 503, 504"
+    - "Only idempotent requests, or the same idempotency key on every attempt"
+    - "Exponential backoff with jitter and a small cap"
+    - "Respects `Retry-After`, and doesn't retry most 4xx errors"
+    - "Checks that two layers, such as Riverpod 3 and an interceptor, don't both retry"
+  ask: "After a short outage, every installed app retries after exactly 1, 2 and 4 seconds. The server comes back and falls over again. What do you add to the retries?"
+  right:
+    text: "A random part in each delay, so that phones don't retry together"
+    why: "This is called jitter. Backoff alone keeps the phones in step, so the load arrives in waves."
+  wrong:
+    - text: "A longer first delay, so that the server has time to start"
+      why: "All phones still wait the same time, so the same wave arrives, only later."
+    - text: "An idempotency key, so that the server can ignore the repeats"
+      why: "A key stops an operation from running twice. The server still has to receive and answer every request."
+    - text: "More attempts, so that the load is spread over a longer time"
+      why: "More attempts add requests, and they still come at the same moments. Keep the number small."
+
+- data-networking/networking: "How would you parse a 10 MB JSON response without jank?"
+  points:
+    - "Asks for the response as plain text or bytes, not as decoded JSON"
+    - "Decodes and maps to domain objects inside `Isolate.run`"
+    - "For more data: stream decoding, pagination or a binary format"
+    - "Checks for long UI-thread frames in DevTools"
+    - "Knows that the web has no isolates"
+  ask: "You moved `jsonDecode` of a 10 MB response into `Isolate.run`. After the `await`, the maps become 40,000 model objects, and frames still drop. What do you change?"
+  right:
+    text: "Build the models inside the same `Isolate.run` too"
+    why: "Mapping is heavy work as well. The isolate can return the finished objects, and the UI isolate only shows them."
+  wrong:
+    - text: "Use `compute`, because it copies less data back than `Isolate.run`"
+      why: "On phones, `compute` calls `Isolate.run` itself. The mapping would still run on the UI isolate."
+    - text: "Keep one isolate alive, because starting a new one is the slow part"
+      why: "Starting an isolate is cheap next to 10 MB of JSON, and it doesn't block the UI. The mapping after the `await` does."
+    - text: "Make the mapping function `async`, so that frames can run in between"
+      why: "`async` doesn't move work or cut it into pieces. The loop still holds the UI isolate until it ends."
+
+- architecture-patterns/clean-architecture: "What is the difference between an entity, a DTO and a UI model?"
+  points:
+    - "An entity is a business concept with its rules, and no JSON code"
+    - "A DTO copies an outside contract, such as a JSON body or a database row"
+    - "A UI model is shaped for one screen, often with ready-made strings"
+    - "Mappers translate between them at the borders"
+    - "The gain: a renamed backend field changes only the DTO and its mapper"
+  ask: "The backend renames `fare_amt` to `total_fare` in its JSON. The app has entities, DTOs and UI models. What should have to change?"
+  right:
+    text: "The DTO and its mapper, because only they know the backend's names"
+    why: "The entity keeps its own name for the fare, so the domain and the screens don't notice the change."
+  wrong:
+    - text: "The entity, with a `@JsonKey` for the new name"
+      why: "An entity has no JSON code. If it needs a `@JsonKey`, it is really a DTO, and the backend shapes your domain."
+    - text: "The DTO and the entity, so that the names still match"
+      why: "They don't have to match. The mapper is there so that the entity can keep the name that suits the business."
+    - text: "The DTO and the UI model that shows the fare"
+      why: "The UI model is made from the entity. It changes when the design changes, not when the JSON does."
+
+- architecture-patterns/clean-architecture: "Why use a Result type instead of exceptions?"
+  points:
+    - "Dart has no checked exceptions, so a signature hides that a call can fail"
+    - "`Future<Result<Ride>>` shows it, and a sealed type makes callers handle both cases"
+    - "Expected failures, such as no drivers, become normal values that are easy to test"
+    - "Exceptions stay for programmer errors and truly unexpected failures"
+    - "Transport exceptions are caught at the repository and converted"
+  ask: "`requestRide()` throws when no driver is near, and callers keep forgetting to catch it. You change it to return a sealed `Result<Ride>`. What do you gain?"
+  right:
+    text: "The signature shows the failure, and a `switch` on the result must cover it"
+    why: "Forgetting is harder now: the failure is part of the type, and a `switch` that misses a sealed case doesn't compile."
+  wrong:
+    - text: "The method can't throw any more, so callers need no other error handling"
+      why: "Dart gives no such promise. A bug can still throw, and that should reach your crash reporting, not the `Result`."
+    - text: "The compiler reports each call whose result is never looked at"
+      why: "Sealed only checks a `switch`. A caller that ignores the returned value gets no error from the compiler."
+    - text: "The app gets faster, because throwing in Dart blocks the UI isolate"
+      why: "A throw costs little at this rate. The gain is a visible failure that callers and tests can handle as a value."
+
+- architecture-patterns/clean-architecture: "When are use cases worth it and when are they ceremony?"
+  points:
+    - "Worth it when logic combines repositories, holds a business rule or is shared"
+    - "Gives an example, such as `RequestRide` checking for an active ride and unpaid balance"
+    - "Ceremony when the class only forwards one repository call"
+    - "Flutter's official guide makes them optional: view models may call repositories"
+    - "Adds one later, when real logic appears"
+  ask: "`GetProfile` has one line: it calls `profileRepository.get()`. Only one view model uses it, and the team follows Flutter's official architecture guide. What do you do with it?"
+  right:
+    text: "Remove it, and let the view model call the repository"
+    why: "The guide treats use cases as optional. You can add one later, in the change that brings the first real rule."
+  wrong:
+    - text: "Keep it, because a view model shouldn't know a repository"
+      why: "In the official guide, view models do call repositories. A use case is for logic that is complex or shared."
+    - text: "Keep it, because each repository method needs its own use case"
+      why: "That is how a project gets two hundred classes that only forward. No layer rule asks for it."
+    - text: "Remove it, and let the view model call the API service"
+      why: "This skips one layer too many. The repository is the source of truth and holds caching and error mapping."
+
+- system-design/system-design-framework: "Why do mobile APIs need cursor pagination rather than offset?"
+  points:
+    - "The data changes while the user scrolls"
+    - "With offsets, a new item at the top moves every later page"
+    - "A cursor marks a position in the sort order, so the next page is stable"
+    - "It is opaque, so the server can change storage or ranking"
+    - "The cost is no jump to page 50, and the client still removes duplicates by ID"
+  ask: "A feed loads 20 posts at a time with `offset`, newest first. After page one, three new posts are published. What does the reader see when page two (`offset=20`) loads?"
+  right:
+    text: "The last three posts of page one again"
+    why: "The new posts pushed everything down by three, so posts 18 to 20 now sit at 21 to 23. A cursor would continue after post 20."
+  wrong:
+    - text: "A gap, with three posts missing between the pages"
+      why: "That happens when posts are deleted and the rest moves up. New posts move the rest down."
+    - text: "The three new posts at the start of page two"
+      why: "The new posts are at the top, at offsets 0 to 2. The reader sees them only after a refresh."
+    - text: "The right posts, because the offset counts from the first request"
+      why: "The server keeps no memory of the first request. It counts 20 rows in the list as it is now."
+
+- system-design/system-design-framework: "How do you keep the API compatible with app versions that are a year old?"
+  points:
+    - "Only adds to existing endpoints"
+    - "The client ignores unknown fields and maps unknown enum values to `unknown`"
+    - "A breaking change gets a new endpoint or version"
+    - "The old one goes only when traffic from old versions is below an agreed level"
+    - "A forced update exists for the rare unsafe version"
+  ask: "The backend adds a new order status, `delayed`. Last year's app version throws while parsing it, and the order list stays empty. How should that version have been written?"
+  right:
+    text: "With an `unknown` status for every value it doesn't recognise"
+    why: "The list still loads, and the app can show a neutral text. New values will come, and old versions stay on phones for years."
+  wrong:
+    - text: "With a parser that ignores JSON fields it doesn't know"
+      why: "That is good for new fields. Here the field is known, and only its value is new, so the enum still fails."
+    - text: "With the first status, `placed`, as the default for other values"
+      why: "It wouldn't crash, but it would tell the customer something false. An honest `unknown` is safer."
+    - text: "With a forced update that starts when parsing fails"
+      why: "Forced updates are for unsafe versions. One new status shouldn't lock people out of the app."
+
+- async-concurrency/isolates: "When should you NOT use an isolate?"
+  points:
+    - "For I/O such as network calls, which is asynchronous already"
+    - "For small work, where starting and copying costs more than the work"
+    - "When the code needs `BuildContext` or draws with `dart:ui`"
+    - "When large data would have to travel back and forth at every step"
+    - "Measure first: a few milliseconds on a mid-range phone is where it starts to pay"
+  ask: "A screen waits three seconds for a slow server, then decodes 4 KB of JSON. A colleague moves the whole call into `Isolate.run`. What does the user gain?"
+  right:
+    text: "Nothing you can see: waiting doesn't block, and 4 KB decodes almost at once"
+    why: "The slow part is the server. An isolate helps with CPU work that is long enough to miss a frame."
+  wrong:
+    - text: "Smooth scrolling, because the request no longer blocks the UI isolate"
+      why: "It never did. While the request is on its way, the event loop is free to draw frames."
+    - text: "A faster answer, because the request now has a thread of its own"
+      why: "The time is spent at the server and on the network. Starting the isolate adds a little on top."
+    - text: "An error, because a worker isolate has no access to the network"
+      why: "`dart:io` and `package:http` work in any isolate. It works, it just doesn't help."
+
+- async-concurrency/isolates: "What happens to the data you send between isolates?"
+  points:
+    - "`send` makes a deep copy, and big data takes time on the sender's side"
+    - "Deeply immutable objects, such as strings, are shared and not copied"
+    - "`Isolate.exit`, which `Isolate.run` uses, hands the result over without a copy"
+    - "`TransferableTypedData` is for large blocks of bytes"
+    - "Sockets and other native resources can't be sent"
+  ask: "A worker builds a list of 200,000 objects for the UI. You want to hand it over without paying for a copy. How?"
+  right:
+    text: "Let the worker end with it, as `Isolate.run` does"
+    why: "`Isolate.run` returns through `Isolate.exit`. The worker is finished, so its memory can move to the receiver."
+  wrong:
+    - text: "Wrap it in `List.unmodifiable` and `send` it"
+      why: "It still gets copied. Only deeply immutable objects are shared, and an unmodifiable list can hold objects that change."
+    - text: "Put it in `TransferableTypedData` and `send` it"
+      why: "That type only takes bytes and other typed data, not a list of your own objects."
+    - text: "`send` it, because one app's isolates share a heap"
+      why: "The VM may manage their memory together, but isolates still can't share mutable objects. `send` makes a deep copy."
+
+- flutter-internals/architecture-overview: "What threads does Flutter use, and what runs on each?"
+  points:
+    - "UI thread: your Dart code, build, layout and the recording of paint"
+    - "Raster thread: turns the layer tree into GPU commands"
+    - "Platform thread: the OS main thread, where plugins are called"
+    - "Since 3.29, Dart runs on the platform's main thread on iOS and Android"
+    - "In DevTools, the slow lane tells you if it is Dart work or drawing"
+  ask: "DevTools shows a slow frame: 4 ms on the UI thread, 22 ms on the raster thread. Where do you look first?"
+  right:
+    text: "A large blur over the list"
+    why: "Blurs, `saveLayer` and huge images are GPU work. They cost time on the raster thread, while the Dart side stays fast."
+  wrong:
+    - text: "A sort in a `build` method"
+      why: "Your Dart code runs on the UI thread, which needed only 4 ms here."
+    - text: "A list row without `const`"
+      why: "Extra rebuilds are Dart work, so they would show up on the UI thread."
+    - text: "A deeply nested layout"
+      why: "Layout runs on the UI thread, together with build. The raster thread only gets the finished layer tree."
+
+- flutter-internals/architecture-overview: "What is fundamentally different about how Flutter renders UI compared with native and React Native?"
+  points:
+    - "Flutter draws every pixel itself on one surface, with Impeller or Skia"
+    - "Native uses the platform's own widgets, React Native maps to them"
+    - "So the UI looks nearly the same on every platform"
+    - "The price: platform look, text input and accessibility must be rebuilt and kept up to date"
+  ask: "A new iOS version changes how switches look. Your released Flutter app uses `CupertinoSwitch`. What do users see after they update iOS?"
+  right:
+    text: "The old look, until you ship a build with a Flutter version that draws the new one"
+    why: "`CupertinoSwitch` is drawn by Flutter, so it is part of your app. iOS has no part in how it looks."
+  wrong:
+    - text: "The new look at once, because `CupertinoSwitch` shows a real `UISwitch`"
+      why: "It is a copy made in Dart. React Native's `Switch` does show the real one."
+    - text: "The old look, until you build the same code again with the new Xcode"
+      why: "That is how it works for a native app. Here the new Xcode changes nothing, because the drawing code is in Flutter."
+    - text: "The new look at once, if the app draws with Impeller and not with Skia"
+      why: "Both are only drawing engines. They draw what the framework tells them, and know nothing about iOS controls."
+
+- performance/performance-optimization: "What does `RepaintBoundary` do and when do you use it?"
+  points:
+    - "It gives its subtree its own layer"
+    - "A repaint inside doesn't repaint the outside, and the reverse"
+    - "It mainly saves paint work on the UI thread; the raster thread still draws the layer"
+    - "Used between something that moves all the time and expensive static content"
+    - "Each layer costs memory, so check with `debugRepaintRainbowEnabled`"
+  ask: "A spinner turns above a complex static chart, and the chart paints again on every frame. You wrap the spinner in a `RepaintBoundary`. What do you save?"
+  right:
+    text: "The chart's paint work on the UI thread"
+    why: "The chart's recorded layer is reused. The raster thread still draws both layers on every frame."
+  wrong:
+    - text: "The chart's build and layout on the UI thread"
+      why: "A boundary has no effect on build or layout. Smaller widgets, `const` and `child` parameters reduce rebuilds."
+    - text: "The chart's drawing on the raster thread"
+      why: "The recorded layer is reused, but the raster thread still draws it into each new frame."
+    - text: "The spinner's own paint work on the UI thread"
+      why: "The spinner changes on each tick, so its own layer is still painted again. Only its neighbours are left alone."
+
+- dart-language/memory-and-garbage-collection: "How do you find a leak in practice?"
+  points:
+    - "Repeat one action, such as opening and closing a screen ten times"
+    - "Compare two heap snapshots in DevTools, with a forced GC before the second"
+    - "Look for classes whose instance count grows with every round"
+    - "Read the retaining path of one instance to see who holds it"
+    - "Add `leak_tracker` to the widget tests, so it doesn't come back"
+  ask: "You opened and closed a screen ten times and forced a GC. The snapshot still shows ten `_DetailState` objects. What do you open next in DevTools?"
+  right:
+    text: "The retaining path of one of them, to see which object still holds it"
+    why: "The path leads from a root to the leaked object. The link in the middle is usually the missing `dispose` or `removeListener`."
+  wrong:
+    - text: "The allocation trace of the class, to see which code creates the objects"
+      why: "You know who creates them: the route. A leak is about who still holds them, and an allocation trace doesn't show that."
+    - text: "The memory chart, to see whether a later GC will still remove the objects"
+      why: "You already forced a GC. What survives it is reachable, so waiting for the next one changes nothing."
+    - text: "The shallow size of the class, to see whether the leak is worth fixing"
+      why: "A `State` is small by itself. What costs memory is everything it holds, and the size doesn't name the cause."
+
+- flutter-internals/build-layout-paint-pipeline: "What is a relayout boundary and when is a render object one?"
+  points:
+    - "A node where a layout change stops moving up the tree"
+    - "It is one when its constraints are tight"
+    - "Or when the parent doesn't use its size, or it is `sizedByParent`"
+    - "So a change inside a fixed-size card only lays out that card"
+  ask: "A `Text` deep inside a card gets a longer string. The card sits in a `SizedBox` with a fixed width and height. How far up can the new layout go at most?"
+  right:
+    text: "Up to the card, the child of the fixed box"
+    why: "The card gets tight constraints, so its size can't change and nobody above has to know. Flutter makes it a relayout boundary by itself."
+  wrong:
+    - text: "Up to the nearest `RepaintBoundary`"
+      why: "That widget limits painting, not layout. A layout change passes straight through it."
+    - text: "Up to the widget that called `setState`"
+      why: "`setState` decides where build starts. Layout then goes its own way, up to the nearest relayout boundary."
+    - text: "Up to the root of the screen, then back down"
+      why: "It would without any boundary on the way. The fixed box stops it here."
+
+- platform-integration/platform-channels-and-native-interop: "What is Pigeon and why use it over hand-written channels?"
+  points:
+    - "A code generator from the Flutter team, driven by a Dart file"
+    - "`@HostApi` for Dart calling native, `@FlutterApi` for native calling Dart"
+    - "Type-safe on both sides, with no method names as strings"
+    - "`@async` becomes Kotlin `suspend` and Swift `async throws`"
+    - "Names the cost: a build step and limits on inheritance"
+  ask: "An Android colleague changes an argument from `Long` to `String` in a hand-written channel handler. Everything builds, and the call fails on the phone. What would Pigeon change?"
+  right:
+    text: "The Kotlin code wouldn't compile, as it must match the generated interface"
+    why: "Both sides come from one definition. To change the type, you change that file, and then the Dart callers must follow too."
+  wrong:
+    - text: "The generated codec would convert the old type to the new one"
+      why: "The codec writes and reads the types you defined. It doesn't guess conversions between a number and a string."
+    - text: "The app would report the mismatch at start, when the channel opens"
+      why: "Nothing compares the two sides at run time. The check happens earlier, in the compilers of Kotlin, Swift and Dart."
+    - text: "The call would go through FFI, which checks the types when it links"
+      why: "Pigeon's normal output still uses platform channels. What you gain is generated, typed code on top of them."
+
+- platform-integration/platform-channels-and-native-interop: "On which thread do channel handlers run, and how do you move work off it?"
+  points:
+    - "By default on the platform main thread, and replies go out from there too"
+    - "Since Flutter 3.29 Dart UI code shares that thread, so blocking it stops Flutter frames"
+    - "Fix one: a `TaskQueue` from `makeBackgroundTaskQueue()` when the channel is created"
+    - "Fix two: pass the work to a coroutine dispatcher or `DispatchQueue`, then reply"
+  ask: "On Android, a plain `MethodChannel` handler resizes a photo for 400 ms. The Dart side awaits the call. What happens on a current Flutter version?"
+  right:
+    text: "Flutter's animations stop too, because Dart runs on the same main thread"
+    why: "Since 3.29 the UI isolate shares the platform thread. Give the channel a background `TaskQueue`, or move the work yourself."
+  wrong:
+    - text: "Only native views stop, because Flutter builds its frames on its own UI thread"
+      why: "That was true before Flutter 3.29. Now the platform thread and the UI thread are one on Android and iOS."
+    - text: "Nothing stops, because channel handlers run on a background thread by default"
+      why: "They run on the main thread by default. You have to ask for a background `TaskQueue` when you create the channel."
+    - text: "Nothing stops, because `await` lets Flutter draw while the handler works"
+      why: "`await` frees Dart to do other work, but the thread it needs for that is busy with the photo."
+
+- architecture-patterns/dependency-injection-and-modularization: "How would you structure a 50-engineer Flutter codebase?"
+  points:
+    - "A monorepo with a pub workspace and Melos, and a thin app shell"
+    - "One package per feature, each owned by one team"
+    - "Small core packages, a design system, and contract packages between features"
+    - "Features never depend on features, and CI checks it"
+    - "CI tests only changed packages and those that depend on them"
+  ask: "In a monorepo with 60 packages, a pull request changes only `payments_core`. Which tests should CI run on it?"
+  right:
+    text: "Those of `payments_core` and of every package that depends on it"
+    why: "A change can break the package itself or the code that uses it. The full suite can run on main or at night."
+  wrong:
+    - text: "Those of `payments_core` and of every package that it depends on"
+      why: "This is the wrong direction. The packages below it haven't changed; the ones that use it may now break."
+    - text: "Those of `payments_core` only, if its public API is the same"
+      why: "The same signature can still behave differently. The packages that use it are where such a change shows."
+    - text: "Those of all 60 packages, because a pub workspace shares one lockfile"
+      why: "The shared lockfile hasn't changed here, so the other packages build as before. Running all of them only slows the team."
+
+- architecture-patterns/dependency-injection-and-modularization: "How do features navigate to each other without depending on each other?"
+  points:
+    - "A small contract package defines typed routes and a navigator interface"
+    - "Each feature exports its own list of routes"
+    - "The app shell puts them into `go_router` and implements the navigator"
+    - "A feature calls `navigator.go(...)` and never imports the other feature"
+    - "Results and deep links use the same routes"
+  ask: "A tap in the `ride` package must open chat with a ride ID that the compiler checks. Feature packages may not depend on each other. What does `ride` import?"
+  right:
+    text: "A small contract package with the typed route and a navigator interface"
+    why: "Both features know the contract, and neither knows the other. The app shell connects it to the real screen."
+  wrong:
+    - text: "The `chat` package, but only the file that holds its route class"
+      why: "One file is still a dependency on the whole package, with everything that `chat` brings with it."
+    - text: "Only `go_router`, and it builds the path from a string"
+      why: "The packages stay apart, but nothing checks the path or the ID. A renamed route fails on the phone, not in the build."
+    - text: "The app package, because that is where the router is created"
+      why: "The app already imports `ride`, so this makes a cycle. The app should be the top of the graph."
+
+- testing/testing-strategy-and-unit-tests: "What is the difference between a mock, a stub and a fake?"
+  points:
+    - "A stub returns fixed answers"
+    - "A fake is a simple version that really works, such as an in-memory repository"
+    - "A mock records calls, so that the test can verify them"
+    - "Fakes by default for data sources, because they survive refactoring"
+    - "Mocks when the call itself is the behaviour, such as \"payment sent once\""
+  ask: "For your tests you write an `OrderRepository` that keeps orders in a map. When you save an order, `getAll()` returns it. What is this class called?"
+  right:
+    text: "A fake, because it really works, only in a simpler way"
+    why: "It has behaviour of its own, so tests read like short stories and don't break when the calls inside change."
+  wrong:
+    - text: "A mock, because it takes the place of the real repository"
+      why: "All test doubles do that. A mock is the one that records calls so that the test can verify them."
+    - text: "A stub, because it gives an answer without a real database"
+      why: "A stub returns fixed answers. This class answers with what was saved before, so it has real behaviour."
+    - text: "A spy, because it remembers what the code under test has saved"
+      why: "A spy remembers which calls were made, for checking later. This class stores data so that it can work."
+
+- testing/widget-and-golden-tests: "Explain pump, pump with a duration, and pumpAndSettle."
+  points:
+    - "In a widget test, nothing is drawn until you ask for a frame"
+    - "`pump()` draws one frame at the current fake time"
+    - "`pump(duration)` moves the fake clock, fires due timers, then draws one frame"
+    - "`pumpAndSettle()` pumps in 100 ms steps until no frame is scheduled"
+    - "It doesn't wait for futures or timers, and it times out on endless animations"
+  ask: "A widget test opens a screen that shows a `CircularProgressIndicator`, because its fake repository never answers. `pumpAndSettle()` times out. Why?"
+  right:
+    text: "The spinner always schedules another frame, so it never settles"
+    why: "It waits until no frame is scheduled. Use `pump()` or `pump(duration)` while something animates without end."
+  wrong:
+    - text: "It waits for the repository's future, and that never completes"
+      why: "It doesn't know about futures. With a static text in place of the spinner, it would return while the future is still open."
+    - text: "The fake clock stands still, so the spinner's animation can't end"
+      why: "The clock moves 100 ms with each step. The animation can't end because it repeats for ever."
+    - text: "It needs a bare `pump()` first, or the new screen is never built"
+      why: "`pumpAndSettle()` starts with a `pump` of its own, so the screen is built. The trouble starts after that."
+
+- testing/testing-strategy-and-unit-tests: "Your test suite takes 25 minutes and is flaky. What do you do?"
+  points:
+    - "Measures first: the slowest tests and the flake rate of each test"
+    - "Moves flaky tests to a job that doesn't block, with owners and a deadline"
+    - "Replaces real delays and network calls with fake clocks and fakes"
+    - "Moves tests to a lower layer where possible"
+    - "Splits the suite across machines, and runs only affected packages on pull requests"
+  ask: "A test passes alone and in the normal order. With `--test-randomize-ordering-seed=random` it fails on some runs. What is the most likely cause?"
+  right:
+    text: "It depends on state that another test in the file changes"
+    why: "A singleton or a static field often carries it. Create fresh objects in `setUp`, and the order stops mattering."
+  wrong:
+    - text: "It runs at the same time as tests from other files"
+      why: "Files can run in parallel without this flag as well. The flag only changes the order of tests inside a file."
+    - text: "It uses `Random()`, and the flag changes the values it returns"
+      why: "The seed is only for the order of the tests. `Random()` in your code doesn't know about it."
+    - text: "It's too slow, and the flag shortens the time each test gets"
+      why: "The flag doesn't touch timeouts. A slow test would fail in the normal order too."
+
+- state-management/bloc-and-cubit: "How do you test blocs?"
+  points:
+    - "`blocTest` from `bloc_test`, with mocked repositories"
+    - "`seed` for the start state, `act` for the events, `expect` for the emitted states"
+    - "`wait` when the bloc uses a debounce"
+    - "`verify` for the calls to the repository"
+    - "States need value equality, or `expect` can't match them"
+  ask: "A `blocTest` fails, but the two lists in its message look the same: expected `[Loaded(3 items)]`, actual `[Loaded(3 items)]`. What is the most likely cause?"
+  right:
+    text: "`Loaded` has no value equality"
+    why: "By default `==` is true only for the same instance. Use `Equatable`, `freezed` or your own `==`, with deep equality for the list."
+  wrong:
+    - text: "`expect` must start with the initial state"
+      why: "`blocTest` checks only the states emitted after the bloc was built. The initial state isn't one of them."
+    - text: "The test needs `wait`, because the state came late"
+      why: "A state that came too late would be missing from the actual list. Here it is there, but it doesn't match."
+    - text: "The bloc emitted the state twice in a row"
+      why: "Then the actual list would show two entries. Here each list has one."
+
+- delivery-cicd/security: "How do you protect a third-party API key used by the app?"
+  points:
+    - "Assumes that everything in the app is public"
+    - "A client key, such as for maps: restrict it to the app, the APIs and a quota"
+    - "A valuable or billed key is never shipped"
+    - "The app calls your backend, which checks the user, limits the rate and calls the provider"
+    - "Keys can then change without a new app release"
+  ask: "The app calls a paid AI service, and its key can spend your company's money. Where should the key be?"
+  right:
+    text: "On your backend, which checks the user and calls the service"
+    why: "The key never reaches a phone. You can also limit each user and change the key without an app release."
+  wrong:
+    - text: "In a `--dart-define` from CI, so that it isn't in the repository"
+      why: "This keeps it out of Git, but the value is compiled into the app, and anyone can read it from the download."
+    - text: "In native C code, because a compiled library is hard to read"
+      why: "It takes a little longer to find. The key is also visible in the request, once someone looks at the app's traffic."
+    - text: "In Remote Config, kept in secure storage after the first download"
+      why: "Every installed app still receives the key, so its owner can read it. Secure storage protects a user's secret, not yours."
+
+- delivery-cicd/security: "Should you implement certificate pinning?"
+  points:
+    - "It depends on the threat model and on how well the team runs certificates"
+    - "It protects against a compromised or user-installed CA; useful for banking and health"
+    - "The risk is an outage: a wrong pin stops every installed version"
+    - "Pins the public keys of the CA or intermediate, with backup pins and a runbook"
+    - "Has an expiry or a kill switch; for many apps, plain TLS is the better trade"
+  ask: "A banking app must pin its connection. The server's certificate and key are replaced every few months. What do you pin to avoid an outage?"
+  right:
+    text: "The public keys of the CA or intermediate, with a backup key"
+    why: "The server's certificate can change under the same CA and still match. The backup covers a change of CA."
+  wrong:
+    - text: "The server's own certificate, because only it proves your server"
+      why: "It is the strictest pin, but each renewal then breaks all installed versions until people update."
+    - text: "The server's public key, because it stays the same after a renewal"
+      why: "It stays the same only if the key is reused. Here the key changes too, so every old version stops working."
+    - text: "The whole certificate chain, so that any change is noticed"
+      why: "The more you pin, the more normal changes break the app. One replaced certificate would be enough."
+
+- data-networking/offline-first-and-sync: "Compare conflict resolution strategies."
+  points:
+    - "Last-write-wins is simple but silently drops an edit; fine for settings"
+    - "Server-wins for data the server owns, such as prices or ride status"
+    - "Field-level merge for forms and profiles; manual choice for valuable documents"
+    - "CRDTs merge by themselves for shared editing, at the cost of complexity"
+    - "Detects conflicts with a base version and `409`, and chooses per entity type"
+  ask: "Offline, a driver changes the phone number in a profile. Meanwhile the office changes the address in the same profile. Which rule keeps both edits?"
+  right:
+    text: "Compare both with the version they started from, and merge field by field"
+    why: "The two edits touch different fields, so there is no real conflict. Only a field that both sides changed needs a decision."
+  wrong:
+    - text: "Let the last write win, by the time of the edit and not of the sync"
+      why: "Fairer timing doesn't help. The later profile replaces the whole earlier one, and one edit is silently gone."
+    - text: "Let the server win, and load its profile again after each sync"
+      why: "The driver's new number is lost. Server-wins suits data that only the server decides, such as a price."
+    - text: "Send the base version, and let the server answer the second edit with `409`"
+      why: "The `409` only tells you that there is a conflict. You still need a rule to settle it."
+
+- data-networking/offline-first-and-sync: "How do idempotency keys work and why are they needed?"
+  points:
+    - "A unique key is made when the user makes the change, and stored with it"
+    - "Every retry sends the same key"
+    - "The server records each key with its result"
+    - "For a known key, it returns the first result and doesn't run the operation again"
+    - "Example: a timeout after the server created the ride would otherwise create a second one"
+  ask: "The server creates a ride, but its answer never reaches the phone. The app tries again, and the server finds the idempotency key in its table. What should it answer?"
+  right:
+    text: "The saved result of the first request, with the ride that exists"
+    why: "The app goes on as if the first answer had arrived. That's why the server stores each key together with its result."
+  wrong:
+    - text: "`409 Conflict`, so that the app knows the ride is already there"
+      why: "The app would show an error for a ride that worked. `409` fits when the first request with this key is still running."
+    - text: "The result of a new run, because the first one never arrived"
+      why: "The first run did its work, and only the answer was lost. Running it again makes the second ride that the key should stop."
+    - text: "An empty `204`, because there is nothing left to do"
+      why: "Nothing is left to do on the server, but the app still needs the ride's ID and status to show the next screen."
+
+- navigation/navigation-and-routing: "How do you implement an auth guard with go_router?"
+  points:
+    - "One top-level `redirect` reads the auth state"
+    - "Not logged in on a private route: go to login and keep the original destination in the query"
+    - "Logged in on the login route: go to the saved destination"
+    - "`refreshListenable` runs the redirect again on logout or token expiry"
+    - "No network calls in the redirect; the session is resolved before, or behind a splash route"
+  ask: "The session expires while the profile page is open. The top-level `redirect` is correct, but the user only lands on login after the next tap. What is missing?"
+  right:
+    text: "The auth state as `refreshListenable`, so the redirect runs again when it changes"
+    why: "go_router runs redirects when a navigation happens. The listenable tells it to check again without one."
+  wrong:
+    - text: "A `redirect` on the profile route, because a top-level one runs only at app start"
+      why: "The top-level redirect runs on every navigation. A route-level one also waits for a navigation, so nothing changes."
+    - text: "An `async` redirect that asks the server if the session is still valid"
+      why: "It still wouldn't run while the user stays on the page, and it makes every navigation wait for the network."
+    - text: "A call to `push` for private pages, because `go` skips the redirect"
+      why: "Both `go` and `push` run the redirect. The problem is that no navigation happens when the session ends."
+
+- navigation/navigation-and-routing: "How do deep links reach your Flutter router?"
+  points:
+    - "The OS gives the URL to the app's activity or scene"
+    - "Flutter's embedding forwards it to the `Router`, and go_router navigates and runs redirects"
+    - "Verified `https` links need `assetlinks.json` on Android and `apple-app-site-association` on iOS"
+    - "The same path works when the app is already running"
+    - "With a link plugin, turn Flutter's own flag off, or links are handled twice"
+  ask: "An `https` link to your domain opens the browser on Android. The app is installed, its intent filter is right, and go_router has the route. What do you check?"
+  right:
+    text: "That `assetlinks.json` on the domain lists the app's signing certificate"
+    why: "Android verifies the link before Flutter sees anything. With Play App Signing, the file needs Google's certificate, not only your upload key."
+  wrong:
+    - text: "That Flutter's deep linking flag is switched on in the manifest"
+      why: "The flag decides what happens after Android has opened the app: it passes the link to the router. Here the app never opens."
+    - text: "That the top-level `redirect` lets links from outside through"
+      why: "A redirect runs only once the app is open and has the link. It can't make Android choose the browser."
+    - text: "That the app also registers a custom scheme such as `myapp://`"
+      why: "A custom scheme only opens `myapp://` links. An `https` link needs its domain verified."
+
+- senior-behavioral/senior-engineering-questions: "How would you migrate a large native app to Flutter?"
+  points:
+    - "Step by step with Add-to-App, not one big rewrite"
+    - "Starts with a self-contained feature, not the core flow"
+    - "Builds the base first: a warm engine, Pigeon APIs, shared login and design system"
+    - "Ships each screen behind a flag and compares it with the native one"
+    - "Deletes the native code after a release or two at 100 percent"
+  ask: "You add Flutter screens to a native app, and they all reuse one engine. The first one appears after a clear delay, and the next ones open fast. What do you change?"
+  right:
+    text: "Start a `FlutterEngine` before the user gets there, and show the screen with it"
+    why: "The delay is the engine and the Dart code starting. Do it early, and weigh the memory that a waiting engine takes."
+  wrong:
+    - text: "Use a `FlutterEngineGroup`, so that the engines share their memory"
+      why: "It makes the second engine and later ones cheap. The first engine still needs its full start-up time."
+    - text: "Give each screen a new `FlutterEngine`, so that it starts clean"
+      why: "Then every screen would have the delay that only one has now, and each engine would have its own Dart state."
+    - text: "Record the shaders in a test run, and bundle them with the app"
+      why: "That was a fix for shader jank with the old Skia renderer. Impeller compiles its shaders ahead, and start-up is another cost."
+
+- delivery-cicd/ci-cd-pipelines: "What do you do when a bad release reaches production?"
+  points:
+    - "Halts the Play rollout and pauses the phased release on the App Store"
+    - "Mitigates without a new build: a flag, a server fix or a Shorebird patch"
+    - "Ships a hotfix from the release branch, still in stages"
+    - "Forces an update only for severe cases, such as security or data damage"
+    - "Ends with a blameless post-mortem: why didn't tests and beta catch it?"
+  ask: "A new Android version is at 10 percent of a staged rollout on Play. Many phones crash at start. What do you do first?"
+  right:
+    text: "Halt the rollout, so that no more phones get this version"
+    why: "It takes a minute and limits the damage. Then you have time to find the cause and ship a tested fix."
+  wrong:
+    - text: "Build a hotfix, because only a new version can stop the crash"
+      why: "You will need it, but it takes hours, and more phones get the broken version in that time."
+    - text: "Roll the phones back to the old version from the Play Console"
+      why: "Play doesn't downgrade an installed app. Those phones need a new version with a higher version code."
+    - text: "Turn on the forced update, so that nobody stays on this version"
+      why: "There is no good version to update to yet. It can help later, when the hotfix is out."
+
+- delivery-cicd/observability-and-release-quality: "How do you capture all errors in a Flutter app?"
+  points:
+    - "`FlutterError.onError` for errors in build, layout, paint and callbacks"
+    - "`PlatformDispatcher.instance.onError` for uncaught async errors, returning `true`"
+    - "Error listeners, or a `catch`, for the isolates you start"
+    - "The crash SDK's native handlers for Kotlin, Swift and C crashes"
+    - "Adds context such as version, route and last actions, but no personal data"
+  ask: "The app reports errors through `FlutterError.onError` only. An `async` `onPressed` throws after its first `await`, and no report arrives. What do you add?"
+  right:
+    text: "A handler on `PlatformDispatcher.instance.onError`"
+    why: "After the `await`, Flutter's own code is no longer on the call stack, so the error ends as an uncaught async one."
+  wrong:
+    - text: "A `try` and `catch` around `runApp` in `main`"
+      why: "`runApp` returned long before the tap. The `catch` only sees errors that are thrown while it runs."
+    - text: "An `ErrorWidget.builder` that sends the report"
+      why: "It replaces a widget whose `build` failed. This error comes from a callback, so nothing calls it."
+    - text: "An error listener on each isolate that the app starts"
+      why: "You need those for errors in other isolates. A button's callback runs on the main one."
+
+- senior-behavioral/behavioral-star: "Tell me about a production incident you were involved in."
+  points:
+    - "The effect on users, in numbers"
+    - "Mitigation first, such as a halted rollout or a flag, and the root cause after"
+    - "How you kept stakeholders informed at regular times"
+    - "Time to mitigate and time to fix"
+    - "The actions after a blameless review, and how you made sure they were done"
+
+- dart-language/classes-constructors-modifiers: "How do you correctly override `==` and `hashCode`?"
+  points:
+    - "Check `identical` first, then the type, then every field that matters"
+    - "Build `hashCode` with `Object.hash` from exactly the same fields"
+    - "Use only final fields, or an object can get lost in a `Set` or `Map`"
+    - "Lists need deep equality: `ListEquality`, `equatable` or `freezed`"
+  ask: "`User` overrides `==` to compare ids, but nobody touched `hashCode`. You add two `User` objects with the same id to a `Set`. What do you see?"
+  right:
+    text: "Two users, because the set looks at the hash codes first"
+    why: "The default hash code belongs to the instance, so the two differ and `==` is never asked."
+  wrong:
+    - text: "One user, because a set compares its elements with `==`"
+      why: "A hash set calls `==` only for elements whose hash codes match. These don't, so the check never happens."
+    - text: "A compile error, because `==` needs a matching `hashCode`"
+      why: "Dart compiles it. Only the lint `hash_and_equals` warns you, so keep that lint on."
+    - text: "One user, because `hashCode` is derived from `==` by default"
+      why: "Dart can't derive one from the other. The default `hashCode` goes with the default `==`, which compares identity."
+
+- flutter-internals/startup-bindings-and-hot-reload: "How does hot reload work?"
+  points:
+    - "Only the changed libraries are compiled and sent to the running app"
+    - "The JIT VM swaps in the new code and keeps the objects in memory"
+    - "Then Flutter rebuilds all widgets with the new code and the old state"
+    - "`main` and `initState` don't run again, hot restart does that"
+  ask: "A `State` has the field `int count = 0;`, and you have tapped it up to 3. You change the line to `int count = 10;` and hot reload. What does the screen show?"
+  right:
+    text: "3, because the object with its fields is kept"
+    why: "The new start value is only used for a new `State`. Hot restart, or opening the screen again, shows 10."
+  wrong:
+    - text: "10, because every widget is built again"
+      why: "`build` runs again, but the `State` object isn't made again, so its field initialisers don't run."
+    - text: "10, because `initState` runs after a reload"
+      why: "`initState` runs only when a `State` is first created. After a hot reload Flutter calls `reassemble` and `build`."
+    - text: "0, because the code changed, so the state is reset"
+      why: "Hot reload changes the code and leaves the memory alone. Losing the state is what hot restart does."
+
+- dart-language/dart-fundamentals: "Explain `late`. When does it help and when does it hurt?"
+  points:
+    - "It promises that a non-nullable variable gets its value before it is read"
+    - "Reading it too early throws `LateInitializationError`"
+    - "With an initialiser it is lazy: the value is made on first access"
+    - "It helps for values set in `initState` and for costly fields that may never be used"
+    - "It moves a compile-time check to runtime; if you must ask \"is it set?\", use a nullable type"
+  ask: "A service has the field `late final String token;` and sets it in `login()`. Someone logs out and in again, so `login()` runs twice on the same object. What happens?"
+  right:
+    text: "The second assignment throws at runtime"
+    why: "`late final` accepts one assignment. The compiler can't count calls to `login()`, so the check happens at runtime."
+  wrong:
+    - text: "The second token replaces the first one"
+      why: "That is plain `late`. With `final` added, the field takes one value and then refuses the next."
+    - text: "The first token stays, with no error"
+      why: "Nothing is skipped silently. You get a `LateInitializationError` that says the field already has a value."
+    - text: "The code doesn't compile, because of `final`"
+      why: "A `late final` field without an initialiser may be assigned from a method. How often the method runs is only known at runtime."

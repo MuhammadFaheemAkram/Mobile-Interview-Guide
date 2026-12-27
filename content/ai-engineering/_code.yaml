@@ -1,0 +1,715 @@
+# Code questions of the drill. See "Code questions" in docs/content-guide.md.
+- id: top-p-keeps-how-many
+  topic: how-models-work/what-a-language-model-does
+  language: python
+  ask: "Two next-token choices, both cut with the same top-p. What does this print?"
+  code: |
+    def top_p(probs, p):
+        kept, total = [], 0.0
+        for token, prob in probs:   # most likely first
+            kept.append(token)
+            total += prob
+            if total >= p:
+                break
+        return kept
+
+    sure = [("yes", 0.92), ("no", 0.05), ("so", 0.03)]
+    open_ = [("red", 0.4), ("blue", 0.3),
+             ("green", 0.2), ("pink", 0.1)]
+    print(top_p(sure, 0.8))
+    print(top_p(open_, 0.8))
+  right:
+    text: |-
+      ['yes']
+      ['red', 'blue', 'green']
+    why: "Top-p keeps the smallest set that reaches p, and the token that crosses the limit is kept. So the set is small when the model is sure and large when it isn't."
+  wrong:
+    - text: |-
+        ['yes']
+        ['red', 'blue']
+      why: "`red` and `blue` add up to 0.7, which is still below 0.8. The token is added first and the sum is tested after that, so `green` stays in."
+    - text: |-
+        []
+        ['red', 'blue']
+      why: "This treats p as a maximum that the sum may never pass. It is a minimum to reach, so at least one token always stays."
+    - text: |-
+        ['yes', 'no', 'so']
+        ['red', 'blue', 'green']
+      why: "A fixed number of tokens is what top-k does. Top-p counts probability, and `yes` alone already has 0.92."
+
+- id: chat-input-grows
+  topic: how-models-work/tokens-and-context-windows
+  language: python
+  ask: "A chat of three turns with an API that keeps no state. What does this print?"
+  code: |
+    history = 0       # tokens in the chat so far
+    input_total = 0   # input tokens on the bill
+
+    for question, answer in [(100, 300)] * 3:
+        history += question
+        input_total += history
+        history += answer
+
+    print(history, input_total)
+  right:
+    text: "1200 1500"
+    why: "Each call sends the whole chat again: 100, then 500, then 900 tokens. The chat holds 1200 tokens, but 1500 input tokens are paid, and the gap grows with every turn."
+  wrong:
+    - text: "1200 300"
+      why: "This counts only the three new questions. The model has no memory of its own, so earlier questions and answers are sent and paid again."
+    - text: "1200 1200"
+      why: "This counts each token once. The first question is part of the input three times, and the first answer twice."
+    - text: "1200 2400"
+      why: "This adds each answer to the input of its own call. An answer becomes input only in the next call."
+
+- id: tool-arguments-as-strings
+  topic: tool-calling/tool-calling-fundamentals
+  language: python
+  ask: "The model sent these arguments, and nothing checked them. What does this print?"
+  code: |
+    import json
+
+    call = {
+        "name": "reserve",
+        "arguments": '{"seats": "2", "notify": "false"}',
+    }
+
+    def reserve(seats: int, notify: bool = True):
+        chairs = seats * 2
+        mail = "mail" if notify else "no mail"
+        return chairs, mail
+
+    args = json.loads(call["arguments"])
+    print(reserve(**args))
+  right:
+    text: "('22', 'mail')"
+    why: "Both values are strings. `\"2\" * 2` repeats the text, and `\"false\"` is not empty, so it counts as true. Python doesn't check type hints, so validate arguments before the tool runs."
+  wrong:
+    - text: "(4, 'no mail')"
+      why: "Type hints don't convert anything when the program runs. A validation library with a schema would do this step, or refuse the call."
+    - text: "('22', 'no mail')"
+      why: "`json.loads` turns `false` into `False` only without quotes. The text `\"false\"` is a string that isn't empty, so `if` treats it as true."
+    - text: "It crashes with a TypeError"
+      why: "A string times a whole number is allowed in Python, and hints aren't enforced. That is the danger: the wrong type causes no error."
+
+- id: checked-steps-reliability
+  topic: agents/workflows-or-agents
+  language: python
+  ask: "Five steps, each works in 90% of runs. With `check=True`, every failed step is found and gets one more try. What does this print?"
+  code: |
+    def whole_run(steps, works, check=False):
+        fails = 1 - works
+        if check:
+            fails = fails * fails   # both tries fail
+        return (1 - fails) ** steps
+
+    for check in (False, True):
+        print(f"{whole_run(5, 0.9, check):.0%}")
+  right:
+    text: |-
+      59%
+      95%
+    why: "Without a check, 0.9 to the power of 5 is about 0.59. With one more try, a step fails in 1% of cases, and 0.99 to the power of 5 is about 0.95."
+  wrong:
+    - text: |-
+        90%
+        99%
+      why: "These are the numbers for one step. A run succeeds only if all five steps succeed, so the chances are multiplied."
+    - text: |-
+        50%
+        95%
+      why: "This takes 10 points away for each step. Chances are multiplied, not subtracted, so the first number is 0.9 to the power of 5."
+    - text: |-
+        59%
+        99%
+      why: "One checked step reaches 99%, but there are still five of them. The remaining 1% counts five times."
+
+- id: dot-or-cosine-winner
+  topic: embeddings-and-search/embeddings-explained
+  language: python
+  ask: "The vectors here aren't normalised. What does this print?"
+  code: |
+    from math import hypot
+
+    def dot(a, b):
+        return sum(x * y for x, y in zip(a, b))
+
+    def cosine(a, b):
+        return dot(a, b) / (hypot(*a) * hypot(*b))
+
+    query = [1, 1]
+    docs = {"fees": [2, 2], "manual": [6, 1]}
+
+    for score in (dot, cosine):
+        print(max(docs,
+                  key=lambda d: score(query, docs[d])))
+  right:
+    text: |-
+      manual
+      fees
+    why: "The dot product also rewards a long vector: 7 against 4. Cosine divides by the lengths, so only the direction counts, and `fees` points exactly the same way as the query."
+  wrong:
+    - text: |-
+        fees
+        fees
+      why: "`fees` has the better direction, but the dot product also counts the length. `manual` is much longer, so it wins there with 7 against 4."
+    - text: |-
+        manual
+        manual
+      why: "Cosine divides by the lengths. `fees` gets 1.0 because it has the direction of the query, and `manual` gets about 0.81."
+    - text: |-
+        fees
+        manual
+      why: "This mixes up the two measures. The dot product is the one that a long vector can win, because nothing divides by its length."
+
+- id: rank-fusion-constant
+  topic: embeddings-and-search/keyword-and-hybrid-search
+  language: python
+  ask: "Rank fusion for two documents. `fees` is first in one list and missing in the other. `visa` is third in both. What does this print?"
+  code: |
+    def score(places, k):
+        return sum(1 / (k + place) for place in places)
+
+    for k in (0, 60):
+        fees = score([1], k)
+        visa = score([3, 3], k)
+        print(k, "fees" if fees > visa else "visa")
+  right:
+    text: |-
+      0 fees
+      60 visa
+    why: "With 0, a first place is worth 1 and two third places only 0.67. With 60, the places are worth nearly the same, 1/61 and 1/63, so being in both lists decides."
+  wrong:
+    - text: |-
+        0 fees
+        60 fees
+      why: "With 60, a first place gives about 0.016 and two third places give about 0.032. A large constant makes agreement between the lists stronger than one top place."
+    - text: |-
+        0 visa
+        60 visa
+      why: "Without a constant, the steps between places are steep. A first place gives 1, and two third places together give only 0.67."
+    - text: |-
+        0 visa
+        60 fees
+      why: "This is the opposite of the real effect. A larger constant makes the places more equal, so it helps the document that is in both lists."
+
+- id: recall-with-repeated-documents
+  topic: rag/evaluating-and-debugging-rag
+  language: python
+  ask: "The search returns chunks, and the test set names documents. What does this print?"
+  code: |
+    # the document of each chunk in the top 4
+    found = ["faq", "faq", "rules", "jobs"]
+    relevant = {"faq", "rules"}
+
+    hits = sum(doc in relevant for doc in found)
+    recall = hits / len(relevant)
+    precision = hits / len(found)
+
+    print(recall, precision)
+  right:
+    text: "1.5 0.75"
+    why: "Two chunks come from `faq`, so there are three hits for two documents. A recall above 1 shows that chunks and documents are mixed. Count `relevant & set(found)` for recall."
+  wrong:
+    - text: "1.0 0.5"
+      why: "This counts `faq` once. The sum goes over the list, so each chunk of a relevant document adds a hit. A set would remove the repeat."
+    - text: "1.0 0.75"
+      why: "Recall should never pass 1, but nothing in the code stops it. Three hits divided by two documents is 1.5."
+    - text: "0.75 1.5"
+      why: "This swaps the two. Recall divides by what should be found, two documents. Precision divides by what was returned, four chunks."
+
+- id: chunks-with-overlap-tail
+  topic: rag/loading-and-chunking-documents
+  language: python
+  ask: "Each letter stands for one sentence. What does this print?"
+  code: |
+    def split(text, size, overlap):
+        step = size - overlap
+        return [text[i:i + size]
+                for i in range(0, len(text), step)]
+
+    print(split("abcdefg", size=4, overlap=1))
+  right:
+    text: "['abcd', 'defg', 'g']"
+    why: "The starts are 0, 3 and 6. The second chunk already reaches the end, so the third only repeats the overlap. Such tails fill the index with tiny chunks: stop when a chunk reaches the end."
+  wrong:
+    - text: "['abcd', 'defg']"
+      why: "This is what you want, but `range` goes on to the end of the text. Position 6 is still inside, so one more piece starts there."
+    - text: "['abcd', 'efg']"
+      why: "This has no overlap. The step is 4 - 1 = 3, so the second chunk starts at `d` and repeats it."
+    - text: "It crashes with an IndexError"
+      why: "A slice may go past the end of a string. Python then returns the part that exists, so the last piece is only shorter."
+
+- id: deadline-before-the-pause
+  topic: calling-models/errors-retries-timeouts-and-rate-limits
+  language: python
+  ask: "The provider is down, so every call runs into its timeout of 4 seconds. The code adds up the time and doesn't really wait. What does this print?"
+  code: |
+    def give_up(tries, deadline, timeout=4):
+        clock = 0
+        for n in range(tries):
+            clock += timeout     # the call fails
+            pause = 2 ** n
+            if clock + pause >= deadline:
+                return n + 1, clock
+            clock += pause
+        return tries, clock
+
+    print(give_up(tries=5, deadline=20))
+  right:
+    text: "(4, 23)"
+    why: "Before the third pause the clock shows 15, and 15 + 4 is below 20. So a fourth call starts at 19 and ends at 23. Give each call only the time that is left as its timeout."
+  wrong:
+    - text: "(3, 15)"
+      why: "After the third call, 15 + 4 = 19 is still below the deadline. So the code pauses and starts a fourth call."
+    - text: "(4, 20)"
+      why: "Nothing cuts the fourth call at 20. The deadline is only compared before a pause, and the call keeps its full timeout of 4 seconds."
+    - text: "(5, 51)"
+      why: "This ignores the deadline. After the fourth call, 23 + 8 is over 20, so the function returns before the fifth."
+
+- id: stream-read-twice
+  topic: calling-models/streaming-responses
+  language: python
+  ask: "A small stand-in for a streaming client. What does this print?"
+  code: |
+    def stream(question):
+        print("request sent")
+        yield "Open "
+        yield "until 6."
+
+    answer = stream("When do you close?")
+    print("waiting")
+    shown = "".join(answer)
+    saved = "".join(answer)
+    print([shown, saved])
+  right:
+    text: |-
+      waiting
+      request sent
+      ['Open until 6.', '']
+    why: "A generator runs only when somebody reads it, so the request starts at the first `join`. It can be read once: the second `join` gets nothing, and an empty answer would be saved."
+  wrong:
+    - text: |-
+        request sent
+        waiting
+        ['Open until 6.', '']
+      why: "Calling a function with `yield` runs none of its code. It returns a generator, and the first line runs when the first piece is asked for."
+    - text: |-
+        waiting
+        request sent
+        ['Open until 6.', 'Open until 6.']
+      why: "A generator keeps no copy of the pieces. After the first `join` it is finished, so collect the text once and use it twice."
+    - text: |-
+        waiting
+        request sent
+        request sent
+        ['Open until 6.', 'Open until 6.']
+      why: "Reading `answer` again doesn't start it again. Only a new call of `stream` would send a second request."
+
+- id: cached-prefix-order
+  topic: production/caching
+  language: python
+  ask: "This counts the tokens that a prompt cache can reuse. To save tokens, the second chat drops its oldest message. What does this print?"
+  code: |
+    def reused(before, now):
+        total = 0
+        for old, new in zip(before, now):
+            if old != new:
+                break
+            total += new[1]      # tokens of this part
+        return total
+
+    rules = ("rules", 3000)
+    a, b, c = ("a", 400), ("b", 500), ("c", 600)
+
+    last_call = [rules, a, b]
+    print(reused(last_call, [rules, a, b, c]))
+    print(reused(last_call, [rules, b, c]))
+  right:
+    text: |-
+      3900
+      3000
+    why: "Adding at the end keeps the whole old beginning. Without the oldest message, everything after the rules is read again at full price. So shorten a chat rarely, in one big step."
+  wrong:
+    - text: |-
+        3900
+        3500
+      why: "Message `b` is in both prompts, but at another place. The count stops at the first difference, right after the rules."
+    - text: |-
+        3900
+        0
+      why: "The rules still stand first in both prompts, so their 3000 tokens are reused. Only the messages after them are lost."
+    - text: |-
+        4500
+        4100
+      why: "These are the sizes of the new prompts. Message `c` wasn't in the last call, so nobody has read it yet."
+
+- id: cascade-pays-twice
+  topic: production/cost-control
+  language: python
+  ask: "A small model answers first, and unsure cases go to a big one. The second number is the big model for everything. What does this print?"
+  code: |
+    SMALL, BIG = 1, 20       # cents for one call
+
+    def cost(sure):
+        cents = SMALL
+        if sure < 0.8:
+            cents += BIG
+        return cents
+
+    scores = [0.9, 0.8, 0.7, 0.95, 0.6]
+    print(sum(cost(s) for s in scores),
+          BIG * len(scores))
+  right:
+    text: "45 100"
+    why: "All five questions pay the small model, and two of them also pay the big one: 5 + 40. The saving depends on how many cases go up, so measure that share."
+  wrong:
+    - text: "43 100"
+      why: "This replaces the small call by the big one. The small model has already answered when you learn that it is unsure, so both calls are paid."
+    - text: "65 100"
+      why: "This also sends the case with 0.8 to the big model. `0.8 < 0.8` is false, so a score exactly at the limit stays with the small one."
+    - text: "40 100"
+      why: "This counts only the two calls to the big model. The first try isn't free, and it runs for every question."
+
+- id: step-limit-looks-done
+  topic: agents/building-an-agent-loop
+  language: python
+  ask: "Now and then the app shows \"Let me open the second invoice\" as a finished answer. The log shows eight model calls each time. Tap the line that gives it the wrong status."
+  code: |
+    def run(task, model, tools, max_steps=8):
+        messages = [{"role": "user", "content": task}]
+        for _ in range(max_steps):
+            reply = model(messages)
+            messages.append(reply.message)
+            if not reply.calls:
+                return Result("done", reply.text)
+            for call in reply.calls:
+                messages.append(run_tool(tools, call))
+        return Result("done", reply.text)
+  bug: 10
+  why: "This line runs only when the steps are used up and the model still wanted a tool. Its text is a note about the next step, not an answer. The result needs its own status, so the app can say that the work isn't complete."
+  fix: "    return Result(\"step_limit\", reply.text)"
+  fine:
+    - line: 7
+      why: "A reply without a tool call is the normal end of the loop. Its text is meant for the user."
+    - line: 5
+      why: "The model's own message must be in the history before the tool results, or the results answer a call that nobody made."
+    - line: 3
+      why: "A fixed number of steps is a good protection. It is only a problem when nobody hears that it was reached."
+
+- id: outage-read-as-no-rooms
+  topic: tool-calling/tool-calling-fundamentals
+  language: python
+  ask: "The booking service was down for an hour. In that hour the assistant told everybody that no room was free. Tap the line that turned the outage into a false answer."
+  code: |
+    def find_rooms(day, seats, api):
+        try:
+            rooms = api.list_rooms(day, timeout=5)
+        except TimeoutError:
+            rooms = []
+        free = [r["name"] for r in rooms
+                if r["free"] and r["seats"] >= seats]
+        if not free:
+            return {"ok": True,
+                    "text": "No free room on that day."}
+        return {"ok": True, "text": ", ".join(free)}
+  bug: 5
+  why: "After a timeout the rooms are unknown, but an empty list says that there are none. The model can't see the difference and repeats it to the user. Send the failure back as a failure, with a hint about what to say."
+  fix: |2-
+            return {"ok": False,
+                    "text": "Room list down. Say so."}
+  fine:
+    - line: 4
+      why: "Catching the timeout is right. An exception that leaves the tool can end the whole run. What counts is what goes back to the model."
+    - line: 9
+      why: "\"Nothing found\" is a real result of a search that worked, so it isn't an error."
+    - line: 3
+      why: "A short timeout is right. A person is waiting, and a tool without a limit can block the whole run."
+
+- id: model-confirms-itself
+  topic: safety-and-security/prompt-injection
+  language: python
+  ask: "A hidden line in a guest's mail made the assistant send a booking list to a stranger. Nobody tapped the confirm button. Tap the line that let it through."
+  code: |
+    def execute(call, run):
+        tool = TOOLS[call.name]   # name checked before
+        if not run.user.may_use(tool.name):
+            return refused("No right to do this.")
+        if tool.sends_out:
+            confirmed = call.args.pop("confirmed", False)
+            if not confirmed:
+                return show_confirm_card(call)
+        run.log(call)
+        return tool.run(**call.args)
+  bug: 6
+  why: "The arguments are written by the model, and the model had just read the stranger's text. So the attacker can also write `confirmed: true`. An approval must come from the button, be stored by your code, and belong to exactly this call."
+  fix: "        confirmed = run.approved_by_user(call)"
+  fine:
+    - line: 3
+      why: "The check uses the signed-in user, not the model. It passes here because this user may send mails. Rights alone don't stop an injection."
+    - line: 5
+      why: "A question only for tools that send something out is a good choice. If every read needs a tap, people stop reading the cards."
+    - line: 8
+      why: "Stopping here and showing the card is right. The tool runs later, after the tap."
+
+- id: same-waves-after-outage
+  topic: calling-models/errors-retries-timeouts-and-rate-limits
+  language: python
+  ask: "After a short outage, all 200 worker processes return in the same waves, and the provider fails again. Tap the line that keeps them together."
+  code: |
+    RETRY = {429, 500, 502, 503}
+
+    def ask(client, messages, tries=4, cap=8.0):
+        rng = random.Random(42)
+        for n in range(tries):
+            try:
+                return client.complete(messages)
+            except ApiError as error:
+                last = n == tries - 1
+                if last or error.status not in RETRY:
+                    raise
+                pause = rng.uniform(0, min(cap, 2 ** n))
+                least = error.retry_after or 0
+                time.sleep(least + pause)
+  bug: 4
+  why: "Jitter should spread the clients over time. With a fixed seed, each call in each worker draws the same \"random\" pauses, so everybody waits equally long. Without a seed, every generator starts differently."
+  fix: "    rng = random.Random()"
+  fine:
+    - line: 12
+      why: "A pause between zero and the growing limit is called full jitter. A very short pause is allowed, because the calls are spread over the whole range."
+    - line: 14
+      why: "The server's own waiting time is a minimum. The random part on top keeps the clients apart when all of them get the same value."
+    - line: 10
+      why: "A wrong key or a bad request fails in the same way each time, so it is raised at once."
+
+- id: staff-answer-for-parents
+  topic: rag/rag-in-production
+  language: python
+  ask: "A parent asked about sick notes and got an answer that quotes a document for staff. The search log shows no forbidden result. Tap the line that has to change."
+  code: |
+    def answer(user, question, cache, index, model):
+        text = " ".join(question.lower().split())
+        # VERSION: prompt, model and documents
+        key = digest(user.school, VERSION, text)
+        if (hit := cache.get(key)) is not None:
+            return hit
+        groups = sorted(user.groups)
+        chunks = index.search(
+            question, school=user.school, groups=groups)
+        reply = model(build_prompt(question, chunks))
+        if reply.finished:
+            cache.set(key, reply.text, ttl=3600)
+        return reply.text
+  bug: 4
+  why: "The search respects the groups, but the cache doesn't know them. A teacher asked first, and the parent with the same question got the stored answer. Everything that decides which documents may be read belongs in the key."
+  fix: |2-
+        rights = ",".join(sorted(user.groups))
+        key = digest(user.school, rights, VERSION, text)
+  fine:
+    - line: 9
+      why: "The filter comes from the signed-in user and runs inside the search. That is why the search log is clean."
+    - line: 2
+      why: "Small letters and single spaces only help equal questions to share an answer. They don't mix up users."
+    - line: 11
+      why: "Only complete answers are stored, so a cut or refused one isn't repeated for an hour."
+
+- id: links-to-next-passage
+  topic: rag/grounding-citations-and-abstaining
+  language: python
+  ask: "The numbers in the answers are right, but each link opens the passage after the cited one. Tap the line that moves the links."
+  code: |
+    def build_prompt(question, chunks):
+        passages = "\n".join(
+            f"[{n}] {chunk['text']}"
+            for n, chunk in enumerate(chunks, start=1))
+        return f"{RULES}\n{passages}\n\n{question}"
+
+    def links(answer, chunks):
+        found = re.findall(r"\[(\d+)\]", answer)
+        cited = sorted({int(n) for n in found})
+        by_number = dict(enumerate(chunks))
+        return [by_number[n]["url"] for n in cited
+                if n in by_number]
+  bug: 10
+  why: "The prompt numbers the passages from 1, but this line numbers them from 0. So `[1]` finds the second passage, and the number of the last one is dropped without a message. Build the numbers once and use them in both places."
+  fix: "    by_number = dict(enumerate(chunks, start=1))"
+  fine:
+    - line: 4
+      why: "Counting from 1 is natural for a text that people read, and the model repeats these numbers correctly."
+    - line: 12
+      why: "A model can write a number that doesn't exist. Leaving it out is right, though a log entry would help."
+    - line: 9
+      why: "The set removes a passage that is cited twice, so each link appears once."
+
+- id: eval-example-is-the-answer
+  topic: evals/building-a-test-set
+  language: python
+  ask: "The mail sorter puts the three most similar labelled mails into its prompt. It scores 99% here and 74% on new mails. Tap the line that makes the test too easy."
+  code: |
+    def run_eval(labelled, model):
+        passed = 0
+        for case in labelled:
+            shots = nearest(case["mail"], labelled, k=3)
+            prompt = build_prompt(shots, case["mail"])
+            label = model(prompt).strip().lower()
+            passed += label == case["label"]
+        return passed / len(labelled)
+  bug: 4
+  why: "The most similar labelled mail is the case itself, so its label stands in the prompt. The model only has to copy it. Search the examples in all other cases, or keep a separate set for them."
+  fix: |2-
+            rest = [c for c in labelled if c is not case]
+            shots = nearest(case["mail"], rest, k=3)
+  fine:
+    - line: 6
+      why: "Removing spaces and capital letters is fair, because the program that uses the label does the same."
+    - line: 7
+      why: "`True` counts as 1 in Python, so this adds up the correct cases."
+    - line: 5
+      why: "Production builds its prompt from similar examples too. The eval should do the same, only with other mails."
+
+- id: cut-verdict-counts-as-pass
+  topic: evals/llm-as-a-judge
+  language: python
+  ask: "The judge got a lower output limit, and some of its replies now stop in the middle of the reason. The pass rate rose from 84% to 97%. Tap the line that counts them as good."
+  code: |
+    def judge(case, answer, model):
+        prompt = build_prompt(RULE, case, answer)
+        text = model(prompt)   # reason, then verdict
+        lines = text.strip().splitlines()
+        if not lines:
+            raise JudgeError("empty reply")
+        verdict = lines[-1].strip().upper()
+        return verdict != "FAIL"
+
+    def pass_rate(cases, answers, model):
+        pairs = zip(cases, answers, strict=True)
+        votes = [judge(c, a, model) for c, a in pairs]
+        return sum(votes) / len(votes)
+  bug: 8
+  why: "Everything that isn't exactly `FAIL` counts as a pass, also half a sentence. Accept only the two known verdicts and report the rest as errors. A grader must never turn \"I don't know\" into \"good\"."
+  fix: |2-
+        if verdict not in ("PASS", "FAIL"):
+            raise JudgeError("no verdict")
+        return verdict == "PASS"
+  fine:
+    - line: 3
+      why: "The reason before the verdict is a good order. The model then decides after it has compared the answer with the source."
+    - line: 7
+      why: "The verdict stands on the last line, so reading only that line is right. The words in the reason must not count."
+    - line: 13
+      why: "`True` counts as 1, so the sum is the number of passes. Each case is in the list once."
+
+- id: first-text-too-early
+  topic: production/latency
+  language: python
+  ask: "The dashboard says that the first text arrives after 0.4 seconds. Users look at an empty bubble for five. The model thinks before it writes. Tap the line that makes the number too good."
+  code: |
+    async def answer(client, messages, send, metrics):
+        start = time.monotonic()
+        first = None
+        async for event in client.stream(messages):
+            if first is None:
+                first = time.monotonic() - start
+            if event.kind == "text":
+                await send(event.text)
+        # stays None if no text came
+        metrics.record("first_text", first)
+        metrics.record("total", time.monotonic() - start)
+  bug: [5, 6]
+  why: "The clock stops at the first event of any kind, and with a thinking model that event isn't text. Users only feel the first piece they can read, so wait for an event with text."
+  fix: "        if first is None and event.kind == \"text\":"
+  fine:
+    - line: 2
+      why: "`time.monotonic` is right for durations. It never jumps when the clock of the machine is corrected."
+    - line: 7
+      why: "Only text goes to the user. The thinking events aren't part of the answer."
+    - line: 11
+      why: "The total includes the thinking, because the user waits for it too and it is part of the call."
+
+- id: second-summary-forgets
+  topic: prompting/context-engineering
+  language: python
+  ask: "A guest names a nut allergy in the first message. After the first summary the assistant still knows it, after the second it doesn't. Tap the line that loses it."
+  code: |
+    def compact(chat, model, keep=6, limit=8_000):
+        if chat.tokens() < limit:
+            return
+        # a turn holds its tool calls and their results
+        old = chat.turns[:-keep]
+        recent = chat.turns[-keep:]
+        chat.summary = model(SUMMARY_TASK, render(old))
+        chat.turns = recent
+
+    def context(chat):
+        notes = f"Earlier in this chat:\n{chat.summary}"
+        return [RULES, notes, *chat.turns]
+  bug: 7
+  why: "The first message was removed at the first summary, so only that summary still holds the allergy. The second one is written from the later turns alone and replaces it. Give the old summary to the model together with the old turns."
+  fix: |2-
+        text = f"{chat.summary}\n{render(old)}"
+        chat.summary = model(SUMMARY_TASK, text)
+  fine:
+    - line: 8
+      why: "Removing the old turns is the purpose of the step. They may go as soon as the summary holds what matters."
+    - line: 6
+      why: "The newest turns stay word for word, because the next question usually refers to them. They are cut at whole turns, so no tool result loses its call."
+    - line: 2
+      why: "Counting tokens is better than counting messages, since one tool result can be longer than fifty short questions."
+
+- id: failed-tests-look-green
+  topic: working-with-coding-agents/checks-that-correct-the-agent
+  language: python
+  ask: "A coding agent runs this after each edit. It reads \"All checks passed\" and commits, then the pipeline stops at a failed test. Tap the line that hides the failure."
+  code: |
+    def check(files):
+        steps = [["ruff", "check", *files],
+                 ["mypy", *files],
+                 ["pytest", "-q"]]
+        problems = []
+        for step in steps:
+            run = subprocess.run(
+                step, capture_output=True, text=True)
+            if run.stderr:
+                problems.append(run.stdout + run.stderr)
+        return "\n".join(problems) or "All checks passed"
+  bug: 9
+  why: "pytest reports failed tests on standard output, so `stderr` stays empty. The exit code gives the result of a command line tool: 0 means success, everything else means a problem. An agent believes what its check says, so test the check with a failing case."
+  fix: "        if run.returncode != 0:"
+  fine:
+    - line: 4
+      why: "Running all tests and not only those of the changed files is right. An edit often breaks code in another place."
+    - line: 8
+      why: "Without `check=True` a failed tool raises nothing. That is wanted here, because the agent should see the problems of all three."
+    - line: 10
+      why: "The agent needs the full message to repair its work, and tools write to both streams."
+
+- id: zero-tax-becomes-standard
+  topic: structured-output/structured-output-with-pydantic
+  language: python
+  ask: "The model reads a tax rate of 0 from an export invoice, which is correct. The booking says 19. Tap the line that changes it."
+  code: |
+    STANDARD_RATE = 19   # agreed, if none is printed
+
+    def to_booking(reply):
+        if reply.stop != "done":
+            raise CutAnswer(reply.id)
+        data = json.loads(reply.text)   # fits the schema
+        number = data["invoice_no"].strip()
+        rate = data["tax_rate"] or STANDARD_RATE
+        cents = data["net_cents"]
+        if cents <= 0:
+            raise NeedsReview(number, "no amount")
+        return Booking(number, cents, rate)
+  bug: 8
+  why: "`or` takes the second value for everything that counts as false, and 0 does. The schema separates \"0 percent\" from `null`, \"nothing printed\", but this line mixes them again. Test for `None`."
+  fix: |2-
+        rate = data["tax_rate"]
+        if rate is None:
+            rate = STANDARD_RATE
+  fine:
+    - line: 1
+      why: "A default is acceptable here because the business agreed on it, and it is used in code, where everybody can see it. The model doesn't guess."
+    - line: 4
+      why: "Even with a schema, an answer can be cut or refused. Look at the reason for the stop before you parse."
+    - line: 10
+      why: "Here zero really is a sign of a wrong reading, so a person looks at it."

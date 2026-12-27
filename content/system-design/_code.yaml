@@ -1,0 +1,431 @@
+# Code questions of the drill. See "Code questions" in docs/content-guide.md.
+- id: second-tap-new-key
+  topic: building-blocks/safe-retries
+  language: typescript
+  ask: "Each `true` is an answer that gets lost on its way to the phone. What does this print?"
+  code: |
+    const paid = new Map<string, number>();
+    let made = 0;
+    function server(key: string, cents: number) {
+      if (!paid.has(key)) paid.set(key, cents);
+      return "paid";
+    }
+    function send(cents: number, lost: boolean[]) {
+      const key = `k${++made}`;
+      for (const gone of lost) {
+        const answer = server(key, cents);
+        if (!gone) return answer;
+      }
+      return "unknown";
+    }
+    send(2000, [true, true]);
+    send(2000, [true, false]); // the user taps again
+    console.log([...paid.values()].join(" + "));
+  right:
+    text: "2000 + 2000"
+    why: "The key is made once per tap, so it only protects the tries inside one tap. The second tap brings a new key, and the server sees a second payment."
+  wrong:
+    - text: "2000"
+      why: "The server only recognises a repeat by its key. For this result, the second tap would have to join the first payment and use `k1` again."
+    - text: "2000 + 2000 + 2000 + 2000"
+      why: "The server is called four times, but the two tries of one tap share a key. The second try changes nothing."
+    - text: "2000 + 2000 + 2000"
+      why: "A lost answer doesn't mean that the work was undone, and it doesn't add work either. What counts is the number of different keys."
+
+- id: fast-clock-wins
+  topic: the-method/the-45-minute-method
+  language: typescript
+  ask: "Two edits of one title reach the server in this order. What does this print?"
+  code: |
+    const edits = [
+      { text: "Ben: 12:30", clock: "10:07", base: 1 },
+      { text: "Ana: 13:00", clock: "10:04", base: 2 },
+    ];
+    let one = { text: "Lunch?", clock: "10:00" };
+    let two = { text: "Lunch?", version: 1 };
+    for (const { text, clock, base } of edits) {
+      if (clock > one.clock) one = { text, clock };
+      if (base === two.version)
+        two = { text, version: base + 1 };
+    }
+    console.log(one.text);
+    console.log(two.text);
+  right:
+    text: |-
+      Ben: 12:30
+      Ana: 13:00
+    why: "Ana's `base: 2` shows that she had seen Ben's edit, so hers is the later one. Ben's phone clock is fast, and the rule with clocks drops her edit without an error."
+  wrong:
+    - text: |-
+        Ana: 13:00
+        Ana: 13:00
+      why: "The first rule doesn't look at the order of arrival. It compares phone clocks, and `10:04` isn't later than `10:07`."
+    - text: |-
+        Ben: 12:30
+        Ben: 12:30
+      why: "The second rule never reads the clock. After Ben's edit the version is 2, and Ana's edit is based on 2, so it's accepted."
+    - text: |-
+        Ana: 13:00
+        Ben: 12:30
+      why: "This has the two rules the wrong way round. The clock rule keeps Ben's edit, and the version rule accepts both edits, one after the other."
+
+- id: cursor-with-equal-times
+  topic: building-blocks/api-design
+  language: sql
+  ask: "Page 1 showed the posts 5 and 4, newest first. The app now asks for page 2. Which ids does the query return?"
+  code: |
+    CREATE TABLE posts (
+      id      int PRIMARY KEY,
+      sent_at text NOT NULL
+    );
+    INSERT INTO posts VALUES
+      (1, '10:00'), (2, '10:01'), (3, '10:01'),
+      (4, '10:01'), (5, '10:02');
+
+    -- The last post on page 1 was sent at 10:01.
+    SELECT id FROM posts
+    WHERE sent_at < '10:01'
+    ORDER BY sent_at DESC, id DESC
+    LIMIT 2;
+  right:
+    text: "1"
+    why: "The posts 2 and 3 have the same time as post 4, so \"before 10:01\" skips them, and nobody ever sees them. The cursor needs the id too: `(sent_at, id) < ('10:01', 4)`."
+  wrong:
+    - text: |-
+        3
+        2
+      why: "This is the right page 2, but the query can't find it. The id is used for sorting only, not in the `WHERE`."
+    - text: |-
+        4
+        3
+      why: "That is what `<=` would give: post 4 again, and then post 3. The query asks for strictly earlier times."
+    - text: "No rows"
+      why: "Post 1 was sent at 10:00, so it passes the condition. A half empty page is the only sign that something was skipped."
+
+- id: count-events-not-batches
+  topic: more-cases/analytics-sdk
+  language: python
+  ask: "The answer to the first batch is lost, so the phone sends its events again. What does this print?"
+  code: |
+    batches, events = set(), set()
+    first = second = 0
+
+    def receive(batch_id, items):
+        global first, second
+        if batch_id not in batches:
+            batches.add(batch_id)
+            first += len(items)
+        second += len(set(items) - events)
+        events.update(items)
+
+    waiting = ["e1", "e2"]
+    receive("b1", waiting)
+    waiting.append("e3")  # the user taps something
+    receive("b2", waiting)
+    print(first, second)
+  right:
+    text: "5 3"
+    why: "The second batch has a new id, but it holds two events that were already saved. Only the ids of the events show that, so repeats are removed by event and not by batch."
+  wrong:
+    - text: "3 3"
+      why: "The check of the batch id only helps if the same batch comes again. `b2` is new for the server, so all three of its events are added."
+    - text: "5 5"
+      why: "`second` only grows by ids that aren't in `events` yet. In the second batch that is `e3` alone."
+    - text: "2 3"
+      why: "The second batch isn't refused. Its id `b2` was never seen, so `first` grows by three more."
+
+- id: bytes-into-bits
+  topic: building-blocks/estimates
+  language: text
+  ask: "The team rents exactly the line that this estimate asks for. On the first evening, photos load far too slowly. Tap the row that is wrong."
+  code: |
+    Photo app, one normal day
+    People who open the app            2,000,000
+    Photos seen by each person                50
+    Photos sent out                  100,000,000
+    One photo                             100 KB
+    Traffic                                10 TB
+    Seconds in a day, rounded            100,000
+    Average                      100 MB a second
+    Evening peak, 4 times        400 MB a second
+    Line to rent               400 Mbit a second
+    New photos, stored once      1,000,000 a day
+    New files in a year                  36.5 TB
+  bug: 10
+  why: "Files are measured in bytes, lines are sold in bits, and a byte has 8 bits. 400 MB a second needs a line of 3,200 Mbit a second. This line fills up at an eighth of the peak, which is even less than the average."
+  fix: "Line to rent             3,200 Mbit a second"
+  fine:
+    - line: 7
+      why: "A day has 86,400 seconds. Rounding to 100,000 makes the average 14 percent too low, and that never changes a design."
+    - line: 6
+      why: "100 million photos of 100 KB are 10,000,000,000,000 bytes, and that is 10 TB."
+    - line: 12
+      why: "A million photos of 100 KB are 100 GB a day. Times 365, that is 36.5 TB."
+
+- id: sockets-are-not-requests
+  topic: app-and-server-cases/ride-hailing
+  language: text
+  ask: "Each driver's app keeps one socket open to send its position. On the first busy evening, most drivers can't connect. Tap the row where the estimate goes wrong."
+  code: |
+    Drivers online at the peak           200,000
+    One position from each driver      every 4 s
+    Positions                    50,000 a second
+    One position with its frame        200 bytes
+    Incoming data                 10 MB a second
+    Newest position of each driver, in memory
+      200,000 x 200 bytes                  40 MB
+    All positions of one day at this rate
+      10 MB x 100,000 s                     1 TB
+    Open sockets                          50,000
+    Sockets on one gateway                20,000
+    Gateways, rounded up                       3
+  bug: 10
+  why: "A socket stays open between two positions. So the number of sockets is the number of drivers online, 200,000, and not the number of messages in one second. With 20,000 sockets on each, that takes 10 gateways, plus some spare ones."
+  fix: "Open sockets                         200,000"
+  fine:
+    - line: 3
+      why: "200,000 drivers, each one every 4 seconds: a quarter of them sends in any second. That is 50,000."
+    - line: 7
+      why: "The map only needs the newest position, so old ones are replaced. 200,000 times 200 bytes is 40 MB."
+    - line: 12
+      why: "The division is right: 50,000 by 20,000 is 2.5, so 3. The row only repeats the mistake of the number above it."
+
+- id: profile-in-the-cdn
+  topic: building-blocks/caching
+  language: http
+  ask: "The API sits behind a CDN. Ben opens his own profile and sees Ana's name and address for some seconds. This was Ana's request. Tap the line that lets it happen."
+  code: |
+    GET /v1/me HTTP/1.1
+    Host: api.example.com
+    Authorization: Bearer 8f1c77
+    If-None-Match: "v41"
+
+    HTTP/1.1 200 OK
+    Content-Type: application/json
+    Cache-Control: public, max-age=60
+    ETag: "v42"
+
+    {"id": "u_7", "name": "Ana Silva",
+     "address": "Rua Nova 12, Lisbon"}
+  bug: 8
+  why: "`public` allows a shared cache to keep the answer, even for a request with `Authorization`. The path `/v1/me` is the same for everybody, so for a minute the CDN gives Ana's profile to whoever asks."
+  fix: "Cache-Control: private, no-cache"
+  fine:
+    - line: 1
+      why: "A path like `/me` is fine for personal data, as long as no shared cache keeps the answer."
+    - line: 3
+      why: "The token says who is asking. By default a shared cache doesn't keep answers to such requests, but `public` switches that protection off."
+    - line: 6
+      why: "Ana's copy was `v41` and the profile is now `v42`, so a full answer is right. A `304` would leave her with the old one."
+
+- id: cursor-before-changes
+  topic: building-blocks/sync
+  language: typescript
+  ask: "The system sometimes kills the app during a sync. After that, a few notes never reach this phone, however often it syncs. Tap the line that causes it."
+  code: |
+    async function pull(db: LocalDb, api: Api) {
+      let more = true;
+      while (more) {
+        const cursor = await db.readCursor();
+        const page = await api.changesAfter(cursor);
+        await db.saveCursor(page.next);
+        await db.transaction(async (tx) => {
+          for (const change of page.changes) {
+            if (await tx.isUnsent(change.id)) continue;
+            await tx.apply(change);
+          }
+        });
+        more = page.more;
+      }
+    }
+  bug: 6
+  why: "The cursor says \"I have everything up to here\", but the changes aren't saved yet. If the app dies between the two steps, the next sync starts after the lost page. Changes and cursor belong in one transaction."
+  fix: |-
+    // the last step inside the transaction
+    await tx.saveCursor(page.next);
+  fine:
+    - line: 9
+      why: "A note with an unsent edit is left alone on purpose. When the edit is sent, the server's answer settles which version counts."
+    - line: 5
+      why: "If this call fails, nothing has changed on the phone. The next sync asks again with the same cursor."
+    - line: 13
+      why: "The server says if there is another page. Counting the changes of a page instead would be a guess."
+
+- id: receipt-as-event-id
+  topic: building-blocks/queues
+  language: python
+  ask: "After a slow evening, some customers have the points of one order twice. The queue delivers at least once, as promised. Tap the line that has to change."
+  code: |
+    # body: {"id": "ev_9", "customer": "c_7", "points": 5}
+    def handle(queue, db, message):
+        event = json.loads(message.body)
+        with db:  # one transaction
+            is_new = db.execute(
+                "INSERT INTO handled VALUES (?)"
+                " ON CONFLICT DO NOTHING",
+                (message.receipt_handle,)).rowcount
+            if is_new:
+                db.execute(
+                    "INSERT INTO points VALUES (?, ?)",
+                    (event["customer"], event["points"]))
+        queue.delete(message.receipt_handle)
+  bug: 8
+  why: "A receipt handle belongs to one delivery, not to one event. In Amazon SQS, for example, the same message gets a different one each time it's received. So a repeat looks new, and the points are added again. The id of the event stays the same."
+  fix: "            (event[\"id\"],)).rowcount"
+  fine:
+    - line: 7
+      why: "This is the check itself. For a repeat, no row is added, `rowcount` is 0, and the points are skipped."
+    - line: 13
+      why: "Deleting needs the handle of this delivery. And it comes after the commit, so a crash means a repeat and not a lost event."
+    - line: 4
+      why: "The id and the points are saved together or not at all. In two transactions, a crash in between would lose the points or add them twice."
+
+- id: no-answer-is-not-a-no
+  topic: app-and-server-cases/payments-and-wallet
+  language: typescript
+  ask: "On bad networks, a few people pay twice. The server's log shows two payments with different keys, some seconds apart. Tap the line that makes the second one possible."
+  code: |
+    const CLEAR_NO = ["not_enough_money", "over_limit"];
+
+    // The row was saved before the first send.
+    async function settle(row: Row, reply: Reply | null) {
+      const code = reply?.body.code ?? "";
+      if (reply?.status === 201) {
+        await outbox.remove(row.key);
+        return "accepted";
+      }
+      if (reply === null || CLEAR_NO.includes(code)) {
+        await outbox.remove(row.key);
+        return "refused"; // a new tap makes a new key
+      }
+      await outbox.tryAgainLater(row.key);
+      return "checking";
+    }
+  bug: 10
+  why: "No answer means unknown: the money may have moved. This line treats it like a clear no. It throws away the only key that could find the first payment, and the screen invites the person to pay again."
+  fix: "  if (CLEAR_NO.includes(code)) {"
+  fine:
+    - line: 11
+      why: "After a clear no from the server the payment is over, so the row can go."
+    - line: 12
+      why: "After a clear no, a new key is right. The next tap is a new decision, perhaps with a smaller amount."
+    - line: 14
+      why: "A 500 or an unknown code lands here. The same key goes out again later, so the server can recognise it."
+
+- id: keys-forgotten-too-early
+  topic: building-blocks/safe-retries
+  language: sql
+  ask: "People who come back after two days offline sometimes get the same order twice. Both requests carried the same key. Tap the line to change."
+  code: |
+    CREATE TABLE requests (
+      user_id    bigint NOT NULL,
+      key        uuid   NOT NULL,
+      body_hash  text   NOT NULL,
+      status     int,   -- null while it runs
+      answer     jsonb,
+      created_at timestamptz NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, key)
+    );
+
+    -- The app repeats an unanswered order for 7 days.
+    -- This job runs every night:
+    DELETE FROM requests
+    WHERE created_at < now() - interval '1 day';
+  bug: 14
+  why: "The server did the work, the answer was lost, and the phone went offline. Two days later it repeats the request, but the server has already deleted the key and takes it for a new order. The server must remember longer than the phone repeats."
+  fix: "WHERE created_at < now() - interval '8 days';"
+  fine:
+    - line: 8
+      why: "The key only has to be unique for one user. With the user in it, nobody can read an answer by sending somebody else's key."
+    - line: 5
+      why: "The row is there before the work is done. A second copy that arrives meanwhile finds it and hears \"still processing\"."
+    - line: 7
+      why: "The server's clock sets the age, not the phone's. So a phone with a wrong date can't shorten the memory."
+
+- id: ready-before-it-plays
+  topic: building-blocks/storage
+  language: typescript
+  ask: "Followers open a new video and see a spinner for about a minute. Then the same video plays well. Tap the line that shows it to them too early."
+  code: |
+    // The feed lists every video that is "ready".
+    async function finish(userId: string, id: string) {
+      const row = await uploads.find(id);
+      if (row?.ownerId !== userId) return 404;
+      const file = await storage.head(row.objectKey);
+      if (file?.size !== row.promisedSize) return 409;
+      await db.transaction(async (tx) => {
+        const ok = await tx.move(id, "waiting", "ready");
+        if (ok) await tx.outbox.add("make_sizes", id);
+      });
+      return 200;
+    }
+  bug: 8
+  why: "At this moment only the original file is there. The sizes that phones can play are made by the job, about a minute later. The row needs a state in between, and the job sets \"ready\" when it has finished."
+  fix: |-
+        const ok = await tx.move(id,
+          "waiting", "processing");
+  fine:
+    - line: 4
+      why: "A 404 is right for somebody else's upload too. It doesn't tell them that the id exists."
+    - line: 6
+      why: "The API looks at the real object in storage. If a part is missing, the sizes differ, and the phone has to go on uploading."
+    - line: 9
+      why: "The job is written in the same transaction as the state. And if the phone calls twice, `ok` is false the second time, so there is one job."
+
+- id: one-collapse-id-for-all
+  topic: building-blocks/real-time-and-push
+  language: http
+  ask: "Ben writes to Ana, and a minute later her mother does. Ana's iPhone was online, but it only shows the message from her mother. Every push is sent like this one. Tap the line to change."
+  code: |
+    POST /3/device/00fc13adff785122b4ad28809a34 HTTP/2
+    host: api.push.apple.com
+    authorization: bearer eyJhbGciOiJFUzI1NiJ9.eyJpc3
+    apns-topic: com.example.chat
+    apns-push-type: alert
+    apns-priority: 10
+    apns-expiration: 1798710000
+    apns-collapse-id: new_message
+
+    {"aps": {
+       "alert": {"title": "Ben", "body": "Lunch?"},
+       "thread-id": "c_42"},
+     "newest": 918272}
+  bug: 8
+  why: "Pushes with the same collapse id become one notification, so each new message replaces the one before, from any chat. The id has to name the thing that may be replaced, here one message. Then only a repeat of the same push is merged."
+  fix: "apns-collapse-id: m_0193f1c27a10"
+  fine:
+    - line: 12
+      why: "`thread-id` only groups the notifications of one chat on the screen. It never replaces one."
+    - line: 7
+      why: "This is a date in seconds. Until then, Apple may keep the push for a phone that is offline. It doesn't remove one that is already shown."
+    - line: 13
+      why: "The app's own field, outside `aps`. It's a hint: the app compares the number with its cursor and loads what is missing."
+
+- id: read-marker-goes-back
+  topic: app-and-server-cases/chat-app
+  language: sql
+  ask: "In a large group, \"read by 212\" sometimes falls to 205 and climbs again later. Nobody left the group. Tap the line that lets it fall."
+  code: |
+    -- A phone reports: chat $1, member $2, and
+    -- the highest seq on its screen, $3.
+    INSERT INTO reads (chat_id, member_id, seq)
+    VALUES ($1, $2, $3)
+    ON CONFLICT (chat_id, member_id)
+    DO UPDATE SET seq = excluded.seq;
+
+    -- The author $2 opens the message with seq $3.
+    SELECT count(*) AS read_by
+    FROM reads
+    WHERE chat_id = $1
+      AND member_id <> $2
+      AND seq >= $3;
+  bug: 6
+  why: "The last report to arrive wins, even if it's an old one. A late request, a second device or somebody who scrolls up moves the marker back. What was read stays read, so the server keeps the larger number."
+  fix: "DO UPDATE SET seq = greatest(reads.seq, excluded.seq);"
+  fine:
+    - line: 5
+      why: "One row for each member and chat is enough. A row for each message and member would be 500 rows for one message in a group of 500."
+    - line: 13
+      why: "Whoever has read a later message has passed this one too. With `=`, only people who stopped exactly here would count."
+    - line: 12
+      why: "The authors have a marker of their own in this table. They shouldn't count as readers of their own message."

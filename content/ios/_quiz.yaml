@@ -1,0 +1,1873 @@
+# The quick quiz and the checklists of the spoken drill, in the order of _must-know.yaml.
+# See "Quiz questions and checklists" in docs/content-guide.md.
+- memory-management/arc-and-reference-counting: "Explain strong, weak and unowned. When do you use each?"
+  points:
+    - "`strong` keeps the object alive, and it is the default"
+    - "`weak` doesn't keep it alive and becomes `nil` when the object goes away"
+    - "`unowned` doesn't either, but reading it after the object is gone crashes"
+    - "`weak` when the other object can go first, `unowned` only when it can't"
+  ask: "A download closure stored by a long-lived service uses a view controller that the user may close at any time. How should it capture the controller?"
+  right:
+    text: "`weak`, because the controller can be gone before the download ends"
+    why: "The closure doesn't keep the closed screen alive, and `self` is simply `nil` when the result arrives late."
+  wrong:
+    - text: "`unowned`, because the service doesn't own the controller"
+      why: "Not owning it is only half of the rule. The controller can go first here, and reading an `unowned` reference then crashes."
+    - text: "`strong`, because ARC releases it when the download ends"
+      why: "It is released in the end, but the closed screen stays in memory and keeps working until then."
+    - text: "`unowned(unsafe)`, because it skips the runtime check"
+      why: "It skips the check, so a late result reads freed memory: a crash if you are lucky, wrong data if you are not."
+
+- swift-language/value-and-reference-types: "What is the difference between a struct and a class in Swift?"
+  points:
+    - "A struct is copied when you assign or pass it, a class instance is shared by reference"
+    - "Classes add inheritance, `deinit`, identity with `===` and ARC"
+    - "Structs get a memberwise initialiser and need `mutating` to change their properties"
+    - "Independent copies can't race, so structs are the easier choice across threads"
+    - "Struct by default, class for identity, a lifecycle, inheritance or Objective-C"
+  ask: "`let user = User()` is followed by `user.name = \"Ana\"`, and it compiles. `name` is a plain stored `var`. What does that tell you about `User`?"
+  right:
+    text: "It's a class: `let` fixes the reference, not the object behind it"
+    why: "Every other reference to that object sees the new name too. With a struct, `let` freezes the whole value."
+  wrong:
+    - text: "It's a struct: `let` fixes the variable, not the properties inside it"
+      why: "For a struct the variable is the value, properties included, so the compiler refuses the change."
+    - text: "Nothing: `let` works in the same way for structs and classes"
+      why: "The rule is the same, but the effect isn't. A struct variable holds the properties themselves, a class variable holds only a reference."
+    - text: "It's an actor: `let` fixes the reference, and the actor guards the change"
+      why: "An actor's property can't be set from outside, even with `await`. You call a method of the actor that sets it."
+
+- memory-management/retain-cycles-and-leak-debugging: "What is a retain cycle and why doesn't ARC clean it up?"
+  points:
+    - "Objects that hold each other strongly in a loop"
+    - "Each one keeps the next one's count at one or more, so none reaches zero"
+    - "ARC only counts, it never looks for objects that nobody can reach"
+    - "Fix: make one reference `weak` or `unowned`"
+    - "Or break the loop at a known moment, for example by stopping a timer"
+  ask: "A screen and its view model hold each other strongly. The user opens and closes that screen 20 times, and each time you create a new one. What's in memory now?"
+  right:
+    text: "20 screens and 20 view models, and they stay until the app ends"
+    why: "Each pair keeps its own counts above zero. ARC never notices that nobody can reach the pair any more."
+  wrong:
+    - text: "None of them, because nothing in the app can reach them any more"
+      why: "A garbage collector would work like that. ARC only counts references, and each pair still has one on each side."
+    - text: "One screen and one view model, because each new pair replaces the last"
+      why: "Nothing replaces the old pair. Navigation drops its own reference, but the two still hold each other."
+    - text: "Up to 20 of each, until the next memory warning frees them all"
+      why: "A memory warning only calls your code. The system can't free objects that still have strong references."
+
+- concurrency/async-await-and-tasks: "What happens at runtime when an async function reaches an `await`?"
+  points:
+    - "It may not suspend at all, if the result is ready and the executor is the same"
+    - "If it has to wait, the task suspends and the thread is free for other work"
+    - "Locals that are needed later are kept in the task's own memory, not on the thread's stack"
+    - "Later the rest of the function is queued on the right executor"
+    - "It can go on with a different thread, but `@MainActor` code goes back to main"
+  ask: "A background task awaits a server response that takes ten seconds. What does the thread that ran the task do in the meantime?"
+  right:
+    text: "It can run other tasks, because the waiting task has let go of it"
+    why: "The state of the task sits in its own memory. When the response arrives, any thread of the pool can go on with it."
+  wrong:
+    - text: "It sleeps, and the system wakes it when the response arrives"
+      why: "That's how a blocking call or a semaphore works. An `await` that has to wait gives the thread back."
+    - text: "It stays reserved for the task, and the pool adds one for the others"
+      why: "GCD adds threads when blocks are stuck. The pool of Swift concurrency stays at about one thread per core."
+    - text: "It checks again and again whether the response is there"
+      why: "Nobody has to ask. The code that receives the response makes the task ready to run again."
+
+- concurrency/actors-and-isolation: "What problem do actors solve, and how is an actor different from a class protected by a lock?"
+  points:
+    - "Shared state that changes, without data races, and the compiler checks it"
+    - "With a separate lock, nothing checks that every method takes it"
+    - "A lock blocks the thread that waits, an actor suspends the task"
+    - "An actor makes callers async, a lock keeps the API synchronous"
+    - "Other calls can run on the actor at each `await`"
+  ask: "A class guards `items` with an `NSLock`. Somebody adds a method that reads `items` and forgets the lock. Would the same mistake be possible in an actor?"
+  right:
+    text: "No: a method of an actor is protected by default, so there's nothing to forget"
+    why: "If code outside the actor tries to read `items` without `await`, the compiler refuses it."
+  wrong:
+    - text: "Yes: inside the actor you still have to write `await` before each read"
+      why: "Inside the actor you're already isolated, so you read `items` directly. `await` is for callers from outside."
+    - text: "Yes: the actor protects only its async methods, and this one isn't async"
+      why: "Synchronous methods of an actor are isolated too. Callers from outside have to `await` them."
+    - text: "No: an actor puts a small lock around each of its stored properties"
+      why: "It protects the whole actor, one piece of work at a time. Locks per property would let two changes mix."
+
+- swiftui/state-and-data-flow: "Explain the `@StateObject` versus `@ObservedObject` bug."
+  points:
+    - "`@ObservedObject var model = Model()` creates a new model each time the view struct is created"
+    - "That happens whenever the parent's `body` runs, so state is lost and work in `init` starts again"
+    - "`@StateObject` creates the object once per view identity and then reuses it"
+    - "The view that creates the object uses `@StateObject`, a view that receives it uses `@ObservedObject`"
+    - "With `@Observable` it's `@State` for the owner, and a plain property or `@Bindable` for the others"
+  ask: "A timer view declares `@ObservedObject var model = TimerModel()`. It counts correctly, but now and then it jumps back to zero while it's on screen. What causes the jump?"
+  right:
+    text: "The parent's `body` ran again and created the timer view with a new model"
+    why: "`@ObservedObject` doesn't keep the object for the view. `@StateObject` creates it once and holds it for the view's identity."
+  wrong:
+    - text: "The timer view's own `body` ran again and created a new model"
+      why: "Running `body` doesn't run the view's own property initialisers. They run when the parent creates the struct again."
+    - text: "Nothing held the model strongly, so ARC released it between two updates"
+      why: "The wrapper holds the model strongly while the view struct exists. The model is replaced by a new one, not lost to ARC."
+    - text: "The model published from a background thread, and SwiftUI dropped its state"
+      why: "Publishing from a background thread gives a runtime warning and unsafe updates. It doesn't create a new model."
+
+- concurrency/gcd-queues-and-qos: "Explain sync versus async and the four combinations with serial and concurrent queues."
+  points:
+    - "`async` returns at once, `sync` waits until the block has run"
+    - "Serial plus `async`: one at a time, in order, and the caller goes on"
+    - "Serial plus `sync`: works like a lock, good for reading protected state"
+    - "Concurrent plus `async`: blocks start in order, but can end in any order"
+    - "Concurrent plus `sync`: the caller waits only for its own block and barriers before it"
+  ask: "The main thread calls `cacheQueue.sync { ... }` on your own serial queue. On which thread does the block usually run?"
+  right:
+    text: "On the main thread, which runs it itself once the blocks ahead of it are done"
+    why: "The caller is waiting anyway, so GCD saves a change of thread. `sync` means \"don't return until it has run on that queue\"."
+  wrong:
+    - text: "On the thread that belongs to the queue, while main waits for it"
+      why: "A queue doesn't own a thread. It's an order of work, and GCD picks the thread."
+    - text: "On a worker thread, while the main thread goes on with its own work"
+      why: "Going on with other work is what `async` does. With `sync` the main thread is blocked until the block has run."
+    - text: "On the main thread, but only in the next turn of its run loop"
+      why: "That's `DispatchQueue.main.async`. Here the block has already run when `sync` returns."
+
+- swift-language/closures-and-functions: "What is the difference between escaping and non-escaping closures, and why is non-escaping the default?"
+  points:
+    - "A non-escaping closure has finished before the function returns"
+    - "An escaping one may run later, because it's stored or passed to async work"
+    - "Non-escaping is cheaper: its context can live on the stack"
+    - "Non-escaping is safer: no retain cycle, no explicit `self`, `inout` captures allowed"
+    - "Optional closure parameters are escaping without the keyword"
+  ask: "Four functions each take a closure. In which one do you have to write `@escaping` yourself?"
+  right:
+    text: "It takes a plain closure, and calls it inside `DispatchQueue.main.async`"
+    why: "The block runs after the function has returned, and it carries the closure with it."
+  wrong:
+    - text: "It takes an optional closure, `done: (() -> Void)?`, and stores it"
+      why: "It does escape, but an optional closure is always escaping. Writing `@escaping` there is a compile error."
+    - text: "It calls a throwing closure for each item in a loop, and rethrows its error"
+      why: "The closure runs many times, but always before the function returns. Throwing has nothing to do with escaping."
+    - text: "It calls the closure once, and that closure uses `self` of the caller"
+      why: "What a closure captures doesn't matter here. Only a closure that can outlive the call is escaping."
+
+- uikit/view-controller-lifecycle-and-containment: "List the view controller lifecycle callbacks in order for a controller that is pushed and later popped."
+  points:
+    - "`init`, then `loadView` and `viewDidLoad` when `view` is first read"
+    - "`viewWillAppear`, then `viewIsAppearing` once the view is in the window"
+    - "The layout callbacks, maybe several times, then `viewDidAppear`"
+    - "On pop: `viewWillDisappear`, `viewDidDisappear`, `deinit`"
+    - "No `deinit` after a pop means that something still holds the controller"
+  ask: "Before a screen becomes visible, you need the real width of its root view, exactly once per appearance. Which callback do you use?"
+  right:
+    text: "`viewIsAppearing`, which runs when the view is in the window"
+    why: "Size and traits of the root view are final at that point, and nothing is on the screen yet. It works back to iOS 13."
+  wrong:
+    - text: "`viewWillAppear`, which runs after the first layout of the view"
+      why: "It runs once per appearance, but before the view joins the window and is laid out. The width may still be wrong."
+    - text: "`viewDidLayoutSubviews`, which runs once when the layout is done"
+      why: "The width is right there, but it runs again at each layout: rotation, keyboard, a sheet that changes its size."
+    - text: "`viewDidLoad`, which runs when the view has its final size"
+      why: "It runs once in the controller's life, before the view is in any window. The size there is only a first guess."
+
+- senior-behavioral/behavioral-star: "Opening: Tell me about yourself."
+  points:
+    - "Present first: your role, your years of experience and your main skills"
+    - "One recent result with a number"
+    - "One fact that shows leadership, such as mentoring or running releases"
+    - "One sentence about an earlier job, not the whole history"
+    - "Why this role is the next step, and all of it in two minutes at most"
+
+- architecture-patterns/mvc-mvp-and-mvvm: "What belongs in a view model and what does not?"
+  points:
+    - "In: the screen's state, best as an enum, and values that are ready to show"
+    - "In: user actions as methods, input checks and calls to repositories"
+    - "Out: UIKit types such as `UIColor` and `UIImage`"
+    - "Out: networking, caching, and business rules that several screens share"
+    - "The test: can I create it with fakes and check its state without a window?"
+  ask: "You review the view model of an order screen. Which of these members would you ask your colleague to move out?"
+  right:
+    text: "`statusColor: UIColor`, which the label uses directly"
+    why: "Colours belong to the view. The view model offers a meaning, such as `status = .delayed`, and the view picks the colour."
+  wrong:
+    - text: "`totalText: String`, which has the currency already formatted"
+      why: "Values that are ready to show are the view model's job. It's plain text and easy to check in a test."
+    - text: "`state: State`, an enum with loading, empty, failed and loaded"
+      why: "This is the core of a good view model. One enum also makes impossible combinations impossible."
+    - text: "`canSubmit: Bool`, which checks that the address isn't empty"
+      why: "Simple input checks for one screen belong here. A rule that several screens share would go into a use case."
+
+- system-design/system-design-framework: "Which clarifying questions change an iOS architecture the most?"
+  points:
+    - "Which action matters most to the business, because it needs the strongest guarantees"
+    - "The minimum iOS version, because it decides which frameworks you can use"
+    - "Which surfaces exist: widgets, Watch, iPad, extensions"
+    - "Whether it works offline, for how long, and how fresh the data must be"
+    - "Existing UIKit or Objective-C code, and limits such as payments or health data"
+  ask: "You ask about surfaces, and the interviewer says that a widget must show the user's next trip. Where do you put the trip data in your design?"
+  right:
+    text: "In an App Group container, because the widget is a process of its own"
+    why: "App and widget each have their own sandbox. The App Group is the place that both can open, and the app then reloads the widget."
+  wrong:
+    - text: "In the app's `Documents` folder, because the widget belongs to the app"
+      why: "The widget is shipped with the app, but it has another sandbox. It can't open the app's `Documents` folder."
+    - text: "In `UserDefaults.standard`, because an app and its widget share it"
+      why: "The app and its extension each have their own `standard`. Sharing needs `UserDefaults(suiteName:)` with an App Group."
+    - text: "In a shared view model, because the widget runs inside the app"
+      why: "The widget extension runs without the app, often when the app isn't in memory at all. They share no objects."
+
+- concurrency/actors-and-isolation: "What is actor reentrancy, why did Swift choose it, and what bug does it cause?"
+  points:
+    - "At an `await`, the actor can run other calls before the first one goes on"
+    - "Without it, two actors that wait for each other would be stuck"
+    - "What you read before the `await` can be out of date after it"
+    - "Typical bug: check, `await`, then change"
+    - "Fix: no `await` between check and change, check again, or store the running task"
+  ask: "An image cache is an actor. Its method checks the cache, awaits the download and then stores the image. Two cells ask for the same new URL at the same moment. What happens?"
+  right:
+    text: "Both download it: the second call gets in while the first one waits"
+    why: "The `await` opens the actor for other calls, and the cache is still empty. Store the running `Task`, so that the second call joins it."
+  wrong:
+    - text: "The second call waits until the first has stored the image, and then finds it"
+      why: "An actor runs one piece of code at a time, but not one whole method at a time. At the `await` the next call gets in."
+    - text: "The app hangs: the second call waits for the actor, and the actor for the download"
+      why: "Swift lets other calls in at an `await` exactly to prevent this. A method that waits doesn't block its actor."
+    - text: "It doesn't compile: the cache can't be used on both sides of an `await`"
+      why: "The compiler finds data races, and there's none here. It doesn't warn you that the check may be out of date."
+
+- swift-language/closures-and-functions: "When do you need `[weak self]`, and when is `[unowned self]` acceptable?"
+  points:
+    - "Needed when `self` keeps the closure, directly or through something it owns"
+    - "Then `self` owns the closure and the closure owns `self`: a cycle"
+    - "Not needed for non-escaping closures, or one-shot blocks that are released after they run"
+    - "`unowned` only when the closure can't outlive `self`, because a late call crashes"
+    - "`weak` with `guard let self` is the default"
+  ask: "All four closures in this view controller capture `self` strongly. Which one do you change?"
+  right:
+    text: "`viewModel.onChange = { self.reload() }`, on a view model that the controller owns"
+    why: "The controller owns the view model, the view model keeps the closure, and the closure owns the controller. That's a cycle."
+  wrong:
+    - text: "`UIView.animate(withDuration: 0.3) { self.box.alpha = 0 }`, called on each tap"
+      why: "The closure is released after it has run, and nothing that `self` owns keeps it."
+    - text: "`DispatchQueue.main.async { self.reload() }`, called from a background callback"
+      why: "The queue drops the block after it has run. Until then `self` just lives a little longer."
+    - text: "`items.map { self.title(for: $0) }`, called inside `viewDidLoad`"
+      why: "`map` doesn't let its closure escape. It's gone before the line ends."
+
+- swift-language/value-and-reference-types: "How does copy-on-write work, and how would you implement it for your own type?"
+  points:
+    - "Copies share one storage, and the real copy happens only at a write to shared storage"
+    - "The struct wraps a private, reference-counted storage class"
+    - "Every mutating method calls `isKnownUniquelyReferenced(&storage)` first"
+    - "The reference to the storage never leaves the type"
+    - "Rarely written by hand, because the standard collections already do it"
+  ask: "In your copy-on-write struct, a mutating method calls `isKnownUniquelyReferenced(&storage)` and gets `false`. What must it do next?"
+  right:
+    text: "Point `storage` at a fresh copy, and write to that copy"
+    why: "`false` means that another value still uses the old storage. That value keeps it unchanged."
+  wrong:
+    - text: "Write in place, and then give the other owners a copy"
+      why: "You can't reach the other owners, and they would see the change. The value that writes is the one that moves away."
+    - text: "Take a lock, because another thread is using the storage"
+      why: "The check counts references and says nothing about threads. The other owner may be a variable two lines up."
+    - text: "Write in place, because ARC copies the storage when needed"
+      why: "ARC only counts references, it never copies an object. The copy is your job, which is why the check exists."
+
+- swiftui/view-identity-lifetime-and-rendering: "Explain structural identity versus explicit identity."
+  points:
+    - "Structural identity is the position of a view in `body`"
+    - "Each branch of an `if` is a different position, so a different view"
+    - "Explicit identity is an ID that you give: `ForEach` or `.id(_:)`"
+    - "When the identity changes, state is lost and the view starts again"
+    - "Keep the structure stable, and IDs stable and unique"
+  ask: "`if isLarge { Avatar().padding(20) } else { Avatar().padding(8) }`: `Avatar` keeps a counter in `@State`. What happens to the counter when `isLarge` changes?"
+  right:
+    text: "It starts again, because each branch is a view of its own"
+    why: "`Avatar().padding(isLarge ? 20 : 8)` keeps one position in the structure, and with it the counter."
+  wrong:
+    - text: "It stays, because both branches build the same type of view"
+      why: "The type isn't enough. SwiftUI also looks at the position, and the two branches are two positions."
+    - text: "It stays, because `@State` is stored outside of the struct"
+      why: "It is stored outside, but under the identity of the view. A new identity gets new storage."
+    - text: "It starts again, because the parent's `body` was run again"
+      why: "Running the parent's `body` never resets state. It's the change of branch that does it."
+
+- concurrency/gcd-queues-and-qos: "Why does `DispatchQueue.main.sync` from the main thread fail, and what does it do today?"
+  points:
+    - "`sync` blocks the caller until the block has run on that queue"
+    - "Only the main thread runs the main queue, so it would wait for itself"
+    - "Today it crashes at once, older systems just hung"
+    - "The same happens with `sync` to any serial queue that you're already on"
+    - "Use `async`, or change the code so that it never has to wait for main"
+  ask: "A helper updates a label inside `DispatchQueue.main.sync`. It has worked for months. Now the app crashes on exactly that line. What has changed?"
+  right:
+    text: "Somebody calls the helper from the main thread now"
+    why: "Main would wait for a block that only main can run. The system notices this and stops the app instead of letting it hang."
+  wrong:
+    - text: "The main queue is busier now, so `sync` ran into its time limit"
+      why: "`sync` has no time limit. On a busy main queue it just waits longer."
+    - text: "Two threads call the helper at once, and only one `sync` may wait"
+      why: "Any number of threads can wait with `sync`. The main queue takes their blocks one after the other."
+    - text: "The helper is called from a concurrent queue, which can't use `sync`"
+      why: "It can. Calling `main.sync` from a background queue is legal, whether that queue is serial or concurrent."
+
+- memory-management/arc-and-reference-counting: "What is ARC, and how is it different from garbage collection?"
+  points:
+    - "The compiler adds retains and releases, and an object is freed when its strong count is zero"
+    - "ARC frees at a known moment, a garbage collector some time later"
+    - "ARC has no collection pauses and needs less peak memory"
+    - "ARC can't free cycles, a tracing collector can"
+    - "ARC pays a small cost for each reference copy, a collector pays in bursts"
+  ask: "An Android colleague warns you: never close a file in a finaliser, because nobody knows when it runs. Does that hold for `deinit` in Swift?"
+  right:
+    text: "No: `deinit` runs as soon as the last strong reference is gone"
+    why: "There's no collector to wait for, so `deinit` is a normal place to close files or cancel work."
+  wrong:
+    - text: "Yes: ARC collects objects on a background thread when it has time"
+      why: "That describes a garbage collector. ARC frees the object at once, on the thread that let go of it."
+    - text: "Yes: `deinit` runs when the system is short of memory"
+      why: "Memory pressure doesn't trigger it. Only the strong count matters, however much memory is free."
+    - text: "No: `deinit` always runs when the variable goes out of scope"
+      why: "Only if that was the last reference. If something else still holds the object, it lives on."
+
+- architecture-patterns/dependency-injection-and-modularization: "What is dependency injection and why does it matter on iOS?"
+  points:
+    - "An object gets its collaborators from outside, usually through `init`"
+    - "It doesn't create them, and it doesn't reach for globals"
+    - "Tests can pass fakes for the network, the clock or the Keychain"
+    - "Implementations can change per target or environment, such as in a widget"
+    - "The `init` shows what the class needs, and the compiler checks it"
+  ask: "A class has the line `private let api: APIProtocol = APIClient()`. A colleague calls it dependency injection. What is missing?"
+  right:
+    text: "The object has to come from outside the class, for example as an argument of `init`"
+    why: "The class still chooses and creates the real client, so a test can't put a fake in. The protocol alone injects nothing."
+  wrong:
+    - text: "Nothing, because the class only knows the protocol and not the client"
+      why: "It knows the client very well: it creates it in that same line. Using a protocol helps only if somebody else picks the type."
+    - text: "The client has to be registered in a container from a DI framework"
+      why: "A framework is optional. Passing an argument to `init` is complete dependency injection."
+    - text: "The property has to be `lazy`, so that the client is created on first use"
+      why: "That changes when the client is created. The class would still create it by itself."
+
+- concurrency/thread-safety-and-synchronization: "What is the difference between a race condition and a data race?"
+  points:
+    - "Data race: two threads use the same memory at once, one of them writes, nothing orders them"
+    - "Its result is undefined: broken values or crashes"
+    - "Race condition: a logic bug where the result depends on timing"
+    - "An actor stops data races, but not a gap between a check and its action"
+    - "Thread Sanitizer and Swift 6 find data races, race conditions need design"
+  ask: "Two threads set the same plain `Bool` to `true` with no lock. The app works in either order. What do you call this?"
+  right:
+    text: "A data race: two writes to the same memory with nothing to order them"
+    why: "It's undefined behaviour in Swift, even when the logic accepts both orders. Thread Sanitizer reports it."
+  wrong:
+    - text: "A race condition: which thread comes first depends on timing"
+      why: "The timing varies, but the result doesn't. It would be a race condition if the order changed what the app does."
+    - text: "Neither: both threads write the same value, so nothing can go wrong"
+      why: "The rule doesn't look at the value. The compiler may assume that this never happens, so nothing is guaranteed."
+    - text: "Neither: a `Bool` is one byte, so writing it is always atomic"
+      why: "The processor may do it in one step, but Swift doesn't promise that for a plain variable. Use `Atomic<Bool>` or a lock."
+
+- concurrency/sendable-and-swift-6-data-race-safety: "What is `Sendable`, and why is it a marker protocol?"
+  points:
+    - "It marks types that are safe to use from several isolation domains at once"
+    - "It has no methods and nothing at run time, only the compiler uses it"
+    - "So it costs nothing, and you can't test for it with `is`"
+    - "Structs need `Sendable` members, a class must be `final` with immutable state"
+    - "`@unchecked Sendable` turns the check off, and the promise is yours"
+  ask: "You mark a type as `Sendable`, and it compiles without a warning. What's different when the app runs?"
+  right:
+    text: "Nothing, because only the compiler reads it"
+    why: "It has no methods and leaves no trace at run time. All its work is done when the code compiles."
+  wrong:
+    - text: "Each access takes a small lock, so two threads can't meet"
+      why: "`Sendable` adds no protection. It states that the type is already safe, for example because it never changes."
+    - text: "Its values are copied each time they go to another actor"
+      why: "Structs are copied as always, and class instances are shared as always. `Sendable` changes neither."
+    - text: "The app stops when two threads change a value at the same time"
+      why: "That's closer to Thread Sanitizer, which reports data races in test runs. `Sendable` works at compile time."
+
+- networking-data/api-layer-design-and-codable: "Ten requests get a 401 at the same time. How do you refresh the token only once?"
+  points:
+    - "An actor holds the current token and the running refresh as a `Task`"
+    - "A caller that finds a running refresh awaits the same task"
+    - "If the stored token is already newer than the one that failed, use it and don't refresh"
+    - "Each request retries once with the new token"
+    - "Log out only when the auth server rejects the refresh token, not when the network fails"
+  ask: "Ten requests get a 401 and call `refresh()` on an actor. The method awaits the auth server, then saves the new token. The server log shows ten refresh calls. What do you change?"
+  right:
+    text: "Store the refresh as a `Task` in the actor, and let later callers await it"
+    why: "While the first caller waits, the actor lets the others in. They must find the running task there, or each one starts its own."
+  wrong:
+    - text: "Move `refresh()` to the `@MainActor`, because it runs one call at a time"
+      why: "The main actor also lets other calls in at every `await`, exactly like your own actor. You would still see ten calls."
+    - text: "Set `isRefreshing` in the actor, and return at once when it's already true"
+      why: "This stops the extra calls, but nine requests return without a new token and fail again. They have to wait for the result."
+    - text: "Delay each refresh by a random time, so that the first one finishes alone"
+      why: "The other nine still refresh, only a little later. Random delays spread the load on a server, they don't join calls into one."
+
+- testing/mocking-dependency-injection-and-async-tests: "What makes code testable, and how do you introduce seams into legacy code?"
+  points:
+    - "A test can control everything outside the logic: time, random values, network, global state"
+    - "These come in through seams, usually parameters of `init`"
+    - "First step in old code: an `init` parameter with the singleton as its default value"
+    - "Then a small protocol or closure with only the methods this class uses"
+    - "Write tests for the current behaviour before you change it"
+  ask: "An old class calls `APIClient.shared` in many methods, and 80 places create that class. You want tests that can run in parallel, without touching the 80 places. What is the first step?"
+  right:
+    text: "Add an `init` parameter for the client, with `.shared` as the default"
+    why: "The 80 places compile as before, and each test passes its own client. A small protocol can come next."
+  wrong:
+    - text: "Make `shared` a `var`, so that each test can put a fake into it"
+      why: "All tests share this one variable, so parallel tests overwrite each other's fake."
+    - text: "Let the class take the client from a global DI container in each method"
+      why: "The container is one more global. Parallel tests would now fight over what's registered in it."
+    - text: "Add a required `init` parameter, so that the compiler finds each caller"
+      why: "It's a good final state, but it changes all 80 places at once. The default value gives you the seam without that."
+
+- memory-management/retain-cycles-and-leak-debugging: "A view controller never deinitialises. Walk me through how you debug it."
+  points:
+    - "Confirm it: log in `deinit`, then open and close the screen a few times"
+    - "Open the memory graph and filter by the controller's class name"
+    - "Follow the strong references back to a cycle, or to a root such as a singleton"
+    - "Turn on Malloc Stack Logging to see which line created each object"
+    - "Fix that reference, check again for zero instances, and add a leak test"
+  ask: "You closed a screen three times. The memory graph still shows three copies, but the Leaks instrument reports nothing. What's the most likely cause?"
+  right:
+    text: "Something that is still in use, like a singleton, holds the copies"
+    why: "Leaks only finds memory that nothing can reach. These copies are reachable, so follow the references in the memory graph."
+  wrong:
+    - text: "A retain cycle, which Leaks can't see because the counts are above zero"
+      why: "An isolated cycle is exactly what Leaks finds: objects that hold each other, but that no root can reach."
+    - text: "The copies are already freed, and the graph shows them until you restart"
+      why: "The memory graph shows only objects that are alive at that moment. Three copies in it means three copies in memory."
+    - text: "UIKit keeps closed screens for a while, so that they open faster next time"
+      why: "UIKit has no such cache for popped or dismissed controllers. When the last reference goes, `deinit` runs."
+
+- uikit/table-and-collection-views: "Why do table and collection views reuse cells?"
+  points:
+    - "Creating cells is expensive, and a frame has only 8 to 16 ms"
+    - "Cells that leave the screen go into a queue for their identifier"
+    - "`dequeue` hands them out again for new rows"
+    - "So the cost grows with the screen, not with the number of rows"
+    - "The price: old state and running work must be reset for each new row"
+  ask: "You count how often a cell class is created in a plain list. About 12 rows fit on the screen, and you scroll through 10,000. What does the counter show?"
+  right:
+    text: "A few more than 12, because cells that leave the screen come back"
+    why: "The table keeps the visible cells and a small reserve. So memory depends on the screen, not on the data."
+  wrong:
+    - text: "About 10,000, because every row gets its own cell when it appears"
+      why: "Every row is configured when it appears, but in a cell that already exists. Creating is the expensive part that this avoids."
+    - text: "About 10,000, but only 12 are alive, because the others are freed"
+      why: "That would save memory, but not the cost of creating them. Cells that leave wait in a queue instead."
+    - text: "Exactly 12, because the table creates one full set at the start"
+      why: "Cells are created when they're needed, not in advance. And while scrolling, rows are partly visible at both ends."
+
+- swift-language/generics-opaque-and-existential-types: "Explain `some` versus `any`."
+  points:
+    - "`some P` is one concrete type that the compiler knows but doesn't name"
+    - "Every return path of a `some` function must return the same type"
+    - "`any P` is a box that can hold a different type each time, chosen at run time"
+    - "`any` costs the box, indirect calls and lost specialisation"
+    - "`some` by default, `any` for storage that really varies"
+  ask: "`makeProvider()` returns `some PaymentProvider`. Now a remote flag has to choose between two provider structs inside it, and it stops compiling. What do you change?"
+  right:
+    text: "The return type becomes `any PaymentProvider`, which can hold either of them"
+    why: "The type is now decided at run time, and that's what `any` is for. The indirect call costs nothing you would notice here."
+  wrong:
+    - text: "The function becomes generic, `<P: PaymentProvider>`, and returns `P`"
+      why: "With a generic result the caller picks the type. Here the function has to pick."
+    - text: "The flag is loaded before the call, so that the type is known by then"
+      why: "`some` needs a type that the compiler knows. A value loaded at launch is still run time."
+    - text: "The `if` becomes a `switch`, so that every case returns its own `some` type"
+      why: "`if` or `switch` makes no difference. All return paths of a `some` function must have the same type."
+
+- swiftui/view-identity-lifetime-and-rendering: "When does a view's `body` run?"
+  points:
+    - "When state that the body read has changed: `@State`, a binding, an `@Observable` property"
+    - "With `ObservableObject`, on any published change, even one that the body didn't read"
+    - "When the parent passes in values that are different from before"
+    - "Not because the struct was created again"
+    - "So let each body read as little as possible"
+  ask: "`Badge` has one property, `let title: String`, and no state. Its parent's `body` runs again and creates `Badge` with the same title. What does SwiftUI do with the `body` of `Badge`?"
+  right:
+    text: "It skips it, because the stored properties are the same as before"
+    why: "Creating the struct is cheap. SwiftUI compares it with the last one, and runs `body` only when something is different."
+  wrong:
+    - text: "It runs it, because a new struct is a new view"
+      why: "A view struct is only a description, and it's created again all the time. The view behind it stays the same one."
+    - text: "It runs it, and then drops the result if it's the same"
+      why: "Comparing results comes later, when the screen is updated. Here `body` isn't even called."
+    - text: "It skips it, because a child without `@State` never updates"
+      why: "A child without state does update when the parent passes a different title. Here the title is the same."
+
+- concurrency/async-await-and-tasks: "How does task cancellation work? What does cancelling a parent do to an unstructured task it created?"
+  points:
+    - "Cancellation sets a flag, the code has to check it and stop"
+    - "`Task.checkCancellation()`, `Task.sleep` and `URLSession` react to it by throwing"
+    - "It goes down to child tasks: `async let` and task groups"
+    - "A `Task {}` started inside is not a child, so it goes on"
+    - "Never show a cancellation to the user as an error"
+  ask: "A screen's task has started a plain `Task { await upload() }`. The user leaves, and the screen's task is cancelled. What happens to the upload?"
+  right:
+    text: "It goes on, because a plain `Task` isn't a child of the task around it"
+    why: "Only `async let` and task group children are cancelled with their parent. Keep the handle and cancel it yourself if it should stop."
+  wrong:
+    - text: "It's cancelled too, because it was created inside the cancelled task"
+      why: "The place where you create it doesn't make it a child. It takes over priority and actor, but not cancellation."
+    - text: "It stops at its next `await`, because each `await` checks for cancellation"
+      why: "An `await` alone checks nothing, some APIs do. And this task was never cancelled."
+    - text: "It ends when the closure of the screen's task ends, because its scope is gone"
+      why: "That's the rule for `async let` and groups. A plain `Task` isn't tied to the scope where it starts."
+
+- swift-language/protocols-and-protocol-oriented-programming: "What is the difference between a default implementation and an extension-only method?"
+  points:
+    - "The difference is whether the protocol itself declares the method"
+    - "Declared: a requirement with a default, which a type can replace"
+    - "Requirements are found at run time through the witness table"
+    - "Not declared: a helper, and through the protocol the extension's version always runs"
+    - "Make it a requirement when types should be able to customise it"
+  ask: "`log()` is written only in an extension of `Logger`, not in the protocol itself. Your struct has its own `log()`. You call it on a value of type `any Logger`. Which one runs?"
+  right:
+    text: "The extension's, because the compiler chose it without looking at the struct"
+    why: "A method that the protocol doesn't declare has no witness table entry. Declare it in the protocol, and the struct's version runs."
+  wrong:
+    - text: "The struct's, because the real type is looked up at run time"
+      why: "That happens only for methods that the protocol declares. This one isn't declared, so there's nothing to look up."
+    - text: "The struct's, because a type's own method always hides an extension's"
+      why: "It does when the compiler sees the struct type itself. Here it sees only `any Logger`."
+    - text: "Neither, because the compiler reports the call as ambiguous"
+      why: "Through `any Logger` the compiler can see only one `log()`, so it says nothing. That's why this bug is easy to miss."
+
+- performance/performance-and-instruments: "What is the difference between a hitch and a hang? How do you find each?"
+  points:
+    - "Hitch: a frame comes late during motion, so scrolling or an animation stutters"
+    - "Hang: the main thread doesn't react to input, and Apple reports it from 250 ms"
+    - "Hitches: the Animation Hitches template, scroll tests, the Organizer"
+    - "Hangs: the Hangs track in Instruments, plus the Organizer and MetricKit for real users"
+    - "A hang is busy or blocked: Time Profiler shows busy code, System Trace shows the waiting"
+  ask: "After a tap the app doesn't react for two seconds. In Time Profiler, the main thread shows almost no work during that time. Which tool do you open next?"
+  right:
+    text: "System Trace, because the main thread is probably waiting for something"
+    why: "Time Profiler shows only running code. A lock, a semaphore or `DispatchQueue.sync` blocks the thread without any work."
+  wrong:
+    - text: "Animation Hitches, because the frames after the tap are probably late"
+      why: "Hitches are late frames during motion. Here nothing reacts at all, and that's a hang."
+    - text: "Allocations, because the app is probably short of memory at that moment"
+      why: "Creating many objects would show up as work on the main thread. Time Profiler found almost none."
+    - text: "Time Profiler with more samples, because the calls are probably too short"
+      why: "Two seconds of work can't hide between samples taken every millisecond. No samples means that the thread wasn't running."
+
+- senior-behavioral/senior-engineering-questions: "How do you choose between UIKit and SwiftUI for a team in 2026?"
+  points:
+    - "SwiftUI is the default for new screens, and the decision is written down"
+    - "The minimum iOS version decides a lot: iOS 17 brings `@Observable`"
+    - "UIKit for exact control of scrolling, complex text input or very large custom layouts"
+    - "The team's skills count, above all in debugging identity and updates"
+    - "Old screens move only when they change anyway, never as a rewrite"
+  ask: "The app's minimum is iOS 26. A UIKit screen and a SwiftUI view share one `@Observable` model. What does the UIKit screen need, to update its labels when the model changes?"
+  right:
+    text: "It only reads the model in `updateProperties()`, and UIKit tracks the reads"
+    why: "Since iOS 26, UIKit observes in its update methods, as SwiftUI does in `body`. So mixing the two frameworks is cheap."
+  wrong:
+    - text: "It calls `withObservationTracking` again after each change of the model"
+      why: "This was the way before UIKit's own support, because one call reports only one change. With iOS 26 you don't need it."
+    - text: "It needs a Combine publisher for each property, because `@Observable` is for SwiftUI"
+      why: "Observation is a part of Swift, not of SwiftUI. UIKit in iOS 26 uses it directly."
+    - text: "It reads the model in `viewDidLoad`, and UIKit repeats that when a value changes"
+      why: "`viewDidLoad` runs once and isn't tracked. Reads must be in an update method, such as `updateProperties()`."
+
+- concurrency/structured-concurrency-and-task-groups: "When do you use `async let` and when a task group?"
+  points:
+    - "`async let`: a fixed number, known when you write the code, often different types"
+    - "Task group: a number known only at run time, for example one child per item"
+    - "A group also gives results as they arrive, a limit, or first one wins"
+    - "Discarding group: many children without a result, over a long time"
+  ask: "You load thumbnails for a list of URLs. The number is known only at run time. Four should load at the same time, but never more. What do you write?"
+  right:
+    text: "A task group with four children, and a new one each time one ends"
+    why: "`group.next()` tells you that a child has ended. Until then the loop adds nothing, so there are never more than four."
+  wrong:
+    - text: "A task group with a child for every URL, because the pool has few threads"
+      why: "The pool limits threads, not waiting tasks. All the requests would start almost at once."
+    - text: "A `for` loop with an `async let` for each URL, and an `await` at its end"
+      why: "The scope of that `async let` is one round of the loop. So the images load one after the other."
+    - text: "An array of `Task {}` handles, which you await in groups of four"
+      why: "Each `Task` starts when you create it, not when you await it. So all of them run at once."
+
+- networking-data/storage-options-caching-and-keychain: "How does the Keychain work, and why is it the right place for tokens?"
+  points:
+    - "It's an encrypted database that a system process manages, outside the app's container"
+    - "You add, read, update and delete items with the `SecItem` functions"
+    - "The accessibility class decides when an item can be read, for example after the first unlock"
+    - "The system protects the token, and extensions can share it through an access group"
+    - "Items survive deleting the app, so clean up on the first launch"
+  ask: "A tester deletes the app and installs it again. At the first launch the app finds the old token in the Keychain and is signed in. Why?"
+  right:
+    text: "Items aren't in the app's container, so deleting the app leaves them"
+    why: "iOS works like this today, but Apple doesn't promise it. A flag in `UserDefaults` goes with the app: when it's missing, clear the old items."
+  wrong:
+    - text: "Items sync with iCloud Keychain by default, so the token came back"
+      why: "Sync is off unless you set `kSecAttrSynchronizable`. Without it, the item was never in iCloud Keychain."
+    - text: "The token was saved as `ThisDeviceOnly`, which protects it from deletion"
+      why: "`ThisDeviceOnly` stops an item from moving to another device. Items without it also survive when the app is deleted."
+    - text: "The App Store keeps the container for some days, in case the user returns"
+      why: "Deleting an app removes its container at once. Only offloading keeps the documents and data."
+
+- networking-data/offline-first-and-sync: "What does offline-first mean, and how is it different from caching?"
+  points:
+    - "With caching, the server is the truth and the local copy only makes reads faster"
+    - "Offline-first: the UI reads only from the local database, and every write goes there first"
+    - "A sync engine talks to the server in the background"
+    - "Writes work without a network and survive a restart"
+    - "It costs more: outbox, idempotent APIs, conflict rules. So choose which features need it"
+  ask: "Someone edits a note in a tunnel with no signal. Which behaviour shows that the app is offline-first, and not only an app with a cache?"
+  right:
+    text: "The edit is saved in the local database and is on the screen at once"
+    why: "The write goes to the local truth first and is synced later. In a caching design, a write needs the server."
+  wrong:
+    - text: "The note and all its older versions can still be opened and read"
+      why: "Reading without a network is exactly what a good cache gives you. The difference is in the writes."
+    - text: "The edit waits in memory and is sent when the signal returns"
+      why: "It's lost if the system ends the app before that. An offline-first write survives a restart."
+    - text: "The app says that it's offline and keeps the text in the editor"
+      why: "That's polite handling of a failed write. In an offline-first app the save itself succeeds."
+
+- swiftui/observation-framework: "Why is per-property tracking better than `objectWillChange`?"
+  points:
+    - "With `ObservableObject`, any `@Published` change updates every view that observes the object"
+    - "With Observation, a view updates only when a property that its `body` read changes"
+    - "It also works through nested `@Observable` objects"
+    - "A collection counts as one property, so a change to one element counts for the whole array"
+  ask: "A player model changes `progress` 30 times a second. `TitleView` observes the same model but shows only `title`. You move the model from `ObservableObject` to `@Observable`. What changes for `TitleView`?"
+  right:
+    text: "Its `body` no longer runs when `progress` changes"
+    why: "`body` never reads `progress`, so nothing links the two. With `objectWillChange`, every change ran it."
+  wrong:
+    - text: "Its `body` runs just as often, but SwiftUI now skips the drawing"
+      why: "SwiftUI already skipped drawing when the result was the same. What you save now is the run of `body` itself."
+    - text: "Its `body` now runs once per frame, because the changes are grouped"
+      why: "Grouping happened before as well. Observation goes further: a view that doesn't read `progress` isn't updated at all."
+    - text: "Nothing, until you mark `progress` with `@ObservationIgnored`"
+      why: "That would stop the updates for the progress bar too. Views that don't read a property need no mark."
+
+- concurrency/thread-safety-and-synchronization: "When do you choose a lock, a serial queue or an actor?"
+  points:
+    - "Actor for new code where async work touches the state"
+    - "The price of an actor: every caller must `await`, and other calls can run at each `await`"
+    - "Lock, such as `Mutex`, when the caller can't be async or the path is hot"
+    - "Keep the locked part short, and never call other code from inside it"
+    - "Serial queue in older GCD code, or to keep work in order"
+  ask: "`cellForRowAt` needs a cached image in the same frame. Background downloads write to that small dictionary all the time. How do you protect it?"
+  right:
+    text: "With a `Mutex` around the dictionary, held for one read or one write"
+    why: "`cellForRowAt` can't `await`. The lock is held for so short a time that main hardly ever waits."
+  wrong:
+    - text: "With an actor, which the cell asks inside a `Task` that it starts"
+      why: "It's safe, but the answer arrives after the cell was returned, so even a cached image flickers in."
+    - text: "With a serial queue, which the cell reads with `async` to keep main free"
+      why: "It's safe, but the image comes back in a later turn of the main queue, too late for this cell's first frame."
+    - text: "With a serial queue for the writes only, because reads change nothing"
+      why: "A read during a write is a data race, and a `Dictionary` can crash on it. Reads need the same protection."
+
+- networking-data/networking-with-urlsession: "When would you use shared, default, ephemeral and background configurations?"
+  points:
+    - "`shared` is for simple requests with no delegate and no settings of your own"
+    - "`default` is the base for the main API session, with a disk cache, cookies, timeouts and headers"
+    - "`ephemeral` keeps cache, cookies and credentials in memory only"
+    - "`background` lets the system continue large transfers while the app is suspended"
+    - "Background sessions need a delegate and may start late, so they don't fit normal API calls"
+  ask: "Security asks that the sign-in flow leaves no cookies, responses or credentials on the disk. Which session configuration do you build it on?"
+  right:
+    text: "`.ephemeral`, because it keeps cookies, cache and credentials in memory"
+    why: "Everything is gone when the session ends. Only what you save yourself, such as a token in the Keychain, stays."
+  wrong:
+    - text: "`.default` with `urlCache = nil`, because then nothing is written"
+      why: "This only turns off the response cache. The default configuration still uses the persistent cookie and credential storage."
+    - text: "`.background`, because its data stays in a system process"
+      why: "Background sessions exist for large file transfers, and they write to files. They don't promise any privacy."
+    - text: "`URLSession.shared` with `no-store` headers, because it has no storage of its own"
+      why: "`shared` uses the app's shared cache, cookie and credential storage. The header is only about cached responses."
+
+- system-design/system-design-framework: "Draw the client architecture you would start from."
+  points:
+    - "An app target that wires the concrete types together"
+    - "Feature modules with views and `@MainActor` view models"
+    - "A domain module with models and repository protocols"
+    - "Data modules: repositories over a local store, an API client, and an outbox with sync"
+    - "The local store is the single source of truth, and the UI observes it"
+  ask: "In your design, the local store is the single source of truth. A chat message arrives over the WebSocket while its chat is open. How does the message reach the screen?"
+  right:
+    text: "The data layer writes it to the store, and the screen observes the store"
+    why: "Open screen, chat list and next launch all show the same data. The screen doesn't need to know where a message came from."
+  wrong:
+    - text: "The view model gets it from the socket, shows it, and then saves it"
+      why: "Now there are two ways into the screen. If saving fails, or the chat is closed, screen and store no longer agree."
+    - text: "The socket client sends it to the store and to the open screen in parallel"
+      why: "It looks faster, but the screen can show the message twice or in the wrong order. A local write takes milliseconds."
+    - text: "The socket client posts a notification, and each open screen adds the message"
+      why: "Each screen then keeps its own copy of the truth. A screen that isn't open misses the message."
+
+- swift-language/method-dispatch-and-compiler-performance: "What kinds of method dispatch does Swift use?"
+  points:
+    - "Static: a direct call, for value types, `final`, `static` and `private` methods"
+    - "Vtable: methods in a class body that a subclass can override"
+    - "Witness table: protocol requirements called through a generic or `any`"
+    - "Message: `objc_msgSend`, for `@objc dynamic` and Objective-C APIs"
+    - "Only static calls can be inlined, so the optimiser tries to turn the others into static ones"
+  ask: "A function takes `shape: any Shape` and calls `shape.area()`, which the protocol requires. The value is a struct. How does the call find the code to run?"
+  right:
+    text: "Through the witness table of the struct's conformance"
+    why: "The box carries a pointer to that table, and the table holds one entry for each requirement."
+  wrong:
+    - text: "Through a vtable, because the real type can differ from call to call"
+      why: "Vtables belong to classes and their overridable methods. A struct has no vtable."
+    - text: "Directly, because methods of a struct are always called statically"
+      why: "That's true when the compiler sees the struct type. Behind `any Shape` it doesn't know which struct it is."
+    - text: "Through `objc_msgSend`, because the type is known only at run time"
+      why: "Swift uses message dispatch only for `@objc` members and Objective-C APIs. A pure Swift protocol has its own tables."
+
+- app-platform/background-execution: "What happens to your app when the user goes to the home screen?"
+  points:
+    - "The scene becomes inactive, then goes to the background, and the app is told"
+    - "The app has a few seconds, or a little more with a background task assertion"
+    - "Then it's suspended: still in memory, but no code runs"
+    - "The system can end it at any time without a callback"
+    - "On return it continues where it was, or it launches again and must restore its state"
+  ask: "A note app must not lose a draft, even if iOS ends the app overnight to free memory. What is the last point where the app can count on saving it?"
+  right:
+    text: "When the scene enters the background, because later there may be no callback at all"
+    why: "The app is soon suspended, and a suspended app is ended without any callback."
+  wrong:
+    - text: "In `applicationWillTerminate`, because the system calls it before the app ends"
+      why: "It isn't called when a suspended app is ended, and that's the normal case. It's no place for important data."
+    - text: "At the memory warning, because the system warns each app before it frees memory"
+      why: "Only running apps get memory warnings. A suspended app runs no code, so it can't receive one."
+    - text: "When the background time runs out, because the app then gets one last callback"
+      why: "Only an app that asked for more time with a background task gets that handler. Without it, the app is just suspended."
+
+- senior-behavioral/ai-in-ios-work: "How do you use AI coding tools in your work, and how do you check what they write?"
+  points:
+    - "For work with a clear end: tests, a repeating migration, the first version of a screen"
+    - "Architecture and everything near money or sign-in stay with you"
+    - "The build and the tests must pass before you look at it"
+    - "You read the diff like a colleague's, and concurrency first"
+    - "The agent gets no signing keys, and you don't merge what you can't explain"
+  ask: "An agent had to fix a data race error in a cache class with a mutable dictionary. Its diff only adds `@unchecked Sendable`. The app builds in Swift 6 mode, and all tests pass. What do you do?"
+  right:
+    text: "Send it back, because the race is still there and only the error is gone"
+    why: "The attribute tells the compiler to trust you. The dictionary needs real protection: an actor, a `Mutex` or a lock."
+  wrong:
+    - text: "Merge it, because a Swift 6 build proves that the class has no data race"
+      why: "Normally it does, for the code that it checks. `@unchecked` turns off exactly this check for the class."
+    - text: "Merge it, because `@unchecked Sendable` makes the access to the class safe"
+      why: "It adds no lock and changes nothing at run time. It's only a promise, and here nobody keeps it."
+    - text: "Merge it, because a data race would make at least one of the tests fail"
+      why: "A race depends on timing and can stay hidden for months. Thread Sanitizer finds more, but only in code that runs during the test."
+
+- senior-behavioral/senior-engineering-questions: "Crash-free sessions dropped from 99.8 to 98.9 percent the day after a release. Walk me through the first 24 hours."
+  points:
+    - "Stop the damage first: pause the phased release, turn off the flag"
+    - "Then diagnose: group the crashes, check the dSYMs, look for one OS version, device or state"
+    - "A small fix on the release branch, tested against the real case, with a fast review"
+    - "Regular updates to product and support, with the time of the next one"
+    - "Afterwards a review without blame, and a rule that stops a rollout when crashes rise"
+  ask: "The new top entry in the crash reports has the termination reason `0x8badf00d`, always at launch. What do you look for in the release?"
+  right:
+    text: "Slow work on the main thread, because the watchdog ended the app"
+    why: "The app took too long to start. The usual suspects are a migration, a synchronous call or a lock on the way to the first screen."
+  wrong:
+    - text: "A force unwrap or an index out of range, because Swift stopped the app"
+      why: "A Swift trap is reported as `EXC_BREAKPOINT`, with the exact line in the stack."
+    - text: "A growing cache or large images, because the app hit its memory limit"
+      why: "The system ends such apps with a memory report, and it isn't in the crash list. Look in the Organizer or MetricKit."
+    - text: "An object used after it was freed, because the app read invalid memory"
+      why: "That's `EXC_BAD_ACCESS`. It usually comes from Objective-C or unsafe code."
+
+- concurrency/async-await-and-tasks: "What is the difference between `Task {}` and `Task.detached {}`?"
+  points:
+    - "`Task {}` takes over the actor, the priority and the task-local values"
+    - "`Task.detached` takes over none of them"
+    - "Neither is cancelled with the code that started it, so keep the handle"
+    - "`Task {}` almost always, with a `@concurrent` function for heavy work"
+    - "Detached only when the work must not inherit, such as low-priority cleanup"
+  ask: "In a `@MainActor` view model you write `Task { items = parse(data) }`. `parse` is a plain synchronous function and takes two seconds. Where does it run?"
+  right:
+    text: "On the main thread: the task takes over the actor that it was started on"
+    why: "The screen freezes for two seconds. Move `parse` into a `@concurrent` async function and `await` it."
+  wrong:
+    - text: "On a background thread: every `Task` starts in the thread pool"
+      why: "That's true for `Task.detached`, or for a `Task` started outside any actor. This one starts on the main actor."
+    - text: "On a background thread: only the write to `items` goes back to main"
+      why: "Swift doesn't split the line like that. The whole closure belongs to the main actor, and there's no `await` where it could leave."
+    - text: "On the main thread: a task lets the screen update again and again while it works"
+      why: "A task gives way only at an `await` that suspends. A synchronous function runs from start to end."
+
+- swiftui/state-and-data-flow: "What is the difference between `@State` and `@Binding`?"
+  points:
+    - "`@State` owns the storage, and SwiftUI keeps it for as long as the view's identity lives"
+    - "`@Binding` owns nothing: it reads and writes storage that lives somewhere else"
+    - "The parent passes `$value`, and writing through the binding changes the parent's state"
+    - "A plain `let` is enough when the child only reads the value"
+  ask: "The parent has `@State var isMuted`. The settings view declares its own `@State var isMuted`, gets the value through `init` and shows a toggle for it. What goes wrong when somebody taps the toggle?"
+  right:
+    text: "The settings view changes its own copy, and the parent keeps the old value"
+    why: "Every `@State` is separate storage, and the passed value is only its first value. With `@Binding` the toggle writes to the parent's storage."
+  wrong:
+    - text: "The toggle doesn't move, because a value passed through `init` is read-only"
+      why: "It moves. The value only starts the child's own `@State`, and that storage can be written. A plain `let` would be read-only."
+    - text: "The toggle moves, and jumps back at the next update of the parent"
+      why: "The parent can't reset it. SwiftUI uses the passed value only once, when the view's identity is created."
+    - text: "The parent changes as well, but it isn't drawn again until the settings close"
+      why: "The parent's value never changes, because nothing connects the two. Only a binding would write to it, and then the update is immediate."
+
+- uikit/table-and-collection-views: "A user reports the wrong avatar briefly appears on rows while scrolling fast. Explain the cause and a complete fix."
+  points:
+    - "The cell was reused while the image for its old row was still loading"
+    - "On configure, set the cached image or a placeholder at once"
+    - "Keep the load task, and cancel it in `prepareForReuse`"
+    - "Before you set the image, check that the cell still shows the same ID"
+    - "Share running requests, so that one URL isn't loaded twice"
+  ask: "Your cell shows a placeholder at first and cancels its old image request in `prepareForReuse`. Now and then a wrong avatar still appears. What's missing?"
+  right:
+    text: "A check before setting the image: does the cell still show this user?"
+    why: "A request can finish just before you cancel it, and its result is already on the way. Only the ID tells you whose image it is."
+  wrong:
+    - text: "A `[weak self]` in the request, so that it can't reach a cell in reuse"
+      why: "A reused cell is still alive, so `self` isn't `nil`. The late image reaches the cell all the same."
+    - text: "A higher priority for new requests, so that they end before the old ones"
+      why: "Priority promises no order, least of all on a network. The old image can still arrive last."
+    - text: "A `reloadData()` when an image arrives, so that each row is set up again"
+      why: "It hides the mistake by setting up all visible rows, for every single image. That makes scrolling worse."
+
+- concurrency/thread-safety-and-synchronization: "What is a deadlock? Give three ways to cause one in an iOS app and how to avoid each."
+  points:
+    - "Threads or tasks wait for each other in a circle, so none can go on"
+    - "`sync` onto the queue you're already on: use `async`, or don't wait"
+    - "Two locks taken in different orders: always use the same order"
+    - "Blocking pool threads with a semaphore: use a continuation instead"
+    - "Calling a delegate while you hold a lock: copy, unlock, then call"
+  ask: "One path locks A and then B. Another path locks B and then A. Once a week the app freezes. Which change makes this freeze impossible?"
+  right:
+    text: "Always lock A before B, in both paths"
+    why: "With one order for everybody, nobody can hold B while waiting for A, so the circle can't form."
+  wrong:
+    - text: "Do less work while both locks are held"
+      why: "That makes the freeze rarer, which also makes it harder to find. The two paths can still meet."
+    - text: "Use recursive locks for A and for B"
+      why: "A recursive lock lets the same thread lock twice. Here two threads each wait for the other one."
+    - text: "Run both paths with the same priority"
+      why: "Equal priority helps against priority inversion. In a deadlock both threads wait for ever, whatever their priority is."
+
+- networking-data/api-layer-design-and-codable: "How would you design the networking layer of a new app?"
+  points:
+    - "Endpoints are small values: one call with its response type"
+    - "One client builds requests, checks status codes, decodes and maps failures to one error type"
+    - "Logging, auth and retry sit in a chain of middleware"
+    - "Repositories turn DTOs into domain models, and view models see only repository protocols"
+    - "Tests replace the transport with a fake or with `URLProtocol`"
+  ask: "The backend renames the JSON field `user_name` to `display_name`. The app has an API client, DTOs, repositories, domain models and view models. Where should the change be?"
+  right:
+    text: "In the DTO, because it describes the JSON of that call"
+    why: "The repository maps the DTO to the domain model, so nothing behind it notices the new name."
+  wrong:
+    - text: "In the domain model, because its `CodingKeys` name the fields"
+      why: "Then the core of the app depends on the wording of the JSON. The DTO exists to keep `CodingKeys` out of the domain model."
+    - text: "In the API client, because it decodes every response"
+      why: "The client decodes any type it's given and knows no field names. If it knew them, every feature would edit the same file."
+    - text: "In the view model, because it prepares the name for the screen"
+      why: "It prepares values of the domain model. It should never see the JSON or its field names."
+
+- architecture-patterns/mvc-mvp-and-mvvm: "How does MVVM differ from MVP in one sentence, and why does it matter?"
+  points:
+    - "A presenter knows its view through a protocol and pushes into it"
+    - "A view model knows no view and is observed"
+    - "So a view model can be tested by checking its state, without a fake view"
+    - "One view model can serve UIKit and SwiftUI views"
+  ask: "In a review you see a class with `weak var view: ProfileView?`, where `ProfileView` is a protocol. After loading, it calls `view?.show(name:)`. Is this closer to MVP or to MVVM?"
+  right:
+    text: "MVP, because the class knows a view and tells it what to show"
+    why: "In MVVM the class would only change its own `name`, and the view would observe it."
+  wrong:
+    - text: "MVVM, because the protocol hides which view is really there"
+      why: "The protocol hides the type, not the relation. The class still calls a view, and a view model never does."
+    - text: "MVVM, because a weak reference means that the class has no view"
+      why: "`weak` only prevents a retain cycle. Presenters normally hold their view like this."
+    - text: "MVP, because the class loads the data before it's shown"
+      why: "View models load data too, through the same repositories. The difference is how the result reaches the view."
+
+- uikit/views-layers-and-rendering: "What is the difference between `setNeedsLayout` and `layoutIfNeeded`?"
+  points:
+    - "`setNeedsLayout` only marks the view, and layout happens later, once"
+    - "`layoutIfNeeded` does the layout now, but only if something is marked"
+    - "To animate a constraint, change it and call `layoutIfNeeded` in the animation block"
+    - "Call it on the superview that holds all the views that move"
+    - "Never in loops or in `layoutSubviews`: extra passes, or an endless loop"
+  ask: "You change a constraint's `constant` and then call `setNeedsLayout()` on the superview inside `UIView.animate`. The box jumps to its new place instead of moving there. Why?"
+  right:
+    text: "The layout runs after the block has ended, so no frame changes inside it"
+    why: "UIKit animates only what changes while the block runs. `layoutIfNeeded()` does the layout right there."
+  wrong:
+    - text: "The `constant` has to be changed inside the block, not before it"
+      why: "Both places work. What must happen inside the block is the layout, because that's what moves the frames."
+    - text: "Constraints can't be animated, only `frame` and `transform` can"
+      why: "UIKit animates the frames that the constraints produce. It just needs the new frames while the block runs."
+    - text: "`setNeedsLayout()` covers one view, and the box is its subview"
+      why: "Laying out the superview does place the box. The call is on the right view, but the layout comes too late."
+
+- concurrency/structured-concurrency-and-task-groups: "What is structured concurrency and what guarantees does it give?"
+  points:
+    - "Tasks form a tree, and a child can't outlive the scope that started it"
+    - "In Swift that means `async let` and task groups"
+    - "Cancelling the parent cancels all children"
+    - "A child's error reaches the parent, and leaving with an error cancels the others"
+    - "Work that should outlive the caller needs a plain `Task {}` with an owner"
+  ask: "A function starts two requests with `async let`. You await the first one, and it throws. The second is still running. When does your function return?"
+  right:
+    text: "When the second has ended too, after it was told to cancel"
+    why: "A scope never leaves a child behind. If the child ignores the cancellation, your function really waits for it."
+  wrong:
+    - text: "At once, and the second request goes on in the background"
+      why: "That would happen with a plain `Task {}`. A child of `async let` can't outlive the function."
+    - text: "At once, because cancelling stops the second request on the spot"
+      why: "Cancelling only asks. The child has to notice and end by itself, and the function waits for that."
+    - text: "When the second is done, because nothing cancels an `async let`"
+      why: "It does wait, but not for the normal result. Leaving the scope cancels every child that you haven't awaited."
+
+- concurrency/sendable-and-swift-6-data-race-safety: "Which types are `Sendable` implicitly, and which need you to write it?"
+  points:
+    - "Implicit: non-public structs and enums whose parts are all `Sendable`"
+    - "Implicit: actors, and classes on a global actor such as `@MainActor`"
+    - "Written by you: public structs and enums, because it becomes part of the API"
+    - "Written by you: other classes, `final` with only immutable `Sendable` properties"
+    - "Generic types get it under a condition: `where Value: Sendable`"
+  ask: "`struct User { let name: String }` crossed actors without a problem. You move it into a package and make it `public`. Now the app gets an error that `User` isn't `Sendable`. Why?"
+  right:
+    text: "For public structs, Swift doesn't add `Sendable`: you have to write it yourself"
+    why: "It would be a silent promise to every user of the package, and a later property could break it. So Swift asks you to make it."
+  wrong:
+    - text: "Types from another module are never `Sendable`, unless you use `@preconcurrency import`"
+      why: "They are, as soon as their module says so. `@preconcurrency import` only quiets errors about modules that aren't ready."
+    - text: "`String` is `Sendable` only inside one module, so the struct loses it at the border"
+      why: "`String` is `Sendable` everywhere. The struct would be too, if its declaration said so."
+    - text: "A struct from a package is passed by reference, so two actors would share it"
+      why: "A struct is a value type in every module. What's missing is the written promise, not the safety."
+
+- concurrency/async-await-and-tasks: "What is the cooperative thread pool and why must you never block in it?"
+  points:
+    - "The threads behind Swift concurrency, about one per CPU core"
+    - "It adds no threads when one of them blocks"
+    - "Tasks are expected to suspend, not to block"
+    - "Enough blocked threads, and nothing moves any more: a deadlock"
+    - "Wrap old callbacks in a continuation, never wait on a semaphore"
+  ask: "Tasks call an old synchronous function that starts another `Task` and waits for it with a semaphore. When many of them run at once, the app sometimes hangs for ever. Why?"
+  right:
+    text: "The waits hold every thread of the pool, so the inner tasks never start"
+    why: "The pool has about one thread per core and adds none. As soon as every thread waits, nothing is left to run the work they wait for."
+  wrong:
+    - text: "The semaphore gives the inner tasks a lower priority, so they never get a turn"
+      why: "A semaphore doesn't lower any priority. It just can't raise one, and that makes things slow, not stuck for ever."
+    - text: "The pool starts new threads too slowly when it's busy, so the waits time out"
+      why: "The pool never starts extra threads for blocked ones. And a plain `wait()` never times out."
+    - text: "The inner task inherits the thread of the outer one, so it waits for itself"
+      why: "A task inherits actor, priority and task-local values, but never a thread. Any free thread could run it, if there were one."
+
+- networking-data/offline-first-and-sync: "Explain the outbox pattern and the problem it solves."
+  points:
+    - "The problem: a local save and a server call can't be made atomic"
+    - "One local transaction saves the change and adds a row to the outbox"
+    - "A sync engine sends the rows in order, each with its idempotency key"
+    - "A row is deleted only after the server confirms it"
+    - "Sent at least once, applied exactly once"
+  ask: "An app saves an edited task in SQLite and has to tell the server about it. When do you write the row to the outbox?"
+  right:
+    text: "In the same transaction as the task, because then both are saved or neither is"
+    why: "A crash can't separate the two any more. The network call comes later and can be repeated from the row."
+  wrong:
+    - text: "Right after the task is saved, because then the edit is known to be valid"
+      why: "If the app is killed between the two writes, the edit stays on the phone and the server never hears about it."
+    - text: "When the server call fails, because only failed calls need a second attempt"
+      why: "If the app is killed during the call, nobody is left to write the row. It must exist before the first attempt."
+    - text: "Before the task is saved, because then the server call can't get lost"
+      why: "A crash after the first write sends an edit that the phone itself doesn't have. The order doesn't help, one transaction does."
+
+- architecture-patterns/mvc-mvp-and-mvvm: "Why do view controllers become massive, and what do you move out first?"
+  points:
+    - "The templates offer only the controller, so everything without a place lands there"
+    - "First, networking and storage go behind a repository protocol, so the logic can be tested"
+    - "Then states and formatting go into a view model"
+    - "Then navigation goes to a coordinator, and data sources and views to types of their own"
+    - "The controller only connects state to views and passes events on"
+  ask: "A colleague splits a view controller of 2,000 lines into six files, each with an extension of the same class. What is better afterwards?"
+  right:
+    text: "Finding code, but it's still one class with the same dependencies"
+    why: "All six files still share the same properties, and a test still needs the whole controller. Moving jobs into other types changes that."
+  wrong:
+    - text: "Testing, because each extension can be created and tested on its own"
+      why: "An extension isn't a type, so you can't create it. The test still needs the full controller with its views and services."
+    - text: "Coupling, because each extension only sees what its own file imports"
+      why: "Imports are per file, but the class's own properties and methods are visible in every one of them, unless they are `private` elsewhere."
+    - text: "Reuse, because another view controller can now adopt a single extension"
+      why: "These extensions belong to one class. A child view controller, a data source type or a protocol extension could be reused."
+
+- memory-management/retain-cycles-and-leak-debugging: "When does a `Task` cause a leak, and why don't most tasks need `[weak self]`?"
+  points:
+    - "A task holds `self` strongly, but lets go when it finishes"
+    - "So a normal request only keeps `self` alive a little longer"
+    - "It leaks when it never ends: an endless `for await` or a polling loop"
+    - "Cancelling in `deinit` can't help, because the task keeps `self` alive"
+    - "Fix: `[weak self]`, unwrapped inside each round, or cancel when the screen goes (`.task`)"
+  ask: "A view model stores a `Task` that runs `for await` over an endless stream and uses `self` in the loop. It cancels the task in `deinit`. After the screen closes, the loop still runs. Why?"
+  right:
+    text: "The running task holds `self`, so `deinit` is never called"
+    why: "The one line that would stop the loop waits for the loop to stop. Cancel it when the screen disappears, or capture `self` weakly."
+  wrong:
+    - text: "`cancel()` only sets a flag, and `for await` doesn't react to it"
+      why: "The first half is true, but an `AsyncStream` does end its loop on cancellation. Here `cancel()` is never even called."
+    - text: "The task isn't a child of the view model, so it can't be cancelled there"
+      why: "Whoever has the stored handle can cancel the task. It needs no parent for that."
+    - text: "`deinit` runs on another thread, so its `cancel()` comes too late"
+      why: "You can cancel a task from any thread, at any time. The problem is that `deinit` doesn't run at all."
+
+- app-platform/app-and-scene-lifecycle: "Describe the app states and the transitions between them."
+  points:
+    - "Not running, inactive, active, background, suspended"
+    - "Inactive: in the foreground but without events, for example under Control Center"
+    - "Background: code runs for a short time without being visible"
+    - "Suspended: in memory with no CPU time, and the system can end the app without telling it"
+    - "Each scene has its own state, and the system can also launch the app into the background"
+  ask: "The user pulls down Control Center over your running app. Which state is the app in now?"
+  right:
+    text: "Inactive, because it's in the foreground but gets no events"
+    why: "It becomes active again when Control Center closes. So pause a game here, but don't tear anything down."
+  wrong:
+    - text: "Background, because another part of the system covers it"
+      why: "The app never left the foreground. The background comes when the user goes home or to another app."
+    - text: "Active, because its content can still be seen"
+      why: "Being visible isn't enough. An active app also receives touches, and these now go to Control Center."
+    - text: "Suspended, because it gets no CPU time while it's covered"
+      why: "It still runs code. The system suspends an app only after it has been in the background."
+
+- uikit/view-controller-lifecycle-and-containment: "Walk through adding and removing a child view controller. Why the asymmetry?"
+  points:
+    - "Add: `addChild`, add its view with constraints, then `didMove(toParent: self)`"
+    - "Remove: `willMove(toParent: nil)`, remove the view, then `removeFromParent()`"
+    - "UIKit sends one half of the pair, you send the other half"
+    - "The child then gets appearance callbacks, traits and safe area from the parent"
+  ask: "You call `addChild(child)`, add `child.view` to your view and set its constraints. Which call is still missing?"
+  right:
+    text: "`child.didMove(toParent: self)`, because UIKit has sent only `willMove`"
+    why: "`addChild` can't know when your view work is finished, so you say it. On removal it's the other way round: you send `willMove(toParent: nil)`."
+  wrong:
+    - text: "`child.willMove(toParent: self)`, because UIKit will send only `didMove`"
+      why: "It's the other way round here: `addChild` already sent `willMove`. You send `willMove` yourself on removal, with `nil`."
+    - text: "`child.viewWillAppear(false)`, because UIKit doesn't send it to children"
+      why: "After `addChild`, UIKit sends the appearance callbacks to the child. Never call them yourself."
+    - text: "No call is missing, because `addChild` sends both `willMove` and `didMove`"
+      why: "It sends only `willMove`. Without your `didMove`, the child never learns that the move is complete."
+
+- networking-data/api-layer-design-and-codable: "Which requests is it safe to retry, and how?"
+  points:
+    - "Only idempotent ones: GET, PUT, DELETE, or a POST with an idempotency key"
+    - "Only failures that can pass: timeouts, lost connections, 408, 429, 502, 503, 504"
+    - "Never other 4xx errors, decoding errors or cancellation"
+    - "Exponential backoff with random jitter, and two or three attempts at most"
+    - "Respect `Retry-After`"
+  ask: "`POST /orders` ends in a timeout. The API has no idempotency keys. What should the networking layer do with this request?"
+  right:
+    text: "Report the failure, because the server may have created the order"
+    why: "A timeout only says that no answer arrived. A second POST could create a second order, so check the order list first."
+  wrong:
+    - text: "Retry with backoff, because a timeout is a failure that can pass"
+      why: "That's half of the rule. The request must also be safe to repeat, and a POST without a key isn't."
+    - text: "Retry once, because no answer means that no order was created"
+      why: "The server may have finished the work, and only the answer was lost. The client can't tell the two cases apart."
+    - text: "Send it again as a PUT, because a PUT is safe to repeat"
+      why: "The method name alone changes nothing. The server must handle a PUT to a fixed address with an ID that the client chose."
+
+- swiftui/state-and-data-flow: "When would you use `@EnvironmentObject` (or `@Environment` with an `@Observable` type) instead of passing a model down?"
+  points:
+    - "When many views at different depths need the same object, and the views between them don't"
+    - "Examples: the signed-in session, the cart, the theme, a router"
+    - "The price is a hidden dependency that the compiler can't check"
+    - "A missing injection crashes at run time, so every preview needs it too"
+    - "Models of one feature are still passed explicitly"
+  ask: "`body` reads `@Environment(Session.self) private var session`, where `Session` is an `@Observable` class. In the preview, nobody put a session into the environment. What happens?"
+  right:
+    text: "It builds, and then crashes when `body` reads `session`"
+    why: "The compiler can't see what was injected. Declare it as `Session?` if a missing value is normal."
+  wrong:
+    - text: "It doesn't build, because the injection is missing"
+      why: "The environment is filled at run time, so the compiler can't check it. That's the price compared with passing the model through `init`."
+    - text: "It builds, and `session` is `nil` until somebody injects one"
+      why: "That's only true when the property is declared as an optional, `Session?`. This one has nothing to return."
+    - text: "It builds, and SwiftUI creates a `Session` with its empty `init`"
+      why: "SwiftUI never creates the object for you. Default values exist for environment keys that define one, not for an object looked up by its type."
+
+- swiftui/view-identity-lifetime-and-rendering: "How does SwiftUI keep `@State` when the struct is re-created?"
+  points:
+    - "The struct holds only the initial value and a link to the real storage"
+    - "SwiftUI creates that storage once, for the identity of the view"
+    - "Each new struct is linked to the same storage, and its initial value is ignored"
+    - "Reading it makes the view depend on it, writing it plans an update"
+    - "So keep it `private`: a value from outside can only set the start"
+  ask: "`Counter(start: 5)` copies `start` into a `@State` property in its `init`. Later the parent passes 8 at the same place in its `body`. What does the view show?"
+  right:
+    text: "5, because the first value was stored and later ones are ignored"
+    why: "The storage belongs to the view's identity and exists already. Use a `@Binding`, or a plain `let`, if the parent decides the value."
+  wrong:
+    - text: "8, because a new struct comes with a new `@State`"
+      why: "The struct is new, but it's linked to the storage that already exists. State doesn't live in the struct."
+    - text: "8, because the parent's value always wins over the child's state"
+      why: "The parent decides only for plain properties and bindings. After the first time, the `@State` belongs to the child."
+    - text: "5 at first, and then 8 as soon as the child's `body` runs again"
+      why: "However often `body` runs, it reads the stored value. Only a write to the state, or a new identity, changes it."
+
+- networking-data/networking-with-urlsession: "How do you implement certificate pinning with URLSession, and what are the risks?"
+  points:
+    - "The simple way is `NSPinnedDomains` in `Info.plist`, with hashes of public keys"
+    - "In code: run the normal trust check first, then compare the key's hash and cancel on a mismatch"
+    - "The main risk: the server changes its key, and installed apps can't connect until they update"
+    - "Pin the public key rather than the certificate, and ship a backup pin"
+    - "Have a remote off switch that isn't behind the pinned server"
+  ask: "The app pins one hash: the public key of the server's own certificate. Which change on the server cuts off every installed copy of the app?"
+  right:
+    text: "The team creates a new key pair and gets a certificate for it"
+    why: "The new key has another hash, and old versions don't know it. A backup pin for a second key, kept offline, prevents this."
+  wrong:
+    - text: "The certificate expires, and the team renews it with the same key pair"
+      why: "The public key stays the same, so its hash still matches. Pinning the whole certificate would break here."
+    - text: "The certificate authority signs with a new intermediate certificate"
+      why: "The normal trust check still passes, and the pinned key of the server didn't change. Only a pin on the old intermediate would break."
+    - text: "The server drops TLS 1.2 and accepts only TLS 1.3 connections"
+      why: "`URLSession` supports TLS 1.3, and the protocol version doesn't change the key in the certificate."
+
+- swiftui/observation-framework: "What does `@Observable` do, in one minute?"
+  points:
+    - "It's a macro that turns stored properties into computed ones with hidden storage"
+    - "Each getter records the read, and each setter notifies the observers of that property"
+    - "SwiftUI runs `body` inside a tracking scope, so it knows which properties the view read"
+    - "The view updates only when one of those properties changes"
+    - "`@ObservationIgnored` takes a property out of the tracking"
+  ask: "An `@Observable` cart has stored `price` and `quantity`, and a computed `total` that multiplies them. A view shows only `cart.total`. The code changes `quantity`. Does the view update?"
+  right:
+    text: "Yes, because computing `total` read `quantity` while `body` was running"
+    why: "The read of `quantity` goes through its tracked getter, even inside another property. So a computed property needs no extra work."
+  wrong:
+    - text: "No, because the macro tracks stored properties, and the view reads a computed one"
+      why: "The first half is true. But `total` reads two stored properties, and those reads are recorded for the view."
+    - text: "Yes, because a change to any property updates every view that holds the cart"
+      why: "That's how `ObservableObject` works. Here a property that `body` didn't read, such as a coupon code, changes nothing for this view."
+    - text: "Only if `total` is marked with `@Published`, so that it sends its own changes"
+      why: "`@Published` belongs to `ObservableObject` and works only on stored properties. `@Observable` classes don't use it."
+
+- architecture-patterns/coordinators-viper-and-clean-architecture: "What problem does the coordinator pattern solve?"
+  points:
+    - "Without it, each controller builds the next screen and carries dependencies it never uses"
+    - "A coordinator owns a flow: it creates the screens and injects what they need"
+    - "Controllers only report what the user chose"
+    - "Screens can be used in other flows, and the flow is readable in one place"
+    - "Navigation can be tested with a fake navigation controller"
+  ask: "`ProfileViewController` gets a `PaymentService` in its `init`. It never uses it, except to create the next screen with it. How do you remove this dependency?"
+  right:
+    text: "The controller reports the tap, and a coordinator creates the next screen"
+    why: "The coordinator holds `PaymentService` for the flow. The profile screen no longer knows what comes after it."
+  wrong:
+    - text: "The next screen takes `PaymentService.shared`, so nobody has to pass it on"
+      why: "The parameter is gone, but now the dependency is hidden, and the profile screen still decides what comes next."
+    - text: "The profile's view model creates and pushes the next screen instead"
+      why: "The same dependency moves to another class. And the view model now needs UIKit types."
+    - text: "The controller gets the whole DI container and takes the service from it"
+      why: "This is a service locator. The controller now depends on everything, and its `init` no longer says what it needs."
+
+- concurrency/actors-and-isolation: "What is the difference between `MainActor.run`, a `@MainActor` closure and annotating the function `@MainActor`?"
+  points:
+    - "`@MainActor` on the function or type is the default: visible and checked by the compiler"
+    - "`await MainActor.run` makes one hop and waits until the closure has run"
+    - "`Task { @MainActor in }` starts new work on main and doesn't wait"
+    - "Use that task to get to main from synchronous code, such as a callback"
+    - "Many `MainActor.run` calls are a sign that isolation wasn't planned"
+  ask: "A nonisolated async function has to update a label on main, and go on only after the update has happened. What do you write around the update?"
+  right:
+    text: "`await MainActor.run { }`, which comes back when the closure has run"
+    why: "The function suspends until the update is done. Without the wait, the next line could run before it."
+  wrong:
+    - text: "`Task { @MainActor in }`, which runs before the next line if main is free"
+      why: "It only starts new work and returns at once. Even with a free main thread, nothing promises the order."
+    - text: "`DispatchQueue.main.async { }`, which keeps the order of your calls"
+      why: "It keeps the order between blocks on the main queue. Your own function goes on at once, without waiting."
+    - text: "`Task.detached { @MainActor in }`, which doesn't have to queue for main"
+      why: "Everything on the main actor takes its turn, detached or not. And the caller doesn't wait for it."
+
+- swift-language/optionals-enums-and-pattern-matching: "What are the ways to unwrap an optional, and when do you use each?"
+  points:
+    - "`guard let` when the rest of the function needs the value"
+    - "`if let` when only one branch needs it"
+    - "`??` when there's a sensible default"
+    - "Optional chaining, `map` or `flatMap` to go on without unwrapping"
+    - "`!` only when `nil` is a programmer error, never on data from outside the app"
+  ask: "Four force unwraps in one pull request. Which one do you let through?"
+  right:
+    text: "`URL(string: \"https://example.com/help\")!`, a URL typed into the code"
+    why: "Only a typing mistake by a programmer can make it `nil`, and the first run would show it."
+  wrong:
+    - text: "`json[\"id\"]!`, a field that the backend has always sent"
+      why: "The next backend release can drop it, and then every installed app crashes. Data from the network needs a handled failure."
+    - text: "`defaults.string(forKey: \"token\")!`, a value that is saved at every login"
+      why: "After a fresh install or a logout there's no value, so this crashes for real people."
+    - text: "`Int(ageField.text ?? \"\")!`, a field that shows the number keyboard"
+      why: "The keyboard doesn't limit the input. The field can be empty, or someone pastes text into it."
+
+- networking-data/storage-options-caching-and-keychain: "Design an image cache for a feed with thousands of images."
+  points:
+    - "Memory: `NSCache` with decoded, downsampled images, where the cost is the bitmap's size in bytes"
+    - "Disk: the original files in `Caches`, with a size limit that removes the least recently used"
+    - "Check memory, then a running request for the same image, then disk, then the network"
+    - "Downsample and decode away from the main thread"
+    - "On cell reuse, cancel the cell's wait but not a download that others share"
+  ask: "You put decoded photos into an `NSCache` with a `totalCostLimit`. One photo is a 2 MB JPEG of 4000 × 3000 pixels, not downsampled. Which cost do you pass for it?"
+  right:
+    text: "About 48 MB, for four bytes per pixel"
+    why: "A decoded image takes width × height × 4 bytes, however small the file was. That's also why you downsample first."
+  wrong:
+    - text: "About 2 MB, for the bytes in the file"
+      why: "This is the right number for the disk cache. In memory the image isn't compressed any more, so the limit would be far too weak."
+    - text: "About 12 MB, for one byte per pixel"
+      why: "One byte per pixel would be a greyscale image. A normal colour bitmap has four: red, green, blue and alpha."
+    - text: "None, because `NSCache` measures its objects"
+      why: "`NSCache` can't know the size. Without a cost, each object counts as 0 and `totalCostLimit` never does anything."
+
+- testing/mocking-dependency-injection-and-async-tests: "How do you stub networking in unit tests?"
+  points:
+    - "For view models and use cases: inject a fake client through a protocol or a closure"
+    - "For the networking layer itself: a `URLProtocol` subclass in the session's configuration"
+    - "With `URLProtocol` the real code builds the request, checks the status and decodes"
+    - "Use an ephemeral configuration, and separate the handlers of parallel tests"
+    - "Unit tests never call a real server"
+  ask: "Your `APIClient` sent a wrong `Authorization` header, and no test noticed it. Where do you put the stub in a new test that would catch this?"
+  right:
+    text: "In a `URLProtocol` subclass, which receives the finished request"
+    why: "Everything above it is real, so the test can check the headers. It also covers status codes and decoding."
+  wrong:
+    - text: "In a fake `APIClient`, which returns ready models to its callers"
+      why: "The fake replaces the code with the mistake, so the header is never built. It's the right stub for a view model test."
+    - text: "In a fake repository, which counts how often each method is called"
+      why: "The repository is above the client. With a fake one, no request is created at all."
+    - text: "In `URLCache`, which answers the session with a stored response"
+      why: "The cache answers a request but doesn't show it to your test. A wrong header would still go unnoticed."
+
+- swift-language/generics-opaque-and-existential-types: "What is the difference between a generic constraint and a protocol used as a type?"
+  points:
+    - "Generic: one concrete type per call, known to the compiler"
+    - "`any P`: a box for any conforming type, known only at run time"
+    - "Generics keep the link between types, for example two arguments of the same type"
+    - "Only `any` lets one array hold different types"
+    - "Generics can be specialised, a box costs dynamic calls and sometimes a heap allocation"
+  ask: "`func larger(_ a: any Comparable, _ b: any Comparable)` doesn't compile as soon as you write `a < b`. Why?"
+  right:
+    text: "`a` and `b` may hold two different types, and `<` needs one type for both"
+    why: "Nothing stops you from passing an `Int` and a `String`. With `<T: Comparable>` both must be the same `T`, and it compiles."
+  wrong:
+    - text: "`any Comparable` gives you `==`, but you have to write `<` for it yourself"
+      why: "`==` fails in the same way. Both operators compare two values of one type."
+    - text: "`<` is a static operator, and an `any` value offers only instance methods"
+      why: "Being static isn't the problem. `<` compares two values of one type, and here the types behind the two values may differ."
+    - text: "The compiler can't be sure that both values conform to `Comparable`"
+      why: "It is sure, because only a conforming value can be passed. What it doesn't know is whether both have the same type."
+
+- networking-data/offline-first-and-sync: "Compare conflict resolution strategies."
+  points:
+    - "Last write wins is simple, but it silently loses the other edit"
+    - "The server's copy wins where business rules count, such as stock or prices"
+    - "A three-way merge per field keeps edits to different fields"
+    - "CRDTs are for editing the same text together, and asking the user is the last resort"
+    - "The server detects a conflict by the base version, and the product team chooses the rule"
+  ask: "Two offline phones edit the same contact. One changes the phone number, the other the address. Both edits must survive, with no question to the user. What does the sync compare?"
+  right:
+    text: "Each field with the last version both sides knew, to see who changed it"
+    why: "This is a three-way merge. The common version shows that each side changed another field, so both edits can stay."
+  wrong:
+    - text: "Each field with the server's copy, and it takes the phone's value if they differ"
+      why: "Without the common version, an old value looks like an edit. The phone that syncs second would overwrite the other's edit with its old value."
+    - text: "The time of each record, and it keeps the record that was changed last"
+      why: "That's last write wins on the whole record. One of the two edits disappears, and nobody is told."
+    - text: "The version number of the record, and it refuses the phone that comes second"
+      why: "The version number detects the conflict. It doesn't solve it: the second edit is refused, not kept."
+
+- system-design/system-design-framework: "Core Data, SwiftData or SQLite: how do you choose?"
+  points:
+    - "It depends on the amount of data, the queries and the minimum iOS version"
+    - "Core Data: mature, low memory, CloudKit sync, but strict threading rules"
+    - "SwiftData: made for Swift and SwiftUI, needs iOS 17, less control with very large data"
+    - "SQLite with GRDB: full SQL and full-text search, but a dependency and your own migrations"
+    - "An app with a working Core Data model keeps it"
+  ask: "A new chat app has to search the text of 500,000 local messages while the user types. The minimum is iOS 17. Which storage fits this search best?"
+  right:
+    text: "SQLite through GRDB, because FTS5 is a real index for words"
+    why: "The full-text index finds words without reading every message. The price is a dependency and SQL migrations."
+  wrong:
+    - text: "SwiftData with `#Index` on the text, because it speeds up `contains`"
+      why: "`#Index` needs iOS 18. And a normal index helps with equal values and sorting, not with a word in the middle of a text."
+    - text: "Core Data with `CONTAINS[cd]`, because it runs inside SQLite"
+      why: "It does run there, but it reads the text of every message at each search. That's slow with half a million rows."
+    - text: "Core Data with a filter in Swift, because faults keep the memory low"
+      why: "The filter reads the text of each message, so every fault is loaded. Memory and time both grow with the history."
+
+- concurrency/gcd-queues-and-qos: "What is priority inversion, and how does GCD handle it?"
+  points:
+    - "Important work waits for unimportant work, which itself gets little CPU time"
+    - "Typical case: the main thread waits for a background-QoS queue"
+    - "With `sync`, GCD knows the queue and raises its priority"
+    - "Locks with an owner, such as `os_unfair_lock` or `Mutex`, get the same help"
+    - "Semaphores and groups have no owner, so nobody can be raised"
+  ask: "The main thread has to wait for a result from a low-priority serial queue. With which kind of wait can the system speed that work up?"
+  right:
+    text: "`queue.sync`, because GCD knows exactly which queue main is waiting for"
+    why: "It raises the queue, and the thread that works on it, to the priority of the caller until the block is done."
+  wrong:
+    - text: "`semaphore.wait()`, because the system sees that main is blocked"
+      why: "It sees the wait, but not who will signal. Any thread could, so there's nobody to raise."
+    - text: "`group.wait()`, because the group knows which blocks belong to it"
+      why: "A group only counts enters and leaves. It has no owner, so its work keeps the low priority."
+    - text: "`condition.wait()`, because an `NSCondition` is a lock with an owner"
+      why: "Its lock has an owner, but `wait()` gives the lock back. The system can't know who will signal."
+
+- swift-language/closures-and-functions: "Explain `map`, `compactMap`, `flatMap` and `reduce(into:)` with their costs."
+  points:
+    - "`map` changes every element and keeps the count"
+    - "`compactMap` also drops the results that are `nil`"
+    - "`flatMap` turns each element into a sequence and joins them all"
+    - "`reduce(into:)` changes one accumulator in place, plain `reduce` may copy it at every step"
+    - "Each step of a chain builds a new array, so use `lazy` or a loop when you stop early"
+  ask: "You group 50,000 rows into a dictionary with `reduce([:])`. Each step copies the dictionary, adds one row and returns the copy. It's slow. What do you change?"
+  right:
+    text: "Use `reduce(into:)`, which passes one dictionary along and changes it in place"
+    why: "The accumulator is passed as `inout`, so there's no copy at each step and the work grows with the number of rows."
+  wrong:
+    - text: "Add `.lazy` before `reduce`, so that rows are only read when needed"
+      why: "`reduce` needs every row anyway. `lazy` saves the arrays between steps of a chain, not the copies of the accumulator."
+    - text: "Call `reserveCapacity` on the first dictionary, so that it never grows"
+      why: "Growing isn't the main cost. The dictionary is still copied for each of the 50,000 rows."
+    - text: "Use `flatMap`, which joins the results of all steps in one pass"
+      why: "`flatMap` joins sequences into one array. It doesn't build up a dictionary."
+
+- architecture-patterns/dependency-injection-and-modularization: "Why modularise an iOS app, and what are the costs?"
+  points:
+    - "Boundaries become real: a wrong import is a build error"
+    - "A change rebuilds only the affected modules, and modules build in parallel"
+    - "Teams own packages, and extensions and widgets can use the code"
+    - "Costs: the migration, `public` APIs, `Bundle.module` for resources, more configuration"
+    - "It pays off with several teams or slow builds, not for a small app with two people"
+  ask: "You move a screen and its asset catalog into a Swift package. Everything builds, but `UIImage(named: \"logo\")` in the package now returns `nil`. Why?"
+  right:
+    text: "The call searches the app's bundle, and the image is now in the package's own"
+    why: "Pass the bundle: `UIImage(named: \"logo\", in: .module, with: nil)`. SwiftPM creates `Bundle.module` for each target with resources."
+  wrong:
+    - text: "The image is internal to the package, and an asset must be declared `public`"
+      why: "Access levels are for Swift code. An asset catalog has no `public`, and here the call is inside the package anyway."
+    - text: "The package is linked statically, and a static library has no resources"
+      why: "The library itself can't hold any, but SwiftPM builds a resource bundle next to it. You only have to look there."
+    - text: "The asset catalog wasn't compiled, because only an app target can do that"
+      why: "Xcode compiles asset catalogs for package targets as well. The image is there, in another bundle."
+
+- performance/memory-app-size-and-energy: "How does ImageIO downsampling work and why is it better than resizing?"
+  points:
+    - "`CGImageSourceCreateThumbnailAtIndex` creates a small bitmap directly from the compressed file"
+    - "The full-size bitmap is never created"
+    - "Drawing into a smaller context decodes the full image first"
+    - "The maximum size is in pixels, so multiply points by the screen scale"
+    - "Decode it on a background thread, not when the main thread first draws it"
+  ask: "To save memory, you draw 48-megapixel photos into a small `UIGraphicsImageRenderer` and keep only the results. Memory still jumps for every photo. Why?"
+  right:
+    text: "Each photo is decoded at full size before it's drawn small"
+    why: "That's about 190 MB for a moment. ImageIO creates the small image from the compressed data and skips this step."
+  wrong:
+    - text: "The renderer keeps the original photo together with the result"
+      why: "The result is a new, independent bitmap. If you don't keep the original, it's released."
+    - text: "The renderer uses the screen's scale, so the result is still large"
+      why: "The scale does make the result up to nine times larger, but a small image stays small. The jump comes from the original."
+    - text: "The JPEG data is loaded into memory before the photo is drawn"
+      why: "It is, but a compressed photo is only some megabytes. ImageIO needs that data as well."
+
+- testing/unit-testing-with-xctest-and-swift-testing: "What makes a good unit test, and how do you name it?"
+  points:
+    - "Fast, isolated and repeatable: no network, real clock or shared state"
+    - "It tests one behaviour through the public API"
+    - "Arrange, act, assert, with one clear act"
+    - "It checks results, not private details, so refactoring doesn't break it"
+    - "The name says the condition and the expected result, so a failure explains itself"
+  ask: "A test for a discount calculates the expected price with the same formula as the production code and then compares the two. What is wrong with this test?"
+  right:
+    text: "A mistake in the formula is on both sides, so the test still passes"
+    why: "Write the expected value as a plain number, such as 17.99, that somebody worked out by hand."
+  wrong:
+    - text: "The test knows the formula, so it breaks at every refactoring of the method"
+      why: "It uses only the public result, so a refactoring that keeps the result doesn't break it. The danger is a test that never fails."
+    - text: "The test does its own calculation, so it's an integration test now"
+      why: "An integration test runs several real parts together. A calculation in the test doesn't add any."
+    - text: "The two results are decimal numbers, so the comparison fails now and then"
+      why: "The same formula with the same input gives the same bits each time. The test is stable, it just proves nothing."
+
+- app-platform/background-execution: "Compare `BGAppRefreshTask` and `BGProcessingTask`."
+  points:
+    - "Both go through `BGTaskScheduler` and need registration, an identifier and a background mode"
+    - "Refresh: about 30 seconds, before the user is likely to open the app, for fresh content"
+    - "Processing: some minutes, usually when the device is idle, for maintenance work"
+    - "Only processing can ask for power and a network connection"
+    - "The system picks the time: `earliestBeginDate` is only the earliest moment"
+  ask: "The app has to rebuild its search index. It takes about four minutes, isn't urgent and should happen on the charger. What do you use?"
+  right:
+    text: "A `BGProcessingTask` that asks for external power"
+    why: "It can run for minutes while the device is idle. It still needs an expiration handler, because the system can stop it."
+  wrong:
+    - text: "A `BGAppRefreshTask` with `earliestBeginDate` set to the night"
+      why: "A refresh task gets about 30 seconds and can't ask for power. The date is only the earliest moment, not a time you choose."
+    - text: "A background task assertion when the app leaves the screen"
+      why: "`beginBackgroundTask` gives you some extra seconds to finish started work, far less than four minutes."
+    - text: "A silent push at night that wakes the app to do the work"
+      why: "The app gets about 30 seconds, and the system can delay or skip silent pushes."
+
+- uikit/table-and-collection-views: "Give your checklist for a smooth-scrolling feed."
+  points:
+    - "Configure only assigns values that were prepared off the main thread"
+    - "Images: downsample off main, cache, cancel on reuse, check the ID"
+    - "Layers: `shadowPath`, no masks, no blur in cells"
+    - "Small updates, with `reconfigureItems` for changed content"
+    - "Measure on the slowest supported phone, and keep a scroll test in CI"
+  ask: "A feed drops frames while scrolling. You read what each cell does when it's configured. Which step may stay as it is?"
+  right:
+    text: "It assigns a date text that was formatted when the page was loaded"
+    why: "Configure should only assign finished values. The formatting was done once, before the user scrolls."
+  wrong:
+    - text: "It reads a small thumbnail from disk, because flash storage is fast"
+      why: "A disk read usually is fast, but sometimes it isn't, and main waits for it. Load it off main and keep it in memory."
+    - text: "It creates a `DateFormatter`, because each cell needs its own format"
+      why: "Creating a formatter is expensive, and here it happens for every row. Share one, or format the text in advance."
+    - text: "It turns HTML into an attributed string, because the text is short"
+      why: "Importing HTML is slow even for a short text, and it runs on the main thread. Do it once, when the data arrives."
+
+- performance/performance-and-instruments: "How do you reduce post-main launch time in a large app?"
+  points:
+    - "Measure first: the App Launch template, signposts and MetricKit"
+    - "Sort the work: before the first frame, before the first touch, or later"
+    - "Start analytics and other SDKs after the first frame or on first use"
+    - "No large reads, Keychain calls or migrations on the main thread"
+    - "Show saved content first, and keep the result safe with a launch test"
+  ask: "The launch trace shows 700 ms in `didFinishLaunching`, where four SDKs start on the main thread. The first screen needs none of them. What do you change?"
+  right:
+    text: "Start them after the first frame, because the user isn't waiting for them"
+    why: "This takes the whole 700 ms off the way to the first screen. After that, spread the work so that it doesn't cause a hang."
+  wrong:
+    - text: "Start them in `willFinishLaunching`, because the system calls it earlier"
+      why: "It runs before the first frame too, on the same main thread. The user waits just as long."
+    - text: "Start them on background queues and wait for all four before the first screen"
+      why: "The slowest one still delays the first frame. The gain comes from not waiting."
+    - text: "Link them as dynamic frameworks, because those are loaded on first use"
+      why: "Linked dynamic frameworks are loaded before `main`, so the launch gets longer. And the start calls stay where they are."
+
+- networking-data/core-data: "How do Core Data contexts relate to threads? When do you use perform versus performAndWait?"
+  points:
+    - "Each context has its own queue: the main queue for `viewContext`, a private one for the others"
+    - "Every use of the context and its objects must happen on that queue"
+    - "`perform` doesn't block the caller, and its `async` form returns a value"
+    - "`performAndWait` blocks the caller until the block has finished"
+    - "`performAndWait` is for synchronous APIs only, and never for heavy work from the main thread"
+  ask: "A button handler calls `performAndWait` on a context from `newBackgroundContext()` to import 20,000 records. What does the user notice?"
+  right:
+    text: "The screen freezes until the import has finished"
+    why: "The main thread waits for the block, so it doesn't matter whose queue does the work. `await context.perform` keeps the screen alive."
+  wrong:
+    - text: "Nothing, because the work belongs to the context's private queue"
+      why: "The private queue is respected, but the main thread stands still while it waits. `perform` would behave like this."
+    - text: "A crash, because a private context can't be used from the main thread"
+      why: "Using it directly would break the rule. `performAndWait` is one of the two correct ways to reach its queue."
+    - text: "A deadlock, because the main thread and the context wait for each other"
+      why: "This context saves straight to the store, so the import can finish. A deadlock needs a block that waits for the main thread in turn."
+
+- swift-language/protocols-and-protocol-oriented-programming: "What is protocol-oriented programming, and how does it differ from object-oriented programming?"
+  points:
+    - "Shared behaviour comes from protocols and their extensions, not from a base class"
+    - "Works for structs, enums and actors too, and a type can adopt many protocols"
+    - "Protocols hold no stored state, a base class can"
+    - "Inheritance still fits a real \"is a\" relationship, and UIKit is built on it"
+    - "Your own position, for example structs plus small protocols where parts meet"
+  ask: "You want to replace a base class with a protocol and an extension of it. Which part of the base class can't move into the extension?"
+  right:
+    text: "Its stored properties, because an extension can't hold state"
+    why: "Each type has to declare the storage itself. The protocol can only require that the property is there."
+  wrong:
+    - text: "Its method bodies, because a protocol can only declare methods"
+      why: "The protocol itself only declares them, but its extension can give them a body that every type gets."
+    - text: "Its methods that change properties, because structs may adopt the protocol"
+      why: "They can move. Mark them `mutating`, and they work for structs and classes."
+    - text: "Its computed properties, because each type has to write its own"
+      why: "An extension can hold computed properties. It's only stored ones that it can't hold."
+
+- swiftui/view-identity-lifetime-and-rendering: "What is the difference between `onAppear` and `.task`?"
+  points:
+    - "`onAppear` runs a synchronous closure, each time the view appears"
+    - "A `Task` started in `onAppear` goes on after the view is gone"
+    - "`.task` runs async work and cancels it when the view disappears"
+    - "`.task(id:)` also cancels and starts again when the ID changes"
+    - "`.task` for loading, `onAppear` for small things such as analytics"
+  ask: "A detail pane stays on the screen while the user picks other items in a list. Each pick should load its details and stop the previous load. What do you use?"
+  right:
+    text: "`.task(id: selectedID)`, which starts again when the ID changes"
+    why: "It cancels the old load, starts the new one, and also stops when the pane goes away."
+  wrong:
+    - text: "`.task`, which starts again each time the pane's `body` runs"
+      why: "It starts once when the view appears, not for each `body`. The second pick would load nothing."
+    - text: "`.onChange(of: selectedID)` with a `Task`, which cancels the previous one"
+      why: "It does run for each pick, but nothing cancels the older `Task`. A slow old result can replace the new one."
+    - text: "`.onAppear` with a `Task`, which runs again for each selected item"
+      why: "The pane is on the screen all the time, so it doesn't appear again. And that `Task` wouldn't be cancelled."
+
+- memory-management/retain-cycles-and-leak-debugging: "Why must delegates be `weak`, and why does the protocol need `AnyObject`?"
+  points:
+    - "The owner sets itself as the delegate, so a strong reference back makes a cycle"
+    - "With `weak`, the owner can go and the delegate becomes `nil`"
+    - "`weak` works only for class instances"
+    - "`AnyObject` limits the protocol to classes, so that `weak` compiles"
+    - "Exception: `URLSession` keeps its delegate until you invalidate the session"
+  ask: "`weak var delegate: (any LoaderDelegate)?` doesn't compile, although only view controllers adopt that pure Swift protocol. What's missing?"
+  right:
+    text: "`AnyObject` on the protocol, because a struct could adopt it too"
+    why: "The compiler looks at what the protocol allows, not at who adopts it today. Structs have no reference count, so they can't be `weak`."
+  wrong:
+    - text: "`Sendable` on the protocol, because callbacks come from other threads"
+      why: "`Sendable` is about crossing threads. It doesn't make the type a class, so the same error stays."
+    - text: "`unowned` instead of `weak`, because a protocol can't be `nil`"
+      why: "`unowned` has the same limit and gives the same error. And the optional already allows `nil`."
+    - text: "`final` on the view controllers, because `weak` needs an exact type"
+      why: "`weak` works with any class, subclasses included. The error is about the protocol, not about its adopters."
+
+- networking-data/api-layer-design-and-codable: "Cursor-based or offset-based pagination: which do you prefer and why?"
+  points:
+    - "Cursor-based, because the next page starts right after the last item seen"
+    - "With an offset, new items cause duplicates and deleted items cause gaps"
+    - "Deep offsets also get slower on the server"
+    - "The client removes duplicates by ID, blocks parallel loads and keeps the cursor after a failure"
+    - "Offsets are fine for small, stable lists with page numbers"
+  ask: "A feed loads 20 posts at a time with `offset=0`, `offset=20` and so on, newest first. After page one, three new posts are published. What does the user see in page two?"
+  right:
+    text: "Three posts from page one appear a second time"
+    why: "The new posts pushed everything down by three, so positions 20 to 22 hold posts that were already shown. A cursor avoids this."
+  wrong:
+    - text: "Three posts are missing between page one and page two"
+      why: "That happens when posts are deleted: the list moves up, and the offset jumps over some of them."
+    - text: "The three new posts appear at the top of page two"
+      why: "They are at positions 0 to 2, and page two starts at 20. The user sees them only after a refresh from the top."
+    - text: "The next 20 posts, because the server keeps the first result"
+      why: "An offset request runs a new query each time. The server remembers nothing about the earlier page."
+
+- swift-language/value-and-reference-types: "What is the difference between value types and value semantics?"
+  points:
+    - "Value type is a language category: structs, enums and tuples"
+    - "Value semantics is behaviour: a change through one variable never shows through another"
+    - "A struct that stores a mutable class instance is a value type without value semantics"
+    - "An immutable `final class` can have value semantics, although it's a reference type"
+    - "The design question is whether a change can leak between copies, not struct or class"
+  ask: "In a review you look for types where a change made through one variable can show up in another. Which one do you flag?"
+  right:
+    text: "A struct with a `let` property that holds an `NSMutableArray`"
+    why: "Copying the struct copies only the reference, so both copies change the same array."
+  wrong:
+    - text: "An `Array` of `Int`, whose elements sit in a shared heap buffer"
+      why: "Copies do share the buffer, but every write checks for that first and copies it. No change can leak."
+    - text: "A `final class` with only `let` properties of type `String`"
+      why: "Its instances are shared, but nothing can change them, so there's no change to see."
+    - text: "A struct with a `mutating` method that changes a stored `Set`"
+      why: "`mutating` changes only the variable you call it on. The other copies keep their own set."
+
+- architecture-patterns/creational-patterns: "Why do singletons hurt testability, concretely?"
+  points:
+    - "They're hidden: nothing in `init` tells the test what it must control"
+    - "State from one test changes the result of the next"
+    - "Swift Testing runs tests in parallel, so two tests change the same object at once"
+    - "With a private `init` you can't put a fake in its place"
+    - "The fix: inject a protocol through `init`, and share the instance in one central place"
+  ask: "Two Swift Testing tests each set `APIClient.shared.token` and then check a request header. Alone, each one passes. In the full run they fail now and then. What is the most likely cause?"
+  right:
+    text: "They run at the same time and overwrite each other's token"
+    why: "Swift Testing runs tests in parallel by default. When each test creates its own client, there's nothing left to overwrite."
+  wrong:
+    - text: "`static let` isn't thread-safe, so two instances were created"
+      why: "Swift creates a `static let` exactly once, also with many threads. The one shared instance is the problem."
+    - text: "Swift Testing creates the singleton again before each test"
+      why: "It creates the suite again for each test, not your globals. They live as long as the test process."
+    - text: "The full run is slower, so the token expires during the tests"
+      why: "The test sets the value itself, and nothing checks its age. Slowness only changes which test wins the race."
+
+- testing/mocking-dependency-injection-and-async-tests: "How do you test `@MainActor` view models?"
+  points:
+    - "Put `@MainActor` on the test or on the whole suite"
+    - "Then the test reads the view model's properties without `await`"
+    - "Give the view model a `func load() async` that the test can await"
+    - "A method that only starts a `Task` gives the test nothing to wait for"
+    - "Don't silence errors with `MainActor.assumeIsolated`: it crashes when it's wrong"
+  ask: "A Swift Testing test has no actor annotation. It creates a `@MainActor` view model, calls its `clear()` and checks that `items` is empty. In Swift 6 mode the compiler rejects the call and the read. What do you change?"
+  right:
+    text: "Put `@MainActor` on the test, so that it runs where the view model lives"
+    why: "Test and view model then share one actor, so the test reads `items` without `await`. You can also mark the whole suite."
+  wrong:
+    - text: "Wrap the lines in `MainActor.assumeIsolated`, which moves them to the main actor"
+      why: "It moves nothing. It only claims that the code already runs there, and crashes if it doesn't. Swift Testing runs a test without an actor on a background thread."
+    - text: "Mark `items` as `nonisolated(unsafe)`, because only one test reads it"
+      why: "This turns the check off in the app too. A real data race on `items` would then build without an error."
+    - text: "Remove `@MainActor` from the view model, because a test has no main actor"
+      why: "A test process has a main actor like any other. The view model needs it in the app, where the views read its state."
+
+- concurrency/sendable-and-swift-6-data-race-safety: "When is `@unchecked Sendable` honest, and when is it a lie?"
+  points:
+    - "Honest when you can name what makes the type safe"
+    - "For example one lock around all state, on every path"
+    - "Or an object that never changes after `init`, but the compiler can't see it"
+    - "A lie when it only silences an error, because the race is still there"
+    - "In review: a comment, a Thread Sanitizer test, or a `Mutex` instead"
+  ask: "Four classes in a pull request are marked `@unchecked Sendable`. Which one would you accept?"
+  right:
+    text: "One whose private dictionary is used only while its lock is held"
+    why: "You can name what makes it safe, and it covers every access. The compiler just can't see the link between lock and dictionary."
+  wrong:
+    - text: "One with `var` properties, which the team only uses on the main thread"
+      why: "Nothing enforces that habit. Mark the class `@MainActor`, and the compiler checks it for you."
+    - text: "One that writes on a serial queue, and reads directly for speed"
+      why: "A direct read can meet a write on the queue, and that's a data race. Reads have to go through the queue too."
+    - text: "One that wraps an `NSMutableDictionary`, which does its own locking"
+      why: "`NSMutableDictionary` has no locking of its own. `NSCache` does, so a wrapper around that could be honest."
+
+- senior-behavioral/senior-engineering-questions: "How do you prioritise technical debt?"
+  points:
+    - "By the cost of waiting: code that changes every sprint comes before code that nobody touches"
+    - "Each item says what it costs in business words, such as two extra days per change"
+    - "Small fixes come with the feature work, plus a fixed 15 to 20 percent of each cycle"
+    - "Large items become a project with a number before and after"
+    - "No debt sprints, and no rewrite if small steps are possible"
+  ask: "You can fix one thing. The old export module has the worst code in the app, but it works and no change is planned. The checkout code is average, and each monthly change takes two extra days. Which one, and why?"
+  right:
+    text: "The checkout, because its debt costs you time again every month"
+    why: "Debt matters where people work. Bad code that nobody touches costs nothing until a change is planned."
+  wrong:
+    - text: "The export, because the worst code has the most hidden bugs"
+      why: "It works, and nobody changes it, so few new bugs appear. A quality score doesn't show what the debt costs."
+    - text: "The export, because old debt gets more expensive every year"
+      why: "Debt gets more expensive when you build on it. A module that stands still can wait, maybe until it's deleted."
+    - text: "The checkout, because code near money always comes first"
+      why: "Money raises the risk of the change too. The reason to act is the two days each month, wherever the code is."
+
+- uikit/views-layers-and-rendering: "Walk through the render loop. Where can a frame be late?"
+  points:
+    - "An event runs your code on the main thread"
+    - "Commit, on main: layout, drawing, image decoding, then the layers are sent off"
+    - "The render server and the GPU draw the frame, and the next screen refresh shows it"
+    - "Commit hitch: the main thread was late"
+    - "Render hitch: the layers were too expensive, for example offscreen passes"
+  ask: "While a list scrolls, the main thread sends every commit in time, but frames still arrive late. What do you suspect?"
+  right:
+    text: "Shadows without a `shadowPath` on every row"
+    why: "Your side is finished in time, so the time is lost while drawing. Such a shadow needs an extra offscreen pass for each row."
+  wrong:
+    - text: "Large JPEG images that are decoded while you scroll"
+      why: "Decoding for a `UIImageView` happens on main, in the commit phase. Then the commits themselves would be late."
+    - text: "Constraints that are removed and added again in every cell"
+      why: "Auto Layout runs on the main thread, as the first part of the commit. It would show up as late commits."
+    - text: "A slow `draw(_:)` that paints a chart in every cell"
+      why: "`draw(_:)` runs on the main thread with the CPU, as part of the commit. Again the commit would be late."
+
+- reactive-programming/combine-fundamentals: "Explain `receive(on:)` versus `subscribe(on:)`."
+  points:
+    - "`receive(on:)` moves everything after it in the chain to the given scheduler"
+    - "It goes right before the UI code, usually with the main queue"
+    - "`subscribe(on:)` sets where the subscription, the request for values and `cancel` run"
+    - "That moves the work only if the publisher works synchronously when it's subscribed to"
+    - "A subject still delivers on the thread that calls `send`"
+  ask: "A `PassthroughSubject` gets its values from `send` on a background queue. A colleague adds `.subscribe(on: DispatchQueue.main)` before `sink`, which sets a label. Where does the `sink` closure run?"
+  right:
+    text: "On the background queue, because a subject delivers where `send` is called"
+    why: "`subscribe(on:)` only moves the act of subscribing. `receive(on: DispatchQueue.main)` before `sink` is what the label needs."
+  wrong:
+    - text: "On the main queue, because every step after the operator runs there"
+      why: "That describes `receive(on:)`. `subscribe(on:)` acts upstream, on the subscription itself."
+    - text: "On the main queue, because a subject delivers where it was subscribed to"
+      why: "A subject doesn't remember where the subscription was made. It calls its subscribers directly from `send`."
+    - text: "On the thread that called `sink`, because the closure was created there"
+      why: "A closure isn't tied to the thread that created it. It runs on the thread that calls it."
+
+- swiftui/uikit-and-swiftui-interop: "How do you show a SwiftUI view inside a UIKit app?"
+  points:
+    - "`UIHostingController(rootView:)` is a normal view controller that you push, present or embed"
+    - "As a child it needs `addChild`, its view with constraints, and `didMove(toParent:)`"
+    - "`UIHostingConfiguration` puts SwiftUI into table and collection view cells"
+    - "State goes in through an observable model, not by setting `rootView` again"
+    - "Inside a `UINavigationController` the SwiftUI view gets no `NavigationStack` of its own"
+  ask: "You push a `UIHostingController` in a UIKit app, and the screen shows two navigation bars, one under the other. What is the most likely cause?"
+  right:
+    text: "The SwiftUI view has a `NavigationStack` of its own"
+    why: "Now two containers each draw a bar and keep a back stack. Remove the inner one: `navigationTitle` and `toolbar` fill the UIKit bar."
+  wrong:
+    - text: "The SwiftUI view sets a `navigationTitle` of its own"
+      why: "That's the right way to do it. In a pushed hosting controller the title goes into the existing UIKit bar."
+    - text: "The hosting controller still applies its safe area to the view"
+      why: "The safe area can leave an empty gap in an embedded view, and `safeAreaRegions` removes it. It never adds a bar."
+    - text: "The code didn't call `didMove(toParent:)` after the push"
+      why: "You call that when you embed a child by hand. `pushViewController` does it for you, and it has nothing to do with bars."
+
+- swift-language/method-dispatch-and-compiler-performance: "What effect do `final`, `private` and whole-module optimisation have on dispatch?"
+  points:
+    - "All three let the compiler prove that nobody overrides a method"
+    - "Then it calls the method directly, and can inline it"
+    - "`private` limits overriding to the file, `final` forbids it"
+    - "Whole-module optimisation sees that an `internal` class has no subclass"
+    - "Debug builds skip whole-module optimisation and inlining, one reason why they're slower"
+  ask: "An `internal` class in your app has no subclass and isn't `final`. You add `final`. What changes at run time in a Release build with default settings?"
+  right:
+    text: "Usually nothing: whole-module optimisation had already seen that there's no subclass"
+    why: "The calls were direct before. `final` still says what you mean, and it helps `public` classes in an SDK."
+  wrong:
+    - text: "Its methods get faster: without `final`, every call to them goes through the vtable"
+      why: "That describes a Debug build. In Release the compiler sees the whole module and removes most of those lookups."
+    - text: "Its methods get faster: they move from message dispatch to direct calls"
+      why: "Swift methods don't use message dispatch by default. It takes `@objc dynamic`, or a class from Objective-C."
+    - text: "Only its properties get faster: methods in a class always use the vtable"
+      why: "Methods can be called directly too, as soon as the compiler knows that nothing overrides them."
+
+- app-platform/deep-links-extensions-and-widgets: "What is the difference between a custom URL scheme and a universal link?"
+  points:
+    - "Any app can register the same custom scheme, so nobody checks who owns it"
+    - "A universal link is a normal HTTPS link on a domain you control"
+    - "The app names the domain in its entitlement, and the domain names the app in a file"
+    - "Without the app, a universal link opens the website and a custom scheme just fails"
+    - "Universal links for users, custom schemes only for internal links and callbacks"
+  ask: "Your reset link is `myshop://reset?token=...`. Another app on the phone registers the scheme `myshop` too. Which app opens the link?"
+  right:
+    text: "It's undefined, because iOS doesn't check who owns a scheme"
+    why: "So a secret in such a link can reach a stranger's app. A universal link is tied to your domain."
+  wrong:
+    - text: "Yours, because App Review gives a scheme to only one app"
+      why: "Nobody reserves schemes, and Apple doesn't check whether they are unique."
+    - text: "The user decides, because iOS shows a list of both apps"
+      why: "iOS has no such list for schemes. That's how Android can handle several apps for one link."
+    - text: "Yours, because the Associated Domains entitlement comes first"
+      why: "That entitlement is for HTTPS links on your domain. It has no effect on custom schemes."
+
+- system-design/system-design-framework: "How do you roll out a risky change when you cannot roll back the binary?"
+  points:
+    - "Ship it switched off behind a remote flag, and off is also the built-in default"
+    - "TestFlight first, then a phased release over 7 days"
+    - "Turn the flag on for a small share of users, then for more"
+    - "Watch crashes and the funnel per app version"
+    - "If it goes wrong, turn the flag off. If the binary is broken, ship a fix and block that version"
+  ask: "A phased release is at 20 percent. The new checkout, which is behind a remote flag, loses orders. How do you stop it for people who already have this version?"
+  right:
+    text: "Turn the flag off, because the app then goes back to the old checkout"
+    why: "It works in minutes and without an update. The old checkout is still in the binary, and that's the point of the flag."
+  wrong:
+    - text: "Pause the phased release, because the version then stops being active"
+      why: "A pause only stops further automatic updates. The 20 percent keep the version they have."
+    - text: "Remove the version from sale, because the App Store then brings back the old one"
+      why: "The App Store never downgrades an installed app. Removing it only stops new downloads."
+    - text: "Send the previous build again with a higher number and ask for a fast review"
+      why: "It takes hours or days, and then each user still has to update. It's the plan for a broken binary without a flag."
+
+- uikit/events-hit-testing-and-responder-chain: "What is the difference between hit testing and the responder chain?"
+  points:
+    - "Hit testing finds the view under the finger, once, when a touch begins"
+    - "It goes from the window down to the deepest view that contains the point"
+    - "The responder chain finds who handles the event"
+    - "It goes up through `next`, from that view to the app"
+    - "Hit testing gives the start, the chain takes events that nobody has handled"
+  ask: "Half of a button sticks out of its container view. All of it is visible, but taps on the outer half do nothing. Why?"
+  right:
+    text: "Hit testing skips the container, because the point is outside its bounds"
+    why: "A view that doesn't contain the point is skipped with all its subviews. Override `point(inside:with:)` on the container."
+  wrong:
+    - text: "The responder chain stops at the container, so the button never hears of it"
+      why: "The chain starts at the view that was hit and goes up. Here the button was never found in the first place."
+    - text: "The button isn't the first responder, so it gets no events outside the container"
+      why: "First responder matters for the keyboard and menu commands. Touches go to the view that hit testing finds."
+    - text: "`clipsToBounds` is off, so the outer half is only a picture of the button"
+      why: "Clipping changes only what you see. With it on you would lose the outer half, and taps there still wouldn't work."
+
+- concurrency/thread-safety-and-synchronization: "Why is `count += 1` not thread-safe, and what are the correct fixes?"
+  points:
+    - "It's three steps: read, add, write"
+    - "Two threads can read the same value, and then one increment is lost"
+    - "An atomic read and an atomic write don't help, the whole sequence must be one step"
+    - "Fixes: `wrappingAdd` on an `Atomic<Int>`, a lock, a serial queue or an actor"
+    - "An atomic is cheapest but covers only one small value, an actor makes callers async"
+  ask: "You turned a counter into an `Atomic<Int>`, and each thread does `let n = c.load(...)` and then `c.store(n + 1, ...)`. The total is still too low. What do you change?"
+  right:
+    text: "Replace both calls with `wrappingAdd`, which reads and writes in one step"
+    why: "Between your `load` and your `store` another thread can do the same, and one of the two increments is lost."
+  wrong:
+    - text: "Use `.sequentiallyConsistent` for both calls, so that no store is missed"
+      why: "A stricter ordering doesn't join the two calls. Another thread can still come in between them."
+    - text: "Put a lock around the `store`, because the `load` alone is already safe"
+      why: "The value can be out of date before you get the lock. It has to cover the read, the addition and the write."
+    - text: "Call `load` again before the `store`, and store only if nothing changed"
+      why: "The idea is right, but as separate calls it leaves a gap again. `compareExchange` does check and write in one step."
+
+- senior-behavioral/behavioral-star: "Conflict: Tell me about working with someone you found difficult."
+  points:
+    - "A real case, and what it blocked, told without blaming the person"
+    - "You talked to the person directly and asked before you judged"
+    - "The reason behind the behaviour, such as other goals or late surprises"
+    - "What you both agreed to do differently, and how you checked it later"
+    - "The result, and what you do differently today"
+
+- swiftui/lists-animations-and-performance: "Why do IDs matter so much in `ForEach`?"
+  points:
+    - "`ForEach` uses the IDs to decide which rows are updated, inserted or removed"
+    - "Stable, unique IDs keep a row's state and give correct animations"
+    - "A new `UUID` on every update removes and inserts every row"
+    - "With an index as the ID, state stays with the position and not with the item"
+    - "`\\.self` breaks when values change or repeat, so use the ID from the server or the database"
+  ask: "A list of five items uses the array index as the row ID, and each row keeps `isExpanded` in `@State`. The second row is expanded. The user deletes the first row. What is expanded now?"
+  right:
+    text: "The item that was third, because the state stays with index 1"
+    why: "After the deletion, the old third item has index 1, so it gets that row's state. An ID from the model moves with its item."
+  wrong:
+    - text: "The same item as before, because its state moves up with it"
+      why: "That's what a stable model ID gives you. Here SwiftUI only knows indexes, and the item's index changed from 1 to 0."
+    - text: "No item, because SwiftUI creates every row again after a deletion"
+      why: "That happens when the IDs are new on every update, for example with `UUID()` in `body`. The index 1 exists before and after."
+    - text: "No item, because the state was removed with the first row"
+      why: "SwiftUI sees that the last index is gone, not the first. So it removes the state of the last row."
+
+- concurrency/asyncsequence-asyncstream-and-continuations: "What happens if you resume a continuation twice, or never?"
+  points:
+    - "Twice, checked: the app stops with a clear message"
+    - "Twice, unsafe: undefined behaviour, often a crash somewhere else"
+    - "Never: the task waits for ever, and a checked one may log a leak warning"
+    - "Causes: a callback that fires twice, or an early `return` without a resume"
+    - "Protect it with a \"resumed\" flag under a lock, and test the error paths"
+  ask: "An old API calls its completion twice: first with cached data, then with fresh data. You wrapped it in `withCheckedContinuation`. What happens at the second call?"
+  right:
+    text: "The app crashes, because a continuation can be resumed only once"
+    why: "The message names the function that did it. If you want both values, use an `AsyncStream`."
+  wrong:
+    - text: "Nothing, because the task has moved on and the second value is ignored"
+      why: "A continuation doesn't ignore it. If you want only the first value, keep a flag and skip the second call yourself."
+    - text: "The code after the `await` runs again, this time with the fresh data"
+      why: "An `await` gives one result, once. Several values over time are what an `AsyncStream` is for."
+    - text: "The console shows a warning about a leaked continuation, and the app goes on"
+      why: "That warning is for the opposite mistake: a continuation that is thrown away without being resumed."
+
+- app-platform/push-notifications: "Explain how a push notification gets from your server to the device."
+  points:
+    - "The app gets a device token from APNs and sends it to your server"
+    - "The server sends an HTTP/2 POST to APNs with the token, headers and a JSON payload up to 4 KB"
+    - "APNs answers with a status and passes the push on over the device's own connection"
+    - "The system checks settings and Focus, and may run a Notification Service Extension first"
+    - "For an offline device, APNs keeps only one notification per app"
+  ask: "A phone is switched off all day. Your server sends five different alerts, one every hour, and APNs accepts each one. None has expired when the phone is switched on. What arrives?"
+  right:
+    text: "One of them, usually the latest"
+    why: "APNs stores one notification per app for an offline device. So treat a push as a signal, and load the real data from your API."
+  wrong:
+    - text: "All five, in the order they were sent"
+      why: "APNs isn't a message queue. An accepted request only means that it was valid, not that it will be delivered."
+    - text: "All five, but the order can change"
+      why: "The order can indeed change for pushes to an online phone. For an offline phone, only one is stored."
+    - text: "The first one, because the later ones are refused"
+      why: "APNs accepts the later ones too. A newer one normally takes the place of the stored one."

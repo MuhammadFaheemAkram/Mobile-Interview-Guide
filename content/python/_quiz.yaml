@@ -1,0 +1,1863 @@
+# The quick quiz and the checklists of the spoken drill, in the order of _must-know.yaml.
+# See "Quiz questions and checklists" in docs/content-guide.md.
+- runtime-internals/the-gil-and-free-threaded-python: "What is the GIL?"
+  points:
+    - "A lock in CPython that a thread must hold to run Python bytecode"
+    - "So in the default build one thread per process runs Python code at a time"
+    - "It keeps reference counting safe and cheap"
+    - "Threads help with waiting, because waiting releases the lock"
+    - "They don't speed up pure Python calculations"
+  ask: "You have the default CPython build, 8 cores and a `ThreadPoolExecutor` with 8 threads. Which job gets much faster than in a plain loop?"
+  right:
+    text: "Downloading 200 files with `requests`, one file per thread"
+    why: "A thread that waits for the network releases the GIL, so the waits overlap. The other three jobs need the GIL all the time."
+  wrong:
+    - text: "Sorting 200 lists with `sort()`, which is written in C"
+      why: "C code keeps the GIL unless it releases it on purpose, as NumPy often does. `sort()` works on Python objects and keeps it."
+    - text: "Parsing 200 texts in pure Python, one core per thread"
+      why: "Only one thread at a time runs Python code in this build. You need processes or the free-threaded build for eight cores."
+    - text: "Summing 200 ranges in a `for` loop, since threads switch every 5 ms"
+      why: "Switching only shares one core's time between the threads. The total work is the same, plus a little for the switches."
+
+- concurrency/mixing-sync-and-async-code: "In FastAPI, when do you use `def` and when `async def`?"
+  points:
+    - "It depends on what the function calls"
+    - "`async def` when everything inside is async, and it runs on the event loop"
+    - "`def` for blocking libraries, and FastAPI runs it in a worker thread"
+    - "The dangerous mix is a blocking call in an `async def`"
+    - "One blocking call in async code: wrap it in `to_thread`"
+  ask: "An `async def` endpoint does all its work with a sync SQLAlchemy session. Under load the whole service freezes. What is the smallest correct fix?"
+  right:
+    text: "Declare it with plain `def`, so it runs in a worker thread"
+    why: "FastAPI chooses by the keyword. A `def` endpoint goes to the thread pool, and the loop stays free for the others."
+  wrong:
+    - text: "Keep `async def` and put `await` in front of each query"
+      why: "A sync session returns plain results that can't be awaited. You would need the async engine and `AsyncSession`."
+    - text: "Keep `async def` and get the session from `Depends`"
+      why: "That only changes who creates the session. The queries still run in the endpoint, on the event loop."
+    - text: "Keep `async def`, because FastAPI moves blocking calls to a thread"
+      why: "FastAPI never looks inside the function. It trusts `async def` and runs it straight on the loop."
+
+- databases-and-sqlalchemy/relationships-and-loading-strategies: "Explain the N+1 problem and how you find it."
+  points:
+    - "One query loads the list, then each item runs one more query"
+    - "It is hard to see, because each single query is fast and correct"
+    - "Finds it by counting: `echo=True`, a trace, or the calls in `pg_stat_statements`"
+    - "Fixes it with eager loading: `selectinload` or `joinedload`"
+    - "Keeps it fixed with a test that compares the query count for 3 and 10 rows"
+  ask: "You fixed an N+1 in a list endpoint with `selectinload`. Which test fails when somebody brings it back?"
+  right:
+    text: "One that compares the number of queries for 3 rows and for 10 rows"
+    why: "With an N+1 the number grows with the rows. With eager loading it stays the same."
+  wrong:
+    - text: "One that checks that no single query takes longer than 50 ms"
+      why: "Each query of an N+1 is fast. The problem is how many there are, so this test stays green."
+    - text: "One that checks that ten rows come back in under 200 ms"
+      why: "Eleven tiny queries to a local test database are quick, so this passes. It would only show the problem with real data."
+    - text: "One that counts the queries for a list with a single row"
+      why: "With one row, an N+1 runs two queries, and so does `selectinload`. You need two sizes to see that the number grows."
+
+- databases-and-sqlalchemy/indexes-and-query-performance: "What is an index, and why not index everything?"
+  points:
+    - "A sorted copy of some columns with pointers to the rows, by default a B-tree"
+    - "Each insert must add an entry to every index"
+    - "An update can skip the indexes only when no indexed column changes (HOT)"
+    - "Indexes also use disk and memory"
+    - "Adds one for a query it knows, checks the plan, and removes unused ones"
+  ask: "A Postgres table has 12 indexes. Each request updates `last_seen`, a column without an index. You add an index on it, and these updates become much slower. What is the main reason?"
+  right:
+    text: "Each update must now add an entry to all of the indexes"
+    why: "Before, Postgres could do HOT updates, which touch no index at all. That needs an update that changes no indexed column."
+  wrong:
+    - text: "Each update must now sort the whole new index again"
+      why: "A B-tree stays sorted. A new entry goes to its place after a few page reads, and the rest isn't touched."
+    - text: "Each update must now lock the new index until the commit"
+      why: "Only small, very short page locks are taken inside a B-tree. Many transactions can add entries at the same time."
+    - text: "Each update must now write to the new index, and only to that one"
+      why: "One entry would cost little. The other 12 indexes need a new entry too, because a HOT update isn't possible any more."
+
+- runtime-internals/the-gil-and-free-threaded-python: "Threads or processes for CPU-bound work?"
+  points:
+    - "Processes in the default build: each has its own interpreter and GIL"
+    - "The costs are start-up time, memory and pickling"
+    - "So the jobs should be large and the data small"
+    - "Threads are enough when NumPy or a similar library releases the GIL"
+    - "On the free-threaded build, threads run in parallel"
+  ask: "A pure Python function needs 100 ms for a 200 MB list. You move the calls to a `ProcessPoolExecutor` with 8 workers, and the whole job gets slower. What is the likely cause?"
+  right:
+    text: "Pickling each list and sending it to a worker takes longer than the work"
+    why: "Arguments and results are copied between processes. Send something small, such as a file path, and let the worker load the data."
+  wrong:
+    - text: "The workers share the GIL of the parent process that started them"
+      why: "Each process has its own interpreter and its own GIL. That's why processes are the usual choice for CPU work."
+    - text: "The pool starts a new process for each call, and start-up is slow"
+      why: "The pool keeps its workers and reuses them. By default the start-up cost is paid once per worker, not per call."
+    - text: "The function is pure Python, and only C code can use several cores"
+      why: "Pure Python runs in parallel in separate processes. It's in threads of the default build that it can't."
+
+- concurrency/the-event-loop-and-coroutines: "What is the event loop?"
+  points:
+    - "A loop on one thread that repeats the same steps"
+    - "It asks the OS which sockets are ready and collects the timers that are due"
+    - "It runs the callbacks in its ready queue, and continuing a coroutine is one of them"
+    - "It sleeps when nothing is ready, so waiting costs no CPU"
+    - "Each callback must be short, because nothing else runs meanwhile"
+  ask: "An asyncio server holds 5,000 open connections, and at this moment none of them has data. What is the event loop doing?"
+  right:
+    text: "It sleeps in one call to the OS until a socket or a timer is ready"
+    why: "It hands the whole list of sockets to the OS and waits for all of them together. That's why idle connections cost almost no CPU."
+  wrong:
+    - text: "It asks each connection in turn, many times per second, for new data"
+      why: "That would burn CPU for nothing. Calls such as `epoll` let the OS report the ready sockets."
+    - text: "It resumes each coroutine for a moment, so that it can check its socket"
+      why: "A paused coroutine isn't touched until what it waits for is ready. It doesn't check anything itself."
+    - text: "It leaves each connection to a small thread, which the OS wakes later"
+      why: "That's the model with one thread per connection. Here all 5,000 connections belong to the one thread of the loop."
+
+- databases-and-sqlalchemy/transactions-isolation-and-locking: "What is a lost update, and how do you prevent it?"
+  points:
+    - "Two transactions read the same value, both calculate, and the second write hides the first"
+    - "First choice: an atomic update such as `cents = cents - 20`, with the condition in `WHERE`"
+    - "Python logic between read and write: `with_for_update()`"
+    - "A person in between, such as an edit form: a version column"
+    - "A `CHECK (cents >= 0)` as the last protection"
+  ask: "A wallet has 100 cents. In Postgres's default isolation, two requests first both load it with the ORM. Then both run `wallet.cents -= 20` and commit. What is in the row?"
+  right:
+    text: "80, because both requests send the same finished number"
+    why: "Python calculates 80 twice, and the second `UPDATE` writes it again. `Wallet.cents - 20` inside an `update()` lets the database do the maths."
+  wrong:
+    - text: "60, because the second `UPDATE` waits and then works on the new row"
+      why: "It does wait and use the new row, but its SQL says `SET cents = 80`. The waiting only helps if the subtraction is in SQL."
+    - text: "60, because `-=` on a column becomes `cents = cents - 20` in SQL"
+      why: "On a loaded object, `-=` is normal Python arithmetic. You get that SQL only with an expression on the class, `Wallet.cents - 20`."
+    - text: "80, because the second request fails with a serialisation error"
+      why: "Nobody gets an error in read committed, which is why this bug stays hidden. Repeatable read would raise it."
+
+- system-design/system-design-framework: "How do you start a system design question?"
+  points:
+    - "Repeats the problem in one sentence"
+    - "Asks few questions that change the design: users, main features, load, freshness"
+    - "Asks what must never go wrong"
+    - "Writes down what is in scope and what isn't"
+    - "On \"you decide\", states an assumption and moves on, about five minutes in all"
+  ask: "In a design interview you ask how many people will use the app. The interviewer says: \"You decide.\" What is the best next step?"
+  right:
+    text: "Say a number, write it down as your assumption, and go on"
+    why: "Your later choices can point back to it, and the interviewer can still correct it."
+  wrong:
+    - text: "Ask in another way, because the whole design depends on it"
+      why: "You already have your answer. They want to see that you can work with an open point, and the time is short."
+    - text: "Design for the largest scale, because it also covers a small one"
+      why: "You would pay for parts that nobody asked for. Good answers fit a stated number, and say what changes when it grows."
+    - text: "Leave it open for now, and come back when the number matters"
+      why: "It matters from the first box you draw. Without a number, each choice looks like a matter of taste."
+
+- python-language/names-objects-and-mutability: "Is Python pass by value or pass by reference?"
+  points:
+    - "Neither in the classic sense: Python passes a reference to the object"
+    - "The parameter is a new local name for the same object"
+    - "Changing a mutable argument is visible to the caller"
+    - "Giving the parameter a new value doesn't change the caller's variable"
+    - "You avoid changing arguments, or you say so in the function's name"
+  ask: "A helper gets a list and runs `items = [x for x in items if x.active]`. It returns nothing. What does the caller's list look like afterwards?"
+  right:
+    text: "Unchanged, because the assignment only gave the local name a new list"
+    why: "The parameter is a local name. To change the caller's list you would write `items[:] = ...`, but returning the new list is clearer."
+  wrong:
+    - text: "Filtered, because Python passes lists by reference"
+      why: "The function gets a reference to the object, not to the caller's variable. An assignment can't make that variable point elsewhere."
+    - text: "Unchanged, because the function got its own copy of the list"
+      why: "Nothing is copied in a call. `items.clear()` in the same helper would empty the caller's list."
+    - text: "Filtered, because a list is mutable and a number isn't"
+      why: "A list can be changed in place, with `append` or `clear`. This line changes nothing in place, it builds a new list."
+
+- advanced-python/decorators: "What is a decorator?"
+  points:
+    - "A callable that takes a function or class and returns what takes its place"
+    - "`@timed` above `def f` means `f = timed(f)`"
+    - "Usually a wrapper that remembers the original function through a closure"
+    - "Good for repeated behaviour: timing, retries, caching, registration"
+    - "It doesn't always wrap: `@app.get` registers the function and returns it unchanged"
+  ask: "Exporters add themselves to a list with `@exporter(\"pdf\")`. The file `pdf.py` is correct, but the list has no PDF entry. What is the likely cause?"
+  right:
+    text: "No code imports `pdf.py`, so the decorator never ran"
+    why: "A decorator runs when Python executes the `def`, and that happens at import. So the app has to import every plugin module at start-up."
+  wrong:
+    - text: "No code has called the function yet, so the decorator is waiting"
+      why: "The decorator doesn't wait for a call. Only the wrapper, if there is one, runs at each call."
+    - text: "The decorator returns the function unchanged, so nothing is stored"
+      why: "Registering is a side effect, and it works without a wrapper. FastAPI's `@app.get` does exactly this."
+    - text: "The decorator lacks `functools.wraps`, so the list can't see the name"
+      why: "`wraps` copies a function's name onto a wrapper. Here the name is the argument `\"pdf\"`, and no wrapper is needed."
+
+- concurrency/mixing-sync-and-async-code: "What does \"blocking the event loop\" mean?"
+  points:
+    - "All tasks of the loop run on one thread"
+    - "A slow call without a real `await` keeps that thread: `time.sleep`, `requests.get`, heavy CPU work"
+    - "Meanwhile no other task runs, no socket is read and no timer fires"
+    - "In a web server every request of that worker waits, the health check too"
+    - "The fix: an async library, a thread for blocking I/O, a process for CPU work"
+  ask: "A two-second calculation in pure Python freezes your async API. A colleague moves it into an `async def` and awaits it. Does that help the other requests?"
+  right:
+    text: "No, because the calculation never pauses, so the loop can't switch"
+    why: "`async def` alone moves nothing off the thread. Give CPU work to a process, for example with `run_in_executor` and a process pool."
+  wrong:
+    - text: "Yes, because every `await` hands control back to the loop"
+      why: "`await` gives control back only when something inside really waits. This coroutine runs from start to end in one piece."
+    - text: "Only with `create_task`, because a task runs beside the others"
+      why: "A task still runs on the loop's single thread. It starts a little later, and then blocks everything for the same two seconds."
+    - text: "Only with `await asyncio.sleep(0)` first, so that others get a turn"
+      why: "The others get one turn before the calculation starts. Then the loop is stuck for two seconds as before."
+
+- web-apis-and-fastapi/http-and-rest-api-design: "How do you make a POST safe to retry?"
+  points:
+    - "The client creates a random key when the user taps, and sends it with every retry"
+    - "The server saves the key and the result in the same transaction as the order"
+    - "A repeated key gets the saved response, and nothing else happens"
+    - "A unique constraint handles two copies that arrive together"
+    - "The same key with a different body is an error, usually `422`"
+  ask: "An app sends `POST /orders` with an `Idempotency-Key`. A user may really want to order the same thing twice. When should the app create the key?"
+  right:
+    text: "Once per tap on \"Order\", saved before the first try"
+    why: "All retries of one tap share the key, also after an app restart. A second real order starts with a new tap, so it gets a new key."
+  wrong:
+    - text: "Before each network try, so that the server can tell them apart"
+      why: "Then each retry looks like a new order, and a lost response leads to a double one. Retries must carry the same key."
+    - text: "From a hash of the body, so that equal orders get equal keys"
+      why: "The second real order would have the same key, and the server would only return the first result."
+    - text: "After the first response, with the key that the server sent"
+      why: "The dangerous case is the lost response, and then the app has no key for its retry. It must exist before the first try."
+
+- databases-and-sqlalchemy/the-session-and-unit-of-work: "What is the difference between flush, commit and refresh?"
+  points:
+    - "`flush` sends the pending SQL inside the open transaction, and it can still be rolled back"
+    - "`commit` flushes, then ends the transaction, so others can see the data"
+    - "By default `commit` expires all objects, so they are read again on the next access"
+    - "`refresh` reads one object's row from the database again"
+    - "Calls `flush` by hand only for an id before the commit, or for an error at an exact line"
+  ask: "You add a new order and need its generated id for an event row. Both rows must be saved together or not at all. What do you call after `session.add(order)`?"
+  right:
+    text: "`flush()`, because it sends the insert and brings the id back"
+    why: "The transaction stays open, so the event row joins it and one `commit()` saves both."
+  wrong:
+    - text: "`commit()`, because the id only exists once the row is permanent"
+      why: "The id exists as soon as the insert ran. With a commit here, a crash before the event row leaves an order without its event."
+    - text: "`refresh(order)`, because it reads generated values from the database"
+      why: "It reads a row that is already there. This order was never sent, so SQLAlchemy raises an error."
+    - text: "Nothing, because `add()` sends the insert and fills in the id"
+      why: "`add()` only puts the object into the session. No SQL runs before a flush, so `order.id` is still `None`."
+
+- advanced-python/iterators-and-generators: "What is the difference between an iterable and an iterator?"
+  points:
+    - "An iterable has `__iter__`, which returns an iterator"
+    - "An iterator has `__next__`, which gives the next value or raises `StopIteration`"
+    - "A list is iterable but not an iterator: each loop gets a new one"
+    - "Generators, files, `zip` and `map` are iterators, so they work once"
+    - "A function that loops twice should take a `Sequence` or build a list first"
+  ask: "`report(rows)` calls `sum(rows)` and then loops over `rows` again. With a list it works. With a generator the loop prints nothing, and there is no error. Why?"
+  right:
+    text: "`sum` used up the generator, so the loop has nothing left"
+    why: "A used-up iterator just says it's finished, which looks like empty data. Take a `Sequence`, or call `list(rows)` first."
+  wrong:
+    - text: "The loop needs `iter(rows)` to start again from the first row"
+      why: "`iter()` on a list gives a fresh iterator. On a generator it returns the same, used-up object."
+    - text: "`sum` can't read a generator, so it left it in a broken state"
+      why: "`sum` accepts any iterable and gives the correct total. It reads the values one by one, and that is what empties it."
+    - text: "The loop raised `StopIteration` because `rows` has no length"
+      why: "`for` never asks for a length. It does get `StopIteration` at once here, but because the values are gone."
+
+- concurrency/choosing-a-concurrency-model: "Why does asyncio handle many connections better than threads?"
+  points:
+    - "It's about the cost of waiting"
+    - "A waiting task is a small object plus one watched socket"
+    - "A waiting thread has its own stack and is managed by the OS scheduler"
+    - "At 50 connections nobody notices, at 10,000 idle ones it decides"
+    - "The price: every library must be async, and one blocking call hurts all"
+  ask: "You must hold 10,000 WebSockets open, and most of them are silent. Why does one asyncio process fit better than 10,000 threads?"
+  right:
+    text: "A waiting task is a small object, but a waiting thread needs its own stack"
+    why: "The OS must also create and manage every thread. The loop keeps one list of sockets and wakes up for the ready ones."
+  wrong:
+    - text: "Tasks run in parallel on all cores, but threads share the GIL"
+      why: "All tasks of a loop run on one thread, so they never run in parallel. The gain is cheap waiting, not more CPU."
+    - text: "A waiting thread holds the GIL, so the other sockets can't be read"
+      why: "A thread releases the GIL while it waits for a socket. Threads work here, they only cost too much at this number."
+    - text: "An awaited read is faster on the network than a blocking read"
+      why: "The network takes the same time in both cases. Asyncio makes the waiting cheaper, not the answer faster."
+
+- web-apis-and-fastapi/authentication-and-authorisation: "Would you use server sessions or JWTs?"
+  points:
+    - "It depends on the clients and on how fast you must revoke access"
+    - "Session: a random id in a cookie, data on the server, log-out deletes a row"
+    - "JWT: each service checks the signature without a central store"
+    - "The price of a JWT is that you can't easily take it back"
+    - "In practice both: a short JWT and a refresh token in the database"
+  ask: "One web app, one backend. Support must be able to log out a single stolen laptop, and it must work at once. Which design fits best?"
+  right:
+    text: "A random session id in a cookie, with the session stored in Redis"
+    why: "Deleting that one entry ends the access with the next request. The price is a small lookup per request."
+  wrong:
+    - text: "A 30-day JWT in a cookie, which log-out removes from the browser"
+      why: "That deletes only the browser's copy. A stolen copy works until it expires, because the server checks only the signature."
+    - text: "A 30-day JWT, with a new signing key as soon as a laptop is stolen"
+      why: "A new key makes every token invalid, so all users are logged out, not only this laptop."
+    - text: "A 10-minute JWT and a refresh token that support can delete"
+      why: "A good design for mobile apps, but the stolen JWT still works for up to ten minutes. The task says at once."
+
+- databases-and-sqlalchemy/relationships-and-loading-strategies: "When do you use joinedload and when selectinload?"
+  points:
+    - "`joinedload` for a many-to-one: one round trip and no repeated rows"
+    - "`selectinload` for a collection: a second query with `IN` and the ids"
+    - "Two collections with `joinedload` multiply each other, with `selectinload` they don't"
+    - "For one parent with a small collection, both are fine"
+    - "`selectinload` is a second statement, so data can change between the two in read committed"
+  ask: "You load 50 courses with `joinedload` on two collections, `students` and `files`. Each course has 30 students and 20 files. How many rows does Postgres send?"
+  right:
+    text: "About 30,000, because every student is paired with every file"
+    why: "30 x 20 is 600 rows for each course. Two `selectinload` calls would send 50, 1,500 and 1,000 rows."
+  wrong:
+    - text: "About 2,500, because each course sends its students and then its files"
+      why: "That is what two `selectinload` calls would send for the collections. Joins in one query multiply, they don't add up."
+    - text: "About 1,500, because the files fill free columns next to the students"
+      why: "SQL can't put two lists side by side. The join gives every combination of a student and a file in the same course."
+    - text: "Exactly 50, because the ORM asks for one row per course with nested lists"
+      why: "You get 50 objects at the end, but SQLAlchemy builds them in Python from many flat rows. The network carries every flat row."
+
+- databases-and-sqlalchemy/indexes-and-query-performance: "How do you read an EXPLAIN ANALYZE?"
+  points:
+    - "Reads from the deepest line to the top"
+    - "Compares estimated rows with actual rows"
+    - "The time of a step includes its children and is per loop, so multiply by `loops`"
+    - "Looks for wasted work: `Rows Removed by Filter`, a sort on disk"
+    - "Trusts buffers more than milliseconds, because the cache changes the time"
+  ask: "In a plan, the inner side of a nested loop says `actual time=0.010..0.020 rows=1 loops=50000`. How much time did this step take in total?"
+  right:
+    text: "About 1 second: 0.02 ms for each loop, 50,000 times"
+    why: "The times are averages for one loop. A step that looks free can be the slowest one in the plan."
+  wrong:
+    - text: "About 0.02 ms: the second number is the total for all loops"
+      why: "It is the end time for one loop, on average. `EXPLAIN` doesn't multiply it for you."
+    - text: "About 0.5 seconds: 0.02 minus 0.01 ms, 50,000 times"
+      why: "The first number is the time to the first row, and it's a part of the second. You don't subtract it."
+    - text: "Not clear: the time of the steps below it must be added first"
+      why: "The time of a step already includes the steps below it. To get its own part, you subtract them."
+
+- web-apis-and-fastapi/dependency-injection-in-fastapi: "What is dependency injection, and how does FastAPI do it?"
+  points:
+    - "A function receives what it needs instead of creating it"
+    - "This makes tests easy, because you can pass in something else"
+    - "You declare `Depends(get_session)`, and FastAPI builds a tree at start-up"
+    - "On each request it solves the tree, passes the values and cleans up"
+    - "No registry: the function itself is the key, and it can read the request"
+  ask: "Endpoints declare `Depends(get_session)`. A test replaces `db.get_session` with `monkeypatch`, but the endpoints still use the real database. What is the cause?"
+  right:
+    text: "The routes hold the original function since the app was built"
+    why: "`Depends` stored the function object itself, and patching the module's name doesn't change it. Use `app.dependency_overrides[get_session]`."
+  wrong:
+    - text: "The first session is cached for as long as the app lives"
+      why: "FastAPI reuses a dependency's value only within one request by default. The next request calls the function again."
+    - text: "The test client runs the app in another process"
+      why: "`TestClient` calls the app in the same process, so a patch would be visible. The routes just don't look the name up again."
+    - text: "The function has a `yield`, and `monkeypatch` can't replace those"
+      why: "`monkeypatch` can set any attribute, and it did so here. But the routes don't read that attribute any more."
+
+- caching-queues-and-integration/redis-and-caching: "Walk me through cache-aside."
+  points:
+    - "Read: look in Redis, on a miss read Postgres and store it with a TTL"
+    - "Write: update Postgres, commit, then delete the key"
+    - "Deletes instead of writing, because two writers could store values in the wrong order"
+    - "Redis down is not fatal, because the app can still read the database"
+    - "Weak points: a slow first read, a stampede, a short time of stale data"
+  ask: "After a product update you commit, then write the new value to Redis with its TTL. A colleague says you should delete the key instead. What is the strongest reason?"
+  right:
+    text: "Two updates can reach Redis in the wrong order, and the older value stays"
+    why: "With a delete, the order doesn't matter: the key is gone either way, and the next read loads the current row."
+  wrong:
+    - text: "Redis can show a half-written value to a reader while the `SET` is running"
+      why: "Redis runs each command as one step, so a reader sees the old value or the new one, never a mix."
+    - text: "After a delete, no reader can put an old value back into the cache"
+      why: "It still can: a reader that loaded the old row just before the update may store it after the delete. The TTL limits this."
+    - text: "A delete can't fail, so the cache and Postgres always agree"
+      why: "Both commands fail when Redis can't be reached. The key then stays old until its TTL ends."
+
+- concurrency/tasks-taskgroups-and-cancellation: "Compare `gather` and `TaskGroup`."
+  points:
+    - "Both run things concurrently and give you the results"
+    - "`gather`: the first error is raised, and the other tasks keep running"
+    - "`TaskGroup`: the others are cancelled and awaited, then an `ExceptionGroup` is raised"
+    - "`TaskGroup` is your default choice (Python 3.11 and later)"
+    - "`gather(..., return_exceptions=True)` when partial failure is fine"
+  ask: "An endpoint awaits `asyncio.gather` with three calls and default settings. The second fails after one second, and the endpoint answers 500. What happens to the other two?"
+  right:
+    text: "They keep running, although nobody waits for them any more"
+    why: "They can still write data or hold connections after the answer. A `TaskGroup` cancels them and waits until they have stopped."
+  wrong:
+    - text: "They are cancelled as soon as the second one has failed"
+      why: "That's what `TaskGroup` does. `gather` cancels its children only when `gather` itself is cancelled."
+    - text: "They finish first, and only then does `gather` raise the error"
+      why: "`gather` raises the first error at once. To wait for all of them in spite of an error, you need `return_exceptions=True`."
+    - text: "They stop at their next `await`, because their parent is gone"
+      why: "Tasks belong to the loop, not to the function that made them. They continue until they end or somebody cancels them."
+
+- caching-queues-and-integration/background-jobs-and-workers: "FastAPI has BackgroundTasks. Why add Celery or Taskiq?"
+  points:
+    - "`BackgroundTasks` runs in the same process, with no broker, retry or record"
+    - "A crash or deploy loses the task, and nobody knows"
+    - "Fine for small things that may be lost, such as an analytics event"
+    - "A queue stores the message outside, retries it, and shows how many jobs wait"
+    - "A step in between: a jobs table in Postgres and one worker process"
+  ask: "Order emails are sent with `BackgroundTasks`, and some get lost when the API crashes. Your small team wants no new server such as Redis. What is the smallest change that keeps them safe?"
+  right:
+    text: "Save a row in a jobs table with the order, and send from one worker process"
+    why: "The row survives a crash in the database you already have. The worker picks up every row that isn't done."
+  wrong:
+    - text: "Keep `BackgroundTasks`, and put three retries with backoff in the function"
+      why: "Retries help when the mail provider fails. When the process dies, the function and its retries die with it."
+    - text: "Use `asyncio.create_task`, and keep a reference so that it isn't collected"
+      why: "The reference stops Python from dropping the task early. The task still lives only in the memory of the process that crashes."
+    - text: "Send from a thread pool, and wait for its open work in the shutdown code"
+      why: "This helps with a clean deploy. A crash runs no shutdown code, so the waiting emails are lost as before."
+
+- web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits: "Which ways do you know to paginate a list, and which is your default?"
+  points:
+    - "Offset skips a number of rows, keyset continues after the last row seen"
+    - "Keyset gives the client its position as an opaque cursor"
+    - "Keyset is the default for mobile: stable while rows are added, and fast on every page"
+    - "Offset for small tables and admin screens with page numbers"
+    - "A maximum page size on the server in both cases"
+  ask: "In Postgres, `ORDER BY id DESC LIMIT 20 OFFSET 2000000` takes seconds on every run, though `id` has an index. The first page takes a millisecond. Why?"
+  right:
+    text: "It reads the two million rows before the page and throws them away"
+    why: "The index is sorted, but it doesn't know where row 2,000,000 is. `WHERE id < last_seen_id` goes straight to the place, so each page costs the same."
+  wrong:
+    - text: "It counts the whole table first, to know where the page begins"
+      why: "Only a separate `count(*)` counts the table. `OFFSET` skips rows one by one, and the query stops after the last row of the page."
+    - text: "An index is sorted upwards, so `DESC` needs an index of its own"
+      why: "Postgres can read a B-tree backwards. The first page has the same `DESC` and is fast."
+    - text: "The old rows aren't in the cache, so they come from the disk"
+      why: "That can slow down the first run, but this query is slow every time. The work grows with the offset, even when all rows are in memory."
+
+- databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "What is a connection pool, and why do we need one?"
+  points:
+    - "A set of open database connections that requests borrow and give back"
+    - "Speed: a new connection costs handshake, TLS, login and a new Postgres process"
+    - "Protection: the pool limits connections, and extra requests wait"
+    - "One engine per process, kept for its whole life, because it holds the pool"
+  ask: "An engine has SQLAlchemy's default pool settings. All of its connections, overflow included, are busy when one more request needs one. What happens?"
+  right:
+    text: "It waits for up to 30 seconds, then it gets a `TimeoutError`"
+    why: "That is the default `pool_timeout`. Many teams lower it to a few seconds, because no app user waits that long."
+  wrong:
+    - text: "It opens one more connection, which is closed again after use"
+      why: "That is what overflow connections do, up to `max_overflow`. They are all in use here, so the pool opens nothing more."
+    - text: "It fails at once, so that the caller can answer with a `503`"
+      why: "Failing fast can be a good goal, but you must set a low `pool_timeout` for it. By default the request waits first."
+    - text: "It waits in line until a connection is free, however long that takes"
+      why: "The waiting has a limit, `pool_timeout`. Without it, requests would pile up behind one slow query for ever."
+
+- runtime-internals/memory-reference-counting-and-gc: "How does Python manage memory?"
+  points:
+    - "CPython counts the references to each object and frees it at zero"
+    - "That handles most objects immediately"
+    - "A garbage collector exists only for cycles, whose counts never reach zero"
+    - "A special allocator serves small objects from large blocks"
+    - "This is CPython: PyPy uses a tracing collector without counts"
+  ask: "A team calls `gc.disable()` in a CPython service to get rid of short pauses. What happens to its memory?"
+  right:
+    text: "Most objects are still freed at once, and only cycles pile up"
+    why: "Reference counting frees an object when its last reference goes, with or without the collector. The collector exists for cycles."
+  wrong:
+    - text: "Nothing is freed any more, as if the JVM's collector were off"
+      why: "The JVM depends on its collector for everything. In CPython, reference counting does most of the work and can't be turned off."
+    - text: "Nothing changes, because the reference counts handle cycles too"
+      why: "Two objects that point at each other never reach a count of zero. Without the collector they stay until the process ends."
+    - text: "Large objects are still freed at once, but small ones pile up"
+      why: "Size doesn't matter here. Small objects come from a special allocator, but they are also freed when their count is zero."
+
+- performance/profiling-and-measuring: "An endpoint is slow. What is your first step?"
+  points:
+    - "Asks what \"slow\" means: which endpoint, for whom, since when, which target"
+    - "Looks at one slow request in a trace: database, other services, own code"
+    - "Says that it is the database in most cases"
+    - "Uses a profiler only when most of the time is in its own Python code"
+    - "Changes one thing, measures the same way, and stops at the goal"
+  ask: "An endpoint takes three seconds, on every request and even without other traffic. A CPU profile of the worker shows almost no work during that time. What do you do next?"
+  right:
+    text: "Open a trace of one request and see what it waits for"
+    why: "Three seconds with an idle CPU are waiting time, usually for the database or another service. The trace shows which one."
+  wrong:
+    - text: "Rewrite the busiest function from the profile in a faster way"
+      why: "The busiest function of an idle process is still nearly nothing. The user would not notice the change."
+    - text: "Add more workers, because the CPU has a lot of room left"
+      why: "More workers let more requests run at once. Each one still waits its three seconds."
+    - text: "Profile again for longer, because the sample was too small"
+      why: "The profile already gave its answer: the time isn't spent in Python code. A longer one would say the same."
+
+- web-apis-and-fastapi/fastapi-fundamentals: "Walk me through the life of a request in FastAPI."
+  points:
+    - "Uvicorn parses the HTTP and calls the app through ASGI"
+    - "Middleware from the outside in, then the router picks the first matching route"
+    - "Dependencies run, everything is validated, and errors give a `422` without calling your function"
+    - "The endpoint runs on the loop or in the thread pool, and the response model makes the JSON"
+    - "After the response: background tasks, then the clean-up of `yield` dependencies"
+  ask: "A request brings valid JSON, but one body field has the wrong type, so the client gets a `422`. Which part of your code has run?"
+  right:
+    text: "The middleware and the dependencies, but not the endpoint"
+    why: "The dependencies run before the body is checked against the model. So a missing login gives a `401` before any `422`."
+  wrong:
+    - text: "Only the middleware, because validation comes before the dependencies"
+      why: "Only broken JSON stops the request that early. A wrong type is found after the dependencies have run."
+    - text: "All of it, and the endpoint failed when it read the field"
+      why: "Your function gets a checked object or isn't called at all. FastAPI collects all errors and answers for you."
+    - text: "No part, because Uvicorn checks the body before it calls the app"
+      why: "Uvicorn knows HTTP, not your models. FastAPI does the validation, inside the middleware."
+
+- databases-and-sqlalchemy/transactions-isolation-and-locking: "Compare read committed and repeatable read in Postgres."
+  points:
+    - "Read committed: each statement gets a new snapshot"
+    - "Repeatable read: the first query takes the snapshot, and all later ones use it"
+    - "Write conflict in read committed: wait, then work on the new row version"
+    - "Write conflict in repeatable read: error `40001`, so retry the transaction"
+    - "Read committed for normal requests, repeatable read for a report with several queries"
+  ask: "Two repeatable read transactions in Postgres update the same row. The second one waits for the first, and the first commits. What happens to the second `UPDATE`?"
+  right:
+    text: "It fails with `40001`, and your code must run the transaction again"
+    why: "The row changed after the snapshot, so Postgres refuses to write over it. The retry starts with a new snapshot."
+  wrong:
+    - text: "It goes on with the new version of the row that was just committed"
+      why: "That is read committed, the default. In repeatable read the transaction must not see anything newer than its snapshot."
+    - text: "It overwrites the first change, because it still works on its own snapshot"
+      why: "It reads from its snapshot, but Postgres checks before it writes. A silent overwrite of a newer version isn't allowed here."
+    - text: "It fails with `40P01`, because both transactions wanted the same row"
+      why: "`40P01` is a deadlock, where each one waits for the other. Here only the second one waited, so there is no circle."
+
+- python-language/names-objects-and-mutability: "How do you write a function that takes an optional list?"
+  points:
+    - "The default is `None`, and the real list is created inside the function"
+    - "A list as the default would be created once and shared by all calls"
+    - "A private sentinel object when `None` has its own meaning"
+    - "A tuple as the default is safe, because nobody can change it"
+    - "Type a read-only argument as `Sequence` or `Iterable`"
+  ask: "`update_user(tags=None)` must clear the tags, and a call without `tags` must leave them alone. Which default do you give `tags`?"
+  right:
+    text: "A private `_MISSING = object()`, tested with `is`"
+    why: "No caller passes this object by accident, so \"not given\" and \"clear it\" stay apart. Python 3.15 has a built-in `sentinel` for this."
+  wrong:
+    - text: "`None`, tested with `if tags is None` in the function"
+      why: "This is the usual choice, but here `None` already means \"clear it\". The function couldn't tell the two calls apart."
+    - text: "An empty list, tested with `if not tags` in the function"
+      why: "`None` and an empty list are both falsy, so the two calls look the same. The default list would also be shared by all calls."
+    - text: "An empty tuple, because an immutable default is safe to share"
+      why: "It's safe to share, but a caller may pass an empty tuple too. Then a real value looks like a missing one."
+
+- testing/testing-fastapi-and-the-database: "How do you test a FastAPI endpoint?"
+  points:
+    - "Sends a request to the app inside the test process, without a real server"
+    - "`TestClient` for simple cases, `AsyncClient` with `ASGITransport` for async database code"
+    - "Goes through the whole stack, and checks the status, the JSON and the database"
+    - "Replaces only what is outside, through `app.dependency_overrides`"
+    - "Covers the happy path, business errors, a validation error and permissions"
+  ask: "An async fixture opens a database session with asyncpg, and the endpoint uses the same one through `TestClient`. The test fails with \"attached to a different loop\". What do you change?"
+  right:
+    text: "Call the app with `AsyncClient` and `ASGITransport` from an async test"
+    why: "`TestClient` runs the app in an event loop of its own. This way the app and the connection use the same loop."
+  wrong:
+    - text: "Put `await` in front of the `TestClient` calls in the test"
+      why: "`TestClient` has a synchronous API and returns a plain response, so there is nothing to await. Its app still runs in another loop."
+    - text: "Wrap the call in `asyncio.run()`, so that both share one loop"
+      why: "`asyncio.run()` always makes a new loop, so this adds one more. It also can't run inside a running loop."
+    - text: "Change the endpoint to `def`, so that it needs no loop"
+      why: "It then runs in a thread, where it can't `await` the async session. The connection still belongs to the loop of the fixture."
+
+- senior-and-behavioural/senior-engineering-questions: "Production is down. Walk me through what you do."
+  points:
+    - "Makes the damage smaller first, then looks for the cause"
+    - "Says in the channel \"I'm on it\", and someone else takes over communication"
+    - "Asks what changed, and rolls back a recent deploy even before being sure"
+    - "Otherwise goes from outside to inside: errors, database, pool, queue, services"
+    - "Afterwards a review without blame, where each action has an owner and a date"
+  ask: "Errors rise ten minutes after a deploy. It was a small change without a migration, and you aren't sure that it is the cause. What do you do first?"
+  right:
+    text: "Roll it back now, and look for the cause when the errors have stopped"
+    why: "A rollback is quick, and without a migration it is low risk. If the errors stay, you have ruled out one cause."
+  wrong:
+    - text: "Read the change first, because a rollback without a cause proves nothing"
+      why: "It proves a lot: the errors stop or they don't. While you read, your customers keep getting errors."
+    - text: "Write a small fix and deploy it, because the old version had bugs too"
+      why: "You don't know the cause yet, so the fix is a guess. It goes out in a hurry, and it takes longer than a rollback."
+    - text: "Restart all instances, because it is the quickest way to a clean state"
+      why: "It starts the same new code again. It can hide the problem for a few minutes, and it removes traces that you need."
+
+- system-design/system-design-framework: "How do you choose between SQL and NoSQL?"
+  points:
+    - "Starts with Postgres and looks for a reason to leave it"
+    - "It gives transactions, unique constraints, flexible queries and JSON columns"
+    - "A reason to leave: very many writes with simple access by key"
+    - "The price: queries known in advance, and fewer joins and transactions"
+    - "\"NoSQL scales better\" is no reason, the access pattern is"
+  ask: "Four teams want to leave Postgres for a wide-column store. Which of them has the best reason?"
+  right:
+    text: "The one that writes 500,000 sensor values a second and reads them by device"
+    why: "Huge writes with one simple access by key spread well over many machines. The queries are known in advance."
+  wrong:
+    - text: "The one that has two million accounts and expects twice as many next year"
+      why: "Millions of rows are normal for one Postgres server. The number of users alone says little about the load."
+    - text: "The one that stores products with different fields for each category"
+      why: "A `JSONB` column holds such fields, can be indexed, and keeps the joins and transactions."
+    - text: "The one whose analysts need new reports with new filters every month"
+      why: "This is a reason to stay with SQL. A wide-column store is built for queries that you know in advance."
+
+- python-language/the-data-model-and-dunder-methods: "Explain the contract between `__eq__` and `__hash__`."
+  points:
+    - "Equal objects must have equal hashes"
+    - "The hash must not change while the object is in a set or is a dict key"
+    - "The hash decides where to look, equality only confirms what is found"
+    - "Compute both from the same immutable fields"
+    - "Careful with database ids: they are `None` before the insert"
+  ask: "`User` builds `__eq__` and `__hash__` from `email`. You put `user` in a set and then change `user.email`. Now `user in users` is `False`, though the set still holds it. Why?"
+  right:
+    text: "The new hash sends the lookup to a place where the set never stored it"
+    why: "The set keeps the hash from the moment you added the object. A hash must come from fields that don't change."
+  wrong:
+    - text: "The set holds a copy of `user` that still has the old email"
+      why: "A set stores a reference to the same object. If you loop over it, you see the new email."
+    - text: "The set tests with `is`, and the change made a new object"
+      why: "Changing an attribute keeps the same object. The identity test would succeed, but the lookup never gets that far."
+    - text: "The set marks the object as deleted once its hash changes"
+      why: "A set never notices a change inside an object. The object stays in it, where no normal lookup finds it."
+
+- databases-and-sqlalchemy/the-sql-behind-the-orm: "What is the difference between an inner join and a left join?"
+  points:
+    - "An inner join returns only the pairs that match"
+    - "A left join keeps every left row and fills the right side with nulls"
+    - "Chooses by asking what should happen to a row without a partner"
+    - "Counts customers with zero orders through a left join and `count(orders.id)`"
+    - "Many right rows per left row repeat the left row, which changes counts and sums"
+  ask: "You count paid orders per customer: a left join from customers to orders, then `WHERE orders.status = 'paid'`. What happens to customers without a paid order?"
+  right:
+    text: "They disappear, because `WHERE` drops the rows with a null status"
+    why: "The filter turns the left join into an inner join. To keep them with a zero, put `status = 'paid'` in the `ON` condition and use `count(orders.id)`."
+  wrong:
+    - text: "They show 0, because a left join keeps every row of the left table"
+      why: "The join does keep them, but `WHERE` runs after the join and removes them again. The filter belongs in the `ON` condition."
+    - text: "They show 1, because the row filled with nulls is counted too"
+      why: "`count(*)` would count such a row, if it were still there. `WHERE` has removed it before anything is counted."
+    - text: "They show null, because there is nothing to count for them"
+      why: "`count` never returns null, `sum` does. And these customers aren't in the result at all, since `WHERE` removed them."
+
+- web-apis-and-fastapi/http-and-rest-api-design: "What is the difference between 401 and 403, and when would you return 404 instead?"
+  points:
+    - "`401`: the server doesn't know who is calling, so refresh the token or log in"
+    - "`403`: the identity is fine, but the permission is missing"
+    - "Refreshing the token changes nothing for a `403`"
+    - "`404` when even the existence of the thing is private"
+    - "`403` when the user can see the thing but not do this action"
+  ask: "Order ids count up, and nobody may find out which orders exist. A logged-in user asks for an order that belongs to someone else. What do you answer?"
+  right:
+    text: "`404`, exactly as for an id that doesn't exist"
+    why: "Any difference between the two cases tells the caller that the order exists. The real reason goes into your log."
+  wrong:
+    - text: "`403` with a short text that doesn't name the order"
+      why: "The status alone gives it away: `403` here and `404` for a free id. `403` fits when the user may know about the thing."
+    - text: "`401`, so that the app asks for the right account"
+      why: "`401` means that the server doesn't know who is calling. The token is fine here, so the app would refresh it for nothing."
+    - text: "`400`, because the id in the URL isn't valid for this user"
+      why: "The request is well formed. A `400` that a free id doesn't get would also show which orders exist."
+
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about the hardest technical problem you solved."
+  points:
+    - "Who was affected and how often, in one number"
+    - "Which part was yours"
+    - "How you measured or collected data, and didn't guess"
+    - "The two options, and why you chose one"
+    - "The result, and what you do differently since then"
+
+- databases-and-sqlalchemy/migrations-with-alembic: "How do you rename a column on a live system?"
+  points:
+    - "The statement takes milliseconds, the problem is old code that uses the old name"
+    - "Expand and contract: add, write both, backfill, switch reads, drop"
+    - "Says that this is several releases for a nicer name"
+    - "Often better: rename only the attribute with `mapped_column(\"name\")`"
+    - "For an internal tool, a minute of downtime can be the honest answer"
+  ask: "The Python code should say `full_name`, but the column is called `name`. The API runs on six servers with rolling deploys, and nobody else reads the table. What is the cheapest safe way?"
+  right:
+    text: "Map the attribute `full_name` to the old column `name` in the model"
+    why: "`full_name: Mapped[str] = mapped_column(\"name\")` is a change in code only. The database stays the same, so old and new servers can run side by side."
+  wrong:
+    - text: "Rename the column in a migration that runs just before the deploy"
+      why: "It takes milliseconds, but the servers with the old code still ask for `name`. They fail until the last one is replaced."
+    - text: "Rename the column in a migration that runs just after the deploy"
+      why: "Now the new code is the one that breaks. It asks for `full_name` from the first new server until the migration has run."
+    - text: "Add `full_name`, copy the data, and switch the code in the same release"
+      why: "During the rollout, old servers still write only `name`, so those changes are missing in the new column. It needs several releases."
+
+- concurrency/the-event-loop-and-coroutines: "What happens if I forget `await`?"
+  points:
+    - "The body never runs, the call only creates a coroutine object"
+    - "Python prints a `RuntimeWarning`: the coroutine was never awaited"
+    - "No exception, so the request can still return 200"
+    - "Catch it with mypy, or with pytest filters that turn the warning into an error"
+    - "asyncio debug mode shows where the coroutine was created"
+  ask: "An `async def` endpoint calls `send_email(user)`, which is also `async def`, but the `await` is missing. The request returns 200. What about the email?"
+  right:
+    text: "It's never sent, because the call only created a coroutine object"
+    why: "Nothing in the body runs until something awaits the object or makes a task of it. You get a `RuntimeWarning` in the log, not an error."
+  wrong:
+    - text: "It's sent a little later, when the event loop finds time for it"
+      why: "The loop doesn't know the coroutine. A JavaScript promise starts by itself, but Python needs `await` or `create_task`."
+    - text: "It gets as far as the first `await` inside, and stops there"
+      why: "In JavaScript or C#, a call runs up to the first `await`. In Python, not even the first line runs."
+    - text: "It's sent, but an error in it would be lost without a trace"
+      why: "That fits a task that nobody awaits, though its error is logged late. Here no task exists, so nothing runs."
+
+- delivery-and-operations/api-security: "How does SQL injection happen when you use SQLAlchemy?"
+  points:
+    - "The normal API is safe, because statement and values travel separately"
+    - "It comes back with `text()` and an f-string"
+    - "And with dynamic sorting, because a name can't be a parameter"
+    - "Uses `:name` parameters, and a map from allowed words to columns"
+    - "Second layer: the app's database user can't change the schema"
+  ask: "A list endpoint takes `?sort=` from the URL and builds `text(f\"ORDER BY {sort}\")`. It must sort by a few columns, and be safe. What do you write?"
+  right:
+    text: "A dict from allowed words to columns, and an error for other words"
+    why: "Nothing from the URL reaches the SQL. The user's word only chooses one of your own columns."
+  wrong:
+    - text: "A bound parameter, as in `text(\"ORDER BY :sort\")`"
+      why: "It is safe, but it can't sort. A parameter is a value, not a column name, so Postgres sorts by a constant or raises an error."
+    - text: "The same f-string, after doubling every quote in `sort`"
+      why: "The word stands outside of quotes here, so an attacker doesn't need any. A subquery in `ORDER BY` works without them."
+    - text: "The same f-string, with a database user that can only read"
+      why: "A good second wall, but the attacker can still read. Through the sorting, they can find out other data bit by bit."
+
+- architecture-and-design-patterns/layered-and-clean-architecture: "How do you structure a FastAPI service?"
+  points:
+    - "Routers handle HTTP: parse, call one service function, return a response model"
+    - "Services hold the use cases and own the transaction"
+    - "The rules are plain functions without I/O"
+    - "Repositories or query functions hold the SQLAlchemy code"
+    - "Doesn't add every layer everywhere: a simple list can call a query directly"
+  ask: "The rules for booking a place are inside the `POST /bookings` endpoint. Now a queue worker in the same code base must book places too. What do you do?"
+  right:
+    text: "Move the booking into a service function that the endpoint and the worker call"
+    why: "The function knows nothing about HTTP, so it runs from the API, from a worker and in a test."
+  wrong:
+    - text: "Import the endpoint function in the worker, because it is a normal function"
+      why: "It is callable, but it takes dependencies from the request and raises `HTTPException`. A worker has no request and no client to answer."
+    - text: "Move the booking into a dependency, because dependencies are made for reuse"
+      why: "They are, but for endpoints. FastAPI resolves them for a request, so a worker can't use them the same way."
+    - text: "Move the rules into the Pydantic model, because both callers must create it"
+      why: "Validators fit the shape of the data. \"Is the place still free?\" needs the database and the transaction."
+
+- python-language/syntax-numbers-and-strings: "What is the difference between `==` and `is`?"
+  points:
+    - "`==` compares values by calling `__eq__`"
+    - "`is` checks whether both names point to the same object"
+    - "`is` for `None` and sentinel objects, `==` for everything else"
+    - "A class can override `__eq__`, so `== None` can surprise you, as with SQLAlchemy columns"
+  ask: "`PAID = \"paid\"` is a constant in your module. The check `if status is PAID` passes in your tests, but fails for the same status read from a JSON response. Why?"
+  right:
+    text: "The parsed string is equal to the constant, but it's another object"
+    why: "`is` compares identity. The tests passed because CPython reuses equal string literals, and that is an implementation detail. Use `==` for values."
+  wrong:
+    - text: "The JSON parser returns bytes, and bytes never equal a `str`"
+      why: "`json.loads` gives normal `str` objects, even when the input is bytes. `status == PAID` would be true here."
+    - text: "The parsed string has another hash, and `is` compares hashes"
+      why: "Equal strings have equal hashes in one process, and `is` doesn't look at hashes. It only asks whether both are the same object."
+    - text: "`is` also compares the types, like `===` in JavaScript"
+      why: "Both are `str`, so a type check would pass. `is` isn't a strict `==`: it doesn't compare the value at all."
+
+- runtime-internals/the-gil-and-free-threaded-python: "If only one thread runs at a time, why do I need locks?"
+  points:
+    - "The switch to another thread can come in the middle of your operation"
+    - "`x += 1` is a read, an add and a write"
+    - "`if key not in d: d[key] = make()` is a check and then an action"
+    - "The GIL protects the dict itself, not your business rule"
+    - "Fix it with a lock, a queue with one owner, or a database transaction"
+  ask: "Two threads run `if key not in cache: cache[key] = load(key)` at the same moment, on the default build. What is the worst that can happen?"
+  right:
+    text: "`load` runs twice, because both threads saw the key missing"
+    why: "The switch can come between the check and the write. A lock around both lines makes them one step."
+  wrong:
+    - text: "The dict is corrupted, because two threads write to it"
+      why: "Single dict operations are safe: the GIL protects the interpreter's own data. It's your two-step logic that isn't protected."
+    - text: "Nothing, because the GIL is held for the whole statement"
+      why: "The GIL covers a bytecode instruction, not a line. This line is many of them, and `load` may wait and release the GIL."
+    - text: "The second write raises `RuntimeError`, as the dict has changed"
+      why: "That error comes from changing a dict's size while you loop over it. A second write simply replaces the first value."
+
+- databases-and-sqlalchemy/transactions-isolation-and-locking: "Pessimistic or optimistic locking: how do you choose?"
+  points:
+    - "Decides by how often conflicts happen and what a retry costs"
+    - "Pessimistic, `SELECT FOR UPDATE`: the others wait, good when conflicts are common"
+    - "Its risk: a slow transaction holds everybody, and deadlocks become possible"
+    - "Optimistic: a version column checked at the write, good when conflicts are rare"
+    - "The loser starts again or gets a `409` or `412`"
+  ask: "In a flash sale, 500 people buy the same product. The purchase reads the stock row, runs Python rules and writes it back with a version check. Most tries fail and start again. What fits better?"
+  right:
+    text: "`with_for_update()` on the stock row, so that the buyers wait their turn"
+    why: "With many conflicts, waiting is cheaper than throwing work away. Keep the transaction short, because everybody stands behind it."
+  wrong:
+    - text: "Repeatable read for the purchase, so that Postgres finds the conflicts itself"
+      why: "This is optimistic too: the loser gets `40001` and starts again. You would throw away just as much work."
+    - text: "An `asyncio.Lock` around the purchase, so that only one buyer runs at a time"
+      why: "The lock lives in one process. Other workers and instances don't know it, so they still collide in the database."
+    - text: "The version check with more retries, and jitter between them"
+      why: "Jitter spreads the tries, but 500 buyers still fight for one row. Optimistic locking is good when conflicts are rare."
+
+- databases-and-sqlalchemy/indexes-and-query-performance: "How do you choose the order of columns in a composite index?"
+  points:
+    - "First the columns compared with `=`, then the range or sort column"
+    - "Columns after a range column are only checked, they can't narrow the search"
+    - "`(customer_id, created_at)` gives one customer's latest orders without a sort"
+    - "\"Most selective column first\" is mostly wrong"
+    - "Looks at which other queries need the first column"
+  ask: "You need the latest 20 orders of one customer: `WHERE customer_id = ? ORDER BY created_at DESC LIMIT 20`. Which index lets Postgres read 20 entries and stop?"
+  right:
+    text: "One on `(customer_id, created_at)`, where each customer's orders are in date order"
+    why: "Postgres goes to the end of this customer's part and reads backwards. No sort is needed."
+  wrong:
+    - text: "One on `(created_at, customer_id)`, because the sort column has more different values"
+      why: "All customers are mixed by date here, so Postgres reads many entries of others to find 20 of this one."
+    - text: "Two single ones, on `customer_id` and on `created_at`, which Postgres can combine"
+      why: "It can combine them for filters, but the result of that has no order. It would still read and sort all orders of the customer."
+    - text: "One on `(customer_id) INCLUDE (created_at)`, because it holds both columns"
+      why: "An included column is stored but not sorted. Postgres finds the customer, then has to sort all of this customer's orders."
+
+- web-apis-and-fastapi/fastapi-fundamentals: "Why do you create separate models for input and output?"
+  points:
+    - "The client and the server own different fields"
+    - "On input, one shared model allows mass assignment, such as `\"is_admin\": true`"
+    - "On output, a new internal column can leak into the public API"
+    - "Usually three models: create, update with optional fields, and read"
+    - "Some duplication is fine, because the API and the table change for different reasons"
+  ask: "Sign-up takes the same Pydantic `User` model that you save. It has `is_admin: bool = False`, and the app never sends that field. What is the risk?"
+  right:
+    text: "Anyone can add `\"is_admin\": true` to the body and become an admin"
+    why: "This is mass assignment. A `UserCreate` model without the field closes the hole, because an unknown field is ignored."
+  wrong:
+    - text: "None, because the default `False` wins over a value in the body"
+      why: "It's the other way round: a default is used only when the field is missing. A value in the body wins."
+    - text: "None, because FastAPI drops fields that the app doesn't normally send"
+      why: "FastAPI knows only the model, not your app. Every field of the model is open to every caller."
+    - text: "Sign-up fails with a `422` for each app that leaves `is_admin` out"
+      why: "A field with a default is optional, so the request works. That's why nobody notices the real problem."
+
+- databases-and-sqlalchemy/the-session-and-unit-of-work: "What is a SQLAlchemy session?"
+  points:
+    - "It is the workspace for one unit of work: it tracks objects and writes them in one transaction"
+    - "Identity map: one row is one Python object inside the session"
+    - "It borrows a connection from the pool when needed, it isn't a connection"
+    - "One session per request or job, never shared between threads or tasks"
+    - "The engine is the opposite: expensive, shared and long-lived"
+  ask: "Default isolation in Postgres. Your session loads user 7. Another process renames that user and commits. Your session runs a new `select` for user 7. What does `user.name` show?"
+  right:
+    text: "The old name, because the session doesn't overwrite an object it already holds"
+    why: "The new row arrives, but the identity map gives you the loaded object with its values. `refresh()` or `populate_existing` reads them again."
+  wrong:
+    - text: "The new name, because each statement sees what is committed by then"
+      why: "That is true for the row that Postgres returns. SQLAlchemy finds the object in its identity map and keeps the values it has."
+    - text: "The old name, because the session answers the second `select` from its cache"
+      why: "A `select` always goes to the database. `session.get()` is different: it can skip the query when the object is already loaded."
+    - text: "The new name, but on a second object, because each query builds its own"
+      why: "In one session, one row is always the same Python object. Two separate sessions would give you two objects."
+
+- advanced-python/context-managers: "What is a context manager and why use one?"
+  points:
+    - "An object that sets something up and guarantees the clean-up"
+    - "`with` calls `__enter__` at the start and `__exit__` at the end"
+    - "`__exit__` also runs on an early return or an exception"
+    - "The clean-up is written once, not in a `try/finally` at every caller"
+    - "Files, locks, sessions and HTTP clients, anything with a `close()`"
+  ask: "`timer()` is a `@contextmanager` function: it saves the start time, yields, and then logs the duration. When the `with` block raises, no duration is logged. What do you change?"
+  right:
+    text: "Put the `yield` in a `try` and the log line in its `finally`"
+    why: "The error is raised inside your function at the `yield`, so the lines after it are skipped unless a `finally` holds them."
+  wrong:
+    - text: "Write it as a class, because `@contextmanager` can't handle errors"
+      why: "A class works too, since `__exit__` always runs. But the decorator hands you the error at the `yield`, so it can handle it."
+    - text: "Ask callers to put `try/finally` around their `with timer()` block"
+      why: "The log line would still be skipped inside `timer`. It also gives each caller the work that a context manager should take away."
+    - text: "Return `True` after the `yield`, so that the function continues"
+      why: "`True` from `__exit__` swallows an error in a class. Here the line after the `yield` isn't reached at all."
+
+- advanced-python/iterators-and-generators: "How would you process a 10 GB log file on a server with 1 GB of memory?"
+  points:
+    - "Loop over the file object, so only one line is in memory, never `read()`"
+    - "Build a pipeline of generators: read, parse, filter, aggregate"
+    - "Check what the end of the pipeline keeps, because memory grows there"
+    - "Write to a database in batches, for example 1,000 rows"
+    - "If it's too slow, split the file and use processes, because generators don't save CPU"
+  ask: "A pipeline of generators reads a 10 GB log line by line on a server with 1 GB, and still runs out of memory. Which step do you suspect?"
+  right:
+    text: "The `set` that remembers every request id it has seen"
+    why: "The reading is fine, but the set grows with each line. In a streaming job, look at what the last step keeps."
+  wrong:
+    - text: "The `Counter` that counts the requests for each route"
+      why: "It has one entry per route, so it stays small however long the file is. The number of different keys decides."
+    - text: "The `for line in file` loop, which holds the lines it has read"
+      why: "A file object keeps only a small buffer. `readlines()` is the call that holds all lines at once."
+    - text: "The `batched(rows, 1000)` call, which first builds all batches"
+      why: "`itertools.batched` is lazy and holds one batch at a time. A thousand rows are no problem."
+
+- python-language/names-objects-and-mutability: "What is the difference between a shallow copy and a deep copy?"
+  points:
+    - "A shallow copy is a new container with the same inner objects"
+    - "A deep copy also copies the inner objects, all the way down"
+    - "For a flat list of numbers or strings the result is the same, and shallow is cheaper"
+    - "With nested data, a change deep inside shows in the original and in a shallow copy"
+    - "`deepcopy` is slow and fails on things like locks, so you copy only the level you change"
+  ask: "Each request needs the large nested dict `DEFAULTS`, with \"sms\" added to its `channels` list. `copy.deepcopy` is correct but too slow. What do you do instead?"
+  right:
+    text: "Make a new outer dict with a new `channels` list, and share the rest"
+    why: "Copy only the levels that you change: `DEFAULTS | {\"channels\": [*DEFAULTS[\"channels\"], \"sms\"]}`. Sharing the rest is safe while nobody changes it."
+  wrong:
+    - text: "Call `DEFAULTS.copy()`, and append to the `channels` list of the copy"
+      why: "`copy()` makes a new outer dict only. The append changes the list inside `DEFAULTS`, so each request adds one more `sms` for everybody."
+    - text: "Unpack it with `{**DEFAULTS}`, which copies the inner lists, and append"
+      why: "Unpacking puts the same inner objects into a new dict. The append would still reach the list inside `DEFAULTS`."
+    - text: "Wrap it in a `MappingProxyType`, so the append stays in the wrapper"
+      why: "The proxy only blocks setting and deleting keys of the outer dict. An append goes through it to the one real list."
+
+- python-language/lists-tuples-dicts-and-sets: "What are the time complexities of the common list and dict operations?"
+  points:
+    - "List: index access and `append` are O(1), `append` amortised"
+    - "List: `in`, `insert(0, x)`, `pop(0)` and `remove` are O(n)"
+    - "Dict and set: get, set, delete and `in` are O(1) on average"
+    - "Sorting is O(n log n)"
+    - "Build a set first when you test membership many times"
+  ask: "A job tests 100,000 ids with `if id in known`, where `known` is a list of 50,000 ids. It runs for minutes. Which change makes it fast?"
+  right:
+    text: "Build `known_set = set(known)` once before the loop, and test against that"
+    why: "Building the set is O(n) once, and each test is then O(1) on average. The list scans up to 50,000 items per test."
+  wrong:
+    - text: "Write `if id in set(known)` in the loop, so each test is a hash lookup"
+      why: "This builds a new set of 50,000 ids for every test. That costs O(n) each time, so nothing is won."
+    - text: "Sort `known` first, so that `in` can stop early"
+      why: "`in` on a list doesn't know about the order and scans item by item. You would need `bisect` to use the sorting."
+    - text: "Turn `known` into a tuple, which is immutable and hashed"
+      why: "A tuple can be hashed as a whole, but `in` still compares its items one by one. It's O(n), like the list."
+
+- concurrency/tasks-taskgroups-and-cancellation: "What is the difference between awaiting a coroutine and creating a task?"
+  points:
+    - "`await coro()` runs it as part of your own code, and you stop until it returns"
+    - "`create_task` gives it to the loop, and it runs while your code is paused"
+    - "A task brings duties: keep a reference, await it, handle its errors"
+    - "Use tasks only for work that should overlap, normally in a `TaskGroup`"
+  ask: "A `for` loop runs `page = await fetch(url)` for ten independent pages. Each takes one second, and the whole loop takes ten. \"But it's async\", says a colleague. Why is it slow?"
+  right:
+    text: "`await` stops this function until the page is there, then the next one starts"
+    why: "Other requests can run meanwhile, but your ten pages never overlap. Start them as tasks in a `TaskGroup`, and it takes about one second."
+  wrong:
+    - text: "A plain `for` runs its steps in order, and `async for` would overlap them"
+      why: "`async for` also takes one item after another. It only allows a pause while it waits for the next item."
+    - text: "The event loop can wait for one network answer at a time in each thread"
+      why: "One loop can wait for thousands of sockets at once. Here it only ever gets one fetch to wait for."
+    - text: "All ten start together, but the GIL makes them wait for each other"
+      why: "Only one fetch exists at a time in this loop. Waiting for the network doesn't need the GIL either."
+
+- delivery-and-operations/api-security: "What is broken object-level authorisation, and why is it so common?"
+  points:
+    - "The API checks who you are, but not whether this object is yours"
+    - "Change the id in the URL and get another person's invoice"
+    - "Common because every normal test passes, and scanners don't know who owns what"
+    - "Puts the owner in the query, and a missing row gives `404`"
+    - "Writes the test where user B asks for user A's object"
+  ask: "A customer with a valid login changes `/invoices/812` to `/invoices/813` and reads the invoice of another customer. Which change closes the hole?"
+  right:
+    text: "Add `Invoice.owner_id == user.id` to the query that loads the invoice"
+    why: "The row of another customer is simply not found, and the answer is `404`."
+  wrong:
+    - text: "Replace the numbers with random UUIDs, so that no id can be guessed"
+      why: "It makes guessing harder, but ids travel in links, logs and screenshots. Whoever has one can still open the invoice."
+    - text: "Require the scope `invoices:read` in the token before the invoice is loaded"
+      why: "A scope says that you may read invoices, not which ones. Both customers have this scope."
+    - text: "Limit the requests per user, so that nobody can walk through the ids"
+      why: "It slows down a mass download. One request for one wrong invoice still works."
+
+- web-apis-and-fastapi/http-and-rest-api-design: "When do you use PUT, PATCH and POST?"
+  points:
+    - "`PUT` replaces the whole resource at a URL the client knows"
+    - "`PATCH` changes only the fields that were sent"
+    - "`POST` creates something when the server picks the URL, or starts an action"
+    - "For mobile edits prefer `PATCH`, because an old app doesn't know new fields"
+    - "Keep \"field missing\" and \"field is null\" apart"
+  ask: "The profile gets a new `bio` field. After someone changes their name in an old version of the app, which doesn't know `bio`, the bio is empty. The server follows the HTTP rules. What did the app send?"
+  right:
+    text: "A `PUT` without `bio`, which says that the profile has none"
+    why: "`PUT` replaces the whole resource, so a missing field is reset. That's why `PATCH` is safer for apps that you can't update."
+  wrong:
+    - text: "A `PATCH` without `bio`, which means the same as `null`"
+      why: "In a `PATCH`, a missing field means \"don't touch it\". Only an explicit `null` clears it."
+    - text: "A `PATCH` with the new name, which resets the other fields"
+      why: "`PATCH` changes only the fields in the body. If it resets others, the server has a bug, such as a missing `exclude_unset`."
+    - text: "The same `PUT` twice, and the second one cleared the field"
+      why: "`PUT` is idempotent: sending it twice gives the same result as once. The first one had already cleared the bio."
+
+- web-apis-and-fastapi/authentication-and-authorisation: "What exactly must the server check when it receives a JWT?"
+  points:
+    - "The signature, with an algorithm fixed in the code and not taken from the token"
+    - "`exp` isn't in the past, `iss` is our auth server, `aud` is this API"
+    - "The claims are required, because PyJWT accepts a token without `exp` by default"
+    - "`kid` only picks a key from your own trusted set"
+    - "Then the permission on the object, because the token proves only identity"
+  ask: "Your company has one auth server for all services. The billing API accepts a valid, fresh token that was issued for the newsletter service. Which check is missing?"
+  right:
+    text: "That `aud` names the billing API"
+    why: "`aud` says who the token is for. Signature, issuer and expiry are all fine here, so nothing else would stop it."
+  wrong:
+    - text: "That `iss` is the company's auth server"
+      why: "Both tokens come from this server, so the check passes. It stops tokens from other issuers."
+    - text: "That `kid` belongs to a trusted key"
+      why: "The same trusted key signed both tokens. This check stops keys that an attacker brings along."
+    - text: "That `exp` is present and in the future"
+      why: "You need this check, but the token is fresh and passes it. It says how long a token lives, not where it's valid."
+
+- caching-queues-and-integration/redis-and-caching: "What is a cache stampede, and how do you prevent it?"
+  points:
+    - "A hot key expires, and hundreds of requests run the same expensive query"
+    - "The database slows down, so even more requests miss"
+    - "Single flight: one request loads behind a short lock, the others wait briefly"
+    - "Stale while revalidate: return the old value and start one refresh"
+    - "Jitter is for many different keys that expire together"
+  ask: "One key holds the home page. Every time it expires, 800 requests run the same two-second query together. What stops this?"
+  right:
+    text: "A short Redis lock: one request loads, the others wait and read the cache again"
+    why: "The database gets one query in place of 800. The others need a time limit, in case the first one fails."
+  wrong:
+    - text: "Jitter on the TTL, so that the requests don't all miss in the same moment"
+      why: "Jitter spreads many different keys. This is one key: whenever it expires, everybody who wants it still misses together."
+    - text: "A larger connection pool, so that the 800 queries don't have to wait in line"
+      why: "Then all of them hit the database at once, which makes each one slower. The pool was protecting Postgres."
+    - text: "A TTL of a day, so that the key is almost always there when a request comes"
+      why: "It happens less often, with the same peak each time, and the home page can now be a day old."
+
+- caching-queues-and-integration/background-jobs-and-workers: "How do you make a job idempotent when it calls an external API?"
+  points:
+    - "An idempotency key from business data, such as order id and action"
+    - "The key is saved before the first try, and each retry sends the same one"
+    - "Without keys: mark \"sending\" before the call, store the provider's id after it"
+    - "\"Sending\" with no id means unknown, so ask the API first"
+    - "If it can't ask: send an email again, but stop a bank transfer for a person"
+  ask: "A bank's API has no idempotency keys, but it lists your transfers with your references. A job marks its row \"sending\", calls the API, then stores the transfer's id. After a crash, the retry finds \"sending\" and no id. What should it do?"
+  right:
+    text: "Search the bank's list for its reference, because the result is unknown"
+    why: "The crash came before the call or after it, and the row can't tell which. If the bank still gives no clear answer, a person decides."
+  wrong:
+    - text: "Send the transfer again, because without an id the call can't have worked"
+      why: "The call may have worked, and the crash came before the id was saved. Then the money goes out twice."
+    - text: "Mark the row as sent, because \"sending\" shows that the call was made"
+      why: "The mark is written before the call. If the crash came between the two, the bank never got the transfer."
+    - text: "Mark the row as failed, so that the customer can start a new transfer"
+      why: "Nobody knows that it failed. If the first transfer went through, the new one sends the money a second time."
+
+- web-apis-and-fastapi/pydantic-validation-and-serialisation: "What does Pydantic do, and where do you use it?"
+  points:
+    - "Turns data you don't trust into typed objects, or lists what is wrong"
+    - "Validates, converts and serialises from type hints, and makes a JSON Schema"
+    - "At every border: requests, settings, webhooks, queue messages, other APIs"
+    - "Inside the border a dataclass or the ORM object is fine"
+    - "Parse once at the edge, then trust the types"
+  ask: "`Item` is a normal Pydantic model with `qty: int` and no special config. After validation, your code runs `item.qty = \"many\"`. What happens?"
+  right:
+    text: "The string is stored, because the check ran only at creation"
+    why: "Pydantic guards the edge, not each later change. Set `validate_assignment=True` or `frozen=True` if you need more."
+  wrong:
+    - text: "A `ValidationError`, because the model checks every assignment"
+      why: "It does so only with `validate_assignment=True`. By default an assignment isn't checked."
+    - text: "An error from Python, because a model can't be changed"
+      why: "Models can be changed by default. `frozen=True` forbids it, and Pydantic raises the error then, not Python."
+    - text: "The old value stays, because Pydantic ignores a wrong type"
+      why: "When Pydantic checks a value and it's wrong, it raises an error and doesn't stay quiet. Here it doesn't check at all."
+
+- advanced-python/decorators: "How do you write a decorator that takes arguments?"
+  points:
+    - "One more level: the outer function takes the settings and returns a decorator"
+    - "The decorator takes the function and returns the wrapper"
+    - "The wrapper sees the settings and the function through closures"
+    - "`@retry(times=3)` first calls `retry`, then calls the result with the function"
+    - "Keyword-only settings, so the call can't be misread"
+  ask: "`def retry(times=3)` returns a decorator. A colleague forgets the parentheses and writes `@retry` above `def sync()`. What happens when the app calls `sync()`?"
+  right:
+    text: "A `TypeError`, because `sync` is now the inner decorator"
+    why: "Python ran `sync = retry(sync)`, so the function went in as `times`. The result still waits for a function to decorate."
+  wrong:
+    - text: "It runs with three tries, because `times` has a default"
+      why: "The default is used only for `@retry()`. Without parentheses, the function itself is passed as `times`."
+    - text: "It runs once without retries, because Python skips `retry`"
+      why: "Python never skips a decorator. It calls whatever stands after the `@` with the function as the argument."
+    - text: "It never gets that far, because `@retry` fails at import"
+      why: "`retry(sync)` is a valid call, so the import works. With keyword-only settings, `def retry(*, times=3)`, it would fail at import."
+
+- concurrency/choosing-a-concurrency-model: "What are the main differences between a thread and a process?"
+  points:
+    - "Threads share the memory of one process, processes have separate memory"
+    - "Threads are cheap to start, but shared objects need locks"
+    - "In the default build only one thread per process runs Python code at a time"
+    - "Processes use several cores, and a crash in one doesn't kill the others"
+    - "Everything sent between processes is pickled"
+  ask: "An endpoint keeps results in a module-level dict. On your laptop it works. In production, with four Uvicorn workers, a value that was just stored is often missing. Why?"
+  right:
+    text: "Each worker is a process with a dict of its own"
+    why: "The next request may reach another worker, which never saw the value. Shared data belongs in Redis or the database."
+  wrong:
+    - text: "A dict isn't thread-safe, so entries get lost"
+      why: "Single dict operations are safe on threads. And Uvicorn's workers are processes, so they don't touch the same dict."
+    - text: "The GIL lets one worker read the dict at a time"
+      why: "Each process has its own GIL, so the workers don't wait for each other. Waiting would make a value late, not missing."
+    - text: "The workers share the dict until one of them restarts"
+      why: "Processes don't share Python objects. Even with `fork`, a write goes to the worker's own copy of the memory."
+
+- databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "How do you choose the pool size?"
+  points:
+    - "Starts from the database limit, minus a reserve for admin, migrations and workers"
+    - "Divides the rest by all processes: instances times workers"
+    - "Leaves room for a rolling deploy, when both versions run"
+    - "Checks the need: requests per second times the time a connection is held"
+    - "Measures the wait time for a connection"
+  ask: "Postgres allows 100 connections. You run 4 instances with 2 workers each, and `pool_size=10`, `max_overflow=10`. How many connections can the service ask for under load?"
+  right:
+    text: "Up to 160, because each worker process has its own pool of 20"
+    why: "8 processes times 20 is over the limit, so Postgres refuses some with an error. Smaller pools or a pooler solve it."
+  wrong:
+    - text: "Up to 80, because overflow requests wait in line for the first 10"
+      why: "Overflow connections are real, extra connections to Postgres. They are closed after use, but they count against the limit."
+    - text: "Up to 80, because the two workers of an instance share one pool"
+      why: "Workers are separate processes and can't share sockets like this. Each one builds its own engine with its own pool."
+    - text: "Up to 100, because the pool reads the limit from the server and stays below it"
+      why: "The pool knows nothing about `max_connections`. It keeps asking, and Postgres answers with \"too many clients\"."
+
+- runtime-internals/memory-reference-counting-and-gc: "Memory of one service grows by 50 MB per hour until it is killed. Walk me through it."
+  points:
+    - "First stop the pain: a memory limit and workers that restart after a number of requests"
+    - "Ask whether it grows with traffic or time, and whether a release started it"
+    - "Compare `tracemalloc` snapshots or attach `memray` to find who holds the objects"
+    - "If RSS grows but Python's allocations don't, suspect a native library or fragmentation"
+    - "Finish with an alert or a test on memory per worker"
+  ask: "The RSS of a worker grows by 50 MB per hour until it's killed. Two `tracemalloc` snapshots, hours apart, show almost no growth. Where do you look next?"
+  right:
+    text: "At native libraries and fragmentation, which `tracemalloc` can't show"
+    why: "It records memory that is allocated through Python's allocators. A C library that calls `malloc` itself stays invisible."
+  wrong:
+    - text: "At reference cycles, because `tracemalloc` leaves out unreachable objects"
+      why: "`tracemalloc` records every Python allocation that isn't freed yet, reachable or not. Growing cycles would show up."
+    - text: "At module-level caches, because `tracemalloc` tracks only local variables"
+      why: "It doesn't care who holds an object. A growing cache would appear at the line that creates its entries."
+    - text: "At the collector's thresholds, because `tracemalloc` runs only after a collection"
+      why: "A snapshot shows what is allocated at that moment, and no collection is needed. The thresholds only affect cycles, which it would show."
+
+- web-apis-and-fastapi/fastapi-fundamentals: "One endpoint is slow, and suddenly all endpoints of the service are slow. How do you investigate?"
+  points:
+    - "The pattern means that a shared resource is used up"
+    - "The event loop: blocking code in an `async def`, seen with `py-spy dump`"
+    - "The thread pool: 40 slow `def` endpoints fill it, and pure async ones stay fast"
+    - "The database pool: slow queries hold all connections, and others time out"
+    - "First aid is a timeout or switching the feature off, then fix the cause and add metrics"
+  ask: "A partner API gets slow. Soon all your `def` endpoints are slow, even those that use neither the partner nor the database. The `async def` ones stay fast. What is used up?"
+  right:
+    text: "The thread pool, where the slow calls hold all 40 threads"
+    why: "Every `def` endpoint needs a thread from the same pool. A timeout and a separate limit for the partner call keep the rest alive."
+  wrong:
+    - text: "The event loop, which is blocked by the slow partner call"
+      why: "A blocked loop would stop the `async def` endpoints first. They are fast, so the loop is free."
+    - text: "The database pool, whose connections wait for the partner"
+      why: "This happens too, but it hurts only endpoints that need a connection. Here even the others are slow."
+    - text: "The GIL, which the waiting threads hold during the call"
+      why: "A thread releases the GIL while it waits for the network. If the GIL were the problem, the async endpoints would suffer too."
+
+- databases-and-sqlalchemy/indexes-and-query-performance: "You added an index, and Postgres still does a Seq Scan. Why?"
+  points:
+    - "The scan may be right: a small table, or a query that returns a large part of it"
+    - "The index can't match: a function on the column, `'%tea'`, or the wrong first column"
+    - "The statistics are old, so run `ANALYZE`"
+    - "The index is invalid after a failed concurrent build"
+    - "Tests with `enable_seqscan = off` in its own session and compares the two plans"
+  ask: "You add an index on `status`. `SELECT * FROM jobs WHERE status = 'done'` still does a Seq Scan. 70 percent of the rows are done, spread over the whole table. What do you do for this query?"
+  right:
+    text: "Leave it, because reading the whole table is cheaper for so many rows"
+    why: "Through the index, Postgres would visit nearly every page anyway, plus the index itself. For a rare status it would use the index."
+  wrong:
+    - text: "Run `ANALYZE`, because the planner has no statistics for the new index"
+      why: "Statistics belong to the column, not to a simple index. Fresh ones would only confirm the 70 percent, so the plan stays."
+    - text: "Lower `random_page_cost` to 1.1, because the database is on an SSD"
+      why: "A good setting for SSDs, and it may even change this plan. But the query isn't faster: through the index, it still reads nearly every page."
+    - text: "Use a hash index, because it is made for a comparison with `=`"
+      why: "It finds the matches quickly, but the work is reading 70 percent of the rows from the table. That stays the same."
+
+- databases-and-sqlalchemy/transactions-isolation-and-locking: "What is a deadlock, and what do you do about it?"
+  points:
+    - "A holds row 1 and waits for row 2, while B holds row 2 and waits for row 1"
+    - "Postgres notices the circle after about a second and cancels one with `40P01`"
+    - "Prevents it by locking rows in a fixed order, normally by primary key"
+    - "Keeps transactions short and touches few rows"
+    - "Retries on `40P01`, and reads the log, which shows both queries"
+  ask: "With Postgres's default settings, an `UPDATE` of one row has been waiting for ten minutes, without an error. A colleague says: \"That's a deadlock.\" What is the most likely cause?"
+  right:
+    text: "Another transaction changed the row, and it is still open"
+    why: "This is a queue, not a circle: your update goes on when the other one ends. Look in `pg_stat_activity` for a transaction that is `idle in transaction`."
+  wrong:
+    - text: "Two transactions wait for each other, until somebody stops one of them"
+      why: "Postgres does this itself. After about a second of waiting it looks for a circle, and cancels one side with `40P01`."
+    - text: "Two transactions wait for each other, until `lock_timeout` ends"
+      why: "`lock_timeout` is off by default, and Postgres doesn't need it for this. It finds a deadlock after about a second and cancels one side."
+    - text: "A long report reads the row with a normal `SELECT`, and it isn't finished"
+      why: "In Postgres a normal `SELECT` never blocks an `UPDATE`. The report keeps seeing the old version of the row."
+
+- python-language/functions-arguments-and-closures: "What is a closure and how does Python implement it?"
+  points:
+    - "A function together with the variables it uses from the enclosing function"
+    - "Those variables stay alive after the outer function returns"
+    - "CPython keeps each one in a cell that both functions point to"
+    - "It captures the variable, not the value, so it sees later changes"
+    - "It keeps everything it captured alive, which can be a memory leak"
+  ask: "A function makes three buttons in a loop and gives each `lambda: open_page(name)`. Every button opens the last page. What is the cause?"
+  right:
+    text: "The lambdas share one `name`, and read it only when they are called"
+    why: "After the loop `name` holds the last value, and all three read it. `lambda name=name: ...` or `functools.partial` stores the value instead."
+  wrong:
+    - text: "A lambda can't store outer values, and a nested `def` would"
+      why: "A nested `def` captures variables in exactly the same way, so it would open the last page too."
+    - text: "Python creates one lambda object and reuses it in each round"
+      why: "Each round creates a new function object. They behave the same because they share the variable, not the function."
+    - text: "The loop variable is global, so each lambda sees the same one"
+      why: "It's a local variable of the function here. The loop has no scope of its own, so all rounds use that one variable."
+
+- system-design/system-design-framework: "Your design has a queue. Why not do the work in the request?"
+  points:
+    - "The user doesn't need to wait, or the work can fail for other reasons"
+    - "The queue absorbs a peak, and the database stays calm"
+    - "Jobs can run twice, so they must be idempotent"
+    - "Jobs can be late, so it watches the age of the oldest one"
+    - "Short work that must succeed with the main write stays in the request"
+  ask: "\"Place order\" must save the order, take the item from stock (5 ms), send an email and tell a slow CRM. You have a queue. Which work stays in the request?"
+  right:
+    text: "The order and the stock, because they must succeed together"
+    why: "One transaction saves both, or neither. The email and the CRM can be late or be tried again without harm."
+  wrong:
+    - text: "Only the order, because each other step makes the user wait"
+      why: "Stock costs 5 ms. If it goes to the queue, two people can buy the last item before the job runs."
+    - text: "The order, the stock and the email, because the customer expects it"
+      why: "The customer expects it soon, not in the same second. In the request, a mail provider that is down would stop your sales."
+    - text: "None of the steps, because a queue can take any number of orders"
+      why: "Then the user gets no real answer: the item may be sold out when the job runs. The queue is for work that can wait."
+
+- testing/testing-fastapi-and-the-database: "How do you keep database tests isolated from each other?"
+  points:
+    - "Rollback: each test runs in a transaction that is never committed, the default"
+    - "The code under test may commit, because its sessions use savepoints"
+    - "Truncate: commit for real and empty the tables, when several connections must see the data"
+    - "A new database from a template, for each parallel worker"
+    - "Doesn't delete its own rows by hand, because a crash leaves them there"
+  ask: "Your suite rolls back a transaction after each test. One new test needs two connections that see the same rows, to check a row lock. How do you set up this test?"
+  right:
+    text: "Commit the rows for real, and let the fixture truncate the tables"
+    why: "The second connection only sees committed rows, and the fixture cleans up after the test, even when it fails. This test is slower, and all the others can keep the rollback."
+  wrong:
+    - text: "Open a savepoint, and let the second connection join it"
+      why: "A savepoint is a part of one transaction on one connection. Another connection can't join it or see its rows."
+    - text: "Set the second connection to read uncommitted, so it sees the rows"
+      why: "Postgres accepts the setting but treats it as read committed. Uncommitted rows are never visible to others."
+    - text: "Commit the rows for real, and delete them in the last lines of the test"
+      why: "When the test fails in the middle, the delete never runs. The rows stay, and other tests fail for no clear reason."
+
+- web-apis-and-fastapi/dependency-injection-in-fastapi: "What happens before and after yield in a dependency?"
+  points:
+    - "Before `yield` runs before the endpoint, and the yielded value is injected"
+    - "After `yield` is the clean-up, by default after the response and the background tasks"
+    - "An error in the endpoint is raised at the `yield`: roll back, close, raise it again"
+    - "Several dependencies close in reverse order"
+    - "`scope=\"function\"` runs the clean-up before the response, for example for a commit"
+  ask: "A `yield` dependency has `except Exception: await session.rollback()` around its `yield`, and that branch does nothing else. The endpoint raises `HTTPException(404)`. What does the client get?"
+  right:
+    text: "A `500`, because the dependency swallowed the error"
+    why: "The error arrives at the `yield`. If the dependency doesn't raise it again, FastAPI has no response to send. Put `raise` after the rollback."
+  wrong:
+    - text: "The `404`, because an `HTTPException` goes past the dependencies"
+      why: "It's a normal exception. FastAPI raises it at the `yield` like any other error of the endpoint, and here the `except` stops it."
+    - text: "The `404`, because the response is built before the clean-up"
+      why: "That's the order when nothing fails. After an error the dependency comes first, so that it can roll back."
+    - text: "A `200` with an empty body, because the error was handled"
+      why: "The error is gone, but the endpoint never returned a value. FastAPI doesn't make up an answer, it reports a server error."
+
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about a mistake that reached production."
+  points:
+    - "Says \"my change\", not \"a change was made\""
+    - "The real cost, with a number"
+    - "What you did at once: told people, rolled back"
+    - "How you repaired the damage, such as wrong data"
+    - "What you changed so that it can't happen again"
+
+- databases-and-sqlalchemy/migrations-with-alembic: "You need an index on a table with 200 million rows. How do you add it?"
+  points:
+    - "A normal `CREATE INDEX` blocks writes for the whole build"
+    - "`CREATE INDEX CONCURRENTLY`, in Alembic inside an `autocommit_block()`"
+    - "It takes longer and waits for old open transactions"
+    - "A failed build leaves an invalid index that must be dropped"
+    - "Checks disk space, chooses a quiet time, and puts only this index in the file"
+  ask: "A `CREATE INDEX CONCURRENTLY` fails halfway. The next deploy runs the same migration with `IF NOT EXISTS`, and it succeeds in a moment. What do you have now?"
+  right:
+    text: "The broken index from the first try, which no query uses"
+    why: "`IF NOT EXISTS` only looks at the name. The index is still marked invalid, so drop it and build it again."
+  wrong:
+    - text: "A complete index, because the build continued where it stopped"
+      why: "Postgres can't continue a failed build. The statement saw the name and skipped the work, which is why it was so fast."
+    - text: "A new index, because Postgres replaces an invalid one with that name"
+      why: "It doesn't replace it. You drop the invalid index yourself, or rebuild it with `REINDEX INDEX CONCURRENTLY`."
+    - text: "Half an index, so queries that use it can miss some rows"
+      why: "Postgres marks it invalid so that this can't happen. Queries ignore it and stay slow, but their results are right."
+
+- databases-and-sqlalchemy/the-sql-behind-the-orm: "How does NULL behave, and where has it surprised you?"
+  points:
+    - "Null means unknown, so a comparison with it gives null, and `WHERE` keeps only true"
+    - "Uses `IS NULL`, or `IS DISTINCT FROM` when null should count as a value"
+    - "One null inside a `NOT IN` subquery makes the whole result empty, so write `NOT EXISTS`"
+    - "`sum` over zero rows is null, so add `coalesce`"
+    - "Columns are `NOT NULL` unless \"unknown\" is a valid answer"
+  ask: "A report finds customers without orders: `id NOT IN (SELECT customer_id FROM orders)`. Since guest orders with no customer exist, it is always empty, without an error. Why?"
+  right:
+    text: "One null in the subquery is enough: `NOT IN` is then never true"
+    why: "\"Is 5 different from unknown?\" has no answer, so no row passes. `NOT EXISTS` doesn't have this problem."
+  wrong:
+    - text: "A guest order matches every customer, so each one seems to have an order"
+      why: "Null matches nobody. The comparison gives null, not true, and `WHERE` keeps only rows where the condition is true."
+    - text: "The index on `customer_id` skips nulls, so the subquery reads no rows"
+      why: "A Postgres B-tree index stores nulls too. And an empty subquery would return all customers, not zero."
+    - text: "The planner still uses old statistics, so the table needs `ANALYZE`"
+      why: "Old statistics can make a query slow, but they never change its result. The null in the subquery does."
+
+- web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits: "How do you version an API for mobile apps that you cannot force to update?"
+  points:
+    - "Avoid versions: only add optional fields and new endpoints"
+    - "The app ignores what it doesn't know, including unknown enum values"
+    - "For a real break, a new URL version for that resource only, on the same service code"
+    - "Every request sends the app version and the platform"
+    - "The first release already understands \"this version is no longer supported\""
+  ask: "The API starts to send a new order status, `on_hold`. Installed apps crash when they read it. What should the first release of the app have had?"
+  right:
+    text: "A fallback for status values that it doesn't know"
+    why: "Then a new value is a harmless addition, and the old app shows something neutral. It must be there early, as old apps stay installed."
+  wrong:
+    - text: "A client generated from the API's OpenAPI schema"
+      why: "It knows the values from the day the app was built. The installed app still meets a value that isn't in its list."
+    - text: "A `status` field that may also be missing or `null`"
+      why: "The field isn't missing here, it has a new value. By default, many JSON parsers still fail on an enum value outside their list."
+    - text: "A check of the JSON against the API's schema at start-up"
+      why: "The check would find the new value, and the old app still couldn't show it. It must accept what it doesn't know."
+
+- python-language/classes-inheritance-and-mro: "What is the MRO and how is it decided?"
+  points:
+    - "The ordered list of classes that Python searches for an attribute, seen in `__mro__`"
+    - "It's computed once, when the class is created, with C3 linearisation"
+    - "A class comes before its parents, and the parents keep the order you wrote"
+    - "In a diamond the shared base comes after both sides: Child, Left, Right, Base, object"
+    - "If the rules conflict, creating the class raises a `TypeError`"
+  ask: "`Left` and `Right` both extend `Base`, and `Child(Left, Right)` extends both. On a `Child` object, what does `super().save()` inside `Left.save` call?"
+  right:
+    text: "`Right.save`, the next class after `Left` in the MRO of `Child`"
+    why: "`super()` follows the MRO of the object, which is Child, Left, Right, Base. That's how each `save` in a diamond runs once."
+  wrong:
+    - text: "`Base.save`, because `Base` is the parent that `Left` was written with"
+      why: "That is true for a plain `Left` object. For a `Child`, `Right` stands between `Left` and `Base`."
+    - text: "`Base.save` and then `Right.save`, one for each branch"
+      why: "`super()` calls one method, the next in line. `Base.save` runs only when `Right.save` calls `super()` as well."
+    - text: "`Child.save`, because `self` is a `Child` object"
+      why: "`self.save()` would start there again. `super()` starts after `Left` in the MRO, so it never goes back to `Child`."
+
+- web-apis-and-fastapi/pagination-idempotency-versioning-and-rate-limits: "Where do you enforce rate limits, and what if Redis is down?"
+  points:
+    - "In layers: the CDN or Nginx stops floods by IP, the app limits per user or key"
+    - "Expensive endpoints get their own, lower limit"
+    - "The counters are in Redis, shared by all workers and updated atomically"
+    - "Redis down: normal endpoints fail open, with an alert"
+    - "Login and text messages fail closed, or use a strict limit in each process"
+  ask: "Redis, which holds your rate limit counters, is down. Normal endpoints let all requests through for now. What about the login endpoint?"
+  right:
+    text: "It uses a strict limit in the memory of each worker process"
+    why: "On login the limit is a security control, so it must not disappear. A count per process is less exact, but it still stops an attack."
+  wrong:
+    - text: "It lets everyone through as well, and you get an alert"
+      why: "Failing open is right for normal endpoints. On login it lets an attacker try passwords without a limit."
+    - text: "It waits until Redis is back, so that the count is exact"
+      why: "Waiting requests pile up and take the service down. The call to Redis needs a short timeout."
+    - text: "It lets everyone through and logs the IPs, to block them later"
+      why: "The log helps you afterwards, when passwords may already be guessed. The attempts must be slowed down now."
+
+- databases-and-sqlalchemy/relationships-and-loading-strategies: "What is a MissingGreenlet error?"
+  points:
+    - "SQLAlchemy tried to run a query at a place where it can't wait for it"
+    - "Typical cause: a lazy load inside a normal attribute read, with an async driver"
+    - "Other causes: an attribute expired by a commit, or a value the server generated"
+    - "Fixes: eager loading, `expire_on_commit=False`, `eager_defaults`"
+    - "Checks the traceback, because often the response model touched the attribute"
+  ask: "An async endpoint commits a new `Song` and returns it, with the session still open. `MissingGreenlet` is raised when the response model reads `title`, a plain column. Why?"
+  right:
+    text: "The commit expired `title`, so reading it starts a query without `await`"
+    why: "By default a commit expires all attributes. `expire_on_commit=False` keeps the values, so nothing has to be loaded."
+  wrong:
+    - text: "The commit gave the connection back, so the object is detached from its session"
+      why: "The object still belongs to the open session, which can take a new connection. A closed session gives `DetachedInstanceError` instead."
+    - text: "The column is loaded lazily, so the query for it needs `selectinload`"
+      why: "Plain columns come with their row by default. `selectinload` is for relationships, which also raise this error when they weren't loaded."
+    - text: "The response model runs in a worker thread, where no event loop exists"
+      why: "The thread isn't the cause. Any normal attribute read that needs a query fails like this with an async driver, even in the loop's own thread."
+
+- architecture-and-design-patterns/monoliths-microservices-and-ddd: "Your CTO wants to move to microservices. The team has eight people. What do you say?"
+  points:
+    - "Asks first which problem should be solved"
+    - "Takes the cheapest fix for each: faster tests, a separate worker, database work"
+    - "Explains the cost: a large part of the team's time goes to operations"
+    - "Proposes a modular monolith with enforced borders and owners"
+    - "Agrees on measurable triggers for a later split"
+  ask: "Eight engineers, one monolith. Image jobs inside the API process use up the memory and take the API down, so the CTO wants microservices. What is the smallest step that solves the problem?"
+  right:
+    text: "Run the image jobs in a separate worker process, built from the same code"
+    why: "A crash now stops only the worker. There is still one repository, one database and one release."
+  wrong:
+    - text: "Put the image code into its own module, with an enforced border"
+      why: "A clean border helps the code, but a module shares the memory of its process. The API would still go down with it."
+    - text: "Run more instances of the API, so that one crash hurts fewer requests"
+      why: "Each instance still runs image jobs and can still die. You pay more for the same fault."
+    - text: "Move the image code into its own service, with its own API and database"
+      why: "It solves the problem, but it isn't the smallest step. You also get a network border, a second release and a second database to run."
+
+- testing/pytest-fundamentals: "What is a fixture, and how is it different from setUp?"
+  points:
+    - "A function that provides something, and the test asks for it by parameter name"
+    - "With `yield` it also cleans up"
+    - "`setUp` runs for every test in the class, a fixture only where it is requested"
+    - "Fixtures can depend on each other, and each has its own lifetime"
+    - "Weak side: names come from nowhere, `--fixtures-per-test` helps"
+  ask: "A test uses three `yield` fixtures. The first two are set up, then the third raises an error before its `yield`. Which code after `yield` does pytest run?"
+  right:
+    text: "Only the code of the first two, because their set-up was finished"
+    why: "They are cleaned up in reverse order. So a fixture should create one thing, or what it made before the error stays."
+  wrong:
+    - text: "The code of all three, in reverse order, as in a `finally` block"
+      why: "The third function stopped at its error and never reached the `yield`, so the code after it can't run."
+    - text: "No code at all, because the test itself never started"
+      why: "This is how `tearDown` in `unittest` works when `setUp` fails. pytest looks at each fixture on its own."
+    - text: "Only the code of the third, because the error happened there"
+      why: "It is the only one that is not cleaned up. The two that finished their set-up are."
+
+- testing/mocks-fakes-and-test-doubles: "How do you test code that calls an external API?"
+  points:
+    - "The API class gets its HTTPX client from outside, with a `MockTransport` in tests"
+    - "Checks the real request, and the bad cases: timeout, `500`, `429`, a missing field"
+    - "The business code gets a fake with the same methods"
+    - "A few tests call the provider's sandbox on a schedule, not on each pull request"
+    - "Blocks real network access in the normal suite"
+  ask: "A mail provider renamed a field in its answer. All your tests stayed green, and production broke. Which kind of test would have shown it?"
+  right:
+    text: "A scheduled test that calls the provider's sandbox"
+    why: "It is the only one that asks the provider. All the others check your own idea of the API."
+  wrong:
+    - text: "A `MockTransport` test that checks the whole request"
+      why: "It proves that you send what you planned. You also wrote its answer, so it still has the old field name."
+    - text: "A test with `create_autospec` of your API client"
+      why: "Autospec compares the double with your own Python class. It knows nothing about the JSON that the provider sends."
+    - text: "A test that replays a recorded answer of the provider"
+      why: "The recording was real on the day you made it. It keeps the old field until somebody records it again."
+
+- caching-queues-and-integration/calling-external-services-reliably: "Which timeouts do you set, and how do you choose the values?"
+  points:
+    - "Four in HTTPX: connect, read, write and pool"
+    - "Connect and pool are short, about one second"
+    - "Read comes from the provider's real latency: p99 of 800 ms gives about 2 seconds"
+    - "A deadline around all tries, lower than what the caller waits"
+    - "HTTPX has 5 seconds by default, `requests` has no timeout at all"
+  ask: "A provider answers 99 percent of calls within 800 ms. Your app gives up after 10 seconds, and you want up to three tries inside that time. Which read timeout fits?"
+  right:
+    text: "2 seconds, because it is above the slow normal answers and three tries fit"
+    why: "Three tries take at most about 6 seconds, plus the waits between them. That leaves room before the app gives up."
+  wrong:
+    - text: "800 ms, because nearly every good answer has arrived by then"
+      why: "One in a hundred healthy calls would be cut off and sent again. A bit of space above p99 avoids this extra load."
+    - text: "5 seconds, because it is the default of HTTPX and works for most services"
+      why: "Three tries could then take 15 seconds. The app is gone after 10, so the third one works for nobody."
+    - text: "10 seconds, because the server should wait as long as the app waits"
+      why: "Then the first stuck call uses up all the time, and there is no second try. The limit of the caller is for all tries together."
+
+- type-hints/type-hints-fundamentals: "What are type hints, and does Python enforce them?"
+  points:
+    - "They describe the expected types of parameters, return values and attributes"
+    - "Python doesn't enforce them, it runs the code whatever you pass"
+    - "A checker such as mypy finds mistakes before the code runs"
+    - "Pydantic and FastAPI read them at run time"
+    - "Without a checker in CI they slowly become wrong"
+  ask: "\"Python ignores type hints\", says a colleague, and shortens the FastAPI endpoint `get_order(order_id: int)` to `get_order(order_id)`. What does the function get for `/orders/42`?"
+  right:
+    text: "The string `\"42\"`, because FastAPI took the type from the hint"
+    why: "The interpreter ignores hints, but libraries read them. FastAPI also loses the `422` for `/orders/abc` and the type in the docs."
+  wrong:
+    - text: "The number `42`, because FastAPI sees that the value has only digits"
+      why: "FastAPI doesn't guess from the value. Text in a URL stays text until a hint says what it should become."
+    - text: "The number `42`, because only mypy and the editor read hints"
+      why: "Those two read them before the code runs. FastAPI and Pydantic read the same hints while the app runs."
+    - text: "Nothing, because FastAPI refuses to start without the hint"
+      why: "A parameter without a hint is allowed, and FastAPI then accepts any value. That's why the mistake is easy to miss."
+
+- python-language/dataclasses-enums-and-value-types: "When do you use a dataclass and when Pydantic?"
+  points:
+    - "The question is whether you trust the data"
+    - "Pydantic at the edge: requests, config, queue messages, answers from other services"
+    - "Pydantic validates, converts and gives clear errors"
+    - "Dataclasses inside, where the data is already checked: standard library and cheap to create"
+    - "In a small CRUD service, Pydantic all the way is fine"
+  ask: "A webhook sends `{\"qty\": \"3\"}`. The handler builds a plain `@dataclass` with `qty: int` from it. What do you have in `qty`?"
+  right:
+    text: "The string `\"3\"`, because a dataclass stores what it gets"
+    why: "The mistake shows up later, for example when `qty * 2` gives `\"33\"`. At the edge, a Pydantic model would convert or reject it."
+  wrong:
+    - text: "The number `3`, because `__init__` converts it to the hint"
+      why: "That is Pydantic's behaviour in its default mode. A dataclass uses the hints to find its fields and never converts."
+    - text: "Nothing, because `__init__` raises a `TypeError`"
+      why: "The generated `__init__` only assigns. It raises a `TypeError` for a missing argument, not for a wrong type."
+    - text: "The string `\"3\"`, unless the class has `frozen=True`"
+      why: "`frozen=True` only blocks later assignments. It doesn't check types either, so the string would go in as well."
+
+- databases-and-sqlalchemy/the-session-and-unit-of-work: "Where do you put the commit: in the dependency, the endpoint or the service?"
+  points:
+    - "Commits explicitly at the end of the use case, in the service or endpoint"
+    - "Repositories only add and flush, so one use case is one transaction"
+    - "By default the code after `yield` in a FastAPI dependency runs after the response was sent"
+    - "So the client can get `201` and the commit can still fail"
+    - "Tests each write endpoint by reading the result with a new session"
+  ask: "`AccountRepo.close()` and `InvoiceRepo.add()` each end with `session.commit()`, and many services call them. Now one service must close an account and add its last invoice, both or neither. What do you change?"
+  right:
+    text: "Take both commits out, and let each service commit once at its end"
+    why: "One use case is one transaction, and the service shows where it ends. The repositories only add and flush, so any service can combine them."
+  wrong:
+    - text: "Take the commit out of `close()`, because `add()` commits for both"
+      why: "It works for this one service. The others that call only `close()` now save nothing, and there is no error."
+    - text: "Call both in `begin_nested()`, so that their commits end only a savepoint"
+      why: "In SQLAlchemy 2, `session.commit()` always commits the outer transaction too. The account is closed for good before the invoice exists."
+    - text: "Keep both commits, and open the account again if the invoice fails"
+      why: "If the process dies between the two commits, nobody opens it again. Inside one database, a transaction does this for you."
+
+- concurrency/mixing-sync-and-async-code: "How do you call an async function from synchronous code?"
+  points:
+    - "It depends on where the loop is"
+    - "No loop yet: `asyncio.run(main())`, once at the entry point"
+    - "You are in a worker thread: `run_coroutine_threadsafe` with a timeout"
+    - "In a FastAPI `def` endpoint: `anyio.from_thread.run`"
+    - "A loop runs in your own thread: you can't wait, so make the function async"
+  ask: "An async endpoint calls the sync helper `load()`. The helper runs `asyncio.run(fetch())` and fails, because a loop is already running. What do you do?"
+  right:
+    text: "Make `load` an `async def` too, and await `fetch()` in it"
+    why: "A sync function on the loop's own thread can't wait for the loop. The async has to go up to the caller."
+  wrong:
+    - text: "Create a second loop in `load` with `asyncio.new_event_loop()`"
+      why: "Python refuses to run a second loop in a thread that already runs one. You would get another `RuntimeError`."
+    - text: "Take the running loop and call `run_until_complete(fetch())` on it"
+      why: "That loop is already running and is busy with your function. The call raises a `RuntimeError`."
+    - text: "Use `run_coroutine_threadsafe` and wait for the result of its future"
+      why: "That is right from another thread. Here you block the loop that must run `fetch()`, so the wait never ends."
+
+- concurrency/tasks-taskgroups-and-cancellation: "How does cancellation work in asyncio?"
+  points:
+    - "`task.cancel()` is a request, not a stop"
+    - "`CancelledError` is raised at the `await` where the task is paused"
+    - "`finally` blocks and context managers release their resources"
+    - "Code without a pause can't be cancelled until it returns to the loop"
+    - "Let the error pass, and await the task after `cancel()`"
+  ask: "A worker task runs `while True:` with `await queue.get()` in a `try`, and `except BaseException:` logs the error and goes on. At shutdown you call `task.cancel()` and await it, which hangs. Why?"
+  right:
+    text: "The worker catches the `CancelledError` and goes on with its loop"
+    why: "A task can refuse to stop by catching it. `except Exception` lets it pass, or use `raise` after your clean-up."
+  wrong:
+    - text: "`cancel()` can't interrupt `queue.get()`, so it needs a stop message"
+      why: "A blocked thread needs such a message. An asyncio task that waits in `await queue.get()` gets the error right there."
+    - text: "`cancel()` takes effect at the end of the loop body, never reached here"
+      why: "The error is raised at the `await` where the task is paused, not at the end of some step."
+    - text: "`cancel()` only works on tasks of a `TaskGroup`, and this one is alone"
+      why: "Every asyncio task has `cancel()`. A `TaskGroup` just calls it for you, for example when a sibling fails."
+
+- architecture-and-design-patterns/layered-and-clean-architecture: "The SQLAlchemy session is already a unit of work. Why write a repository or a UoW class?"
+  points:
+    - "Often it doesn't: a service takes a `Session`, and queries are a few named functions"
+    - "A repository when queries are complex or repeated, or loading has rules such as a lock"
+    - "A UoW class to test services without a database, or for several repositories in one transaction"
+    - "Avoids a generic repository with `get`, `list`, `create` and `update` for every table"
+  ask: "In a small service, a pull request adds a generic repository class with `get`, `list`, `create` and `update` for each table. What is the best objection?"
+  right:
+    text: "It only wraps what the session already does, and hides its good features"
+    why: "Loading options, joins and locks are hard to reach behind it. A repository is worth it when its methods carry meaning."
+  wrong:
+    - text: "It gives each table its own transaction, so a use case can't be all or nothing"
+      why: "Repositories that share one session share one transaction. It only goes wrong when each one commits by itself."
+    - text: "It makes the services harder to test, because a repository needs a database"
+      why: "It is the other way round: a fake repository lets you test a service without a database. That is one good reason to have one."
+    - text: "It switches off the identity map, so the same row can be loaded as two objects"
+      why: "The session below still does this work. As long as the repositories share it, one row stays one object."
+
+- web-apis-and-fastapi/authentication-and-authorisation: "How do refresh token rotation and reuse detection work?"
+  points:
+    - "The access token lives for minutes, the refresh token for weeks, and its hash is stored"
+    - "Each refresh token works once and is replaced by a new pair in the same family"
+    - "A used token that comes back means two copies, so the whole family is revoked"
+    - "Lock the row, so that two requests with one token can't both succeed"
+    - "A short grace period for a phone that lost the response"
+  ask: "You rotate refresh tokens. A token that was used three hours ago, and replaced since, comes in again. What should the server do?"
+  right:
+    text: "Revoke every token of that login, so that both sides must log in again"
+    why: "Two parties hold copies, and you can't tell which one is the thief. Commit the revocation, although this request itself fails."
+  wrong:
+    - text: "Refuse the old token, and leave the newest one of that login valid"
+      why: "The thief may be the one who holds the newest token. Refusing only the old one then locks out the real user."
+    - text: "Send the newest pair again, because the first answer was probably lost"
+      why: "A grace period of some seconds covers lost answers. After three hours, this would hand a thief a fresh token."
+    - text: "Accept it once more, but give out a pair with a shorter life"
+      why: "Then a stolen token keeps working after it was used. \"Works once\" is the rule that makes the theft visible."
+
+- advanced-python/iterators-and-generators: "What does yield do?"
+  points:
+    - "Gives a value to the caller and pauses the function"
+    - "The local variables and the position are kept until the next `next()`"
+    - "Calling a generator function runs nothing, it only returns a generator"
+    - "Good for large files, exports and paged APIs"
+    - "A list is simpler for small data that is used several times"
+  ask: "`read_rows(path)` first raises `ValueError` if `path` is empty, and then yields rows. Someone calls `rows = read_rows(\"\")`. When do they see the error?"
+  right:
+    text: "When they ask for the first row, because the call runs no code of the body"
+    why: "A `yield` anywhere makes the whole body wait for `next()`. For an early error, check in a normal function that returns the generator."
+  wrong:
+    - text: "At the call, because the code before the first `yield` runs at once"
+      why: "It would be natural, but the call only creates the generator object. Even the first line waits for `next()`."
+    - text: "After the last row, because a generator collects its errors"
+      why: "Nothing is collected. An error leaves the generator at the line where it happens, and the generator is finished then."
+    - text: "Never, because it ends the generator like `StopIteration` does"
+      why: "Only a normal return ends a loop quietly. A `ValueError` goes up to the code that asked for the next row."
+
+- advanced-python/decorators: "Why should you use functools.wraps?"
+  points:
+    - "Without it, the function shows the wrapper's name, docstring and signature"
+    - "Logs, tracebacks and generated docs become useless"
+    - "FastAPI and pytest read the signature, so they break"
+    - "It copies the metadata and sets `__wrapped__` to the original"
+    - "`inspect.signature` follows `__wrapped__` to the real parameters"
+  ask: "You add your own `@audit` between `@app.get` and a FastAPI endpoint. Now every request gets a `422` that asks for the query parameters `args` and `kwargs`. What do you change?"
+  right:
+    text: "Put `@functools.wraps(func)` on the wrapper inside `audit`"
+    why: "FastAPI reads the signature of what it registers. `wraps` sets `__wrapped__`, and `inspect.signature` follows it to the real parameters."
+  wrong:
+    - text: "Copy `__name__` and `__doc__` from the function to the wrapper"
+      why: "That repairs logs and docs. FastAPI needs the parameters, and it finds those through `__wrapped__`."
+    - text: "Move `@audit` above `@app.get`, so that FastAPI sees the function"
+      why: "The `422` goes away, but so does the audit. FastAPI registers the plain function and never calls your wrapper."
+    - text: "Add type hints to the wrapper's `*args` and `**kwargs`"
+      why: "With hints they are still two parameters called `args` and `kwargs`. FastAPI would ask for them in the same way."
+
+- caching-queues-and-integration/redis-and-caching: "Redis goes down at peak time. What happens to your service, and what do you do?"
+  points:
+    - "Timeouts below a second, and errors count as misses"
+    - "Failing open moves all reads to Postgres: 95% hit rate means 20 times the reads"
+    - "A circuit breaker stops the waiting for a dead Redis on each request"
+    - "Limits parallel loads and switches off less important parts"
+    - "Redis may come back empty, so bring traffic back slowly or warm the hot keys"
+  ask: "Your cache has a 95 percent hit rate. The plan for a dead Redis is short timeouts and reading from Postgres. Which question decides whether the service survives?"
+  right:
+    text: "Can Postgres carry 20 times the reads it gets today?"
+    why: "Today it sees only 5 of 100 reads, and then it sees all 100. If it can't, limit the loads and switch off less important parts."
+  wrong:
+    - text: "Can Postgres carry the 5 percent of reads that miss the cache?"
+      why: "It already does that every day. When Redis is gone, the other 95 percent arrive as well."
+    - text: "Is persistence switched on, so that Redis comes back with its data?"
+      why: "It helps after the outage, because the cache isn't empty. The question here is whether the database lives until then."
+    - text: "Does the Redis client retry often enough before it gives up?"
+      why: "Retries make each request slower while Redis is dead. A circuit breaker does the opposite and stops trying for a while."
+
+- caching-queues-and-integration/background-jobs-and-workers: "Describe your retry policy, and what happens after the last retry."
+  points:
+    - "Retries temporary errors: timeouts, `429`, `503`. Permanent ones fail at once"
+    - "Exponential backoff with jitter and a maximum, and it follows `Retry-After`"
+    - "The total time fits the problem, for example an outage of 30 minutes"
+    - "Then a dead-letter queue or status `dead`, with the error and an alert"
+    - "A command puts jobs back after a fix, safe because they are idempotent"
+  ask: "A job sends an order to a partner's API and gets `422`, because the address is missing. Your policy for errors is five tries with backoff. What should happen to this job?"
+  right:
+    text: "It fails now and goes to the dead-letter queue with its error"
+    why: "The same data gets the same answer. Somebody can correct the address and put the job back."
+  wrong:
+    - text: "It uses its five tries, then goes to the dead-letter queue"
+      why: "Tries with backoff are for temporary errors, such as a timeout or `503`. Here they only delay the alert."
+    - text: "It is logged as failed and dropped, because it can't succeed"
+      why: "It can succeed after a fix. If you drop it, the partner never gets the order, and there is nothing to put back."
+    - text: "It gets one quick second try, then goes to the dead-letter queue"
+      why: "`422` means that the server understood the request and refuses the content. A second try sends the same content."
+
+- databases-and-sqlalchemy/async-sqlalchemy-and-connection-pools: "Why can't two tasks share one AsyncSession?"
+  points:
+    - "A session uses one connection, which runs one query at a time, so nothing is parallel"
+    - "One transaction for both: a rollback or commit in one task hits the other's work"
+    - "The session's internal state isn't protected, so it can fail only under load"
+    - "For parallel queries each task opens its own session"
+    - "Accepts the price: separate transactions and several connections per request"
+  ask: "A dashboard runs three slow queries with `asyncio.gather` on the request's `AsyncSession`, and SQLAlchemy raises errors. You want them to run in parallel. What do you change?"
+  right:
+    text: "Open a separate session for each of the three queries"
+    why: "Three sessions use three connections, so the queries really overlap. They are then three transactions, which is fine for reads here."
+  wrong:
+    - text: "Put an `asyncio.Lock` around the session, so the tasks take turns"
+      why: "The errors stop, but so does the speed: the queries now run one after the other, as with three plain `await` lines."
+    - text: "Raise `pool_size`, so that the session can use three connections"
+      why: "A session holds one connection for its transaction, whatever the pool offers. A bigger pool only helps when there are more sessions."
+    - text: "Start each query in `session.begin_nested()`, so each one is isolated"
+      why: "This makes savepoints on the same connection. It can undo a part of the work, but it runs nothing in parallel."
+
+- web-apis-and-fastapi/dependency-injection-in-fastapi: "How do you share an engine, an HTTP client or an ML model between requests?"
+  points:
+    - "They are expensive to create and safe to share, so one per process"
+    - "A dependency with `scope=\"lifespan\"`: created at start-up, closed at shutdown"
+    - "The older way, a lifespan function and `app.state`, is still fine"
+    - "Not at import time, or every test and script creates them too"
+    - "Each worker has its own copy: a 2 GB model with four workers needs about 8 GB"
+  ask: "You move objects from \"one per request\" to \"one per process\" with `scope=\"lifespan\"`. Which one must stay per request?"
+  right:
+    text: "The `AsyncSession`, because it holds the state of one transaction"
+    why: "Two requests in one session would mix their changes, and it isn't safe for concurrent tasks. Share the engine, not the session."
+  wrong:
+    - text: "The async engine, because it holds one open database connection"
+      why: "The engine holds a pool of connections and is made to be shared. An engine per request would open new connections every time."
+    - text: "The `httpx.AsyncClient`, because it can send one request at a time"
+      why: "It sends many requests at once and reuses its connections. A new client per request repeats the TLS handshake each time."
+    - text: "The ML model, because each prediction changes its weights"
+      why: "A prediction only reads the weights. Training changes them. Loading a big model for each request would take far too long."
+
+- python-language/exceptions-and-error-handling: "How do you design custom exceptions for an application?"
+  points:
+    - "One base class such as `AppError`, so a boundary can catch all of ours"
+    - "One class for each decision a caller makes: not found, conflict, not allowed"
+    - "Data goes in attributes, so nobody parses the message"
+    - "No HTTP status codes in domain errors, the web layer maps them"
+  ask: "`OrderNotFound` is raised in the service layer, which both the API and a queue worker use. Where does the `404` belong?"
+  right:
+    text: "In an exception handler of the web layer that maps the type to `404`"
+    why: "The worker can treat the same error in its own way, for example by dropping the message. The service knows nothing about HTTP."
+  wrong:
+    - text: "In the service, which raises `HTTPException(404)` in its place"
+      why: "Then the worker has to catch a web framework's error. The service should say what went wrong, not how HTTP answers."
+    - text: "In `OrderNotFound` itself, as a `status_code` that each caller can read"
+      why: "It looks handy, but it puts HTTP into the domain. The worker has no use for it, and two APIs may want different codes."
+    - text: "In a middleware that looks for \"not found\" in the error's message"
+      why: "A handler that parses text breaks when somebody rewords the message. Map the class, and keep details in attributes."
+
+- delivery-and-operations/logging-metrics-and-tracing: "What is the difference between logs, metrics and traces?"
+  points:
+    - "Metrics are cheap numbers over time, and they say that something is wrong"
+    - "A trace follows one request through all services, and says where"
+    - "Logs are single events with details, and they say why"
+    - "The trace id connects them: alert, dashboard, trace, log lines"
+    - "Starting from nothing: structured logs and an error tracker first"
+  ask: "A service has two million users. A colleague wants `user_id` as a label on the request counter in Prometheus, to find out who has errors. What is the problem?"
+  right:
+    text: "Each user becomes a separate time series, too many for the metrics system"
+    why: "Labels are for small, fixed sets, such as the route or the status. Ids belong in logs and traces."
+  wrong:
+    - text: "Each request must send its label to Prometheus, so the endpoint gets slower"
+      why: "The counter is only a number in memory, and Prometheus collects it from time to time. The trouble is how many counters there are."
+    - text: "Each label value is sampled, so the errors of a single user may be missing"
+      why: "Sampling is normal for traces. Metrics count every request, and that works as long as there are few label values."
+    - text: "There is none, because metrics cost the same for one user or for a million"
+      why: "That is true for a counter without the id. The cost of metrics grows with the number of label combinations."
+
+- delivery-and-operations/docker-for-python-services: "Our build takes six minutes, even for a one-line change. How do you fix it?"
+  points:
+    - "Looks at the order: `COPY . .` before the install breaks the layer cache"
+    - "Copies `pyproject.toml` and `uv.lock` first, installs, then copies the code"
+    - "Adds a cache mount for uv, so only new packages are downloaded"
+    - "Uses `.dockerignore` for `.git` and `.venv`"
+    - "Stores the cache for CI, because a fresh runner starts empty"
+  ask: "A Dockerfile has `COPY . .` and then the step that installs the libraries. Every small code change installs all of them again. Which change lets Docker skip that step?"
+  right:
+    text: "Copy only `pyproject.toml` and `uv.lock` first, install, then copy the code"
+    why: "A layer is reused as long as nothing before it changed. Your code now comes after the install."
+  wrong:
+    - text: "Add a cache mount for uv, so that the libraries are already in the image"
+      why: "The mount saves downloads and isn't part of the image. The step itself still runs, because the layer before it changed."
+    - text: "Install in a first build stage, and copy the result to a small final stage"
+      why: "This makes the image smaller. In the first stage, `COPY . .` still stands before the install, so the step runs again."
+    - text: "Put `.git`, `.venv` and the test cache into `.dockerignore`"
+      why: "It makes the context small and avoids useless rebuilds. A changed line in your code still changes the `COPY . .` layer."
+
+- concurrency/choosing-a-concurrency-model: "The team wants to rewrite a synchronous service to async \"for performance\". What do you say?"
+  points:
+    - "Ask first which problem you have, and look at a dashboard"
+    - "Slow queries stay slow, and async doesn't help when the CPU is the limit"
+    - "It pays off with many waits at once: long external calls, streaming, WebSockets"
+    - "The cost: every library, the tests and the debugging habits change"
+    - "Cheap options first, then move one endpoint and compare the numbers"
+  ask: "The team wants to rewrite a sync FastAPI service to async. Which finding on the dashboard is a good argument for it?"
+  right:
+    text: "The thread pool is full of calls to a slow partner, and the CPU is idle"
+    why: "The threads only wait, and waiting is what async makes cheap. A larger thread pool is still worth a try before a rewrite."
+  wrong:
+    - text: "The CPU of all workers is at 95 percent while they build large reports"
+      why: "Async doesn't create CPU time, and a long calculation would block the loop. This needs more workers or faster code."
+    - text: "Most of the response time is one database query that scans a big table"
+      why: "The query takes just as long when you await it. An index or a better query fixes it without a rewrite."
+    - text: "The database is at its CPU limit, and requests queue for a connection"
+      why: "Async would let more requests reach a database that is already full. The queries need work first."
+
+- system-design/system-design-framework: "How do you make the system highly available?"
+  points:
+    - "Looks for each part that exists only once"
+    - "At least two stateless API processes in different zones, behind a load balancer"
+    - "Postgres gets a standby with automatic failover"
+    - "Availability multiplies, so optional parts get a short timeout and a fallback"
+    - "Asks how much is needed: 99.9% is 43 minutes a month, 99.99% is 4"
+  ask: "Three API instances run in two zones behind a load balancer. There is one Postgres server with a nightly backup, and one Redis that the app can live without. What do you improve first?"
+  right:
+    text: "Postgres: add a standby with automatic failover"
+    why: "It is the one part that exists only once and stops everything. With a standby, a failure costs seconds or minutes."
+  wrong:
+    - text: "Postgres: take a backup every hour, not every night"
+      why: "You lose less data, but a restore to a new server can take hours. A backup is not a way to stay online."
+    - text: "Redis: add a replica, because it exists only once"
+      why: "It does exist only once, but the app works without it. The database doesn't have that fallback."
+    - text: "The API: add instances in a third zone"
+      why: "The API already survives the loss of an instance or a zone. All zones would still stop with the one database."
+
+- caching-queues-and-integration/messaging-events-and-the-outbox: "Explain the transactional outbox and its costs."
+  points:
+    - "The change and an `outbox` row are saved in one transaction"
+    - "A relay reads the rows, sends them, waits for the confirmation and marks them"
+    - "Guarantee: committed means published at least once, rolled back means no event"
+    - "Costs: delay, extra writes, one more process, duplicates, clean-up"
+    - "Watches the age of the oldest waiting row"
+  ask: "An outbox relay sends an event to a RabbitMQ queue, gets the broker's confirmation, and crashes before it marks the row as published. What happens after the restart?"
+  right:
+    text: "The event is published a second time, so each consumer must handle duplicates"
+    why: "The row still looks unpublished. The outbox promises at least once, not exactly once."
+  wrong:
+    - text: "The event is lost, because the crash rolls back the outbox row"
+      why: "The row was committed long before, together with the order. The crash only stops it from being marked as published."
+    - text: "The event is skipped, because the relay sees the broker's confirmation"
+      why: "The confirmation was only in the relay's memory. After a restart, the row in Postgres is all it knows."
+    - text: "The event is sent again, and the broker drops it, because it knows the row id"
+      why: "A RabbitMQ queue doesn't compare ids, it only carries them. Some other brokers drop duplicates, but only for a limited time. Send the id along, so that consumers can recognise them."
+
+- senior-and-behavioural/senior-engineering-questions: "You take over a Python service with no tests, no types and no documentation. What now?"
+  points:
+    - "Doesn't start by cleaning, first sees it run: deploys, logs, real traffic"
+    - "Builds a safety net: repeatable deploys, error tracking, a few tests from outside"
+    - "These tests record what the service does today, even where it looks strange"
+    - "Strict lint and type rules only for new or changed code"
+    - "Writes one page: how to run it, how to deploy it, what is dangerous"
+  ask: "You write the first tests for an old service that you just took over. One busy endpoint answers `200` with an error text in the body, where you expect `400`. What does your test check?"
+  right:
+    text: "The `200`, because the first tests record what the service does today"
+    why: "Clients may already depend on it. When you change it later, on purpose, this test shows that the behaviour changed."
+  wrong:
+    - text: "The `400`, and you correct the endpoint in the same pull request"
+      why: "An old app may only look at the body and break on a `400`. First find out who calls it, then change it on purpose."
+    - text: "The `400`, marked as `xfail` until somebody corrects the endpoint"
+      why: "It documents a wish, and it protects nothing. If somebody breaks the endpoint in another way, the test says the same."
+    - text: "Neither, because a test would make wrong behaviour official"
+      why: "The test makes it visible, not right. Without it, the next change can break this busy endpoint and nobody notices."
+
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about a disagreement with another engineer."
+  points:
+    - "Both views, told fairly, with the reason behind each"
+    - "How you listened first and found the real problem"
+    - "How it was decided: options on one page, a trial, or data"
+    - "What was agreed on that would prove you wrong"
+    - "The result, where the other person was partly right too"

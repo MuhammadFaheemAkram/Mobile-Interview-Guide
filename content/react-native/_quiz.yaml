@@ -1,0 +1,1864 @@
+# The quick quiz and the checklists of the spoken drill, in the order of _must-know.yaml.
+# See "Quiz questions and checklists" in docs/content-guide.md.
+- architecture/how-react-native-works: "Explain, end to end, how React Native puts a component on the screen."
+  points:
+    - "Build: Metro bundles the code, and a release build turns it into Hermes bytecode"
+    - "Render: React calls the components, and Fabric creates C++ shadow nodes through JSI"
+    - "Commit: Yoga computes the layout, and the new tree becomes the next one to mount"
+    - "Mount: on the main thread, the difference is applied to real `UIView` or Android views"
+    - "An update clones only what changed, so few native changes are left"
+  ask: "On a screen with 800 components, one `Text` gets new text of the same size. What does Fabric do on the way to the native view?"
+  right:
+    text: "It clones the changed node and its ancestors, compares the two trees and updates one view"
+    why: "Shadow trees are immutable, but the unchanged parts are shared. So the copy is small, and so is the list of native changes."
+  wrong:
+    - text: "It changes the text in the existing shadow node and marks that node as dirty"
+      why: "Shadow nodes are never changed after creation. That is what lets several threads read a tree without locks."
+    - text: "It builds a new shadow tree of the whole screen and then compares the two trees"
+      why: "Only the path from the changed node to the root is new. Everything else is shared with the old tree."
+    - text: "It sends the new text as a message to the view manager, which finds the view by its tag"
+      why: "That is the legacy renderer with the bridge. Fabric creates a new tree and works out the change from that."
+
+- architecture/the-legacy-bridge-and-the-new-architecture: "Name the parts of the New Architecture and what each replaces."
+  points:
+    - "JSI replaces the bridge: direct, synchronous calls between JavaScript and C++"
+    - "TurboModules replace the old native modules: loaded lazily and typed"
+    - "Codegen replaces hand-written glue code"
+    - "Fabric replaces the old renderer: immutable C++ shadow trees, synchronous layout"
+    - "Bridgeless mode removes the bridge, and a new event loop orders the work"
+  ask: "In an interview, a candidate says: \"Fabric replaced the bridge.\" How do you put it right?"
+  right:
+    text: "JSI replaced the bridge, and Fabric replaced the old renderer"
+    why: "Fabric and the TurboModules are both built on JSI. One draws the UI, the other gives access to native features."
+  wrong:
+    - text: "TurboModules replaced the bridge, and Fabric replaced Yoga"
+      why: "TurboModules replaced the old native modules, and they need JSI for the calls. Yoga is still there: Fabric uses it for layout."
+    - text: "Codegen replaced the bridge, and Fabric replaced the view managers"
+      why: "Codegen works at build time and writes the typed glue code. At runtime the calls go through JSI."
+    - text: "Hermes replaced the bridge, and Fabric replaced the shadow tree"
+      why: "Hermes is the JavaScript engine and ran with the bridge too. Fabric still has a shadow tree, now an immutable one in C++."
+
+- performance-debugging/rendering-performance-and-re-renders: "When does a React component re-render?"
+  points:
+    - "When its own state changes to a new value"
+    - "When its parent renders, even if its props are the same"
+    - "When a context that it reads, or its selected part of a store, changes"
+    - "`React.memo` or the React Compiler can skip the parent case"
+    - "Several updates in one event give one render"
+  ask: "A search screen keeps the typed text in state. Each key press also renders its child `<ResultsTitle text=\"Results\" />`. The React Compiler is off. Why does the child render?"
+  right:
+    text: "A child renders when its parent does, even with equal props"
+    why: "React doesn't compare props by default. `React.memo` or the React Compiler adds that check."
+  wrong:
+    - text: "The string `\"Results\"` is a new value in each render, so the props differ"
+      why: "Equal strings are equal for `Object.is`. New references are a problem for objects, arrays and functions."
+    - text: "It has no `key`, so React can't match it with the one from the last render"
+      why: "React matches it by position and type. A `key` matters in lists, and it doesn't prevent a render."
+    - text: "A state change renders the whole app again, starting at the root component"
+      why: "React starts at the component whose state changed and goes down from there. Its parents don't render."
+
+- architecture/how-react-native-works: "Which threads does a React Native app use, and what runs on each?"
+  points:
+    - "Main thread: mounts views, handles touches, native scrolling and native-driver animations"
+    - "JS thread: components, hooks, handlers, timers, promises and React's rendering"
+    - "By default the commit with Yoga's layout runs on the JS thread too"
+    - "Background threads: networking, image decoding, file access, native modules"
+    - "Shadow trees are immutable, so a commit can also come from another thread"
+  ask: "`setState` runs in a press handler. By default, on which threads do your component function, Yoga's layout and the change to the native view run?"
+  right:
+    text: "Component and layout on the JS thread, the native view on the main thread"
+    why: "The commit with its layout follows the render on the same thread. Only the mounting has to be on the main thread."
+  wrong:
+    - text: "Component on the JS thread, layout on a layout thread, the native view on the main thread"
+      why: "The separate layout thread, often called the shadow thread, belonged to the old architecture."
+    - text: "Component on the JS thread, layout and the native view on the main thread"
+      why: "Fabric can lay out there, for example when a commit comes from the main thread. After a normal `setState` it doesn't."
+    - text: "All three on the JS thread, since JSI made native calls synchronous"
+      why: "JSI allows direct calls into C++, but `UIView` and Android views may still be changed only on the main thread."
+
+- react-fundamentals/memoization-and-the-react-compiler: "What is the difference between `memo`, `useMemo` and `useCallback`?"
+  points:
+    - "`memo` wraps a component and skips its render when every prop is `Object.is` equal"
+    - "`useMemo` caches a value until a dependency changes"
+    - "`useCallback` caches a function, without calling it"
+    - "They work together: `memo` is useless if the parent passes a new callback each time"
+    - "With the React Compiler you rarely need any of the three"
+  ask: "`Row` is wrapped in `memo`, and its parent passes `onPress={() => open(id)}`. There is no React Compiler. The profiler shows that `Row` renders each time the parent does. What fixes it?"
+  right:
+    text: "`useCallback` around the function in the parent"
+    why: "The arrow function is new on each render, so the prop is never equal. `useCallback` keeps the same one until `id` changes."
+  wrong:
+    - text: "`useCallback` around `onPress` inside `Row`"
+      why: "Too late: `memo` compares the props before `Row` runs, and the prop has already changed."
+    - text: "`useMemo(() => open(id), [id])` as the prop"
+      why: "`useMemo` calls the function, so this opens the item while rendering. It would have to return a function."
+    - text: "A stable `key` on each `Row`, taken from the data"
+      why: "A key keeps a row's identity and state in the list. It has no say in whether the row renders again."
+
+- state-management/state-management-landscape-and-choosing: "What kinds of state exist in a typical React Native app, and where does each belong?"
+  points:
+    - "Local UI state in `useState`, and shared UI state lifted up or in a scoped store"
+    - "Server data in a query cache like TanStack Query"
+    - "Session, cart and preferences in a client store"
+    - "Form state in a form library, and the current item in the route params"
+    - "Three questions: who owns it, how long does it live, who needs to know"
+  ask: "The order screen must know which order it shows. It should also work from a deep link, and with two order screens in the same stack. Where does the order's id belong?"
+  right:
+    text: "In the route params of the order screen"
+    why: "Each screen in the stack has its own params, and a deep link fills them. The navigator owns this value."
+  wrong:
+    - text: "In a client store, as `selectedOrderId`"
+      why: "There is only one such value, so the second order screen changes the first. A deep link would have to set it as well."
+    - text: "In the query cache, next to the order itself"
+      why: "The cache holds the order's data, under a key with this id. It can't tell a screen which order to show."
+    - text: "In `useState` of the list, where the row was pressed"
+      why: "A deep link opens the order without the list, and then nobody sets the id."
+
+- architecture/the-legacy-bridge-and-the-new-architecture: "What were the concrete problems with the bridge?"
+  points:
+    - "Asynchronous only, so JavaScript couldn't read the layout at once"
+    - "Every value was copied and converted, which is slow for big data"
+    - "One shared channel, so unrelated traffic held up UI updates"
+    - "Slow start, as all native modules were registered up front"
+    - "No type safety: a mismatch crashed at runtime"
+  ask: "In an app on the old architecture, a native module sends a huge list to JavaScript, and at the same moment unrelated UI updates arrive late. What about the bridge explains that?"
+  right:
+    text: "All traffic went through one channel, so a big message held up the small ones"
+    why: "UI updates, events and module calls shared it, and the data also had to be converted. With JSI, calls are direct."
+  wrong:
+    - text: "Its calls were synchronous, so JavaScript had to wait until native code was done"
+      why: "It was the other way round: every call was asynchronous. Synchronous calls came with JSI."
+    - text: "It ran on the main thread, so converting the data stopped the drawing"
+      why: "Messages were converted on the JS thread and in native module queues. The main thread was free, but it got its updates late."
+    - text: "It gave each module its own channel, and UI updates had the lowest priority"
+      why: "There were no separate channels and no priorities, and that was the problem."
+
+- core-ui/lists-flatlist-sectionlist-and-flashlist: "How does FlatList decide which rows to render?"
+  points:
+    - "It keeps a window of rows mounted around the visible part, and spacers stand in for the rest"
+    - "`windowSize` sets it in screen lengths: 21 means ten above and ten below"
+    - "New rows are rendered in batches with low priority, and rows that leave are unmounted"
+    - "Offsets come from measuring the rows, unless you give `getItemLayout`"
+    - "Scrolling is on the UI thread and rendering on the JS thread, so rows can come late"
+  ask: "You set `windowSize={5}` on a long FlatList. The user is in the middle of it. Which rows around the visible ones stay mounted?"
+  right:
+    text: "The visible screen, plus about two screens of rows above and two below"
+    why: "The unit is the visible length of the list, and the visible part counts as one of the five."
+  wrong:
+    - text: "The visible rows, plus five rows above and five rows below"
+      why: "The unit isn't rows. How many rows are added at a time is `maxToRenderPerBatch`."
+    - text: "The visible screen, plus five screens of rows above and five below"
+      why: "Five is the total, not the number on each side. Eleven would give you this."
+    - text: "Every row up to the visible ones, plus five screens of rows below"
+      why: "Rows far above are unmounted too, and a spacer keeps their place. Only the first few, `initialNumToRender`, stay for a quick return to the top."
+
+- react-fundamentals/useeffect-and-the-component-lifecycle: "When do you not need an effect?"
+  points:
+    - "When no system outside React is involved"
+    - "Values from props or state: compute them while rendering"
+    - "Work caused by a tap, like submitting or logging: do it in the event handler"
+    - "Resetting state when a prop changes: use a `key`"
+    - "Each needless effect costs an extra render and a moment of wrong UI"
+  ask: "Pressing Buy sets `submitted` to true in a store, and an effect on the screen posts the order when it sees `submitted`. People who leave the screen and come back order twice. What do you change?"
+  right:
+    text: "Post the order in the press handler and drop the effect"
+    why: "The order belongs to the press, not to a value that is still true at the next mount. An effect can't tell the two apart."
+  wrong:
+    - text: "Give the effect an empty dependency array, so that it runs only once"
+      why: "Once per mount, that is. Coming back mounts the screen again, and the effect runs again."
+    - text: "Set a `sent` ref after posting, and skip the effect when it is set"
+      why: "The ref goes away with the screen, so the next visit starts with a fresh one."
+    - text: "Use `useLayoutEffect`, which runs in the same step as the state change"
+      why: "It only runs earlier in the commit. It also runs again on each mount while `submitted` is true."
+
+- javascript-typescript/event-loop-microtasks-and-timers: "What is the difference between a task and a microtask?"
+  points:
+    - "A task is a timer callback, a native event or scheduled React work, and the loop runs one at a time"
+    - "A microtask is a promise reaction, the code after an `await` or a `queueMicrotask` callback"
+    - "After each task the whole microtask queue is drained, including microtasks added meanwhile"
+    - "So a microtask always runs before a timer that was scheduled in the same task"
+    - "An endless chain of microtasks starves timers and rendering"
+  ask: "One handler calls `setTimeout(a, 0)` and then `Promise.resolve().then(b)`. When `b` runs, it calls `queueMicrotask(c)`. In what order do they run?"
+  right:
+    text: "`b`, `c`, `a`: the microtask queue is emptied before the next task"
+    why: "`c` joins the queue while it is being drained, so it still runs before the timer's task."
+  wrong:
+    - text: "`b`, `a`, `c`: a microtask that is queued late waits for the next turn"
+      why: "The drain goes on until the queue is empty, so late microtasks are included. That is how an endless chain can starve timers."
+    - text: "`a`, `b`, `c`: the timer was scheduled first and has no delay"
+      why: "A zero delay still makes a new task. Promise reactions run at the end of the current one."
+    - text: "`b` first, then `a` and `c` in an order that the engine is free to choose"
+      why: "The order is fixed: microtasks first, in the order they were queued, then the next task."
+
+- architecture/how-react-native-works: "What happens to the app when the JS thread is blocked for two seconds?"
+  points:
+    - "Nothing that needs JavaScript moves: renders, timers, handlers, JS-driven animations"
+    - "Taps and network results wait in a queue"
+    - "Native scrolling, native-driver animations and Reanimated worklets go on"
+    - "Afterwards everything runs in a burst: it froze and then jumped"
+    - "Fix: smaller pieces, a transition, native code or a worklet runtime, or less work"
+  ask: "Four things are moving on the screen when a big `JSON.parse` blocks the JS thread for two seconds. Which one keeps moving?"
+  right:
+    text: "A fade that was started with `Animated` and `useNativeDriver: true`"
+    why: "The whole animation was handed over at the start, so the main thread plays it without JavaScript."
+  wrong:
+    - text: "A download bar that is filled from the events of a native module"
+      why: "The download itself goes on, but its events wait for the JS thread. The bar stops and then jumps."
+    - text: "A panel that follows the finger through `onPanResponderMove`"
+      why: "`PanResponder` runs in JavaScript. Gesture Handler with a Reanimated worklet would keep following the finger."
+    - text: "A countdown with `setInterval`, since timers are native"
+      why: "Native code may wake the timer, but its callback and the render after it need the JS thread."
+
+- state-management/state-management-landscape-and-choosing: "How do you decide between Redux Toolkit and Zustand?"
+  points:
+    - "Take server data out of the question first, as it belongs in a query cache"
+    - "Redux Toolkit for many engineers: fixed conventions, named actions, full history"
+    - "Zustand for smaller teams: little code, no provider, selectors built in"
+    - "The price of Zustand: the team has to make and enforce its own rules"
+    - "Say your default for a new app, and don't migrate healthy Redux without a reason"
+
+- system-design/system-design-framework: "Which clarifying questions change a React Native architecture the most?"
+  points:
+    - "Generated native folders or bare, because of extensions and upgrades"
+    - "New app or inside an existing native app"
+    - "Are over-the-air updates allowed, because that changes how you fix and roll back"
+    - "Which native SDKs are required, and does each support the New Architecture"
+    - "Oldest phones, and how many people can write Swift and Kotlin"
+  ask: "In a design interview you hear: \"Our policy forbids over-the-air updates.\" What do you change in your plan?"
+  right:
+    text: "Put risky features behind remote flags, because each fix now waits for the store"
+    why: "A flag only switches code that has shipped already. It becomes your one fast way to stop a broken feature."
+  wrong:
+    - text: "Write the business rules in Swift and Kotlin, because JavaScript can't be fixed"
+      why: "Native code waits for the store just the same, and now you write each rule twice."
+    - text: "Load the bundle from your own server at each start, because then EAS isn't needed"
+      why: "That is an over-the-air update with another name. The policy is about code delivery, not about the vendor."
+    - text: "Use the Community CLI, because Expo apps depend on the update service"
+      why: "`expo-updates` is an optional package. An Expo app without it ships its bundle in the binary, like any other."
+
+- architecture/jsi-and-hermes: "What is JSI?"
+  points:
+    - "JSI is a C++ interface to a JavaScript engine, and Hermes implements it"
+    - "C++ can read and create JavaScript values and call JavaScript functions"
+    - "C++ can also offer its own functions and objects to JavaScript"
+    - "Calls are direct and can be synchronous, without messages or JSON"
+    - "Fabric, TurboModules, Reanimated and MMKV are built on it"
+  ask: "With MMKV, `storage.getString('token')` returns the value without an `await`. What makes that possible?"
+  right:
+    text: "Through JSI, JavaScript calls a C++ function that returns the value directly"
+    why: "The call runs on the JS thread like a normal function call. So keep such functions short, or they block that thread."
+  wrong:
+    - text: "Hermes stops the JS thread until the reply from the native side has arrived"
+      why: "There is no message and no reply to wait for. The C++ function runs on the JS thread itself."
+    - text: "MMKV copies all its data into a JavaScript object when the app starts"
+      why: "Some wrappers around AsyncStorage do that. MMKV keeps the data in native memory and reads it on each call."
+    - text: "Fabric reads the value during the commit and gives it to the component"
+      why: "Fabric is the renderer and handles views, not data. The call works outside components too."
+
+- javascript-typescript/scope-closures-and-this: "What is a stale closure in React, and how do you avoid it?"
+  points:
+    - "It is a callback from an older render that is still in use and reads that render's values"
+    - "Classic case: a `setInterval` in an effect with `[]` that keeps setting `count` to 1"
+    - "Use the updater form when the new state comes from the old one"
+    - "List the inputs as dependencies when the closure should be created again"
+    - "Use a ref or `useEffectEvent` when a long-lived callback needs the latest value"
+  ask: "A socket listener is set up once, in an effect with `[]`. It must log the current `roomName` from state, and the socket must not reconnect when the name changes. What do you do in React 19.2?"
+  right:
+    text: "Log from a `useEffectEvent` function that the listener calls"
+    why: "An effect event always sees the latest props and state, and it isn't a dependency, so the socket stays connected."
+  wrong:
+    - text: "Add `roomName` to the dependency array of the effect"
+      why: "The log is right then, but every rename runs the cleanup and connects again. It fits when reconnecting is what you want."
+    - text: "Wrap the listener in `useCallback` with an empty array"
+      why: "That keeps the first listener for ever, with the first `roomName` in it. It makes the bug stable, not smaller."
+    - text: "Turn on the React Compiler, which keeps closures up to date"
+      why: "The compiler caches values and functions. It doesn't change what a closure sees, so the dependency rules still apply."
+
+- react-fundamentals/reconciliation-keys-and-fiber: "Why do lists need keys, and why is the index a bad key?"
+  points:
+    - "Keys tell React which item is which between two renders"
+    - "Without keys, or with the index, React matches the rows by position"
+    - "After an insert, a delete or a sort, the state of a row belongs to another item"
+    - "A stable id from the data keeps the fiber and its state with the item"
+    - "The index is fine only for a list in which no row ever changes its place"
+  ask: "Chat messages are rendered with `map` and `key={index}`. The user expands the top message, which sets state inside that row. Then a new message is added at the top. What does the user see?"
+  right:
+    text: "The new message is expanded, and the old one is closed"
+    why: "Key 0 keeps its state, and key 0 is now the new message. With the message id as key, the state moves along."
+  wrong:
+    - text: "The right message is still expanded, but every row is mounted again"
+      why: "Only one row is mounted, a new one at the end. The others keep their fibers and get other messages."
+    - text: "All messages are closed, because every index has changed"
+      why: "The keys 0, 1 and 2 are all still there, so their state survives. It just belongs to the wrong message now."
+    - text: "The right message is still expanded, because React compares the props too"
+      why: "React matches rows by type and key only. Different props are just an update for the same row."
+
+- architecture/turbomodules-and-codegen: "What is a TurboModule, and how does it differ from a legacy native module?"
+  points:
+    - "A native module that JavaScript reaches through JSI as a C++ object"
+    - "Arguments are converted directly, without JSON messages over a bridge"
+    - "A method can return its value synchronously"
+    - "It is created on first use, not at app start"
+    - "A typed spec and Codegen turn a mismatch into a build error"
+  ask: "An app has 40 TurboModules with default settings, and the code that runs at launch imports only five of them. What does launch look like, compared with the old bridge?"
+  right:
+    text: "Only the five are created, each when JavaScript first asks for it"
+    why: "The bridge had to register every module up front and created many of them. Lazy loading keeps launch independent of their number."
+  wrong:
+    - text: "All 40 are created, but on a background thread while the splash screen is up"
+      why: "They aren't created in advance at all. A module that is never used costs almost nothing at launch."
+    - text: "All 40 are created, but their methods are looked up on the first call"
+      why: "The whole module is lazy, not only its methods. The old bridge was the one that created modules early."
+    - text: "The five are created at launch, and the other 35 as soon as the app is idle"
+      why: "There is no warm-up later. A module that JavaScript never asks for is never created, however long the app runs."
+
+- performance-debugging/rendering-performance-and-re-renders: "How do you find which components re-render and why?"
+  points:
+    - "Turn on \"Highlight updates\" in React DevTools and use the screen"
+    - "Record in the Profiler, with \"why each component rendered\" switched on"
+    - "Reads the reason: state or hook, props, parent or context"
+    - "Each reason has its own fix, such as stable props or a smaller context"
+    - "The Performance panel shows which render made which frame slow"
+  ask: "`ProductRow` is wrapped in `React.memo`, but all rows render when one is selected. For the rows that didn't change, the Profiler says: \"Props changed: onPress\". What does this tell you?"
+  right:
+    text: "The parent creates a new `onPress` function for the rows each time it renders"
+    why: "`memo` compares by reference, and a new function is never equal to the old one. `useCallback` or the React Compiler keeps it stable."
+  wrong:
+    - text: "`memo` can't stop a row from rendering when its parent renders"
+      why: "That is exactly what `memo` stops, if every prop is equal. Here one prop wasn't."
+    - text: "The rows call `onPress` while they render, and not when they are tapped"
+      why: "The Profiler compares the prop with the last one. It says nothing about when the function was called."
+    - text: "The rows read a context that holds the selected product"
+      why: "Then the reason would be that a context changed. The fix for that is a smaller context, not a stable function."
+
+- react-fundamentals/useeffect-and-the-component-lifecycle: "How would you fetch data in an effect correctly?"
+  points:
+    - "Create an `AbortController` in the effect and pass its `signal` to `fetch`"
+    - "Abort in the cleanup, and list the inputs like `userId` as dependencies"
+    - "Check `signal.aborted` (or an `ignore` flag) before setting state"
+    - "Ignore the error that the abort causes"
+    - "In production use a library like TanStack Query for caching, retries and deduplication"
+  ask: "A profile screen fetches in an effect with `[userId]`. Someone switches quickly from user 1 to user 2, and the screen ends up with user 1's data. What fixes it?"
+  right:
+    text: "Abort or ignore the old request in the effect's cleanup"
+    why: "The cleanup runs when `userId` changes, so the slow answer for user 1 can no longer overwrite user 2."
+  wrong:
+    - text: "Set an `isMounted` ref to `false` on unmount and check it"
+      why: "The screen was never unmounted, so the check passes. It must be per run of the effect, not per component."
+    - text: "Set the data to `null` before each new request"
+      why: "That hides the old profile while loading. The late answer for user 1 still arrives and is still stored."
+    - text: "Make the effect callback `async` and `await` the request inside it"
+      why: "The two requests still overlap. An `async` callback also returns a promise where React expects a cleanup function."
+
+- state-management/tanstack-query-and-server-state: "Explain `staleTime` and `gcTime` and give production values."
+  points:
+    - "`staleTime` is how long fetched data counts as fresh, and the default is 0"
+    - "Stale data still shows at once, and a mount or focus refetches it in the background"
+    - "`gcTime` is how long an unused query stays in memory, 5 minutes by default"
+    - "`gcTime` has no effect on refetching"
+    - "Gives values: 30 to 60 seconds as a default, near 0 for live status, `Infinity` for country lists"
+  ask: "People close the profile screen and open it again within a minute. Each time, TanStack Query sends a new request. The app uses the default settings. What do you change?"
+  right:
+    text: "Raise `staleTime`, because by default data is old as soon as it arrives"
+    why: "With the default of 0, each mount refetches in the background. A few minutes suits a profile."
+  wrong:
+    - text: "Raise `gcTime`, because the cached profile is removed when the screen closes"
+      why: "It stays for 5 minutes by default. `gcTime` decides how long unused data is kept, not when it is fetched again."
+    - text: "Turn off `refetchOnWindowFocus`, because opening a screen counts as a focus event"
+      why: "Window focus is about the whole app coming to the front. Opening the screen is a mount, and that refetches stale data."
+    - text: "Set `placeholderData` to the last profile, because then there is nothing to load"
+      why: "Placeholder data only fills the screen while the request runs. It never counts as fetched, so the request is still sent."
+
+- performance-debugging/startup-time-bundle-size-and-memory: "A cold start takes 3.5 seconds on a mid-range Android phone. How do you bring it down?"
+  points:
+    - "Measures the parts first: native, module loading, first render, data"
+    - "Native: set up SDKs later than `Application.onCreate`, remove unused libraries"
+    - "Modules: inline requires, lazy screens, no heavy imports at the top"
+    - "Render a light first screen, with cached data and parallel requests"
+    - "Protects the result with a benchmark in CI and a dashboard"
+  ask: "A 3.5 second cold start on Android splits like this: 2.1 s before any JavaScript runs, 0.6 s loading modules, 0.3 s first render, 0.5 s data. What do you try first?"
+  right:
+    text: "Set up third-party SDKs after the first frame, not in `Application.onCreate`"
+    why: "Most of the time is gone before JavaScript starts. Only native work can win it back."
+  wrong:
+    - text: "Turn on inline requires and load every screen but the first one lazily"
+      why: "Good for slow module loading, but here that is only 0.6 s. It can't touch the 2.1 s before it."
+    - text: "Show cached data from MMKV at once, and refresh it in the background"
+      why: "That shortens the last 0.5 s. The user would still look at the splash screen for about 3 seconds."
+    - text: "Render a light shell first, and add the carousels and tabs after it"
+      why: "The first render takes 0.3 s here. It's the smallest part, so there is little to win."
+
+- networking-data/networking-and-api-layer: "How do you handle access token refresh when many requests fail with 401 at the same time?"
+  points:
+    - "The first 401 starts the refresh and stores its promise, all others wait for that promise"
+    - "Each waiting request retries once with the new token, so a second 401 can't loop"
+    - "Save the new refresh token before using the new access token"
+    - "Sign out only when the server rejects the refresh token, not on a timeout or a 503"
+    - "One module owns tokens and refresh for REST, GraphQL and sockets"
+  ask: "Some users are signed out for no clear reason. In the logs, several requests got a 401 at the same moment just before. The server gives out a new refresh token at each refresh. What is the likely cause?"
+  right:
+    text: "Each request started its own refresh, but the old refresh token worked only once"
+    why: "The second refresh sent a token that was already used, and the server rejected it. One shared refresh promise solves this."
+  wrong:
+    - text: "The access token expires too soon, so the server ended the session early"
+      why: "A short life explains the 401s, but not the sign-out. An expired access token is normal and only needs a refresh."
+    - text: "The phone's clock is wrong, so the app took valid tokens for expired ones"
+      why: "Then the app would refresh too early. Here the server itself said 401, and it uses its own clock."
+    - text: "The refresh endpoint was down, and the app kept retrying with the old token"
+      why: "A server that is down gives a 503 or a timeout, and a good client keeps the session then. Nothing in the logs points there."
+
+- networking-data/storage-asyncstorage-mmkv-and-secure-storage: "Where would you store a refresh token, user settings, a cached feed and downloaded images, and why?"
+  points:
+    - "Refresh token in the Keychain or behind the Android Keystore"
+    - "Access token in memory only"
+    - "Settings in MMKV, because they are read synchronously before the first render"
+    - "A first page of the feed in MMKV, anything that grows in SQLite"
+    - "Images as files, with only the path in the database"
+  ask: "Users must stay signed in after they restart the phone. Where does the refresh token go?"
+  right:
+    text: "In `expo-secure-store`, because the system protects the encryption key"
+    why: "It uses the iOS Keychain and the Android Keystore. The key never sits in your bundle or in a plain file."
+  wrong:
+    - text: "In an encrypted MMKV file, because its key can be built into the app"
+      why: "Everyone who downloads the app can read a key in the bundle. An MMKV key would itself have to live in secure storage."
+    - text: "In AsyncStorage, because the sandbox already keeps other apps out"
+      why: "It's plain text on disk. Backups and rooted phones can expose it, and this token opens the whole account."
+    - text: "In memory, because a secret should never be written to disk"
+      why: "That suits the short-lived access token. A refresh token in memory is gone after the restart, and so is the session."
+
+- senior-behavioral/senior-engineering-questions: "We are starting a new consumer app. Should we use React Native, Flutter or native?"
+  points:
+    - "Doesn't answer from taste: looks at product, team, existing code and limits"
+    - "React Native: React people or a web app, native look, quick OTA fixes"
+    - "Flutter: strong custom design that looks the same everywhere, and a Dart team"
+    - "Native: deep system integration is the product, or two strong platform teams exist"
+    - "Tests the riskiest feature in one or two weeks, then writes the decision down"
+  ask: "Four companies plan a new app. Which one has the strongest reason to choose React Native?"
+  right:
+    text: "One with a large web shop in React, whose team will also build the app"
+    why: "People, API client, validation and design tokens can be shared. That is the advantage the others don't have."
+  wrong:
+    - text: "One with a custom design that must look the same on six platforms"
+      why: "This speaks for Flutter, which draws everything itself. React Native uses the platform's own views."
+    - text: "One whose product is mostly widgets, a watch app and car screens"
+      why: "Such surfaces are written with the platform's own tools. When they are the product, native fits best."
+    - text: "One with strong iOS and Android teams, but without any React knowledge"
+      why: "Two strong platform teams are the best reason to stay native. They would have to learn React first."
+
+- react-fundamentals/state-and-the-render-cycle: "What happens when you call a state setter?"
+  points:
+    - "The setter changes no variable, it puts an update in that hook's queue"
+    - "The update gets a priority from where it was called, and React schedules a render"
+    - "During that render, `useState` works through the queue and returns the new value"
+    - "If the result is the same by `Object.is`, React can skip the work and commits nothing"
+    - "Otherwise it renders the children, commits, and Fabric mounts the native changes"
+  ask: "A handler does `items.push(newItem)` and then `setItems(items)`. The new row doesn't show up. Why?"
+  right:
+    text: "It is still the same array, so React sees no change and skips the update"
+    why: "`Object.is` compares the reference. A new array, `setItems([...items, newItem])`, is a change."
+  wrong:
+    - text: "React compares the contents, and the old array has already been changed too"
+      why: "React never looks inside. A new array with the same contents would render, the same array never does."
+    - text: "The setter works later, so the row appears with the next batch of updates"
+      why: "Updates do wait for the next render, but this one is dropped. The row shows up only if something else renders the component."
+    - text: "State arrays are read-only, so `push` had no effect on the list"
+      why: "Nothing freezes your state at runtime. The item is in the array, and that is why it may pop up later by accident."
+
+- delivery-security/ota-updates-and-release-strategy: "What is an OTA update in React Native and what can it change?"
+  points:
+    - "It replaces the JavaScript bundle and the assets, without the store"
+    - "It can change screens, logic, styles, texts and images"
+    - "It can't change native code, permissions, the app icon or the SDK version"
+    - "The new code may only use native parts that are already in the installed build"
+  ask: "Four changes are ready on Friday. Only one of them can reach users over the air. Which one?"
+  right:
+    text: "A new onboarding flow with new texts and new pictures"
+    why: "Screens and images that Metro bundles are JavaScript and assets, and that is what an update replaces."
+  wrong:
+    - text: "A better text in the iOS camera permission dialog"
+      why: "That text lives in `Info.plist`, which is part of the binary. It needs a store release."
+    - text: "An upgrade to the next minor of Reanimated"
+      why: "Reanimated has native code. New JavaScript with the old native part in the installed app can crash."
+    - text: "A new app icon for the holidays"
+      why: "The icon is a native resource, even though it looks like just another image."
+
+- animations-gestures/reanimated-and-worklets: "Why does Reanimated exist when React Native has Animated?"
+  points:
+    - "The native driver plays a fixed description, so it can't decide anything per frame"
+    - "Conditions, snapping and thresholds need code, and with Animated that is on the JS thread"
+    - "Reanimated runs your JavaScript on the UI thread, in worklets"
+    - "Gesture, logic and animation happen in the same frame"
+    - "The cost: a native dependency tied to the React Native version, and a second runtime"
+  ask: "A bottom sheet follows the finger, gives a haptic tap at half height and resists more the further you pull. It must stay smooth while the JS thread is busy. Why isn't Animated with the native driver enough?"
+  right:
+    text: "It can't run your own code for each frame on the UI thread"
+    why: "The haptic tap at a threshold needs a decision while the finger moves. With Animated, that code runs on the JS thread."
+  wrong:
+    - text: "It can only start from `start()`, so a view can't follow a finger with it"
+      why: "`Animated.event` with the native driver does connect a value to a scroll or gesture event."
+    - text: "It has no springs, so the sheet can't settle in a natural way"
+      why: "`Animated.spring` exists, works with the native driver and accepts a start velocity."
+    - text: "It can't animate `transform`, only simple props such as `opacity`"
+      why: "`transform` has been on the native driver's list from early on, and so has `opacity`."
+
+- javascript-typescript/promises-and-async-await: "Compare `Promise.all`, `allSettled`, `race` and `any`."
+  points:
+    - "`all` gives every value in input order, and rejects on the first failure"
+    - "`allSettled` never rejects and gives a status record for each input"
+    - "`race` settles with the first one to settle, success or failure"
+    - "`any` gives the first success, and rejects with `AggregateError` only if all fail"
+    - "None of them cancels the others, which takes a shared `AbortSignal`"
+  ask: "The same file is on three servers, and you ask all of them. The first request rejects after 50 ms, the second would deliver after 200 ms, the third after 900 ms. You want the file as soon as one server delivers. What do you use?"
+  right:
+    text: "`Promise.any`, because one success is enough"
+    why: "It ignores the rejection at 50 ms and fulfils at 200 ms. It rejects only if all three fail."
+  wrong:
+    - text: "`Promise.race`, because it takes the fastest answer"
+      why: "The fastest answer here is the failure, and `race` settles with that. It fits a timeout, where the first result of any kind should win."
+    - text: "`Promise.all`, because the requests have to run in parallel"
+      why: "The requests start when you call them, whatever combinator you use. `all` would reject at 50 ms with the first failure."
+    - text: "`Promise.allSettled`, because a failure doesn't reject it"
+      why: "True, but it waits for every request. You would get the file after 900 ms, when the slowest server has answered."
+
+- javascript-typescript/typescript-essentials: "What is the difference between `any` and `unknown`?"
+  points:
+    - "Both accept any value, and the difference is what you may do with it afterwards"
+    - "`any` switches the checker off, and it spreads to everything that you take from it"
+    - "`unknown` can't be used until you narrow it with `typeof`, `in` or a schema"
+    - "`unknown` for data from outside: `res.json()`, storage, `catch` variables"
+    - "`any` only as a small, documented exception"
+  ask: "You change `const data: any = JSON.parse(text)` to `const data: unknown`. The next line reads `data.user.name`. What happens?"
+  right:
+    text: "The build reports an error until you check the shape of `data`"
+    why: "`unknown` allows no property access at all. You narrow it first, for example with a Zod schema."
+  wrong:
+    - text: "It compiles, and `name` gets the type `unknown` as well"
+      why: "`any` spreads like that. With `unknown` you don't even get past `data.user`."
+    - text: "It compiles, but it throws at runtime if `user` is missing"
+      why: "That describes the old line with `any`. Finding this before the app runs is the reason for the change."
+    - text: "It compiles, because `unknown` only stops you from assigning `data` to other types"
+      why: "It stops that too, but also every property read and every call."
+
+- system-design/system-design-framework: "How do you decide whether something should be JavaScript or native?"
+  points:
+    - "JavaScript owns decisions: rules, state and screens"
+    - "Native owns pixels, bytes and everything that runs when JavaScript isn't alive"
+    - "Looks for a maintained library or an Expo module first"
+    - "Keeps the native part small and free of business rules"
+    - "Names the cost: a new build for each change, and fewer people who can maintain it"
+  ask: "On iOS, push messages arrive encrypted. The phone must decrypt each one before it shows the text, even when the user has closed the app. Where does that code go?"
+  right:
+    text: "In a notification service extension written in Swift, which runs without the app"
+    why: "iOS starts this separate process for the push and shows what it returns. Your app's JavaScript isn't there."
+  wrong:
+    - text: "In a JavaScript background task that a silent push starts"
+      why: "iOS may delay or drop a silent push, and it doesn't start an app that the user has closed. Many messages would never show."
+    - text: "In a Turbo Native Module, called by the notification handler in JavaScript"
+      why: "The handler lives in the app, and the app isn't running. Fast native decryption doesn't help if no one calls it."
+    - text: "In the JavaScript handler that decides how a notification is shown"
+      why: "That handler works while the app is in the foreground. With the app closed, iOS shows the push without asking it."
+
+- core-ui/lists-flatlist-sectionlist-and-flashlist: "Explain FlashList's recycling. How is it different from FlatList?"
+  points:
+    - "FlatList mounts rows that enter the window and unmounts rows that leave"
+    - "FlashList keeps the cells and gives a used one the props of a new item"
+    - "React sees an update, not a mount, so scrolling costs less"
+    - "`getItemType` plays the role of the reuse identifier in `UICollectionView`"
+    - "The price: local state, refs and animations in a row must be reset for the new item"
+  ask: "You move a feed from FlatList to FlashList. Each row keeps `expanded` in `useState`. Now some rows further down are already open when they scroll into view. Why?"
+  right:
+    text: "The cell was used before, and its state came along to the new item"
+    why: "Recycling changes the props, not the component, so `useState` keeps its value. Reset it when the item's id changes, or keep it outside the row."
+  wrong:
+    - text: "The rows have the same item type, so they all share one state"
+      why: "The type decides which cells may be reused for an item. Each cell still has its own state."
+    - text: "The row was unmounted, and FlashList restored its old state on return"
+      why: "An unmounted row loses its state, as in FlatList. The surprise here comes from cells that are never unmounted."
+    - text: "The list measured the rows too late and showed them with a wrong height"
+      why: "Version 2 corrects sizes before the frame is shown. A wrong size also wouldn't set `expanded` to true."
+
+- architecture/jsi-and-hermes: "What is Hermes and why did Meta build it?"
+  points:
+    - "Hermes is a JavaScript engine made for React Native on phones"
+    - "Browser engines parse on the device and use a JIT, which costs start-up time and memory"
+    - "Hermes moves parsing and compiling to the build, and the app ships bytecode"
+    - "The result: faster start, less memory and a smaller download"
+    - "The price is lower top speed in hot loops, as it has no JIT"
+  ask: "You unzip a release build that uses Hermes. What do you find in the app, and how does it run?"
+  right:
+    text: "Bytecode from the build machine, which Hermes interprets"
+    why: "Nothing has to be parsed on the phone. The file is mapped into memory, so the app starts fast and uses less memory."
+  wrong:
+    - text: "Machine code for the phone's processor, which runs directly"
+      why: "That is how Dart code in a Flutter release works. Hermes ships bytecode, and its VM interprets it."
+    - text: "Minified JavaScript, which Hermes compiles at the first launch"
+      why: "The compiling happens in the build, so even the first launch is fast. Minified source is what you ship with JavaScriptCore."
+    - text: "Bytecode, which Hermes turns into machine code where it gets hot"
+      why: "That would be a JIT, as in V8. Hermes has none: a start without warm-up matters more on a phone than top speed."
+
+- delivery-security/security: "Our app needs a third-party API that requires a secret key. How do you call it from the app?"
+  points:
+    - "Not directly, because any key in the app can be taken out"
+    - "Your backend holds the key and calls the third party"
+    - "The backend checks the user and limits how often they can call"
+    - "A public key made for clients may ship, restricted to your bundle ID and signature"
+    - "App Attest and Play Integrity help against scripts"
+  ask: "A translation API needs a secret key. Four plans are on the table. Which one keeps the key secret?"
+  right:
+    text: "The app asks your backend for the translation, and the backend holds the key"
+    why: "The key never reaches the phone. The backend can also limit each user, so nobody runs up your bill."
+  wrong:
+    - text: "The app gets the key from your backend after login, and keeps it in memory only"
+      why: "Any signed-in user can read it from the network traffic with a proxy on their own phone."
+    - text: "The build takes the key from an EAS secret, so that it's never in the repository"
+      why: "The repository is clean, but the key ends up in the app. Anyone can download the app and read it."
+    - text: "The app keeps the key in the Keychain, and reads it just before each call"
+      why: "The Keychain protects a user's data from others, not your key from the user. And the key has to get there first."
+
+- navigation/deep-links-auth-flows-and-navigation-state: "What is the difference between a custom URL scheme and a universal link or App Link?"
+  points:
+    - "A custom scheme like `myapp://` is claimed by the app alone, and any app can claim it"
+    - "Universal links and App Links are normal HTTPS addresses on your own domain"
+    - "The system checks both sides: the app names the domain, a file there names the app"
+    - "Without the app, the HTTPS link opens the website and the custom scheme does nothing"
+    - "Public links use HTTPS, custom schemes suit OAuth redirects and development"
+  ask: "A password reset mail must open your app, and no other app may catch the link. What do you put in the mail?"
+  right:
+    text: "An HTTPS link, because a file on your domain says which app may open it"
+    why: "The system checks that file before it hands over the link. Without the app, the link opens your website."
+  wrong:
+    - text: "A custom scheme with your bundle id, because the stores keep it unique"
+      why: "The stores keep bundle ids unique, not schemes. Another app can register the very same scheme."
+    - text: "A custom scheme with a one-time token, because only your server accepts it"
+      why: "If another app catches the link, it has the token too and can use it before the user does."
+    - text: "An HTTPS page that forwards to your custom scheme, because the page is yours"
+      why: "The page is safe, but the last step is again a scheme that any app can claim."
+
+- testing/test-strategy-mocking-and-ci: "How would you structure the test suite for a React Native app?"
+  points:
+    - "Starts from the risks, and puts each in the cheapest layer that catches it"
+    - "Strict TypeScript and ESLint at the base, unit tests for real logic"
+    - "Component tests are the largest layer, with real hooks and a fake network"
+    - "A small end-to-end suite on release builds for sign-up, login and payment"
+    - "Contract checks, staged rollouts and crash reports cover the rest"
+  ask: "All component tests are green, but the app breaks in production because the backend renamed a field. The tests use MSW. Which layer was missing?"
+  right:
+    text: "A contract check that compares the MSW answers with the API schema"
+    why: "MSW returns what you wrote, even when the real API has moved on. The check fails when the two drift apart."
+  wrong:
+    - text: "More unit tests for the mapper that turns the response into a model"
+      why: "They would use the old field name too, because you write their input yourself."
+    - text: "Stricter TypeScript settings, so that the renamed field breaks the build"
+      why: "The compiler only knows your hand-written type. It can't see that the server sends something else now."
+    - text: "More component tests that use the real hooks and the real API client"
+      why: "They run more of your own code, but the answers still come from the same old MSW handlers."
+
+- expo-tooling/expo-vs-bare-cng-and-config-plugins: "What is Expo in 2026, and how is it different from \"bare React Native\"?"
+  points:
+    - "Expo is a framework: SDK modules, CLI, Expo Router, development builds and EAS"
+    - "You can use each piece alone, also in a Community CLI app"
+    - "The real difference: native folders edited by hand, or generated by CNG"
+    - "The React Native team recommends a framework for new apps"
+  ask: "A team has a Community CLI app with many manual changes in `ios` and `android`. They want the Expo camera module and EAS Update. What do they have to do first?"
+  right:
+    text: "Add support for Expo modules, and keep their own native folders"
+    why: "`npx install-expo-modules` does that. SDK modules and EAS work without CNG, so \"bare\" doesn't mean \"without Expo\"."
+  wrong:
+    - text: "Move all manual changes into config plugins, because Expo modules need CNG"
+      why: "CNG is a choice, not a condition. It pays off at upgrades, so the team can do it later or never."
+    - text: "Create a new Expo project and copy the JavaScript code into it"
+      why: "Nothing here needs a new project. An existing app gets Expo modules with one command and a new build."
+    - text: "Replace React Navigation with Expo Router, because the SDK is built on it"
+      why: "Expo Router is one separate piece of Expo. The modules and EAS Update don't care which navigation you use."
+
+- architecture-patterns/app-architecture-mvvm-and-clean-architecture: "React Native has no official architecture. How do you structure a new production app?"
+  points:
+    - "Feature folders, each with a public `index.ts`, plus a few shared packages"
+    - "Domain, data and presentation layers inside a feature, only when it needs them"
+    - "Server state in TanStack Query, shared client state in a small store, the rest local"
+    - "Dependencies are created in one place and passed down"
+    - "One reference feature that the team can copy"
+  ask: "The home screen loads bookings with `useQuery`, and an effect copies them into a Zustand store so that other screens can read them. What is the main problem?"
+  right:
+    text: "There are now two copies, and a cache update doesn't reach both at once"
+    why: "Other screens can show old bookings when the home screen isn't there to copy. They can call the same query and share its cache."
+  wrong:
+    - text: "Zustand renders every screen that uses the store at each change"
+      why: "A screen with a selector only renders when its own part changes. The problem is the second copy, not the library."
+    - text: "The query is removed from the cache as soon as its data has been copied"
+      why: "Copying has no effect on the query. It stays as long as a component uses it, and then for `gcTime`."
+    - text: "Server data must be mapped to domain models before a store may hold it"
+      why: "Mapping is a good habit, but mapped bookings in a second store get old in just the same way."
+
+- senior-behavioral/behavioral-star: "Opening: Tell me about yourself."
+  points:
+    - "What you do now: title, scope and size of the team or the user base"
+    - "How you got here, in one or two sentences, not the whole CV"
+    - "Two achievements, each with a number"
+    - "Why React Native, and why this role now"
+    - "Done in about two minutes"
+
+- react-fundamentals/component-patterns-and-error-boundaries: "What does an error boundary catch, and what does it not catch?"
+  points:
+    - "It catches errors thrown while rendering the components below it"
+    - "It also catches errors in their lifecycle methods and effects"
+    - "It doesn't catch event handlers, timers or ordinary promise callbacks"
+    - "Nor its own errors, nor crashes in native code"
+    - "Those are handled on the spot, or passed on with something like `showBoundary`"
+  ask: "A screen sits inside an error boundary. In which of these cases does the user get the boundary's fallback?"
+  right:
+    text: "`useEffect` calls a function that throws at once"
+    why: "React runs effects itself, so it can pass their errors to the nearest boundary."
+  wrong:
+    - text: "`onPress` calls a function that throws at once"
+      why: "Handlers run outside rendering, so the boundary never sees the error. It goes to the global handler, which by default ends a release app."
+    - text: "`useEffect` starts a timer whose callback throws"
+      why: "The effect was fine. The callback runs later, as its own task, where React isn't involved."
+    - text: "`useEffect` calls an `async` function that throws after an `await`"
+      why: "That is a rejected promise, not a throw in the effect. Catch it and put it into state, or use `showBoundary`."
+
+- native-integration/turbo-native-modules-in-practice: "Walk me through creating a Turbo Native Module from scratch."
+  points:
+    - "Start with the TypeScript spec: an interface that extends `TurboModule`"
+    - "`codegenConfig` in `package.json` tells Codegen the name and the folder of the spec"
+    - "Codegen creates the C++ glue, an iOS protocol and an abstract Android class"
+    - "iOS: a thin Objective-C++ class that calls Swift. Android: a Kotlin class and a package"
+    - "Screens use a small JavaScript wrapper, never the raw spec"
+  ask: "You add a method to the TypeScript spec of your module and forget to write it in Kotlin. How do you find out?"
+  right:
+    text: "The Android build fails, because the generated method is abstract"
+    why: "Codegen creates an abstract class from the spec, and your Kotlin class must implement all of it. That is the point of the spec."
+  wrong:
+    - text: "The first call from JavaScript fails, because the method is undefined"
+      why: "That was the usual way to find out with legacy modules, which had no spec. With Codegen the compiler tells you first."
+    - text: "The app stops at start, because `getEnforcing` checks each method"
+      why: "`getEnforcing` only checks that a module with this name exists. It doesn't look at the single methods."
+    - text: "TypeScript shows an error, because it checks the spec against the Kotlin class"
+      why: "TypeScript never sees the Kotlin code. It only checks that your JavaScript calls match the spec."
+
+- senior-behavioral/ai-in-react-native-work: "How do you use AI coding tools in your work, and how do you check what they write?"
+  points:
+    - "Uses them for work with a clear finish line, such as tests or a migration"
+    - "Decides architecture, money and login without them"
+    - "The agent must pass TypeScript, ESLint and Jest, then you read the diff"
+    - "Looks for browser code, missing effect clean-up and new packages"
+    - "No signing keys and no OTA publishing for the agent, and no merge of code you can't explain"
+  ask: "An AI agent adds a package with native code. TypeScript, ESLint and Jest are green, and you have read the diff. Which check is still missing before you merge?"
+  right:
+    text: "A real build on both platforms, because Jest never runs the native part"
+    why: "Jest runs in Node with the native module mocked. Pods, Gradle and permissions are only tested by a real build."
+  wrong:
+    - text: "A second agent that reviews the diff, because it finds other mistakes"
+      why: "It may find some, but it reads the same diff. Whether the native code compiles and starts can't be read there."
+    - text: "Snapshot tests of the screen, because they show a change in the layout"
+      why: "Snapshots run in Jest too, against a mock of the package. They stay green when the app doesn't even build."
+    - text: "More coverage of the new code, because untested lines hide the bugs"
+      why: "Each new Jest test runs against the same mock. The number goes up, and the native part is still untested."
+
+- react-fundamentals/state-and-the-render-cycle: "What does \"state is a snapshot\" mean?"
+  points:
+    - "Each render is its own function call, with its own constant props and state"
+    - "Handlers, effects and callbacks close over the values of the render that made them"
+    - "Setting state doesn't change the current render, it asks for a new one"
+    - "So a log right after `setText('a')` still prints the old text"
+    - "Long-lived callbacks can read old values: updater, ref or `useEffectEvent` helps"
+  ask: "`count` is 3. A press handler calls `setCount(4)` and starts a two-second timer that alerts `count`. The alert says 3. Why?"
+  right:
+    text: "The timer's callback was made in the render where `count` is 3"
+    why: "`count` is a constant of that render. The next render has its own `count`, which the old callback can't see."
+  wrong:
+    - text: "React hadn't committed the update yet when the timer fired"
+      why: "The commit takes milliseconds, and the screen shows 4 long before the alert. It would say 3 after an hour too."
+    - text: "The setter changes the variable only after all timers have ended"
+      why: "The setter never changes that variable. It asks for a new render, and that render gets a new constant."
+    - text: "The update was batched together with the timer that follows it"
+      why: "Batching joins state updates into one render. It doesn't hold them back for timers."
+
+- react-fundamentals/state-and-the-render-cycle: "What is batching, and how did React 18 change it for React Native?"
+  points:
+    - "Batching groups several state updates into one render and one commit"
+    - "Before React 18, it worked only inside React's own event handlers"
+    - "With the concurrent root it works everywhere: timers, promises, native callbacks"
+    - "Every current React Native app has it, as the New Architecture is the only one"
+    - "An `await` on real work ends the batch, so the code after it starts a new one"
+  ask: "After `await fetchUser()`, a function calls `setUser(user)` and then `setLoading(false)`. How often does a current React Native app render for these two lines?"
+  right:
+    text: "Once, because updates are batched wherever they happen"
+    why: "The concurrent root collects the updates of the whole task, also after an `await`, in a timer or in a native callback."
+  wrong:
+    - text: "Twice, because batching works only inside event handlers"
+      why: "That was true before React 18 on the old architecture. Automatic batching covers every context now."
+    - text: "Once, but only if you wrap them in `unstable_batchedUpdates`"
+      why: "That was the old workaround for async code. Since React Native 0.86 the function only runs your callback, as batching is automatic."
+    - text: "Twice, because an `await` splits the function into two batches"
+      why: "It does split it, but these two lines both come after the `await`. A setter before it would be the extra render."
+
+- javascript-typescript/scope-closures-and-this: "What is a closure? Give a practical example."
+  points:
+    - "A closure is a function together with the scope it was created in"
+    - "It keeps a reference to that scope, so it can read and write the outer variables later"
+    - "The variables stay alive as long as the function does"
+    - "One real example: a counter factory with private state, or `memoize` with a hidden `Map`"
+    - "In React, every handler and effect closes over the props and state of its render"
+  ask: "`makeCounter` declares `let n = 0`, returns `increment` and `get`, and is done. You call `increment` twice, and `get` gives 2. How can that work?"
+  right:
+    text: "Both functions hold a reference to the scope in which `n` was declared"
+    why: "The call is over, but its scope stays in memory as long as one of the two functions can be reached."
+  wrong:
+    - text: "Each function got its own copy of `n` when it was created"
+      why: "Then `get` would still give 0. A closure keeps the variable itself, not a copy of its value."
+    - text: "`n` became a property of the returned object, read through `this`"
+      why: "That is how a class field works. Here `n` isn't on the object at all, which is what makes it private."
+    - text: "`n` was hoisted to the module scope, so it outlives the call"
+      why: "`let` stays in the function's scope. A second `makeCounter()` gets its own `n`, which a module variable couldn't give."
+
+- javascript-typescript/event-loop-microtasks-and-timers: "What is the event loop, and why does JavaScript need one?"
+  points:
+    - "JavaScript runs on one thread, and each function runs to completion"
+    - "Timers, responses and taps become tasks that wait until the thread is free"
+    - "The loop runs one task, drains the microtasks, then updates the rendering"
+    - "The engine runs the code, the host (browser, Node, React Native) provides the loop"
+    - "No data races between pieces of JavaScript, but one long task blocks everything"
+  ask: "Parsing a big file freezes the screen for 400 ms. You put the same parsing code in an `async` function and `await` it, and the screen still freezes. Why?"
+  right:
+    text: "The parsing is still one long piece of work on the single JS thread"
+    why: "`async` changes how you wait for a result, not where the code runs. Split the work, or move it to native code or another runtime."
+  wrong:
+    - text: "`await` holds the thread until the promise has settled"
+      why: "`await` pauses only its own function and frees the thread. The freeze comes from the synchronous work inside."
+    - text: "The result comes back as a microtask, and microtasks block the rendering"
+      why: "They do run before the rendering step, but this one is tiny. The 400 ms are spent before it is even queued."
+    - text: "One `await` runs in sequence, and only `Promise.all` starts work in parallel"
+      why: "`Promise.all` only waits for several promises together. It gives JavaScript no second thread, so the parsing would block just the same."
+
+- performance-debugging/rendering-performance-and-re-renders: "What is the difference between the JS frame rate and the UI frame rate, and what does each tell you?"
+  points:
+    - "JS frame rate: does the JS thread finish its work in time for each frame"
+    - "UI frame rate: the same for the native main thread"
+    - "Low JS and high UI: too much rendering or computing in JavaScript"
+    - "High JS and low UI: heavy native views, big images or work on the main thread"
+    - "Reads both in the Perf Monitor before choosing a tool"
+  ask: "While a list scrolls, the Perf Monitor shows JS at 59 and UI at 24. Where do you look first?"
+  right:
+    text: "Native drawing: shadows, transparency and oversized images"
+    why: "The JS thread keeps up, so the main thread is the slow one. Use Instruments or Perfetto next, not the React Profiler."
+  wrong:
+    - text: "Rendering: rows that render again although their data didn't change"
+      why: "Extra renders in React would pull down the JS number first, and that one is fine."
+    - text: "Events: an `onScroll` handler that does too much work"
+      why: "The handler runs on the JS thread. A heavy one would give a low JS number and a normal UI number."
+    - text: "Data: parsing the next page while the list is moving"
+      why: "`JSON.parse` blocks the JS thread. Here the JS thread has time to spare."
+
+- core-ui/lists-flatlist-sectionlist-and-flashlist: "What causes blank areas during fast scrolling, and how do you reduce them?"
+  points:
+    - "Scrolling runs on the UI thread and doesn't wait for JavaScript"
+    - "If JavaScript can't render the rows fast enough, the user sees empty spacers"
+    - "First make rows cheaper: less work, smaller trees, `memo`"
+    - "Then `getItemLayout`, a free JS thread while scrolling, or FlashList"
+    - "A bigger `windowSize` comes last, as it costs memory and JS time"
+  ask: "A feed with rows of different heights shows white gaps on a fast fling. The profiler says that each row takes 12 ms to render. What do you change first?"
+  right:
+    text: "Cut the work in each row, for example date formatting and deep view trees"
+    why: "The gaps mean that JavaScript can't keep up with the scrolling. Cheaper rows help every batch, at no cost in memory."
+  wrong:
+    - text: "Raise `windowSize`, so that more rows are ready before the user gets there"
+      why: "More rows at 12 ms each keep the JS thread even busier. It is a last step, once the rows are cheap."
+    - text: "Set `useNativeDriver` for the scroll event, so that rows are drawn on the UI thread"
+      why: "That moves scroll-linked animations to the UI thread. Rows are still rendered by React on the JS thread."
+    - text: "Add `getItemLayout` with the average height, so that no row has to be measured"
+      why: "It is a good tool when you know the exact heights. With wrong ones, the list puts rows and spacers in the wrong places."
+
+- react-fundamentals/useeffect-and-the-component-lifecycle: "What is the difference between `useEffect` and `useLayoutEffect` in React Native?"
+  points:
+    - "Both run after the commit, `useLayoutEffect` before the frame is shown"
+    - "`useEffect` runs later and doesn't hold up the frame"
+    - "State set in a layout effect is applied before the user sees anything"
+    - "With Fabric, measuring a view in a layout effect gives current values at once"
+    - "`useEffect` by default, `useLayoutEffect` only to measure and then place something"
+  ask: "You measure a button in `useEffect` and then set the position of its tooltip. For one frame the tooltip shows in the wrong place. What do you change on the New Architecture?"
+  right:
+    text: "Measure and set the position in `useLayoutEffect`, before the frame is shown"
+    why: "Fabric has already computed the layout at that point, and the state update is committed before anything is mounted."
+  wrong:
+    - text: "Measure in `requestAnimationFrame`, when the layout is surely done"
+      why: "A habit from the old, asynchronous layout. It waits even longer, so the wrong frame is still shown first."
+    - text: "Measure during the render, by reading the button's ref"
+      why: "On the first render the ref is still `null`, and later it describes the previous layout. Refs are for effects and handlers."
+    - text: "Set the position in `startTransition`, so that it can't block the frame"
+      why: "A transition makes the update less urgent, so the correction comes later, not sooner."
+
+- architecture/fabric-renderer-and-yoga: "What is Fabric?"
+  points:
+    - "Fabric is the renderer of the New Architecture, and the only one since 0.82"
+    - "Its core is shared C++, with a thin platform layer for iOS and Android"
+    - "It keeps an immutable shadow tree, runs Yoga and compares the trees"
+    - "It removes layout-only views and applies the changes on the main thread"
+    - "This allows synchronous layout reads and React's concurrent features"
+  ask: "A `View` in your JSX only adds padding around its children. In Xcode's view debugger there is no native view for it, but the padding is there. Why?"
+  right:
+    text: "Fabric flattened it: it draws nothing, so only its effect on the layout is kept"
+    why: "Its offset goes into the frames of its children. Give it a background or a touch handler, and it becomes a native view."
+  wrong:
+    - text: "Yoga removed it before the layout, because padding belongs to the children"
+      why: "Yoga did lay it out, and that is why the padding is there. It is left out later, when Fabric compares the trees."
+    - text: "React skipped it in reconciliation, because its props didn't change"
+      why: "Then an existing view would stay as it is. React still knows this `View`, there is just no native one for it."
+    - text: "The React Compiler merged it with its parent when the app was built"
+      why: "The compiler caches values and JSX. It never removes elements from your tree."
+
+- delivery-security/ota-updates-and-release-strategy: "What is a runtime version and why does it matter?"
+  points:
+    - "A string in each build and each update, and only an exact match is delivered"
+    - "It must change whenever the native part changes"
+    - "Otherwise new JavaScript calls native modules that old builds don't have"
+    - "Prefers the fingerprint policy, because no one has to remember it"
+    - "The same hash tells CI whether to build or to update"
+  ask: "The app uses the `appVersion` policy for its runtime version. Versions 2.3 and 2.4 have the same native code. You publish a fix from the 2.4 project. What do users on 2.3 get?"
+  right:
+    text: "Nothing, because their runtime version is still 2.3"
+    why: "With this policy the app version is the runtime version, and only an exact match counts. Users on 2.3 need their own update."
+  wrong:
+    - text: "The fix, because both versions have the same native code"
+      why: "EAS doesn't compare the native code here. It compares runtime versions, and this policy takes them from the app version."
+    - text: "The fix, because both builds use the same channel"
+      why: "The channel is only one condition. The platform and the runtime version must match as well, and 2.4 isn't 2.3."
+    - text: "Nothing, because updates go only to the newest store version"
+      why: "EAS doesn't care which version is the newest. You can still publish an update with runtime version 2.3."
+
+- state-management/state-management-landscape-and-choosing: "What is server state, and why should it not live in Redux or Zustand?"
+  points:
+    - "The server owns it, and the client has only a copy that can be out of date"
+    - "It needs caching by key, deduplication, freshness, refetching and retries"
+    - "In a slice you build all of that by hand, and usually only half of it"
+    - "TanStack Query or RTK Query gives you all of it"
+    - "The client store then holds only what the client owns"
+  ask: "Products are fetched once at launch and kept in a Redux slice. Prices change during the day, and checkout fails because the cart shows old ones. What solves this for good?"
+  right:
+    text: "Move the products to a query cache with a short stale time and refetch on focus"
+    why: "The price belongs to the server, and the app has only a copy. A query cache knows how old it is and renews it."
+  wrong:
+    - text: "Move the products to a Zustand store, where each cart row selects its own price"
+      why: "The rows then render less often, but the price is just as old. No client store knows when its data is out of date."
+    - text: "Normalise the slice by product id, so that cart and catalogue share one price"
+      why: "Both screens then agree, on the same old price. The copy in the app still never gets renewed."
+    - text: "Persist the slice, so that prices are there before the first request ends"
+      why: "That makes the next launch faster and the prices even older. It helps offline, together with a refetch."
+
+- react-fundamentals/context: "When a provider's value changes, which components re-render?"
+  points:
+    - "Every component below the provider that reads this context renders again"
+    - "React compares the old and the new value with `Object.is`"
+    - "Children of those components render too, unless they are memoised"
+    - "Components in between that don't read it can be skipped with `memo`"
+    - "The update still reaches readers below a skipped component"
+  ask: "Between a provider and a `Label` that reads its context sits `Card`. `Card` is wrapped in `memo`, doesn't read the context, and its props stay the same. The context value changes. Who renders?"
+  right:
+    text: "`Label` renders, and `Card` is skipped"
+    why: "React looks for the readers of the context below the provider and updates them directly, past any `memo`."
+  wrong:
+    - text: "Neither, because `memo` stops the update at `Card`"
+      why: "`memo` stops updates that come from the parent through props. Context doesn't travel that way."
+    - text: "Both, because a context change ignores `memo` below the provider"
+      why: "It ignores `memo` only for components that read the context. `Card` doesn't, so it is skipped."
+    - text: "Both, because React has to render `Card` to get to `Label`"
+      why: "React can walk through a skipped component to its children without calling its function."
+
+- performance-debugging/startup-time-bundle-size-and-memory: "Walk me through what happens during a React Native cold start."
+  points:
+    - "Native first: the process, `Application.onCreate` or the app delegate, and SDKs set up there"
+    - "Then React Native creates Hermes and the renderer, and maps the bytecode into memory"
+    - "The entry file runs, together with everything that it imports"
+    - "React renders, Yoga lays out and the UI thread shows the first frame"
+    - "Interactive comes later, when real data is on screen"
+  ask: "The root navigator imports 40 screens at the top of the file. Inline requires are off. What do these imports cost at a cold start?"
+  right:
+    text: "All 40 modules, and everything they import, run before the first render"
+    why: "A static import runs the module at once. Lazy screens or inline requires move that work to the first visit."
+  wrong:
+    - text: "The source of all 40 screens is parsed on the phone before the first render"
+      why: "Hermes compiled the bundle to bytecode at build time and maps it into memory. The time goes into running modules."
+    - text: "All 40 screens are rendered once, so that the navigator knows them"
+      why: "The navigator renders only the screens that it needs. The imports are expensive even if a screen is never shown."
+    - text: "Almost nothing, because Hermes loads the bytecode of a screen when it opens"
+      why: "Hermes does read bytecode only when it's needed. But a static import runs the file at once, so it's needed at the start."
+
+- system-design/system-design-framework: "How do you roll out a risky change?"
+  points:
+    - "Behind a flag that is off by default in the build"
+    - "JavaScript only: an over-the-air update to 5 or 10 percent, then more"
+    - "Native code: a staged store release, with the flag still off"
+    - "Watches crashes and the business number before each step"
+    - "Ways back, fastest first: flag, OTA fix, new build, minimum version"
+  ask: "A new checkout needs a new native payment SDK. What is the safest way to bring it to users?"
+  right:
+    text: "Ship it in a build with the flag off, then turn the flag on in steps"
+    why: "The build and the feature get tested apart. If the checkout fails, the flag turns it off in minutes."
+  wrong:
+    - text: "Ship it in a build with the flag on, because the store release is staged anyway"
+      why: "The stages limit how many get the build, but all of them use the new checkout on the first day. With the flag off, you test the build first."
+    - text: "Send it over the air to 5 percent, and raise that when the numbers are good"
+      why: "Good for changes in JavaScript only. A native SDK can't come over the air."
+    - text: "Ship it in a build with the flag off, then turn it on for all at 100 percent"
+      why: "The first real use would then be by everyone at once. The flag needs steps too, not only the build."
+
+- navigation/deep-links-auth-flows-and-navigation-state: "A signed-out user opens a link to their order. What should happen, and how do you implement it?"
+  points:
+    - "The user signs in and then lands on the order, not on the home screen"
+    - "The link gets lost because the signed-out navigator has no order screen"
+    - "Save the link when the guard redirects, and replay it once after sign-in"
+    - "Let it expire after a few minutes, and drop it if another user signs in"
+    - "Check again after sign-in that this user may see the order"
+  ask: "A link to `/orders/42` works while signed in. A signed-out user opens the same link, signs in, and lands on Home. What is the usual cause?"
+  right:
+    text: "The order screen didn't exist yet, so the link was dropped"
+    why: "Signed out, the navigator holds only the sign-in screens. Keep the link and replay it after sign-in."
+  wrong:
+    - text: "The order was requested before the access token was ready"
+      why: "Then the user would be on the order screen and see an error there. Here the screen was never opened."
+    - text: "The system opens links in the app only after a sign-in"
+      why: "The system knows nothing about your session. The app did get the link, it just had no use for it."
+    - text: "The linking config is read only when the app starts cold"
+      why: "It also handles links that arrive while the app is running. And this link did come in, but before the sign-in."
+
+- state-management/tanstack-query-and-server-state: "How do you handle mutations, and when do you use `setQueryData` versus `invalidateQueries`?"
+  points:
+    - "`useMutation` wraps the write and gives `isPending`, `error` and callbacks"
+    - "`setQueryData` when the response already holds the updated item, so no extra request"
+    - "`invalidateQueries` when the client can't compute the result: order, counts, totals"
+    - "Often both: write the detail, invalidate the lists"
+    - "Returning the invalidation promise keeps the mutation pending until the refetch ends"
+  ask: "Rating a ride returns the updated ride. The server sorts the ride list by rating. How do you get the detail and the list right with the fewest requests?"
+  right:
+    text: "Write the ride into its detail query, and invalidate the list"
+    why: "The response already holds the detail. Only the server knows the new order of the list, so that part needs a refetch."
+  wrong:
+    - text: "Write the ride into its detail query and into its row in the list"
+      why: "The row shows the new rating but stays in its old place. The client doesn't have the server's sorting."
+    - text: "Invalidate the detail and the list, so that both come from the server"
+      why: "Both end up right, but the detail is fetched again although the response already contained it."
+    - text: "Invalidate the detail query, and write the ride into its list row"
+      why: "That is the wrong way round: it fetches what you already have, and leaves the list in its old order."
+
+- networking-data/networking-and-api-layer: "How do you implement timeouts and cancellation with `fetch`?"
+  points:
+    - "Pass the `signal` of an `AbortController` to `fetch`, and call `abort()` to cancel"
+    - "A timeout is a timer that aborts, cleared only when the body has been read"
+    - "Combine the caller's signal with the timeout, and remember which one fired"
+    - "In `catch`, check `signal.aborted`, not the name of the error"
+    - "`AbortSignal.timeout()` and `any()` are in React Native core since 0.87"
+  ask: "An Expo app aborts a `fetch` after 10 seconds. It clears the timer on the line after `await fetch(url)`. On bad networks, some screens still load for a minute. Why?"
+  right:
+    text: "The promise resolves at the headers, so the body has no time limit"
+    why: "Expo's `fetch` resolves when the headers arrive, React Native's own only with the whole body. Keep the timer until `await response.json()` is done."
+  wrong:
+    - text: "`abort()` rejects the promise, but the native request goes on in the background"
+      why: "The native request is cancelled too. And a rejected promise would have ended the loading state after 10 seconds."
+    - text: "The native layer retries a slow request, and each try gets 10 new seconds"
+      why: "The timer lives in your JavaScript and knows nothing about retries. It was simply cleared too early."
+    - text: "An `AbortSignal` only works until the connection is open, not after that"
+      why: "The signal works during the whole request, the body included. But the timer that would fire it is gone."
+
+- react-fundamentals/custom-hooks-and-rules-of-hooks: "What are the rules of hooks, and why do they exist?"
+  points:
+    - "Call hooks only at the top level: not in conditions, loops or after an early return"
+    - "Call them only from function components or custom hooks"
+    - "React knows a hook only by its position in the order of calls"
+    - "The state sits in a list on the fiber, one node per hook call"
+    - "A skipped or added hook makes the later hooks read the wrong node"
+  ask: "A component calls `useState`, then `if (!user) return null`, then a second `useState`. It renders signed out first, and then the user signs in. What happens?"
+  right:
+    text: "React throws, because it finds more hook calls than in the last render"
+    why: "Hooks are matched by the order of calls, so the number must stay the same. Move every hook above the early return."
+  wrong:
+    - text: "The second hook starts with its initial value, as on a first mount"
+      why: "It would need a slot for that, and React creates the slots only on the first render."
+    - text: "It works, because the new hook comes last and the order before it is the same"
+      why: "Even an extra call at the end breaks the rule. React checks the whole sequence, not only the hooks that moved."
+    - text: "It works, because only the lint rule forbids hooks after an early return"
+      why: "The lint rule warns you early, but the limit is real: \"Rendered more hooks than during the previous render\"."
+
+- state-management/state-management-landscape-and-choosing: "What is derived state, and why should you avoid storing it?"
+  points:
+    - "Any value that you can compute from other state, like a total or a filtered list"
+    - "If you store it, every change of the inputs must update it too"
+    - "One forgotten place, and the UI contradicts itself"
+    - "Compute it while rendering or in a selector"
+    - "If it is slow, memoise it: a cache is safe, a second source of truth isn't"
+  ask: "A cart store holds `lines` and `total`. After a coupon is removed, the total is sometimes wrong. Which change makes this kind of bug impossible?"
+  right:
+    text: "Delete `total` from the store and compute it in a selector"
+    why: "With one source of truth, there is nothing left that can disagree. Memoise the selector if the sum gets expensive."
+  wrong:
+    - text: "Update `total` in an effect that runs when `lines` changes"
+      why: "For one render the old total is still on the screen. The effect also misses inputs that you forget to list, like the coupon."
+    - text: "Update `lines` and `total` in the same action, in one `set`"
+      why: "That action is right then, but the next one can forget the total. Every new action has to remember it."
+    - text: "Memoise the component that shows `total` with `memo`"
+      why: "`memo` decides when the component renders, not if the number is right. It would show the wrong total just the same."
+
+- state-management/redux-toolkit-and-rtk-query: "How can reducers in `createSlice` \"mutate\" state and still be pure?"
+  points:
+    - "The reducer writes to an Immer draft, not to the real state"
+    - "Immer records the writes and builds a new immutable state from them"
+    - "Only the changed path is copied, untouched branches are reused"
+    - "Either mutate the draft or return a new value, never both"
+    - "To replace the whole slice, return a value, because assigning `state` does nothing"
+  ask: "A `reset` reducer in a slice has the body `{ state = initialState }`. You dispatch it and the old values are still there. Why?"
+  right:
+    text: "The line only changes a local variable, so the draft was never touched"
+    why: "Immer sees writes to the draft's properties. To replace the whole slice, use `return initialState`."
+  wrong:
+    - text: "The draft is read-only at the top level, so only nested fields can change"
+      why: "Top-level fields can change too: `state.count = 0` works. The variable `state` itself is just a parameter."
+    - text: "Immer froze `initialState` when the store was created, so it can't be used again"
+      why: "Frozen objects can be returned as the new state many times. Freezing only stops you from changing them."
+    - text: "The reducer has to spread it, because Redux ignores an object that it has seen before"
+      why: "Returning the same `initialState` object is fine. Redux compares it with the current state, and that is a different object."
+
+- animations-gestures/reanimated-and-worklets: "What exactly is a worklet?"
+  points:
+    - "A JavaScript function that a Babel plugin prepares to run on another runtime"
+    - "Variables that it uses from outside are copied, shared values are passed by reference"
+    - "A normal function can only be called back on the React Native runtime"
+    - "Inline callbacks of Reanimated hooks and gestures become worklets by themselves"
+    - "A function defined elsewhere needs the `'worklet'` directive"
+  ask: "Inside a gesture's `onUpdate` you call your helper `rubberBand(y)` from another file, and need its result in the same frame. The app fails with an error about a non-worklet function. What do you do?"
+  right:
+    text: "Put the `'worklet'` directive at the top of `rubberBand`"
+    why: "Only the inline callback is turned into a worklet by itself. A helper from another file must be marked."
+  wrong:
+    - text: "Call it through `scheduleOnRN`, so that it runs where it was defined"
+      why: "That runs it later on the JS thread and gives you no result in this frame. It's right for state setters or navigation."
+    - text: "Wrap it in `useCallback`, so that its reference is stable"
+      why: "The reference isn't the problem. A function in `useCallback` still needs the directive to run on the UI runtime."
+    - text: "Store it in a shared value, so that both runtimes can reach it"
+      why: "Shared values hold data. A normal function doesn't become callable on the UI runtime by being stored in one."
+
+- react-fundamentals/state-and-the-render-cycle: "When should you use an updater function instead of a value?"
+  points:
+    - "When the next state depends on the previous one: `setX((prev) => next)`"
+    - "It matters when several updates are queued before the next render"
+    - "It matters when the caller may hold an old value: a timer, a subscription, a native listener"
+    - "Example: `setSeconds(seconds + 1)` in an interval with `[]` stays at 1"
+    - "The updater must be pure, because Strict Mode may call it twice"
+  ask: "Four setters are called with a plain value. Which one can give a wrong result, because it needs the updater form?"
+  right:
+    text: "Flipping `isMuted` in a headset event that can fire twice in a row"
+    why: "Two events before the next render both read the same old value, so the second flip is lost. `setIsMuted((m) => !m)` counts both."
+  wrong:
+    - text: "Saving the text of a field in `onChangeText`, on each fast keystroke"
+      why: "The event brings the full new text, so the old state doesn't matter. Speed alone is no reason for an updater."
+    - text: "Emptying the cart after logout, while other updates may be queued"
+      why: "`setCart([])` doesn't read the old cart. It comes last in the queue, so it wins."
+    - text: "Storing a profile in a `fetch` callback, long after the render"
+      why: "The callback is old, but the value it sets comes from the response, not from old state. Late responses need cancelling, not an updater."
+
+- delivery-security/observability-and-release-quality: "A new release shows a crash spike two hours after reaching 5 percent of users. What do you do?"
+  points:
+    - "First stop the spread: halt the rollout or roll back the update"
+    - "Then look: new or old crash, how many users, which devices, JavaScript or native"
+    - "Turn off the flag if there is one, and check that the crashes drop"
+    - "Fix by OTA for JavaScript, by a new build for native code"
+    - "Keep support informed, and write a review without blame"
+  ask: "A native release on Google Play is at 5 percent and crashes on some phones. You have found neither the cause nor a flag to turn off. What do you do first?"
+  right:
+    text: "Halt the rollout, and look for the cause after that"
+    why: "Halting takes a minute and can be undone. Each hour of searching first brings the crash to more people."
+  wrong:
+    - text: "Find the cause, because without it you can't know whether to halt"
+      why: "You can halt on the numbers alone. If it's a false alarm, you just continue the rollout."
+    - text: "Send these users back to the previous version in the Play Console"
+      why: "Play can stop a release from reaching more people, but whoever has it keeps it. They need a new, higher version."
+    - text: "Build a hotfix with a higher version, and release it to everybody"
+      why: "Without the cause there is nothing to fix yet. And a rushed build for everybody is a second, bigger risk."
+
+- javascript-typescript/event-loop-microtasks-and-timers: "How does React Native's event loop work in the New Architecture?"
+  points:
+    - "It follows the web's model and lives in the C++ `RuntimeScheduler` on the JS thread"
+    - "Each turn takes the task with the highest priority, then drains Hermes' microtasks"
+    - "Then comes a rendering step that mounts the UI updates of that task in one go"
+    - "Priorities let a tap run before background render work that is still waiting"
+    - "It never interrupts a task that has started"
+  ask: "A low-priority task has been running one long loop for 100 ms, and three more wait behind it. The user taps a button. What does React Native's scheduler do with the tap?"
+  right:
+    text: "It runs the tap next, before the three, once the current task has ended"
+    why: "Priority decides which waiting task goes next. A task that has started always runs to its end, so long ones must be split."
+  wrong:
+    - text: "It pauses the loop, runs the tap, and then goes on with the loop"
+      why: "The scheduler can't stop JavaScript in the middle of a task. React's own rendering feels like that because React hands back control between components."
+    - text: "It puts the tap at the end, because tasks run in the order they arrive"
+      why: "That is a plain queue. This scheduler uses a priority queue, and a tap comes in with a high priority."
+    - text: "It runs the tap on the main thread, where the touch was received"
+      why: "The touch is detected there, but your `onPress` is JavaScript and needs the JS thread."
+
+- react-fundamentals/refs-and-imperative-apis: "What is a ref, and how is it different from state?"
+  points:
+    - "A ref is a `{ current }` object that stays the same on every render"
+    - "Changing `current` doesn't render, setting state does"
+    - "A ref shows the new value at once, state only in the next render"
+    - "If the UI depends on the value, it must be state"
+    - "Refs for timer ids, an `AbortController`, native instances and SDK objects"
+  ask: "You are reviewing a voice recorder screen. Which of these values should move from state to a ref?"
+  right:
+    text: "The interval id that the stop button passes to `clearInterval`"
+    why: "Nobody sees it, only a handler reads it. In state it would cause a render for nothing."
+  wrong:
+    - text: "The `isRecording` flag that is set only from native events"
+      why: "Where it is set doesn't matter. The button's icon depends on it, and changing a ref wouldn't update the icon."
+    - text: "The elapsed seconds in the header, which change all the time"
+      why: "The number is on the screen, so it has to render. Put it in a small component if the renders cost too much."
+    - text: "The error text that is set once and never changes again"
+      why: "It has to appear, and for that React must render. Setting a ref would leave the screen as it is."
+
+- performance-debugging/debugging-and-profiling-tools: "What debugging tools does a React Native developer use today, and for what?"
+  points:
+    - "React Native DevTools for JavaScript: console, breakpoints, network, performance, memory"
+    - "React Components and Profiler panels for renders"
+    - "Xcode and Instruments, Android Studio and Perfetto for native code and the UI thread"
+    - "Crash reports with source maps and native symbols for release builds"
+    - "Flipper and Chrome remote debugging are no longer used"
+  ask: "On Android, the UI thread misses frames while the JS thread is almost idle. Which tool shows you what the UI thread is busy with?"
+  right:
+    text: "Perfetto, because it records what the threads of the system are doing"
+    why: "A system trace shows layout, drawing and native code on the main thread, frame by frame."
+  wrong:
+    - text: "The React Profiler, because it shows how long each commit took"
+      why: "It measures the work of React components, and that runs in JavaScript. The JS thread is idle here."
+    - text: "The Perf Monitor, because it shows the frame rate of the UI thread"
+      why: "It tells you that frames are missed, and you know that already. It can't say which work caused it."
+    - text: "The Performance panel in DevTools, because it shows frames next to the code"
+      why: "Its samples are JavaScript. It can show that a frame was late, but not which native work on the UI thread made it late."
+
+- core-ui/lists-flatlist-sectionlist-and-flashlist: "Why does `onEndReached` fire more than once, and how do you build reliable infinite scroll?"
+  points:
+    - "It means that the end is near, not that a page is needed"
+    - "It can fire again when the content height changes, or after scrolling away and back"
+    - "Guard it with an in-flight flag in a ref and a `hasMore` flag from the server"
+    - "On an error, show a retry button in the footer instead of a retry loop"
+    - "Merge pages by id, because pages can overlap"
+  ask: "`onEndReached` loads the next page if the state `loading` is `false`, and sets it to `true`. Sometimes two calls come before the next render, and the page loads twice. Which change stops that?"
+  right:
+    text: "Keep the flag in a ref, and set it before the request starts"
+    why: "A ref changes at once, so the second call already sees it. The state would change only with the next render."
+  wrong:
+    - text: "Set the flag with an updater, `setLoading(() => true)`"
+      why: "The updater helps to compute the next state. The `loading` that the handler reads is still the old one."
+    - text: "Wrap the handler in `useCallback` with `[loading]`"
+      why: "The handler changes only when `loading` has changed in a render. Both calls come before that."
+    - text: "Set `onEndReachedThreshold` to 0, so it fires at the very end only"
+      why: "That only changes how early it fires, and the user waits longer. It is no promise of one call per page."
+
+- performance-debugging/startup-time-bundle-size-and-memory: "How do you find a memory leak in the JavaScript heap?"
+  points:
+    - "Repeat one action, such as opening and closing a screen ten times"
+    - "Take heap snapshots before, after and after a second round, and compare them"
+    - "Look for objects from the first round that are still alive at the end"
+    - "The Retainers view shows what still holds them"
+    - "Fix it, often a missing effect clean-up, and repeat the test"
+  ask: "You open and close a chat screen ten times and force a garbage collection. The heap snapshot still holds ten old message lists. What shows you the cause?"
+  right:
+    text: "The Retainers of one list, which show what still points to it and keeps it alive"
+    why: "The path often ends at a listener, an interval or a module-level `Map` that nobody cleaned up."
+  wrong:
+    - text: "The allocation stack of one list, which shows the code that created it"
+      why: "Creating the list was fine. The question is who still holds it, and that is often a different piece of code."
+    - text: "The size of the objects, because the biggest one is usually the leak"
+      why: "The biggest object may be needed. A small closure can be the thing that keeps all ten lists alive."
+    - text: "The Memory Graph in Xcode, which shows the cycle that keeps them alive"
+      why: "That tool is for native objects under ARC. JavaScript's collector handles cycles, so a cycle alone is no leak here."
+
+- javascript-typescript/promises-and-async-await: "How do errors propagate through a promise chain? Where should `.catch` go?"
+  points:
+    - "Each `.then` returns a new promise, and a throw inside the callback rejects it"
+    - "A rejection skips every `.then` without a rejection handler until it meets a `.catch`"
+    - "After a `.catch` the chain goes on as fulfilled, with what the handler returned"
+    - "`.then(ok, err)` doesn't catch what `ok` throws, `.then(ok).catch(err)` does"
+    - "Put the catch at the boundary that knows what to do, and don't swallow errors in helpers"
+  ask: "In review you see `load().then(render, showError)`. The data loads fine, but `render` throws. What happens?"
+  right:
+    text: "`showError` isn't called, and the promise returned by `then` rejects"
+    why: "`showError` handles only a rejection of `load()`. With `.then(render).catch(showError)` it would handle both."
+  wrong:
+    - text: "`showError` is called with the error, as it is the handler of that `then`"
+      why: "Both callbacks belong to the promise of `load()`, and only one of them ever runs. That promise fulfilled, so it was `render`."
+    - text: "The error is swallowed, and the chain goes on with `undefined`"
+      why: "That happens after a `.catch` that returns nothing. Without a handler the error becomes an unhandled rejection."
+    - text: "The error is thrown in the function that called `load()`, like in normal code"
+      why: "That function returned long ago. A throw in a callback becomes a rejected promise, and the caller sees it only if it awaits the chain."
+
+- react-fundamentals/memoization-and-the-react-compiler: "What is the React Compiler and what does it emit?"
+  points:
+    - "A build-time Babel plugin, stable since 1.0 in October 2025, that memoises automatically"
+    - "It groups the work of a component into scopes and caches each scope's inputs and outputs"
+    - "On each render it compares the inputs with `!==` and reuses the output if nothing changed"
+    - "So values, callbacks and JSX keep their identity, and children can skip rendering"
+    - "It can also cache after an early return, where a hook isn't allowed"
+  ask: "You open the output of the React Compiler for one component. What does the generated code do on a re-render?"
+  right:
+    text: "It checks the inputs of each block with `!==` and reuses the cached result if they are equal"
+    why: "Each component has a small cache with the inputs and outputs of its blocks. The comparison is by identity, so it is cheap."
+  wrong:
+    - text: "It calls `useMemo` and `useCallback`, which the compiler added around your values"
+      why: "The effect is similar, but it uses its own cache from `react/compiler-runtime`. That is why it can also cache after an early return."
+    - text: "It compares the props in depth and skips the component if their contents are equal"
+      why: "There is no deep comparison. A new object with the same contents counts as changed, as it does with `memo`."
+    - text: "It updates only the views that read the changed state, without calling the component"
+      why: "That is how signals work, for example in Solid. Here the component function still runs, and unchanged parts are reused."
+
+- react-fundamentals/memoization-and-the-react-compiler: "When does memoisation hurt performance?"
+  points:
+    - "It isn't free: React stores the old value and compares each dependency on every render"
+    - "For a cheap computation, the comparison can cost as much as the work"
+    - "It is pure cost when it never hits, like `memo` with a new callback each time"
+    - "Wrong dependency arrays cause stale values, which is worse than an extra render"
+    - "Memoise where a profile shows a cost: rows, charts, provider values"
+  ask: "A code base without the React Compiler is full of `useMemo`. Which one do you remove first?"
+  right:
+    text: "One that adds the tax to a price, so that a `Text` can show the sum"
+    why: "Comparing the dependencies costs about as much as the sum, and a number needs no stable identity."
+  wrong:
+    - text: "One that builds the small object that a context provider passes down"
+      why: "The object is cheap, but its identity matters. A new one each time renders every reader of the context."
+    - text: "One that sorts 5,000 rows, though the rows rarely change"
+      why: "That is where it pays off: heavy work, and the cached result is right most of the time."
+    - text: "One that builds a tiny options object used as an effect dependency"
+      why: "Without it the effect runs after every render, because each new object counts as a change."
+
+- navigation/react-navigation-fundamentals: "You push screen B from screen A. What happens to A?"
+  points:
+    - "A stays mounted, with its state, effects and subscriptions"
+    - "A only loses focus: it gets `blur`, and B gets `focus`"
+    - "On the way back B is unmounted, and A gets `focus` without a new mount"
+    - "So an effect with `[]` doesn't run again on return, `useFocusEffect` does"
+    - "Pause timers and listeners on blur, or A keeps working in the background"
+  ask: "In React Navigation 7, screen A polls the server every five seconds from an effect with `[]`. The user pushes screen B and stays there. What happens to the polling?"
+  right:
+    text: "It goes on, because A is still mounted under B"
+    why: "The cleanup runs only when A is removed. Start the polling in `useFocusEffect`, and it stops on blur."
+  wrong:
+    - text: "It stops, because the cleanup runs when A loses focus"
+      why: "That is what `useFocusEffect` does. A plain effect knows nothing about focus."
+    - text: "It stops, because A is unmounted and built again on the way back"
+      why: "A web page behaves like that. A native stack keeps A, and that is why its scroll position is still there."
+    - text: "It is paused, because the system stops timers of covered screens"
+      why: "The system can suspend a whole app in the background. It knows nothing about JavaScript timers of a single screen."
+
+- concurrency-threading/async-patterns-cancellation-and-races: "If JavaScript is single-threaded, how can a React Native app have race conditions?"
+  points:
+    - "One thread rules out data races, not bugs that depend on the order of async work"
+    - "At each `await` the function pauses and other code can change the state"
+    - "Responses arrive in any order, not in the order of the requests"
+    - "Names a typical case: search results, switching profiles, token refresh"
+  ask: "`addToCart` reads the cart from a store, awaits the price, then saves the old cart plus the new item. Two quick taps on two products leave only one in the cart. Why?"
+  right:
+    text: "The second tap read the cart while the first one was still waiting"
+    why: "Both started from the same old cart, so the later save removed the other item. Read the cart after the `await`."
+  wrong:
+    - text: "Both calls saved at the same instant, one of them from a native thread"
+      why: "All of this runs on the JS thread, one piece at a time. The saves came one after the other, and the last one won."
+    - text: "The two prices came back in the wrong order"
+      why: "In the right order an item is lost as well. Both calls had read the cart before either of them saved."
+    - text: "React put the two updates into one render and kept only the last"
+      why: "Batching joins renders, it doesn't drop writes to a store. The second write simply contained an old cart."
+
+- architecture/the-legacy-bridge-and-the-new-architecture: "What is the interop layer, and what are its limits?"
+  points:
+    - "It lets old native modules and view components run on the New Architecture unchanged"
+    - "Custom shadow nodes don't work, so custom measuring breaks"
+    - "Wrapped components can't use concurrent features"
+    - "Code that reaches into the bridge or `UIManager` may break"
+    - "It is a help for migration, and flags to remove it already exist"
+  ask: "After the upgrade to React Native 0.82, an old chart library still renders, but its size is wrong. It has a legacy view manager and measures itself in a custom shadow node. What is the cause?"
+  right:
+    text: "The interop layer wraps the view, but it ignores the custom shadow node"
+    why: "So Fabric never asks the library for its size. Setting a size in the style helps for now, a Fabric version is the real fix."
+  wrong:
+    - text: "Fabric has a new layout engine that doesn't know legacy views"
+      why: "Fabric still uses Yoga, and Yoga lays out wrapped views too. What is missing is only the library's own measuring code."
+    - text: "The New Architecture was left on, though this library needs it turned off"
+      why: "That switch is gone: since 0.82 the New Architecture is the only one. Before that, it applied to the whole app, not to one library."
+    - text: "Codegen found no typed spec for the chart and made an empty view for it"
+      why: "Codegen skips a library without a spec, and it doesn't replace anything. The interop layer exists for exactly these libraries."
+
+- architecture/turbomodules-and-codegen: "What is Codegen, and what does it generate?"
+  points:
+    - "A build tool that reads typed specs in TypeScript or Flow and writes native code"
+    - "For modules: the C++ JSI glue, plus an iOS protocol and an abstract class on Android"
+    - "For components also props, event emitters and shadow nodes"
+    - "It finds specs through `codegenConfig` and their names: `Native` prefix, `NativeComponent` suffix"
+    - "It writes the contract, and you still write the implementation"
+  ask: "In a TurboModule's TypeScript spec, you change the return type of the synchronous `getLevel` from `number` to `string`, but you forget the Kotlin code. What happens?"
+  right:
+    text: "The Android build fails, because the Kotlin method no longer matches the generated class"
+    why: "Codegen writes an abstract class from the spec, and your module extends it. The mismatch shows up before anyone runs the app."
+  wrong:
+    - text: "The app builds, but the first call of `getLevel` crashes with a type error"
+      why: "That was life with legacy modules, where both sides were kept in step by hand. The generated class now catches it earlier."
+    - text: "The app builds, and JSI turns the number into a string on its way to JavaScript"
+      why: "JSI passes values as they are and doesn't translate between types that don't fit."
+    - text: "The build works, because Codegen also changes the signature of your Kotlin method"
+      why: "Codegen writes only its own files. It gives you the contract, and it never touches your implementation."
+
+- core-ui/forms-text-input-and-keyboard: "What is the difference between a controlled and an uncontrolled `TextInput`?"
+  points:
+    - "Controlled: the text comes from React through `value`, and each keystroke sets state"
+    - "Uncontrolled: the native field owns the text, with `defaultValue` or nothing"
+    - "The native field always changes first, then React corrects it if `value` differs"
+    - "So changing the text while typing can flicker in a controlled field"
+    - "Controlled when the UI follows the text live, uncontrolled for a form read on submit"
+  ask: "A form with twelve fields needs its values only on submit. Your components shouldn't render again on each keystroke. How do you set up the fields?"
+  right:
+    text: "With `defaultValue`, and `onChangeText` writes the text to a ref"
+    why: "The native field owns the text, and no state of yours changes. `react-hook-form` is close to this: it renders only the field you type in."
+  wrong:
+    - text: "With `value` from a ref, and `onChangeText` writes the text to it"
+      why: "`value` keeps the text of the last render, so the field is pushed back to that after each keystroke."
+    - text: "With `value` and `onChangeText` as usual, and `memo` around each field"
+      why: "`memo` spares the other eleven fields. The form's state still changes on each keystroke, so the form and one field render."
+    - text: "With `value` and no `onChangeText`, and you read the text on submit"
+      why: "`value` makes React the owner of the text. Without a handler, the field can't keep what the user types."
+
+- delivery-security/ota-updates-and-release-strategy: "How do you roll out an update gradually, and how do you roll it back?"
+  points:
+    - "Publishes to a small percentage first, the others keep the previous update"
+    - "Watches crash-free sessions and key numbers per update ID, then raises it"
+    - "`eas update:rollback` goes back to an older update or the built-in bundle"
+    - "A rollback takes effect only after the next check and a restart"
+    - "So risky code also gets a remote kill switch"
+  ask: "An update that everybody already has shows wrong prices. You run `eas update:rollback`. The app uses the default `expo-updates` settings. When does a user with the app open get the old code back?"
+  right:
+    text: "After the app has checked for updates and has been restarted"
+    why: "Until then the bad code keeps running. That is why a remote kill switch belongs next to a rollback."
+  wrong:
+    - text: "Within seconds, because EAS tells the running apps to reload"
+      why: "The server can't reach into a running app. The app asks, and by default it does that at a cold start."
+    - text: "When the app comes to the front again, because it checks then"
+      why: "By default the check runs at a cold start only. Checking on return to the app is code that you add yourself."
+    - text: "With the next store release, because a published update can't be taken back"
+      why: "It can: the rollback publishes the older update or an order to run the built-in bundle, with no store."
+
+- delivery-security/security: "Is a React Native app less secure than a native app?"
+  points:
+    - "Not by itself: sandbox, code signing, Keychain and Keystore are the same"
+    - "The JavaScript bundle is easier to read, even as Hermes bytecode"
+    - "Many npm packages mean a larger supply chain risk"
+    - "Over-the-air updates are one more way to deliver code, so protect and sign them"
+    - "No secrets and no trust decisions in the client, in either kind of app"
+  ask: "A security reviewer asks what is really different about your React Native app, compared with a native one. Which answer is true?"
+  right:
+    text: "It can load new code after the review, so the update channel needs protection"
+    why: "Who controls the update server or the publishing account controls the app. Signed updates and strict access help."
+  wrong:
+    - text: "Its JavaScript runs outside the app sandbox, so it can reach more of the phone"
+      why: "The JavaScript runs inside the app's own process, with the same sandbox and the same permissions."
+    - text: "Its bundle is Hermes bytecode, so strings in it are safer than in a native app"
+      why: "Strings stay readable in the bytecode file, and tools can take the rest apart. It isn't protection."
+    - text: "Its network traffic skips the system's TLS rules, so pinning is required"
+      why: "Requests go through the platform's own network stack, and App Transport Security applies. Pinning is still a choice."
+
+- delivery-security/security: "Should our app use certificate pinning?"
+  points:
+    - "It depends on the threat: useful for banking, payments and health"
+    - "It protects against a bad certificate authority or a proxy on that phone"
+    - "It doesn't stop the owner of the phone, who can switch it off with Frida"
+    - "The risk: if the server key changes, installed apps can't connect"
+    - "So pin the public key, add an offline backup key, an expiry date and a plan"
+  ask: "Your app pins the public key of the API server. The key leaks, and the server needs a new one today. What should already be in the installed app, so that it can still connect safely?"
+  right:
+    text: "A second pin, for a backup key that is stored offline"
+    why: "The server switches to the backup key and all apps accept it. The next release then brings a new backup."
+  wrong:
+    - text: "A pin of the whole certificate, which outlives a single key"
+      why: "It's the other way round. A certificate is replaced more often, and a new key always means a new certificate."
+    - text: "A fallback that connects without the pin when the check fails"
+      why: "An attacker makes the check fail as well, and would then be let in. Such a pin protects nobody."
+    - text: "A call that fetches the new pin from that server when the check fails"
+      why: "At that moment the app can't know who answers. An attacker in the middle would send their own pin."
+
+- testing/test-strategy-mocking-and-ci: "What do you mock, and what do you keep real?"
+  points:
+    - "Mocks only at the edges: network, native modules, time, storage, third-party SDKs"
+    - "Keeps hooks, stores, child components and the API client real"
+    - "MSW replaces the network, so parsing and error handling run too"
+    - "Each mock is a place where the test can disagree with production"
+    - "Mocks of internal code break at each refactoring"
+  ask: "The test of the booking screen mocks its `useBooking` hook. The hook breaks, and the test stays green. You want to run as much of your own code as possible. What do you mock now?"
+  right:
+    text: "The server's answers, with MSW"
+    why: "Hook, query cache, API client and error handling all run for real. Only the server is replaced."
+  wrong:
+    - text: "The API client module, with `jest.mock`"
+      why: "Now the hook runs, but parsing, error mapping and token refresh in the client are still skipped."
+    - text: "The child components of the screen"
+      why: "That takes even more of your code out of the test, and the hook would then need a real server."
+    - text: "The query cache, filled with bookings"
+      why: "The hook finds its data ready, so loading, errors and the whole request are never tested."
+
+- testing/component-testing-with-react-native-testing-library: "What is the difference between `getBy`, `queryBy` and `findBy`?"
+  points:
+    - "`getBy` returns the element at once, and throws if there is none"
+    - "`queryBy` returns `null` if there is none, so use it to check that something is absent"
+    - "`findBy` returns a promise and waits, 1000 ms by default"
+    - "More than one match is an error in all three, and `All` versions return arrays"
+  ask: "After a tap, \"Saved\" appears when the request has finished. Which line waits for the text, and fails if it never comes?"
+  right:
+    text: "`await screen.findByText('Saved')`"
+    why: "`findBy` tries again until the text is there, and throws when the time is over."
+  wrong:
+    - text: "`await screen.getByText('Saved')`"
+      why: "`getBy` looks once and throws at once. The `await` changes nothing, because there is no promise to wait for."
+    - text: "`expect(screen.findByText('Saved')).toBeTruthy()`"
+      why: "Without `await` this checks the promise and not the text. A promise is always truthy, so the line passes at once."
+    - text: "`expect(screen.queryByText('Saved')).toBeOnTheScreen()`"
+      why: "This looks once, before the request has finished, and fails. `queryBy` is for checking that something is absent."
+
+- concurrency-threading/offloading-work-worklets-and-background-tasks: "How does `expo-background-task` work, and what are its limits?"
+  points:
+    - "It uses WorkManager on Android and `BGTaskScheduler` on iOS"
+    - "The interval is a minimum, at least 15 minutes, and the system picks the real time"
+    - "iOS can wait for hours or skip runs, and stops them after a force quit"
+    - "The task is defined at module scope, because the app can start without UI"
+    - "Tasks must be short, safe to repeat and able to continue later"
+  ask: "A sync task is defined with `TaskManager.defineTask` inside the home screen component. It works while the app is alive, but fails when the system starts the app in the background. Why?"
+  right:
+    text: "No screen is rendered then, so the task is never defined"
+    why: "The system starts the JavaScript without any UI. Define the task at the top level of a file that the entry point imports."
+  wrong:
+    - text: "Registrations are lost when the app ends, so it must register again first"
+      why: "The registration is kept, and that is why the system starts the app at all. The definition is what's missing."
+    - text: "The task runs before React has finished its first render"
+      why: "Waiting doesn't help, because in a background start there may be no render at all."
+    - text: "The system allows JavaScript in the background only while the app is suspended"
+      why: "It can start the app fresh and run JavaScript inside a small time budget. The task only has to be known by then."
+
+- javascript-typescript/typescript-essentials: "What is structural typing? How does it differ from Swift and Dart?"
+  points:
+    - "A value fits a type if it has the required members, whatever its name"
+    - "Swift and Dart are nominal: a type must declare that it conforms or implements"
+    - "Good side: object literals just work, and any object with the right methods is a mock"
+    - "Bad side: two aliases of `string`, like `UserId` and `OrderId`, are the same type"
+    - "Branded types keep such ids apart, at no cost at runtime"
+  ask: "The code has `type UserId = string` and `type OrderId = string`. A colleague passes an `OrderId` to `loadUser(id: UserId)`. What does TypeScript say in strict mode?"
+  right:
+    text: "Nothing, because both names stand for one and the same type, `string`"
+    why: "An alias is only another name. To make the checker keep the two apart, add a brand to each type."
+  wrong:
+    - text: "It reports an error, because the two types have different names"
+      why: "That is nominal typing, as with two structs in Swift. TypeScript compares the shape, and here the shape is the same."
+    - text: "It reports an error for variables, but accepts a string literal"
+      why: "A variable of an alias type is treated like any string. Only a branded type would refuse it, and that refuses plain literals too."
+    - text: "Nothing at build time, but the call fails when the app runs"
+      why: "Types are gone at runtime, so no check happens there. The function simply looks for a user with an order's id."
+
+- react-fundamentals/reconciliation-keys-and-fiber: "What is reconciliation?"
+  points:
+    - "React compares the new elements with the fibers of the previous render"
+    - "Same type and key at the same place: keep the fiber and its state, update the props"
+    - "Different type or key: unmount the old subtree and mount a new one"
+    - "It is a fast heuristic, not a perfect tree diff, and list items are matched by key"
+    - "In React Native the result is a new shadow tree, which Fabric then diffs itself"
+  ask: "A screen returns `isEdit ? <Form mode=\"edit\" /> : <Form mode=\"create\" />`. The user types something, then `isEdit` changes. What happens to the text in the form's state?"
+  right:
+    text: "It stays, because React finds the same type in the same place"
+    why: "React keeps the fiber and only updates `mode`. Give the two forms different keys if each needs its own state."
+  wrong:
+    - text: "It is lost, because the two branches are different elements"
+      why: "React doesn't see your ternary, only its result. Both times that is a `Form` in the same position."
+    - text: "It is lost, because the `mode` prop has changed"
+      why: "A changed prop leads to a new render, not to a new mount. Only a new type or key throws the state away."
+    - text: "It stays, but only if `Form` is wrapped in `memo`"
+      why: "`memo` decides if a component renders again. State belongs to the fiber and survives without it."
+
+- senior-behavioral/behavioral-star: "Failure: Tell me about a decision that turned out to be wrong."
+  points:
+    - "One real decision of your own, and why it looked right at the time"
+    - "The sign that showed you it was wrong, and after how long"
+    - "What you did: a written review, a way out, and you carried the cost"
+    - "What you changed in how you decide today"
+    - "No blame for the library or for other people"
+
+- architecture-patterns/app-architecture-mvvm-and-clean-architecture: "Why validate API responses at runtime in a TypeScript app?"
+  points:
+    - "TypeScript types are gone at runtime, and a cast checks nothing"
+    - "Without a check, the app fails later, in a component far from the cause"
+    - "A schema such as zod gives one early, clear error with the endpoint in it"
+    - "In a list, skip the invalid items. For payments, stop"
+    - "`z.infer` takes the type from the schema, so there is only one definition"
+  ask: "The code says `const ride = (await res.json()) as RideDto`. One day the backend sends `null` for `price`, which the type doesn't allow. What happens on this line?"
+  right:
+    text: "Nothing, and the app breaks later where something uses the price"
+    why: "`as` exists only for the compiler. A schema check at this line would report the wrong field and the endpoint."
+  wrong:
+    - text: "The cast throws a `TypeError`, because the value doesn't match the type"
+      why: "Swift's `as!` and Dart's `as` check at runtime. TypeScript's `as` is removed when the code is built."
+    - text: "`res.json()` rejects, because the result doesn't fit `RideDto`"
+      why: "`res.json()` only checks that the text is valid JSON. It has never heard of `RideDto`, and `null` is valid."
+    - text: "`price` becomes `undefined`, because unknown values are dropped"
+      why: "Nothing is changed or dropped. `price` is `null`, while the compiler still believes that it's a number."
+
+- architecture-patterns/app-architecture-mvvm-and-clean-architecture: "Feature-based or layer-based folders? Justify your choice."
+  points:
+    - "Features at the top level, layers inside each feature"
+    - "One product change touches one folder, and one team owns it"
+    - "Deleting a feature means deleting a folder"
+    - "Shared code is stable and has an owner"
+    - "Feature folders can become monorepo packages later"
+  ask: "Your app has feature folders and one `shared` package. Almost every pull request now changes something in `shared`. What does that tell you?"
+  right:
+    text: "Feature logic has moved into it, and some of it should move back"
+    why: "Shared code should be stable, like a design system or `Money`. Constant change means that it follows single features."
+  wrong:
+    - text: "It does its job well, because shared code is what all teams work on"
+      why: "Code that everybody changes has no real owner, and each change can break every feature."
+    - text: "It's too small, and more of the common code should move into it"
+      why: "Then even more pull requests would touch it. Two features that look alike today often go different ways later."
+    - text: "The layers are at the wrong level, and `hooks` and `services` should be on top"
+      why: "Layers at the top make it worse: then each product change touches several shared folders."
+
+- networking-data/networking-and-api-layer: "How do you design the error model for an API layer?"
+  points:
+    - "A discriminated union with a `kind`: network, timeout, cancelled, http, decoding"
+    - "Only the API client creates these errors"
+    - "The UI switches on `kind`, and TypeScript narrows the fields"
+    - "`cancelled` never shows a message to the user"
+    - "Business codes from the backend are kept apart from the HTTP status"
+  ask: "Cancelling a ride can fail for three business reasons, and each needs its own message on screen. The backend answers 409 for all three. What should the UI use to tell them apart?"
+  right:
+    text: "A code in the body, such as `RIDE_ALREADY_CANCELLED`, agreed with the backend"
+    why: "The code is part of the API contract. The status only says what kind of failure it was."
+  wrong:
+    - text: "The text of the server's message, because it's different for each reason"
+      why: "Texts get reworded and translated, and then the check fails silently. A message is for people, a code is for programs."
+    - text: "A different 4xx status for each reason, so that the client needs no body"
+      why: "There are few statuses, and each has a general meaning. The next business reason would soon have no status left."
+    - text: "The endpoint together with the status, because that pair is unique"
+      why: "All three reasons come from the same endpoint with the same status, so the pair is the same each time."
+
+- networking-data/networking-and-api-layer: "Which requests are safe to retry automatically, and how do you retry them?"
+  points:
+    - "Retry only when the request is idempotent and the failure is temporary"
+    - "`GET`, `PUT` and `DELETE` are idempotent, a `POST` needs an idempotency key"
+    - "Retry network errors, timeouts, 408, 429 and 502 to 504, not other 4xx errors"
+    - "Exponential backoff with random jitter, two or three tries, and respect `Retry-After`"
+    - "Stop at once when the caller aborts"
+  ask: "`POST /orders` times out, and nobody knows whether the order was created. What makes an automatic retry safe?"
+  right:
+    text: "One idempotency key per order, sent again with each try, so that the server knows it"
+    why: "The server stores the result under the key. A second try gets the first order back, not a new one."
+  wrong:
+    - text: "A new idempotency key for each try, so that the server can tell them apart"
+      why: "Then every try looks like a new order. The key must belong to the user's action, not to the request."
+    - text: "Exponential backoff with jitter, so that the first try has time to finish"
+      why: "Backoff protects the server from too much traffic. It doesn't stop the second `POST` from creating a second order."
+    - text: "A retry only on timeouts, because a timeout means that the server did nothing"
+      why: "The server may have created the order, and only the answer was lost. That is exactly the dangerous case."
+
+- networking-data/storage-asyncstorage-mmkv-and-secure-storage: "Why is MMKV so much faster than AsyncStorage?"
+  points:
+    - "JavaScript calls C++ directly and synchronously through JSI"
+    - "The file is mapped into memory, so a read is a memory read and a write is an append"
+    - "Numbers and booleans are stored as they are, not as JSON strings"
+    - "It isn't a database: values are read whole, and big writes cost time on the JS thread"
+    - "The real gain is settings that are ready before the first render"
+  ask: "You move a cached feed of several megabytes from AsyncStorage to MMKV. Now the app stutters each time the feed is saved. Why?"
+  right:
+    text: "The write is a synchronous call, so a big value holds up the JS thread"
+    why: "Synchronous access is great for small settings. A feed that grows belongs in SQLite, where you can write and read parts."
+  wrong:
+    - text: "MMKV waits for the disk on each write, so that nothing is lost in a crash"
+      why: "It writes to mapped memory, and the system flushes that to disk later. It doesn't wait."
+    - text: "MMKV sends each value to native as one JSON message, and this one is huge"
+      why: "That describes the old bridge. MMKV is called directly through JSI, with no message in between."
+    - text: "MMKV encrypts each value by default, and that takes long for big ones"
+      why: "Encryption is something you switch on by giving a key. Without it the values are stored as they are."
+
+- networking-data/databases-and-offline-first-sync: "What is the outbox pattern and what makes it reliable?"
+  points:
+    - "A local table of changes that still have to reach the server"
+    - "The record and its outbox entry are written in one database transaction"
+    - "Entries for one record are sent in order, each with an idempotency key"
+    - "Temporary failures are retried, permanent ones are parked and shown to the user"
+    - "Only one sync worker runs at a time"
+  ask: "An offline app saves a visit to SQLite. When that is done, it adds the outbox entry in a second transaction. What can go wrong?"
+  right:
+    text: "The app is killed between the two, and the visit never reaches the server"
+    why: "The visit looks saved, but nothing says that it must be sent. One transaction for both writes prevents this."
+  wrong:
+    - text: "The sync worker sends the entry before the visit is in the database"
+      why: "The visit is written first here, so the entry can't exist before it. The gap is dangerous in the other direction."
+    - text: "The server gets the visit twice when a request times out"
+      why: "That can happen with one transaction too. The cure for it is an idempotency key per entry."
+    - text: "Two changes to the same visit arrive at the server in the wrong order"
+      why: "Order depends on how the worker sends the entries, for example one at a time per record. Not on these two writes."
+
+- networking-data/databases-and-offline-first-sync: "Two technicians edit the same job offline and both sync later. What happens?"
+  points:
+    - "It depends on the conflict policy, which is chosen per entity and field beforehand"
+    - "Each change carries the version that the user edited, and the server checks it"
+    - "The first sync wins, the second gets a 409 and has to resolve"
+    - "Resolve per field: server value for status, keep both notes, merge independent fields"
+    - "Never decide by the clock of the device"
+  ask: "There are 10 filters in stock. Two technicians each use 2 while offline, and both sync later. Which design ends at 6 with no conflict to solve?"
+  right:
+    text: "Each phone sends \"used 2\", and the server subtracts it from the stock"
+    why: "Two subtractions give the same result in any order. So for counters, send the operation and not the new value."
+  wrong:
+    - text: "Each phone sends \"stock is 8\", and the change with the newest time wins"
+      why: "Both phones say 8, so the result is 8 and two filters are lost from the count. Device clocks can also be wrong."
+    - text: "Each phone sends \"stock is 8\" with the version of the stock that it had read"
+      why: "That finds the problem, but the second phone gets a 409 and must resolve it. The question was how to avoid that."
+    - text: "Each phone sends \"stock is 8\", and the server keeps the lower number"
+      why: "Both numbers are 8, so the lower one is 8 as well. The server never learns that 4 filters were used."
+
+- navigation/deep-links-auth-flows-and-navigation-state: "How do you restore a session at startup without flashing the sign-in screen?"
+  points:
+    - "Keep the native splash screen up while you read the token from secure storage"
+    - "Render no navigator until you know if the user is signed in"
+    - "Then show the right screens and hide the splash"
+    - "Decide what happens offline: go on with cached data, or ask for a connection"
+    - "Put a timeout on it, and don't wait for analytics or remote config"
+  ask: "Signed-in users see the sign-in screen for a moment at each launch. `user` starts as `null`, and an effect reads the token with an `async` call. How do you fix it for everyone?"
+  right:
+    text: "Add a \"still loading\" state, and keep the splash screen up until it is over"
+    why: "`null` meant two things: signed out, and not known yet. With a third state, the app shows nothing until it knows."
+  wrong:
+    - text: "Read the token in `useLayoutEffect`, so that it is there before the first frame"
+      why: "The effect starts earlier, but the read is still `async`. The first frame doesn't wait for it."
+    - text: "Show Home first, and go to sign-in if it turns out that there is no token"
+      why: "Now signed-out users see Home for a moment, and its requests start without a session."
+    - text: "Move the token to AsyncStorage, because secure storage is what makes it slow"
+      why: "That read is `async` too, so the flash remains. The token would also lie there unencrypted."
+
+- navigation/react-navigation-fundamentals: "What is the difference between `navigate`, `push`, `popTo` and `replace` in React Navigation 7?"
+  points:
+    - "`push` always adds a new screen on top"
+    - "`navigate` updates the params if that screen is focused, otherwise it adds a new one"
+    - "In version 7 `navigate` no longer goes back to an earlier screen, as version 6 did"
+    - "`popTo` is the way to go back to a screen that is already in the stack"
+    - "`replace` swaps the current screen, for example checkout for confirmation"
+  ask: "A stack in React Navigation 7 holds Home, Orders and Order, with Order on top. A button there calls `navigate('Home')`. What does the stack look like now?"
+  right:
+    text: "Home, Orders, Order, Home: a second Home is on top"
+    why: "In version 7, `navigate` goes forward unless the screen is already focused. `popTo('Home')` would go back."
+  wrong:
+    - text: "Home: the screens above it were removed"
+      why: "That was `navigate` in version 6. Code that relies on it needs `popTo` now."
+    - text: "Orders, Order, Home: the old Home was moved to the top"
+      why: "The stack doesn't reorder its screens here. The first Home stays where it is, and a new one is added."
+    - text: "Home, Orders, Home: the current screen was swapped"
+      why: "That is `replace('Home')`. With `navigate`, Order stays in the stack, and the back gesture returns to it."
+
+- state-management/tanstack-query-and-server-state: "Write and explain an optimistic update with rollback."
+  points:
+    - "`onMutate` first awaits `cancelQueries`, so a running refetch can't overwrite the change"
+    - "Then it takes a snapshot, writes the new value and returns the snapshot"
+    - "`onError` puts the snapshot back, `onSettled` invalidates the query"
+    - "Good for likes and toggles, not for payments or bookings"
+    - "With several changes at once, undo only the one that failed"
+  ask: "You tap like on a post while the feed is refreshing. The heart turns red, goes back to grey for a moment, then turns red again. The server accepted the like. What is missing in `onMutate`?"
+  right:
+    text: "`cancelQueries`, so that a refetch already on its way can't overwrite the like"
+    why: "The refresh started before the like and brought back the old post. `onSettled` then fetched the correct one."
+  wrong:
+    - text: "`getQueryData`, so that there is a snapshot to go back to if the like fails"
+      why: "You need the snapshot for a rollback, but this like didn't fail. Something else wrote the old value."
+    - text: "`invalidateQueries`, so that the cache has the server's value before the like"
+      why: "That starts one more refetch, and it can bring the old value back too. Invalidation belongs in `onSettled`."
+    - text: "A mutation `scope`, so that the like waits for the refresh to finish"
+      why: "A scope queues mutations behind each other, not behind queries. `onMutate` also runs at once, even inside a scope."
+
+- react-fundamentals/concurrent-react-suspense-and-react-19: "What is the difference between `useTransition` and `useDeferredValue`?"
+  points:
+    - "Both mark work as not urgent, so that React can interrupt it"
+    - "`useTransition` wraps the state update, when you own the setter"
+    - "`useDeferredValue` wraps a value that you only receive, like a prop"
+    - "`useTransition` also gives you `isPending`"
+    - "In a search, the text stays urgent and the query for the results is deferred"
+  ask: "A controlled search field sets `query`, and a slow, memoised result list gets `query` as a prop. Typing has become slow. Which change keeps the field fast?"
+  right:
+    text: "Pass `useDeferredValue(query)` to the list and leave the field as it is"
+    why: "The field updates at once. The list renders with the old query first and catches up in the background."
+  wrong:
+    - text: "Wrap `setQuery` in `startTransition`, so that the update can be interrupted"
+      why: "Then the field's own text waits too: characters lag and the cursor can jump. A controlled input must update urgently."
+    - text: "Pass `useDeferredValue(query)` to the field and `query` to the list"
+      why: "The right hook in the wrong place: the slow list stays urgent, and the field shows old text."
+    - text: "Put the list in `Suspense`, so that it can't hold up the field"
+      why: "`Suspense` reacts to a component that waits for data or code. A list that is only slow to render doesn't suspend."
+
+- animations-gestures/animated-api-and-layout-animation: "What does `useNativeDriver: true` actually do?"
+  points:
+    - "At `start()`, the description of the animation is sent to native once"
+    - "Native then computes each frame and sets the props on the UI thread"
+    - "So the animation goes on when the JS thread is blocked"
+    - "Only props on a fixed list work, and drivers can't be mixed on one value"
+    - "The value in JavaScript is out of date until the animation ends"
+  ask: "A fade with `useNativeDriver: true` is running when a big `JSON.parse` blocks the JS thread for half a second. What does the user see, and why?"
+  right:
+    text: "A smooth fade, because native got the whole animation at the start"
+    why: "Native has the start, the end and the curve, and needs nothing more from JavaScript until the animation ends."
+  wrong:
+    - text: "A smooth fade, because its JavaScript now runs on the UI thread"
+      why: "That is how Reanimated's worklets work. The native driver runs no JavaScript: it follows a description of the animation."
+    - text: "A frozen fade, because each new value still comes from JavaScript"
+      why: "That is what happens with `useNativeDriver: false`, where JavaScript computes every frame."
+    - text: "A frozen fade, because React has to commit each new opacity"
+      why: "Animated doesn't re-render for each frame. With the native driver the prop is set directly on the UI thread."
+
+- delivery-security/ci-cd-with-eas-fastlane-and-github-actions: "Walk me through a CI/CD pipeline for a React Native app."
+  points:
+    - "Each pull request: install from the lockfile, TypeScript, ESLint and Jest"
+    - "A fingerprint of the native layer decides: new build or over-the-air update"
+    - "Merge to main goes to beta first, then to production in stages"
+    - "Builds get a build number by themselves, and upload source maps and dSYMs"
+    - "Secrets stay in CI or EAS, never in the bundle"
+  ask: "JavaScript errors from production arrive as `index.android.bundle:1:284112`, with no file names. What did the pipeline forget?"
+  right:
+    text: "To upload the source map that belongs to exactly this bundle"
+    why: "Each build and each over-the-air update has its own map. Without it, the crash tool can't find your file and line."
+  wrong:
+    - text: "To upload the R8 mapping file along with the Android build"
+      why: "That file brings back the names of Kotlin and Java code. This error comes from JavaScript."
+    - text: "To upload the native debug symbols for the Hermes engine"
+      why: "They help with crashes inside native code. Your own JavaScript lines come from the source map."
+    - text: "To turn off Hermes for release builds, because bytecode has no lines"
+      why: "Hermes creates source maps for its bytecode. They only have to reach the crash tool."
+
+- senior-behavioral/senior-engineering-questions: "React Native ships a minor every two months. How do you keep a large app current?"
+  points:
+    - "Small and regular upgrades, at most one minor behind"
+    - "One owner per cycle, with a runbook, and the role rotates"
+    - "Fewer native dependencies, with wrappers around the risky ones"
+    - "Native folders generated with CNG, not merged by hand"
+    - "Measures engineer-days per upgrade"
+  ask: "Each upgrade costs your team two weeks, and most of it goes into merging `AppDelegate`, `Podfile` and Gradle files by hand. What cuts this cost for good?"
+  right:
+    text: "Move the changes into config plugins, and generate the native folders"
+    why: "The new version brings new templates, and the plugins apply your changes again. There is nothing left to merge."
+  wrong:
+    - text: "Upgrade once a year, so that this merge has to be done only once"
+      why: "The changes of six versions come together, and libraries break too. Only the latest three minors are supported."
+    - text: "Use the Upgrade Helper, because it merges the native files for you"
+      why: "It shows what changed in the template between two versions. The merging is still your work, each time."
+    - text: "Give all upgrades to one expert, who gets faster each time"
+      why: "The files still have to be merged, and now one person is the bottleneck. A rotation with a runbook spreads the knowledge."
+
+- state-management/state-management-landscape-and-choosing: "When is Context the right choice, and when is it not?"
+  points:
+    - "Good for values that many need and that rarely change: theme, language, user id"
+    - "Good for passing down services or a store instance"
+    - "Bad for data that changes often, because it has no selectors"
+    - "Splitting contexts and memoising the value helps, but only up to a point"
+    - "At scale: a store in the context, and components select what they need"
+  ask: "A context holds the live prices of 60 stocks. Each of the 60 rows reads one price, but every tick renders all of them. What brings that down to the rows that changed?"
+  right:
+    text: "Put a store in the context, and let each row select its price"
+    why: "The store instance never changes, so the context stays quiet. A row renders only when its own price does."
+  wrong:
+    - text: "Wrap the context value in `useMemo`, so that it stays the same"
+      why: "That helps when only the provider's parent renders. Here the prices really change, so there is a new value on each tick."
+    - text: "Wrap each row in `memo`, so that a row with the same props is skipped"
+      why: "`memo` compares props. A component that reads the context itself renders on every new value anyway."
+    - text: "Take only one price from the object: `const { AAPL } = useContext(Prices)`"
+      why: "It looks like a selector, but React follows the whole value. It doesn't know which field you use."
