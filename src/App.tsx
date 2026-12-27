@@ -62,7 +62,7 @@ export default function App() {
   const hasSidebar = Boolean(platform && platform.sections.length > 0 && !notFound && !['drill', 'shared', 'round'].includes(sectionSlug ?? ''));
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen overflow-x-clip">
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:font-bold">
         Skip to content
       </a>
@@ -74,7 +74,7 @@ export default function App() {
             <Sidebar platform={platform} activeSection={sectionSlug} activeTopic={topic?.topic.id} />
           </aside>
         )}
-        <main id="main" className="min-w-0 flex-1">
+        <main id="main" className="relative min-w-0 flex-1">
           <Suspense fallback={<div className="min-h-[70vh]" />}>{page}</Suspense>
         </main>
       </div>

@@ -631,8 +631,8 @@ pre {
   color: var(--color-brand-200);
   background: color-mix(in oklab, var(--surface-card) 78%, var(--glow-lilac));
 }
+/* The color belongs to a centered column, but it is placed against <main>, so it fills the width of the page. */
 .guide-surface {
-  position: relative;
   isolation: isolate;
   min-height: calc(100vh - var(--header-h));
 }
@@ -647,6 +647,16 @@ pre {
     radial-gradient(ellipse at 52% 62%, color-mix(in oklab, var(--glow-peach) 30%, transparent), transparent 48%);
   content: '';
   pointer-events: none;
+}
+@media (min-width: 48rem) {
+  .guide-surface::before {
+    /* Past 90rem the page itself is centered, so reach over its margins too. The topic menu keeps its own edge. */
+    right: min(0px, (90rem - 100vw) / 2);
+    border-radius: 0;
+  }
+  main:only-child > .guide-surface::before {
+    left: min(0px, (90rem - 100vw) / 2);
+  }
 }
 .guide-surface--home::before {
   background:
