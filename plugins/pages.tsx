@@ -116,7 +116,7 @@ const plain = (text: string) => text.replace(/[`*]/g, '');
 function Frame({ base, sidebar, children }: { base: string; sidebar?: boolean; children: ReactNode }) {
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-40 h-[var(--header-h)] border-b border-slate-200/80 dark:border-slate-800/80">
+      <header className="guide-header sticky top-0 z-40 h-[var(--header-h)] border-b border-slate-200/80 dark:border-slate-800/80">
         <div className="mx-auto flex h-full max-w-[90rem] items-center gap-2 px-3 sm:px-5">
           <a href={base} className="font-extrabold tracking-tight text-slate-900 dark:text-white">
             {SITE_NAME}
@@ -136,7 +136,7 @@ const lead = 'mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300';
 
 function Listing({ title, text, children }: { title: string; text: string; children?: ReactNode }) {
   return (
-    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+    <div className="guide-surface mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <h1 className={h1}>{title}</h1>
       <p className={lead}>{text}</p>
       {children && <div className="article prose prose-slate mt-8 dark:prose-invert">{children}</div>}

@@ -20,7 +20,7 @@ export function PlanPage() {
   const switching = Boolean(plan && platform && wanted && wanted.id !== plan.track);
   if (plan && platform && !switching) return <PlanView plan={plan} trackName={platform.name} />;
   return (
-    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+    <div className="guide-surface mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">Make a plan for the days you have</h1>
       <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
         Answer three questions and get a list for each day, with the most important work first.
@@ -65,7 +65,7 @@ function PlanView({ plan, trackName }: { plan: Plan; trackName: string }) {
           : `Your ${trackName} interview was ${relativeDayInline(plan.interview)}`;
 
   return (
-    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+    <div className="guide-surface mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <h1 className="text-3xl font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white sm:text-4xl">{heading}</h1>
       <div className="mt-5">
         <ProgressBar value={finished} max={total} label="Plan progress" />

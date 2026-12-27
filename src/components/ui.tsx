@@ -27,7 +27,7 @@ export function InlineCode({ text }: { text: string }) {
 }
 
 export const primaryButton =
-  'inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-5 py-3 font-bold text-white transition-colors hover:bg-brand-700 disabled:opacity-50 dark:bg-brand-500 dark:hover:bg-brand-400';
+  'guide-primary-action inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-brand-600 px-5 py-3 font-bold text-white transition-colors hover:bg-brand-700 disabled:opacity-50 dark:bg-brand-500 dark:hover:bg-brand-400';
 export const secondaryButton =
   'inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white px-5 py-3 font-bold text-slate-800 transition-colors hover:border-slate-400 disabled:opacity-50 dark:border-slate-700 dark:bg-panel-dark dark:text-slate-100 dark:hover:border-slate-500';
 export const quietButton =
@@ -39,7 +39,7 @@ export function Choice({ active, children, ...rest }: ButtonHTMLAttributes<HTMLB
       type="button"
       aria-pressed={active}
       {...rest}
-      className={`min-h-11 rounded-xl border px-4 py-2 text-sm font-bold transition-colors ${
+      className={`form-choice min-h-11 rounded-xl border px-4 py-2 text-sm font-bold transition-colors ${
         active
           ? 'border-brand-600 bg-brand-600 text-white dark:border-brand-500 dark:bg-brand-500'
           : 'border-slate-300 bg-white text-slate-700 hover:border-slate-400 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-500'

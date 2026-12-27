@@ -3,6 +3,8 @@ import typography from '@tailwindcss/typography';
 
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}', './plugins/pages.tsx'],
+  // Built from a topic's level (`chip-${level}`), so Tailwind can't find these names by itself.
+  safelist: ['chip-core', 'chip-advanced', 'chip-senior'],
   darkMode: 'class',
   theme: {
     extend: {

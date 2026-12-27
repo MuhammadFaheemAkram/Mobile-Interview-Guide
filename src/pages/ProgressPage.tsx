@@ -50,7 +50,7 @@ export function ProgressPage() {
   };
 
   return (
-    <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+    <div className="guide-surface mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">Your progress</h1>
       <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
         There is no account. Your progress stays in this browser, so a new phone or a cleared browser starts empty. Save a copy now and then, and restore it anywhere.

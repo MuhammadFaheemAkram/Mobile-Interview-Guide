@@ -20,7 +20,7 @@ export function SectionPage({ platform, section }: { platform: Platform; section
   usePageMeta(`/${section.id}`, `${section.title} · ${platform.name}`, section.summary);
 
   return (
-    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+    <div className="guide-surface mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <nav className="mb-3 flex items-center gap-1 text-sm font-semibold text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
         <Link to={`/${platform.id}`} className="hover:text-slate-900 dark:hover:text-white">
           {platform.name}

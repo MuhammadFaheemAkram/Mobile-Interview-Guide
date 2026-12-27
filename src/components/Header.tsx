@@ -82,7 +82,7 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
   return (
-    <header className="sticky top-0 z-40 h-[var(--header-h)] border-b border-slate-200/80 bg-paper/85 backdrop-blur-md dark:border-slate-800/80 dark:bg-paper-dark/85">
+    <header className="guide-header sticky top-0 z-40 h-[var(--header-h)] border-b border-slate-200/80 backdrop-blur-md dark:border-slate-800/80">
       <div className="mx-auto flex h-full max-w-[90rem] items-center gap-2 px-3 sm:px-5">
         {onMenu && (
           <button type="button" className="icon-button lg:hidden" aria-label="Open navigation" onClick={onMenu}>
@@ -99,11 +99,7 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
             <Link
               key={platform.id}
               to={`/${platform.id}`}
-              className={`shrink-0 whitespace-nowrap rounded-lg px-1 py-1.5 text-[13px] font-semibold tracking-tight lg:px-2 lg:text-sm lg:tracking-normal xl:px-2.5 transition-colors ${
-                platform.id === platformId
-                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white'
-              }`}
+              className={`guide-track-nav-link shrink-0 whitespace-nowrap rounded-lg px-1 py-1.5 text-[13px] font-semibold tracking-tight lg:px-2 lg:text-sm lg:tracking-normal xl:px-2.5 transition-colors ${platform.id === platformId ? 'is-active' : ''}`}
             >
               {platform.name}
             </Link>
@@ -113,7 +109,7 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
         <div className="ml-auto flex shrink-0 items-center gap-1">
           <Link
             to="/plan"
-            className="inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-sm font-bold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-brand-900/40"
+            className="guide-header-plan inline-flex h-10 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-sm font-bold"
           >
             <ChecklistIcon width={18} height={18} />
             <span className="max-[359px]:sr-only md:max-lg:sr-only">{plan ? 'My plan' : 'Plan'}</span>

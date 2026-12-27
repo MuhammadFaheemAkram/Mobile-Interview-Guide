@@ -173,7 +173,7 @@ function Answer({ page, id, text, onChoose, label }: { page: ComparisonMeta; id:
 export function CompareIndexPage() {
   usePageMeta('/compare', pageText.compare.title, pageText.compare.description);
   return (
-    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+    <div className="guide-surface mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">{pageText.compare.title}</h1>
       <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">
         A lead is asked about the platforms they don't write every day, and so is anyone changing platform. Each page answers one question for iOS, Android, Flutter and React Native, with the same small task in code for all four.

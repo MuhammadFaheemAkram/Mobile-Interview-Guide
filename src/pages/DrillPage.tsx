@@ -68,7 +68,7 @@ function DrillStart({ platform }: { platform: Platform }) {
   options.push(['set=all', 'The whole track', 'Ten questions from anywhere, to find gaps you don’t know about']);
 
   return (
-    <div className="mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+    <div className="guide-surface mx-auto max-w-2xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <Breadcrumb platform={platform} />
       <h1 className="mt-3 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">Quick drill</h1>
       <p className="mt-3 text-lg leading-relaxed text-slate-600 dark:text-slate-300">

@@ -42,7 +42,7 @@ export function MustKnowPage({ platform }: { platform: Platform }) {
   }, [platform.id]);
 
   return (
-    <div className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
+    <div className="guide-surface mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-8 sm:pt-12">
       <nav className="text-sm font-semibold text-slate-500 dark:text-slate-400" aria-label="Breadcrumb">
         <Link to={`/${platform.id}`} className="inline-flex min-h-8 items-center gap-1 hover:text-slate-900 dark:hover:text-white">
           <ChevronLeft width={14} height={14} /> {platform.name}
