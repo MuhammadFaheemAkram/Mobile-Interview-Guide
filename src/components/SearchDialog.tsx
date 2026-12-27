@@ -233,7 +233,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={onKeyDown}
             placeholder="Search topics, questions, concepts…"
-            className="h-14 flex-1 bg-transparent text-base text-slate-900 outline-none placeholder:text-slate-400 dark:text-white"
+            className="h-14 flex-1 bg-transparent text-base text-slate-900 outline-none placeholder:text-slate-400 focus-visible:ring-0 focus-visible:ring-offset-0 dark:text-white"
             enterKeyHint="search"
             autoComplete="off"
             spellCheck={false}
