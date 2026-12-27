@@ -12,7 +12,7 @@ outcome:
 gaps:
   - Managing people as a full-time job, such as hiring plans, pay and performance reviews.
   - Building the server yourself. The Python backend path does that.
-next: [mobile-to-ai-engineer, python-backend, ai-in-mobile-apps]
+next: [mobile-to-ai-engineer, python-backend, ai-in-mobile-apps, app-security-engineer]
 stages:
   - design-method
   - stage: lead-cases

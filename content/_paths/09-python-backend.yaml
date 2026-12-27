@@ -13,7 +13,7 @@ gaps:
   - Cloud providers in depth. You learn containers and one Linux server. The DevOps and cloud path goes on from there.
   - Django in depth. One page compares it with FastAPI.
   - Data science with notebooks.
-next: [devops-engineer, mobile-to-ai-engineer, backend-to-ai-engineer]
+next: [devops-engineer, mobile-to-ai-engineer, backend-to-ai-engineer, app-security-engineer]
 stages:
   - stage: python-language
     title: Python, properly

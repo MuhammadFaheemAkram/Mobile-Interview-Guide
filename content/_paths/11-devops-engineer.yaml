@@ -13,7 +13,7 @@ gaps:
   - Google Cloud and Azure in depth. The examples are on AWS, and one page translates the names.
   - Windows servers, and running your own data centre.
   - Certificates such as CKA or AWS Solutions Architect. The topics overlap, but this is not an exam course.
-next: [python-backend, backend-to-ai-engineer]
+next: [python-backend, backend-to-ai-engineer, app-security-engineer]
 stages:
   - stage: devops-map
     title: The way of one change

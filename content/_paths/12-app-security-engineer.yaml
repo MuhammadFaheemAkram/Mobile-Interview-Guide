@@ -1,0 +1,139 @@
+title: App and API security engineer
+goal: Keep apps and APIs safe (security)
+group: Security
+from: [backend, ios, android, flutter, react-native]
+summary: >-
+  From a drawing of what could go wrong to a design you can defend. For engineers who build apps and APIs and want to be the
+  person who knows security: login, access checks, web and phone weaknesses, keys, reviews, and a calm hour when something leaks.
+outcome:
+  - Draw a threat model of your own product with your team in an hour, and say what to fix first
+  - Read a change or an API and find the missing check before someone else does
+  - Hold an application or product security interview, or the security round of a senior one
+gaps:
+  - Guarding a whole company. Networks, detection and incident response teams are a different job.
+  - Attacking other people's systems. Everything here is about your own code, and you test only what you own.
+  - Certificates such as OSCP or CISSP. The topics overlap, but this is not an exam course.
+next: [devops-engineer, python-backend, mobile-lead]
+stages:
+  - stage: security-thinking
+    title: What could go wrong
+    why: Security starts with a drawing, not with a tool. Once you can see where trust changes hands, most of the later topics have a place.
+    know:
+      backend: You know what your API trusts today. Ask for each input who could send something else.
+      mobile: The app is in the attacker's hand from the first day. Keep that sentence in mind and the rest follows.
+    topics:
+      - app-security/start-here/security-for-app-and-api-engineers
+      - app-security/thinking-about-threats/threat-modelling
+      - app-security/thinking-about-threats/secure-design-principles
+      - app-security/thinking-about-threats/the-owasp-lists
+      - app-security/thinking-about-threats/risk-and-severity
+    more:
+      - app-security/start-here/how-to-use-this-guide
+      - app-security/start-here/security-words-in-plain-english
+    build: Draw one feature of your own product with its trust boundaries. Write down ten things that could go wrong, and fix the first two.
+    ready: You can say which three risks matter most in your product, and why the fourth can wait.
+  - stage: who-are-you
+    title: Who are you?
+    why: The login is open to everyone, and attackers try it with passwords that leaked somewhere else. Few security interviews leave it out.
+    know:
+      backend: You have used a login library. Read for what it does for you, and for what it leaves to you.
+      mobile: You have stored tokens and opened a browser for login. Now see both ends of that exchange.
+    topics:
+      - app-security/login-and-identity/passwords-and-passkeys
+      - app-security/login-and-identity/multi-factor-and-account-recovery
+      - app-security/login-and-identity/sessions-and-tokens
+      - app-security/login-and-identity/jwt-in-depth
+      - app-security/login-and-identity/oauth-and-openid-connect
+    more:
+      - app-security/login-and-identity/single-sign-on-and-saml
+      - python/web-apis-and-fastapi/authentication-and-authorisation
+    build: Add login with a system browser and PKCE to a small app of your own, with refresh tokens that change on every use. Then steal a token from yourself and see what happens.
+    ready: You can draw the login of your own app on a board, arrow by arrow, and name what each check stops.
+  - stage: may-you-do-this
+    title: May you do this?
+    why: A missing check on one object leads the list of API weaknesses. Scanners rarely see it, so it needs people who look.
+    know:
+      backend: Go straight to your own code after the second page, and search for a query without an owner in it.
+      mobile: Hiding a button is not a check. Look at what the server does when the app doesn't ask nicely.
+    topics:
+      - app-security/authorisation/roles-attributes-and-relationships
+      - app-security/authorisation/object-level-access
+      - app-security/authorisation/multi-tenant-isolation
+      - app-security/api-security/rate-limits-and-abuse
+      - app-security/api-security/api-keys-and-service-to-service
+      - app-security/api-security/errors-logs-and-data-exposure
+    more:
+      - app-security/api-security/graphql-grpc-and-webhooks
+      - python/delivery-and-operations/api-security
+    build: Write a test that logs in as two people and calls every endpoint of your API with the other one's ids. Let it run on each change.
+    ready: You can show the place in your code where access is decided, and a new endpoint can't forget it.
+  - stage: web-weaknesses
+    title: Input that does more than it should
+    why: Injection, scripts in a page and forged requests are old, and the OWASP Top 10 of 2025 still covers all three. Code review rounds are full of them.
+    know:
+      backend: Parameters and templates protect you most of the time. Learn the few places where they don't.
+      mobile: The same mistakes live in WebViews, deep links and local databases. The web is where they are easiest to understand.
+    topics:
+      - app-security/web-attacks-and-defences/injection
+      - app-security/web-attacks-and-defences/xss-and-content-security-policy
+      - app-security/web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy
+      - app-security/web-attacks-and-defences/ssrf-files-and-deserialisation
+    build: Give a small web page of your own a strict content policy, and an upload that you'd let strangers use.
+    ready: You can look at a line of code and say which character would turn data into a command there.
+  - stage: the-phone
+    title: The phone
+    why: A phone keeps secrets well and hides code badly. People who know which is which are rare, and mobile teams look for them.
+    know:
+      backend: You learn what an app can promise your API, and what it never can.
+      mobile: This is your ground. Go for the reasons and the limits, because you know the calls already.
+    topics:
+      - app-security/mobile-security/storing-data-on-the-phone
+      - app-security/mobile-security/network-security-and-pinning
+      - app-security/mobile-security/login-on-mobile
+      - app-security/mobile-security/webviews-deep-links-and-ipc
+      - app-security/mobile-security/reverse-engineering-and-tampering
+      - app-security/mobile-security/testing-a-mobile-app
+    more:
+      - app-security/mobile-security
+    build: Open the release file of your own app and look for what you wouldn't want a stranger to read. Move it to the server.
+    ready: You can explain to a manager why the key can't stay in the app, and what to do instead.
+  - stage: keys-and-delivery
+    title: Keys, reviews and other people's code
+    why: Much of what you ship was written by others, and one key in the wrong place can open everything. This is the daily work of a security-minded team.
+    know:
+      backend: You have a pipeline. Put one check in it that people trust, before you add five that they ignore.
+      mobile: Each SDK in your app has the same rights as your own code. Start with that list.
+    topics:
+      - app-security/cryptography/hashing-encryption-and-signatures
+      - app-security/cryptography/tls-and-certificates
+      - app-security/cryptography/keys-and-envelope-encryption
+      - app-security/secure-delivery/secure-code-review
+      - app-security/secure-delivery/dependencies-and-supply-chain
+      - app-security/secure-delivery/security-testing-tools
+      - app-security/secure-delivery/when-something-leaks
+    more:
+      - app-security/secure-delivery/pentests-bug-bounty-and-disclosure
+      - devops/ci-cd/securing-the-pipeline
+      - devops/platform-work/secrets-and-configuration
+    build: Rotate one real key of your project from start to finish, with a clock running. Write down each place where it was used.
+    ready: A key leaks on Friday afternoon, and you know the first three steps without looking them up.
+  - stage: security-interviews
+    title: Find it, draw it, defend it
+    why: Security interviews show you code with a hole, an empty board, or a product owner who wants to ship today. All three can be practised.
+    know:
+      backend: Say what you check and why, before you say what you found. They want to follow your eyes.
+      mobile: Bring your own subject. An example from a phone stands out in a room full of web answers.
+    topics:
+      - app-security/problem-solving/find-the-vulnerability-server
+      - app-security/problem-solving/find-the-vulnerability-mobile
+      - app-security/problem-solving/threat-model-exercises
+      - app-security/design-cases/secure-design-framework
+      - app-security/design-cases/design-login-for-a-banking-app
+      - app-security/design-cases/design-a-file-sharing-service
+      - app-security/senior-and-behavioural/senior-security-questions
+      - app-security/senior-and-behavioural/behavioural-questions-with-star
+    more:
+      - app-security/design-cases
+      - app-security/senior-and-behavioural/rapid-fire-revision
+    build: Write a two-page security review of your own product, as you would hand it to a new team. Leave out what a stranger shouldn't read.
+    ready: You can be told "we ship today anyway" and answer with a risk, a date and a name instead of a no.
