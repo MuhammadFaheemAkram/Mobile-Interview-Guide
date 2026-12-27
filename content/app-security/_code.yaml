@@ -1,0 +1,804 @@
+# Code questions of the drill. See "Code questions" in docs/content-guide.md.
+- id: revoked-link-with-a-tail
+  topic: design-cases/design-a-file-sharing-service
+  language: javascript
+  ask: "Share links are signed, and a stopped link goes on a list. Here the same link comes in twice, once with one more character. What does this script print?"
+  code: |
+    import crypto from "node:crypto";
+
+    const sign = (file) =>
+      crypto.createHmac("sha256", "demo-key")
+        .update(file).digest();
+
+    const isSigned = ([file, signature]) =>
+      crypto.timingSafeEqual(
+        sign(file), Buffer.from(signature, "base64url"));
+
+    const link = `7.${sign("7").toString("base64url")}`;
+    const stopped = new Set([link]);
+
+    for (const sent of [link, link + "="]) {
+      const signed = isSigned(sent.split("."));
+      console.log(stopped.has(sent), signed);
+    }
+  right:
+    text: |-
+      true true
+      false true
+    why: "`=` is only padding in Base64, and Node ignores it. Both texts give the same signature bytes, but the list compares texts. Stop the id of a link or of a token, never its written form."
+  wrong:
+    - text: |-
+        true true
+        false false
+      why: "The text has changed, but the signature hasn't. It's compared as bytes, after decoding, and the decoder skips the extra `=`."
+    - text: |-
+        true true
+        true true
+      why: "A `Set` of strings compares every character. For it, the link with `=` at the end is a different entry."
+    - text: |-
+        true true
+        and then a RangeError
+      why: "`timingSafeEqual` does throw when the lengths differ. Here both sides have 32 bytes, because the padding adds none."
+
+- id: neither-private-nor-public
+  topic: web-attacks-and-defences/ssrf-files-and-deserialisation
+  language: python
+  ask: "A service opens links that users type, and it should never reach internal addresses. What does this script print?"
+  code: |
+    from ipaddress import ip_address
+
+    texts = ["10.0.0.8", "100.64.0.7", "8.8.8.8"]
+    hosts = [ip_address(text) for text in texts]
+
+    private = [h for h in hosts if h.is_private]
+    public = [h for h in hosts if h.is_global]
+
+    print("private:", *private)
+    print("public:", *public)
+  right:
+    text: |-
+      private: 10.0.0.8
+      public: 8.8.8.8
+    why: "`100.64.0.0/10` is shared address space, which providers and clouds use inside. Python calls it neither private nor global. So allow only `is_global`. A filter that refuses `is_private` lets it through."
+  wrong:
+    - text: |-
+        private: 10.0.0.8 100.64.0.7
+        public: 8.8.8.8
+      why: "It behaves like a private address, but the standard library has no place for it in `is_private`. Its documentation names this range as the exception."
+    - text: |-
+        private: 10.0.0.8
+        public: 100.64.0.7 8.8.8.8
+      why: "This would be right if the two were opposites. They aren't: an address may be neither, and nobody on the internet can reach this one."
+    - text: |-
+        private:
+        public: 10.0.0.8 100.64.0.7 8.8.8.8
+      why: "`is_global` doesn't ask if the address is written correctly. It asks if it can be reached from the internet, and `10.0.0.0/8` can't."
+
+- id: two-roles-in-one-body
+  topic: authorisation/object-level-access
+  language: go
+  ask: "A gateway in Node parses this body, finds `user` in `role` and lets the request pass. What does the Go service behind it print?"
+  code: |
+    type Invite struct {
+        Email string `json:"email"`
+        Role  string `json:"role"`
+    }
+
+    func main() {
+        body := `{"role": "user", "Role": "admin"}`
+
+        var in Invite
+        err := json.Unmarshal([]byte(body), &in)
+        fmt.Println(in.Role, err)
+    }
+  right:
+    text: "admin <nil>"
+    why: "`encoding/json` matches names without looking at upper and lower case, and the last one wins. The gateway checked another value than the one that is used. Check in the service that acts, or send on the parsed data."
+  wrong:
+    - text: "user <nil>"
+      why: "This is what the gateway sees, because JavaScript treats `role` and `Role` as two names. For Go, both fit the same field, and `Role` comes later."
+    - text: "user json: unknown field \"Role\""
+      why: "Go ignores unknown fields unless a decoder has `DisallowUnknownFields`. And here `Role` isn't unknown: it fits the field `role`."
+    - text: "user json: duplicate field \"role\""
+      why: "`encoding/json` doesn't complain about a second value for a field. It writes over the first one without a word."
+
+- id: every-second-path-passes
+  topic: web-attacks-and-defences/ssrf-files-and-deserialisation
+  language: javascript
+  ask: "An upload service refuses names that point to the folder above. What does this script print?"
+  code: |
+    const UP = /\.\./g;
+
+    function check(name) {
+      return UP.test(name) ? "refused" : "ok";
+    }
+
+    for (const name of ["../a", "../b", "../c"]) {
+      console.log(name, check(name));
+    }
+  right:
+    text: |-
+      ../a refused
+      ../b ok
+      ../c refused
+    why: "With the flag `g`, a regular expression remembers where its last match ended. The next `test` starts there, even in another text. It finds nothing, starts again at 0, and so every second bad name passes."
+  wrong:
+    - text: |-
+        ../a refused
+        ../b refused
+        ../c refused
+      why: "This is the result without the flag `g`. With it, `test` changes `lastIndex` of the shared object, so the calls depend on each other."
+    - text: |-
+        ../a refused
+        ../b ok
+        ../c ok
+      why: "Only one call is lost. When `test` finds nothing, it sets the position back to 0, and the third call looks at the whole text again."
+    - text: |-
+        ../a ok
+        ../b ok
+        ../c ok
+      why: "`test` finds a match anywhere in the text, not only a text that matches as a whole. And both dots are escaped, so they mean real dots."
+
+- id: cookies-with-promises
+  topic: web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy
+  language: http
+  ask: "`https://app.example.com/account` gives this answer. Which `Cookie` line does the browser send with its next request to the same address?"
+  code: |
+    HTTP/1.1 200 OK
+    Content-Type: text/html
+    Set-Cookie: __Host-a=1; Path=/account; Secure
+    Set-Cookie: __Host-b=2; Path=/; Secure; HttpOnly
+    Set-Cookie: __Secure-c=3; Path=/; HttpOnly
+    Set-Cookie: d=4; Domain=example.com; Path=/
+  right:
+    text: "Cookie: __Host-b=2; d=4"
+    why: "The prefix is a promise that the browser checks. `__Secure-` needs `Secure`, and `__Host-` also needs exactly `Path=/`. A cookie that breaks its promise is thrown away, and the server gets no error."
+  wrong:
+    - text: "Cookie: __Host-a=1; __Host-b=2; __Secure-c=3; d=4"
+      why: "For an old browser, the prefixes were only part of the name. Today's browsers check them and refuse a cookie that doesn't keep its promise."
+    - text: "Cookie: __Host-b=2; __Secure-c=3; d=4"
+      why: "HTTPS alone isn't enough for `__Secure-`. The attribute `Secure` must be in the line too, and it's missing for `c`."
+    - text: "Cookie: __Host-a=1; __Host-b=2; d=4"
+      why: "`Path=/account` does fit the next request, and an ordinary cookie would be sent. But `__Host-` allows only `Path=/`, so the browser drops `a`."
+
+- id: same-word-other-bytes
+  topic: login-and-identity/passwords-and-passkeys
+  language: swift
+  ask: "Both texts show `café-7` on the screen. A server hashes the UTF-8 bytes of a password. What does this print?"
+  code: |
+    let saved = "caf\u{E9}-7"      // from the Android app
+    let typed = "cafe\u{301}-7"    // from the iOS app
+
+    print(saved == typed)
+    print(saved.count == typed.count)
+    print(Array(saved.utf8) == Array(typed.utf8))
+  right:
+    text: |-
+      true
+      true
+      false
+    why: "Swift compares what a reader sees, so one `é` equals `e` plus an accent. The bytes differ, and so do the hashes: the right password fails. Bring the text to one form, NFC or NFKC, before you hash it."
+  wrong:
+    - text: |-
+        false
+        false
+        false
+      why: "Most languages compare code points and would say this. A Swift `Character` is what a person sees as one letter, however it's built."
+    - text: |-
+        true
+        true
+        true
+      why: "Two equal strings may have different bytes in Swift. `utf8` shows them as they are stored: 7 bytes in one text and 8 in the other."
+    - text: |-
+        true
+        false
+        false
+      why: "`count` counts letters as a person sees them, not code points. The accent joins the `e`, so both texts have 6."
+
+- id: private-but-in-the-log
+  topic: api-security/errors-logs-and-data-exposure
+  language: kotlin
+  ask: "Somebody logs a session after the login. What does this print?"
+  code: |
+    @JvmInline
+    value class Secret(private val text: String) {
+      override fun toString() = "***"
+    }
+
+    data class Session(
+      val user: String,
+      val access: Secret,
+      private val refresh: String,
+    ) {
+      var pin = "4711"
+    }
+
+    fun main() {
+      val session = Session("ana", Secret("at"), "rt-9")
+      println("new $session")
+    }
+  right:
+    text: "new Session(user=ana, access=***, refresh=rt-9)"
+    why: "The `toString` of a data class prints every property of the constructor, private ones too. Properties in the body are left out. Give each secret a type that hides itself, as `access` has here."
+  wrong:
+    - text: "new Session(user=ana, access=***)"
+      why: "`private` stops other classes from reading the property. The generated `toString` belongs to the class itself, so it prints it."
+    - text: "new Session(user=ana, access=Secret(text=at), refresh=rt-9)"
+      why: "`Secret` has its own `toString`, and the data class uses it. Without that line, the text of the token would be here."
+    - text: "new Session(user=ana, access=***, refresh=rt-9, pin=4711)"
+      why: "Only the constructor's properties count for `toString`, `equals` and `copy`. `pin` is in the body, so it stays out."
+
+- id: take-back-one-column
+  topic: thinking-about-threats/secure-design-principles
+  language: sql
+  ask: "Support may see names, but not salaries. What does Postgres answer to the last line?"
+  code: |
+    CREATE TABLE staff (name text, salary int);
+    INSERT INTO staff VALUES ('Ana', 4100);
+
+    CREATE ROLE support;
+    GRANT SELECT ON staff TO support;
+    REVOKE SELECT (salary) ON staff FROM support;
+
+    SET ROLE support;
+    SELECT name, salary FROM staff;
+  right:
+    text: "Ana | 4100"
+    why: "The right for the whole table covers all columns, and a `REVOKE` for one column can't cut a hole into it. Postgres says nothing about it. Grant only what is needed: `GRANT SELECT (name)`."
+  wrong:
+    - text: "ERROR: permission denied for table staff"
+      why: "This comes with `GRANT SELECT (name)` instead of the table right. Here the table right is still there, and it's enough for every column."
+    - text: "Ana | NULL"
+      why: "Postgres never hides a value behind NULL. A query is either allowed or refused. For a changed value you need a view or a masking tool."
+    - text: "ERROR: support has no SELECT (salary) to revoke"
+      why: "Taking back a right that was never given isn't an error in Postgres. That's why nobody notices this mistake: the command reports success."
+
+- id: name-brings-its-own-role
+  topic: web-attacks-and-defences/injection
+  language: dart
+  ask: "An app builds the same invitation link in two ways, with a name that a user typed. What does this script print?"
+  code: |
+    void main() {
+      const name = 'Ana&role=admin';
+
+      final a = Uri.parse(
+        'https://api.example.com/invite'
+        '?role=guest&name=${Uri.encodeFull(name)}',
+      );
+      final b = Uri.https('api.example.com', '/invite', {
+        'role': 'guest',
+        'name': name,
+      });
+
+      print(a.queryParameters['role']);
+      print(b.queryParameters['role']);
+    }
+  right:
+    text: |-
+      admin
+      guest
+    why: "`encodeFull` is for whole addresses, so it leaves `&` and `=` alone. The name adds a second `role`, and Dart takes the last one. `Uri.https` with a map encodes each value: `&` becomes `%26`."
+  wrong:
+    - text: |-
+        guest
+        guest
+      why: "This would need `Uri.encodeComponent` in the first link. `encodeFull` changes spaces and other unusual characters, not the ones that build an address."
+    - text: |-
+        admin
+        admin
+      why: "In the second link, the whole text `Ana&role=admin` is the value of `name`. No second `role` can come from it."
+    - text: |-
+        [guest, admin]
+        guest
+      why: "`queryParameters` gives one text for each name. For all values there is `queryParametersAll`."
+
+- id: the-json-door
+  topic: authorisation/roles-attributes-and-relationships
+  language: nginx
+  ask: "`app` answers every request with 200. Which status codes do these two requests get from Nginx?"
+  code: |
+    server {
+      listen 80;
+
+      location /internal/ {
+        deny all;
+      }
+      location ~ \.json$ {
+        proxy_pass http://app;
+        proxy_set_header Accept application/json;
+      }
+      location / {
+        proxy_pass http://app;
+      }
+    }
+  right:
+    text: |-
+      /internal/users       403
+      /internal/users.json  200
+    why: "Nginx uses one location for a request. It remembers the longest prefix, but a regular expression that matches wins over it. `location ^~ /internal/` prevents that. The app should check the role too."
+  wrong:
+    - text: |-
+        /internal/users       403
+        /internal/users.json  403
+      why: "The rules of two locations are never added up. For the second path, the regular expression is chosen, and that location has no `deny`."
+    - text: |-
+        /internal/users       200
+        /internal/users.json  200
+      why: "`location /` matches both paths too, but it's the shortest prefix. For the first path, `/internal/` is longer and wins, wherever it stands in the file."
+    - text: "None, Nginx doesn't start"
+      why: "Several locations may match the same path. Only the same location written twice is an error."
+
+- id: how-the-rule-reads-code
+  topic: secure-delivery/security-testing-tools
+  language: yaml
+  ask: "`semgrep scan --config rule.yml report.py` runs with this rule. Which calls does it report?"
+  code: |
+    # rule.yml
+    rules:
+      - id: no-shell
+        languages: [python]
+        severity: ERROR
+        message: Pass a list and don't start a shell.
+        pattern: subprocess.run(..., shell=True, ...)
+
+    # report.py
+    import subprocess
+    from subprocess import run
+
+    ON = True
+    run(cmd, shell=True)               # call 1
+    subprocess.run(cmd, shell=ON)      # call 2
+    subprocess.Popen(cmd, shell=True)  # call 3
+    # subprocess.run(cmd, shell=True)  # call 4
+  right:
+    text: "Calls 1 and 2"
+    why: "Semgrep compares code, not text. It knows that `run` was imported from `subprocess` and that `ON` is always `True`. `Popen` is another function, so it needs a pattern of its own."
+  wrong:
+    - text: "No call at all"
+      why: "A search with `grep` for the text `subprocess.run(` with `shell=True` would find only the comment. Semgrep follows imports and constants."
+    - text: "Calls 1, 2 and 3"
+      why: "`Popen` with a shell is just as dangerous, but the rule names only `run`. A tool finds what its rule describes, and nothing similar."
+    - text: "Call 1 only"
+      why: "`ON` is set once and never changed, so Semgrep puts its value in. It would be silent if the value came from a parameter."
+
+- id: tokens-that-never-end
+  topic: login-and-identity/jwt-in-depth
+  language: typescript
+  ask: "Access tokens should end after 15 minutes. In December, the API still accepted one that was issued in March. Its checks are complete. Tap the line that made it last so long."
+  code: |
+    import { SignJWT } from "jose";
+
+    const MINUTE = 60_000;
+
+    export function accessToken(
+      userId: string,
+      key: CryptoKey,
+    ): Promise<string> {
+      return new SignJWT({ scope: "orders:read" })
+        .setProtectedHeader({ alg: "ES256", kid: "k7" })
+        .setIssuer("https://login.example.com")
+        .setAudience("https://api.example.com")
+        .setSubject(userId)
+        .setIssuedAt()
+        .setExpirationTime(Date.now() + 15 * MINUTE)
+        .sign(key);
+    }
+  bug: 15
+  why: "`exp` in a JWT counts seconds, and `Date.now()` counts milliseconds. The number is a thousand times too big, so the token ends in about 56,000 years. Every check passes, and nobody sees an error."
+  fix: "    .setExpirationTime(\"15 minutes\")"
+  fine:
+    - line: 14
+      why: "Without an argument, `jose` takes the present time, and in seconds. This claim is right."
+    - line: 3
+      why: "A minute has 60,000 milliseconds, so the constant is correct. It's only used where seconds are expected."
+    - line: 10
+      why: "The header is readable for everybody, and that's normal. `kid` tells the API which public key it needs."
+
+- id: nothing-equals-nothing
+  topic: login-and-identity/oauth-and-openid-connect
+  language: javascript
+  ask: "Ana opened a link from a mail. Since then, her exports go to a stranger's cloud drive. The link led to this address, with a `code` and no `state`. Tap the line that let it pass."
+  code: |
+    // Connects a cloud drive to the signed-in user.
+    // This provider doesn't support PKCE.
+    app.get("/callback", signedIn, async (req, res) => {
+      const expected = req.session.driveState;
+      delete req.session.driveState;
+
+      if (req.query.state !== expected) {
+        return res.status(400).send("Please try again.");
+      }
+
+      const { code } = req.query;
+      const token = await drive.exchange(code);
+      await drives.save(req.user.id, token);
+      res.redirect("/settings/drive");
+    });
+  bug: 7
+  why: "Ana never started this flow, so her session has no `driveState`. The link has no `state` either, and `undefined !== undefined` is false. A comparison of two secrets must fail when one of them is missing."
+  fix: "  if (!expected || req.query.state !== expected) {"
+  fine:
+    - line: 5
+      why: "The value is good for one try only, so it's right to remove it before the check. A second call then has nothing to compare with."
+    - line: 3
+      why: "The provider sends the browser back with a `GET`, so the callback has to be one. `state` exists to protect exactly this request."
+    - line: 13
+      why: "The user comes from the session and not from the link. The account is the right one, only the drive is wrong."
+
+- id: one-good-photo-is-enough
+  topic: authorisation/object-level-access
+  language: typescript
+  ask: "A user asked for 41 photos in one request: one of their own and 40 of strangers. The ZIP file had all 41. Tap the line that allowed it."
+  code: |
+    // Ids: 1 to 100 UUIDs, none of them twice
+    // mayView(user, photo): boolean, owner or invited
+    app.post("/zip", signedIn, async (req, res) => {
+      const ids = Ids.parse(req.body.ids);
+      const photos = await db.photo.findMany({
+        where: { id: { in: ids } },
+      });
+      if (photos.length < ids.length) {
+        return res.status(404).end();
+      }
+      const allowed = photos.some((photo) =>
+        mayView(req.user, photo));
+      if (!allowed) {
+        return res.status(404).end();
+      }
+      res.attachment("photos.zip");
+      await zipTo(res, photos.map((photo) => photo.key));
+    });
+  bug: [11, 12]
+  why: "`some` is true as soon as one photo is allowed. The check has to hold for each of them. Endpoints that take a list often have this gap, because the tests use only the user's own ids, or only foreign ones."
+  fix: |-
+      const allowed = photos.every((photo) =>
+        mayView(req.user, photo));
+  fine:
+    - line: 6
+      why: "It loads photos of other people too, and that's needed: some may be shared with this user. The decision comes after it."
+    - line: 9
+      why: "The same 404 for unknown and forbidden photos is good. The answer doesn't tell a stranger which ids exist."
+    - line: 17
+      why: "The keys come from our database and not from the request. If the check above were right, these would be allowed photos only."
+
+- id: tenant-of-the-last-request
+  topic: authorisation/multi-tenant-isolation
+  language: typescript
+  ask: "On busy days, a customer sees another company's invoices for one page view. A reload shows their own again. There's no cache. Tap the line that mixes the companies up."
+  code: |
+    let tenantId = "";
+
+    app.use(async (req, res, next) => {
+      const user = await sessions.userOf(req);
+      if (!user) return res.status(401).end();
+      tenantId = user.tenantId;
+      next();
+    });
+
+    app.get("/invoices", async (req, res) => {
+      // Page has only skip and take
+      const page = Page.parse(req.query);
+      await audit.write("invoices.list", page);
+      const rows = await db.invoice.findMany({
+        ...page,
+        where: { tenantId },
+      });
+      res.json(rows);
+    });
+  bug: [1, 6, 16]
+  why: "The variable belongs to the module, so all requests share it. While one request waits for the audit log, another one sets its own tenant. The query then runs with the wrong one. Keep the tenant with the request."
+  fix: |-
+      res.locals.tenantId = user.tenantId;   // line 6
+
+      where: { tenantId: res.locals.tenantId },   // line 16
+  fine:
+    - line: 13
+      why: "The wait gives other requests time to run, but waiting is normal in Node. Removing it would only hide the mistake until somebody adds the next `await`."
+    - line: 15
+      why: "The schema keeps only two known fields, and `where` comes after them. The caller can't bring a filter of their own."
+    - line: 5
+      why: "Without a valid session, the request ends here. `next()` isn't called, so no route runs."
+
+- id: any-certificate-will-do
+  topic: cryptography/tls-and-certificates
+  language: go
+  ask: "Our services prove who they are with certificates from our own authority. A tester made one at home with the name `billing`, and this server accepted it. Tap the line that let it in."
+  code: |
+    // The handlers read the name of the service from
+    // r.TLS.PeerCertificates[0].Subject.CommonName.
+    func newServer(
+        ourCA *x509.CertPool, api http.Handler,
+    ) *http.Server {
+        return &http.Server{
+            Addr:              ":8443",
+            Handler:           api,
+            ReadHeaderTimeout: 5 * time.Second,
+            TLSConfig: &tls.Config{
+                MinVersion: tls.VersionTLS13,
+                ClientCAs:  ourCA,
+                ClientAuth: tls.RequireAnyClientCert,
+            },
+        }
+    }
+  bug: 13
+  why: "`RequireAnyClientCert` asks for a certificate and doesn't check who signed it. Anybody can make one with any name. `RequireAndVerifyClientCert` also builds the chain up to our authority and refuses all others."
+  fix: "        ClientAuth: tls.RequireAndVerifyClientCert,"
+  fine:
+    - line: 12
+      why: "This is the right pool, and it holds our authority. But Go uses it only in the modes that verify a certificate."
+    - line: 2
+      why: "A name in a certificate is only as good as its signature. After a real check, our own authority stands behind it."
+    - line: 11
+      why: "TLS 1.3 as the lowest version is fine between our own services. It says nothing about who may connect."
+
+- id: five-tries-again-and-again
+  topic: login-and-identity/multi-factor-and-account-recovery
+  language: python
+  ask: "An account should allow five wrong login codes a day. A robot sent 40,000 wrong codes for one account in a week, and then a right one. Tap the line that gave it so many tries."
+  code: |
+    # The route sends at most one code a minute.
+    def send_code(email: str) -> None:
+        code = f"{secrets.randbelow(10**6):06}"
+        store.set(f"code:{email}", code, ex=600)
+        limits.reset(f"tries:{email}")
+        mail.send(email, f"Your login code: {code}")
+
+
+    # The route accepts six digits and nothing else.
+    def check_code(email: str, typed: str) -> bool:
+        if not limits.take(f"tries:{email}", 5, per=DAY):
+            return False
+        code = store.get(f"code:{email}")
+        if code is None:
+            return False
+        if not hmac.compare_digest(code, typed):
+            return False
+        store.delete(f"code:{email}")
+        limits.reset(f"tries:{email}")
+        return True
+  bug: 5
+  why: "Each new code sets the count back to 0, and everybody may ask for a new code. That's five tries a minute, or 7,200 a day. The limit must belong to the account and must survive a new code. Only a login may clear it."
+  fix: "    # line removed: a new code doesn't clear the count"
+  fine:
+    - line: 3
+      why: "`secrets` is the right source, and `randbelow` gives all codes the same chance. Six digits are enough if the tries are few."
+    - line: 11
+      why: "It counts before it compares. So many requests at the same moment can't get more than five tries."
+    - line: 19
+      why: "After a right code, the counter may start again. Only the person who reads the mailbox gets this far."
+
+- id: the-time-nobody-signed
+  topic: api-security/graphql-grpc-and-webhooks
+  language: go
+  ask: "Our shop signs events for our stock service. A tester sent an event from last week again. Body and signature were the old ones, only `X-Sent-At` was new, and it was accepted. Tap the line that is wrong."
+  code: |
+    func genuine(
+        h http.Header, body, key []byte, now time.Time,
+    ) bool {
+        sentAt := h.Get("X-Sent-At")
+        sec, err := strconv.ParseInt(sentAt, 10, 64)
+        if err != nil {
+            return false
+        }
+        age := now.Sub(time.Unix(sec, 0)).Abs()
+        if age > 5*time.Minute {
+            return false
+        }
+        mac := hmac.New(sha256.New, key)
+        mac.Write(body)
+        given, err := hex.DecodeString(
+            h.Get("X-Signature"))
+        return err == nil &&
+            hmac.Equal(given, mac.Sum(nil))
+    }
+  bug: 14
+  why: "The age is checked, but the time isn't part of the signature. So whoever has an old event can write a new time on it. The shop has to sign the time together with the body, and this side has to check both."
+  fix: "    fmt.Fprintf(mac, \"%s.%s\", sentAt, body)"
+  fine:
+    - line: 10
+      why: "Five minutes leave room for a slow network and for clocks that differ a little. The limit works, if the time can be trusted."
+    - line: 9
+      why: "`Abs` makes a time in the future count too. Without it, an event from next year would have a negative age and pass."
+    - line: 18
+      why: "`hmac.Equal` compares in constant time, and it returns false when the lengths differ."
+
+- id: key-next-to-the-door
+  topic: cryptography/keys-and-envelope-encryption
+  language: python
+  ask: "After an incident, we switched off the KMS key. A tester could still read all documents in a stolen copy of the table. Tap the line that made that possible."
+  code: |
+    def seal(doc_id: str, document: bytes) -> dict:
+        data_key = kms.generate_data_key(
+            KeyId="alias/documents", KeySpec="AES_256")
+        nonce = os.urandom(12)
+        sealed = AESGCM(data_key["Plaintext"]).encrypt(
+            nonce, document, doc_id.encode())
+        return {
+            "id": doc_id,
+            "data_key": data_key["Plaintext"],
+            "nonce": nonce,
+            "document": sealed,
+        }
+  bug: 9
+  why: "The open data key is stored next to the text that it protects. So a copy of the table is enough, and nobody needs KMS. Store `CiphertextBlob`: the same key, encrypted by the KMS key. Then each read has to ask KMS."
+  fix: "        \"data_key\": data_key[\"CiphertextBlob\"],"
+  fine:
+    - line: 5
+      why: "The open key is needed here, because AES can't work with the encrypted one. It should only live in memory, for this one call."
+    - line: 10
+      why: "A nonce isn't secret. It must be stored to decrypt later, and it must never be used twice with one key."
+    - line: 6
+      why: "The id isn't encrypted here, only tied to the text. If somebody moves a document to another row, decrypting fails."
+
+- id: a-no-that-nobody-hears
+  topic: cryptography/hashing-encryption-and-signatures
+  language: kotlin
+  ask: "The app loads its rules from a CDN and checks their signature. A tester changed one number in the file and left the signature alone. The app used the new number. Tap the line that is wrong."
+  code: |
+    class RulesLoader(private val publicKey: PublicKey) {
+      fun load(file: ByteArray, sig: ByteArray): Rules {
+        val check = Signature.getInstance(
+          "SHA256withECDSA")
+        check.initVerify(publicKey)
+        check.update(file)
+        try {
+          check.verify(sig)
+        } catch (e: SignatureException) {
+          throw BadRules("signature is broken", e)
+        }
+        return Rules.parse(file)
+      }
+    }
+  bug: 8
+  why: "`verify` says no by returning false. It throws only when the signature can't even be read. Here nobody looks at the result, so any well-formed signature is good enough for any file."
+  fix: |-
+      if (!check.verify(sig)) {
+        throw BadRules("signature is wrong")
+      }
+  fine:
+    - line: 1
+      why: "A public key inside the app is fine. With it, people can check a signature, but they can't make one."
+    - line: 9
+      why: "It's right to catch this: a signature that is cut off or damaged ends here. It's only one of the two ways to fail."
+    - line: 12
+      why: "Parsing after the check is the right order, so the parser never sees a file from strangers. It only needs a check that can say no."
+
+- id: broadcast-from-a-stranger
+  topic: mobile-security/webviews-deep-links-and-ipc
+  language: kotlin
+  ask: "A service in our own app sends the broadcast `ACTION_PAID`. A tester wrote a small app that emptied the cart and showed a receipt, without a payment. Tap the line that let it in."
+  code: |
+    class CartActivity : ComponentActivity() {
+      private val onPaid = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+          cart.clear()
+          showReceipt(i.getStringExtra("order"))
+        }
+      }
+      override fun onStart() {
+        super.onStart()
+        ContextCompat.registerReceiver(
+          this, onPaid, IntentFilter(ACTION_PAID),
+          ContextCompat.RECEIVER_EXPORTED,
+        )
+      }
+      override fun onStop() {
+        unregisterReceiver(onPaid)
+        super.onStop()
+      }
+    }
+  bug: 12
+  why: "`RECEIVER_EXPORTED` lets every app on the phone send to this receiver. An app that targets Android 14 must pick one of the two flags, and people often take the one that sounds like it works. Our own broadcasts also arrive with the other one."
+  fix: "      ContextCompat.RECEIVER_NOT_EXPORTED,"
+  fine:
+    - line: 11
+      why: "The name of an action isn't a secret, because it can be read in the app's file. A stranger who knows it must still be kept out."
+    - line: 5
+      why: "The text comes from our own service, as soon as only our app can send. The receipt shows it and decides nothing."
+    - line: 16
+      why: "The receiver is removed when the screen stops. That's the partner of `onStart`, and it closes the door while the app is in the background."
+
+- id: one-key-on-two-phones
+  topic: mobile-security/storing-data-on-the-phone
+  language: swift
+  ask: "Each phone should have its own device key. Ana moved to a new iPhone with an encrypted backup, and now both phones sign in with the same key. Tap the line that let it travel."
+  code: |
+    func save(deviceKey: Data, user: String) throws {
+      let item: [CFString: Any] = [
+        kSecClass: kSecClassGenericPassword,
+        kSecAttrService: "com.example.bank.device",
+        kSecAttrAccount: user,
+      ]
+      SecItemDelete(item as CFDictionary)
+
+      var new = item
+      new[kSecAttrAccessible] =
+        kSecAttrAccessibleWhenUnlocked
+      new[kSecAttrSynchronizable] = false
+      new[kSecValueData] = deviceKey
+      let status = SecItemAdd(new as CFDictionary, nil)
+      guard status == errSecSuccess else {
+        throw KeychainError(status: status)
+      }
+    }
+  bug: [10, 11]
+  why: "Items with this class move to a new phone with an encrypted backup. A class that ends in `ThisDeviceOnly` ties the item to the phone where it was saved. That's right for device keys and refresh tokens."
+  fix: |-
+      new[kSecAttrAccessible] =
+        kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+  fine:
+    - line: 12
+      why: "This keeps the item out of iCloud Keychain, and that's correct. A backup is another way to a new phone, and this line doesn't close it."
+    - line: 7
+      why: "`SecItemAdd` fails if the item exists, so the old one goes first. On the first run there's nothing to delete, and that's no problem."
+    - line: 3
+      why: "\"Generic password\" is the usual class for any small secret that isn't a certificate or a key object. It isn't limited to passwords."
+
+- id: token-for-the-photo-host
+  topic: mobile-security/login-on-mobile
+  language: dart
+  ask: "The app uses this client for our API and for product pictures. The company that hosts the pictures finds our users' access tokens in its logs. Tap the line that sends them there."
+  code: |
+    class ApiClient extends http.BaseClient {
+      ApiClient(this._inner, this._tokens);
+
+      final http.Client _inner;
+      final Tokens _tokens;
+
+      @override
+      Future<http.StreamedResponse> send(
+        http.BaseRequest request,
+      ) async {
+        final token = await _tokens.access();
+        request.headers['authorization'] =
+            'Bearer $token';
+        return _inner.send(request);
+      }
+    }
+  bug: [12, 13]
+  why: "The header goes on every request, whatever its address is. Whoever runs the other server can use the token until it ends. A token belongs to one address, so compare scheme and host before you attach it."
+  fix: |-
+        if (request.url.origin == 'https://api.example.com') {
+          request.headers['authorization'] = 'Bearer $token';
+        }
+  fine:
+    - line: 11
+      why: "Asking for the token each time is right. `access()` can renew it when it's about to end, and nobody keeps an old copy."
+    - line: 14
+      why: "It passes the request on to the real client, once. It doesn't know what is in the headers."
+    - line: 4
+      why: "Wrapping another client is the usual pattern in Dart. In a test, a fake one takes its place."
+
+- id: the-stranger-has-a-newer-one
+  topic: secure-delivery/dependencies-and-supply-chain
+  language: dockerfile
+  ask: "`requirements.txt` asks for `acme-auth~=2.4`. Our own index has 2.4.1. The image contains 2.99, which a stranger put on the public index. Tap the line that let it in."
+  code: |
+    FROM python:3.14-slim
+    WORKDIR /srv
+
+    # packages.example.com/own: only our own packages
+    COPY requirements.txt .
+    RUN pip install --no-cache-dir \
+        --extra-index-url \
+        https://packages.example.com/own \
+        -r requirements.txt
+
+    COPY app/ app/
+    RUN useradd --system shop
+    USER shop
+    CMD ["python", "-m", "app"]
+  bug: [7, 8]
+  why: "An extra index is added to the public one, and it gets no priority. Pip collects the versions from both and takes the highest that fits. With one index that decides by name, a stranger's `acme-auth` is never seen."
+  fix: |-
+        # /all: our packages, and a copy of the public
+        #   index for every other name
+        --index-url \
+        https://packages.example.com/all \
+  fine:
+    - line: 9
+      why: "The range is normal for a package of our own. Even an exact version wouldn't tell pip which index it has to come from."
+    - line: 13
+      why: "The program runs without root rights, and that's good. It limits what a bad package can do later, but doesn't keep it out."
+    - line: 6
+      why: "`--no-cache-dir` only makes the image smaller. It has no influence on where a package comes from."

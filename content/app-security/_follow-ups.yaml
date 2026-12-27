@@ -1,0 +1,496 @@
+# Follow-up questions: what an interviewer asks next, in order. Each one is an existing question of this
+# track, copied word for word. See docs/content-guide.md#follow-up-questions.
+- authorisation/object-level-access: "What is broken object-level authorisation, and how is it different from broken function-level authorisation?"
+  then:
+    - authorisation/object-level-access: "You have 80 endpoints. How do you make a missing ownership check hard to repeat?"
+    - authorisation/object-level-access: "How do object checks work in GraphQL, WebSockets and background jobs?"
+    - authorisation/object-level-access: "Why don't scanners and normal tests find broken object-level authorisation?"
+- login-and-identity/oauth-and-openid-connect: "Walk me through the authorisation code flow with PKCE."
+  then:
+    - login-and-identity/oauth-and-openid-connect: "What are state, nonce and the PKCE verifier for? Aren't they the same?"
+    - login-and-identity/oauth-and-openid-connect: "Why must an OAuth redirect address match exactly?"
+    - login-and-identity/oauth-and-openid-connect: "How do you test an OAuth integration before release?"
+- web-attacks-and-defences/injection: "Why do bound parameters stop SQL injection?"
+  then:
+    - web-attacks-and-defences/injection: "Users can sort a table by any column. How do you build that query safely?"
+    - web-attacks-and-defences/injection: "Your team uses an ORM everywhere. Where would you still look for injection?"
+    - web-attacks-and-defences/injection: "How do you prevent injection across 40 services and not only in one?"
+- mobile-security/reverse-engineering-and-tampering: "How do you protect an API key in a mobile app?"
+  then:
+    - mobile-security/reverse-engineering-and-tampering: "What does obfuscation protect, and is it worth turning on?"
+    - mobile-security/reverse-engineering-and-tampering: "Explain App Attest from the first launch to a protected request."
+    - mobile-security/reverse-engineering-and-tampering: "A key with a real cost is in version 4.2, used by 300,000 phones. What do you do?"
+- thinking-about-threats/threat-modelling: "Threat model this: a mobile app sends an order to an API, and a payment provider reports the result with a webhook."
+  then:
+    - thinking-about-threats/threat-modelling: "What are the limits of STRIDE, and what else do you use?"
+    - problem-solving/threat-model-exercises: "You found eight threats and can fix two before the launch. How do you choose, and what happens with the others?"
+    - api-security/graphql-grpc-and-webhooks: "How do you stop replay attacks on a webhook?"
+- login-and-identity/passwords-and-passkeys: "How do you store passwords, and why not SHA-256?"
+  then:
+    - login-and-identity/passwords-and-passkeys: "What is the difference between a salt and a pepper?"
+    - login-and-identity/passwords-and-passkeys: "You find a users table with unsalted MD5 hashes. What do you do?"
+    - login-and-identity/passwords-and-passkeys: "During a sale, login takes 8 seconds and the API pods are killed for memory. What is your first thought?"
+- web-attacks-and-defences/xss-and-content-security-policy: "What is XSS, and what are its types?"
+  then:
+    - web-attacks-and-defences/xss-and-content-security-policy: "Why do we encode on output and not when the data comes in?"
+    - web-attacks-and-defences/xss-and-content-security-policy: "Your session cookie is HttpOnly. Does XSS still matter?"
+    - web-attacks-and-defences/xss-and-content-security-policy: "How would you introduce CSP to a ten-year-old web shop?"
+- web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "Explain a CSRF attack and two ways to stop it."
+  then:
+    - web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "Walk me through the flags you'd set on a session cookie."
+    - web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "What is clickjacking, and why don't CSRF tokens stop it?"
+    - web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "Security wants a CSRF defence in 60 internal services within a month. How do you do it?"
+- mobile-security/storing-data-on-the-phone: "Where do you store a refresh token on iOS and on Android?"
+  then:
+    - mobile-security/storing-data-on-the-phone: "What is the difference between the iOS Keychain and the Android Keystore?"
+    - mobile-security/storing-data-on-the-phone: "What does a rooted or jailbroken phone change?"
+    - mobile-security/storing-data-on-the-phone: "Users report random sign-outs, mostly in the morning. How do you investigate?"
+- login-and-identity/jwt-in-depth: "Walk me through how your API checks an incoming JWT."
+  then:
+    - login-and-identity/jwt-in-depth: "Explain the JWT algorithm confusion attack. How do you prevent it?"
+    - login-and-identity/jwt-in-depth: "How do you rotate the signing key without logging anyone out?"
+    - login-and-identity/jwt-in-depth: "At 3 am every API starts to answer 401. No deployment happened. What do you check?"
+- login-and-identity/sessions-and-tokens: "Server sessions or tokens: which do you choose?"
+  then:
+    - login-and-identity/sessions-and-tokens: "Where should a web app keep its tokens?"
+    - login-and-identity/sessions-and-tokens: "What happens on the server when a user presses \"log out\"?"
+    - login-and-identity/sessions-and-tokens: "You run on Redis. What happens to logins when Redis goes down?"
+- design-cases/secure-design-framework: "How do you spend the 45 minutes of a security design round?"
+  then:
+    - design-cases/secure-design-framework: "How does a security design round differ from an ordinary system design round?"
+    - design-cases/secure-design-framework: "How do you decide which threats deserve time in an interview, and at work?"
+    - design-cases/secure-design-framework: "You have five minutes left and three topics open. What do you do?"
+- web-attacks-and-defences/ssrf-files-and-deserialisation: "What is SSRF, and why is it worse in the cloud?"
+  then:
+    - web-attacks-and-defences/ssrf-files-and-deserialisation: "You validate the URL and refuse private addresses. How can the check still fail?"
+    - web-attacks-and-defences/ssrf-files-and-deserialisation: "A partner wants webhooks to an address that they choose. How do you keep that safe?"
+    - web-attacks-and-defences/ssrf-files-and-deserialisation: "Your thumbnail service was taken over through a prepared video file. What should have limited the damage?"
+- cryptography/hashing-encryption-and-signatures: "What is the difference between hashing, encryption and signing?"
+  then:
+    - cryptography/hashing-encryption-and-signatures: "Why AES-GCM instead of AES-CBC?"
+    - cryptography/hashing-encryption-and-signatures: "HMAC or a digital signature: how do you decide?"
+    - cryptography/keys-and-envelope-encryption: "You have 200 million values encrypted with an old scheme, AES-CBC without a tag. How do you move to AES-GCM without downtime?"
+- mobile-security/network-security-and-pinning: "Would you use pinning in a banking app today?"
+  then:
+    - mobile-security/network-security-and-pinning: "Why is pinning an intermediate certificate no longer good advice?"
+    - mobile-security/network-security-and-pinning: "It's 00:10. All requests from your apps fail, the website works, and the servers show no errors. What do you do?"
+    - mobile-security/network-security-and-pinning: "You own the mobile platform for six app teams. How do you keep network security from getting worse?"
+- thinking-about-threats/secure-design-principles: "\"Never trust the client\": what does that mean for an app that your own team wrote?"
+  then:
+    - start-here/security-for-app-and-api-engineers: "Input validation: in the app, on the server, or both?"
+    - start-here/security-for-app-and-api-engineers: "Our API is only used by our own mobile app. Is that a protection?"
+    - mobile-security/reverse-engineering-and-tampering: "Your logs show \"integrity ok\" for 9,000 coupon redemptions from one night. How can that be?"
+- mobile-security/webviews-deep-links-and-ipc: "How do you secure deep links in a mobile app?"
+  then:
+    - mobile-security/webviews-deep-links-and-ipc: "How do Universal Links and App Links prove ownership, and what don't they prove?"
+    - mobile-security/webviews-deep-links-and-ipc: "A partner wants to open your app with a link that logs the user in automatically. What do you say?"
+    - mobile-security/webviews-deep-links-and-ipc: "A researcher reports that a link opens any website inside your app. How bad is it, and what do you do tonight?"
+- authorisation/roles-attributes-and-relationships: "Explain RBAC, ABAC and ReBAC with one example each."
+  then:
+    - authorisation/roles-attributes-and-relationships: "What is role explosion, and how do you get out of it?"
+    - authorisation/roles-attributes-and-relationships: "When would you introduce a policy engine such as OPA or Cedar, and when not?"
+    - authorisation/roles-attributes-and-relationships: "You inherit an app with `if user.is_admin` in 300 places. What is your plan?"
+- api-security/rate-limits-and-abuse: "How do you protect a login endpoint against password guessing?"
+  then:
+    - login-and-identity/passwords-and-passkeys: "What is credential stuffing, and why don't limits per IP address stop it?"
+    - api-security/rate-limits-and-abuse: "Should you limit by IP address or by user?"
+    - api-security/rate-limits-and-abuse: "At 02:00 the failure rate of logins is 20 times higher than normal, from 9,000 addresses. What do you do?"
+- secure-delivery/secure-code-review: "How do you review a pull request for security?"
+  then:
+    - secure-delivery/secure-code-review: "What do you look at first if you have only five minutes?"
+    - secure-delivery/secure-code-review: "What can a secure code review not find?"
+    - secure-delivery/secure-code-review: "How would you get twenty developers to do good security reviews, with no security team?"
+- secure-delivery/when-something-leaks: "A developer pushed an API key to a public repository. What do you do in the first hour?"
+  then:
+    - secure-delivery/when-something-leaks: "Why isn't it enough to remove the secret from the Git history?"
+    - secure-delivery/when-something-leaks: "How do you replace a key that production uses, without downtime?"
+    - secure-delivery/when-something-leaks: "What do you change after a leaked key, apart from telling people to be careful?"
+- secure-delivery/dependencies-and-supply-chain: "What is the difference between a vulnerable and a malicious package, and why does it matter?"
+  then:
+    - secure-delivery/dependencies-and-supply-chain: "What does a lock file protect you from, and what not?"
+    - secure-delivery/dependencies-and-supply-chain: "A bot updates packages automatically and merges when tests pass. Would you allow that?"
+    - secure-delivery/dependencies-and-supply-chain: "How would you bring order into dependencies across 40 repositories?"
+- web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "What does CORS do, and what doesn't it do?"
+  then:
+    - web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "What is the difference between an origin and a site?"
+    - web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "Review this: we moved the API from `app.example.com/api` to `api.example.com`. What changes for security?"
+    - web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "Our widget runs in iframes on customers' websites. In Safari, users can't stay signed in. What's going on?"
+- login-and-identity/sessions-and-tokens: "How does refresh token rotation detect a thief?"
+  then:
+    - login-and-identity/sessions-and-tokens: "After you shipped rotation, users on trains are logged out. What is happening?"
+    - login-and-identity/oauth-and-openid-connect: "What does DPoP do, and when is it worth the work?"
+    - login-and-identity/sessions-and-tokens: "Someone sells session cookies of your users. How do you react?"
+- cryptography/tls-and-certificates: "Walk me through a TLS 1.3 handshake."
+  then:
+    - cryptography/tls-and-certificates: "A certificate is public. Why can't an attacker copy ours and pretend to be us?"
+    - cryptography/tls-and-certificates: "Your service calls a partner. It works with curl on your laptop, but in the container you get \"unable to get local issuer certificate\". Where do you look?"
+    - cryptography/tls-and-certificates: "What would you do about post-quantum cryptography this year?"
+- login-and-identity/oauth-and-openid-connect: "A mobile app sends your backend a Google or Apple login. What exactly do you accept and check?"
+  then:
+    - start-here/security-words-in-plain-english: "What is the difference between an ID token and an access token?"
+    - login-and-identity/single-sign-on-and-saml: "How do you link an existing password account to an SSO login?"
+    - login-and-identity/oauth-and-openid-connect: "A partner's integration was hacked, and it held OAuth tokens of 300 of your customers. What do you do in the first hour, and what do you change later?"
+- web-attacks-and-defences/ssrf-files-and-deserialisation: "How do you design file uploads for a mobile app with large files?"
+  then:
+    - start-here/security-for-app-and-api-engineers: "Why isn't it enough to check the type of an uploaded file?"
+    - design-cases/design-a-file-sharing-service: "Why do user files need their own domain?"
+    - design-cases/design-a-file-sharing-service: "How do you make previews of files that may be hostile?"
+- authorisation/multi-tenant-isolation: "How do you isolate tenants in one shared database?"
+  then:
+    - authorisation/multi-tenant-isolation: "In which cases does Postgres row-level security not apply?"
+    - authorisation/multi-tenant-isolation: "When would you give a customer their own database?"
+    - authorisation/multi-tenant-isolation: "You find 60 tables without row-level security in a running product. How do you add it without an outage?"
+- cryptography/keys-and-envelope-encryption: "What is envelope encryption, and why would you use it?"
+  then:
+    - cryptography/keys-and-envelope-encryption: "The database is already encrypted at rest. Why encrypt single fields as well?"
+    - cryptography/keys-and-envelope-encryption: "How do you prevent someone from deleting a key by mistake or on purpose?"
+    - cryptography/keys-and-envelope-encryption: "The key service is slow or down for ten minutes. What happens to your system?"
+- api-security/api-keys-and-service-to-service: "A colleague says the service needs no login because it is internal. What do you answer?"
+  then:
+    - api-security/api-keys-and-service-to-service: "What is workload identity, and what problem does it solve?"
+    - api-security/api-keys-and-service-to-service: "How should a service pass on the user's identity when it calls another service?"
+    - api-security/api-keys-and-service-to-service: "Thirty services share one internal secret in a header. How do you move to real identities without stopping anything?"
+- mobile-security/login-on-mobile: "How do you prove to the server that the user approved a payment on their own phone?"
+  then:
+    - design-cases/design-login-for-a-banking-app: "Why isn't `biometricPrompt.onSuccess` or `evaluatePolicy` returning true enough?"
+    - design-cases/design-login-for-a-banking-app: "Passkey or a key bound to the device: which one do you choose for a bank?"
+    - design-cases/design-login-for-a-banking-app: "Malware on the customer's phone can read the screen and tap. What can you still do?"
+- login-and-identity/multi-factor-and-account-recovery: "Rank SMS codes, authenticator apps, push and passkeys."
+  then:
+    - login-and-identity/multi-factor-and-account-recovery: "An employee typed the code on a fake page. Why did MFA not help?"
+    - login-and-identity/multi-factor-and-account-recovery: "What is push fatigue, and how do you design against it?"
+    - login-and-identity/multi-factor-and-account-recovery: "You must bring MFA to 400,000 customers who never had it. How?"
+- thinking-about-threats/risk-and-severity: "You have a 9.3 in a build tool and a 5.3 in your public API. Which do you fix first?"
+  then:
+    - thinking-about-threats/risk-and-severity: "What are EPSS and KEV, and how do you use them?"
+    - thinking-about-threats/risk-and-severity: "What does a CVSS 4 base score contain, and what is missing from it?"
+    - thinking-about-threats/risk-and-severity: "How do you know that your way of prioritising works?"
+- secure-delivery/security-testing-tools: "What is the difference between SAST and DAST?"
+  then:
+    - secure-delivery/security-testing-tools: "How does taint analysis work, and why does it miss things?"
+    - secure-delivery/security-testing-tools: "When should a security check block a merge, and when not?"
+    - secure-delivery/security-testing-tools: "Six months after you introduced scanning, a serious injection reaches production. The scanner was on. What do you look at?"
+- api-security/errors-logs-and-data-exposure: "What must never be in a log, and what should be there?"
+  then:
+    - api-security/errors-logs-and-data-exposure: "How do you prevent secrets from reaching the logs?"
+    - api-security/errors-logs-and-data-exposure: "Developers want full request bodies in the logs to debug faster. Security says no. How do you decide?"
+    - api-security/errors-logs-and-data-exposure: "You find that access tokens were written to the logs for three weeks. What do you do?"
+- authorisation/object-level-access: "What is mass assignment, and what is its opposite direction?"
+  then:
+    - api-security/errors-logs-and-data-exposure: "The mobile team says that the API returns more fields than the app shows. Is that a security problem?"
+    - thinking-about-threats/the-owasp-lists: "Explain BOLA, BOPLA and BFLA with one example system."
+    - thinking-about-threats/the-owasp-lists: "Which risks from the OWASP API Security Top 10 would you check first in a new API, and why?"
+- mobile-security/reverse-engineering-and-tampering: "Would you block rooted or jailbroken phones?"
+  then:
+    - mobile-security/reverse-engineering-and-tampering: "How does Play Integrity differ from App Attest in daily use?"
+    - mobile-security/testing-a-mobile-app: "A pentest report for a recipe app rates \"no root detection\" as high. What do you do?"
+    - mobile-security/reverse-engineering-and-tampering: "Management wants to buy an app protection product for 60,000 a year. How do you decide?"
+- thinking-about-threats/the-owasp-lists: "What is the OWASP Top 10, and how do you use it?"
+  then:
+    - thinking-about-threats/the-owasp-lists: "What is the difference between the OWASP Top 10 and ASVS?"
+    - thinking-about-threats/the-owasp-lists: "What changed in the OWASP Top 10 between 2021 and 2025?"
+    - thinking-about-threats/the-owasp-lists: "A customer asks: \"Is your product OWASP compliant?\" What do you answer?"
+- senior-and-behavioural/senior-security-questions: "The release is tomorrow, and today you find that customers can open other customers' documents. What do you do?"
+  then:
+    - thinking-about-threats/risk-and-severity: "A product owner refuses to delay a release for a security fix. How do you handle it?"
+    - secure-delivery/pentests-bug-bounty-and-disclosure: "How do you make sure that a finding is really fixed?"
+    - senior-and-behavioural/senior-security-questions: "The same kind of hole has appeared for the third time this year. What do you do?"
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about a vulnerability that you found."
+  then:
+    - senior-and-behavioural/behavioural-questions-with-star: "Tell me about a security finding against your own code."
+    - senior-and-behavioural/behavioural-questions-with-star: "Tell me about a time when you convinced people to do security work although they had no time."
+    - senior-and-behavioural/senior-security-questions: "You find a serious hole in another team's service. They say it's not a problem. What do you do?"
+- authorisation/object-level-access: "Our ids are random UUIDs. Do we still need the check?"
+  then:
+    - authorisation/object-level-access: "How would you notice in production that someone is walking through other people's ids?"
+    - design-cases/design-a-file-sharing-service: "How long must a share link be, and how do you calculate it?"
+    - authorisation/object-level-access: "A document service gives out signed download links. Where is the authorisation?"
+- login-and-identity/jwt-in-depth: "Explain the JWT algorithm confusion attack. How do you prevent it?"
+  then:
+    - login-and-identity/jwt-in-depth: "When would you use HS256, and when a public key algorithm?"
+    - login-and-identity/jwt-in-depth: "What is the difference between a signed and an encrypted JWT, and does encryption make it safe?"
+    - login-and-identity/jwt-in-depth: "Your company has 25 services in four languages, each with its own JWT code. How do you make that safe?"
+- login-and-identity/oauth-and-openid-connect: "What are state, nonce and the PKCE verifier for? Aren't they the same?"
+  then:
+    - mobile-security/login-on-mobile: "Which attack does PKCE stop, and which one does it not stop?"
+    - login-and-identity/oauth-and-openid-connect: "A single-page app needs login. Where do the tokens live?"
+    - login-and-identity/oauth-and-openid-connect: "How do you test an OAuth integration before release?"
+- web-attacks-and-defences/xss-and-content-security-policy: "Is a React app safe from XSS?"
+  then:
+    - web-attacks-and-defences/xss-and-content-security-policy: "When is sanitising needed, and what do people get wrong?"
+    - web-attacks-and-defences/xss-and-content-security-policy: "Can there be XSS in a native mobile app?"
+    - web-attacks-and-defences/xss-and-content-security-policy: "A colleague wants to add a tag manager so that marketing can add scripts without a release. What do you say?"
+- thinking-about-threats/threat-modelling: "Explain STRIDE with an example for each letter."
+  then:
+    - thinking-about-threats/threat-modelling: "What is a trust boundary? Give three examples."
+    - thinking-about-threats/threat-modelling: "What are the limits of STRIDE, and what else do you use?"
+    - problem-solving/threat-model-exercises: "You have ten minutes to threat model a system you've never seen. How do you use them?"
+- mobile-security/storing-data-on-the-phone: "What does a rooted or jailbroken phone change?"
+  then:
+    - mobile-security/storing-data-on-the-phone: "Someone steals a locked phone. Can they read your app's data?"
+    - mobile-security/reverse-engineering-and-tampering: "Would you block rooted or jailbroken phones?"
+    - mobile-security/testing-a-mobile-app: "How do you find out what your app really stores on the phone?"
+- login-and-identity/sessions-and-tokens: "What happens on the server when a user presses \"log out\"?"
+  then:
+    - login-and-identity/sessions-and-tokens: "A user changes their password. What else must happen?"
+    - mobile-security/login-on-mobile: "What must happen when the user signs out, and what if there's no network?"
+    - login-and-identity/sessions-and-tokens: "How would you move a mobile app from 1-year JWTs to short tokens without logging everyone out?"
+- web-attacks-and-defences/injection: "Your team uses an ORM everywhere. Where would you still look for injection?"
+  then:
+    - web-attacks-and-defences/injection: "How can there be injection in MongoDB, when there's no query language to break out of?"
+    - web-attacks-and-defences/injection: "What is second-order injection, and how do you find it?"
+    - web-attacks-and-defences/injection: "You find a SQL injection hole that has been in production for two years. What happens next?"
+- thinking-about-threats/secure-design-principles: "What is the difference between \"deny by default\" and \"fail closed\"?"
+  then:
+    - thinking-about-threats/secure-design-principles: "Your permission service is down. Should the API let people in or keep them out?"
+    - thinking-about-threats/secure-design-principles: "How would you prove that a system really fails closed?"
+    - thinking-about-threats/secure-design-principles: "It's 3 am. An on-call engineer wants to switch off the permission check because customers can't log in. You get the call. What do you say?"
+- web-attacks-and-defences/ssrf-files-and-deserialisation: "You validate the URL and refuse private addresses. How can the check still fail?"
+  then:
+    - web-attacks-and-defences/ssrf-files-and-deserialisation: "Your PDF export takes HTML from a template. Which attacks would you check?"
+    - api-security/graphql-grpc-and-webhooks: "Your product lets customers enter a URL for webhooks. What are the risks?"
+    - web-attacks-and-defences/ssrf-files-and-deserialisation: "What is path traversal, and why isn't removing `../` enough?"
+- mobile-security/webviews-deep-links-and-ipc: "What can go wrong with a WebView that has a JavaScript bridge?"
+  then:
+    - mobile-security/webviews-deep-links-and-ipc: "Why is `addJavascriptInterface` considered weak, and what replaces it?"
+    - mobile-security/webviews-deep-links-and-ipc: "What is wrong with this check: `url.startsWith(\"https://shop.example\")`?"
+    - mobile-security/webviews-deep-links-and-ipc: "You take over an app with 40 bridge methods used by 12 web teams. What do you do in the first month?"
+- login-and-identity/passwords-and-passkeys: "What is credential stuffing, and why don't limits per IP address stop it?"
+  then:
+    - login-and-identity/passwords-and-passkeys: "Which password rules would you set for a new consumer app today?"
+    - login-and-identity/passwords-and-passkeys: "A user signs in with a passkey, but attackers still take accounts over. Where do you look?"
+    - login-and-identity/passwords-and-passkeys: "How would you roll out passkeys to five million existing users?"
+- cryptography/hashing-encryption-and-signatures: "What is a nonce, and what happens if you use it twice?"
+  then:
+    - cryptography/hashing-encryption-and-signatures: "How do you encrypt a 4 GB video on a phone?"
+    - cryptography/hashing-encryption-and-signatures: "Your team shares one crypto helper across iOS, Android and backend. How do you keep it safe over the years?"
+- authorisation/roles-attributes-and-relationships: "Where should an authorisation check live: gateway, middleware, service or database?"
+  then:
+    - thinking-about-threats/secure-design-principles: "What is complete mediation, and how does caching work against it?"
+    - authorisation/roles-attributes-and-relationships: "How do you test authorisation rules?"
+    - authorisation/roles-attributes-and-relationships: "The policy service is down for four minutes. What should happen?"
+- login-and-identity/jwt-in-depth: "Your API accepts JWT access tokens. A user is blocked: how long can they still call it, and how do you shorten that?"
+  then:
+    - login-and-identity/jwt-in-depth: "Should a user's permissions be inside the JWT?"
+    - login-and-identity/sessions-and-tokens: "How would you move a mobile app from 1-year JWTs to short tokens without logging everyone out?"
+    - login-and-identity/jwt-in-depth: "When would you advise a team not to use JWTs?"
+- api-security/graphql-grpc-and-webhooks: "What is a webhook, and why does it need a signature?"
+  then:
+    - api-security/graphql-grpc-and-webhooks: "How do you stop replay attacks on a webhook?"
+    - cryptography/hashing-encryption-and-signatures: "HMAC or a digital signature: how do you decide?"
+    - api-security/graphql-grpc-and-webhooks: "A partner changes their webhook secret, and at 03:00 all deliveries fail with 401. What do you do, and how do you prevent it?"
+- secure-delivery/when-something-leaks: "A user reports that they can see another customer's orders. Lead the first two hours."
+  then:
+    - secure-delivery/when-something-leaks: "What do you need in your logs so that you can answer \"whose data was read?\" later?"
+    - secure-delivery/when-something-leaks: "How do you decide between keeping the service up and closing it during a security incident?"
+    - secure-delivery/when-something-leaks: "What should an engineer know about the 72 hours in the GDPR?"
+- mobile-security/login-on-mobile: "Why shouldn't an app show the login page in a web view?"
+  then:
+    - mobile-security/login-on-mobile: "How do passkeys work in a native app, and what usually breaks?"
+    - mobile-security/login-on-mobile: "The design team wants a native login screen instead of the browser. How do you decide?"
+- web-attacks-and-defences/xss-and-content-security-policy: "Your session cookie is HttpOnly. Does XSS still matter?"
+  then:
+    - login-and-identity/sessions-and-tokens: "Where should a web app keep its tokens?"
+    - web-attacks-and-defences/xss-and-content-security-policy: "What is a CSP nonce, and what must be true for it to protect you?"
+    - login-and-identity/sessions-and-tokens: "Someone sells session cookies of your users. How do you react?"
+- mobile-security/network-security-and-pinning: "A user installs a root certificate on their phone. What happens to your app on iOS and on Android?"
+  then:
+    - mobile-security/network-security-and-pinning: "A tester reports \"traffic can be intercepted\" and shows your requests in a proxy. Is that a finding?"
+    - mobile-security/network-security-and-pinning: "What does TLS protect in a mobile app, and what doesn't it protect?"
+    - cryptography/tls-and-certificates: "Customers in one company report that your app can't connect. At home it works. What's happening, and what do you offer?"
+- design-cases/secure-design-framework: "The interviewer says: \"Assume the attacker already has a valid login.\" What changes?"
+  then:
+    - design-cases/secure-design-framework: "What does \"blast radius\" mean, and how do you make it smaller?"
+    - design-cases/secure-design-framework: "How do you bring detection into a design without turning it into a logging lecture?"
+    - design-cases/design-a-file-sharing-service: "A teacher's account is taken over. What stops the attacker from taking everything in an hour?"
+- mobile-security/storing-data-on-the-phone: "How do you make sure sign-out really removes the user's data?"
+  then:
+    - mobile-security/storing-data-on-the-phone: "What happens to your stored secrets when the user gets a new phone?"
+    - mobile-security/login-on-mobile: "How do you design sign-in for tablets that are shared between shifts?"
+    - mobile-security/testing-a-mobile-app: "How do you find out what your app really stores on the phone?"
+- api-security/api-keys-and-service-to-service: "What is an API key, and how is it different from a user's access token?"
+  then:
+    - api-security/api-keys-and-service-to-service: "How do you store API keys in the database, and why not with bcrypt?"
+    - api-security/api-keys-and-service-to-service: "How do you change a partner's API key without an outage?"
+    - api-security/api-keys-and-service-to-service: "A customer's live key for your API appears in a public repository. What do you do in the first hour?"
+- mobile-security/reverse-engineering-and-tampering: "Explain App Attest from the first launch to a protected request."
+  then:
+    - mobile-security/reverse-engineering-and-tampering: "Your logs show \"integrity ok\" for 9,000 coupon redemptions from one night. How can that be?"
+    - mobile-security/reverse-engineering-and-tampering: "How does Play Integrity differ from App Attest in daily use?"
+    - mobile-security/reverse-engineering-and-tampering: "How would you design attestation so that an outage at Apple or Google doesn't stop your business?"
+- web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "Walk me through the flags you'd set on a session cookie."
+  then:
+    - web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "Users report that they're signed out when they come from a link in our newsletter. Why?"
+    - web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "Our widget runs in iframes on customers' websites. In Safari, users can't stay signed in. What's going on?"
+    - web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "A user's email address was changed, and they say they didn't do it. How do you find out whether it was CSRF?"
+- cryptography/tls-and-certificates: "A certificate is public. Why can't an attacker copy ours and pretend to be us?"
+  then:
+    - cryptography/tls-and-certificates: "What is Certificate Transparency, and what do you do with it?"
+    - api-security/api-keys-and-service-to-service: "What does mutual TLS prove, and what doesn't it prove?"
+    - cryptography/tls-and-certificates: "A security scan demands that you switch off TLS 1.2. Do you do it?"
+- api-security/rate-limits-and-abuse: "Finance reports a text message bill five times higher than normal. How do you find out what happened, and what do you change?"
+  then:
+    - api-security/rate-limits-and-abuse: "What is rate limiting, and why is it a security topic?"
+    - api-security/rate-limits-and-abuse: "How do you introduce a new limit on an API that thousands of partners already use?"
+    - api-security/rate-limits-and-abuse: "Bots book all free appointments at a clinic within seconds and people resell them. How would you design against it?"
+- secure-delivery/dependencies-and-supply-chain: "A product manager wants a new analytics SDK in the app by Friday. What do you check?"
+  then:
+    - secure-delivery/dependencies-and-supply-chain: "How does supply-chain risk differ between a mobile app and a backend?"
+    - mobile-security/testing-a-mobile-app: "How do you make sure that the store's privacy form is true?"
+    - secure-delivery/dependencies-and-supply-chain: "How do you decide whether to add a new library?"
+- login-and-identity/oauth-and-openid-connect: "What is the difference between OAuth 2.0 and OpenID Connect?"
+  then:
+    - login-and-identity/single-sign-on-and-saml: "SAML or OpenID Connect: how do they differ, and what would you offer?"
+    - login-and-identity/oauth-and-openid-connect: "Which OAuth flow do you use for a TV app, a nightly job, a website and a mobile app?"
+    - login-and-identity/oauth-and-openid-connect: "Walk me through the authorisation code flow with PKCE."
+- secure-delivery/dependencies-and-supply-chain: "What does a lock file protect you from, and what not?"
+  then:
+    - secure-delivery/dependencies-and-supply-chain: "How do you decide whether to add a new library?"
+    - secure-delivery/dependencies-and-supply-chain: "What is an SBOM, and when did you last need one?"
+    - secure-delivery/dependencies-and-supply-chain: "A bot updates packages automatically and merges when tests pass. Would you allow that?"
+- authorisation/object-level-access: "Would you return 403 or 404 for an object the user may not access?"
+  then:
+    - api-security/errors-logs-and-data-exposure: "How can an API reveal who has an account, even with good error messages?"
+    - api-security/errors-logs-and-data-exposure: "What should an API return when something goes wrong?"
+- authorisation/multi-tenant-isolation: "A customer sees another customer's data for one page view, then it's gone. Where do you look?"
+  then:
+    - authorisation/multi-tenant-isolation: "How do background jobs keep the tenant?"
+    - design-cases/design-a-multi-tenant-saas: "A bug showed company B's shifts to company A for two hours. What are your first steps?"
+    - authorisation/multi-tenant-isolation: "A large customer asks: \"How do you prove that others can't see our data?\" What do you show?"
+- mobile-security/webviews-deep-links-and-ipc: "What is an exported component on Android, and how do you decide whether one should exist?"
+  then:
+    - mobile-security/webviews-deep-links-and-ipc: "Explain intent redirection and why it's dangerous."
+    - mobile-security/webviews-deep-links-and-ipc: "How do you share a login between your app and its share extension on iOS?"
+    - mobile-security/webviews-deep-links-and-ipc: "Which mistakes do you see in Flutter and React Native that native teams make less often?"
+- login-and-identity/passwords-and-passkeys: "Explain to a product manager what a passkey is."
+  then:
+    - login-and-identity/passwords-and-passkeys: "What exactly does the server check when a passkey answer arrives?"
+    - login-and-identity/passwords-and-passkeys: "Is one passkey enough for multi-factor login?"
+    - login-and-identity/multi-factor-and-account-recovery: "A user lost their phone and has no recovery codes. What does your product do?"
+- mobile-security/testing-a-mobile-app: "How would you check the security of your own app before a release?"
+  then:
+    - mobile-security/testing-a-mobile-app: "What is the difference between static and dynamic testing of a mobile app? Give one bug for each."
+    - mobile-security/testing-a-mobile-app: "Your app uses pinning. How do you test the traffic?"
+    - mobile-security/testing-a-mobile-app: "An outside test starts on Monday, ten days, and it's expensive. How do you prepare so that you get your money's worth?"
+- web-attacks-and-defences/injection: "Users can sort a table by any column. How do you build that query safely?"
+  then:
+    - web-attacks-and-defences/injection: "The API shows only \"something went wrong\". Is a SQL injection hole then still dangerous?"
+    - web-attacks-and-defences/injection: "What is second-order injection, and how do you find it?"
+    - web-attacks-and-defences/injection: "Would you put a web application firewall in front of a legacy app with known injection holes?"
+- authorisation/roles-attributes-and-relationships: "How do you test authorisation rules?"
+  then:
+    - secure-delivery/security-testing-tools: "How do you test authorisation automatically, if scanners can't do it?"
+    - authorisation/roles-attributes-and-relationships: "How do you let support staff access customer data safely?"
+    - authorisation/roles-attributes-and-relationships: "An auditor asks who could read a certain patient record in March. Can you answer?"
+- authorisation/object-level-access: "How would you notice in production that someone is walking through other people's ids?"
+  then:
+    - secure-delivery/when-something-leaks: "What do you need in your logs so that you can answer \"whose data was read?\" later?"
+    - authorisation/object-level-access: "How do object checks work in GraphQL, WebSockets and background jobs?"
+    - api-security/rate-limits-and-abuse: "A competitor copies your whole product catalogue every night. What do you do?"
+- web-attacks-and-defences/ssrf-files-and-deserialisation: "What is unsafe deserialisation, and how do you get rid of it in an old Java system?"
+  then:
+    - web-attacks-and-defences/ssrf-files-and-deserialisation: "What is XXE, and where does XML still appear in a modern product?"
+    - web-attacks-and-defences/ssrf-files-and-deserialisation: "You learn that a critical remote-code hole in your web framework was published last night. It needs no login. What do you do?"
+- api-security/rate-limits-and-abuse: "An endpoint calls a paid model API. How do you limit it?"
+  then:
+    - api-security/rate-limits-and-abuse: "Redis, which holds your rate limits, gets slow but doesn't fail. What happens, and how did you prepare?"
+    - api-security/graphql-grpc-and-webhooks: "Why is rate limiting harder for GraphQL than for REST?"
+    - api-security/rate-limits-and-abuse: "What is rate limiting, and why is it a security topic?"
+- thinking-about-threats/secure-design-principles: "What is least privilege? Give an example from an API you could build."
+  then:
+    - thinking-about-threats/secure-design-principles: "What does defence in depth mean, and when is another layer a waste?"
+    - thinking-about-threats/secure-design-principles: "Two principles disagree. Give an example and how you'd decide."
+    - design-cases/design-a-payments-api: "How do you protect the books from your own engineers?"
+- design-cases/design-a-multi-tenant-saas: "Where does the tenant id come from, and where does it have to go?"
+  then:
+    - design-cases/design-a-multi-tenant-saas: "How do you make sure that a new endpoint can't forget the filter?"
+    - authorisation/multi-tenant-isolation: "How do background jobs keep the tenant?"
+    - design-cases/design-a-multi-tenant-saas: "A partner's app is connected to 600 of your customers, and the partner gets hacked. What does your design do?"
+- cryptography/keys-and-envelope-encryption: "What does rotating a KMS key do, and what doesn't it do?"
+  then:
+    - cryptography/keys-and-envelope-encryption: "A data key was printed in a log. What do you do on the first day?"
+    - cryptography/keys-and-envelope-encryption: "Can you delete a user's data by deleting their key?"
+    - cryptography/keys-and-envelope-encryption: "You have 200 million values encrypted with an old scheme, AES-CBC without a tag. How do you move to AES-GCM without downtime?"
+- login-and-identity/multi-factor-and-account-recovery: "A user lost their phone and has no recovery codes. What does your product do?"
+  then:
+    - login-and-identity/multi-factor-and-account-recovery: "How do you protect the support desk against callers who pretend to be the customer?"
+    - login-and-identity/multi-factor-and-account-recovery: "How would you add \"remember this device\" without weakening MFA?"
+    - login-and-identity/multi-factor-and-account-recovery: "At 2 am an alert says that MFA was reset for 60 accounts in one hour. What do you do?"
+- secure-delivery/secure-code-review: "A scanner reports nothing on a change. Can you skip the security review?"
+  then:
+    - secure-delivery/secure-code-review: "How do you write a review comment about a security problem without starting a fight?"
+    - secure-delivery/secure-code-review: "Half of the code is now written with AI assistants. What changes in your reviews?"
+    - secure-delivery/secure-code-review: "Somebody opens a 2,400-line pull request called \"refactor, no functional change\", with a deadline tomorrow. What do you do?"
+- login-and-identity/single-sign-on-and-saml: "A customer's administrator can create any user in their identity provider. How do you stop them from logging in as another customer's user?"
+  then:
+    - login-and-identity/single-sign-on-and-saml: "How do you link an existing password account to an SSO login?"
+    - login-and-identity/single-sign-on-and-saml: "What is SCIM, and why isn't SSO enough?"
+    - login-and-identity/single-sign-on-and-saml: "How fast should a fired employee lose access, and how would you reach that?"
+- cryptography/hashing-encryption-and-signatures: "A privacy document says that phone numbers are anonymised because we store only their SHA-256. Do you agree?"
+  then:
+    - cryptography/keys-and-envelope-encryption: "How do you look up a user by e-mail if the column is encrypted?"
+    - login-and-identity/passwords-and-passkeys: "What is the difference between a salt and a pepper?"
+    - start-here/security-words-in-plain-english: "What is the difference between encoding, encryption and hashing?"
+- secure-delivery/when-something-leaks: "There's a critical hole in a framework you use, and an exploit is public. You've patched. Are you done?"
+  then:
+    - secure-delivery/dependencies-and-supply-chain: "What is an SBOM, and when did you last need one?"
+    - web-attacks-and-defences/ssrf-files-and-deserialisation: "Your thumbnail service was taken over through a prepared video file. What should have limited the damage?"
+    - secure-delivery/dependencies-and-supply-chain: "How do you handle a vulnerable transitive dependency when the direct one has no update?"
+- web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "What is the difference between an origin and a site?"
+  then:
+    - web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "What does CORS do, and what doesn't it do?"
+    - web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "Review this: we moved the API from `app.example.com/api` to `api.example.com`. What changes for security?"
+    - design-cases/design-a-file-sharing-service: "Why do user files need their own domain?"
+- web-attacks-and-defences/xss-and-content-security-policy: "What is a CSP nonce, and what must be true for it to protect you?"
+  then:
+    - web-attacks-and-defences/xss-and-content-security-policy: "How would you introduce CSP to a ten-year-old web shop?"
+    - web-attacks-and-defences/xss-and-content-security-policy: "A colleague wants to add a tag manager so that marketing can add scripts without a release. What do you say?"
+    - web-attacks-and-defences/xss-and-content-security-policy: "Ten minutes after a release, CSP reports jump from 50 to 40,000 an hour. What do you do?"
+- senior-and-behavioural/senior-security-questions: "A product owner says: \"I accept the risk.\" What do you do with that?"
+  then:
+    - thinking-about-threats/risk-and-severity: "When is it right to accept a risk, and who decides?"
+    - start-here/security-words-in-plain-english: "How do you explain a serious finding to a manager who isn't technical?"
+    - senior-and-behavioural/senior-security-questions: "When is less security the right decision?"
+- problem-solving/threat-model-exercises: "How do you judge whether a short code, such as six digits, is strong enough?"
+  then:
+    - start-here/security-words-in-plain-english: "Is a six-digit code from an app as good as a passkey?"
+    - api-security/rate-limits-and-abuse: "How do you protect a login endpoint against password guessing?"
+    - design-cases/design-a-file-sharing-service: "How long must a share link be, and how do you calculate it?"
+- login-and-identity/oauth-and-openid-connect: "Why must an OAuth redirect address match exactly?"
+  then:
+    - mobile-security/webviews-deep-links-and-ipc: "How do Universal Links and App Links prove ownership, and what don't they prove?"
+    - login-and-identity/oauth-and-openid-connect: "A partner's integration was hacked, and it held OAuth tokens of 300 of your customers. What do you do in the first hour, and what do you change later?"
+- mobile-security/network-security-and-pinning: "It's 00:10. All requests from your apps fail, the website works, and the servers show no errors. What do you do?"
+  then:
+    - mobile-security/network-security-and-pinning: "How would you use client certificates (mTLS) in a consumer app?"
+    - mobile-security/network-security-and-pinning: "Why is pinning an intermediate certificate no longer good advice?"
+    - mobile-security/network-security-and-pinning: "A partner wants us to encrypt the request body on top of TLS. What do you answer?"
+- thinking-about-threats/threat-modelling: "A team says it has no time for threat modelling. What do you do?"
+  then:
+    - thinking-about-threats/threat-modelling: "What is threat modelling, in plain words?"
+    - thinking-about-threats/threat-modelling: "How would you run threat modelling across 40 teams with two security engineers?"
+    - thinking-about-threats/threat-modelling: "An attacker used a path that your threat model had missed. How do you handle it, and what changes?"
+- mobile-security/storing-data-on-the-phone: "When would you encrypt the local database, and where does the key come from?"
+  then:
+    - mobile-security/storing-data-on-the-phone: "Someone steals a locked phone. Can they read your app's data?"
+    - mobile-security/storing-data-on-the-phone: "As a lead, how do you keep eight teams from storing secrets badly?"
+- senior-and-behavioural/senior-security-questions: "You inherit a list of 2,400 open findings. How do you start?"
+  then:
+    - secure-delivery/dependencies-and-supply-chain: "The scanner reports 90 vulnerable dependencies. How do you handle it?"
+    - senior-and-behavioural/senior-security-questions: "How do you measure whether security is getting better?"
+    - senior-and-behavioural/senior-security-questions: "You're the first security person in a company with 60 developers. What do you do in the first 90 days?"
+- secure-delivery/pentests-bug-bounty-and-disclosure: "A stranger e-mails you: \"I found a serious vulnerability in your API.\" What do you do?"
+  then:
+    - secure-delivery/pentests-bug-bounty-and-disclosure: "What does coordinated disclosure mean, and how do you agree on a date?"
+    - thinking-about-threats/risk-and-severity: "A researcher scores a finding 9.1. Your developer says 4.0. How do you settle it?"
+    - secure-delivery/pentests-bug-bounty-and-disclosure: "Should our company start a bug bounty programme?"
+- start-here/security-for-app-and-api-engineers: "What is the difference between authentication and authorisation?"
+  then:
+    - start-here/security-words-in-plain-english: "What is the difference between a role, a permission and an OAuth scope?"
+    - thinking-about-threats/secure-design-principles: "What is complete mediation, and how does caching work against it?"
+    - authorisation/roles-attributes-and-relationships: "How do you let support staff access customer data safely?"
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about a security mistake that you made yourself."
+  then:
+    - senior-and-behavioural/behavioural-questions-with-star: "Tell me about a time when you accepted less security than you wanted."
+    - senior-and-behavioural/behavioural-questions-with-star: "Tell me about a time when something secret leaked."
+    - senior-and-behavioural/behavioural-questions-with-star: "Tell me about a time when you raised an alarm and were wrong."

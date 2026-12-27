@@ -9,6 +9,7 @@ const BADGE_TEXT: Record<string, string> = {
   'system-design': '◇',
   python: 'Py',
   devops: '∞',
+  'app-security': '•••',
   'ai-engineering': 'AI',
 };
 

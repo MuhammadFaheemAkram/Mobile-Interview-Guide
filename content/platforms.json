@@ -62,5 +62,13 @@
     "tagline": "Linux, networking, containers, CI/CD, Kubernetes, Terraform, AWS, observability and keeping systems alive",
     "accent": "#E11D74",
     "status": "ready"
+  },
+  {
+    "id": "app-security",
+    "name": "App & API Security",
+    "group": "Security",
+    "tagline": "Threat models, web attacks and defences, login, OAuth, access checks, API and mobile security, cryptography, reviews and secure design",
+    "accent": "#CA8A04",
+    "status": "ready"
   }
 ]

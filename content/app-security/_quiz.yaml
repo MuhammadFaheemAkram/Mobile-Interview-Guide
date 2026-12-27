@@ -1,0 +1,1867 @@
+# The quick quiz and the checklists of the spoken drill, one entry for each question of _must-know.yaml.
+# See "Quiz questions and checklists" in docs/content-guide.md.
+- start-here/security-for-app-and-api-engineers: "What is the difference between authentication and authorisation?"
+  points:
+    - "Authentication answers \"who are you?\", authorisation \"may you do this, to this object, now?\""
+    - "Authentication happens once per request, in one shared place"
+    - "Authorisation depends on the object, so no shared place can do it for everyone"
+    - "The typical hole: the token is checked, then the handler loads any id from the address"
+    - "`401` means \"I don't know you\", `403` means \"I know you, and the answer is no\""
+  ask: "After ten minutes in the background, the app calls the API with an expired access token. The API answers, and the app must know that it should get a new token. Which status fits?"
+  right:
+    text: "`401`, because the API no longer knows who is calling"
+    why: "An expired token proves nothing any more. The app gets a new token and repeats the call."
+  wrong:
+    - text: "`403`, because the API knows the user but refuses the call"
+      why: "`403` is for a caller who is known and may not do this. A new token wouldn't help there, so the app shouldn't try to get one."
+    - text: "`400`, because the request carries a value that isn't valid"
+      why: "`400` says that the request itself is badly formed. This one is fine, only the proof of identity is too old."
+    - text: "`419`, because it's the status for an expired login"
+      why: "Laravel uses `419` for an expired form token, but it isn't a registered HTTP status. Clients and libraries expect `401`."
+
+- thinking-about-threats/threat-modelling: "Explain STRIDE with an example for each letter."
+  points:
+    - "Six kinds of threat, used as a list so that none is forgotten"
+    - "Spoofing and tampering, each with an example, such as a guessed PIN and a changed date"
+    - "Repudiation and information disclosure: no record of who did it, and reading others' data"
+    - "Denial of service and elevation of privilege, each with an example"
+    - "Walks through the arrows of the drawing and asks all six, without arguing about the letter"
+  ask: "Support agents each have their own login, and they are allowed to give refunds. The system stores the amount and the date, but not the agent. Which part of STRIDE finds this gap?"
+  right:
+    text: "Repudiation: an agent can deny a refund, and we can't prove it"
+    why: "Repudiation is about proof of actions. The repair is a record of who did what, which the agents can't change."
+  wrong:
+    - text: "Elevation of privilege: an agent does something for managers only"
+      why: "The agents may give refunds, so nobody gets more rights than planned. What's missing is the trace."
+    - text: "Tampering: somebody changes the amount of a refund on its way"
+      why: "Tampering is about data that is changed without permission. Here the data is correct, but a part of it was never written."
+    - text: "Spoofing: somebody acts under the name of another agent"
+      why: "Each agent has their own login, so the system knew who it was at that moment. It just didn't keep the name."
+
+- thinking-about-threats/threat-modelling: "Threat model this: a mobile app sends an order to an API, and a payment provider reports the result with a webhook."
+  points:
+    - "Starts with what would hurt: goods without payment, other people's orders, card data"
+    - "App to API: prices from the server, the user from the token, the owner in every query"
+    - "Card data goes straight to the provider, so we never hold it"
+    - "Webhook: signature over the raw body, no old events, compares the amount, safe to repeat"
+    - "Looks inside too: who can refund, with a limit and a log, and bots that reserve stock"
+  ask: "A tester paid 1 euro and got an order worth 900 euros. The webhook about it was real, new and correctly signed, and it named the right order. What did our handler forget?"
+  right:
+    text: "To compare the paid amount and currency with our own order"
+    why: "The signature proves that the provider sent the event. It doesn't say that the payment covers what we are about to ship."
+  wrong:
+    - text: "To check the signature over the raw body, before parsing"
+      why: "That's an important rule, and it stops forged events. This event wasn't forged, so the check passes."
+    - text: "To store the event id, so that an event counts only once"
+      why: "That stops a second delivery of the same event from changing something twice. Here one event was enough."
+    - text: "To accept calls only from the provider's addresses"
+      why: "The event did come from the provider. An address list says who is calling, not whether the numbers fit."
+
+- thinking-about-threats/threat-modelling: "A team says it has no time for threat modelling. What do you do?"
+  points:
+    - "Offers one hour on the feature that worries them most, not on the whole system"
+    - "They draw, I ask, and we leave with at most five tickets, each with an owner"
+    - "No ceremony: a drawing, a short list in their repository, tests named after the threats"
+    - "If they refuse and it's payments or health data, asks the manager for a place in the design review"
+    - "Lets a low-risk internal page go"
+
+- thinking-about-threats/secure-design-principles: "What is least privilege? Give an example from an API you could build."
+  points:
+    - "Every person, service and key gets only the rights its job needs, only as long as needed"
+    - "It limits the damage after a break-in, and doesn't prevent the break-in"
+    - "Example: the API's database user can read and insert orders, but can't drop tables"
+    - "Rights live in code next to the feature, are reviewed with it, and unused ones are removed"
+    - "The test question: if this key is public tonight, what can a stranger do with it?"
+  ask: "Your API runs its database migrations when it starts, so its database user may change and drop tables. What do you change?"
+  right:
+    text: "Run the migrations in the deploy job, with a database user of their own"
+    why: "The API then runs with a user that can only read and write rows. If someone gets in through the API, the tables stay."
+  wrong:
+    - text: "Keep the user, and use bound parameters so that nobody can send a `DROP`"
+      why: "Bound parameters are needed anyway. But least privilege asks what happens when one place forgets them, or the password leaks."
+    - text: "Keep the user, and take the right away in code once the migrations are done"
+      why: "The owner of a table can always drop it. In Postgres, no `REVOKE` takes that away. An intruder with the same password has this right too."
+    - text: "Keep the user, and change its password automatically after each release"
+      why: "A new password shortens the life of a leaked one. An intruder inside the running API still has every right."
+
+- thinking-about-threats/secure-design-principles: "What is the difference between \"deny by default\" and \"fail closed\"?"
+  points:
+    - "Deny by default: nobody wrote a rule, so the answer is no"
+    - "Fail closed: the rule exists, but the check broke, so the answer is no"
+    - "A system can have one without the other, such as a `catch` that returns true"
+    - "Test for the first: list all routes and fail if one has no rule"
+    - "Test for the second: let the permission service time out and expect a refusal"
+  ask: "For ten minutes the permission service was slow, and normal users could open admin pages. Every route has a rule, and a route without one answers `403`. What was missing?"
+  right:
+    text: "Failing closed: a check that breaks must end in a refusal"
+    why: "Somewhere a timeout was treated as a yes, typically in a `catch`. If we don't know the answer, the answer is no."
+  wrong:
+    - text: "Deny by default: a request without a clear rule must end in a refusal"
+      why: "The API has that already: no rule means `403`. These routes had a rule, but nobody could evaluate it."
+    - text: "Least privilege: normal users had more rights than their work needs"
+      why: "Their rights were correct before and after. For ten minutes, nobody looked at them."
+    - text: "A longer timeout: a slow answer must still be read before the page opens"
+      why: "It makes the case rarer, but doesn't decide it. When the service is really down, the pages open again."
+
+- thinking-about-threats/secure-design-principles: "\"Never trust the client\": what does that mean for an app that your own team wrote?"
+  points:
+    - "The server treats a request from our app like one from a stranger"
+    - "The device belongs to somebody else, who can change the app or skip it"
+    - "Wishes come from the client: which product, how many, which address"
+    - "Facts come from the server: price, user, role, coupon, payment"
+    - "Checks in the app are for comfort, and attestation doesn't replace the check on the server"
+  ask: "Our app sends an order with a `total` field, and the server charges that total. A tester changed it and paid 5 euros for a 90 euro jacket. What ends this problem?"
+  right:
+    text: "The server works out the total from its own prices"
+    why: "The price is a fact, so it must come from the server. The app may only say which product and how many."
+  wrong:
+    - text: "The app signs the total, so that the server notices a change"
+      why: "The signing key would be in the app, and the app is on the tester's phone. Whoever controls the app can sign any total."
+    - text: "The API asks for app attestation, so that only our real app can order"
+      why: "It makes cheating harder and helps against bots. But a real app can be changed while it runs, and the server would still trust the number."
+    - text: "The app uses certificate pinning, so that nobody can change the traffic"
+      why: "Pinning protects the user from others on the network. The owner of the phone can switch it off in the app."
+
+- thinking-about-threats/the-owasp-lists: "What is the OWASP Top 10, and how do you use it?"
+  points:
+    - "The ten most important groups of risks in web applications, from a non-profit community"
+    - "The current edition is from 2025, with broken access control first"
+    - "Uses it for awareness, as a shared language, and as a check after a threat model"
+    - "It isn't a test plan: the groups are wide, and the order is an average over other applications"
+    - "For requirements that can be checked, takes ASVS"
+  ask: "A customer wants a list of security requirements for your web API, where each line can be tested and answered with yes or no. Which document do you start from?"
+  right:
+    text: "OWASP ASVS, with the chapters that fit the product"
+    why: "ASVS is written as requirements that can be checked. The Top 10 lists are written to make people aware."
+  wrong:
+    - text: "The OWASP Top 10 of 2025, as the newest general list"
+      why: "Its ten groups are wide on purpose. \"Broken access control\" isn't a sentence that you can answer with yes or no."
+    - text: "The OWASP API Security Top 10, since the product is an API"
+      why: "It fits APIs better, but it's still a list of risks. It tells you where things go wrong, not when you are done."
+    - text: "OWASP MASVS, since it's the standard for verification"
+      why: "It has the right form, but it's written for mobile apps. For web applications and APIs, the standard is ASVS."
+
+- thinking-about-threats/risk-and-severity: "You have a 9.3 in a build tool and a 5.3 in your public API. Which do you fix first?"
+  points:
+    - "Probably the 5.3, but checks the facts before saying it"
+    - "Build tool: does untrusted input ever reach the broken function?"
+    - "API: what leaks, for how many people, and with which login?"
+    - "A quick step for the API today, such as hiding the field, and the real fix tomorrow"
+    - "Writes down why the critical one can wait, and what would change that"
+  ask: "A build tool has a finding with a score of 9.3. You planned to fix a 5.3 in your public API first. Which new fact should turn that order around?"
+  right:
+    text: "The tool also builds pull requests from strangers"
+    why: "Then anyone can send input to the broken function, on a machine that may hold deploy secrets. Now the high score is real for you."
+  wrong:
+    - text: "The tool is used in 40 of our repositories"
+      why: "More copies mean more work, but not more danger. If all 40 read only our own files, an attacker still can't reach the hole."
+    - text: "The tool's score went up from 9.3 to 9.8"
+      why: "The score describes the worst case anywhere. It knows nothing about who can reach the tool in your company."
+    - text: "The tool's makers have released a fix for it"
+      why: "That makes the ticket cheap, so do it soon. It doesn't make the hole easier to reach than the one in the public API."
+
+- web-attacks-and-defences/injection: "Why do bound parameters stop SQL injection?"
+  points:
+    - "The database parses the query with placeholders, before it looks at the values"
+    - "The value arrives separately and is only compared, so a quote can't end anything"
+    - "Some drivers quote the value on the client, which is fine in a maintained driver"
+    - "A parameter can't be a table or column name"
+    - "It doesn't switch off wildcards inside a `LIKE` pattern"
+  ask: "Postgres gets `SELECT * FROM users WHERE name = $1`, and the bound value is `' OR '1'='1`. What does it do?"
+  right:
+    text: "It looks for a user whose name is exactly that text, and finds nobody"
+    why: "The structure of the query was fixed before the value arrived. The quotes in it are ordinary characters."
+  wrong:
+    - text: "It puts a backslash before each quote, then parses the full query"
+      why: "There's no full query with the value inside. Some drivers do build one on the client, but Postgres gets `$1` and the value apart."
+    - text: "It answers with a syntax error, since the quotes don't match"
+      why: "That is what a stray quote does in a query built from strings. A bound value is never parsed as SQL."
+    - text: "It finds the pattern of an attack in the value, and refuses the query"
+      why: "A web firewall may look for such patterns. The database doesn't judge values, it only compares them."
+
+- web-attacks-and-defences/injection: "Users can sort a table by any column. How do you build that query safely?"
+  points:
+    - "A column name is structure, so a bound parameter doesn't work"
+    - "A map in the code from public words to columns, such as `newest` to `created_at DESC`"
+    - "A word that isn't in the map gets a `400`"
+    - "The map also keeps names private and decides which sorts have an index"
+    - "The driver's identifier function comes after the check, not in place of it"
+  ask: "To be safe, a colleague writes `ORDER BY $1` for Postgres and binds the text `price`. What do users see?"
+  right:
+    text: "All rows, but not sorted by price"
+    why: "Postgres sorts by the constant text `price`, which is the same for every row. No error appears, so only a test notices it."
+  wrong:
+    - text: "All rows, correctly sorted by price"
+      why: "A parameter is always a value, never a name. Postgres doesn't look for a column with that text."
+    - text: "An error, as `$1` isn't allowed there"
+      why: "That happens in places where only a name can stand, such as `FROM $1`. After `ORDER BY` any expression is allowed, a constant too."
+    - text: "An error, as no column is called `$1`"
+      why: "Postgres knows that `$1` is a parameter and puts in its value. It just treats that value as text."
+
+- web-attacks-and-defences/injection: "Your team uses an ORM everywhere. Where would you still look for injection?"
+  points:
+    - "Raw fragments such as `text(`, `raw(` or `$queryRawUnsafe` with strings built near them"
+    - "Names from the request: sort, field selection, JSON paths"
+    - "Keys from the request, such as Django's `filter(**request.GET.dict())`"
+    - "The repair for keys: an explicit list of filters"
+    - "A CI rule for the raw functions, so that it doesn't depend on one person"
+  ask: "A view on an up-to-date Django runs `Order.objects.filter(**request.GET.dict())`. Every value becomes a bound parameter. What can a caller still do?"
+  right:
+    text: "Filter by secret fields of related tables, and guess them letter by letter"
+    why: "The caller chooses the keys. With `owner__reset_code__startswith=a`, the presence of rows says if the guess was right."
+  wrong:
+    - text: "Filter by any column of the orders table, but reach no other table"
+      why: "Half true. Django's double underscore follows relations, so the owner's fields can be reached too."
+    - text: "Add own SQL in a value, because `**` skips the ORM's parameters"
+      why: "The values are still bound, so SQL in them stays text. Before November 2025 one key, `_connector`, did let SQL in (CVE-2025-64459)."
+    - text: "Nothing harmful, since a filter can only make the list of rows smaller"
+      why: "A smaller list is exactly the signal. Rows or no rows answers a yes or no question about a field nobody should ask about."
+
+- web-attacks-and-defences/xss-and-content-security-policy: "What is XSS, and what are its types?"
+  points:
+    - "Text from one user runs as code in another user's browser, with our origin"
+    - "Stored: the text is in our database and reaches everybody who opens the page"
+    - "Reflected: it comes from the request, so the victim must open a prepared link"
+    - "DOM-based: our own JavaScript writes a value into `innerHTML`, and the server never sees it"
+    - "Defence: treat text as text, sanitise when it must be HTML, add a CSP"
+  ask: "A link ends with `#name=<b>test</b>`, and the page shows a bold \"test\". The server's log has the address, but nothing after the `#`. What is it, and where is the fix?"
+  right:
+    text: "DOM-based XSS, and the fix is in our JavaScript"
+    why: "Browsers never send the part after `#`. A script on the page reads it and writes it as HTML. `textContent` would show it as text."
+  wrong:
+    - text: "Reflected XSS, and the fix is in the server's template"
+      why: "Reflected means that the server repeats a part of the request. The server never got this part."
+    - text: "Reflected XSS, and the fix is a rule in the web firewall"
+      why: "A firewall sees what the server sees, and the part after `#` never leaves the browser."
+    - text: "Stored XSS, and the fix is to clean the text before saving"
+      why: "Nothing was saved. The text is in the link itself, and it's gone when the page is opened without it."
+
+- web-attacks-and-defences/xss-and-content-security-policy: "Is a React app safe from XSS?"
+  points:
+    - "Safer than string templates, because text and attributes are encoded by default"
+    - "`dangerouslySetInnerHTML`, and props that are spread from an API answer"
+    - "Links from users: React 19 blocks `javascript:` addresses, React 18 only warns"
+    - "Libraries that take HTML strings, and server state printed into a script tag"
+    - "One wrapper that sanitises, a lint rule for the rest, and a CSP with a nonce"
+  ask: "A React 18 profile page has `<a href={user.website}>`. Somebody saves an address that starts with `javascript:`. What happens in production?"
+  right:
+    text: "The link is in the page, and a click on it runs the code"
+    why: "React 18 only warns, and only in development. React 19 blocks it. Either way, allow only `http` and `https` when you save it."
+  wrong:
+    - text: "Nothing, because React encodes the value of each attribute"
+      why: "Encoding stops a value from leaving the attribute. This value stays inside, and it's a working address for the browser."
+    - text: "Nothing, because React puts a harmless address in its place"
+      why: "That is what React 19 does. In React 18 the address goes into the page as it is."
+    - text: "The code runs for each visitor as soon as the page opens"
+      why: "An address in a link runs only when somebody clicks it. That's still enough, since visitors do click on profiles."
+
+- web-attacks-and-defences/xss-and-content-security-policy: "What is a CSP nonce, and what must be true for it to protect you?"
+  points:
+    - "A random value in the `script-src` directive and in our own script tags"
+    - "The browser runs a script only if the two values match"
+    - "It's random, 128 bits is usual, and new for each response, so the page can't be in a shared cache"
+    - "It's added only to tags that we wrote, never to every tag in the finished HTML"
+    - "Combined with `'strict-dynamic'`, `base-uri 'none'` and `object-src 'none'`"
+  ask: "A proxy puts a fresh nonce into the CSP header and into every `<script>` tag of the finished HTML. There are no CSP errors, and the team is happy. What is wrong?"
+  right:
+    text: "A script tag that an attacker got into the page receives the nonce too"
+    why: "The proxy can't tell our tags from injected ones. Only the code that writes our own tags may add the nonce."
+  wrong:
+    - text: "An injected script can read the nonce in the page and give it to itself"
+      why: "It would have to run first to read anything, and without the nonce the browser doesn't run it."
+    - text: "The browser needs the same nonce for all pages, or it can't cache scripts"
+      why: "It's the opposite: a nonce that stays the same can be copied. Script files are cached by address, not by nonce."
+    - text: "A nonce covers only inline code, so script files from other sites still load"
+      why: "A nonce in `script-src` covers script tags with a `src` as well. A file without it loads only if the header allows its address too."
+
+- web-attacks-and-defences/xss-and-content-security-policy: "Your session cookie is HttpOnly. Does XSS still matter?"
+  points:
+    - "Yes: `HttpOnly` only stops a script from reading the cookie"
+    - "A script in the page calls our API, and the browser adds the cookie"
+    - "It can also read the CSRF token and show a false password field on our domain"
+    - "The gain is time: the attacker has the account only while the page is open"
+    - "Actions that matter ask for a fresh passkey check"
+  ask: "An injected script runs in your shop's page. The session cookie is `HttpOnly`. What can the script do?"
+  right:
+    text: "Place orders through the API as this user, while the page is open"
+    why: "The script calls `fetch`, and the browser adds the cookie by itself. The script never needs to see its value."
+  wrong:
+    - text: "Only change what the page shows, as its API calls go without the cookie"
+      why: "Calls from a script to the same origin carry the cookie like any other call. `HttpOnly` stops reading, not sending."
+    - text: "Send the cookie to another server, and use the session there next week"
+      why: "This is what `HttpOnly` does prevent: `document.cookie` doesn't contain the value. The attacker needs the open page."
+    - text: "Call the login route, and read the cookie from the `Set-Cookie` header"
+      why: "Browsers never show `Set-Cookie` to a script, not even for an answer from its own origin."
+
+- web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "What is the difference between an origin and a site?"
+  points:
+    - "An origin is scheme, host and port"
+    - "A site is the scheme and the registrable domain, so subdomains share it"
+    - "Script access, storage and CORS work by origin, `SameSite` cookies work by site"
+    - "A hacked subdomain can send requests that carry even a `Strict` cookie"
+    - "On shared hosting such as `github.io`, a public list makes each user a separate site"
+  ask: "`https://blog.example.com` has been hacked. Its page sends a form to `https://app.example.com`, where the user is signed in with a `SameSite=Strict` cookie. What happens to the cookie?"
+  right:
+    text: "It's sent, because both addresses belong to the same site"
+    why: "`SameSite` looks at the scheme and `example.com`, not at the full host. So a weak subdomain gets past it, and the app needs its own CSRF check."
+  wrong:
+    - text: "It isn't sent, because the two addresses are different origins"
+      why: "They are different origins, so the blog can't read the answer. But `SameSite` works by site, not by origin."
+    - text: "It isn't sent, because `Strict` allows links but not forms"
+      why: "`Lax` is the value that treats a link from another site differently from a form. Within one site, neither value blocks anything."
+    - text: "It's sent only if the cookie was set with `Domain=example.com`"
+      why: "`Domain` decides which hosts get the cookie. This request goes to the host that set it, so `Domain` isn't needed."
+
+- web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "What does CORS do, and what doesn't it do?"
+  points:
+    - "By default, a script can't read an answer from another origin, and CORS allows exceptions"
+    - "`Access-Control-Allow-Origin` names an origin that may read"
+    - "A simple `POST` still arrives and runs, only the answer is hidden"
+    - "`DELETE` or a JSON body needs a preflight first, and there the request is held back"
+    - "It doesn't protect the server: tools outside a browser ignore it"
+  ask: "Your open API needs no login and sends no CORS headers. A script on another website sends it a `POST` with `fetch`, with the content type of an ordinary form. What happens?"
+  right:
+    text: "The API runs the request, and the script can't read the answer"
+    why: "The browser doesn't ask first, because a form could always send such a request. Here, CORS only decides who may read the answer."
+  wrong:
+    - text: "The browser sends a preflight, gets no permission, and stops"
+      why: "This is right for `DELETE` or a JSON body. A request that a plain form could send goes out without a preflight."
+    - text: "The browser stops the request, since the origins are different"
+      why: "Sending to another origin is normal on the web: forms, images and links do it all the time. Reading the answer is what's limited."
+    - text: "The API refuses it, since the `Origin` header isn't on its list"
+      why: "Without CORS settings there is no list. The header arrives, but the API does nothing with it unless somebody writes code for that."
+
+- web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "Explain a CSRF attack and two ways to stop it."
+  points:
+    - "Another page submits a hidden form to our site, and the browser adds our session cookie"
+    - "The server sees a valid session and makes the change"
+    - "Defence one: requires `Sec-Fetch-Site: same-origin`, or a matching `Origin`"
+    - "Defence two: a CSRF token bound to the session, which the other site can't read"
+    - "`SameSite=Lax` is a layer below, and no `GET` changes anything"
+  ask: "Your web app uses no cookies. It keeps the access token in memory and sends it in the `Authorization` header. Does the API need CSRF tokens?"
+  right:
+    text: "No, because the browser never adds that header by itself"
+    why: "CSRF needs a login that the browser adds without being asked, such as a cookie. Another site doesn't have the token, so it can't send it."
+  wrong:
+    - text: "Yes, because each `POST` from another site runs with the user's login"
+      why: "That is true with a session cookie. Here the login is in a header that only our own script can fill."
+    - text: "Yes, because a script on another site can copy the header from ours"
+      why: "Scripts of another origin can't read our page's memory or its requests. An XSS hole could, but a CSRF token doesn't help there either."
+    - text: "No, because CORS stops requests from other sites"
+      why: "The \"no\" is right, the reason isn't. CORS lets simple requests through and only hides the answer."
+
+- web-attacks-and-defences/cookies-csrf-and-the-same-origin-policy: "Walk me through the flags you'd set on a session cookie."
+  points:
+    - "`Secure` against plain HTTP, `HttpOnly` against reading by a script"
+    - "`SameSite=Lax`, so that forms on other sites don't carry it"
+    - "`Path=/` and no `Domain`, so that only this host gets it"
+    - "The prefix `__Host-`, so that the browser enforces this and a subdomain can't plant one"
+    - "The real lifetime is on the server, and the value is a random id"
+  ask: "Someone takes over the forgotten host `old.example.com`. From there they set a cookie `session` with `Domain=example.com`, to confuse your app on `app.example.com`. What prevents this?"
+  right:
+    text: "Naming your cookie `__Host-session`"
+    why: "A browser refuses a cookie with this prefix if it has a `Domain`. So no other host can set one that reaches your app."
+  wrong:
+    - text: "Leaving `Domain` out of your own cookie"
+      why: "That keeps other hosts from receiving your cookie. It doesn't keep them from setting another one with the same name."
+    - text: "Adding `HttpOnly` to your own cookie"
+      why: "It stops scripts from reading yours or writing over it. The other host's cookie is a separate one and arrives next to it."
+    - text: "Setting your own to `SameSite=Strict`"
+      why: "It decides when your cookie is sent. It says nothing about who may set cookies for `example.com`, and a subdomain is the same site."
+
+- web-attacks-and-defences/ssrf-files-and-deserialisation: "What is SSRF, and why is it worse in the cloud?"
+  points:
+    - "A user decides where my server sends a request"
+    - "The server is inside the network, so it reaches what the user can't"
+    - "In a cloud, `169.254.169.254` can hand out the credentials of the server's role"
+    - "Best defence: don't fetch, or allow only known hosts"
+    - "Otherwise a separate service without internal routes, plus IMDSv2 and few rights"
+  ask: "A service on AWS loads pictures from addresses that users type, always with a plain `GET`. Why does it help that you require IMDSv2?"
+  right:
+    text: "The metadata service first wants a `PUT` with a special header"
+    why: "That `PUT` returns a token, and without it a `GET` gets `401`. It protects only the credentials: other internal addresses can still be reached."
+  wrong:
+    - text: "The metadata service moves to an address that nobody can guess"
+      why: "The address stays `169.254.169.254`, and everybody knows it. What changes is how you must ask."
+    - text: "The metadata service no longer gives out the role's credentials"
+      why: "It still does, since programs on the machine need them. It only asks for a token first."
+    - text: "The metadata service answers only to processes that run as root"
+      why: "It can't see which process is asking. Any program on the machine can get a token if it can send the `PUT`."
+
+- web-attacks-and-defences/ssrf-files-and-deserialisation: "You validate the URL and refuse private addresses. How can the check still fail?"
+  points:
+    - "Redirects: a public address answers with a `302` to an internal one"
+    - "DNS rebinding: the client resolves the name again and gets another address"
+    - "Other spellings and forgotten ranges, such as `0.0.0.0` or `100.64.0.0/10`"
+    - "Checks the resolved address right before each connection, redirects included"
+    - "The network refuses internal targets too"
+  ask: "Your code resolves the host name, sees a public address, and gives the URL to the HTTP client. Redirects are off. How can the request still end at `10.0.0.5`?"
+  right:
+    text: "The client resolves the name again and gets another address"
+    why: "This is DNS rebinding. Whoever owns the name can answer differently the second time. Connect to the address that you checked."
+  wrong:
+    - text: "The public server passes the connection on into our network"
+      why: "That server has no way into our network, which is why the attacker needs ours. It could only send a redirect, and those are off."
+    - text: "The URL has the address as one decimal number, so the check misses it"
+      why: "Such spellings fool a check of the text. This code looks at the resolved address, where the spelling is gone."
+    - text: "The URL starts with `https`, so the host name can't be checked"
+      why: "Your code has the URL before anything is encrypted, so it can read the name. TLS hides the content from others on the way."
+
+- web-attacks-and-defences/ssrf-files-and-deserialisation: "How do you design file uploads for a mobile app with large files?"
+  points:
+    - "The API checks user and quota, then returns a presigned upload for one random key"
+    - "The app sends the file straight to a quarantine bucket, in parts if it's very large"
+    - "A job decodes it without network access and writes a clean copy to the real bucket"
+    - "Until then the app shows \"processing\", and nobody else can open the file"
+    - "Downloads: short signed links after an ownership check. A rule deletes unfinished uploads"
+  ask: "The app uploads a photo with a presigned link that is valid for 5 minutes. A scan marks it as clean after 10 seconds. A tester still got another file delivered to other users. What do you change?"
+  right:
+    text: "Copy the clean file to a bucket that the link can't write to"
+    why: "The link stays valid after the scan, so the tester simply uploaded again to the same key. Copy exactly the version that was scanned, so that nobody can change it later."
+  wrong:
+    - text: "Let the server choose a random key, so that nobody can guess it"
+      why: "A random key keeps strangers away. The person with the link knows the key, since it's part of the link."
+    - text: "Sign the content type into the link, so that only images fit"
+      why: "The content type is only what the sender says about the file. The second file can carry the same label."
+    - text: "Make the link valid for one minute, so that the upload just fits"
+      why: "The scan needs 10 seconds, so 50 are left for a second upload. And slow connections would fail more often."
+
+- web-attacks-and-defences/ssrf-files-and-deserialisation: "What is unsafe deserialisation, and how do you get rid of it in an old Java system?"
+  points:
+    - "The sender's bytes choose the classes, and loading them runs code of those classes"
+    - "A cast afterwards comes too late"
+    - "Finds the places, such as `ObjectInputStream`, queues and caches, and asks who can write there"
+    - "Quick step: a filter with an allow list of classes, first only logging, then refusing"
+    - "Real repair: JSON or Protobuf. Consumers read both formats first, then producers switch"
+  ask: "A Java service reads queue messages with `(Order) in.readObject()`. Any other class ends in a `ClassCastException`. Why can a message from a stranger still run code?"
+  right:
+    text: "Because code of the sent classes runs before the cast"
+    why: "`readObject` builds the whole object first, and that runs methods of the classes named in the bytes. A filter must refuse them before that."
+  wrong:
+    - text: "Because a subclass of `Order` passes the cast as well"
+      why: "It does pass, but the class must already exist on our side. The message holds data and class names, not new code."
+    - text: "Because the cast checks only the class, not the fields"
+      why: "True, and wrong values need validation. But a check of the fields after the cast is also too late, because the code runs while the object is built."
+    - text: "Because the exception puts the message into the log"
+      why: "A log entry is only text. By the time the exception appears, the damage has been done."
+
+- login-and-identity/passwords-and-passkeys: "How do you store passwords, and why not SHA-256?"
+  points:
+    - "Argon2id with a random salt per user, from a known library"
+    - "Starts at the OWASP minimum, 19 MiB and 2 rounds, and raises it after measuring"
+    - "SHA-256 is made to be fast: millions of guesses a second against about fifty"
+    - "The memory matters, because a graphics card can't give it to each of its cores"
+    - "The settings are inside each hash, so the cost can be raised at the next login"
+  ask: "A system stores SHA-256 of each password with a random salt of 16 bytes per user. Then the table is stolen. What is the real weakness?"
+  right:
+    text: "The hash is so fast that common passwords are soon guessed, one user after another"
+    why: "The salt stops ready-made tables, but not guessing. Argon2id makes each guess cost time and memory."
+  wrong:
+    - text: "The salt was stolen with the table, so it no longer makes any difference"
+      why: "A salt isn't a secret. Even when it's known, each user must be attacked separately, and ready-made tables are useless."
+    - text: "SHA-256 is broken, so a second password with the same hash can be computed"
+      why: "Nobody can do that with SHA-256. For MD5 and SHA-1, people can make two inputs with the same hash, but even that doesn't give a password for a stolen hash."
+    - text: "The salt of 16 bytes is too short, so two users will get the same one"
+      why: "16 random bytes are enough for any number of users. It's also the usual size with Argon2id."
+
+- login-and-identity/passwords-and-passkeys: "What is credential stuffing, and why don't limits per IP address stop it?"
+  points:
+    - "Email and password pairs leaked from another site are tried on ours"
+    - "Thousands of addresses each try a few accounts once, so every counter stays low"
+    - "Watches the whole: success rate, unknown emails, accounts with exactly one failure"
+    - "A second factor or a passkey is the strongest answer"
+    - "Refuses leaked passwords, asks for more on a new device, and avoids hard locks"
+  ask: "Last night, 40,000 of our accounts had one login attempt each, from 25,000 addresses. 300 attempts were successful. Which alarm would have rung?"
+  right:
+    text: "One on the share of failed logins across the whole site"
+    why: "Each account and each address looks harmless alone. Only the total shows that nearly all logins suddenly fail."
+  wrong:
+    - text: "One on more than five failed logins from the same address"
+      why: "On average there were fewer than two attempts per address. A limit that low would also ring for each person who mistypes."
+    - text: "One on more than three failed logins for the same account"
+      why: "This finds somebody who guesses many passwords for one account. Here each account was tried once, with a leaked password."
+    - text: "One on logins from addresses that are on a public block list"
+      why: "Such attacks often come through ordinary home connections, which are on no list."
+
+- login-and-identity/passwords-and-passkeys: "Explain to a product manager what a passkey is."
+  points:
+    - "Today both sides share a secret, which can be guessed, stolen or typed into a fake page"
+    - "A lock and a key: we keep the lock, the customer's device or password manager keeps the key"
+    - "The customer unlocks the phone as usual, with nothing to remember or type"
+    - "A fake site gets nothing, because the device checks the address"
+    - "Needs a second way in for lost devices, and years with both methods"
+  ask: "Someone steals our table of passkeys, with the public key of each customer. What can they do with it?"
+  right:
+    text: "They can't sign in anywhere, because our database never had the private keys"
+    why: "A public key only checks a signature. So nobody needs a new passkey, but it's still a data leak that you must handle."
+  wrong:
+    - text: "They can guess the private keys at home, like with stolen password hashes"
+      why: "A password can be guessed because people choose it. A private key is random, and trying them all isn't possible."
+    - text: "They can sign in as our customers, until each customer has made a new passkey"
+      why: "For a login, the device must sign a fresh challenge with the private key. The table doesn't contain that key."
+    - text: "They can sign in on other sites where a customer uses the same passkey"
+      why: "A passkey belongs to one site, and each site gets its own key pair. Using one again elsewhere is the problem of passwords."
+
+- login-and-identity/multi-factor-and-account-recovery: "Rank SMS codes, authenticator apps, push and passkeys."
+  points:
+    - "Passkeys and security keys first: only they resist phishing, as the address is signed"
+    - "Then authenticator codes, and push where the user types a number"
+    - "Plain \"approve or deny\" push is weaker, because people press approve to end the noise"
+    - "SMS last, because the phone number can be moved to another card"
+    - "Builds: passkey by default, app codes second, SMS with a note, no SMS for staff"
+  ask: "A colleague signed in on a fake page. It passed everything on to the real site within a second, and the attacker got a session. Which second factor would have stopped this?"
+  right:
+    text: "A passkey, because it signs the address of the page it's on"
+    why: "The browser won't use a passkey of the real site on the fake one, so there is nothing to pass on."
+  wrong:
+    - text: "An authenticator code, because it changes every 30 seconds"
+      why: "The fake page passes the code on within a second. It's still valid then."
+    - text: "A push message where you type the number that the login page shows"
+      why: "The fake page simply shows the number from the real site. This helps against people who approve without looking."
+    - text: "A code by SMS, because it goes to the real phone and not to the page"
+      why: "It does go to the real phone, but then the person types it into the fake page."
+
+- login-and-identity/multi-factor-and-account-recovery: "A user lost their phone and has no recovery codes. What does your product do?"
+  points:
+    - "It depends on what the account protects, and it's written down before launch"
+    - "Ordinary product: password plus email link, a message to all channels, then a waiting time"
+    - "A device that's still logged in can stop it, and payout data stays locked for a week"
+    - "Bank or health record: the identity check from the beginning"
+    - "Better before the loss: ask for a second passkey or codes at sign-up"
+  ask: "To replace a lost second factor, your shop wants the password and a link by email. Then it sends messages to all known channels and waits 72 hours. What are the 72 hours for?"
+  right:
+    text: "The real owner can see the messages and stop it"
+    why: "An attacker with the password and the mailbox passes both checks. The wait is what gives the owner a chance to say no."
+  wrong:
+    - text: "Our support team can read each request and decide"
+      why: "The wait needs nobody from support. A person who decides could also be talked into a wrong yes."
+    - text: "The codes of the lost phone expire in the meantime"
+      why: "An authenticator app makes new codes for years. The old factor ends when we remove it, not by waiting."
+    - text: "An attacker's email link is no longer valid by then"
+      why: "The link was already used, before the wait began. Time doesn't take anything away from the attacker here."
+
+- login-and-identity/sessions-and-tokens: "Server sessions or tokens: which do you choose?"
+  points:
+    - "Asks who the clients are, and how fast access must end"
+    - "Web app with its own backend: a random id in an `HttpOnly` cookie, and a server record"
+    - "Mobile or several APIs: a short access token, plus a refresh token with a record"
+    - "The lookup costs well under a millisecond in the same data centre"
+    - "Avoids a self-contained token that lives for weeks"
+  ask: "A website with one backend keeps its sessions in Redis, in the same data centre. A colleague wants to change to JWTs, because \"a lookup for each request is slow\". What do you do?"
+  right:
+    text: "Stay with sessions, because the lookup takes less than a millisecond"
+    why: "The page's other queries cost far more, and logout stays one delete. Tokens pay off with mobile apps, or with several APIs behind one login."
+  wrong:
+    - text: "Change to JWTs that live for 30 days, because then nothing is looked up at all"
+      why: "Now nobody can end a stolen token for up to 30 days. That's a high price for less than a millisecond."
+    - text: "Change to JWTs in the session cookie, and look up each token's id in Redis"
+      why: "The lookup is still there, and signing keys come on top. You pay for both and win nothing."
+    - text: "Change to JWTs, because a server without state is also more secure"
+      why: "No state is good for growing, not for safety. A server that remembers nothing can't end anything either."
+
+- login-and-identity/sessions-and-tokens: "What happens on the server when a user presses \"log out\"?"
+  points:
+    - "The server deletes or marks the session record first, then clears the cookie"
+    - "For a token pair it ends the login behind the refresh token"
+    - "The access token goes on for a few minutes at most"
+    - "A test: log in, keep the cookie, log out, send the old cookie, expect `401`"
+    - "On a phone also removes the push token, cached data and local databases"
+  ask: "After logout, the browser has no session cookie any more. But a tester who copied the cookie before can still open the account page. What is missing?"
+  right:
+    text: "The server must delete the session record that the cookie's id points to"
+    why: "Clearing the cookie only tells one browser to forget it. As long as the record exists, each copy of the id works."
+  wrong:
+    - text: "The answer must clear the cookie with `Max-Age=0` and the same `Path`"
+      why: "The browser did remove it. That instruction never reaches a copy that somebody keeps elsewhere."
+    - text: "The cookie must be `HttpOnly`, so that nobody can make a copy of it"
+      why: "It stops scripts, but not a person with developer tools or malware on the computer. Logout must work for copies as well."
+    - text: "The answer must send `Clear-Site-Data`, so that all storage is emptied"
+      why: "It's a good addition for the user's own browser. Like clearing the cookie, it doesn't change anything on the server."
+
+- login-and-identity/sessions-and-tokens: "How does refresh token rotation detect a thief?"
+  points:
+    - "Each refresh token works once and gives a successor"
+    - "If an old one comes back, two parties hold it"
+    - "The server can't tell who is honest, so it ends the whole login"
+    - "It only works if both sides keep refreshing, so an absolute end is still needed"
+    - "Stricter: bind the token to a key on the device, with DPoP or mutual TLS"
+  ask: "Refresh token R1 was swapped for R2 this morning. In the evening, somebody sends R1 again. What should the login server do?"
+  right:
+    text: "Refuse R1 and end the whole login, so that R2 stops working too"
+    why: "Two parties have tokens of the same login. The thief may be the one with R2, so both must go."
+  wrong:
+    - text: "Refuse R1 and keep R2, because R2 belongs to the honest app"
+      why: "If the thief was faster this morning, the thief has R2, and R1 comes from the honest app. The server can't know."
+    - text: "Accept R1 once more, because the app may have lost the answer"
+      why: "Some servers allow this for a few seconds, for bad connections. After a whole day it's a sign of a copy."
+    - text: "Refuse R1 and keep R2, but write the case into the audit log"
+      why: "The log entry is right, but it's not enough. A thief with R2 goes on refreshing while nobody reads the log."
+
+- login-and-identity/jwt-in-depth: "Walk me through how your API checks an incoming JWT."
+  points:
+    - "The header is untrusted: the algorithm must be on my own list, and the type must fit"
+    - "`kid` finds a key in the set from our own login service, and an unknown id is refused"
+    - "Then the signature, then issuer, audience and expiry, which must all be there"
+    - "Whether the user may touch this order is a separate check"
+    - "A bad token gets a general `401`, and the exact reason goes to the log"
+  ask: "One login service issues access tokens for all of our APIs. The orders API checks the signature, the issuer and the expiry. Which token does it accept by mistake?"
+  right:
+    text: "A valid one that was issued for our newsletter API"
+    why: "The audience isn't checked. A token from a small, badly protected API then opens the orders too."
+  wrong:
+    - text: "One in which the caller changed the user's id"
+      why: "The signature covers the user's id. Any change makes the signature wrong, and that is checked."
+    - text: "One that another company's login service issued"
+      why: "Another service has other keys and another issuer. Both checks catch it."
+    - text: "One that was stolen and has expired since then"
+      why: "The expiry check refuses it. A stolen token that is still valid would pass, but it would also pass every other claim check."
+
+- login-and-identity/jwt-in-depth: "Explain the JWT algorithm confusion attack. How do you prevent it?"
+  points:
+    - "The header names the algorithm, and the sender writes the header"
+    - "Simple version: `alg: none`, a token without a signature"
+    - "Better version: HS256, with the text of our public key as the secret"
+    - "Fix: the verifier decides, with a fixed list or the `alg` stored with each key"
+    - "Never HMAC and public-key algorithms in one list, and a test that sends such tokens"
+  ask: "Your API checks RS256 tokens. A tester signs a token with HS256, uses the text of your public RSA key as the secret, and gets in. What do you change?"
+  right:
+    text: "Allow only RS256 in the verifier, whatever the token's header says"
+    why: "The attack works because the header chose the algorithm. With a fixed list, the token is refused before the key is used."
+  wrong:
+    - text: "Stop publishing the public key, so that nobody can use it as a secret"
+      why: "A public key is made to be known, and other services need it. The mistake is to use it as an HMAC secret."
+    - text: "Refuse tokens with `alg: none`, since they skip the signature check"
+      why: "That stops the simpler attack. This token has a signature, and it even matches."
+    - text: "Make a new RSA key pair, since the tester has a working key now"
+      why: "The tester only knows the public half. With the new pair, the same trick works again a minute later."
+
+- login-and-identity/jwt-in-depth: "Your API accepts JWT access tokens. A user is blocked: how long can they still call it, and how do you shorten that?"
+  points:
+    - "Until the access token expires, if the refresh token is revoked at the same moment"
+    - "Payments, exports and admin actions read the user's state, so they stop at once"
+    - "If needed everywhere: a session id in the token, and ended sessions sent to all APIs"
+    - "Looking up every token is a server session with extra steps"
+    - "Gives a number for the normal case and one for the case that the channel is down"
+  ask: "Access tokens live for 10 minutes. At 12:00 you block a user and revoke the refresh token. The API checks only the token itself. Until when can the user still call it?"
+  right:
+    text: "About 12:10, when the last access token expires"
+    why: "The API never asks the login service, so it doesn't know about the block. Sensitive actions should also read the user's state."
+  wrong:
+    - text: "12:00, since the revoked refresh token ends the session"
+      why: "The refresh token only stops new access tokens. The one that the user already has isn't connected to it."
+    - text: "The end of the refresh token's life, perhaps in 30 days"
+      why: "That would be true if you had not revoked it. Without it, no new access token is issued after 12:00."
+    - text: "The next change of the signing keys, since the old key is valid until then"
+      why: "The signature stays valid that long, but the expiry is checked too, and it comes first."
+
+- login-and-identity/oauth-and-openid-connect: "What is the difference between OAuth 2.0 and OpenID Connect?"
+  points:
+    - "OAuth gives an app limited access to an API, without the app seeing the password"
+    - "OpenID Connect adds a login: the scope `openid` and an ID token"
+    - "\"Let this app read my calendar\" is OAuth, \"sign in with\" is OpenID Connect"
+    - "An access token isn't made for the client, so it's no proof of login"
+    - "The ID token has the client's own id as its audience"
+  ask: "Your backend takes an access token from \"sign in with\", asks the provider whose it is, and logs that person in. What goes wrong?"
+  right:
+    text: "Another app that the same person uses can log in to your product as them"
+    why: "The access token doesn't show your backend which app it was issued to. An ID token does: its audience is your own client id."
+  wrong:
+    - text: "The provider sees each login, and the user never agreed to share that"
+      why: "The provider sees each login in any \"sign in with\", also when it's done correctly. That is how it works."
+    - text: "The user can change the name in the token before the app sends it"
+      why: "Your backend asks the provider directly, so the answer is real. The question is for which app the token was made."
+    - text: "The access token expires within an hour, and the user is logged out"
+      why: "After the login your backend has a session of its own. The provider's token can expire without any effect on it."
+
+- login-and-identity/oauth-and-openid-connect: "Walk me through the authorisation code flow with PKCE."
+  points:
+    - "The client makes a random verifier and sends its SHA-256 hash through the browser"
+    - "Also the client id, redirect address, scopes, `state` and `nonce`"
+    - "The user logs in at the login server, which sends back a short-lived code"
+    - "The client swaps code and verifier for tokens, directly at the token endpoint"
+    - "Only the code travels through the browser, and alone it's useless"
+  ask: "On an old phone, a second app has registered the same link type and catches the redirect with your authorisation code. Your app uses PKCE. Why can't the second app get tokens?"
+  right:
+    text: "It doesn't have the verifier, which your app hasn't sent anywhere yet"
+    why: "Only the hash of the verifier went through the browser. The token endpoint wants the original."
+  wrong:
+    - text: "It doesn't have the client secret, which only your app contains"
+      why: "A secret inside an app isn't one, since anybody can take the app apart. That's why PKCE exists for apps."
+    - text: "It doesn't have the `state` value, which the token endpoint compares"
+      why: "`state` came back in the same link as the code. And it's your app that compares it, not the token endpoint."
+    - text: "It doesn't have the private key that can decrypt the code"
+      why: "The code isn't encrypted. It's a short random value, and only the login server knows what it stands for."
+
+- login-and-identity/oauth-and-openid-connect: "What are state, nonce and the PKCE verifier for? Aren't they the same?"
+  points:
+    - "They overlap, but each is checked in a different place"
+    - "`state`: checked by the client, proves that this browser started this login"
+    - "Verifier: checked by the login server, proves that whoever swaps the code started the flow"
+    - "`nonce`: inside the ID token, checked by the client, ties the token to this login"
+    - "Sends all three, because not every provider enforces PKCE"
+  ask: "An attacker starts a fresh login in your app and puts a stolen ID token of another user into the answer. The token was made for your app and hasn't expired. Which check catches it?"
+  right:
+    text: "The `nonce`, since the one in the token is from another login"
+    why: "The app compares the `nonce` in the token with the one it made for this login. The stolen token carries the old one."
+  wrong:
+    - text: "The `state`, since the client compares it when the browser returns"
+      why: "The attacker's own browser started this login, so `state` is correct. It protects a victim's browser, not a token."
+    - text: "The audience, since the token was issued for somebody else's login"
+      why: "The audience names the app, not the login. The token was made for your app, so this check passes."
+    - text: "The PKCE verifier, since the login server compares its hash"
+      why: "That check belongs to the code, and it happens at the login server. It says nothing about an ID token that comes from elsewhere."
+
+- login-and-identity/oauth-and-openid-connect: "A mobile app sends your backend a Google or Apple login. What exactly do you accept and check?"
+  points:
+    - "Accepts an ID token or an authorisation code, never an access token"
+    - "Checks signature, issuer, expiry, and an audience that is one of our client ids"
+    - "Checks the nonce that the backend created for this attempt"
+    - "Stores the user under issuer plus `sub`, not under the email"
+    - "Doesn't link to an existing account silently, and then issues its own session"
+  ask: "Users sign in with Google or Apple, on iOS and on Android. After the checks, under which key do you store the account, so that you find the same person next time?"
+  right:
+    text: "Issuer plus `sub`, since `sub` is stable and unique at one provider"
+    why: "The email can change, and Apple may give a relay address. `sub` stays, and the issuer says whose `sub` it is."
+  wrong:
+    - text: "The email, since Google and Apple have both verified it"
+      why: "Verified doesn't mean permanent. People change their address, and an address can later belong to somebody else."
+    - text: "`sub` alone, since each id is unique in the whole world"
+      why: "The standard promises that `sub` is unique only within one issuer. Two providers may use the same value."
+    - text: "Audience plus `sub`, since a token is made for exactly one client"
+      why: "The iOS and the Android app often have different client ids. The same person would then get two accounts."
+
+- login-and-identity/oauth-and-openid-connect: "Why must an OAuth redirect address match exactly?"
+  points:
+    - "The login server sends the code there, so whoever controls the address gets it"
+    - "\"Starts with\" fails for `https://shop.example.com.attacker.example`"
+    - "Wildcards fail through one forgotten subdomain or one page that forwards"
+    - "PKCE isn't enough, because the attacker may have started the flow"
+    - "The server compares full addresses as text. Previews get a separate client"
+  ask: "A team wants to register `https://*.example.com` for preview builds. \"We use PKCE, so a stolen code is worthless.\" What is wrong with that argument?"
+  right:
+    text: "An attacker who starts the login and sends the link to a victim knows the verifier"
+    why: "PKCE ties the code to whoever started the flow. If that was the attacker, one forgotten subdomain is enough to get a working code."
+  wrong:
+    - text: "PKCE protects only mobile apps, and a website is still protected by its secret"
+      why: "PKCE came from mobile apps, but it's now recommended for every client that uses the code flow."
+    - text: "PKCE sends the verifier through the browser, so the subdomain receives it too"
+      why: "Only its hash goes through the browser. The verifier goes straight to the token endpoint."
+    - text: "PKCE hides the code only for a minute, and a preview build may answer later"
+      why: "PKCE doesn't hide the code or limit its time. It makes the code useless for somebody without the verifier."
+
+- login-and-identity/single-sign-on-and-saml: "A customer's administrator can create any user in their identity provider. How do you stop them from logging in as another customer's user?"
+  points:
+    - "A connection belongs to one tenant, and what it says is valid only there"
+    - "The tenant proves its domains with a DNS record, and may only claim those"
+    - "The user is stored under connection id plus the provider's stable user id"
+    - "The first lookup by email searches only inside that tenant"
+    - "The session remembers its connection, and a test sends another tenant's owner"
+  ask: "Customer B's admin creates a user with the email of customer A's boss in their own identity provider, and signs in to your product. What must stop this?"
+  right:
+    text: "B's connection may only name users in domains that B has proved, inside B's tenant"
+    why: "B's provider is trusted for B's people and for nobody else. An email from it is a claim, not a global truth."
+  wrong:
+    - text: "The signature on the login answer, which must come from a provider that you trust"
+      why: "It does. B's provider is registered with you and signs correctly, also when its admin makes up a user."
+    - text: "The mark \"email verified\", which the provider must set for each person"
+      why: "B's admin controls that provider, so the mark is worth as much as the email itself."
+    - text: "A second factor, which B's identity provider must ask for at each login"
+      why: "B's admin would set up the second factor for the invented user as well. It proves nothing about customer A."
+
+- authorisation/roles-attributes-and-relationships: "Explain RBAC, ABAC and ReBAC with one example each."
+  points:
+    - "RBAC uses the job: accountants may approve invoices"
+    - "ABAC uses facts about person, object and moment: below 5,000, in the open period"
+    - "ReBAC uses links: the document is in a folder shared with your team"
+    - "Names a price, such as: with ABAC nobody can list who has access without running it"
+    - "Combines them, and starts with roles plus an owner or membership column"
+  ask: "People share folders with teams, and folders lie inside other folders. Your role table now has 40,000 roles like \"editor of folder 812\". What does this tell you?"
+  right:
+    text: "Access follows links between people and things, so model relationships"
+    why: "That is ReBAC: you may edit because your team has the folder above. Roles are for jobs, and there are only a few of those."
+  wrong:
+    - text: "The roles are too fine, so give each team one role for all folders"
+      why: "Then a team that was given one folder could open every folder. The number is smaller, but the rights are wrong."
+    - text: "Access depends on facts such as amount or time, so model attributes"
+      why: "ABAC fits rules like \"below 5,000 and in office hours\". Here the reason is a chain: person, team, folder, folder above."
+    - text: "The table has grown too large, so cache each user's roles in the token"
+      why: "The token would be huge, and too old after each new share. The size of the table is only a sign of the wrong model."
+
+- authorisation/roles-attributes-and-relationships: "Where should an authorisation check live: gateway, middleware, service or database?"
+  points:
+    - "In more than one place, with different depth"
+    - "Gateway or middleware: is the token valid, and does the scope roughly fit?"
+    - "The exact decision is next to the data, because only there is the object known"
+    - "In the query it covers every way in: REST, export, background job, GraphQL"
+    - "Middleware matches paths, so it isn't the only wall. Hiding a button protects nothing"
+  ask: "The gateway checks the owner on `GET /orders/{id}`, and that works. But a nightly job mails each customer an export, and one file had a stranger's orders in it. Where does the owner check belong?"
+  right:
+    text: "In the query that loads orders, which each way to the data uses"
+    why: "The job never passes the gateway. With the owner as a required part of the query, routes, jobs and exports are all covered."
+  wrong:
+    - text: "In the gateway, with a second rule for the path of the export"
+      why: "The job runs inside and has no path at the gateway. The next job would be open again."
+    - text: "In a middleware of the service, which runs before each handler"
+      why: "It covers each HTTP route, but a job isn't a request. And before the handler, nobody has loaded the order yet."
+    - text: "In the app, which leaves out orders that aren't the customer's own"
+      why: "The file already contains them, and here no app is involved at all. Hiding data on the client protects nothing."
+
+- authorisation/roles-attributes-and-relationships: "How do you test authorisation rules?"
+  points:
+    - "A matrix of people and actions, with a yes or no in each cell and a test for each"
+    - "Most cells are \"no\", also for unknown roles, unknown actions and missing facts"
+    - "A product owner can read the table"
+    - "Tests through the real API, and a new route without an entry fails the build"
+    - "Replays yesterday's decisions against changed rules and reads the differences"
+  ask: "All 200 tests of your permission function pass. A new export route gives salaries to everyone: nobody added it to the rules, and its handler never calls the function. Which test would have found it?"
+  right:
+    text: "One that lists all routes, and fails if one of them is missing in the rules"
+    why: "The function is right, but nobody asks it. Only a test that starts from the real routes notices a forgotten call."
+  wrong:
+    - text: "One more row in the matrix, with \"export salaries\" for each of the roles"
+      why: "The function would give the right answer to it, and the test would pass. The route still doesn't ask."
+    - text: "One that checks that every branch of the permission function has been run"
+      why: "Coverage of the function says nothing about code that never calls it."
+    - text: "One that replays yesterday's decisions and compares them with the new rules"
+      why: "This is for a change of the rules. The new route makes no decisions, so nothing about it is in yesterday's list."
+
+- authorisation/object-level-access: "What is broken object-level authorisation, and how is it different from broken function-level authorisation?"
+  points:
+    - "Object level: I may use the feature, but not on this object, such as your invoice"
+    - "Function level: I may not use the feature at all, such as an admin route"
+    - "Field level: I add `\"role\": \"admin\"` to my own profile, and it's saved"
+    - "Fixes: a rule per route, the owner in the query, separate models for in and out"
+    - "Object level is the most common, because no framework knows who owns a row"
+  ask: "A receptionist may cancel appointments at their own clinic. They change the number in `DELETE /appointments/88` and cancel one at another clinic. Which fix fits?"
+  right:
+    text: "Load the appointment by its id and by the caller's clinic"
+    why: "They may use the feature, but not on this object. So the check needs the data: this is object level."
+  wrong:
+    - text: "Require the role \"receptionist\" on the `DELETE` route"
+      why: "They have that role. A rule per route repairs function level, when somebody may not use the feature at all."
+    - text: "Accept only known fields in the body of the request"
+      why: "That is the repair at field level. This request has no body, only an id in the address."
+    - text: "Replace the numbers in the address with long random ids"
+      why: "Then other ids are hard to find, but whoever gets one can still cancel the appointment. The check is still missing."
+
+- authorisation/object-level-access: "Would you return 403 or 404 for an object the user may not access?"
+  points:
+    - "Can't see it at all: `404`, the same as for an id that doesn't exist"
+    - "A `403` would confirm that the object exists"
+    - "Can see it but may not do this action: `403`"
+    - "Both kinds of `404` have the same body and the same headers"
+    - "The log keeps the difference, so that \"exists, refused\" can raise an alarm"
+  ask: "A person has a shared document open, with the right to read it. They send a request to delete it, and that isn't allowed. What does the API answer?"
+  right:
+    text: "`403`, since they already know that the document exists"
+    why: "There is nothing left to hide, and a clear \"you may not do this\" helps. A `404` is for people who can't see the document at all."
+  wrong:
+    - text: "`404`, since an API should never confirm that an object exists"
+      why: "This is right for somebody who can't see the document. This person is reading it, so a `404` only confuses them."
+    - text: "`401`, since their login isn't strong enough for this action"
+      why: "`401` means that the API doesn't know who is calling. Here it knows, and a new login would change nothing."
+    - text: "`405`, since the method `DELETE` isn't allowed for them"
+      why: "`405` means that this address doesn't support the method for anybody. It isn't about the rights of one person."
+
+- authorisation/object-level-access: "Our ids are random UUIDs. Do we still need the check?"
+  points:
+    - "Yes: a random id is hard to guess, but it isn't secret"
+    - "It appears in forwarded links, browser history, analytics and our own answers"
+    - "It can't be taken back when a colleague leaves"
+    - "Random ids limit the size of an accident"
+    - "Random ids to limit the damage, the check to prevent it"
+  ask: "Documents have random UUIDs (version 4) as ids, and the API doesn't check who is asking. Who is most likely to read a document that they shouldn't?"
+  right:
+    text: "Somebody who left the project last month and still has the link"
+    why: "An id can't be taken back, and it travels in links, histories and screenshots. Only a check at each request ends access."
+  wrong:
+    - text: "Somebody who runs a script that tries ids until one is right"
+      why: "Such an id has 122 random bits. Even with billions of documents, guessing one isn't realistic."
+    - text: "Somebody who starts at the id of their own document and counts up"
+      why: "That works with ids like 1041 and 1042. Random ids have no order, so the neighbour of an id is empty."
+    - text: "Somebody who has two ids and works out the time in the next one"
+      why: "Version 4 contains no time. Version 1 and version 7 do, and version 7 still has many random bits after it."
+
+- authorisation/object-level-access: "What is mass assignment, and what is its opposite direction?"
+  points:
+    - "The server copies all fields of the request, so the client can add `is_admin` or `price`"
+    - "Defence: an input model per action that names the allowed fields"
+    - "No list of forbidden fields, because the next column won't be on it"
+    - "The opposite: the API returns the whole object, and the app shows three fields"
+    - "Defence: an output model per audience, and a test that compares the keys"
+  ask: "`PATCH /me` saves every field of the JSON body. To fix this, a pull request deletes `role` and `is_admin` from the body first. What do you write in the review?"
+  right:
+    text: "Name the fields that are allowed, because the next new column won't be on this list"
+    why: "With an input model, a new column is closed until somebody opens it. With this list, it's open until somebody remembers."
+  wrong:
+    - text: "Fine, if a test sends each name on the list and checks that nothing changes"
+      why: "The test proves that these two are closed. It can't know about `credit_limit`, which someone adds next spring."
+    - text: "Fine, if the answer of the API also leaves out these two fields"
+      why: "That is the opposite direction, returning too much. It doesn't stop anybody from writing a field."
+    - text: "Compare the names without upper and lower case, because `Role` gets past the list"
+      why: "It repairs one hole in the list. The list itself is the problem, because it only knows today's columns."
+
+- authorisation/object-level-access: "How would you notice in production that someone is walking through other people's ids?"
+  points:
+    - "If the checks work: many `404` or `403` on different ids from one account"
+    - "If a check is missing: every answer is `200`, so refusals show nothing"
+    - "Then counts how many different objects one person reads, against a normal day"
+    - "A daily check: joins a sample of the log with the owners, and expects zero misses"
+    - "The log needs the user, the object id and the reason for a refusal"
+  ask: "The owner check on `GET /parcels/{id}` is missing. An account with one parcel slowly reads 4,000 parcels of other people. Which alert can catch this?"
+  right:
+    text: "One on the number of different parcels per account"
+    why: "Without the check, each answer is a normal `200`. Only the number of objects per person looks strange."
+  wrong:
+    - text: "One on the number of `403` and `404` answers per account"
+      why: "This catches the same person when the check works. Here nothing is refused, so the number stays at zero."
+    - text: "One on the number of requests per second from an account"
+      why: "It would catch somebody in a hurry. This account is slow, and 4,000 calls over a day look like a busy app."
+    - text: "One on the number of failed logins and new devices"
+      why: "The account is real, and its owner is signed in correctly. The login has nothing to report."
+
+- authorisation/multi-tenant-isolation: "How do you isolate tenants in one shared database?"
+  points:
+    - "The tenant comes from the verified login and is fixed for the request"
+    - "The database session adds the filter to every query, and keys include the tenant"
+    - "Row-level security below that: the app's role owns no tables, the tenant is per transaction"
+    - "Cache keys, queue messages, search, files and exports carry the tenant too"
+    - "Tests with two tenants whose rows have unmistakable names"
+  ask: "You turn on row-level security for a Postgres table and add a correct policy per tenant. The app still sees the rows of all tenants. What is the usual reason?"
+  right:
+    text: "The app connects as the role that owns the table"
+    why: "Owners skip the policies, unless the table has `FORCE ROW LEVEL SECURITY`. Superusers always skip them. Give the app a role of its own."
+  wrong:
+    - text: "The policy covers only writes until you add one for `SELECT`"
+      why: "A policy without `FOR` applies to all commands, so reading is covered too."
+    - text: "The app's queries have no `WHERE` with the tenant"
+      why: "That is the case that row-level security is made for. Postgres adds the condition of the policy to each query by itself."
+    - text: "The policy starts to work after the open connections are closed"
+      why: "Policies apply from the next query, also in open connections. A restart changes nothing."
+
+- authorisation/multi-tenant-isolation: "A customer sees another customer's data for one page view, then it's gone. Where do you look?"
+  points:
+    - "\"Once, then gone\" is shared state, not a missing filter"
+    - "Caches first: does each key contain the tenant, and is a private answer `no-store`?"
+    - "Then pooled connections, shared client objects and global variables between two `await`s"
+    - "It's an incident: turns off the cache, saves the logs, finds whose data went to whom"
+    - "Proves it with two tenants at once and one connection in the pool"
+  ask: "A customer saw another company's dashboard once. After a reload, their own data was back. Nobody has changed anything. Which cause fits best?"
+  right:
+    text: "A cache entry whose key doesn't contain the customer"
+    why: "A visitor from the other company filled the entry, and this customer got it just before it expired. The effect depends on time, not on the person."
+  wrong:
+    - text: "A query in which the filter for the customer is missing"
+      why: "It would show the wrong data on each page view, also after the reload. Somebody would have seen it long ago."
+    - text: "An access token that was issued with the wrong tenant"
+      why: "The same token goes with the next request too, so the reload would show the other company again."
+    - text: "A read replica that was a few seconds behind the primary"
+      why: "A slow replica shows older data of the same customer. It doesn't mix up two customers."
+- api-security/rate-limits-and-abuse: "How do you protect a login endpoint against password guessing?"
+  points:
+    - "Separates brute force, credential stuffing and password spraying"
+    - "Failures per account make the next try wait longer, without a lock for a whole day"
+    - "Counts how many different accounts one address tries, and watches the failure rate of the site"
+    - "Counts the try before it checks the password"
+    - "Limits only buy time: a second factor or passkeys end the problem"
+  ask: "From one address, somebody tries the password `Summer2026!` once on each of 8,000 accounts. Which limit notices it?"
+  right:
+    text: "One on the number of different accounts that an address tries"
+    why: "This is password spraying. Each account sees a single failure, so only a count across accounts shows it."
+  wrong:
+    - text: "One that makes an account wait longer after five failures"
+      why: "That slows down many guesses on one account. Here each account gets one, so the counter never leaves 1."
+    - text: "One of five tries for each pair of address and account"
+      why: "Every pair is new here, so 8,000 counters stand at 1. The address alone has to be counted too."
+    - text: "One of ten tries for each session cookie, then a captcha"
+      why: "The caller decides whether to send the cookie. A script starts without one each time and gets a new counter."
+
+- api-security/rate-limits-and-abuse: "Finance reports a text message bill five times higher than normal. How do you find out what happened, and what do you change?"
+  points:
+    - "Groups the texts by country and prefix, and compares codes sent with codes entered"
+    - "Names SMS pumping: somebody earns a share of each text to that range"
+    - "Switches the country or prefix off at the provider first"
+    - "Then limits per number, address and prefix, plus a daily budget with an alert"
+    - "Asks whether texts are needed at all, for example with passkeys"
+  ask: "One phone prefix got 4,000 login texts this week, each for a new number and from a new address. Three codes were typed in. What stops the cost now?"
+  right:
+    text: "Switching off that prefix at the text message provider"
+    why: "This is SMS pumping: somebody earns a share of each text to that range. Almost no real user is there, so almost nobody notices."
+  wrong:
+    - text: "Allowing only one text an hour for each phone number"
+      why: "Useful in general, but each text here goes to a new number. No number ever reaches the limit."
+    - text: "Blocking the addresses that asked for the most codes"
+      why: "Each request had a new address, and tomorrow's will too. The prefix is what they all have in common."
+    - text: "Letting a code expire after two minutes instead of ten"
+      why: "Nobody means to type these codes. The money is spent when the text is sent, however long the code lives."
+
+- api-security/rate-limits-and-abuse: "An endpoint calls a paid model API. How do you limit it?"
+  points:
+    - "Limits by cost, because one call can cost a hundred times more than another"
+    - "Reserves the worst case before the call and corrects it afterwards"
+    - "Budgets per user and customer, and a daily cap for the whole feature with an alert"
+    - "Caps calls in progress per user and the size of the input"
+    - "With an empty budget, the app says so and offers something cheaper"
+  ask: "A user has $0.50 of budget left and sends 20 costly requests at the same moment. All 20 run. The service reads the balance before each call and subtracts the cost afterwards. What fixes it?"
+  right:
+    text: "Reserve the highest possible cost before the call, and correct it later"
+    why: "Reserving is one atomic step, so the second request already sees a smaller balance. The estimate is too high on purpose, and the real cost replaces it."
+  wrong:
+    - text: "Subtract the real cost as soon as each call ends"
+      why: "By then all 20 have been let through. The money has to be taken off before the call starts."
+    - text: "Read the balance from the primary database, not from a replica"
+      why: "The primary shows $0.50 too, because nothing has been subtracted yet. The value isn't old, it's incomplete."
+    - text: "Check the balance again before the answer goes to the user"
+      why: "The provider has already charged for the call. You'd only keep an answer back that you have paid for."
+
+- api-security/api-keys-and-service-to-service: "What is an API key, and how is it different from a user's access token?"
+  points:
+    - "A key stands for a program or a customer, a token for a user after a login"
+    - "A key lives for months, an access token for minutes"
+    - "Keys are for calls between servers, never inside a mobile app"
+    - "It's a bearer secret: who has it, can use it"
+    - "Reduces the damage with scopes, an expiry and separate test and live keys"
+  ask: "Your log says: order 88 cancelled with the API key of the company Acme. Acme asks which of its employees did it. What can your log tell them?"
+  right:
+    text: "Only that it was Acme, because a key stands for a customer"
+    why: "The key names the company or its program. Which person was behind it, only Acme's own system can record."
+  wrong:
+    - text: "The employee who created the key in the dashboard"
+      why: "Creating a key isn't using it. Acme's server sends the same key for everybody who works there."
+    - text: "The employee in the `sub` claim, once you decode the key"
+      why: "That's how a JWT access token names a user. An API key is a long random string with nothing inside."
+    - text: "The employee whose address stands next to the call"
+      why: "A key is sent from server to server. The address belongs to Acme's server, whoever clicked."
+
+- api-security/api-keys-and-service-to-service: "A colleague says the service needs no login because it is internal. What do you answer?"
+  points:
+    - "Asks what the service can do, for example create refunds or read customers"
+    - "One weak program, test server or laptop in the network is enough to reach it"
+    - "The platform or mesh gives each service an identity, so the check is cheap"
+    - "The team writes one line per route: who may call"
+    - "First logs unknown callers, then refuses them"
+  ask: "An internal refund service must learn to check its callers. About forty services might call it, and nobody has a list. How do you begin without breaking refunds?"
+  right:
+    text: "Check every caller, but only log the unknown ones for now"
+    why: "The log becomes the list that nobody has. When it's quiet, you switch from logging to refusing."
+  wrong:
+    - text: "Refuse unknown callers today, because the real ones will report it"
+      why: "They will, after refunds have failed. A few weeks of logging find the same callers without the outage."
+    - text: "Ask all teams whether they call it, then refuse the rest"
+      why: "Teams forget the night job and the old script. The service itself sees who really calls."
+    - text: "Give all forty services one shared key, then refuse calls without it"
+      why: "One key for all doesn't say who calls, and it leaks from the weakest of forty places. Each service needs its own identity."
+
+- api-security/graphql-grpc-and-webhooks: "What is a webhook, and why does it need a signature?"
+  points:
+    - "A partner's server sends a `POST` to my address when something happens"
+    - "The address is public, so anybody could send \"order 7 is paid\""
+    - "The signature is an HMAC over the id, the time and the raw body"
+    - "Only the sender and I have the secret"
+    - "A list of IP addresses is a weak replacement: it changes and is shared"
+  ask: "Your webhook address accepts calls only from the payment provider's IP addresses. Why do you still check the signature?"
+  right:
+    text: "The provider's other customers send from the same addresses"
+    why: "One of them can enter your address as their webhook. The signature shows that the event was made with your secret."
+  wrong:
+    - text: "Anybody can write the provider's address into an HTTPS request"
+      why: "They can fake the sender of a single packet, but the answers go to the real owner. HTTPS needs a working connection first."
+    - text: "TLS hides the body on the way, but doesn't notice changes"
+      why: "TLS does both: a changed record is refused. The signature is about who made the event, not about the way."
+    - text: "The provider can't deny later that it sent the event"
+      why: "An HMAC can't prove that, because you have the same secret and could have made it. That needs a signature with a private key."
+
+- api-security/errors-logs-and-data-exposure: "What must never be in a log, and what should be there?"
+  points:
+    - "Never: passwords, tokens, API keys, session ids, one-time codes, card numbers"
+    - "Not by default: names, e-mail addresses, free text and whole bodies"
+    - "Should be there: time, event, caller's id, action, object, result, request id"
+    - "Security events: failed logins, refused access, changed rights, exports"
+    - "Named fields instead of whole objects, and logs have an end date"
+  ask: "Four log lines come up in a review. Which one may stay as it is?"
+  right:
+    text: "`export refused user=812 file=77 req=a91`"
+    why: "It says who tried what on which object, and with which result. An internal id is enough to find the person when you need to."
+  wrong:
+    - text: "`login failed user=812 tried=Sumer2026!`"
+      why: "A wrong password is often the right one with a typing mistake, or the one for another site. Log the failure without it."
+    - text: "`reset mail sent user=812 link=/reset?t=8c1f`"
+      why: "Until it's used or expires, that link opens the account for everybody who can read the log."
+    - text: "`file 77 opened session=9f2ce07b req=a92`"
+      why: "A session id works like a login. Whoever copies it from the log is that user until the session ends."
+
+- mobile-security/storing-data-on-the-phone: "Where do you store a refresh token on iOS and on Android?"
+  points:
+    - "iOS: the Keychain, with a `ThisDeviceOnly` accessibility class chosen on purpose"
+    - "Android: encrypted with an AES key from the Keystore, in a file or DataStore"
+    - "Excludes the Android file from backup, because the key never moves"
+    - "The access token stays in memory, and the password isn't stored"
+    - "Storage is half: tokens rotate, and the server can end the session"
+  ask: "An iPhone app refreshes its session in the background. While the phone is locked at night, reading the refresh token from the Keychain fails. In the morning it works. What do you change?"
+  right:
+    text: "The item's class, to `AfterFirstUnlockThisDeviceOnly`"
+    why: "It can be read while the phone is locked, once the phone was unlocked after a restart. It still doesn't move to another phone."
+  wrong:
+    - text: "The item's class, to `WhenPasscodeSetThisDeviceOnly`"
+      why: "It sounds like \"works as soon as there's a passcode\". It also needs an unlocked phone, so the night job still fails."
+    - text: "The place: into `UserDefaults`, which background code can read"
+      why: "The job would work, but the token would sit in an ordinary file that also goes into backups."
+    - text: "The access group, so that the background task may read the item"
+      why: "A group decides which apps and extensions see the item, not when. The background task is the same app and sees it already."
+
+- mobile-security/storing-data-on-the-phone: "When would you encrypt the local database, and where does the key come from?"
+  points:
+    - "For data that would hurt the user if the file leaked, or when a rule requires it"
+    - "Not for cached public content: it costs time and adds a way to lose data"
+    - "The key is 32 random bytes, created once on the device"
+    - "Kept in the Keychain, or encrypted with a Keystore key"
+    - "Plans for a lost key: sync again, or have a backup if the data is only on the phone"
+  ask: "An Android app keeps a health diary in an encrypted database that opens without a network. Where does the key for the file come from?"
+  right:
+    text: "From a random generator, once, and it's stored encrypted with a Keystore key"
+    why: "Nobody can guess 32 random bytes. Without this phone's Keystore, a copied file can't be opened."
+  wrong:
+    - text: "From the user's four-digit PIN, through a slow hash such as Argon2"
+      why: "There are only 10,000 PINs. Even a slow hash lets somebody with the file try them all."
+    - text: "From the user's id and the device's id, hashed together with SHA-256"
+      why: "Neither is a secret. Whoever reads the app's code knows the recipe and can compute the key."
+    - text: "From a constant in native code, split up so that no tool finds it"
+      why: "All users then share one key, and it has to be put together in memory. One person finds it, and every copied file is open."
+
+- mobile-security/storing-data-on-the-phone: "What does a rooted or jailbroken phone change?"
+  points:
+    - "Root can read the app's files and look into the running process"
+    - "Root can use the app's Keystore keys, but not copy a hardware key"
+    - "So keeps less: short-lived tokens, a small cache"
+    - "Risky actions use a key that needs biometrics each time"
+    - "Root detection is a signal, and real protection is on the server"
+  ask: "Your app signs requests with a key in Android's hardware Keystore, without biometrics. Somebody gets root on a user's phone. What can they do with the key?"
+  right:
+    text: "Sign with it on this phone, but not copy it to another one"
+    why: "Root can act as your app and ask the Keystore for signatures. The key itself never leaves the hardware."
+  wrong:
+    - text: "Copy it to another phone, because root can read every file"
+      why: "Root reads files, but a hardware key isn't in one. The files hold only a form of it that this hardware alone can open."
+    - text: "Nothing, because the hardware checks that your app is asking"
+      why: "Android decides which app is asking, not the hardware, and root controls Android. Only a rule such as biometrics for each use is checked in hardware."
+    - text: "Move it to another phone with a full backup, but not read it"
+      why: "Keystore keys aren't part of any backup. That's why data encrypted with one can't be opened after a restore."
+
+- mobile-security/storing-data-on-the-phone: "How do you make sure sign-out really removes the user's data?"
+  points:
+    - "Each account has its own folder and database, so sign-out deletes files"
+    - "Deleted rows can survive in SQLite's write-ahead log"
+    - "Clears caches, WebView storage, notifications, widgets, jobs and SDK queues"
+    - "The server revokes the refresh token and drops the push token"
+    - "A UI test searches the app's folder for a unique word after sign-out"
+  ask: "At sign-out your app runs `DELETE FROM messages`. A tester still finds message texts in the app's folder, in SQLite's write-ahead log. Which change surely removes them?"
+  right:
+    text: "Close the database and delete its files, one database for each account"
+    why: "The log and the main file go together, and nothing depends on when SQLite cleans up."
+  wrong:
+    - text: "Use `DROP TABLE messages`, which also gives the space back"
+      why: "It only marks the pages as free. The old texts stay in the write-ahead log, just as they do after `DELETE`."
+    - text: "Set each text to an empty string first, and then delete the rows"
+      why: "In this mode SQLite doesn't write over the old page. It adds new pages to the log, and the old ones stay in front of them."
+    - text: "Put the `DELETE` into a transaction and wait for the commit"
+      why: "The statement is committed anyway. A commit makes the rows invisible, it doesn't wipe the bytes."
+
+- mobile-security/network-security-and-pinning: "A user installs a root certificate on their phone. What happens to your app on iOS and on Android?"
+  points:
+    - "Android, target 24 or later: the app ignores it, unless its config adds `user`"
+    - "iOS: ordinary apps accept it after the user switches on full trust"
+    - "Installed by device management on iOS: trusted at once"
+    - "So a proxy can read an ordinary iOS app, while the Android app can't connect"
+    - "A real reason to pin, if such reading isn't acceptable"
+  ask: "A user adds an inspecting proxy's root certificate by hand on an iPhone and an Android phone, and gives it full trust on the iPhone. Your apps don't pin and use the default settings. What happens?"
+  right:
+    text: "The iPhone app works and can be read, and the Android app can't connect"
+    why: "By default, Android apps trust only the system's roots. On iOS, full trust counts for ordinary apps too."
+  wrong:
+    - text: "The Android app works and can be read, and the iPhone app can't connect"
+      why: "It's the other way round. Only Android apps that target a version below 7 trust such a root by default."
+    - text: "Both work and can be read, because each phone now trusts the root"
+      why: "Android keeps user certificates apart. The browser accepts them, but apps don't unless their config says so."
+    - text: "Both apps fail to connect, because apps trust only the built-in roots"
+      why: "True for Android's default. On iOS, a root with full trust counts for apps that use the system's network code."
+
+- mobile-security/network-security-and-pinning: "Would you use pinning in a banking app today?"
+  points:
+    - "Starts from no: Google and Apple advise against it for most apps"
+    - "Certificates change often, so a mistake is more likely than the attack"
+    - "Possible reasons: a regulator, or customers tricked into installing certificates"
+    - "Pins the public key of the own servers, with a backup key and an expiry date"
+    - "Agrees on who approves a key change and what happens at night"
+  ask: "A regulator wants your bank's app to accept only servers that hold your own keys. The certificate is renewed every 45 days. What do you pin?"
+  right:
+    text: "Your servers' public key, plus the one of a spare key"
+    why: "A renewal can keep the key, so the pin still fits. If the key is lost, the spare is already in every app."
+  wrong:
+    - text: "The whole certificate, and a new app version comes with each renewal"
+      why: "Every renewal then locks out all users who haven't updated. The key can stay the same, the certificate can't."
+    - text: "The key of your certificate authority, since it hardly ever changes"
+      why: "Then every customer of that authority passes, not only your servers. It also changes when the authority wants, not when you do."
+    - text: "Only the public key that is in use, so that nothing else can pass"
+      why: "If that key leaks or gets lost, you need a new one, and the installed apps refuse it. A spare must be pinned before you need it."
+
+- mobile-security/network-security-and-pinning: "It's 00:10. All requests from your apps fail, the website works, and the servers show no errors. What do you do?"
+  points:
+    - "Thinks of pins: only the apps check them, and renewals run at midnight"
+    - "Compares the server's key with the pins, for example with `curl --pinnedpubkey`"
+    - "Doesn't touch the app: the old certificate or the backup key goes on the server"
+    - "Checks all regions"
+    - "Afterwards: no new key at renewal, and a pin check before each deployment"
+  ask: "At midnight a renewal gave your server a certificate with a new key. The apps have only the old key and a spare one as pins, and all their requests fail. What helps everybody fastest?"
+  right:
+    text: "Put the old certificate and its key back on the server"
+    why: "It's normally still valid, and every installed app accepts it at once. Then you have time to find out why the key changed."
+  wrong:
+    - text: "Send the new pin with the config that the API delivers"
+      why: "The apps refuse the connection that would bring it. The way out has to be on the server's side."
+    - text: "Release a version with the new pin and ask for a fast review"
+      why: "Even after a fast review, many users update days or weeks later. Until then their app is dead."
+    - text: "Renew once more with the same authority, again with a new key"
+      why: "The pins are about the key, not about who signed. The apps don't know this second new key either."
+
+- mobile-security/login-on-mobile: "Why shouldn't an app show the login page in a web view?"
+  points:
+    - "The app around a web view can read what the user types, the cookies and the page"
+    - "Users learn to type their password into any app"
+    - "The standard for native apps forbids it, and Google blocks its page there"
+    - "No shared session with the browser, and passkeys may not work"
+    - "With the browser, login changes are live for all app versions at once"
+  ask: "A small parking app offers a login with your company account. It loads your company's real login page in its own web view. What can the app see?"
+  right:
+    text: "Everything, the typed password included, although the page is real"
+    why: "The app can run its own script in any page of its web view. That's why logins belong in the system browser."
+  wrong:
+    - text: "The password only if the page is a copy, because of the same-origin policy"
+      why: "That policy separates web pages from each other. The app stands above the page and isn't bound by it."
+    - text: "The page's cookies, but not what is typed into a password field"
+      why: "The dots are only for the eyes. A script that the app adds reads the value of the field."
+    - text: "Nothing, because the connection to the login server is encrypted"
+      why: "TLS protects the way to the server. The web view is one end of that connection, and the app controls it."
+
+- mobile-security/login-on-mobile: "How do you prove to the server that the user approved a payment on their own phone?"
+  points:
+    - "A key pair made on the phone that needs biometrics for each use"
+    - "The server got the public key at registration, after a strong sign-in"
+    - "The server creates the message: payee, amount, random id, short life"
+    - "The phone signs exactly those bytes, and the server checks and uses the id once"
+    - "Doesn't stop a user who is talked into it, so limits and delays still matter"
+  ask: "Your app shows Face ID, gets `true` and sends the payment with `biometric: true`. The server can't check that. What do you send in its place?"
+  right:
+    text: "A signature over the payment, by a key that needs Face ID for each use"
+    why: "Only the phone's hardware can make it, and only after the face. A changed amount makes it invalid."
+  wrong:
+    - text: "The result of Face ID, encrypted with the server's public key"
+      why: "Anybody can encrypt a `true` with a public key. It hides the message but doesn't prove who made it."
+    - text: "A SHA-256 hash of the payment, computed after Face ID succeeded"
+      why: "A hash has no secret. A script can compute it for any payment, without a face."
+    - text: "A new access token that the app fetches after Face ID succeeded"
+      why: "A thief with the refresh token gets that too, and it says nothing about payee and amount."
+
+- mobile-security/webviews-deep-links-and-ipc: "How do you secure deep links in a mobile app?"
+  points:
+    - "Two problems: another app catches my link, and a stranger forges one"
+    - "Universal Links and verified App Links, no secrets in a custom scheme"
+    - "Parses links into a closed list of actions with typed parameters"
+    - "A link opens a screen, and never pays or deletes without a button"
+    - "The server checks permissions again, because an id can be any id"
+  ask: "`https://shop.example/pay?to=88&amount=50` is a verified App Link, and the app pays when it opens. A stranger mails it to your users. What do you change?"
+  right:
+    text: "The link only opens the filled-in screen, and the user presses \"Pay\""
+    why: "Anybody can write a link to your domain. So a link may show something, but the decision needs a person."
+  wrong:
+    - text: "The app checks that the user is logged in before it pays"
+      why: "The victim is logged in, and that's what the stranger counts on. The payment would go through."
+    - text: "The link uses a custom scheme that only your app knows"
+      why: "A scheme is no secret, and any app can register it too. Strangers can write such links just as well."
+    - text: "The domain is verified again each time a link arrives"
+      why: "Verification decides which app receives the link. It says nothing about who wrote it."
+
+- mobile-security/webviews-deep-links-and-ipc: "What can go wrong with a WebView that has a JavaScript bridge?"
+  points:
+    - "Any script in the WebView can call it: a redirect, an advert's iframe, an injected script"
+    - "Loads only addresses from an exact list, the rest in the system browser"
+    - "Android: `addWebMessageListener` with allowed origins, not `addJavascriptInterface`"
+    - "iOS: checks `frameInfo` for main frame, https and host"
+    - "A small bridge: named commands, checked values, nothing that returns a token"
+  ask: "Your Android WebView shows only your own help page. That page has an advert in an iframe from another company. You added a bridge with `addJavascriptInterface`. Who can call it?"
+  right:
+    text: "Your page and the advert, because every frame gets the object"
+    why: "Android puts the object into all frames, and it doesn't tell you who called. `addWebMessageListener` takes a list of allowed origins."
+  wrong:
+    - text: "Only your page, because the same-origin policy stops the advert"
+      why: "That policy keeps the advert out of your page. The bridge isn't in your page, Android adds it to each frame."
+    - text: "Only your page, because `@JavascriptInterface` limits the callers"
+      why: "The annotation limits which methods can be called, not who calls them."
+    - text: "The advert too, but only if your page passes on its messages"
+      why: "The advert needs no help. It has the object in its own `window` and calls it directly."
+
+- mobile-security/webviews-deep-links-and-ipc: "What is an exported component on Android, and how do you decide whether one should exist?"
+  points:
+    - "An activity, service, receiver or provider that other apps can start"
+    - "Only the launcher and link handlers must be exported, most others shouldn't"
+    - "Only my app: not exported. My company's other app: a `signature` permission"
+    - "Open to anybody: a public endpoint, so every extra is checked"
+    - "Checks the merged manifest of the release build, and the build fails on a new one"
+  ask: "Your company has two apps, signed with the same key. A service in the first one should be open to the second one and to nobody else. How do you declare it?"
+  right:
+    text: "Exported, with a permission of level `signature`"
+    why: "Android gives that permission only to apps signed with the same key. No user is asked, and no other app can get it."
+  wrong:
+    - text: "Not exported, because the same key makes them one app"
+      why: "For Android they're still two apps, and one can't start the other's service if it isn't exported."
+    - text: "Exported, with a permission of level `dangerous`"
+      why: "Any app can ask for that one, and one tap by the user grants it. It isn't tied to your key."
+    - text: "Exported, and the service checks the app name in an extra"
+      why: "The caller writes the extra, so any app can put your second app's name there."
+
+- mobile-security/reverse-engineering-and-tampering: "How do you protect an API key in a mobile app?"
+  points:
+    - "Starts with what the key can do"
+    - "A key that only identifies the app is restricted at the provider, with a daily limit"
+    - "A key that spends money or reads data never goes into the app"
+    - "The app calls our server with the user's token, and the server uses the key"
+    - "Hiding doesn't help: the owner of the phone sees memory and traffic"
+  ask: "Your app needs a translation API, and its key can spend real money. Where does the key belong?"
+  right:
+    text: "On your server, which calls the API for the logged-in user"
+    why: "The app never holds the key. The server knows the user, so it can limit what each one spends."
+  wrong:
+    - text: "In the Keychain or Keystore, from the first start of the app"
+      why: "That protects it from other apps. The owner of the phone still sees it in the app's memory and traffic."
+    - text: "In a remote config that the app loads after the login"
+      why: "It isn't in the app file, but it still arrives on every phone. Anybody with an account can read it there."
+    - text: "In a native library, encrypted and split into parts"
+      why: "The app has to put it together to use it. That costs an attacker an afternoon and doesn't stop one."
+
+- mobile-security/reverse-engineering-and-tampering: "Would you block rooted or jailbroken phones?"
+  points:
+    - "Usually not: the check runs on a phone that its owner controls"
+    - "Attackers switch it off, and hobbyists and false alarms get blocked"
+    - "Sends the result to the server as a signal"
+    - "The server lowers a limit or asks for a second factor on a payout"
+    - "If a regulator demands it: a reaction the server can change, and numbers on who is hit"
+  ask: "A regulator demands a root check in your banking app. A false alarm mustn't lock customers out until the next release. How do you build the reaction?"
+  right:
+    text: "The app reports the result, and the server decides what it means"
+    why: "You can change the reaction in minutes and see how many real customers it hits."
+  wrong:
+    - text: "The app closes itself, so that such a phone never reaches the server"
+      why: "A changed app skips that line and reaches the server anyway. And a false alarm waits for a new release."
+    - text: "The app blocks only payments, and leaves the rest of the bank open"
+      why: "It's milder, but the decision is still fixed in the app. A wrongly blocked customer waits for an update."
+    - text: "The app deletes its local data and starts again without a login"
+      why: "A false alarm now costs the customer their data and session, each time. The server doesn't even learn that it happened."
+
+- mobile-security/reverse-engineering-and-tampering: "Explain App Attest from the first launch to a protected request."
+  points:
+    - "The app creates a key in the Secure Enclave and gets a challenge from my server"
+    - "Apple certifies the key, and my server checks chain, App ID and challenge"
+    - "The server stores the public key for this user and device"
+    - "Later the app signs a hash of the request, without calling Apple"
+    - "The server checks the signature and that the counter has gone up"
+  ask: "Ana deletes your app and installs it again. Her first protected request fails, because the App Attest key is gone. What should happen?"
+  right:
+    text: "The app makes a new key, and your server checks it like the first one"
+    why: "Keys don't survive a reinstall, so this is a normal path. Watch for many new keys, not for one."
+  wrong:
+    - text: "The app gets the old key back from the iCloud Keychain"
+      why: "The key lived in the Secure Enclave and could never leave it. No Keychain and no backup has a copy."
+    - text: "Your server blocks the phone, because a real app keeps its key"
+      why: "Real apps lose it after each reinstall, restore or change of phone. You'd block honest users."
+    - text: "Your server sends its stored copy of the key back to the app"
+      why: "The server has only the public half. It can check signatures, but nobody can sign with it."
+
+- mobile-security/testing-a-mobile-app: "How would you check the security of your own app before a release?"
+  points:
+    - "The release file: secrets, test servers, debug code, open components"
+    - "The phone: marked test data, then a search in folder and logs, also after logout"
+    - "The traffic through a proxy: unknown hosts and too much data"
+    - "Repeats user A's requests with user B's token"
+    - "Automates the first part, and spends the manual time on new features"
+  ask: "How do you find out whether your app leaves personal data in places on the phone that nobody thought of?"
+  right:
+    text: "Fill all fields with a rare word, use the app, and search its folder for it"
+    why: "The search doesn't care who wrote the file: a cache, an SDK or a log. It finds what you forgot."
+  wrong:
+    - text: "Read the storage class, and check that everything it writes is encrypted"
+      why: "You see only the place that you know. Image caches, WebViews and crash SDKs write without that class."
+    - text: "Unpack the release file, and search it for file names and database names"
+      why: "It holds the code and not the data of a user. What is written shows only when the app runs."
+    - text: "Look in the phone's settings whether the app's data is zero after logout"
+      why: "It's never zero, and a size doesn't say what's inside. You have to look into the files."
+
+- cryptography/hashing-encryption-and-signatures: "What is the difference between hashing, encryption and signing?"
+  points:
+    - "Hashing: a fingerprint without a key and without a way back, for comparing"
+    - "Encryption: hides data, and whoever has the key can reverse it"
+    - "Signing: the private key signs, the public key checks, the data stays readable"
+    - "HMAC: a fingerprint with a shared secret, so each key holder can make it"
+    - "Passwords need none of these, but a slow hash such as Argon2id"
+  ask: "Thousands of apps load a price list from a CDN. Prices are public, but each app must notice a list that isn't from you. What do you add?"
+  right:
+    text: "A signature, with the public key in the app"
+    why: "The app can only check. Making a valid list needs the private key, and that stays with you."
+  wrong:
+    - text: "An HMAC, with the secret key in the app"
+      why: "Whoever takes the key out of one app can make lists that all the others accept. HMAC fits when both ends are yours."
+    - text: "A SHA-256 hash, in a file next to the list"
+      why: "Whoever can change the list on the CDN can change the hash too. It finds broken downloads, not forged ones."
+    - text: "AES-GCM encryption, with the key in the app"
+      why: "It does notice changes, but the same key also creates valid lists. And that key is in every app."
+
+- cryptography/hashing-encryption-and-signatures: "A privacy document says that phone numbers are anonymised because we store only their SHA-256. Do you agree?"
+  points:
+    - "No: there are few phone numbers, so all of them can be hashed and compared"
+    - "A salt that is stored beside the hash changes little"
+    - "HMAC with a key that the receiver doesn't have, if equal numbers must match"
+    - "Otherwise a random id, with the mapping on our side"
+    - "The right word is pseudonymous, and the GDPR still applies"
+  ask: "A partner counts returning customers. You send a value for each phone number: equal numbers must give equal values, and the partner mustn't find the numbers. What do you send?"
+  right:
+    text: "An HMAC, with a key that the partner doesn't have"
+    why: "Without the key, the partner can't compute the value for a guessed number. Equal numbers still match."
+  wrong:
+    - text: "A SHA-512 hash, because it's twice as long"
+      why: "The length of the hash doesn't matter. There are few phone numbers, so the partner can hash all of them and compare."
+    - text: "A SHA-256 hash, with one salt that both of you know"
+      why: "The partner adds the same salt to every possible number and finds them all. A salt isn't a secret key."
+    - text: "A SHA-256 hash, with a random salt for each row"
+      why: "Then the same number gives a different value each time, so nothing can be counted. If the salts are sent too, guessing is easy again."
+
+- cryptography/hashing-encryption-and-signatures: "What is a nonce, and what happens if you use it twice?"
+  points:
+    - "A value that must differ for each message under the same key, but isn't secret"
+    - "Same key and nonce in AES-GCM: the same stream hides both texts"
+    - "Then one known text gives away the other, and messages can be forged"
+    - "Happens through a copied constant, a counter after a restart, or two servers with one key"
+    - "Random nonces are fine up to about four billion messages per key"
+  ask: "Your service encrypts with AES-GCM and counts the nonce up from 0. After a restart, it begins at 0 again with the same key. What is the damage?"
+  right:
+    text: "Texts become readable, and an attacker can forge messages"
+    why: "Two messages are hidden by the same stream, so knowing one gives the other. The value behind the tags leaks too."
+  wrong:
+    - text: "The other side refuses the messages, as it has seen their nonces"
+      why: "AES-GCM doesn't remember anything, so both messages decrypt without an error. That's why nobody notices."
+    - text: "Equal texts can be recognised, but different ones stay safe"
+      why: "That's the promise of AES-GCM-SIV. In plain AES-GCM, two different texts reveal how they differ."
+    - text: "None, because the nonce is public and the key is still secret"
+      why: "Public is fine, repeated isn't. The whole protection depends on each nonce being used once per key."
+
+- cryptography/tls-and-certificates: "Walk me through a TLS 1.3 handshake."
+  points:
+    - "ClientHello: versions, ciphers, host name and half of a key exchange"
+    - "The server answers with its half, and from then on everything is encrypted"
+    - "The server sends its certificate and a signature over the handshake"
+    - "The client checks chain, name, dates and signature, and both send Finished"
+    - "One round trip, and fresh keys give forward secrecy"
+  ask: "Somebody records your TLS 1.3 traffic this year and steals the private key of your certificate next year. What can they read of the recording?"
+  right:
+    text: "Nothing, because that key only signed the handshakes"
+    why: "The keys for the data came from a fresh exchange in each connection, and both sides have thrown them away. That's forward secrecy."
+  wrong:
+    - text: "Everything, because the session keys were encrypted with that key"
+      why: "That was the old RSA key exchange, which TLS 1.2 still allowed. TLS 1.3 removed it."
+    - text: "Everything, if the recording also has the random values of both sides"
+      why: "The random values travel openly and are no secret. What's missing is the result of the key exchange, and that was never sent."
+    - text: "Only resumed connections, because they skip the certificate"
+      why: "They do skip it, so this key plays no part in them at all. Resuming uses a secret from the earlier connection."
+
+- cryptography/tls-and-certificates: "A certificate is public. Why can't an attacker copy ours and pretend to be us?"
+  points:
+    - "They can send the copy, but the server must also sign the handshake"
+    - "That needs the private key, which isn't in the certificate"
+    - "An old signature doesn't fit, because it covers this one connection"
+    - "The private key is what must be protected, and a leak means a new key and certificate"
+    - "Many clients don't check revocation, so short lifetimes are the real limit"
+  ask: "Somebody controls the Wi-Fi in a café. Their machine answers your app over TLS 1.3 with a copy of your real certificate. At which check does the app stop?"
+  right:
+    text: "The signature over the handshake"
+    why: "It has to be made with the private key that belongs to the certificate, and the copy doesn't contain that key."
+  wrong:
+    - text: "The chain up to a trusted authority"
+      why: "The copy has the same valid chain as the original. This check passes."
+    - text: "The name and address of the server"
+      why: "The name fits, since the app asked for your host. A certificate normally says nothing about the IP address it's used from."
+    - text: "The list of revoked certificates"
+      why: "Nobody has revoked it, and an authority doesn't see where a certificate is used."
+
+- cryptography/keys-and-envelope-encryption: "What is envelope encryption, and why would you use it?"
+  points:
+    - "A random data key encrypts the data, and a master key encrypts the data key"
+    - "The encrypted data key is stored next to the data"
+    - "The key service never sees the data, and the master key never leaves it"
+    - "A leaked data key opens one record, not everything"
+    - "The cost: one more call per read, so busy systems cache data keys for a short time"
+  ask: "You have 4 TB of documents, each encrypted with its own data key. All data keys are encrypted with one master key, and that master key must be deleted. What do you have to write again?"
+  right:
+    text: "Only the encrypted data keys"
+    why: "You open each small data key with the old master key and wrap it with the new one. The documents stay as they are."
+  wrong:
+    - text: "All documents, with new data keys"
+      why: "You'd do that after a data key leaked. Here the data keys are fine, only their envelope changes."
+    - text: "Nothing, since rotation did it already"
+      why: "Rotation only adds a new version for new data. Old data keys stay wrapped with the old one, and deleting it would lose the documents."
+    - text: "The documents since the last rotation"
+      why: "No document was encrypted with the master key itself. It's the wrapped data keys that depend on it, and all of them do."
+
+- cryptography/keys-and-envelope-encryption: "What does rotating a KMS key do, and what doesn't it do?"
+  points:
+    - "New key material for new encryptions, and old data still opens with the old version"
+    - "It re-encrypts nothing and doesn't change the data keys"
+    - "Doesn't help against a stolen permission: it works for the new version too"
+    - "Leaked data key: new data keys, and the data encrypted again"
+    - "Stolen permission: withdraw the credentials and read the log"
+  ask: "An attacker copied credentials that may call `Decrypt` on your KMS key. A colleague rotates the key at once. What can the attacker still decrypt?"
+  right:
+    text: "Old and new data, because the permission covers all versions"
+    why: "Rotation changes the material behind the key, not who may use it. Withdraw the credentials, then read the log."
+  wrong:
+    - text: "Only old data, because new data uses the new version"
+      why: "New data does use it, but the same permission opens it. KMS picks the right version by itself."
+    - text: "Only new data, because the old version has been switched off"
+      why: "The old version stays, or nobody could read the old data. Rotation switches nothing off."
+    - text: "Nothing, because the credentials belong to the old version"
+      why: "Credentials belong to a user or a role. They don't know versions, and they work until you withdraw them."
+
+- secure-delivery/secure-code-review: "How do you review a pull request for security?"
+  points:
+    - "Says in one sentence what the change is for, then lists new or changed doors"
+    - "Follows the identity: is the user part of the decision, for example in the query?"
+    - "Follows each value a caller can choose to the place where it acts"
+    - "Reads the deleted lines, then asks what's missing"
+    - "Does it fully for login, payments, personal data and public endpoints"
+  ask: "A pull request \"Clean up the order list\" takes the filter on the owner out of a query. It adds no input and no route, and all tests pass. Which habit finds the hole?"
+  right:
+    text: "Reading the deleted lines as carefully as the new ones"
+    why: "The new code looks clean on its own. The missing filter shows only as a deleted line, and those are easy to skip."
+  wrong:
+    - text: "Following each new input up to the place where it's used"
+      why: "A good habit, but this change has no new input. The danger is in something that's gone."
+    - text: "Checking that the test coverage of the file hasn't fallen"
+      why: "It may even rise when lines disappear. Coverage says which lines ran, not that a rule is missing."
+    - text: "Running the injection rules of the scanner on the whole file"
+      why: "The query is still built safely. That it now returns everybody's orders isn't a dangerous shape for a scanner."
+
+- secure-delivery/secure-code-review: "A scanner reports nothing on a change. Can you skip the security review?"
+  points:
+    - "No: a clean scan means that no known dangerous shape was found"
+    - "It doesn't know the product's rules, such as who may approve what"
+    - "Those bugs cost most and look like ordinary code"
+    - "Uses the result to decide where not to look"
+    - "Turns a finding that a rule could catch into a new rule"
+  ask: "A scanner with good rules for your framework is silent on a change to the checkout. Which of these mistakes do you still have to look for yourself?"
+  right:
+    text: "A coupon that works twice"
+    why: "The scanner doesn't know that it should work once. The code looks ordinary, and the rule exists only in your product."
+  wrong:
+    - text: "SQL glued together from text"
+      why: "That's a shape which such rules describe well. A person can spend the time elsewhere."
+    - text: "A coupon code made with `random()`"
+      why: "Weak random generators are on the standard list of these tools, so a rule points at the line."
+    - text: "A call with the TLS check switched off"
+      why: "It's one well-known setting, such as `verify=False`, and rules find it easily."
+
+- secure-delivery/dependencies-and-supply-chain: "What does a lock file protect you from, and what not?"
+  points:
+    - "Fixes the version of every package, transitive ones too, and a hash of each"
+    - "Notices changed content under the same version"
+    - "Doesn't say that a package is good: a malicious version is installed faithfully"
+    - "Strict install in CI, such as `npm ci`, and lock file changes are reviewed"
+    - "Needs a bot for updates, or it becomes a list of known holes"
+  ask: "Version 4.2.1 of a package was already malicious when you added it, and nobody has noticed yet. It's in your lock file with its hash. What does `npm ci` do?"
+  right:
+    text: "It installs the package, because the content matches the hash"
+    why: "The hash says \"the same as last time\", not \"harmless\". You locked the bad content."
+  wrong:
+    - text: "It stops, because the hash differs from the maintainer's original"
+      why: "There's no other original to compare with. Your hash was taken from the malicious version itself."
+    - text: "It stops, because its audit refuses packages with malicious code"
+      why: "The audit only looks up reported problems, and it doesn't stop the install. This one hasn't been reported."
+    - text: "It installs the last version that was published before 4.2.1"
+      why: "`npm ci` takes exactly what the lock file says, or it fails. It never picks another version."
+
+- secure-delivery/dependencies-and-supply-chain: "What is the difference between a vulnerable and a malicious package, and why does it matter?"
+  points:
+    - "Vulnerable: honest code with a mistake, and somebody has to attack me through it"
+    - "Malicious: made to harm, and it acts when I install it or first run it"
+    - "Scanners know reported holes, not a bad version from last night"
+    - "Normal updates wait some days, security fixes may skip the wait after a look"
+    - "After a malicious package ran: every secret on that machine counts as stolen"
+  ask: "Last night, a stolen account published version 5.1.3 of a package with a token stealer in it. This morning you have it, and your dependency scanner is green. Why?"
+  right:
+    text: "It looks versions up in a list, and nobody has reported this one"
+    why: "Such a scanner compares versions with a database. Waiting some days before normal updates gives others time to notice."
+  wrong:
+    - text: "It checks only direct packages, and this one came in through another"
+      why: "Scanners read the lock file, transitive packages included. A direct package would be just as green this morning."
+    - text: "It checks the hash, and the lock file has the right one for 5.1.3"
+      why: "The installer compares hashes. The scanner wants to know whether the version is on its list."
+    - text: "It reads the source, but skips install scripts, where the stealer is"
+      why: "Most dependency scanners don't read the source at all. They know names, versions and reports."
+
+- secure-delivery/dependencies-and-supply-chain: "A product manager wants a new analytics SDK in the app by Friday. What do you check?"
+  points:
+    - "Which question it should answer, and whether the present SDK can do it"
+    - "Data it collects, permissions it adds, remote configuration, updates, size"
+    - "Runs it behind a proxy and looks at hosts and contents"
+    - "Hides it behind an own interface, starts it after consent, adds a remote switch"
+    - "Says early that a release needs the privacy owner's yes"
+  ask: "The vendor of an analytics SDK says that it sends no personal data. Where do you see what it really sends?"
+  right:
+    text: "In its traffic, through a proxy on a test phone"
+    why: "The hosts and the contents are facts. The privacy text and the store forms have to match them."
+  wrong:
+    - text: "In its privacy manifest and the store forms"
+      why: "Those are the vendor's own statements. They're the claim that you want to check."
+    - text: "In the merged manifest of your release build"
+      why: "It shows which permissions and components the SDK adds, not what it sends."
+    - text: "In the source of its wrapper on GitHub"
+      why: "The wrapper is often only a thin layer. The code that collects and sends is in a finished binary."
+
+- secure-delivery/security-testing-tools: "What is the difference between SAST and DAST?"
+  points:
+    - "SAST reads the source without running it, and points to a line"
+    - "SAST is fast enough for each pull request, but has false alarms"
+    - "DAST tests the running app from outside, so it also sees settings"
+    - "DAST needs a login and an API description, and it's slow"
+    - "Neither knows the business rules, so those need own tests"
+  ask: "The proxy in front of staging should add a security header, but its config has a typing mistake. The application's code is right. Which test notices it?"
+  right:
+    text: "A DAST scan, since it asks the running system from outside"
+    why: "It sees the answer as a browser gets it, after the proxy. So a header that the proxy forgets is missing here too."
+  wrong:
+    - text: "A SAST scan, since it sees all code and not only what's reachable"
+      why: "It sees all code of the application, and that code is right. The mistake is in the settings of another program."
+    - text: "Unit tests with the framework's test client, since they read headers"
+      why: "The test client talks to the application directly. The proxy isn't there, so its mistake isn't either."
+    - text: "A dependency scan, since it knows the proxy and its version"
+      why: "It would report a proxy version with a known hole. It doesn't look at how you set it up."
+
+- secure-delivery/pentests-bug-bounty-and-disclosure: "A stranger e-mails you: \"I found a serious vulnerability in your API.\" What do you do?"
+  points:
+    - "Answers the same day, with a date for the next message"
+    - "Repeats it with own test accounts and opens no attachments on the normal machine"
+    - "If real: an owner and a severity, and an incident if customer data was reachable"
+    - "Asks the reporter to stop there and delete what they saw"
+    - "Agrees on a date for publication, then thanks them"
+  ask: "A stranger reports a hole in your API, politely, with three real customer names as proof. You repeat it with test accounts, and it's real. How do you treat it?"
+  right:
+    text: "As an incident: save the logs and tell the legal team today"
+    why: "Customer data was reachable, so others may have used the hole too. A deadline for reporting may be running."
+  wrong:
+    - text: "As a normal finding: fix it this week, and tell legal if more comes up"
+      why: "Right for a hole without customer data behind it. Here you'd lose the days in which others may have read data, and maybe the deadline."
+    - text: "As an attack: block the reporter, and hand their address to the police"
+      why: "They told you and asked for nothing. Treat reporters like that and the next one publishes without writing to you."
+    - text: "As a disclosure: agree on a date first, and start the repair after that"
+      why: "The date is about publication. It doesn't hold up the repair, and least of all the logs."
+
+- secure-delivery/when-something-leaks: "A developer pushed an API key to a public repository. What do you do in the first hour?"
+  points:
+    - "First makes the key worthless at the provider, with a second key if production needs it"
+    - "Saves the provider's log from the time of the push"
+    - "Checks what the key could do and did, and ends sessions made with it"
+    - "Legal hears it in the first hour if personal data was reachable"
+    - "Cleaning the Git history comes last, if at all"
+  ask: "An API key was in your public repository for four minutes. Production doesn't use it any more, but it still works. What do you do first?"
+  right:
+    text: "Deactivate it at the provider"
+    why: "Programs watch public repositories and read new keys within minutes. Only a dead key is harmless."
+  wrong:
+    - text: "Remove the commit and push by force"
+      why: "Copies, forks and the programs that watch have it already. It also takes time in which the key still works."
+    - text: "Read the provider's log for foreign calls"
+      why: "You need that, but second. While you read, the key is still open."
+    - text: "Set the repository to private"
+      why: "That hides the page from now on. Whoever copied the key in those four minutes keeps it."
+
+- secure-delivery/when-something-leaks: "A user reports that they can see another customer's orders. Lead the first two hours."
+  points:
+    - "Repeats it with two test accounts, then one person leads the incident"
+    - "Ends the exposure first: a switch, or a gateway rule for the route"
+    - "Somebody saves the access logs"
+    - "In parallel: the cause and similar routes, and who was affected since when"
+    - "Legal and management know within the first hour"
+  ask: "An order route returned other customers' orders for nine days. It's closed now, and legal asks whose data was seen. Where does the answer come from?"
+  right:
+    text: "From requests that got an order which wasn't the caller's own"
+    why: "You compare the caller in the access log with the owner of each order. That names both the reader and the people affected."
+  wrong:
+    - text: "From requests to this route that were answered with 403"
+      why: "Those are the ones that were stopped. The leak is in the answers with 200, which look like success."
+    - text: "From all customers who opened their orders in these nine days"
+      why: "Those are the readers, and most saw only their own. The affected people may not have logged in at all."
+    - text: "From customers who wrote to support about strange orders"
+      why: "Few people report it, and somebody who collects data never does. The affected people don't even notice."
+
+- secure-delivery/when-something-leaks: "There's a critical hole in a framework you use, and an exploit is public. You've patched. Are you done?"
+  points:
+    - "No: the patch stops new attacks and says nothing about the hours before"
+    - "Searches the logs from the publication, or earlier, to the patch"
+    - "Looks for strange processes, outgoing connections, new users, jobs and files"
+    - "If code could run: replaces the secrets and builds the servers new"
+    - "Checks that the patch is everywhere, and expects a second update"
+  ask: "An exploit for your framework was published on Monday, and you patched on Thursday. Your manager asks whether somebody broke in. Where do you look?"
+  right:
+    text: "In the logs up to Thursday"
+    why: "The open days are what counts, from Monday or from the first known attack. Look for strange processes, connections, users and files."
+  wrong:
+    - text: "In a new scan of all servers"
+      why: "It shows that the hole is closed now. An intruder from Tuesday stays, and the scan is still green."
+    - text: "In a test with the public exploit"
+      why: "It fails because you've patched. It says nothing about the three days in which it would have worked."
+    - text: "In the logs since the patch"
+      why: "They show attempts that now fail. The attempts that could succeed came before it."
+
+- design-cases/secure-design-framework: "How do you spend the 45 minutes of a security design round?"
+  points:
+    - "Starts with what's worth stealing, and the attackers by what they already have"
+    - "Then a drawing with trust boundaries and one line per threat"
+    - "Marks three threats and says why these three"
+    - "Goes deep on two decisions: mechanism, trade-off, how each can fail"
+    - "Keeps the last minutes for detection, off switches and accepted risks"
+
+- design-cases/secure-design-framework: "The interviewer says: \"Assume the attacker already has a valid login.\" What changes?"
+  points:
+    - "The question becomes what a normal account can reach"
+    - "Objects: an owner check on reads, lists, search, exports and file links"
+    - "Functions and fields: admin endpoints, answers that hold too much, `role` in an update"
+    - "Volume: limits and alerts when one account opens thousands of records"
+    - "A new e-mail address, device or password needs a fresh proof"
+  ask: "An attacker is in Ana's live session, but doesn't know her password. The site never asks for it again. Ana will sign out on all devices tonight. Which step keeps the attacker in for longer?"
+  right:
+    text: "Changing the account's e-mail address, then \"Forgot password\""
+    why: "The reset link then goes to the attacker, and Ana is locked out. That's why this change needs the password or a second factor again."
+  wrong:
+    - text: "Copying the session cookie to a browser of their own"
+      why: "It's the same session. When the server ends it tonight, the copy is dead too."
+    - text: "Asking for a new access token just before she signs out"
+      why: "That token lives for some minutes. The server ends the session behind it, so no further one follows."
+    - text: "Downloading her data with the export function"
+      why: "That's a loss of data, and it needs a limit and an alert. But it doesn't open the account tomorrow."
+
+- design-cases/design-a-multi-tenant-saas: "Where does the tenant id come from, and where does it have to go?"
+  points:
+    - "It comes from the login or the API token, never from a header, body or address"
+    - "A tenant in the address is compared with the session, and a difference is refused"
+    - "It goes into queries, cache keys, queue messages, file paths, search and logs"
+    - "Calls to own services carry it signed, not as a plain header"
+    - "A missing tenant id is an error, never a default"
+  ask: "Your API asks the wages service for the data of company 7. Many programs in your network can reach that service. How should the company's id travel?"
+  right:
+    text: "In a short-lived token that is signed for this call"
+    why: "The wages service can check it. Another program in the network can't make one for company 8."
+  wrong:
+    - text: "In an `X-Tenant` header that the gateway removes from outside calls"
+      why: "That stops strangers outside. Any program inside can still write the header and read each company's wages."
+    - text: "In the path, as in `/tenants/7/wages`, so that it's in every log"
+      why: "Good for the log, but the caller chooses the path. It says which company is wanted, not that the caller may have it."
+    - text: "Nowhere: the wages service looks the company up by the employee's id"
+      why: "It then finds a company for any id, also for one of a stranger. Nothing is left to compare it with."
+
+- problem-solving/threat-model-exercises: "How do you judge whether a short code, such as six digits, is strong enough?"
+  points:
+    - "Three numbers: codes valid at once, possible codes, tries that somebody gets"
+    - "Five tries at six digits: 5 in a million for one account"
+    - "Across 100,000 accounts, on average half an account falls"
+    - "So also a limit and an alert for the whole service"
+    - "A code without an account, like a voucher, must be long and random"
+  ask: "Login codes have six digits, and each account allows five tries. An attacker starts a login on 100,000 accounts and uses all tries. How many accounts fall on average?"
+  right:
+    text: "About one in every two such rounds"
+    why: "That's 500,000 guesses at one in a million each, so half an account. A limit for the whole service is missing."
+  wrong:
+    - text: "About one in every 200,000 such rounds"
+      why: "One in 200,000 is the chance for a single account. Here 100,000 accounts are tried in each round."
+    - text: "About five in every such round"
+      why: "Five would need ten times as many guesses as there are here. 500,000 guesses at one in a million give 0.5."
+    - text: "None, because five tries are too few"
+      why: "Too few for one account you've chosen. The attacker doesn't mind which account falls, so all tries add up."
+
+- senior-and-behavioural/senior-security-questions: "The release is tomorrow, and today you find that customers can open other customers' documents. What do you do?"
+  points:
+    - "Checks that it's true, with two test accounts"
+    - "Asks whether it's already live: then it's closed today, and the logs are read"
+    - "Only in the new version: release without the document function"
+    - "The repair gets a test for each route of this kind, not a rushed evening"
+    - "Explains it in one sentence that a product owner understands"
+  ask: "Tomorrow's release has a new document page, and any customer can open the others' files there. The page isn't live yet, and it has a switch. The rest of the release is needed. What do you propose?"
+  right:
+    text: "Release tomorrow, with the page switched off"
+    why: "Nobody is at risk and nobody waits for the rest. The page follows when the repair has a test for each route."
+  wrong:
+    - text: "Repair it tonight, and release everything tomorrow"
+      why: "The first fix may be one line, but the same mistake is often in other routes. The evening before a release is a bad time to look for them."
+    - text: "Release everything tomorrow, and repair it by Thursday"
+      why: "Then every customer can read the files of the others for days. It takes only an account and another number."
+    - text: "Move the whole release until the page is repaired"
+      why: "Right if the page couldn't be switched off. Here you'd hold back everything else for no gain."
+
+- senior-and-behavioural/senior-security-questions: "A product owner says: \"I accept the risk.\" What do you do with that?"
+  points:
+    - "Checks that they know the effect in plain words, not \"the library is old\""
+    - "Asks whether it's theirs to accept, since health data or others' money isn't"
+    - "Writes down what, who and until when"
+    - "Asks for something small in the meantime, such as an alert or a limit"
+    - "Then lets go until the end date"
+  ask: "A pharmacy app shows prescriptions to all employees of a delivery partner. The product owner understands the effect and says: \"I accept the risk.\" What do you do?"
+  right:
+    text: "Take it to the data protection officer and legal"
+    why: "The product owner can accept losses of the shop. This one is carried by patients, and a legal duty can't be accepted away."
+  wrong:
+    - text: "Write it down with a name and an end date, then let go"
+      why: "That's right for a risk that is theirs, such as a shop that is slow for a day. Health data of other people isn't."
+    - text: "Ask for an alert on odd access, and accept the rest"
+      why: "A good addition to an accepted risk. It doesn't make somebody the right person to accept it."
+    - text: "Bring it up again every week until they give in"
+      why: "They've decided, and repeating it only costs you their patience. The point is that somebody else has to decide."
+
+- senior-and-behavioural/senior-security-questions: "You inherit a list of 2,400 open findings. How do you start?"
+  points:
+    - "Groups by cause: one old base image can be hundreds of lines"
+    - "Three questions: reachable from outside, used by attackers, what lies behind"
+    - "What's true for all three gets an owner and a date this week"
+    - "Stops the growth: new serious findings don't get merged"
+    - "Automates updates, and closes harmless ones with a written reason"
+  ask: "Of 2,400 open findings, 480 come from one outdated base image, and its newest version repairs them. One team's pipeline builds and deploys all 80 services that use it. What do you make of these 480?"
+  right:
+    text: "One task: a newer base image and a rebuild"
+    why: "It's one cause, so one repair closes all 480. Group the list first, and it shrinks before you've sorted anything."
+  wrong:
+    - text: "80 tasks: one for each team, with its own date"
+      why: "Eighty teams would look at a thing that none of them can change. The pipeline team repairs it once."
+    - text: "480 tasks: sorted by score, the critical ones first"
+      why: "One new image closes the critical and the harmless ones together. There's no order to find inside this group."
+    - text: "No task: a base image isn't your own code"
+      why: "It runs in your services, so its holes are yours. Nobody else will replace it for you."
+
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about a vulnerability that you found."
+  points:
+    - "How you came across it, in one or two sentences"
+    - "With which accounts you tested, and where you stopped"
+    - "Whom you told, how and in which order"
+    - "How it was repaired, and your own part in it"
+    - "One change that lasted, for example a line in the definition of done"
+
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about a security mistake that you made yourself."
+  points:
+    - "A real mistake of your own, told calmly and without an excuse"
+    - "What was open, for how long and for how many people"
+    - "Who noticed it, also when it wasn't you"
+    - "What you did for the people affected"
+    - "The default that you turned round, so that it can't happen again"
+  ask: "A helper logs failed requests and hides the headers on a list, such as `Authorization`. Then refresh tokens turn up in the log. The app sent them in a header of its own. Which change prevents the next case too?"
+  right:
+    text: "Log only named fields, and leave out everything else"
+    why: "A new header is then missing from the log until somebody adds it. Forgetting something is harmless now."
+  wrong:
+    - text: "Put the app's own header on the list, and search the code for more"
+      why: "It repairs today's case. The list is behind again with the next header that somebody invents."
+    - text: "Hide every value that looks like a token, by length and pattern"
+      why: "Codes and short ids don't look like tokens, and useful values do. You'd be guessing for each new format."
+    - text: "Delete the log after one day, and let fewer people read it"
+      why: "Good for any log, and it makes the damage smaller. The tokens are still written every time."
