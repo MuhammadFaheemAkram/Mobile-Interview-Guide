@@ -11,7 +11,7 @@ You don't need to know anything about AI to start this track. You need to be a p
 
 **AI engineering** means building useful products with AI models that somebody else has trained. You send text, a photo or a recording to a model over the internet, you get an answer, and you build everything around it: the right information, checks, limits, a good screen and a way to measure quality. Most of that work is normal software engineering, and you know a lot of it already.
 
-This page helps you choose what to read. The whole track is about 67 hours of reading, and nobody needs all of it before a first project or a first interview.
+This page helps you choose what to read. The whole track is about 72 hours of reading, and nobody needs all of it before a first project or a first interview.
 
 ### Your first hour
 
@@ -67,7 +67,7 @@ flowchart TD
 
 Three things vary, so ask the recruiter:
 
-- **May I use an AI assistant?** Rules differ between companies, and even between rounds of one company. In one 2026 survey of 400 engineering leaders, published by an interview company, 62% still forbid it. Never guess.
+- **May I use an AI assistant?** Rules differ between companies, and even between rounds of one company. In one 2026 survey of 400 engineering leaders, published by an interview company, 62% still forbid it. Never guess. If it's allowed, practise with The AI-Assisted Coding Round topic.
 - **Take-home or live?** A typical take-home is a small assistant over some documents, with a written part about quality. The talk afterwards is the real interview.
 - **How much classic machine learning?** Some teams ask about precision, recall and overfitting. The Machine Learning Essentials for AI Engineers topic covers that level.
 
@@ -76,7 +76,7 @@ Three things vary, so ask the recruiter:
 
 ## How the track is organised
 
-There are 18 sections, numbered 00 to 17. The hours are reading time only.
+There are 19 sections, numbered 00 to 18. The hours are reading time only.
 
 | Section | What you learn | Hours |
 | --- | --- | --- |
@@ -87,17 +87,18 @@ There are 18 sections, numbered 00 to 17. The hours are reading time only.
 | 04 Structured Output | Turning text into typed data | 2.5 |
 | 05 Tool Calling and MCP | Letting a model use your functions | 3 |
 | 06 Agents and Workflows | Fixed steps, agent loops, approvals | 6 |
-| 07 Embeddings and Search | Finding text by meaning and by keyword | 3.5 |
-| 08 Retrieval-Augmented Generation | Answers from your own documents | 5 |
-| 09 Evals | Measuring quality | 4 |
-| 10 Building for Production | Latency, caching, cost, monitoring, releases | 5.5 |
-| 11 Safety and Security | Injection, safe tools, privacy, rules | 3 |
-| 12 Open Models and Fine-Tuning | Your own models, tuning, on the device | 2.5 |
-| 13 AI Features in Real Products | UX, chat, voice, automations | 3 |
-| 14 Patterns and Architecture | Code structure and mistakes to avoid | 2 |
-| 15 AI System Design | A framework and nine case studies | 7.5 |
-| 16 Problem Solving | Coding tasks, bugs, sums, take-homes | 4 |
-| 17 Senior and Career | Judgement, stories, freelancing, revision | 2 |
+| 07 Working with Coding Agents | Rules, checks and teams around an agent that writes code | 3 |
+| 08 Embeddings and Search | Finding text by meaning and by keyword | 3.5 |
+| 09 Retrieval-Augmented Generation | Answers from your own documents | 5 |
+| 10 Evals | Measuring quality | 4 |
+| 11 Building for Production | Latency, caching, cost, monitoring, releases | 5.5 |
+| 12 Safety and Security | Injection, safe tools, red teaming, privacy, rules | 3.5 |
+| 13 Open Models and Fine-Tuning | Your own models, tuning, on the device | 2.5 |
+| 14 AI Features in Real Products | UX, chat, voice, automations | 3 |
+| 15 Patterns and Architecture | Code structure and mistakes to avoid | 2 |
+| 16 AI System Design | A framework and ten case studies | 8 |
+| 17 Problem Solving | Coding tasks, bugs, sums, take-homes | 4 |
+| 18 Senior and Career | Judgement, stories, customer case, freelancing, revision | 2.5 |
 
 ### How the sections depend on each other
 
@@ -108,11 +109,12 @@ flowchart TD
   A["01 How Models Work"] --> B["02 Calling Models"]
   B --> C["03 Prompting"]
   C --> D["04 and 05: typed output, tools"]
-  C --> E["07 and 08: search, RAG"]
+  C --> E["08 and 09: search, RAG"]
   D --> F["06 Agents"]
-  D --> G["09 Evals"]
+  D --> G["10 Evals"]
   E --> G
-  F --> H["10, 11 and 15"]
+  F --> H["11, 12 and 16"]
+  F --> I["07 Coding agents"]
   G --> H
 ```
 
@@ -121,10 +123,12 @@ flowchart TD
 | Round | Read first | Then |
 | --- | --- | --- |
 | Screen | 01, Rapid-Fire Revision | 00 |
-| Coding | 16, 05 | 02, 04 |
-| LLM application | 03, 08, 09 | 06, 11 |
-| AI system design | 15, 10 | 14, 09 |
-| Behavioural | 17 | 13, for product examples |
+| Coding | 17, 05 | 02, 04 |
+| Coding with an AI assistant | The AI-Assisted Coding Round | the rest of 07 |
+| LLM application | 03, 09, 10 | 06, 12 |
+| AI system design | 16, 11 | 15, 10 |
+| Customer case | The Customer Case Round | 14, 16 |
+| Behavioural | 18 | 14, for product examples |
 
 ### How much Python you need
 
@@ -233,7 +237,7 @@ You build **one small assistant** for an invented town library, and it grows eac
 | 1 | The AI System Design Framework |
 | 2 | Design a Customer Support Assistant |
 | 3 | Choosing a Model |
-| 4 | Live Coding Exercises |
+| 4 | Live Coding Exercises. The AI-Assisted Coding Round |
 | 5 | Senior AI Engineering Questions |
 | Weekend | Behavioural Questions with STAR. Rapid-Fire Revision |
 
@@ -254,7 +258,7 @@ Open each topic in Practice mode, answer the questions, and read only what you m
 | 4 | Data and tools | Structured Output with Pydantic. Tool Calling Fundamentals |
 | 5 | Agents | Workflows or Agents. Building an Agent Loop from Scratch |
 | 6 | Search | Embeddings Explained. Keyword and Hybrid Search |
-| 7 | Mock | Two timed tasks from Live Coding Exercises |
+| 7 | Mock | Two timed tasks from Live Coding Exercises. The AI-Assisted Coding Round |
 | 8 | RAG | RAG Fundamentals. Evaluating and Debugging RAG |
 | 9 | Evals | Why Evals and How to Start. LLM as a Judge |
 | 10 | Production | Architecture of an AI Feature. Cost Control |
@@ -263,14 +267,14 @@ Open each topic in Practice mode, answer the questions, and read only what you m
 | 13 | Design and judgement | A second case study. Senior AI Engineering Questions |
 | 14 | People, then rest | Behavioural Questions with STAR. The list from day 1 |
 
-Bend it towards the job advert. Voice product? Take Voice and Realtime Assistants on day 10. Strict data rules? Take Open-Weight Models.
+Bend it towards the job advert. Voice product? Take Voice and Realtime Assistants on day 10. Strict data rules? Take Open-Weight Models. A role with customers, such as forward deployed engineer? Take The Customer Case Round on day 13. A team that already works with coding agents? Take What a Harness Is and Leading a Team That Uses Agents on day 5. A role about quality or security? Take Design an Evaluation System or Red Teaming an AI Feature as your second case.
 
 ### The three-day plan
 
 | Day | First two hours | Last two hours |
 | --- | --- | --- |
 | 1 | Rapid-Fire Revision aloud, first half | Tool loop and RAG: draw both from memory, then check |
-| 2 | Rapid-Fire Revision, second half. Recaps of section 09 | The AI System Design Framework and one case study |
+| 2 | Rapid-Fire Revision, second half. Recaps of section 10 | The AI System Design Framework and one case study |
 | 3 | Your own project: explain it in five minutes, with numbers | Your weak questions again, then stop early |
 
 > [!WARNING]
@@ -358,7 +362,7 @@ print(f"{'total':<15} ${total:.2f}")
 total           $16.98
 ```
 
-The smallest models of OpenAI and Claude cost a tenth of that in December 2026 ($0.10 and $0.50), so the same work would be under $2. Gemini's small model costs more than the example ($1.50 and $7.50), so about $25, but it has a free tier. Models may also think before they answer, and thinking is billed as output, so set a low effort level while you practise.
+The smallest models of OpenAI and Claude cost a tenth of that in December 2026 ($0.10 and $0.50), so the same work would be under $2. `gemini-helium`, used in our Gemini examples, costs more ($1.50 and $7.50): about $25, but with a free tier. Models may also think before they answer, and thinking is billed as output, so set a low effort level while you practise.
 
 Two rules keep it cheap:
 
@@ -511,7 +515,7 @@ What stays out: fine-tuning, voice, transformer details. If one comes up, say wh
 
 - AI engineering is building products with existing models. Most of it is careful software engineering.
 - Start with this page, the word list and What a Language Model Does. Nothing else is needed on day one.
-- The track is about 67 hours of reading, so choose a plan and leave topics out on purpose.
+- The track is about 72 hours of reading, so choose a plan and leave topics out on purpose.
 - Build one small assistant and let it grow. Write its test cases in week two.
 - Six weeks of practice cost roughly $2 to $25 with a small model. Set a spending limit first.
 - Answer in four steps: what, why, what goes wrong, how you would measure it. Then stop.

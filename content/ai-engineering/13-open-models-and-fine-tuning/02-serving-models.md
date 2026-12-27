@@ -116,6 +116,18 @@ Prefer the first. Copies are independent and simple. With the second, the GPUs t
 
 A load balancer for models should know the prefix cache: requests with the same start should go to the same copy. Otherwise every copy calculates the same system prompt again.
 
+### Prefill and decode on different machines
+
+Chunked prefill mixes both kinds of work on one GPU. Large installations can also separate them: some GPUs only read prompts, others only write answers. This is **disaggregated serving**.
+
+The gain is a steady stream: a long prompt no longer disturbs running answers. Total throughput doesn't improve, as the vLLM documentation says plainly.
+
+The price is the trip of the cache. With 128 KB per token, 10,000 tokens are about 1.3 GB. That takes a tenth of a second on a 100 Gbit/s network, and a full second on 10 Gbit/s. In a vLLM test from September 2026, on two GPUs without a fast link, the slowest gaps between tokens (p99) fell from 169 to 29 ms. But even at the lightest load, the typical wait for the first token grew from 0.7 to 2.2 seconds.
+
+So it pays with long prompts, many users at once and a fast link between the GPUs. With little traffic it doesn't. Try the chunk setting first, or give long prompts their own replica.
+
+In December 2026 both vLLM and SGLang can do it, and vLLM still calls it experimental.
+
 ### Engines and hosts
 
 - **vLLM** (0.35 in December 2026) and **SGLang** (1.0) are the common open servers for GPUs. Both support an OpenAI-style API.
@@ -146,6 +158,38 @@ vLLM reports these at `/metrics`, ready for Prometheus:
 
 > [!SENIOR]
 > A high GPU utilisation number doesn't mean a healthy service. The card shows 100 percent with one user as well. The honest signals are the queue, the cache use and p95 of TTFT. Set the alert on those, and measure the maximum load **before** launch with prompts of realistic length.
+
+### Adding GPUs automatically
+
+CPU use says nothing here, and GPU utilisation is high with one user already. Scale on **waiting requests** and **cache use**. On Kubernetes, the autoscaler KEDA reads both from Prometheus:
+
+```yaml
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: chat-model
+spec:
+  scaleTargetRef:
+    name: chat-model             # the Deployment
+  minReplicaCount: 1            # the default is 0
+  maxReplicaCount: 4
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus:9090
+        query: sum(vllm:num_requests_waiting{model_name="chat"})
+        threshold: "5"          # per replica
+    - type: prometheus
+      metadata:
+        serverAddress: http://prometheus:9090
+        query: sum(vllm:kv_cache_usage_perc{model_name="chat"})
+        threshold: "0.7"        # per replica
+```
+
+The larger demand wins. The second trigger matters: when all replicas are just busy enough, the queue is empty, and the first trigger alone would remove a GPU.
+
+- **New capacity comes minutes late,** because of the cold start. Keep some reserve, and start early for known peaks.
+- **Scale to zero is for batch work.** At zero the server reports no metrics, so its own queue can't wake it. Use a signal from outside, such as the length of the job queue.
 
 ## Code examples
 
@@ -413,6 +457,22 @@ Then proof of quality: our test set on the exact open model and quantisation, ne
 
 Then a plan: who is on call, how we update without downtime, and what happens if a GPU type isn't available. I'd suggest starting with one use case that isn't critical, with the hosted API as a fallback. If after three months the numbers hold, we move the next one. That way the decision can be reversed.
 
+### Q14. How would you scale a model server automatically?
+
+On waiting requests and cache use. A GPU looks busy with one user, so its utilisation can't tell me when it's full.
+
+The difficulty is time: a new instance loads the weights first, for a minute or several. So I start early, keep some reserve, plan known peaks by the clock, and put a limited queue in front.
+
+A chat keeps at least one instance. Nightly jobs may go to zero, and the job queue starts the first GPU, because a server that is off can't report its own load. When scaling down, running answers finish first. And a maximum number protects the bill.
+
+### Q15. (Senior) When would you run prefill and decode on different GPUs?
+
+When long prompts of some users make the answers of others stutter, and simpler steps weren't enough. Each side then gets its own machines and its own size.
+
+It isn't free. The cache of each request moves over the network, easily a gigabyte. With a fast link that's a tenth of a second. On a normal network the first token gets clearly slower.
+
+So I first try the chunk size and a separate replica for long prompts. Then I count the requests that meet both targets, first token and gaps between tokens. With two or three GPUs my answer is almost always no.
+
 ## Problem solving
 
 ### Problem 1: The Monday morning queue
@@ -471,5 +531,6 @@ The queue is long, but only 35 percent of the cache memory is used. And the runn
 - Speculative decoding guesses tokens and checks them. It doesn't change quality, and it helps most at low to medium load.
 - Use replicas when the model fits on one GPU, and split it only when it doesn't.
 - Watch the queue, cache use, preemptions and p95, not GPU utilisation.
+- Scale on the queue and cache use, early, because a cold start takes minutes. Splitting prefill and decode pays only with long prompts, many users and a fast link.
 - Keep the model server private. Its API key doesn't protect every path.
 - For small or irregular traffic, a host that charges per token is usually the better choice.
