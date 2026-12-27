@@ -7,13 +7,15 @@ tags: [system-design, interview, estimation, architecture, trade-offs]
 
 ## Overview
 
-In a system design round, you get one sentence, such as "design a review system for a shopping app". You have about 45 minutes to turn it into a design that could work in production. There is no single correct answer.
+The diagram looks finished: load balancer, API, Redis, Postgres. The interviewer points at the last box. "The database is down for five minutes. What does the user see?" The candidate says that a standby takes over. "And until then?"
 
-The interviewer is not checking whether you know a famous architecture. They want to see how you think when the problem is unclear: what you ask, what you leave out, which numbers you use, and whether you can explain the price of each choice.
+For a review service, a good answer is short. People still read reviews, from the cache or a replica. Somebody who posts one gets a clear error and keeps their text, because we never say "saved" before it is. This answer comes from two requirements written down at the start: reading works when writing is broken, and an accepted review is never lost. Without them, the candidate can only guess.
 
-Most people fail this round for lack of **structure**, not lack of knowledge. They draw boxes in minute two, then find in minute thirty that they solved a different problem. A fixed sequence of steps prevents that, and it leaves your mind free for the hard part.
+In a system design round, you get one sentence, such as "design a review system for a shopping app", and about 45 minutes to turn it into a design that could work in production. There is no single correct answer. The interviewer wants to see what you ask, what you leave out, which numbers you use, and whether you can explain the price of each choice.
 
-This topic gives you that sequence. One small example runs through all of it: a **product review service**. The other topics in this section use the same steps on bigger problems.
+Most people fail this round for lack of **structure**, not lack of knowledge. They draw boxes in minute two, then find in minute thirty that they solved a different problem.
+
+This topic gives you a fixed sequence of steps. One small example runs through all of it: a **product review service**. The other topics in this section use the same steps on bigger problems.
 
 > [!NOTE]
 > **Coming from Swift, Kotlin or Dart:** a mobile design round is about one device: offline data, battery, app versions. A backend round is about many users sharing the same data at the same time. The new questions are: how many requests per second, what happens when two of them touch the same row, and what happens when one machine dies.

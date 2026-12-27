@@ -7,11 +7,21 @@ tags: [redis, caching, cache-aside, locks, http-caching]
 
 ## Overview
 
+A shop manager lowers a price from 30 to 25 and reloads the product page. It says 30, and it goes on saying 30 for an hour. The developer did think of the cache:
+
+```python
+product.price = body.price
+await redis.delete(f"product:{product.id}")
+await session.commit()
+```
+
+Between the last two lines, another visitor opened the product. The cache was empty, so that request read Postgres, where the old price was still the committed one, and stored 30 again with a TTL of one hour. The delete was there. It came one line too early, and on a quiet test server you never see it.
+
 A **cache** is a second copy of data, kept in a place that is faster to read than the original. The original is the **source of truth**, for example a Postgres table. If the cache disappears, the app must still work, only slower.
 
 **Redis** is a server that keeps data structures in memory and serves them over the network. A simple read normally takes well under a millisecond on the server, plus the network trip. Teams use it for caches, counters, rate limits, sessions, queues and short locks.
 
-Adding a cache is easy. The hard part is what follows: when is the copy wrong, for how long, and what happens when the cache is empty or down? Interviewers ask about caching because those answers show whether you have run one in production.
+Adding a cache is easy. Interviewers ask about what follows: when is the copy wrong, for how long, and what happens when the cache is empty or down?
 
 > [!NOTE]
 > **Coming from Swift, Kotlin or Dart:** you know this problem from an image cache or an offline store. Two things change on a server. The cache is **shared** by many processes, so races between them are normal. And stale data (an old copy) is seen by every user, not by one device.

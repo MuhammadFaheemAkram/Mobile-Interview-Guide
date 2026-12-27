@@ -7,7 +7,16 @@ tags: [testing, fastapi, sqlalchemy, postgres, alembic]
 
 ## Overview
 
-Most bugs in a backend are not in one function. They are between the parts: a wrong query, a missing constraint, a forgotten permission check, a commit that never happens. So the most useful tests send a request to the API and use a **real database**.
+All 212 tests pass, and an hour after the release `DELETE /products/7` answers `500`. There is a test for exactly this endpoint. It creates a product and an order for it, deletes the product, and expects `204`.
+
+```text
+ERROR:  update or delete on table "products" violates foreign key
+        constraint "orders_product_id_fkey" on table "orders"
+```
+
+The tests ran on SQLite, because it is fast and needs no server. SQLite doesn't check foreign keys unless you turn that on. It deleted the product, left an order that points to nothing, and reported success. The test was right about SQLite, and production runs on Postgres.
+
+Most backend bugs are between the parts: a wrong query, a forgotten permission check, a commit that never happens. So the most useful tests send a request to the API and use a **real database**, of the same kind as in production.
 
 The usual objection is speed. This topic shows a set-up where such a test takes about 10 to 20 milliseconds:
 
@@ -15,7 +24,7 @@ The usual objection is speed. This topic shows a set-up where such a test takes 
 2. Create the tables once, with the real migrations.
 3. Give each test a transaction, and **roll it back** at the end.
 
-Interviewers ask about this because the details show experience. What happens when the code under test calls `commit()`? Why does asyncpg complain about "a different loop"? Which bugs can this set-up not find?
+Interviewers ask for the details. What happens when the code under test calls `commit()`? Why does asyncpg complain about "a different loop"? Which bugs can this set-up not find?
 
 > [!NOTE]
 > **Coming from Swift, Kotlin or Dart:** This is like testing with a real Room or Core Data store in memory, and not with a mocked DAO. The difference is that a server database is shared and outlives the test. So isolation is your job.

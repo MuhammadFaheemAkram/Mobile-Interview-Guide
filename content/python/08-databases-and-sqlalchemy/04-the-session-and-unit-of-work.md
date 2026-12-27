@@ -7,13 +7,20 @@ tags: [sqlalchemy, session, orm, transactions, fastapi]
 
 ## Overview
 
-The **session** is your workspace for one piece of work with the database. You load objects into it, change them as normal Python objects, and add new ones. The session remembers everything. At the right moment it writes all the changes to Postgres, in one transaction.
+Two lines in the server log, one second apart, from the same phone:
 
-This idea is called **unit of work**: collect the changes, then save them together, or save nothing.
+```text
+POST /notes       201  {"id": 8841}
+GET  /notes/8841  404
+```
+
+Nobody deleted the note. The endpoint called `session.flush()` to get the new id for its answer, and never called `session.commit()`. The `INSERT` ran, and Postgres gave out the number 8841. Then the request ended, the session closed, and the transaction was rolled back. The id was real, but the row was never saved.
+
+The **session** is your workspace for one piece of work with the database. You load objects into it, change them as normal Python objects, and add new ones. The session remembers everything and writes the changes to Postgres in one transaction. This idea is called **unit of work**: save all the changes together, or save nothing.
 
 A daily comparison is git. You edit files (change objects). `flush` is a bit like staging: the changes have left your editor, but nobody else sees them. `commit` makes them final. `rollback` throws them away.
 
-Interviewers like this topic because most ORM bugs live here. People use a session every day without knowing when SQL is sent. A strong candidate can look at ten lines of code and say which statements run, and when.
+Most ORM bugs live here. In an interview, a strong candidate can look at ten lines of code and say which statements run, and when.
 
 > [!NOTE]
 > **Coming from Swift, Kotlin or Dart:** the closest thing is SwiftData's `ModelContext` or Core Data's `NSManagedObjectContext`: objects are tracked, and a save writes the changes. The difference is lifetime. A main context can live as long as the app. A server session lives for **one request**, then it is thrown away.

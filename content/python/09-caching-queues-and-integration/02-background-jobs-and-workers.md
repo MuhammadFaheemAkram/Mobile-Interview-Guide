@@ -7,11 +7,21 @@ tags: [celery, taskiq, queues, idempotency, postgres]
 
 ## Overview
 
+A customer's yearly report never arrives. The queue is empty, and no task has failed. Only the worker's log has a trace, from the evening release:
+
+```text
+17:02:10 Task yearly_report[8c1f] received
+17:02:41 worker: Warm shutdown (MainProcess)
+17:03:15 celery@worker-2 ready.
+```
+
+The PDF needs two minutes. The old worker wanted to finish it, but the platform waits 30 seconds and then kills the process. By default Celery tells the queue "done" **before** it starts the work, so nobody knew that a job was lost. Telling it afterwards saves the job, and brings a new question: what if it then runs twice?
+
 Some work is too slow or too risky for a request: sending a receipt, resizing a photo, creating a PDF, calling a partner's API. A **background job** moves it out. The API saves a small message that says "do this", answers the client at once, and another process does the work later.
 
 That other process is a **worker**. The place where messages wait is the **queue**, and the server that holds it is the **broker**, usually Redis or RabbitMQ.
 
-Interviewers like this topic because the happy path is three lines of code. The real questions are about failure. What if the worker dies in the middle? What if the job runs twice? What if one bad message blocks the rest?
+The happy path is three lines of code. Interviewers ask about the rest: a worker that dies in the middle, a job that runs twice, one bad message that blocks the others.
 
 > [!NOTE]
 > **Coming from Swift, Kotlin or Dart:** think of WorkManager or `BGTaskScheduler`. You describe the work, it survives a restart, and it runs later. The difference: many workers on many servers compete for the same jobs, so "this ran exactly once" is something you must build yourself.

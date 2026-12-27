@@ -7,15 +7,22 @@ tags: [http, rest, api-design, caching, etag, graphql, grpc]
 
 ## Overview
 
+A newsletter goes out, and 43 people at one company are unsubscribed within four seconds. None of them pressed the link. This is the code behind it:
+
+```python
+@app.get("/unsubscribe")
+async def unsubscribe(token: str, session: SessionDep):
+    await remove_subscriber(session, token)
+    return {"status": "unsubscribed"}
+```
+
+The company's mail filter opens links in new messages to check that they are harmless. It is allowed to do that, because `GET` means "I only want to read". The server broke that promise. The usual repair is a page with a button that sends a `POST`. HTTP is full of such promises, and other people's software relies on them.
+
 HTTP is a simple conversation. The client sends a **request** (a method, a path, headers, sometimes a body). The server sends one **response** (a status code, headers, usually a body). The server does not have to remember the client between requests: this is what **stateless** means.
 
 REST is a style of using HTTP well. You name **resources** (things) with URLs, and you act on them with a small set of standard methods. The value is in the shared rules: any client, proxy or cache already knows what `GET`, `304` or `Cache-Control` means.
 
-Interviewers ask about this because:
-
-- It is the quickest way to see if you design APIs or only write handlers.
-- Real bugs live here: a payment charged twice after a retry, a `200` that hides an error, a stale cache.
-- As a mobile engineer you have used many APIs. They want to hear that you can now make the decisions on the other side.
+For an interviewer, this is the quickest way to see if you design APIs or only write handlers. The bugs are real: a payment charged twice after a retry, a `200` that hides an error, a stale cache. As a mobile engineer you have used many APIs. Now you make the decisions on the other side.
 
 ## How it works under the hood
 

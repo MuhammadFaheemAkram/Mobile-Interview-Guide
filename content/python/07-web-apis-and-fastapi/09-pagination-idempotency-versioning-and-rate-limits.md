@@ -7,7 +7,19 @@ tags: [api-design, pagination, idempotency, versioning, rate-limiting, sqlalchem
 
 ## Overview
 
-A first version of an API works on a good network, with small tables, one app version and polite clients. This topic is about what happens later:
+By five o'clock a support agent has answered every page of the 60 open tickets, and 20 customers still have no answer. The tool shows the oldest first, 20 per page:
+
+```text
+GET /tickets?status=open&limit=20&offset=0    tickets 1 to 20
+(the agent answers and closes all 20)
+GET /tickets?status=open&limit=20&offset=20   tickets 41 to 60
+(the agent closes these too)
+GET /tickets?status=open&limit=20&offset=40   empty
+```
+
+After the first page was closed, tickets 21 to 40 moved up and became the new first page. The second request skipped exactly them. If new rows arrive at the top instead, the reader sees some rows twice. An offset counts positions, and in a changing list the positions move.
+
+Paging is one of five things that work in a first version, with small tables, one app version and polite clients, and break later:
 
 | Real life | The tool |
 | --- | --- |

@@ -7,9 +7,18 @@ tags: [python, asyncio, tasks, structured-concurrency, cancellation]
 
 ## Overview
 
-A **task** is a coroutine that you hand to the event loop to run beside your code. Tasks give you concurrency: load the user, the orders and the recommendations at the same time, not one after another.
+The travel app shows "Your trip could not be booked", because the hotel is full. A moment later, the flight ticket arrives by e-mail.
 
-Starting tasks is easy. The hard questions come after:
+```python
+try:
+    await asyncio.gather(book_flight(trip), book_hotel(trip))
+except HotelFull:
+    raise HTTPException(409, "Your trip could not be booked")
+```
+
+`gather` passed on the hotel's error at once and left the flight task running. The handler returned its 409, nobody was waiting for the task any more, and it finished its work. A `TaskGroup` would have cancelled it. Even then the airline may already have the order, so you also need to know what a cancellation can't undo.
+
+A **task** is a coroutine that you hand to the event loop to run beside your code. Starting tasks is easy. The hard questions come after:
 
 - Who waits for the task to finish?
 - Who sees its error?
@@ -17,7 +26,7 @@ Starting tasks is easy. The hard questions come after:
 
 If nobody owns these answers, tasks leak, errors disappear and shutdowns hang. **Structured concurrency** is the idea that fixes this: a task lives inside a block of code, and the block can't end while its tasks are still running. In Python that block is `asyncio.TaskGroup`.
 
-Interviewers ask about this topic because it separates "I use `gather`" from "I know what happens when the second of five calls fails". Cancellation is the favourite follow-up, since many experienced developers get it wrong.
+Interviewers ask what happens when the second of five calls fails. Cancellation is the favourite follow-up, since many experienced developers get it wrong.
 
 ## How it works under the hood
 

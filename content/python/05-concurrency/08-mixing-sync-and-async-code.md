@@ -7,11 +7,19 @@ tags: [python, asyncio, threads, fastapi, anyio]
 
 ## Overview
 
-Python has two kinds of functions. A normal `def` function runs until it returns. An `async def` function can pause at each `await` and let the event loop run something else.
+Thirty-one endpoints get one new word, `async`, in a pull request called "Use async for better performance". This is one of them:
 
-The trouble starts where they meet. If async code calls a slow normal function, nothing else on that event loop can run until it returns. Every other request in the process waits. This is called **blocking the loop**.
+```python
+@app.get("/parcels/{code}")
+async def track(code: str):  # before: def track
+    return requests.get(f"{COURIER_URL}/{code}", timeout=5).json()
+```
 
-Real projects always mix both worlds: an async FastAPI app, plus an old payment SDK, a PDF library and a CPU-heavy password hash. Interviewers ask about it because it separates people who have run async Python in production from people who have only read about it. They want to hear three things:
+The courier's API needs two seconds. Before the change, ten people who asked at the same moment each waited about two seconds. Now the last one waits twenty. The health check gets no answer in that time either.
+
+As a plain `def`, every call had its own thread. As `async def`, all calls share the one thread that runs the event loop, and `requests.get` holds it until the courier answers. This is called **blocking the loop**. An `async def` function lets other work run only when it pauses at an `await`, and there is none here.
+
+Real projects always mix both worlds: an async FastAPI app, plus an old payment SDK, a PDF library and a CPU-heavy password hash. Interviewers want to hear three things:
 
 - how to call blocking code safely from async code (use a worker thread or a process);
 - how to call async code from sync code (start a loop, or hand work to one that is running);

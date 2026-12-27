@@ -7,20 +7,30 @@ tags: [python, asyncio, event-loop, coroutines, uvloop]
 
 ## Overview
 
-Picture a restaurant with **one waiter** and twenty tables. The waiter takes an order, gives it to the kitchen, and goes to the next table instead of standing at the kitchen door. When a dish is ready, the waiter picks it up and continues with that table.
+Every night, a task inside an API process rebuilds a feed of 200,000 products. The first run after a deploy takes ten minutes, and nobody notices it. The next night it needs only eight seconds, and during those eight seconds the process answers no request at all.
 
-asyncio is that waiter:
+```python
+async def price(product_id):
+    if product_id not in cache:
+        cache[product_id] = await fetch_price(product_id)
+    return cache[product_id]
+
+async def rebuild_feed(product_ids):
+    return [render(p, await price(p)) for p in product_ids]
+```
+
+On the first run, each `await` really waited for a price, and other requests ran in the gaps. On the second, every price was in the cache. The code still passed 200,000 `await`s, and not one of them gave the other requests a turn. So what does `await` promise?
+
+Think of a restaurant with **one waiter** and twenty tables:
 
 - The **event loop** is the waiter: one thread that decides what to do next.
 - A **coroutine** is one table's visit: a function that can pause and continue later.
-- `await` is the moment the waiter may leave the table, because there is nothing to do but wait.
+- `await` is the moment the waiter may leave the table, if there is nothing to do but wait.
 - The kitchen is the outside world: the network, the database, a timer.
 
 This works because a web server mostly waits. A handler may use 1 ms of CPU and then wait 30 ms for Postgres. One thread can serve many other users in those 30 ms.
 
-It also shows the main danger. If the waiter sits down at one table for two seconds, **every** table waits.
-
-Interviewers ask about this because print-order puzzles quickly show who understands `await` and who has only copied it. It is also the root cause of a very common production incident: one blocking call inside an `async def` handler.
+Interviewers use print-order puzzles to see who understands `await`. They also ask about a very common incident: one blocking call inside an `async def` handler.
 
 ## How it works under the hood
 

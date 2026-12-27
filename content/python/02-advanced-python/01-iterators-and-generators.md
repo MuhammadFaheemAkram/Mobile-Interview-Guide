@@ -7,13 +7,28 @@ tags: [python, iterators, generators, memory]
 
 ## Overview
 
-An **iterator** is an object that hands out one value at a time. You ask for the next value, it gives you one, and at some point it says "no more". Every `for` loop in Python works this way.
+A school uploads its list of pupils, the import ends without an error, and every class is still empty. The log has two lines:
 
-A **generator** is the easy way to make an iterator. It is a function that uses `yield`. Instead of building a full list and returning it, it gives one value, pauses, and continues from the same line when the next value is needed.
+```text
+valid: 4812
+saved: 0
+```
+
+```python
+pupils = (parse(line) for line in upload)
+print("valid:", sum(1 for p in pupils if p.email))
+print("saved:", sum(1 for p in pupils if save(p)))
+```
+
+The round brackets make `pupils` a generator, and a generator can be read once. The first `sum` read it to the end. The second found nothing left, and for Python that is a normal, empty loop. With square brackets it would be a list and both lines would work, at the price of holding every pupil in memory.
+
+An **iterator** is an object that hands out one value at a time, until it says "no more". Every `for` loop in Python works this way.
+
+A **generator** is the easy way to make an iterator. The most common form is a function that uses `yield`. It gives one value, pauses, and continues from the same line when the next value is needed.
 
 Interviewers like this topic for three reasons:
 
-- It shows whether you know what a `for` loop does, not only how to write one.
+- It shows whether you know what a `for` loop does.
 - It has a direct production use: reading a 5 GB file or a million rows without filling the memory of the server.
 - `async`/`await` grew out of generators. A coroutine pauses at `await` in much the same way a generator pauses at `yield`.
 

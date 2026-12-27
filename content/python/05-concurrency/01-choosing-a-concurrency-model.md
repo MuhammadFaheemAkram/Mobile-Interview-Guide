@@ -7,16 +7,24 @@ tags: [python, concurrency, asyncio, threads, processes]
 
 ## Overview
 
-A backend handles many things at once. While one request waits for Postgres, another should make progress. Python gives you four tools for this:
+Two developers want to clean the address lines of a large import faster. One suggests threads, the other says that only processes help with CPU work. They measure both on a machine with four cores, with 200,000 lines and `pool.map(clean, lines)`, and add the plain loop to compare.
+
+```text
+plain loop      0.06 s
+4 threads       2.1 s
+4 processes    31 s
+```
+
+Both were wrong. Cleaning one line takes less than a microsecond. Handing it to another worker as a separate job takes much longer, and a process also needs every line and every result sent as bytes. Nobody had asked what the work was made of.
+
+Python gives you four tools for doing many things at once:
 
 - **Threads**: several workers inside one process, sharing memory.
 - **asyncio**: one thread that switches between many waiting jobs.
 - **Processes**: several separate Python programs, each with its own memory.
 - **Subinterpreters**: several isolated Pythons inside one process (standard library since 3.14).
 
-They are not four versions of the same thing. Each one solves a different problem, and the wrong choice can make a service slower than plain sequential code.
-
-Interviewers ask "threads, processes or asyncio?" because the answer shows quickly whether you understand the GIL, where your program spends its time, and what each option costs. A list of definitions is a junior answer. A senior answer starts with a question: **what is the work waiting for?**
+Each one solves a different problem. Interviewers ask "threads, processes or asyncio?" because the answer shows whether you understand the GIL, where your program spends its time, and what each option costs. A list of definitions is a junior answer. A senior answer starts with a question: **what is the work waiting for?**
 
 ## How it works under the hood
 

@@ -7,11 +7,20 @@ tags: [sql, sqlalchemy, postgres, joins, window-functions, cte]
 
 ## Overview
 
+Every morning a job writes to customers who have never ordered. On Tuesday it found 1,214 people. On Wednesday it found zero, with no error in the log.
+
+```sql
+SELECT id, email FROM customers
+WHERE id NOT IN (SELECT customer_id FROM orders);
+```
+
+In between, somebody had bought as a guest, and that order was saved with `customer_id` as `NULL`, which means "unknown". Is customer 17 "not in" a list with an unknown value? SQL answers "unknown" again, and `WHERE` keeps only rows that are true. One guest removed every customer from the result. The ORM's `not_in()` does the same.
+
 **SQL** is the language that a relational database understands. SQLAlchemy writes it for you, but it doesn't hide it. A `select()` in Python has the same parts as a `SELECT` in SQL, in almost the same words. If you can read one, you can read the other.
 
 You describe the **result** you want, not the steps. "Customers with more than 70 in paid orders" is one statement. Postgres decides how to find them.
 
-Interviewers ask about SQL even when the job uses an ORM, for two reasons. Slow endpoints are usually slow queries, and you can't fix a query that you can't read. And many companies have a short SQL round, where they ask for a join, a group and a "top one per customer".
+Interviewers ask about SQL even when the job uses an ORM. Slow endpoints are usually slow queries, and you can't fix a query that you can't read. Many companies also have a short SQL round: a join, a group and a "top one per customer".
 
 > [!NOTE]
 > **Coming from Swift, Kotlin or Dart:** think of a chain of `filter`, `map` and `Dictionary(grouping:)` over a list. A query does the same to a set of rows, but **next to the data**. Loading 100,000 orders to sum them in Python moves them all over the network. The query sends back one number.

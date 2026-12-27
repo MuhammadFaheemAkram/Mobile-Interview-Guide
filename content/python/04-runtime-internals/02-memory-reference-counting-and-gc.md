@@ -7,12 +7,26 @@ tags: [python, memory, garbage-collection, leaks, internals]
 
 ## Overview
 
+An upload worker starts the day at 150 MB. In the afternoon it passes 1 GB and the platform kills it. Only one collection in the code grows, a list of recent errors for the support page, and it has a limit:
+
+```python
+recent_errors = deque(maxlen=200)
+
+def import_file(body: bytes) -> None:
+    try:
+        save_rows(parse(body))
+    except ValueError as error:
+        recent_errors.append(error)
+```
+
+An exception looks small. But it keeps its traceback, the traceback keeps the function's frame, and the frame keeps `body`. With files of 8 MB, 120 bad uploads hold almost 1 GB. Python did nothing wrong here: every byte can still be reached.
+
 Every Python value is an **object** on the heap. You never free one yourself. CPython does it with two mechanisms:
 
 1. **Reference counting**: each object counts how many references point to it. At zero it is freed immediately.
 2. **A cycle collector**: it runs from time to time and finds groups of objects that only point at each other, which counting can never free.
 
-Interviewers ask because long-running servers make memory visible. A phone app restarts often. A backend worker lives for days, so a small leak per request becomes an incident. They want to hear the mechanism, and then how you would find the leak.
+A phone app restarts often. A backend worker lives for days, so a small leak per request becomes an incident. Interviewers want to hear the mechanism, and then how you would find the leak.
 
 > [!NOTE]
 > **Coming from Swift, Kotlin or Dart:** reference counting is what ARC does in Swift, except that Python counts at run time in the interpreter. The big difference is the cycle collector. In Swift a retain cycle leaks for ever unless you write `weak`. In Python a cycle is freed later, automatically. Kotlin and Dart have no counts at all: a tracing collector finds everything.

@@ -7,6 +7,18 @@ tags: [alembic, migrations, postgres, sqlalchemy, deployment]
 
 ## Overview
 
+Two people approve the migration that renames `phone` to `phone_number`. One line changed in the model, and Alembic wrote this file:
+
+```python
+def upgrade() -> None:
+    op.add_column(
+        "customers", sa.Column("phone_number", sa.Text(), nullable=True)
+    )
+    op.drop_column("customers", "phone")
+```
+
+The tests are green, because they start with an empty table. After the release, the new column is there, and it is empty for every customer. Alembic compared two lists of columns: one name was new and one was missing. It can't know that you meant the same data. The file was only a draft, and nobody read it as one.
+
 Your SQLAlchemy models describe the tables you want. The database has the tables you had yesterday, with real data in them. A **migration** is a small Python file that moves the database from one state to the next.
 
 **Alembic** is the migration tool made by the SQLAlchemy team. It does three jobs:
@@ -15,9 +27,9 @@ Your SQLAlchemy models describe the tables you want. The database has the tables
 - remembers in the database which one was applied last
 - compares your models with the database and writes a draft of the next file
 
-Why not `Base.metadata.create_all()`? It only creates tables that are missing. It never changes a table that exists, so it can't add a column in production.
+`Base.metadata.create_all()` can't replace it. It creates missing tables and never changes one that exists.
 
-Interviewers first ask about the tool. Then comes the harder part: how do you change a table with 100 million rows while users write to it? That is about Postgres locks and release order, and it is where seniors are tested.
+Interviewers first ask about the tool. Then comes the part for seniors: how do you change a table with 100 million rows while users write to it? That is about Postgres locks and release order.
 
 > [!NOTE]
 > **Coming from Swift, Kotlin or Dart:** this is the same idea as a Room `Migration(1, 2)` or a Core Data model version. Two things are different. There is one shared database, not one per device. And during a deploy, old and new code use it **at the same time**.

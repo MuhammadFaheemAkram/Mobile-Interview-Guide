@@ -7,9 +7,22 @@ tags: [fastapi, dependency-injection, sqlalchemy, testing, lifespan]
 
 ## Overview
 
-An endpoint needs things: a database session, the current user, paging values. It could create them itself. Then every endpoint repeats the code, and a test can't replace anything.
+The endpoint works in the browser, but its first test gets a `422`. The answer complains about two query parameters that nobody has ever written:
 
-With **dependency injection** (DI) the endpoint only says what it needs, and someone else provides it. In FastAPI you write a function that creates the thing, and put `Depends(that_function)` in the signature. FastAPI calls it on each request and passes in the result.
+```text
+"loc": ["query", "args"],   "msg": "Field required"
+"loc": ["query", "kwargs"], "msg": "Field required"
+```
+
+The test had replaced the database session with a mock:
+
+```python
+app.dependency_overrides[get_session] = MagicMock()
+```
+
+FastAPI expects a function there, and it reads the signature of that function to learn what the request must contain. A `MagicMock` accepts `*args` and `**kwargs`, so the client is asked for both. `lambda: fake_session` has no parameters, and the test passes.
+
+That is how **dependency injection** (DI) works in FastAPI. The endpoint only says what it needs, with `Depends(some_function)` in its signature. FastAPI calls that function on each request and passes in the result, so endpoints don't repeat the code and a test can replace it.
 
 A dependency can do three kinds of work:
 
@@ -17,7 +30,7 @@ A dependency can do three kinds of work:
 - **Guard** the endpoint: stop with `401` or `403` before your code runs.
 - **Clean up** afterwards: close the session, release a lock.
 
-Interviewers like this topic because it shows if you know the life of a request. The hard questions are about time: when does a session close, when does a commit run, and what does the client see if it fails?
+The hard interview questions are about time: when does a session close, when does a commit run, and what does the client see if it fails?
 
 > [!NOTE]
 > **Coming from Swift, Kotlin or Dart:** Hilt, GetIt and Riverpod build a graph of long-lived objects for one user. In FastAPI most dependencies live for **one request**, and hundreds of requests are active at once. `dependency_overrides` in tests is close to `overrides` in a Riverpod `ProviderScope`.

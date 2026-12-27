@@ -7,11 +7,29 @@ tags: [python, gil, threads, free-threading, concurrency]
 
 ## Overview
 
-The **GIL** (global interpreter lock) is one lock inside a CPython process. A thread must hold it to run Python bytecode. So in a normal Python process, many threads can exist, but **only one runs Python code at any moment**.
+A candidate says that a function which loads the tax rates once needs no lock, because the GIL lets only one Python thread run at a time. The interviewer shows what the server printed when its first four requests arrived together.
 
-Threads that wait for the network, a disk or a timer let go of the lock. That is why threads work well for I/O and badly for calculations.
+```python
+def get_rates():
+    global rates
+    if rates is None:
+        print("loading tax rates")
+        rates = read_rates_file()
+    return rates
+```
 
-This is one of the most common senior Python questions, and the correct answer has changed:
+```text
+loading tax rates
+loading tax rates
+loading tax rates
+loading tax rates
+```
+
+While the first thread waited for the file, it let go of the GIL. The other three then ran the `if`, and `rates` was still `None`. The GIL keeps the interpreter safe. A check followed by an assignment is yours to protect.
+
+The **GIL** (global interpreter lock) is one lock inside a CPython process. A thread must hold it to run Python bytecode, so **only one runs Python code at any moment**. Threads that wait for the network, a disk or a timer release it. That is why threads work well for I/O and badly for calculations.
+
+The correct answer to this common senior question has changed:
 
 - Since Python 3.14 there is an officially supported **free-threaded build** with no GIL. It is optional. The Python you get by default still has the GIL.
 - Since 3.14 the standard library also has **subinterpreters**, each with its own GIL.

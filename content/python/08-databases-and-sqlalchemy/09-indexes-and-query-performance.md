@@ -7,11 +7,21 @@ tags: [postgres, sqlalchemy, indexes, performance, explain]
 
 ## Overview
 
+"The index on `users.email` went live this morning," says the developer. "Finding the user at login still takes 300 ms," says the person who looks after the servers. Both are right, and the query plan shows why:
+
+```text
+Parallel Seq Scan on users
+  Filter: (lower(email) = 'ana@example.com'::text)
+  Rows Removed by Filter: 1333333
+```
+
+The query compares `lower(email)`, so that `Ana@Example.com` can log in too. The index is sorted by `email`, with the capital letters, and can't answer that question. Three processes read all four million users and keep one. An index has to match what the query asks, not only the column it mentions.
+
 An **index** is an extra, sorted copy of one or more columns, with a pointer to each full row. With it, Postgres can jump to the rows it needs. Without it, Postgres reads the whole table and throws most of it away.
 
-With 500 rows in development, both ways feel instant. With 50 million rows in production, one takes a millisecond and the other takes a minute. So a missing index is a bug that no test finds.
+With 500 rows in development, both ways feel instant. With 50 million rows, one takes a millisecond and the other can take a minute. No test finds that bug.
 
-Indexes are not free: every insert has to update them. So the interview question is never only "would you add an index?". It is "which one, how do you know that it helps, and what does it cost?"
+Indexes are not free: every insert has to update them. So interviewers ask which index you would add, how you know that it helps, and what it costs.
 
 The method is always the same: **find the slow query, read its plan, change one thing, measure again.**
 

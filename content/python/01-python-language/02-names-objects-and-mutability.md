@@ -7,11 +7,23 @@ tags: [python, mutability, references, copy, hashing]
 
 ## Overview
 
-In Python a variable is not a box that holds a value. It is a **name tag tied to an object**. Assignment ties the tag to an object. It never copies the object.
+On some days, every new account starts with SMS alerts switched on, although nobody asked for them. A restart of the server makes the problem disappear for a few hours. The code review had looked for exactly this kind of bug and found that the defaults are copied:
 
-That one sentence explains most of the "strange" behaviour that people meet in Python: a list that changes when nobody touched it, a default argument that remembers earlier calls, a function that changes its caller's data, and a grid where one edit changes three rows.
+```python
+DEFAULTS = {"language": "en", "alerts": ["email"]}
 
-Interviewers like this topic because it separates people who memorised rules from people who have a model. If you can draw the arrows between names and objects, you can answer every question here without guessing.
+def new_settings(wants_sms: bool) -> dict:
+    settings = DEFAULTS.copy()
+    if wants_sms:
+        settings["alerts"].append("sms")
+    return settings
+```
+
+`copy()` made a new dict, but both dicts point to the same `alerts` list. The first person who chose SMS chose it for everybody after them.
+
+In Python a variable is a **name tag tied to an object**. Assignment ties the tag to an object. It never copies the object. That explains most of the "strange" behaviour that people meet: a list that changes when nobody touched it, a default argument that remembers earlier calls, a function that changes its caller's data, and a grid where one edit changes three rows.
+
+Interviewers like this topic because if you can draw the arrows between names and objects, you can answer every question here without guessing.
 
 ## How it works under the hood
 

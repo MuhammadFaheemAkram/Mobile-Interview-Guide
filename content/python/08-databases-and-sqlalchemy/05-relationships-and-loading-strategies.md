@@ -7,14 +7,30 @@ tags: [sqlalchemy, relationships, n-plus-one, performance, asyncio]
 
 ## Overview
 
-A course has a teacher, many lessons and many students. In Python you write `course.lessons`, and it looks like a normal attribute. But the lessons are in another table. Somebody must fetch them. **When** and **how** this happens is called the loading strategy.
+The course list answered in 40 ms until somebody asked for the number of lessons next to each title. One line was added, and now the same request needs 600 ms.
+
+```python
+for course in session.scalars(select(Course).limit(200)):
+    rows.append({"title": course.title, "lessons": len(course.lessons)})
+```
+
+```text
+SELECT ... FROM courses LIMIT 200
+SELECT ... FROM lessons WHERE course_id = 1
+SELECT ... FROM lessons WHERE course_id = 2
+... 198 more
+```
+
+No single query is slow, so the slow query log is empty. The time goes into 201 trips to the database, and nothing in the Python line shows them. This is the **N+1 problem**.
+
+`course.lessons` looks like a normal attribute, but the lessons are in another table and somebody must fetch them. **When** and **how** this happens is called the loading strategy.
 
 There are two basic choices:
 
 - **Lazy loading**: fetch the lessons when the code first reads `course.lessons`. This is the default.
 - **Eager loading**: fetch them together with the courses, because you know that you will need them.
 
-Interviewers ask about this more than about any other ORM topic. The reason is the **N+1 problem**, the most common performance bug in ORM code. It works perfectly with 5 rows on your laptop and makes a page slow with 500 rows in production.
+Interviewers ask about this more than about any other ORM topic, because N+1 is the most common performance bug in ORM code. It works perfectly with 5 rows on your laptop and makes a page slow with 500 in production.
 
 > [!NOTE]
 > **Coming from Swift, Kotlin or Dart:** Core Data calls a lazy relationship a **fault**, and it has the same N+1 trap. On the phone the database is in the same process, so a hidden query costs microseconds. On a server each query is a network trip, often 0.5 to 2 ms. That is why the same habit hurts much more here.

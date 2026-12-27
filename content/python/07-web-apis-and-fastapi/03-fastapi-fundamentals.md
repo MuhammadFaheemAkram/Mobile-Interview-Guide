@@ -7,16 +7,24 @@ tags: [fastapi, pydantic, openapi, routing, asgi]
 
 ## Overview
 
-In FastAPI you write a normal Python function and describe its inputs and output with type hints. FastAPI reads those hints and does the rest: it takes values from the request, converts and checks them, calls your function, turns the result into JSON, and writes the API documentation.
+A web designer who gets jobs through a freelance platform opens the browser's network tab on their own profile page. The JSON contains `"note": "often late, no big jobs"`. That note was for the staff only. The column was added last week, and nobody has touched this endpoint for a year:
 
-It stands on two libraries:
+```python
+@app.get("/freelancers/{freelancer_id}")
+async def get_freelancer(freelancer_id: int, session: SessionDep):
+    return await session.get(Freelancer, freelancer_id)
+```
+
+The input is described with a type. The output is not. So FastAPI takes the database object and turns every loaded column into JSON, including one that didn't exist when the endpoint was written. An output model in the signature would have removed the note.
+
+In FastAPI, the type hints do the work. FastAPI reads them, takes values from the request, converts and checks them, calls your function, turns the result into JSON, and writes the API documentation. It stands on two libraries:
 
 - **Starlette** does the web part: routing, requests, responses, middleware, WebSockets.
 - **Pydantic** does the data part: it checks input and creates JSON.
 
 FastAPI connects them and adds dependency injection and the OpenAPI schema (a standard description of an API in JSON).
 
-Interviewers ask about it because it is a very common choice for new Python APIs. Beginners know the decorators. A stronger candidate can say what happens between the network and the function, when to write `def` or `async def`, and what the response model protects.
+Beginners know the decorators. A stronger candidate can say what happens between the network and the function, when to write `def` or `async def`, and what the response model protects.
 
 > [!NOTE]
 > **Coming from Swift, Kotlin or Dart:** normally Python ignores type hints at run time. FastAPI is different: it **reads** them when the app starts and builds the validation from them. Think of it as `Codable` or `json_serializable` for the whole request, plus the router, from one function signature.

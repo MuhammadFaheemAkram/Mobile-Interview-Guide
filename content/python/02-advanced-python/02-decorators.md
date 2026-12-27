@@ -7,11 +7,22 @@ tags: [python, decorators, closures, typing]
 
 ## Overview
 
+A trainee with read-only access deletes a project by mistake, and the API answers `204`. The developer can't believe it, because the admin check is right there above the endpoint:
+
+```python
+@require_admin
+@app.delete("/projects/{project_id}", status_code=204)
+async def delete_project(project_id: int, user: CurrentUser) -> None:
+    await projects.delete(project_id)
+```
+
+The check even has a passing test, which calls `delete_project` directly. Requests take another way. `@app.delete` ran first and stored the function without the check. `@require_admin` then wrapped it, too late for FastAPI to see. Swapping the two lines closes the hole.
+
 A **decorator** is a function that takes a function and returns a function, usually a wrapped one that does something extra. The `@name` line above a `def` is short syntax for calling it.
 
 You use decorators from the first day of FastAPI (`@app.get("/")`), dataclasses (`@dataclass`) and pytest (`@pytest.fixture`). They suit behaviour that repeats around many functions: timing, retries, caching, permission checks, registration.
 
-Interviewers ask about them because one small exercise tests many things at once: functions as values, closures, `*args` and `**kwargs`, import time against call time, and today also async and typing. "Write a retry decorator" is one of the most common live tasks in Python interviews.
+"Write a retry decorator" is one of the most common live tasks in Python interviews. It tests closures, `*args` and `**kwargs`, import time against call time, and today also async and typing.
 
 ## How it works under the hood
 

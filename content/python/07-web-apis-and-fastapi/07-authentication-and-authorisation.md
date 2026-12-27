@@ -7,14 +7,25 @@ tags: [security, jwt, oauth2, fastapi, argon2]
 
 ## Overview
 
-Two questions, often mixed up:
+"I changed 1041 to 1042 in the address, and I can read another company's invoice." The mail comes from a friendly customer who was logged in the whole time.
+
+```python
+@app.get("/invoices/{invoice_id}")
+async def read_invoice(invoice_id: int, user: CurrentUser,
+                       session: SessionDep) -> InvoiceOut:
+    return await session.get_one(Invoice, invoice_id)
+```
+
+The endpoint looks protected. A request without a valid login gets a `401`. But the variable `user` is never used after that. The code proves who is calling and doesn't ask whose invoice this is. Better tokens would change nothing here, because the missing check is a different one.
+
+These are two questions, often mixed up:
 
 - **Authentication**: who are you? The server checks a password, a token or a key.
 - **Authorisation**: may you do this? The server checks a role, a scope or who owns the data.
 
 HTTP has a status code for each. `401 Unauthorized` means "I don't know who you are". `403 Forbidden` means "I know you, and the answer is no".
 
-Interviewers ask about this in almost every backend loop, because a mistake here is a data leak. A weak answer is "we use JWT". A strong answer explains what the token proves, how it is checked, how it is taken back, and how user 7 is stopped from reading the orders of user 8.
+Almost every backend interview asks about this. A weak answer is "we use JWT". A strong answer explains what the token proves, how it is checked, how it is taken back, and where ownership is checked.
 
 > [!NOTE]
 > **Coming from Swift, Kotlin or Dart:** you know the client half: keep tokens in the Keychain or Keystore, add a header, refresh after a `401`. This topic is the other half. The server can't trust anything the app sends, because an attacker can call the API without your app.

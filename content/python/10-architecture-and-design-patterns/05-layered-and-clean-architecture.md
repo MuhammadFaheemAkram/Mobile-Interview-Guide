@@ -7,11 +7,23 @@ tags: [python, architecture, clean-architecture, repository, unit-of-work, sqlal
 
 ## Overview
 
-A small endpoint can do everything itself: read the request, check the rules, run the queries and build the answer. That works until the same rule is needed in a second endpoint, in a worker and in a test.
+A gym now lets members cancel their place in a class up to 12 hours before it starts. The limit used to be 24. One line changes, the tests pass, and the ticket is closed the same morning. A week later a member phones the front desk, 15 hours before a class, and the admin tool refuses to cancel.
+
+```python
+# routers/members.py
+if gym_class.starts_at - now < timedelta(hours=12):
+    raise HTTPException(409, "too late to cancel")
+
+# routers/admin.py
+if gym_class.starts_at - now < timedelta(hours=24):
+    raise HTTPException(409, "too late to cancel")
+```
+
+The rule lived inside two endpoints, and the developer knew about one. Where should it live, so that one change is enough?
 
 **Layered architecture** gives each kind of work its own place. HTTP code stays at the edge, business rules in the middle, and database code at the other edge. **Clean architecture** adds one rule about imports: the business code must not depend on the web framework or on storage details.
 
-Interviewers ask about this because it shows judgement. They want to hear:
+Interviewers want to hear:
 
 - what each layer does, and one concrete benefit
 - who opens and commits the database transaction

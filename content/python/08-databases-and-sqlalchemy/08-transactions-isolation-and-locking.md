@@ -7,13 +7,23 @@ tags: [postgres, sqlalchemy, transactions, locking, concurrency]
 
 ## Overview
 
+"How do you stop a gift card from being spent twice?" The candidate puts everything into one transaction and looks satisfied:
+
+```python
+async with session.begin():
+    card = await session.get_one(GiftCard, card_id)
+    if card.cents < total:
+        raise HTTPException(409, "Not enough on the card")
+    card.cents -= total
+```
+
+"The card holds 50," says the interviewer. "Two phones each pay an order of 40 with it, in the same second." Both requests read 50. Both pass the check, and both write 10. The shop has sold goods for 80, and the card still shows 10. The transaction did its job, but it never promised that the second request would wait before reading.
+
 A **transaction** is a group of database changes that succeed or fail together. If you move money from one wallet to another, both updates happen or neither does.
 
-That part is easy. The hard part is that many transactions run at the same time. Two requests can read the same balance, both decide that there is enough money, and both write. Every line of the code looks correct, and the result is still wrong.
+That part is easy. The hard part is that many transactions run at the same time. The database has tools for this: isolation levels, row locks and constraints. The default does not protect you from everything, so you must choose.
 
-The database has tools for this: isolation levels, row locks and constraints. The default does not protect you from everything, so you must choose.
-
-Interviewers like this topic because it separates people who used an ORM from people who ran one in production. Expect a question such as "two users buy the last ticket at the same moment, what happens?"
+This topic separates people who used an ORM from people who ran one in production. Another common form of the question: "two users buy the last ticket at the same moment, what happens?"
 
 > [!NOTE]
 > **Coming from Swift, Kotlin or Dart:** an actor or a mutex protects data inside **one** process. A backend runs many processes on many machines, so a lock in Python memory protects nothing here. The shared state is in Postgres, and the lock must be there too.

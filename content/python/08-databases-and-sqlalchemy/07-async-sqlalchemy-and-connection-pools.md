@@ -7,15 +7,29 @@ tags: [sqlalchemy, asyncio, postgres, connection-pool, pgbouncer]
 
 ## Overview
 
+At noon the mail provider becomes slow, and ten minutes later the profile page is down. The profile page sends no mail.
+
+```python
+async with SessionLocal() as session:
+    order = await session.get_one(Order, order_id)
+    await mailer.send_receipt(order)  # needs a minute today
+```
+
+```text
+GET /profile 500 after 30.0 s
+TimeoutError: QueuePool limit of size 5 overflow 10 reached,
+connection timed out, timeout 30.00
+```
+
+Each order keeps its database connection while it waits for the mail. With 15 orders waiting, this process has no connection left for anybody else. Postgres itself has almost nothing to do. The connections are busy with waiting.
+
 This topic has two parts that belong together.
 
 **Async SQLAlchemy** lets you write `await session.execute(...)`. While Postgres works on the query, the event loop can serve other requests.
 
 A **connection pool** is a small set of open database connections that requests borrow and give back. Opening a connection is slow, and Postgres allows only a limited number, so we keep them and share them.
 
-They belong together because async makes it easy to start 1,000 requests at once, while the database may accept only 100 connections. The pool is where these two numbers meet.
-
-Interviewers like this topic because it separates people who followed a tutorial from people who ran a service. "All requests hang for 30 seconds and then fail" is one of the most common backend incidents, and the reason is often the pool.
+Async makes it easy to start 1,000 requests at once, while the database may accept only 100 connections. The pool is where these two numbers meet. "All requests hang for 30 seconds and then fail" is a common incident, and a common interview question.
 
 > [!NOTE]
 > **Coming from Swift, Kotlin or Dart:** on a phone, one app talks to one SQLite file, and you rarely think about connections. On a server, many requests in several processes share one database over the network. A pool works like the connection reuse in `URLSession` or OkHttp, but with a hard limit that you must plan.
