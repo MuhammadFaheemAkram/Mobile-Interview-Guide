@@ -45,7 +45,8 @@ function Part({ name, value, of, text }: { name: string; value: number; of: numb
 
 /** How far the reader is with one track, in two parts, and how that is counted. */
 export function ReadinessPanel({ platform, className = '' }: { platform: Platform; className?: string }) {
-  const { score, quick, spoken, stars, starsOf } = useReadiness(platform);
+  const result = useReadiness(platform);
+  const { score, quick, spoken, stars, starsOf } = result;
   return (
     <section className={`card p-5 sm:p-6 ${className}`} aria-labelledby="readiness">
       <div className="flex items-center gap-5">
@@ -54,7 +55,7 @@ export function ReadinessPanel({ platform, className = '' }: { platform: Platfor
           <h2 id="readiness" className="text-xl font-extrabold leading-tight tracking-tight text-slate-900 dark:text-white">
             {platform.name} readiness
           </h2>
-          <p className="mt-1 leading-snug text-slate-600 dark:text-slate-300">{readinessWords(score)}</p>
+          <p className="mt-1 leading-snug text-slate-600 dark:text-slate-300">{readinessWords(result)}</p>
           <p className="mt-1 text-sm font-semibold text-slate-600 dark:text-slate-400">
             {stars} of {plural(starsOf, 'star')}
           </p>

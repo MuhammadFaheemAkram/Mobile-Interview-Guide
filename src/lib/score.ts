@@ -123,8 +123,8 @@ export function readiness(platform: Platform, drill: DrillState, quick: DrillSta
 }
 
 /** What the score says, without promising anything. */
-export function readinessWords(score: number): string {
-  if (score === 0) return 'Your first round sets the score';
+export function readinessWords({ score, quick, spoken }: Readiness): string {
+  if (score === 0) return quick.answered + spoken.answered ? 'Your first right answer moves this' : 'Your first round sets the score';
   if (score < 25) return 'A start';
   if (score < 50) return 'Getting there';
   if (score < 75) return 'Most of it is in place';
