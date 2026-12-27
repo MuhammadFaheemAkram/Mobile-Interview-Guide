@@ -10,10 +10,10 @@ outcome:
   - Explain what happens when two requests change the same row, and when one of them is slow
   - Take part in a senior backend interview, from Python internals to system design
 gaps:
-  - Cloud providers in depth. You learn containers and one Linux server, not every AWS or Google Cloud service.
+  - Cloud providers in depth. You learn containers and one Linux server. The DevOps and cloud path goes on from there.
   - Django in depth. One page compares it with FastAPI.
   - Data science with notebooks.
-next: [mobile-to-ai-engineer, backend-to-ai-engineer]
+next: [devops-engineer, mobile-to-ai-engineer, backend-to-ai-engineer]
 stages:
   - stage: python-language
     title: Python, properly

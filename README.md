@@ -2,15 +2,15 @@
 
 Interview plans and career paths for engineers, built as a fast static site: https://devguide.vercel.app
 
-**Interview coming up?** Say when your interview is and how many hours you have, and it gives you a list for each day, with the most important work first. Behind it is a full library for mobile, backend and AI engineers: concepts, internals, interview questions with full answers, design patterns, concurrency, testing, CI/CD and system design.
+**Interview coming up?** Say when your interview is and how many hours you have, and it gives you a list for each day, with the most important work first. Behind it is a full library for mobile, backend, DevOps and AI engineers: concepts, internals, interview questions with full answers, design patterns, concurrency, testing, CI/CD, cloud and system design.
 
 ## Short on time
 
 - **Plan by days left:** from one day to a month or more. If the hours don't fit, the least important work is dropped, and the plan says what. Mobile plans include system design, for the app and its server together, and what interviewers ask about AI.
 - **Must-know topics and critical questions:** about 25 topics and 100 questions for most tracks (13 and 60 for system design), ranked, with a ◆ wherever they appear.
 - **Short and full versions:** every topic has a short version of a few minutes, cut from the same page: overview, traps, critical questions and recap.
-- **Quick quiz:** 639 of the 660 critical questions have four options, marked at once, with the reason for every option. Ten take a few minutes.
-- **Code questions:** 158 snippets that ask "What does this print?" or "Tap the line with the bug".
+- **Quick quiz:** 735 of the 760 critical questions have four options, marked at once, with the reason for every option. Ten take a few minutes.
+- **Code questions:** 182 snippets that ask "What does this print?" or "Tap the line with the bug".
 - **Spoken drill:** ten questions, one at a time, with a 90-second timer. A checklist of three to five points scores the answer to a critical question. Whatever is missed, here or in the quiz, returns at the end of the round and again the next day.
 - **Stars and readiness:** up to three stars for each topic with critical questions, and a score out of 100 for each track. The last star needs an answer said out loud.
 - **Follow-up questions:** after a critical question, on its page or in the drill, open the two or three an interviewer would ask next.
@@ -24,7 +24,7 @@ Interview plans and career paths for engineers, built as a fast static site: htt
 
 For the next months instead of the next interview.
 
-- **Ten ready-made paths:** from mobile to AI engineer, from backend to AI engineer, AI features in mobile apps, agents and MCP, Python backend, senior iOS, Android, Flutter and React Native, and mobile lead with system design.
+- **Eleven ready-made paths:** from mobile to AI engineer, from backend to AI engineer, AI features in mobile apps, agents and MCP, Python backend, DevOps and cloud, senior iOS, Android, Flutter and React Native, and mobile lead with system design.
 - **Five questions, your own path:** what you work with, where you want to go, what you can do already, hours a week and how deep. Fixed rules in the browser, no account.
 - **Honest stages:** each one says why it is there, what you can skim with your background, how long the reading takes, what to build and when to move on. Each path also says what the guide doesn't cover.
 - **Shared progress:** a topic you finish counts in every path and in your interview plan.
@@ -52,6 +52,12 @@ For the next months instead of the next interview.
 | --- | --- |
 | Python (asyncio, FastAPI, SQLAlchemy, Postgres) | Ready: 17 sections, 104 topics, about 1,480 interview questions |
 
+### DevOps and cloud
+
+| Track | Status |
+| --- | --- |
+| DevOps & Cloud (Linux, networking, containers, CI/CD, Kubernetes, Terraform, AWS, observability, reliability) | Ready: 14 sections, 73 topics, about 990 interview questions |
+
 ### AI
 
 | Track | Status |
@@ -66,7 +72,7 @@ For the next months instead of the next interview.
 - **Search:** full-text search across titles, headings and questions (`Ctrl K`, `⌘K` or `/`). On a track's pages it searches that track, with one tap to search all of them. Each track has its own index, which loads the first time search needs it.
 - **Practice mode:** hides every answer so you can test yourself, then reveal answers one by one. Problem solutions start collapsed.
 - **Progress:** mark topics as done and pick up where you left off. Progress is stored in the browser on your device.
-- **Diagrams and code:** Mermaid diagrams, syntax colours for Dart, Swift, Kotlin, TypeScript, Python, SQL and more, with a copy button on every code block.
+- **Diagrams and code:** Mermaid diagrams, syntax colours for Dart, Swift, Kotlin, TypeScript, Python, SQL, YAML, Terraform and more, with a copy button on every code block.
 
 ## Run it locally
 

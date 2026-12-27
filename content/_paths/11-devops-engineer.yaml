@@ -1,0 +1,156 @@
+title: DevOps and cloud engineer
+goal: Run systems in the cloud (DevOps)
+group: DevOps and cloud
+from: [backend, ios, android, flutter, react-native]
+summary: >-
+  From a Linux shell to a cluster that survives a lost zone. For engineers who write software and want to run it too: containers,
+  pipelines, Terraform, AWS, Kubernetes, and calm work when something breaks.
+outcome:
+  - Build a small system on AWS from code, deploy to it from a pipeline, and delete it again without a surprise on the bill
+  - Find out why a server, a pod or a release is broken, step by step and out loud
+  - Hold a senior DevOps, SRE or platform interview, from Linux to infrastructure design
+gaps:
+  - Google Cloud and Azure in depth. The examples are on AWS, and one page translates the names.
+  - Windows servers, and running your own data centre.
+  - Certificates such as CKA or AWS Solutions Architect. The topics overlap, but this is not an exam course.
+next: [python-backend, backend-to-ai-engineer]
+stages:
+  - stage: devops-map
+    title: The way of one change
+    why: The field has hundreds of tools and only a few questions. See the whole way from a commit to a user first, then every tool has its place.
+    know:
+      backend: You know both ends of this way. Look for the parts that somebody else does for you today.
+      mobile: You know releases that can't be taken back. Servers can go back in seconds, and that changes how people work.
+    topics:
+      - devops/start-here/devops-for-app-and-backend-engineers
+      - devops/start-here/how-to-use-this-guide
+    more:
+      - devops/start-here/devops-words-in-plain-english
+    build: Draw how your own product gets from a commit to a user. Mark each step that a person does by hand.
+    ready: You can say in two minutes what happens after a merge, and where it can stop.
+  - stage: linux-and-networks
+    title: Linux and the network
+    why: Every cloud service and every container is Linux with a network under it. Interviews often start here, and so do most incidents.
+    know:
+      backend: You use a shell every day. Spend your time on memory, load and what a timeout really tells you.
+      mobile: Processes, signals and memory pressure exist on a phone too. The network part is new from the server's side.
+    topics:
+      - devops/linux/processes-signals-and-systemd
+      - devops/linux/files-permissions-and-disks
+      - devops/linux/cpu-memory-and-load
+      - devops/linux/shell-scripts-that-fail-safely
+      - devops/networking/from-url-to-response
+      - devops/networking/addresses-subnets-and-routing
+      - devops/networking/dns-and-certificates-in-operation
+      - devops/networking/load-balancers-proxies-and-cdns
+    more:
+      - devops/problem-solving/the-broken-server
+      - python/delivery-and-operations/deploying-to-a-linux-server
+    build: Run a small web service behind Nginx in a Linux container. Break it in five ways, and write down what each one looks like from outside.
+    ready: You can explain the difference between "refused" and "timed out", and what you would look at next for each.
+  - stage: containers-and-pipelines
+    title: Containers and a pipeline
+    why: One image that is built once, tested, and then moved through every environment is the base for all that follows.
+    know:
+      backend: You have written Dockerfiles. Read for what happens at stop, at build time and in the registry.
+      mobile: An image is like your signed build. New is that you also ship the operating system, and that you own its holes.
+    topics:
+      - devops/containers/what-a-container-is
+      - devops/containers/images-and-dockerfiles
+      - devops/containers/registries-and-image-security
+      - devops/ci-cd/how-a-pipeline-works
+      - devops/ci-cd/github-actions-in-depth
+      - devops/ci-cd/deployment-strategies-and-rollback
+      - devops/ci-cd/securing-the-pipeline
+    more:
+      - devops/containers
+      - devops/ci-cd
+    build: Give your service a pipeline that tests it, builds one image and marks it with the commit. Then make a bad release on purpose and take it back.
+    ready: A push reaches a test environment without your hands, and you can name the image that runs there.
+  - stage: terraform-and-aws
+    title: AWS, written as code
+    why: Clicking works once. A team needs a cloud that it can read, review and build again, and Terraform is the tool most adverts name.
+    know:
+      backend: You know databases and queues. Rights, networks and the bill are where people from development get hurt.
+      mobile: Declaring a state and letting a tool find the difference is what SwiftUI, Compose and Flutter do for a screen.
+    topics:
+      - devops/aws/cloud-basics
+      - devops/aws/iam
+      - devops/aws/vpc
+      - devops/aws/compute-choices
+      - devops/aws/s3-and-storage
+      - devops/aws/databases-and-caches-on-aws
+      - devops/infrastructure-as-code/how-terraform-thinks
+      - devops/infrastructure-as-code/state-and-teamwork
+      - devops/infrastructure-as-code/modules-and-environments
+      - devops/infrastructure-as-code/terraform-in-a-pipeline
+      - devops/aws/cost
+    more:
+      - devops/aws
+      - devops/infrastructure-as-code
+    build: Set a budget alarm first. Then put your service, a network and a database on AWS with Terraform, look at the plan, apply it, and destroy it the same evening.
+    ready: You can delete everything, build it again with one command, and say what an hour of it costs.
+  - stage: kubernetes
+    title: Kubernetes
+    why: It is in more than half of DevOps job adverts, and the hands-on round is usually a cluster with something broken in it.
+    know:
+      backend: You may have used `kubectl` for your own service. Here you learn what the cluster does when you aren't looking.
+      mobile: Think of a controller as a render loop. It compares what you declared with what exists, for ever.
+    topics:
+      - devops/kubernetes/how-kubernetes-works
+      - devops/kubernetes/pods-and-their-lifecycle
+      - devops/kubernetes/deployments-statefulsets-and-jobs
+      - devops/kubernetes/services-dns-and-traffic
+      - devops/kubernetes/configuration-secrets-and-storage
+      - devops/kubernetes/requests-limits-and-scheduling
+      - devops/kubernetes/autoscaling
+      - devops/kubernetes/access-control-and-pod-security
+      - devops/kubernetes/debugging-kubernetes
+    more:
+      - devops/kubernetes
+      - devops/ci-cd/gitops-with-argo-cd
+      - devops/problem-solving/the-broken-cluster
+    build: Run your service on a local cluster with probes, limits and two copies. Send requests during a release and count the errors until there are none.
+    ready: You can take a pod that doesn't work and find the stage where it stopped, without guessing.
+  - stage: see-and-survive
+    title: See it, and keep it alive
+    why: Building is half of the job. The other half is knowing within minutes that something is wrong, and staying useful while it is.
+    know:
+      backend: You have logs. Go for the objectives and the alerts, which decide whether people sleep.
+      mobile: Crash-free rate is a service level under another name. The new part is what you do about it at night.
+    topics:
+      - devops/observability/logs-metrics-and-traces
+      - devops/observability/prometheus-and-promql
+      - devops/observability/slos-and-error-budgets
+      - devops/observability/alerts-dashboards-and-on-call
+      - devops/reliability/how-systems-fail
+      - devops/reliability/high-availability-and-disaster-recovery
+      - devops/reliability/incidents-and-postmortems
+      - devops/reliability/capacity-and-load-testing
+      - devops/platform-work/secrets-and-configuration
+    more:
+      - devops/observability
+      - devops/platform-work/platform-engineering-and-team-health
+    build: Give your service one objective and one alert that follows it. Then break the service, and write a one-page report of your own small incident.
+    ready: Your alert fires when users would notice, and stays quiet when only a graph looks strange.
+  - stage: devops-interviews
+    title: Broken things, drawings and stories
+    why: These interviews watch you work. You get a server that hangs, an empty board, or the question what you did on your worst day.
+    know:
+      backend: Practise the troubleshooting rounds out loud. Silence is what costs people this round.
+      mobile: You have led releases and bad days. Tell those stories with the words of this field.
+    topics:
+      - devops/problem-solving/the-broken-server
+      - devops/problem-solving/the-broken-cluster
+      - devops/problem-solving/find-the-bug
+      - devops/design-cases/infrastructure-design-framework
+      - devops/design-cases/design-a-highly-available-web-platform
+      - devops/design-cases/design-ci-cd-for-fifty-teams
+      - devops/senior-and-behavioural/senior-devops-questions
+      - devops/senior-and-behavioural/behavioural-questions-with-star
+    more:
+      - devops/design-cases
+      - devops/problem-solving
+      - devops/senior-and-behavioural/rapid-fire-revision
+    build: Put your project in a public repository with a drawing, the cost of a month, what breaks first and what you left out.
+    ready: You can talk for 45 minutes about a system on a board, and say yourself where it is weak.

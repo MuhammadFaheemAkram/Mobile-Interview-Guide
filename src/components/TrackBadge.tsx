@@ -8,6 +8,7 @@ const BADGE_TEXT: Record<string, string> = {
   'react-native': 'R',
   'system-design': '◇',
   python: 'Py',
+  devops: '∞',
   'ai-engineering': 'AI',
 };
 

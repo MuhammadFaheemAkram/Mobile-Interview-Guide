@@ -26,6 +26,9 @@ import 'prismjs/components/prism-docker';
 import 'prismjs/components/prism-nginx';
 import 'prismjs/components/prism-ini';
 import 'prismjs/components/prism-http';
+import 'prismjs/components/prism-hcl';
+import 'prismjs/components/prism-go';
+import 'prismjs/components/prism-promql';
 
 const ALIASES: Record<string, string> = {
   sh: 'bash',
@@ -50,6 +53,8 @@ const ALIASES: Record<string, string> = {
   dockerfile: 'docker',
   systemd: 'ini',
   env: 'bash',
+  terraform: 'hcl',
+  tf: 'hcl',
 };
 
 const NAMES: Record<string, string> = {
@@ -78,6 +83,9 @@ const NAMES: Record<string, string> = {
   nginx: 'Nginx',
   ini: 'INI',
   http: 'HTTP',
+  hcl: 'HCL',
+  go: 'Go',
+  promql: 'PromQL',
   text: 'Text',
 };
 
