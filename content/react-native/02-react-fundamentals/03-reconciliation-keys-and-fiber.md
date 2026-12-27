@@ -7,22 +7,32 @@ tags: [react, react-native, reconciliation, fiber, keys, lanes, identity, concur
 
 ## Overview
 
-Every render produces a new tree of elements. **Reconciliation** is the process of comparing that tree with the previous one to decide what to keep, update, create or delete. **Fiber** is the data structure and algorithm React uses to do it, since React 16: a tree of mutable work nodes that can be processed incrementally, paused, prioritised and resumed.
+The only comment on the pull request says: "I have to tap the field again after every letter." The author had tidied the form that morning and moved some repeated JSX into a small component.
 
-For an app developer the practical outcome is one rule that explains most "weird" React behaviour: **state belongs to a position in the tree, identified by the element's type and key**. Keep the same type and key at the same position and React keeps the component, its state, its native views and its effects. Change either and React throws the old one away and mounts a new one.
+```tsx
+function AddressForm() {
+  const [street, setStreet] = useState('');
+  const Field = () => <TextInput value={street} onChangeText={setStreet} />;
+
+  return <Field />;
+}
+```
+
+Each letter renders `AddressForm`, which creates a new `Field` function. For React that is a different component type, so it removes the old field and mounts a new one. The native input that had the focus is gone, and the keyboard closes with it.
+
+Comparing the new tree of elements with the previous one, to decide what to keep, update, create or delete, is called **reconciliation**. **Fiber** is how React has done it since version 16: a tree of mutable work nodes that can be processed incrementally, paused, prioritised and resumed.
+
+One rule explains most "weird" React behaviour: **state belongs to a position in the tree, identified by the element's type and key**. Keep both and React keeps the component, its state, its native views and its effects. Change either and React mounts a new one.
 
 Interviewers ask:
 
 - Why does React need keys, and why are index keys a bug?
 - How do you reset a component's state on purpose?
-- Why did my `TextInput` lose focus, or why did a checkbox stay ticked on the wrong row?
 - What is Fiber, and what problem did it solve? What are lanes?
 - How does React's reconciliation relate to Fabric's shadow tree diff in React Native?
 
-A senior answer connects the algorithm (heuristics, linear time, child list reconciliation) to the architecture (interruptible render, synchronous commit, priorities) and to concrete failure modes in React Native lists and forms.
-
 > [!NOTE]
-> **Coming from Flutter or iOS:** this is the same idea as Flutter's `Widget.canUpdate`, which keeps an `Element` and its `State` when the new widget has the same `runtimeType` and `key`, and SwiftUI's view identity, where structural identity (position in the view builder) and explicit identity (`.id()`, `ForEach` ids) decide whether `@State` survives. React's `key` is Flutter's `ValueKey` and SwiftUI's `.id()`. React has no `GlobalKey` equivalent: state never moves between parents.
+> **Coming from Flutter or iOS:** this is the same idea as Flutter's `Widget.canUpdate`, which keeps an `Element` and its `State` when `runtimeType` and `key` match, and SwiftUI's view identity, where structural and explicit identity (`.id()`, `ForEach` ids) decide whether `@State` survives. React's `key` is Flutter's `ValueKey` and SwiftUI's `.id()`. React has no `GlobalKey` equivalent: state never moves between parents.
 
 ## How it works under the hood
 

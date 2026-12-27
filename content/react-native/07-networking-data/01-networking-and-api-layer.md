@@ -7,14 +7,32 @@ tags: [react-native, networking, fetch, axios, api-client, auth, retries, openap
 
 ## Overview
 
-Every React Native app talks to a server, so every interview loop has a networking question. At junior level it is "how do you call an API". At senior level it becomes: what actually happens below `fetch`, why a request hangs forever on one platform, how you refresh an expired token when ten requests fail with 401 at the same moment, which requests are safe to retry, how errors are modelled so the UI can show the right thing, and how you keep the client in sync with a backend that changes every sprint.
+"Why is the nut allergy not on the list for the school trip?" The parent is sure that they entered it and that the app said "Saved". They are right. The server log for that minute shows a 500.
 
-React Native gives you the browser's networking APIs: `fetch`, `XMLHttpRequest`, `WebSocket`, `FormData`, `AbortController`, `Headers`, `URLSearchParams`. They look like the web, but they are implemented by native code: `NSURLSession` on iOS and OkHttp on Android. Knowing where the web abstraction leaks is what separates a strong answer from a copied one.
+```ts
+async function saveAllergy(childId: string, allergy: string) {
+  try {
+    await fetch(`${API}/children/${childId}/allergy`, {
+      method: 'PUT',
+      body: JSON.stringify({ allergy }),
+    });
+    showToast('Saved');
+  } catch {
+    showToast('Could not save. Please try again.');
+  }
+}
+```
 
-This topic covers the transport, the API client, errors, timeouts, cancellation, retries, authentication and code generation. Caching server data in the UI (TanStack Query, RTK Query) is covered in the TanStack Query and server state topic; races and stale responses in effects are covered in the async patterns, cancellation and races topic; certificate pinning and secrets are covered in the security topic.
+`fetch` rejects when no response arrives or the call is aborted. A 500 is a response, so the `catch` block never runs, and nothing here looks at `response.ok`.
+
+Senior interviews go on from there: why a request hangs forever on one platform, how you refresh a token when ten requests fail with 401 at once, which requests are safe to retry, and how errors are modelled so the UI can show the right thing.
+
+React Native gives you the browser's networking APIs: `fetch`, `XMLHttpRequest`, `WebSocket`, `FormData`, `AbortController`, `Headers`, `URLSearchParams`. They look like the web, but native code does the work: `NSURLSession` on iOS and OkHttp on Android.
+
+Three neighbours have their own topics: caching server data (TanStack Query and server state), races in effects (async patterns, cancellation and races), and certificate pinning and secrets (security).
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** `fetch` plays the role of `URLSession.data(for:)` or Dart's `http.get`, and a typed API client with interceptors is the same idea as a Dio client with interceptors or a Swift `APIClient` protocol with a request adapter. The big difference: in React Native, the JSON you receive is parsed on the single JavaScript thread, the same thread that runs your React components, so payload size has a direct cost in dropped frames.
+> **Coming from Flutter or iOS:** `fetch` plays the role of `URLSession.data(for:)` or Dart's `http.get`, and a typed API client with interceptors is the same idea as in Dio. The big difference: JSON is parsed on the single JavaScript thread that also runs your React components, so payload size has a direct cost in dropped frames.
 
 ## How it works under the hood
 

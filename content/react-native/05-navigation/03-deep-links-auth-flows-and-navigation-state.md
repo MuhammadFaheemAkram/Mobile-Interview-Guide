@@ -7,13 +7,17 @@ tags: [react-native, navigation, deep-linking, universal-links, app-links, authe
 
 ## Overview
 
+A grandmother gets a link to the family album and taps it. The app opens and asks her to sign in, which she does. Then she reads "You have no albums yet". She tells the family that the invitation is broken, taps the same link again, and this time the album opens.
+
+Nothing was wrong with the link. On the first tap the app only had its signed-out screens, so there was no album screen for the URL to open, and the link was dropped. Signing in brought the other screens, but by then nothing remembered where she had wanted to go. Who should keep that link, for how long, and what if a different person signs in?
+
 A deep link opens a specific screen of your app from outside it: a link in an email, a QR code, a push notification, a marketing campaign, another app, or a web page. On mobile there are three kinds, with very different trust properties:
 
 - **Custom URL schemes** (`myapp://orders/42`): easy, but any app can register the same scheme, and nothing proves the link is yours.
 - **Universal links** on iOS and **App Links** on Android (`https://app.example.com/orders/42`): ordinary HTTPS URLs that the operating system opens in your app only after verifying, through a file on your domain, that the domain and the app belong together. If the app is not installed, the same URL opens the website.
 - **Deferred deep links**: the link survives an app install, so a new user lands on the right screen after installing from the store. That needs a third-party attribution service; Firebase Dynamic Links, which many apps used for this, was shut down in August 2025.
 
-Deep linking is where navigation meets authentication, security and analytics, which is why senior interviews dwell on it. Typical questions: why universal links silently stop working, how a URL becomes navigation state, what happens to a link opened while the user is signed out, how a notification tap navigates on a cold start, why you must not navigate manually after sign-in, how to persist navigation state safely, and how to track screen views. This topic covers those for React Navigation and Expo Router; the navigators themselves are covered in the React Navigation fundamentals and Expo Router topics.
+Deep linking is where navigation meets authentication, security and analytics. Interviewers also ask why universal links silently stop working, how a notification tap navigates on a cold start, why you must not navigate manually after sign-in, and how to persist navigation state safely. This topic answers them for React Navigation and Expo Router; the navigators have their own topics.
 
 ## How it works under the hood
 

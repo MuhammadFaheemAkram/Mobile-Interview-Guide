@@ -7,17 +7,31 @@ tags: [react-native, reanimated, worklets, shared-values, css-animations, layout
 
 ## Overview
 
-Reanimated (by Software Mansion) is the standard library for serious animation in React Native. Its core idea is simple: **run the per-frame animation code on the UI thread, in JavaScript**. You write small functions called **worklets**; a Babel plugin extracts them, and at runtime they execute in a second JavaScript runtime that lives on the UI thread. Values that both sides need are held in **shared values**. Because the animation logic never waits for the main JS thread, a busy JS thread (a large render, JSON parsing) does not drop animation frames, and gesture-driven animation responds in the same frame as the touch.
+The download bar grows smoothly to the end, while the number beside it stays at 0%. Both read the same value. When somebody opens the row's menu, the number suddenly jumps to 64% and stops there.
 
-Reanimated 4 (first stable in 2025, **4.9.0 is the newest release in December 2026, and Expo SDK 59 beta bundles 4.8.1**) made three changes that interviewers now expect you to know:
+```tsx
+const progress = useSharedValue(0); // updated during the download
+const bar = useAnimatedStyle(() => ({ width: `${progress.value * 100}%` }));
 
-- It supports **only the New Architecture** (Fabric). Apps on the legacy architecture had to stay on 3.x.
-- The worklet machinery moved into its own package, **`react-native-worklets`** (0.14.x pairs with Reanimated 4.8, 0.15.x with 4.9). The Babel plugin is now `react-native-worklets/plugin`, and the threading functions were renamed: `runOnJS` became **`scheduleOnRN`**, `runOnUI` became **`scheduleOnUI`**, `executeOnUIRuntimeSync` became **`runOnUISync`**. The old names still exist but are deprecated.
-- It added a declarative **CSS animations and transitions API**, so many animations need no shared values or worklets at all.
+return (
+  <View>
+    <Animated.View style={[styles.bar, bar]} />
+    <Text>{Math.round(progress.value * 100)}%</Text>
+  </View>
+);
+```
 
-Since then, Reanimated 4.8 turned **shared element transitions** on by default, and React Native 0.89 turned on the core **Shared Animation Backend** that Reanimated can opt into. Reanimated 4.8 and 4.9 support React Native 0.87 to 0.89.
+Changing a shared value never renders the component. The bar moves because its style function runs again on the UI thread. The number is computed only when React renders, and the menu happened to cause a render.
 
-This topic explains the runtime model, shared values and mappers, how styles reach Fabric, the threading APIs, CSS animations and transitions, and layout and shared element transitions. Gestures are covered in the Gesture Handler and Interactive UI topic.
+Reanimated (by Software Mansion) has one core idea: **run the per-frame animation code on the UI thread, in JavaScript**. A Babel plugin extracts small functions called **worklets**, and they execute in a second JavaScript runtime on the UI thread. Values that both sides need are held in **shared values**. A busy JS thread therefore does not drop animation frames, and gesture-driven animation responds in the same frame as the touch.
+
+Reanimated 4 (first stable in 2025, **4.9.0 is the newest release in December 2026, and Expo SDK 59 beta bundles 4.8.1**) made three changes that interviewers expect you to know:
+
+- It supports **only the New Architecture** (Fabric).
+- Worklets moved into their own package, **`react-native-worklets`** (0.14.x pairs with Reanimated 4.8, 0.15.x with 4.9), with the Babel plugin `react-native-worklets/plugin`. `runOnJS` became **`scheduleOnRN`**, `runOnUI` became **`scheduleOnUI`**, `executeOnUIRuntimeSync` became **`runOnUISync`**. The old names are deprecated.
+- It added **CSS animations and transitions**, which need no shared values or worklets.
+
+Since then, Reanimated 4.8 turned **shared element transitions** on by default, and React Native 0.89 turned on the core **Shared Animation Backend** that Reanimated can opt into. Reanimated 4.8 and 4.9 support React Native 0.87 to 0.89. Gestures are covered in the Gesture Handler and Interactive UI topic.
 
 ## How it works under the hood
 

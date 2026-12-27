@@ -7,22 +7,35 @@ tags: [react, memo, usememo, usecallback, react-compiler, performance, react-nat
 
 ## Overview
 
-React's default is simple and safe: when a component re-renders, **all of its children re-render too**, recursively, unless React can prove a child's inputs are unchanged. Rendering means calling the component function and reconciling the result, not touching native views; Fabric only mounts what actually differs. Most of the time this is cheap. On a phone, in a long list, a chat screen or a dashboard with charts, it is often the difference between 60 frames per second and visible jank on the JS thread.
+After a performance pull request, every new comment arrives on the server empty. The first commit wrapped `SendButton` in `memo`, and the profiler showed no change: the button still rendered on every letter, because `onSend` was a new function each time. The second commit solved that.
 
-**Memoisation** is how you let React skip work:
+```tsx
+const [draft, setDraft] = useState('');
 
-- `memo(Component)` skips re-rendering a component when its props are shallowly equal to last time.
-- `useMemo(compute, deps)` caches a computed value between renders until a dependency changes.
-- `useCallback(fn, deps)` caches a function identity between renders until a dependency changes.
+// eslint-disable-next-line react-hooks/exhaustive-deps
+const onSend = useCallback(() => api.postComment(draft), []);
 
-All three rely on **referential equality**. In JavaScript `{}` is not equal to `{}`, and a function created in a render is a new function every render. If a parent passes a fresh object or callback to a memoised child, the memo never hits. That is why the three tools travel together and why getting them right by hand is tedious and error prone.
+return <SendButton onPress={onSend} />; // wrapped in memo
+```
 
-The **React Compiler**, stable since version 1.0 in October 2025, does this automatically at build time. It analyses components and hooks, and inserts fine-grained caching for values, callbacks and JSX, including in places manual memoisation cannot reach (after an early return, for example). It works with React and React Native, and new Expo projects have it switched on since SDK 54.
+Now the button never renders again, and it keeps the function from the first render, where `draft` was empty. With `[draft]` the comment is right, and the button renders on every letter again. A cache is only as good as the rule that says when it is out of date.
 
-Interviewers ask about this area at every level. Juniors get "what is the difference between `useMemo` and `useCallback`?". Seniors get "when does memoisation make things slower?", "why does `memo` not work with `children`?", "what does the React Compiler actually emit, and what breaks it?", and "would you remove all `useMemo` calls after adopting the compiler?".
+React's default is safe: when a component re-renders, **all of its children re-render too**, unless React can prove a child's inputs are unchanged. Rendering means calling the function and reconciling the result, not touching native views, so it is often cheap. In a long list or a dashboard with charts it can cause visible jank on the JS thread.
+
+**Memoisation** lets React skip work:
+
+- `memo(Component)` skips a re-render when the props are shallowly equal to last time.
+- `useMemo(compute, deps)` caches a computed value until a dependency changes.
+- `useCallback(fn, deps)` does the same for a function's identity.
+
+All three rely on **referential equality**: `{}` is not equal to `{}`, and a function created in a render is new every time.
+
+The **React Compiler**, stable since version 1.0 in October 2025, does this at build time for values, callbacks and JSX, also in places manual memoisation cannot reach (after an early return, for example). New Expo projects have it switched on since SDK 54.
+
+Seniors are asked when memoisation makes things slower, why `memo` fails with `children`, what the compiler emits and what breaks it, and whether to remove all `useMemo` calls after adopting it.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** in Flutter, a `const` widget is skipped during rebuild because the framework sees the identical instance, and `shouldRebuild`-style checks exist on some delegates. React's equivalent of "identical instance" is the same element object, and `memo` is an opt-in equality check on props. SwiftUI compares a view's stored properties to decide whether to call `body` again, which is closer to what `memo` does, except SwiftUI does it by default and React does not (until the compiler).
+> **Coming from Flutter or iOS:** Flutter skips a `const` widget because it sees the identical instance; React does the same for an identical element object. SwiftUI compares a view's stored properties by default. In React that check is opt-in with `memo`, until the compiler.
 
 ## How it works under the hood
 

@@ -7,20 +7,24 @@ tags: [system-design, architecture, react-native, expo, ota, native-modules, sta
 
 ## Overview
 
-The **React Native system design round** looks like any mobile design round. You get a product prompt ("Design a chat app", "Design a social feed", "Design the driver app") and 45 to 60 minutes, and you design the **client**: modules, data flow, state, persistence, networking, realtime, push, background work, performance, security and rollout, plus the **contract** with the backend. Nobody asks you to shard a database.
+A design for a marketplace app has screens, a query cache, an upload queue and a step called "Compress photos". "Which thread does that step run on?" asks the interviewer. "It is an async function, so it runs in the background," says the candidate. "It is written in JavaScript, and the user has picked ten photos. What happens when they press Cancel?"
 
-What changes is the set of decisions the interviewer expects you to make out loud. A native iOS candidate is judged on actors, background modes and memory. A React Native candidate is judged on all of that **plus** a second layer of choices that do not exist in a single-platform app:
+Nothing happens until the compression lets go of the JavaScript thread, because `async` does not move work off it. The interviewer can now ask the same question about every box in the drawing.
 
-- **Where each piece of work runs.** JavaScript on the JS thread, native code on the UI thread or a background queue, or a worklet on the UI runtime. A design that parses 2 MB of JSON on the JS thread while a list is scrolling will drop frames however good the boxes on the whiteboard look.
-- **Which state lives in which layer.** Server cache, client store, local database, navigation state, form state. React Native gives you many libraries for each and no default, so the interviewer wants to hear a decision and a reason.
-- **What is JavaScript and what is native.** Push decryption on a locked phone, background uploads, a payment SDK, a camera pipeline. Some of these cannot be JavaScript, and saying so early is a strong signal.
-- **Two release trains.** A binary goes through the stores, but the JavaScript bundle can be updated over the air. That gives you a rollback lever native teams do not have, and a new class of bugs (a new bundle on an old binary) they do not have either.
-- **Bundle and startup.** Hermes bytecode, how much code runs before the first screen, and what you lazily load.
+The **React Native system design round** otherwise looks like any mobile design round. You get a prompt ("Design a chat app", "Design the driver app") and 45 to 60 minutes, and you design the **client**: modules, data flow, state, persistence, networking, realtime, push, background work, performance, security and rollout, plus the **contract** with the backend. Nobody asks you to shard a database.
 
-This page gives you the skeleton with time boxes, a reference architecture you can draw from memory, the React Native specific axes with the default choice for each in December 2026 (React Native 0.89, React 19.3, Expo SDK 58 on React Native 0.88, New Architecture only), the standard building blocks, and the mistakes that cost a level. The case studies in this section apply it.
+What changes is a second layer of decisions that a single-platform app does not have:
+
+- **Where each piece of work runs.** JavaScript on the JS thread, native code on the UI thread or a background queue, or a worklet on the UI runtime.
+- **Which state lives in which layer.** Server cache, client store, local database, navigation state, form state. There are many libraries and no default, so the interviewer wants a decision and a reason.
+- **What is JavaScript and what is native.** Push decryption on a locked phone, background uploads, a payment SDK. Some of these cannot be JavaScript, and saying so early is a strong signal.
+- **Two release trains.** A binary goes through the stores, but the JavaScript bundle can be updated over the air. That gives you a rollback lever, and a new class of bugs: a new bundle on an old binary.
+- **Bundle and startup.** Hermes bytecode, how much code runs before the first screen, and what you load lazily.
+
+This page gives you the skeleton with time boxes, a reference architecture to draw from memory, the default choice for each decision in December 2026 (React Native 0.89, React 19.3, Expo SDK 58 on React Native 0.88, New Architecture only), and the mistakes that cost a level. The case studies in this section apply it.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** the shape of the answer is the one you already give. Clarify, put numbers on it, agree the API, draw layers, trace one flow, go deep where the risk is. The new parts are the JS and native split (similar to deciding what goes through a Flutter platform channel or FFI, but more central, because your whole UI layer is JavaScript), and OTA updates: native iOS has nothing equivalent, and Flutter only has them through a third party, Shorebird.
+> **Coming from Flutter or iOS:** the shape of the answer is the one you already give. The new parts are the JS and native split (similar to deciding what goes through a Flutter platform channel or FFI, but more central) and OTA updates: native iOS has nothing equivalent, and Flutter only has them through a third party, Shorebird.
 
 ## How it works under the hood
 

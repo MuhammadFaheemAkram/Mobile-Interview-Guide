@@ -7,20 +7,33 @@ tags: [javascript, typescript, promises, async-await, abortcontroller, concurren
 
 ## Overview
 
+The currency screen says "Rates not available" to a traveller who opened the app in flight mode. The phone has been online again for an hour, but "Try again" fails at once, and the server has not received a single request. Only closing the app helps.
+
+```ts
+let rates: Promise<Rates> | undefined;
+
+function getRates(): Promise<Rates> {
+  rates ??= fetchRates(); // one request, shared by all screens
+  return rates;
+}
+```
+
+The variable keeps the promise, and that promise was rejected on the plane. A promise settles only once, so every later `await` gets the same old error. Awaiting it again does not start the work again.
+
 A **promise** is an object that stands for a value that is not ready yet. It starts **pending** and settles exactly once, either **fulfilled** with a value or **rejected** with a reason (usually an `Error`). Code subscribes to the outcome with `.then`, `.catch` and `.finally`, or, far more often today, with `await` inside an `async` function.
 
-Every networking call, storage read, permission request and native module method in React Native returns a promise, so this is the async model of the whole track. A Turbo Native Module method that returns `Promise<T>` in its TypeScript spec becomes a promise your code awaits; `fetch` returns a promise; React 19's `use`, Actions and `useOptimistic` are built around promises.
+Networking calls, storage reads, permission requests and most Turbo Native Module methods return promises, and React 19's `use`, Actions and `useOptimistic` are built around them.
 
 Interviewers use promises to test three things:
 
-1. **The mechanism.** When does the code inside a promise run, when do `.then` callbacks run, and what does `await` turn into? Print-order questions live here.
-2. **Error handling.** Where a rejection goes, why an error "disappeared", why `return` and `return await` differ inside `try`, and what an unhandled rejection does in React Native.
-3. **Control.** Running work in parallel versus in sequence, limiting concurrency, timeouts, retries and cancellation, which JavaScript promises do not have built in.
+1. **The mechanism.** When the code inside a promise runs, when `.then` callbacks run, and what `await` turns into.
+2. **Error handling.** Where a rejection goes, and why `return` and `return await` differ inside `try`.
+3. **Control.** Parallel versus sequential work, concurrency limits, timeouts, retries and cancellation.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** a JavaScript `Promise` is almost exactly a Dart `Future`: eager, single-value, no built-in cancellation, callbacks scheduled as microtasks, and an `async` function runs synchronously until its first `await`. `Promise.all` is `Future.wait`, and `Promise.withResolvers` plays the role of `Completer`. The big difference from Swift is that there is **no structured concurrency** and **no cooperative cancellation**: no parent task, no child tasks cancelled with their parent, no `Task.isCancelled`. Cancellation is a separate object, `AbortSignal`, that you pass by hand, much like Go's `context`.
+> **Coming from Flutter or iOS:** a JavaScript `Promise` is almost exactly a Dart `Future`: eager, single-value, callbacks scheduled as microtasks, and an `async` function runs synchronously until its first `await`. `Promise.all` is `Future.wait`, and `Promise.withResolvers` plays the role of `Completer`. Unlike Swift, there is **no structured concurrency** and **no cooperative cancellation**: no child tasks cancelled with their parent, no `Task.isCancelled`. Cancellation is a separate object, `AbortSignal`, that you pass by hand.
 
-This topic covers promises themselves. The queues that schedule their callbacks are covered in the Event Loop, Microtasks & Timers topic, and races inside React effects are covered in the Async Patterns, Cancellation & Races topic.
+The queues behind the callbacks are covered in the Event Loop, Microtasks & Timers topic, and races inside React effects in the Async Patterns, Cancellation & Races topic.
 
 ## How it works under the hood
 

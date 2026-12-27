@@ -7,20 +7,30 @@ tags: [react-native, new-architecture, turbomodules, codegen, jsi, native-module
 
 ## Overview
 
-A **native module** is JavaScript-callable code written in a platform language: Swift or Objective-C on iOS, Kotlin or Java on Android, or C++ on both. You need one whenever JavaScript must reach something the JS runtime cannot: the Keychain, Bluetooth, a payment SDK, a hardware sensor, a fast native crypto library.
+Two native specialists review a new module that decrypts notes. The Swift is clean, the Kotlin is clean, and both approve. After the release, people with long notes complain that every button on the screen goes dead while a note opens. The problem is in the one file that nobody commented on:
 
-A **TurboModule** is the New Architecture's version of a native module. Three ideas define it:
+```typescript
+export interface Spec extends TurboModule {
+  readNote(path: string): string;
+}
+```
 
-1. **It is called through JSI**, not a message queue. JavaScript holds a reference to a C++ host object and calls its methods directly, so calls can be synchronous and arguments are converted in place rather than serialised to JSON.
-2. **It is loaded lazily.** Nothing is created at startup; a module is instantiated the first time JavaScript asks for it.
-3. **It has a typed contract.** You write the module's interface once, as a TypeScript (or Flow) **spec**. **Codegen** reads that spec at build time and generates the C++ glue plus the Objective-C++ protocol and Java abstract class your native code must implement. If the two sides disagree, the native build fails instead of the app crashing at runtime.
+The return type is a plain `string`, so JavaScript waits on its own thread until the file is read and decrypted. With `Promise<string>` the same native work runs elsewhere, and the buttons keep answering. In a spec, a return type is a threading decision.
 
-Since React Native 0.82 the New Architecture is the only architecture, so every app uses TurboModules. Old-style modules still run through the **interop layer**, but new code should be written against a spec.
+A **native module** is code in Swift, Objective-C, Kotlin, Java or C++ that JavaScript can call. You need one when JavaScript must reach something the JS runtime cannot: the Keychain, Bluetooth, a payment SDK, a sensor.
 
-Interviewers ask about this to see whether you understand what actually happens when JavaScript calls native code: which thread runs it, why some methods return promises and some do not, why lazy loading matters for startup, what Codegen protects you from, and how you would plan a migration of 40 legacy modules in a brownfield app. This topic is the conceptual layer. Writing a module end to end in Swift and Kotlin is covered in the Turbo Native Modules in Practice topic, native UI components in the Fabric Native Components topic, and the Expo Modules API and Nitro in their own topic.
+A **TurboModule** is the New Architecture's version. Three ideas define it:
+
+1. **It is called through JSI**, not a message queue. JavaScript calls methods of a C++ host object directly, so calls can be synchronous and arguments are not serialised to JSON.
+2. **It is loaded lazily**, the first time JavaScript asks for it.
+3. **It has a typed contract.** You write the interface once, as a TypeScript (or Flow) **spec**. At build time **Codegen** generates the C++ glue plus the Objective-C++ protocol and Java abstract class your native code must implement. If the two sides disagree, the native build fails instead of the app crashing at runtime.
+
+Since React Native 0.82 every app uses TurboModules. Old-style modules still run through the **interop layer**, but new code should be written against a spec.
+
+Interviewers ask which thread runs a native call, why lazy loading matters for startup, what Codegen protects you from, and how you would migrate 40 legacy modules in a brownfield app. This topic is the conceptual layer. Writing a module end to end, native UI components, and the Expo Modules API and Nitro have their own topics.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** a TurboModule sits where a Flutter **platform channel** or a **Pigeon**-generated API sits, but the transport is closer to **`dart:ffi`**: no message codec, no channel name lookup per call, direct calls through a C++ layer. Codegen plays the role Pigeon plays in Flutter: one typed definition, generated glue on both sides. The big difference from FFI is that the native side is still a normal Swift, Objective-C or Kotlin class with platform APIs available, not only C functions.
+> **Coming from Flutter or iOS:** a TurboModule sits where a **platform channel** or a **Pigeon** API sits, but the transport is closer to **`dart:ffi`**: no message codec and no channel lookup per call. Unlike FFI, the native side is still a normal Swift, Objective-C or Kotlin class with platform APIs available.
 
 ## How it works under the hood
 

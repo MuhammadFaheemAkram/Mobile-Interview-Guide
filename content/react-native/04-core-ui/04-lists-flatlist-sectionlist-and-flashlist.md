@@ -7,7 +7,18 @@ tags: [react-native, lists, flatlist, sectionlist, flashlist, virtualisation, pe
 
 ## Overview
 
-Almost every app is a list: a feed, a chat, search results, a settings screen. Rendering 5,000 rows with `items.map()` inside a `ScrollView` creates 5,000 React elements, 5,000 shadow nodes in Fabric's C++ tree and 5,000 native views, on every platform, before the first frame. Memory and start time explode. A **virtualised list** renders only the rows near the viewport and fills the rest of the scroll content with empty space of the right size.
+Last week the recipe feed moved from `FlatList` to `FlashList`, and it scrolls better than before. Then a note arrives from QA: "I opened the ingredients of the lentil soup. Fifteen recipes further down, the cheesecake was open too. I never touched it."
+
+```tsx
+function RecipeRow({ recipe }: { recipe: Recipe }) {
+  const [open, setOpen] = useState(false);
+  // header with onPress={() => setOpen(!open)}, ingredients if open
+}
+```
+
+This row was already wrong in `FlatList`, only less visibly: a recipe closed itself when it was scrolled far away and back. `FlashList` does not throw the row away. It gives the same row, with its state, to another recipe. Where should `open` live so that both lists get it right?
+
+A **virtualised list** renders only the rows near the viewport and fills the rest of the scroll content with empty space of the right size. Without it, 5,000 rows from `items.map()` inside a `ScrollView` mean 5,000 React elements, shadow nodes and native views before the first frame.
 
 React Native gives you three tools:
 
@@ -15,9 +26,9 @@ React Native gives you three tools:
 - **`SectionList`**: the same engine with grouped data and section headers.
 - **`FlashList`** (Shopify, `@shopify/flash-list`): a third-party list that **recycles** cells instead of mounting and unmounting them. Version 2 (2025) was rewritten for the New Architecture, needs no size estimates and adds masonry layout.
 
-Interviewers ask about lists because they expose whether you understand React rendering under load: why rows flash blank during a fast fling, why a checkbox state jumps to another row, why `onEndReached` fires more than once, why a list re-renders every row when one item changes, and when you would pick FlashList over FlatList. A senior answer also covers measurement (how you know the list is janky), item types, pagination and chat-style lists.
+Lists show whether you understand React rendering under load. Expect to explain blank rows during a fast fling, `onEndReached` firing more than once, a list that re-renders every row when one item changes, and when you would pick FlashList over FlatList. A senior answer also covers measurement, item types, pagination and chat-style lists.
 
-This topic covers the list components. Re-render mechanics are in the state and render cycle topic, memoisation in the memoisation and React Compiler topic, and server pagination in the TanStack Query topic.
+Re-render mechanics, memoisation and server pagination have their own topics.
 
 ## How it works under the hood
 

@@ -7,19 +7,27 @@ tags: [react-native, architecture, threads, fabric, rendering, jsi, hermes]
 
 ## Overview
 
-React Native lets you describe a native app's UI in JavaScript (in practice TypeScript) with React, and then renders **real platform views**: `UIView` subclasses on iOS and `android.view.View` subclasses on Android. It is not a WebView, and it does not compile your JavaScript into Swift or Kotlin. Your code runs inside a JavaScript engine (Hermes) embedded in the app, and a C++ renderer called **Fabric** turns the tree of React components into native views.
+The heart button on the restaurant page is broken, says the bug report. The tester opened the page and tapped the heart four times. Nothing changed, although the page scrolled smoothly the whole time. Two seconds later the heart flipped on and off, and ended where it had started.
 
-That single sentence hides the whole architecture, and interviewers like to unpack it:
+```tsx
+useEffect(() => {
+  setIndex(buildSearchIndex(menu)); // about two seconds on this phone
+}, [menu]);
+```
 
-- **Where does my code run?** On the JavaScript thread, inside Hermes.
-- **Who creates the views?** Fabric, in C++, creates a shadow tree; the platform layer creates and updates the native views on the main thread.
+The button works. All four taps were waiting for the JavaScript thread, which was busy building the index. Scrolling runs on another thread and never noticed.
+
+React Native lets you describe a native app's UI in JavaScript (in practice TypeScript) with React, and renders **real platform views**: `UIView` subclasses on iOS and `android.view.View` subclasses on Android. It is not a WebView, and it does not compile your JavaScript into Swift or Kotlin. Interviewers like to unpack that:
+
+- **Where does my code run?** On the JavaScript thread, inside the **Hermes** engine embedded in the app.
+- **Who creates the views?** **Fabric**, a C++ renderer, builds a shadow tree; the platform layer creates and updates the native views on the main thread.
 - **Who decides where views go?** Yoga, a C++ Flexbox layout engine, during the commit.
-- **How does JavaScript talk to native code?** Through **JSI**, a C++ interface that lets JavaScript hold references to C++ objects and call them synchronously. The old asynchronous JSON "bridge" is gone: since React Native 0.82 the New Architecture is the only architecture, and since 0.89 bridgeless mode is always on.
+- **How does JavaScript talk to native code?** Through **JSI**, a C++ interface that lets JavaScript hold references to C++ objects and call them synchronously. The old asynchronous JSON "bridge" is gone: the New Architecture is the only one since React Native 0.82, and bridgeless mode is always on since 0.89.
 
-This topic is the map. Each part gets its own deep dive later in this section: the legacy bridge and the New Architecture, JSI and Hermes, the Fabric renderer and Yoga, TurboModules and Codegen, bridgeless mode and the event loop, and Metro and the build pipeline. Read this one first so the others have somewhere to attach.
+This topic is the map. Each part has its own deep dive later in this section.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** Flutter draws every pixel itself with its own engine (Impeller) and never creates a `UIButton`. SwiftUI builds a description of the UI and lets the system create the real views. React Native sits closer to SwiftUI than to Flutter: React produces a description, and the platform's own view classes do the drawing. The difference from SwiftUI is that the description lives in a JavaScript runtime on its own thread, and a C++ layer sits between it and UIKit.
+> **Coming from Flutter or iOS:** Flutter draws every pixel itself with its own engine (Impeller) and never creates a `UIButton`. React Native sits closer to SwiftUI: React produces a description, and the platform's own view classes do the drawing. The difference from SwiftUI is that the description lives in a JavaScript runtime on its own thread, with a C++ layer between it and UIKit.
 
 ## How it works under the hood
 

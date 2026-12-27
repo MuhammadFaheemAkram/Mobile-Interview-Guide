@@ -7,15 +7,24 @@ tags: [react-native, jsi, hermes, cpp, javascript-engine, garbage-collection, pe
 
 ## Overview
 
-Two pieces sit underneath every line of JavaScript in a React Native app:
+A help article opens in a WebView, and the app injects a small function to make the text fit. The unit test, which runs in Node, is green. On a phone the article does not fit, and the console of the Android WebView shows why:
 
-- **Hermes** is the JavaScript engine. It was built by Meta specifically for React Native: it compiles JavaScript to **bytecode** at build time so the app does not parse source on the device, it starts fast, and it keeps memory low. It has been the default since 0.70, and **Hermes V1**, a new generation of its compiler and VM, has been the default since **0.84** (February 2026).
-- **JSI** (JavaScript Interface) is a C++ API that abstracts the engine. Through JSI, C++ code can create JavaScript values, call JavaScript functions, and, most importantly, expose **C++ functions and objects to JavaScript** that JavaScript can call **synchronously**, with no serialisation. Fabric, TurboModules, Reanimated, MMKV, Skia and many other libraries are built on it.
+```text
+sent:   (function fitToScreen() { [bytecode] })(); true;
+error:  ReferenceError: bytecode is not defined
+```
 
-Interviewers ask about JSI to see whether you understand what actually replaced the bridge and its constraints: which thread a JSI call runs on, why you cannot call into the runtime from a background thread, how lifetimes work, and how JSI compares with Flutter's platform channels and FFI. They ask about Hermes to see whether you understand startup and memory, what "bytecode" means for performance and security, why there is no JIT, and what Hermes V1 changed.
+The app had built that string with `fitToScreen.toString()`. In Node this returns the source of the function. The phone's engine runs bytecode and does not keep the source, so it returns a placeholder. A release build does not even contain your source: it ships only the bytecode.
+
+That engine is one of two pieces under every line of JavaScript in the app:
+
+- **Hermes** was built by Meta for React Native. It compiles JavaScript to **bytecode** at build time, so the app starts fast and memory stays low. It has been the default since 0.70, and its new generation, **Hermes V1**, since **0.84** (February 2026).
+- **JSI** (JavaScript Interface) is a C++ API over the engine. It exposes **C++ functions and objects to JavaScript**, which can call them **synchronously**, with no serialisation. Fabric, TurboModules, Reanimated, MMKV and Skia are built on it.
+
+Interviewers ask which thread a JSI call runs on, why you cannot call into the runtime from a background thread, and how lifetimes work. On Hermes, they ask what bytecode means for startup and security, why there is no JIT, and what V1 changed.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** JSI is to React Native what `dart:ffi` is to Flutter: a direct, synchronous call from the managed language into C or C++ in the same thread and process. Platform channels, Flutter's asynchronous message-based API, correspond to the legacy bridge. Hermes is the counterpart of the Dart VM, but where release Dart is compiled ahead of time to machine code, Hermes compiles ahead of time only to bytecode and interprets it.
+> **Coming from Flutter or iOS:** JSI is to React Native what `dart:ffi` is to Flutter; platform channels correspond to the legacy bridge. Release Dart is compiled to machine code, while Hermes compiles only to bytecode and interprets it.
 
 ## How it works under the hood
 

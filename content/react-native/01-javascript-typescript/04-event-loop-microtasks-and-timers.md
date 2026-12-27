@@ -7,14 +7,26 @@ tags: [javascript, event-loop, microtasks, timers, hermes, setimmediate, request
 
 ## Overview
 
-JavaScript runs your code on **one thread** and never interrupts a function halfway through. Everything asynchronous, a timer firing, a network response, a tap, a resolved promise, is turned into a piece of work that waits in a queue until the thread is free. The **event loop** is the mechanism that picks the next piece of work. Two kinds of queue matter: **tasks** (also called macrotasks: timers, events, native callbacks) and **microtasks** (promise reactions, `await` continuations, `queueMicrotask`). The rule that explains almost every ordering question is: **after each task, the engine runs every microtask, including ones added along the way, before anything else happens.**
+The app stays on its splash screen. There is no crash and no error in the log, only a phone that gets warm. A network proxy shows that the configuration arrived after 200 ms. The code that waits for it even tries to be polite:
 
-In React Native this is not academic. The JavaScript thread runs your components, effects, state updates, business logic and most event handlers. If it is busy, taps feel ignored and JavaScript-driven animations stutter. Since the New Architecture, React Native has a real event loop modelled on the web's: run a task, drain microtasks, then update the rendering. Knowing that model tells you why `useLayoutEffect` no longer flickers, why `await Promise.resolve()` does not let the screen repaint, why `setImmediate` behaves differently on a device than in Jest, and why `requestAnimationFrame` is not tied to the frame being drawn in React Native 0.89.
+```typescript
+async function waitForConfig() {
+  while (!config.ready) {
+    await Promise.resolve(); // let other work run
+  }
+}
+```
 
-Interviewers ask "what does this print" puzzles because they are fast and hard to bluff. Senior rounds go further: how Hermes and React Native split the job, what happens when the JS thread is blocked, how to chunk heavy work, and what changed when `InteractionManager` was removed in 0.87. This topic covers the language-level model, the React Native implementation in 0.89, and a set of puzzles. Promise APIs and `async`/`await` in depth are in the promises and async/await topic, threads beyond the JS thread in the threading model topic, and render-order puzzles with React state in the concurrency patterns and puzzles topic.
+The comment is wrong. Each `await` here continues in a microtask, and the JavaScript thread finishes all microtasks before it takes the next piece of work. The network callback that would set `ready` never gets its turn. With `await new Promise((r) => setTimeout(r, 50))` the same loop works.
+
+JavaScript runs your code on **one thread** and never interrupts a function halfway through. Timers, network responses, taps and resolved promises become work that waits in a queue, and the **event loop** picks the next piece. Two kinds of queue matter: **tasks** (timers, events, native callbacks) and **microtasks** (promise reactions, `await` continuations, `queueMicrotask`). The rule behind almost every ordering question is: **after each task, the engine runs every microtask, including ones added along the way, before anything else happens.**
+
+Since the New Architecture, React Native has an event loop modelled on the web's: run a task, drain microtasks, then update the rendering. That explains why `useLayoutEffect` no longer flickers, why `setImmediate` behaves differently on a device than in Jest, and why `requestAnimationFrame` is not tied to the frame being drawn in React Native 0.89.
+
+Interviewers like "what does this print" puzzles because they are hard to bluff. Senior rounds add how Hermes and React Native split the job, how to chunk heavy work, and what replaced `InteractionManager`, removed in 0.87. Promise APIs, other threads and render-order puzzles have their own topics.
 
 > [!NOTE]
-> **Coming from Flutter:** you already know this model. Dart's isolate runs one event loop with an **event queue** (timers, I/O, `Future(() {})`) and a **microtask queue** (`scheduleMicrotask`, completions of already-completed futures, `await` continuations), and it drains all microtasks before taking the next event. JavaScript's tasks map to Dart's events, and JavaScript's microtasks to Dart's microtasks. The differences are in the host: React Native's rendering step, its idle callbacks, and the absence of isolates for parallel JavaScript.
+> **Coming from Flutter:** Dart's isolate has the same model, with an **event queue** and a **microtask queue** that is drained first. The differences are in the host: React Native's rendering step, its idle callbacks, and the absence of isolates for parallel JavaScript.
 
 ## How it works under the hood
 

@@ -7,20 +7,32 @@ tags: [typescript, types, structural-typing, narrowing, generics, strict-mode, u
 
 ## Overview
 
-TypeScript is JavaScript plus a static type checker. You write type annotations, the checker verifies them, and then the types are **erased**: the code that runs on Hermes is plain JavaScript with no trace of them. Every serious React Native codebase is TypeScript; the React Native and Expo templates create TypeScript projects with `strict` enabled, and React Native's own public API is typed from source (the Strict TypeScript API, the default since 0.87).
+An interviewer shows three calls and asks which of them the compiler rejects. A candidate with years of Swift points at the second, because a member is not a group.
 
-For someone fluent in Swift or Dart, the syntax is quick to learn. The interview questions are about the **model**, which is different in three ways:
+```ts
+interface Group { id: string; name: string }
+interface Member { id: string; name: string; email: string }
+declare function deleteGroup(group: Group): Promise<void>;
 
-1. **Structural, not nominal.** A type is compatible with another if it has the right shape, whatever it is called or whether it declared a relationship.
-2. **Types do not exist at runtime.** There is no `is` check against an interface, no reflection, no generic specialisation. Anything that comes from the network is unchecked until you validate it.
-3. **Deliberately unsound in places.** The checker accepts some programs that can fail at runtime, for convenience and compatibility with JavaScript. Knowing where is a senior signal.
+deleteGroup(group);
+deleteGroup(member);
+deleteGroup({ id: member.id, name: member.name });
+```
 
-Interviewers ask about structural typing, `unknown` versus `any`, narrowing, `interface` versus `type`, what `never` is for, generics and strict flags, often through "why does this compile?" or "why is this an error?" snippets.
+It rejects none of them, even with `strict` on. `deleteGroup` asks for something with an `id` and a `name`, and a member has both. Two Swift structs with these fields would be two separate types. TypeScript compares what a type looks like and ignores what it is called.
 
-The TypeScript toolchain itself changed in 2026: **TypeScript 6.0** (March 2026) was the last compiler written in JavaScript and made `strict` the default; **TypeScript 7.0** (July 2026) is the native port written in Go, around ten times faster, with the same type-checking behaviour as 6.0. The examples here are valid TypeScript 5.x and later.
+TypeScript is JavaScript plus a static type checker. The checker verifies your annotations, and then the types are **erased**: the code that runs on Hermes is plain JavaScript. The React Native and Expo templates enable `strict`, and React Native's own public API is typed from source (the Strict TypeScript API, the default since 0.87).
+
+Interview questions are about the **model**, which differs from Swift and Dart in three ways:
+
+1. **Structural, not nominal.** A type fits if it has the right shape.
+2. **Types do not exist at runtime.** There is no `is` check against an interface and no reflection. Network data is unchecked until you validate it.
+3. **Deliberately unsound in places.** The checker accepts some programs that can fail at runtime. Knowing where is a senior signal.
+
+The toolchain changed in 2026: **TypeScript 6.0** (March 2026) was the last compiler written in JavaScript and made `strict` the default; **TypeScript 7.0** (July 2026) is the native port written in Go, around ten times faster, with the same type-checking behaviour as 6.0. The examples here are valid TypeScript 5.x and later.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** Dart has sound null safety and Swift's type system is sound and nominal: if it compiles, a `String` is a `String` at runtime, and a type conforms to a protocol only if it says so. TypeScript is closer to a very good linter over JavaScript: types describe shapes, any object with the right shape fits, and the guarantees end where `any`, `as` casts or unvalidated JSON begin. A Swift `enum` with associated values becomes a **discriminated union** in TypeScript, Swift `Optional<T>` becomes `T | undefined` (or `T | null`), and Swift's `Never` is TypeScript's `never`.
+> **Coming from Flutter or iOS:** Dart has sound null safety and Swift's type system is sound and nominal: if it compiles, a `String` is a `String` at runtime. TypeScript is closer to a very good linter over JavaScript: the guarantees end where `any`, `as` casts or unvalidated JSON begin. A Swift `enum` with associated values becomes a **discriminated union** in TypeScript, Swift `Optional<T>` becomes `T | undefined` (or `T | null`), and Swift's `Never` is TypeScript's `never`.
 
 ## How it works under the hood
 

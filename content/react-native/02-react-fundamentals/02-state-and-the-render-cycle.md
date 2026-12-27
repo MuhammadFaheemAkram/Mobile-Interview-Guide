@@ -7,19 +7,28 @@ tags: [react, react-native, state, usestate, rendering, batching, immutability, 
 
 ## Overview
 
-**State** is data a component remembers between renders and that, when changed, makes React render that component again. In function components you get it from the `useState` hook: it returns the current value and a **setter**. Calling the setter does not change any variable. It asks React to schedule a new render in which the hook returns the new value.
+Someone changes the app language from English to Urdu, and every screen switches at once. The next day the same account opens on a tablet in English. They choose Turkish on the phone, and now the tablet shows Urdu. The server is always one choice behind.
 
-That one sentence hides most of what interviewers probe:
+```tsx
+function chooseLanguage(code: string) {
+  setLanguage(code);
+  api.saveSettings({ language });
+}
+```
+
+The setter did its job, and the phone shows the right language. But `language` on the next line is still the constant from the render that created this function, so the old value went to the server. Sending `code` fixes it.
+
+**State** is data a component remembers between renders and that, when changed, makes React render the component again. The `useState` hook returns the current value and a **setter**. Calling the setter asks React to schedule a new render in which the hook returns the new value.
 
 - **Render is a function call.** React calls your component again; the new elements describe the new UI.
-- **State is a snapshot.** Inside one render, `count` is a constant. Setting state never changes the value you already hold, so `setCount(count + 1); console.log(count)` logs the old value.
-- **Updates are queued and batched.** Several setter calls in the same event become one render. Since React 18 (and therefore in every React Native app on the New Architecture) this is true inside timers, promises and native callbacks too.
-- **React re-renders a component when** its state changes, its parent re-renders, or a context it reads changes. Not when a ref changes, not when you mutate an object in place, not when you set the same value.
+- **State is a snapshot.** Inside one render, every state value is a constant.
+- **Updates are queued and batched.** Several setter calls in the same event become one render. Since React 18 this is also true inside timers, promises and native callbacks.
+- **React re-renders a component when** its state changes, its parent re-renders, or a context it reads changes. Changing a ref, mutating an object in place or setting the same value does not count.
 
-You will be asked "what does this print?" with several setter calls, "why didn't my screen update?" with a mutated array, and "why does my component render twice?" (Strict Mode). A senior answer also explains render versus commit in React Native terms, where the commit ends with Fabric mounting native views on the UI thread.
+Expect "what does this print?", "why didn't my screen update?" and "why does my component render twice?" (Strict Mode). A senior answer also explains render versus commit, where the commit ends with Fabric mounting native views on the UI thread.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** `useState` plus its setter is the closest thing to `State` plus `setState` in a Flutter `StatefulWidget`, or `@State` in SwiftUI. Like Flutter, calling the setter marks the component dirty and schedules a rebuild rather than rebuilding immediately. Unlike Flutter, you do not mutate fields and then call `setState(() {})`: you pass a **new value**, and React compares it with the old one by reference. Unlike SwiftUI's Observation, React does not track which properties your render read; a state change re-renders the whole component and, by default, its children.
+> **Coming from Flutter or iOS:** the closest things are `setState` in a Flutter `StatefulWidget` and `@State` in SwiftUI. Unlike Flutter, you do not mutate fields: you pass a **new value**, and React compares it with the old one by reference. Unlike SwiftUI's Observation, React does not track what your render read; a state change re-renders the whole component and, by default, its children.
 
 ## How it works under the hood
 

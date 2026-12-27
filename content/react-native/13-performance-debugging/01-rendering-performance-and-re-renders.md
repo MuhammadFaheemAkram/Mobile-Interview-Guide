@@ -7,23 +7,38 @@ tags: [react-native, performance, re-renders, react-devtools, profiler, react-co
 
 ## Overview
 
-Rendering performance in React Native comes down to one question: **did the work for each frame fit in the frame budget, on the thread that had to do it?** At 60 Hz a frame has **16.67 ms**; at 120 Hz it has **8.33 ms**. React Native has two threads that matter for smoothness:
+The Perf Monitor shows 9 frames per second for JS and 60 for UI while somebody types a note to the driver at checkout. The page scrolls well, but the character counter under the field is several letters behind. The order has sixty lines, and the project does not use the React Compiler.
 
-- The **JavaScript thread** runs your components, hooks, state updates, event handlers and business logic.
-- The **UI thread** (the main thread on iOS and Android) creates and updates native views, runs native animations and handles scrolling.
+```tsx
+function CheckoutScreen({ lines }: { lines: Line[] }) {
+  const [note, setNote] = useState('');
+  return (
+    <ScrollView>
+      <TextInput value={note} onChangeText={setNote} />
+      <Text>{note.length}/140</Text>
+      {lines.map((line) => <OrderLine key={line.id} line={line} />)}
+    </ScrollView>
+  );
+}
+```
 
-They drop frames independently. A busy JS thread makes taps feel ignored and freezes JS-driven animations, but a `ScrollView` still scrolls because scrolling is native. A busy UI thread stutters even when JS is idle. The built-in **Perf Monitor** (Dev Menu > Show Perf Monitor) shows both frame rates for exactly this reason.
+Each letter renders all sixty `OrderLine` components again, although no line changed. Before you reach for `memo`, ask why the whole screen has to know about the note.
 
-The most common cause of JS-thread frame drops in a real app is **re-rendering more than necessary**: a keystroke that re-renders a whole form, a context update that re-renders every screen, a list row that re-renders on every scroll event. That is why interviewers spend time on re-renders. A senior answer goes further:
+Rendering performance comes down to one question: **did the work for each frame fit in the frame budget, on the thread that had to do it?** The budget is **16.67 ms** at 60 Hz and **8.33 ms** at 120 Hz. Two threads matter, and they drop frames independently:
 
-- Explain what a re-render costs on each thread, and why a re-render is not the same as a native view update.
-- Find the cause with tools, not guesses: React DevTools Profiler, highlight updates, the React performance tracks in the React Native DevTools Performance panel and, since 0.89, the Frames track.
-- Choose the fix by cause: move state down, split context, select from a store, virtualise, move animation off the JS thread, defer work with transitions, and only then memoise by hand.
-- Say what the **React Compiler** (1.0 since October 2025) changes and what it does not.
-- Keep it from regressing: performance tests, budgets per screen and production telemetry.
+- The **JavaScript thread** runs your components, hooks, state updates and event handlers. When it is busy, taps feel ignored, but a `ScrollView` still scrolls.
+- The **UI thread** (the main thread) creates and updates native views, runs native animations and handles scrolling. It can stutter even when JS is idle.
+
+The most common cause of dropped JS frames is **re-rendering more than necessary**. A senior answer covers:
+
+- What a re-render costs on each thread, and why it is not the same as a native view update.
+- Finding the cause with tools: React DevTools Profiler, highlight updates, the React performance tracks in the Performance panel of React Native DevTools and, since 0.89, the Frames track.
+- Choosing the fix by cause: move state down, split context, select from a store, virtualise, use transitions, and only then memoise by hand.
+- What the **React Compiler** (1.0 since October 2025) changes and what it does not.
+- Preventing regressions with tests, budgets and production telemetry.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** a React re-render is the equivalent of Flutter calling `build` again or SwiftUI re-evaluating a view's `body`. In all three, the framework then diffs the description against the previous one and touches only what changed on the native side. Flutter's `const` widgets and SwiftUI's `Equatable` views play the role that `React.memo` (and now the React Compiler) plays in React.
+> **Coming from Flutter or iOS:** a re-render is Flutter calling `build` again or SwiftUI re-evaluating `body`. `React.memo` plays the role of `const` widgets and `Equatable` views.
 
 ## How it works under the hood
 

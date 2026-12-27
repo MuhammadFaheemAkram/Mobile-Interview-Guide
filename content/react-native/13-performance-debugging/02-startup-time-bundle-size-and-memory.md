@@ -7,13 +7,23 @@ tags: [react-native, performance, startup, tti, hermes, bundle-size, metro, inli
 
 ## Overview
 
-Three performance questions come up in almost every senior React Native interview after rendering:
+A banking app needs 3.4 seconds to show its login screen on a mid-range Android phone. The screen has two text fields and a button, so nobody can explain the wait. A startup trace can: 600 ms of it go to a chart library that only the statements screen uses.
 
-1. **Startup**: how long from the user tapping the icon to a screen they can use? Users and app stores notice slow cold starts first, and React Native adds a phase native apps do not have: loading and running the JavaScript bundle.
+```tsx
+// RootNavigator.tsx
+import { LoginScreen } from './LoginScreen';
+import { StatementsScreen } from './StatementsScreen'; // imports the chart library
+```
+
+In an Expo project with default settings, both files run before the first render, together with everything they import. Users pay for the charts at every cold start, even on days when they never open a statement. How do you keep the screen in the app and its cost out of the startup?
+
+After rendering, senior interviews ask about three things:
+
+1. **Startup**: how long from the user tapping the icon to a screen they can use? React Native adds a phase that native apps do not have: loading and running the JavaScript bundle.
 2. **Size**: how big is the app to download, and how big is the JS bundle that must be loaded at startup? These are related but not the same thing.
 3. **Memory**: how much does the app use, does it grow over time, and will the OS kill it? An out-of-memory kill often produces no crash report, so it hides as "users say the app restarts".
 
-Interviewers want you to break startup into phases and know which tool measures each, explain why Hermes bytecode and lazy module evaluation matter, find what is in the bundle, and run a leak investigation end to end. A senior answer also covers measurement in production and how to keep the numbers from creeping back up as the team adds features.
+A senior answer breaks startup into phases, names the tool that measures each one, and explains why Hermes bytecode and lazy module evaluation matter. It also covers leak investigations, measurement in production, and how to stop the numbers from creeping back up.
 
 > [!NOTE]
 > **Coming from Flutter or iOS:** a Flutter release build compiles Dart ahead of time to machine code, so there is no "load the program" phase beyond mapping the snapshot. A native iOS app has pre-main (dyld, initialisers) and post-main work. React Native has the native phases of both platforms **plus** creating a JS runtime, loading Hermes bytecode and evaluating the modules your entry point imports. Most React Native startup wins come from that extra phase.

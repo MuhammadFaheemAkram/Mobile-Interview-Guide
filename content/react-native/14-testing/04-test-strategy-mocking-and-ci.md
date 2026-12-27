@@ -7,14 +7,25 @@ tags: [react-native, testing, strategy, mocking, snapshots, visual-regression, c
 
 ## Overview
 
-The previous three topics cover the tools: Jest for unit tests, React Native Testing Library for components, Detox and Maestro for end-to-end. This topic is about **decisions**: how many tests of each kind, what to mock and what to keep real, when snapshots help and when they hurt, what coverage means, and how all of it runs in CI without slowing the team down.
+Since the last release, customers who close the payment sheet to check their order read "Payment failed. Contact your bank." The release updated the payment SDK, and no test turned red.
 
-This is where senior and lead interviews spend their time. "How would you set up testing for a React Native app with 20 engineers?" has no single right answer, but a strong answer shows that you know the cost and the confidence each layer buys, that you place mocks at architectural boundaries, that you treat flaky tests as a production problem, and that you can explain all of it to a team and to product.
+```ts
+// checkout.test.ts, written two years ago
+jest.mock('@/payments/native', () => ({
+  pay: jest.fn().mockRejectedValue({ code: 'E_CANCELLED' }),
+}));
+```
 
-React Native adds its own twist to the usual web or native strategy. A large part of the app's risk lives in places JavaScript tests cannot reach: native modules, the build configuration of two platforms, Hermes, release-only settings and over-the-air updates. A good strategy covers that risk deliberately instead of assuming that a green Jest run means a working app.
+The screen stays quiet for `E_CANCELLED` and shows the red message for every other code. The new SDK sends `cancelled`. Jest cannot see this, because the mock still repeats what the old SDK did. Which layer of your tests would have noticed?
+
+The previous three topics cover the tools. This one is about **decisions**: how many tests of each kind, what to mock and what to keep real, when snapshots help, what coverage means, and how all of it runs in CI without slowing the team down.
+
+"How would you set up testing for a React Native app with 20 engineers?" has no single right answer. A strong one shows what each layer costs and what confidence it buys, places mocks at architectural boundaries, and treats flaky tests as a production problem.
+
+Much of the risk lives where JavaScript tests cannot reach: native modules, the build configuration of two platforms, Hermes, release-only settings and over-the-air updates. A good strategy covers that risk deliberately.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** the layers map closely. Jest unit tests match XCTest/Swift Testing unit tests or Dart `test`; RNTL component tests match Flutter widget tests (but without real layout); Detox and Maestro match XCUITest or Flutter `integration_test`/Patrol. React Native adds one layer you do not have in a single-platform app: **native unit tests** for your Turbo Native Modules on both iOS and Android, and one risk you do not have in Flutter release builds: JavaScript updates shipped over the air.
+> **Coming from Flutter or iOS:** the layers map closely. Jest unit tests match XCTest/Swift Testing unit tests or Dart `test`; RNTL component tests match Flutter widget tests (but without real layout); Detox and Maestro match XCUITest or Flutter `integration_test`/Patrol. React Native adds **native unit tests** for your Turbo Native Modules on both platforms.
 
 ## How it works under the hood
 

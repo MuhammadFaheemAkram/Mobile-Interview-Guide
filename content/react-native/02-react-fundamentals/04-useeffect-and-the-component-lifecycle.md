@@ -7,21 +7,32 @@ tags: [react, react-native, useeffect, uselayouteffect, lifecycle, cleanup, stri
 
 ## Overview
 
-Rendering must be pure, but apps need side effects: subscribe to `AppState`, open a WebSocket, start a timer, log a screen view, sync a native module with a prop. **Effects** are where that code goes. `useEffect(setup, dependencies)` tells React: "after you commit this render, run `setup`; before you run it again, or when the component unmounts, run the cleanup it returned".
+In development the log of a chat app said `join 12` two times, so a pull request adds a ref to stop the double join. Now the line appears once, and the change is approved.
 
-The official mental model is **synchronisation**, not lifecycle: an effect keeps something outside React in sync with the current props and state. The question to ask is not "when does this component mount?" but "what external thing must match which values, and how do I start and stop that synchronisation?". Lifecycle still matters for interviews, because questions are phrased that way ("how do you do `componentDidMount` with hooks?") and because ordering puzzles test it.
+```tsx
+const joined = useRef(false);
 
-Interviewers check that you can:
+useEffect(() => {
+  if (joined.current) return;
+  joined.current = true;
+  chat.join(roomId);
+}, [roomId]);
+```
+
+In production, a "Next unread" button changes `roomId` from 12 to 19 on the same screen. The effect runs again, meets the guard and returns. The title says room 19, and the messages still come from room 12. The double join was React asking a question: how do you leave a room? The code had no answer, and the guard only hid that.
+
+Rendering must be pure, so side effects such as subscriptions, sockets and timers go into **effects**. `useEffect(setup, dependencies)` tells React: "after you commit this render, run `setup`; before you run it again, or when the component unmounts, run the cleanup it returned".
+
+The official mental model is **synchronisation**: which external thing must match which values, and how do I start and stop that? Interviewers still phrase questions as lifecycle, and check that you can:
 
 - Predict the order of renders, layout effects, effects and cleanups for parents and children.
-- Explain dependencies, how they are compared, and why objects and functions in dependencies cause loops.
+- Explain how dependencies are compared, and why objects and functions in them cause loops.
 - Write correct cleanups, and explain why Strict Mode runs effects twice in development.
 - Fix data-fetching races and stale closures, and know when `useEffectEvent` (React 19.2) helps.
-- Recognise the many cases where an effect is the wrong tool.
-- Choose between `useEffect` and `useLayoutEffect` in React Native, where the New Architecture makes layout reads synchronous.
+- Recognise when an effect is the wrong tool, and when `useLayoutEffect` is the right one.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** an effect with empty dependencies behaves like `initState` plus `dispose` in Flutter, or `onAppear` plus `onDisappear` in SwiftUI, and an effect with dependencies is closer to `didUpdateWidget` or SwiftUI's `.task(id:)`, which cancels and restarts when the id changes. The big difference: an effect's setup and cleanup are paired and re-run every time a dependency changes, so you write "start syncing with these values" and "stop syncing", not separate create, update and destroy code. Also, mounting is not the same as the screen being visible: a pushed-over screen in React Navigation stays mounted.
+> **Coming from Flutter or iOS:** an effect with empty dependencies behaves like `initState` plus `dispose`, or `onAppear` plus `onDisappear`. With dependencies it is closer to SwiftUI's `.task(id:)`, which cancels and restarts when the id changes. Mounted does not mean visible: in React Navigation, a screen with another one pushed over it stays mounted.
 
 ## How it works under the hood
 

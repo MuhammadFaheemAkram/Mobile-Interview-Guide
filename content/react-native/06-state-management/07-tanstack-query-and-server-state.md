@@ -7,14 +7,27 @@ tags: [react-native, state-management, tanstack-query, react-query, server-state
 
 ## Overview
 
-Most "global state" in a typical mobile app is not state the app owns. The user's profile, the order list, the feed and the ride history live on a server; the app holds a **copy** that can be out of date at any moment. That copy has problems client state does not: it must be fetched, deduplicated when three screens ask at once, cached, refreshed when it goes stale, invalidated after a mutation, retried on flaky networks, paused offline, and garbage collected when nobody needs it. Putting it in Redux, Zustand or MobX means writing all of that by hand, usually badly (loading flags per slice, missing race handling, data that never refreshes).
+On a Friday, a customer opens a barber's booking app, sees the free times for today and taps Saturday. The day at the top changes and the list does not. They choose 10:30, which is free on Friday and taken on Saturday.
 
-**TanStack Query** (formerly React Query) is a library for exactly this: an **async state cache** keyed by query keys. You declare what data a component needs and how to fetch it; the library handles caching, deduplication, background refetching, retries, pagination, optimistic updates and persistence. **Version 5** is current (released in October 2023 and still the latest major at the end of 2026, with frequent minor releases). It requires React 18 or later and works on React Native without changes, with two small adapters you must add yourself: **focus** (React Native has no browser `visibilitychange` event) and **online status** (no `navigator.onLine` events).
+```tsx
+const [day, setDay] = useState('2026-12-18');
 
-Interviewers ask about it because "how do you manage server data" separates engineers who think in caches from engineers who think in global variables. Expect questions on `staleTime` versus `gcTime`, query key design, invalidation after mutations, optimistic updates with rollback, infinite lists with `FlatList`, offline behaviour and persistence, and how it relates to Redux Toolkit Query, Apollo and your state library.
+const { data: slots } = useQuery({
+  queryKey: ['slots', barberId],
+  queryFn: () => api.getSlots(barberId, day),
+});
+```
+
+The component did render again with the new day. But the key is still the same, so for TanStack Query this is the data it already has, and no request goes out. The key is the name of the cached copy, and this name leaves out the day.
+
+Most "global state" in a mobile app lives on a server, and the app holds a **copy** that can be out of date at any moment. That copy must be fetched, deduplicated when three screens ask at once, cached, refreshed when stale, invalidated after a mutation, retried, paused offline and garbage collected. In Redux, Zustand or MobX you write all of that by hand.
+
+**TanStack Query** (formerly React Query) is a library for exactly this: an **async state cache** keyed by query keys. **Version 5** (October 2023) is still the latest major at the end of 2026. It requires React 18 or later and works on React Native with two small adapters you must add yourself: **focus** (React Native has no browser `visibilitychange` event) and **online status** (no `navigator.onLine` events).
+
+Expect questions on `staleTime` versus `gcTime`, query key design, invalidation and optimistic updates with rollback, and offline behaviour.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** the closest Flutter analogue is a Riverpod `FutureProvider.family` or `AsyncNotifier` with `autoDispose` and `ref.keepAlive`: the provider argument is the query key, `AsyncValue` is the query's status, `ref.invalidate` is `invalidateQueries`, and the dispose delay you get with `keepAlive` plus a timer is `gcTime`. TanStack Query adds what Riverpod leaves to you: a freshness window (`staleTime`), automatic refetch on app focus and reconnect, pausing while offline, infinite queries, and stable mutation tracking and persistence plugins (Riverpod 3 retries failed providers automatically, but its mutations and offline persistence are still marked experimental). On iOS there is no built-in equivalent: `URLCache` is an HTTP cache, not an app-level cache with invalidation; teams build a repository with an in-memory cache, which is what TanStack Query gives you as a library.
+> **Coming from Flutter or iOS:** the closest Flutter analogue is a Riverpod `FutureProvider.family` or `AsyncNotifier` with `autoDispose`: the provider argument is the query key, `AsyncValue` is the query's status, `ref.invalidate` is `invalidateQueries`, and `ref.keepAlive` plus a timer is `gcTime`. TanStack Query adds what Riverpod leaves to you: a freshness window (`staleTime`), automatic refetch on app focus and reconnect, pausing while offline, infinite queries, and stable mutation tracking and persistence plugins (Riverpod 3 retries failed providers automatically, but its mutations and offline persistence are still marked experimental). iOS has no built-in equivalent: `URLCache` is an HTTP cache, so teams build a repository with an in-memory cache.
 
 ## How it works under the hood
 

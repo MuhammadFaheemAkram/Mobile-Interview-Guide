@@ -7,16 +7,26 @@ tags: [react-native, security, keychain, keystore, secure-store, pinning, hermes
 
 ## Overview
 
-A React Native app is a native app with a JavaScript program inside it. Everything you know about iOS and Android security still applies (the sandbox, the Keychain, the Android Keystore, App Transport Security, code signing), and React Native adds a few things of its own: a JavaScript bundle that ships inside the binary, a large npm dependency tree that runs code at install and build time, the possibility of replacing that bundle over the air, and a habit of putting configuration into JavaScript where anyone can read it.
+On a rooted Android phone with the store version of the app and the `sqlite3` tool, a colleague types two commands:
 
-The single most important idea for this topic is: **the client is not a trust boundary**. Anything that ships inside the app, whether it is Swift, Kotlin, Hermes bytecode or a string in a config file, belongs to whoever holds the device. Security work on the client is about protecting the user's data on their own device and in transit, raising the cost of attacks, and giving the server signals it can use. Authorisation decisions live on the server.
+```text
+# cd /data/data/com.example.wallet/databases
+# sqlite3 RKStorage "select * from catalystLocalStorage"
+refreshToken|eyJhbGciOiJSUzI1NiIsInR5cCI6...
+```
 
-Interviewers ask about security in React Native because candidates often hold one of three wrong beliefs: that Hermes bytecode hides secrets, that `.env` files keep API keys private, or that AsyncStorage is a safe place for tokens. A senior answer corrects all three, then talks about threat models, pinning trade-offs, attestation, OTA signing and the supply chain.
+The line that saved this token had passed review: `await AsyncStorage.setItem('refreshToken', token)`. The argument was that AsyncStorage is private to the app. It is, as long as the system keeps other apps out, but the value is still plain text in a database file (AsyncStorage 3 uses other names for the file and the table). Whoever gets the file can use the session from a laptop until the server ends it.
 
-This topic covers the security model and the techniques. Build variants and environment configuration are covered in the Build Configuration, Environments and Signing topic, storage libraries in depth in the Storage: AsyncStorage, MMKV and Secure Storage topic, and update channels in the OTA Updates and Release Strategy topic.
+Everything you know about iOS and Android security still applies here. React Native adds a JavaScript bundle inside the binary that can be replaced over the air, a large npm dependency tree that runs code at install and build time, and a habit of putting configuration into JavaScript, where anyone can read it.
+
+The most important idea is: **the client is not a trust boundary**. Anything that ships inside the app belongs to whoever holds the device. Client security protects the user's data on the device and in transit, raises the cost of attacks, and gives the server signals. Authorisation decisions live on the server.
+
+Two other wrong beliefs are common: that Hermes bytecode hides secrets, and that `.env` files keep API keys private. A senior answer corrects them, then talks about threat models, pinning trade-offs, attestation, OTA signing and the supply chain.
+
+Storage libraries, environment configuration and update channels each have their own topic.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** the platform side is identical to what you already do in Swift: the same Keychain, the same Secure Enclave, the same ATS. The difference is the application layer. A Flutter release build ships Dart compiled ahead of time to machine code, which is harder (not impossible) to read. A React Native release build ships Hermes bytecode, a compact format with a readable string table and public disassemblers. Treat the JS bundle like a web page's source: readable by anyone who cares to look.
+> **Coming from Flutter or iOS:** the platform side is what you already know: the same Keychain, Secure Enclave and ATS. The application layer differs. A Flutter release build ships Dart compiled to machine code, which is harder (not impossible) to read. A React Native release build ships Hermes bytecode, with a readable string table and public disassemblers. Treat the JS bundle like a web page's source.
 
 ## How it works under the hood
 
@@ -547,7 +557,7 @@ The private key stays in CI secrets. The device embeds the certificate and refus
 > "Our API key is safe because it is in `.env`." Build-time variables are inlined into the bundle or into native resources. If the client can use it, the client contains it. Move real secrets to a server and restrict public keys on the provider side.
 
 > [!TRAP]
-> "AsyncStorage is fine for tokens because the app is sandboxed." The sandbox stops other apps on a normal device. It does not stop backups, forensic extraction, rooted devices or a token that outlives the session. Tokens go in the Keychain or Keystore.
+> "AsyncStorage is fine for tokens because the app is sandboxed." The sandbox stops other apps on a normal device. It does not stop Android backups, forensic extraction, rooted devices or a token that outlives the session. Tokens go in the Keychain or Keystore.
 
 > [!TRAP]
 > "Pinning makes our API impossible to reverse engineer." Pinning stops a network attacker. Anyone who owns the device disables it with Frida, then watches every request. Protect the API with server-side auth, rate limiting and attestation.
@@ -734,7 +744,7 @@ Linking.addEventListener('url', async ({ url }) => {
 
 1. **Critical: a payment secret key in the bundle.** `EXPO_PUBLIC_` variables are inlined as string literals, so the secret is readable from the binary. Rotate it immediately, move all secret-key calls to the backend, and keep only a publishable key in the app.
 2. **Critical: a deep link performs a money transfer.** Any app, web page or message can trigger `myapp://pay?amount=1000&to=attacker` and the transfer runs with the user's session, with no confirmation. Links must navigate to a confirmation screen; the transfer requires an explicit, authenticated action (ideally with biometric step-up and a server-side challenge).
-3. **High: tokens in AsyncStorage.** They are readable from backups and on compromised devices. Move the refresh token to secure storage, keep the access token in memory.
+3. **High: tokens in AsyncStorage.** They are readable on compromised devices and can end up in Android backups. Move the refresh token to secure storage, keep the access token in memory.
 4. **High: tokens in logs.** On Android, release `console.log` output goes to logcat. Remove the log, strip console in release builds.
 5. **Medium: no link validation.** No host or scheme check, no schema validation, `Number(amount)` accepts `NaN` and negative values. Parse, allow-list and validate.
 

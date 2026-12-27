@@ -7,12 +7,21 @@ tags: [react-native, ota, eas-update, expo-updates, runtime-version, fingerprint
 
 ## Overview
 
-A React Native app is a native shell plus a JavaScript bundle and its assets. The shell can only change through the App Store and Google Play. The bundle can be **replaced over the air**: the app downloads a new bundle from a server and runs it on the next launch, with no store review and no user action. That is the single biggest operational difference between React Native and native or plain Flutter apps, and it is why OTA comes up in almost every senior React Native interview and every system design round.
+An update that corrects one word on the price screen goes out at 14:00. At 14:20 the first crash reports arrive, and they are about something else:
 
-Used well, OTA turns a three-day hotfix (build, review, phased release, users slowly updating) into a fix most active users run within hours. Used badly, it ships JavaScript to binaries that cannot run it, bricks the app on launch for everyone at once, or breaks store rules. A senior answer covers the mechanism (what an update is and how the client picks one), the compatibility contract (runtime versions and the fingerprint), the controls (channels, rollouts, rollbacks, signing), the policy limits, and how OTA fits into a release strategy that still ships binaries on a regular cadence.
+```text
+Error: Cannot find native module 'ExpoClipboard'
+app 3.2.0 (store build), runtime version 1.0.0
+```
+
+An update carries all the JavaScript of the branch, and somebody had merged a "Copy code" button there last week. The build in the store is older than that merge, so it has no native clipboard code. The update reached it anyway, because `runtimeVersion` was typed in by hand a year ago and still says `"1.0.0"` for both.
+
+A React Native app is a native shell plus a JavaScript bundle and its assets. The shell can only change through the App Store and Google Play. The bundle can be **replaced over the air**: the app downloads a new one and runs it on the next launch, with no store review and no user action. Native and plain Flutter apps cannot do this, so senior interviews nearly always ask about it.
+
+Used well, OTA turns a three-day hotfix into a fix most active users run within hours. A senior answer covers the mechanism, the compatibility contract (runtime versions and the fingerprint), the controls (channels, rollouts, rollbacks, signing), the store rules, and a release strategy that still ships binaries regularly.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** native iOS has no equivalent; the closest tools are feature flags and server-driven UI. Flutter has Shorebird: `shorebird release` builds a store binary and `shorebird patch` ships changed Dart code to it, with patches tied to a release version, which is the same idea as an EAS update tied to a runtime version. The difference is that React Native's OTA replaces an interpreted bundle the app was always designed to load, while Shorebird needs a modified Flutter engine to swap in Dart code (on iOS, patched code runs in an interpreter to respect Apple's rules).
+> **Coming from Flutter or iOS:** native iOS has no equivalent; the closest tools are feature flags and server-driven UI. Flutter has Shorebird: `shorebird release` builds a store binary and `shorebird patch` ships changed Dart code to it, with patches tied to a release version as an EAS update is tied to a runtime version. Shorebird needs a modified Flutter engine for this (on iOS, patched code runs in an interpreter to respect Apple's rules), while React Native was always designed to load a bundle.
 
 > [!NOTE]
 > **New names:** by November 2026 Expo had renamed its services. EAS is now Expo Services, and EAS Build, Submit, Update and Workflows are Expo Build, Expo Submit, Expo Update and Expo Workflows. The `eas` commands, `eas-cli`, `eas.json` and the `EAS_` variables keep their names. This guide mostly uses the older names, because most teams and interviewers still say them.

@@ -7,13 +7,24 @@ tags: [javascript, scope, hoisting, tdz, closures, this, arrow-functions, bind]
 
 ## Overview
 
-Scope decides which variables a piece of code can see. Closures are what you get when a function keeps using the variables of the scope where it was created, after that scope has finished running. `this` is a hidden parameter whose value depends on how a function is called, not where it is written.
+Crash reports begin the day after a tidy-up. The pull request removed small arrow functions "that do nothing", TypeScript had no complaints, and the podcast screen still opened. Then people pressed Pause.
 
-All three matter far more in React than people expect. Every event handler, effect and callback in a function component is a closure over one render's props and state. The most common React bug, the **stale closure**, is a closure doing exactly what the language says: reading the variables of the render that created it. And although modern React code barely uses `this`, you still meet it in class components (error boundaries), in libraries built on classes (MobX stores, event emitters, SDK clients), and in every JavaScript interview, where "what does `this` print here" is a standard question.
+```tsx
+<IconButton onPress={() => player.pause()} /> // before
+<IconButton onPress={player.pause} />         // after
 
-Engineers from Swift and Dart have good intuitions about closures, and those intuitions are mostly right. The two places they break are `var` (function scope and hoisting have no Swift or Dart equivalent) and `this`, which in Swift and Dart is always lexical but in JavaScript is decided at the call site.
+// TypeError: Cannot read property 'deck' of undefined
+```
 
-This topic covers scope, hoisting, the temporal dead zone, closures and their memory behaviour, a preview of stale closures in hooks, and the `this` rules with arrow functions and `bind`, `call` and `apply`. Prototypes and classes are in the prototypes, classes and objects topic, and the full treatment of stale closures in hooks is in the `useEffect` and custom hooks topics.
+`player` still exists. But the button received only the function, and later called it without an object in front, so `this` inside `pause` was `undefined`. The arrow function had done something after all: it remembered `player` and made the call as `player.pause()`.
+
+Scope decides which variables a piece of code can see. **Closures** are what you get when a function keeps using the variables of the scope where it was created, after that scope has finished running. **`this`** is a hidden parameter whose value depends on how a function is called, not where it is written.
+
+All three matter in React. Every event handler, effect and callback in a function component is a closure over one render's props and state. The most common React bug, the **stale closure**, is a closure doing exactly what the language says: reading the variables of the render that created it. You still meet `this` in class components (error boundaries), in libraries built on classes (MobX stores, event emitters, SDK clients), and in every JavaScript interview.
+
+If you come from Swift or Dart, your intuitions about closures are mostly right. They break in two places: `var`, with its function scope and hoisting, and `this`, which JavaScript decides at the call site.
+
+This topic covers scope, hoisting, the temporal dead zone, closures and their memory behaviour, a preview of stale closures in hooks, and the `this` rules with arrow functions and `bind`, `call` and `apply`. Prototypes and classes, and stale closures in hooks in full, have their own topics.
 
 ## How it works under the hood
 

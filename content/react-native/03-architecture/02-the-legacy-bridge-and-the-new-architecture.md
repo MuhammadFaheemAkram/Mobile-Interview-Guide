@@ -7,16 +7,27 @@ tags: [react-native, architecture, bridge, new-architecture, jsi, fabric, turbom
 
 ## Overview
 
-For its first seven years React Native connected JavaScript and native code through **the bridge**: an asynchronous, batched message queue that serialised every call into JSON-like data. It made React Native possible, and it was also the root of most of its well-known limits: laggy gestures, layout that could not be measured synchronously, slow startup with many native modules, no type safety between JavaScript and native, and no way to support React's concurrent rendering.
+One line in an old checkout screen carries the comment "do not remove": `setTimeout(() => setHintVisible(true), 60)`. A new developer removes it and shows the hint at once. Now it flashes in the top left corner of the screen and then jumps under the promo code field, where it belongs.
 
-The **New Architecture** replaced it with four pieces: **JSI** (a C++ interface that lets JavaScript call native code directly and synchronously), **TurboModules** (lazily loaded, typed native modules), **Fabric** (a C++ renderer with immutable trees) and **Codegen** (types generated from TypeScript specs), all running in **bridgeless mode** with a web-aligned **event loop**.
+```tsx
+<View onLayout={(e) => setTop(e.nativeEvent.layout.y + e.nativeEvent.layout.height)}>
+  <PromoCodeField />
+</View>
+{hintVisible && <Hint style={{ position: 'absolute', top }} />}
+```
 
-The rollout took years: opt-in from 0.68 (2022), bridgeless by default under the New Architecture in 0.74, on by default in 0.76 (October 2024), legacy architecture frozen in 0.80, last allowed in 0.81, and **the only architecture since 0.82** (October 2025). Since then legacy code has been removed release by release: 0.84 stopped including it in iOS builds by default, and 0.89 removed the `bridgelessEnabled` switches and most `RCTBridge` initialisers. The **interop layer**, which lets old-style modules and components run on the New Architecture, remains.
+The 60 ms hid a limit of the old architecture. JavaScript could learn the position of a view only from an asynchronous message, and by the time it had answered with the right `top`, the hint was already on screen in the wrong place.
 
-Interviewers ask this topic in two ways. "Explain the New Architecture" tests whether you understand *why* the bridge was a bottleneck and *what exactly* replaced each part. "How would you migrate a large app" tests senior judgement: auditing dependencies, sequencing, risk, and what the interop layer does not cover. Even in 2026, when every supported version is New Architecture only, many codebases and libraries still carry legacy patterns, and brownfield teams are still finishing migrations started on 0.7x.
+That message travelled over **the bridge**, which connected JavaScript and native code for React Native's first seven years: an asynchronous, batched queue that serialised every call into JSON-like data. It also caused laggy gestures, slow startup with many native modules, no type safety between the two sides, and no way to support React's concurrent rendering.
+
+The **New Architecture** replaced it with **JSI** (a C++ interface for direct, synchronous calls), **TurboModules** (lazily loaded, typed native modules), **Fabric** (a C++ renderer with immutable trees) and **Codegen** (native types generated from TypeScript specs), all in **bridgeless mode** with a web-aligned **event loop**. A layout effect can now read a position before the frame is shown.
+
+The rollout took years: opt-in from 0.68 (2022), bridgeless by default inside it in 0.74, on by default in 0.76 (October 2024), legacy architecture frozen in 0.80 and last allowed in 0.81, and **the only architecture since 0.82** (October 2025). Since then legacy code has been removed step by step (0.84 dropped it from iOS builds by default, 0.89 removed most `RCTBridge` initialisers), but the **interop layer**, which runs old-style modules and components, remains.
+
+Interviewers ask *why* the bridge was a bottleneck and *what exactly* replaced each part. Senior candidates are also asked how to migrate a large app: dependencies, sequencing, risk, and what the interop layer does not cover.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** The legacy bridge is conceptually Flutter's platform channels used for *everything*, including UI: asynchronous messages with a codec on each side. JSI is closer to Dart FFI: a direct, synchronous call into C or C++ in the same process. Codegen plays the role Pigeon plays for Flutter: one typed interface definition that generates the glue on both sides.
+> **Coming from Flutter or iOS:** The legacy bridge is Flutter's platform channels used for *everything*, including UI. JSI is closer to Dart FFI, and Codegen plays the role of Pigeon.
 
 ## How it works under the hood
 

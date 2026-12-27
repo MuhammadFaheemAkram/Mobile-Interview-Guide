@@ -7,7 +7,16 @@ tags: [react-native, storage, asyncstorage, mmkv, securestore, keychain, keystor
 
 ## Overview
 
-Every app persists something: the auth session, settings, a cached feed, a draft message, a feature-flag snapshot, the last screen. Choosing the wrong place causes real incidents: tokens readable from a device backup, a settings screen that flickers because reads are asynchronous, an app that takes two seconds to start because it parses a 5 MB JSON blob, or a "logged out" user whose refresh token is still in the Keychain after reinstalling.
+The bug report says "New install opens another person's account", and an Android developer closes it: cannot reproduce. On an iPhone it takes two minutes. A tester deletes the app without signing out and hands over the phone. A colleague installs the app again and is looking at the tester's orders.
+
+```ts
+const token = await SecureStore.getItemAsync('refreshToken'); // still there
+if (token) await restoreSession(token);
+```
+
+Deleting the app removed its files. But the token was in the iOS Keychain, which is not part of the app's folder, and items there can survive. On Android the same call returns `null`. Each kind of storage has its own answer to "who can read this, and when is it gone?"
+
+The wrong place also gives you tokens in plain text on disk, a settings screen that flickers because reads are asynchronous, or an app that takes two seconds to start because it parses a 5 MB JSON blob.
 
 React Native has three families of local storage, plus databases (covered in the databases and offline-first sync topic):
 
@@ -15,7 +24,7 @@ React Native has three families of local storage, plus databases (covered in the
 - **Secure storage**: the iOS Keychain and the Android Keystore, through `expo-secure-store` or `react-native-keychain`. For small secrets only.
 - **Files**: `expo-file-system` and friends, for images, downloads and anything large.
 
-Interviewers want to hear that you know what each one is underneath, what threat each one protects against (and does not), how persisted data evolves across app versions, and how everything is cleared on logout.
+Interviewers want to hear what each one is underneath, what threat it protects against (and does not), how persisted data evolves across app versions, and how logout clears everything.
 
 > [!NOTE]
 > **Coming from Flutter or iOS:** AsyncStorage is the React Native counterpart of `shared_preferences` or `UserDefaults`, but asynchronous across the board. MMKV is the same Tencent library you may know from iOS or from Flutter's `mmkv` package. `expo-secure-store` plays the role of `flutter_secure_storage` or a thin Keychain wrapper, and it writes to exactly the same Keychain and Keystore you use natively.
@@ -473,7 +482,7 @@ export async function wipeUserData() {
 ## Pitfalls and interview traps
 
 > [!TRAP]
-> "AsyncStorage is secure because it is in the app sandbox." It is plain text on disk. Anyone with a device backup, a rooted Android phone or a jailbroken iPhone can read it. Tokens and personal secrets belong in the Keychain or Keystore.
+> "AsyncStorage is secure because it is in the app sandbox." It is plain text on disk. Anyone with a rooted Android phone or a jailbroken iPhone can read it, and Android backups can include it (on iOS, AsyncStorage excludes its folder from backups by default). Tokens and personal secrets belong in the Keychain or Keystore.
 
 > [!TRAP]
 > "MMKV is encrypted, so the problem is solved." Only if you configure an `encryptionKey`, and only as well as the key is protected. A key hard-coded in JavaScript is in the bundle and is public. Generate it per install and keep it in secure storage.
@@ -538,7 +547,7 @@ A library such as `expo-secure-store` hides the difference behind one API, but b
 await AsyncStorage.setItem('session', JSON.stringify({ accessToken, refreshToken, user }));
 ```
 
-Three risks. Security: the refresh token is stored in plain text in the app's data directory, readable from an unencrypted backup, a rooted or jailbroken device, or a forensic copy. Size and coupling: the user object grows over time and is rewritten whenever a token rotates. And correctness: no version, so changing the `user` shape later breaks old installs.
+Three risks. Security: the refresh token is stored in plain text in the app's data directory, readable on a rooted or jailbroken device, in a forensic copy or, on Android, in a backup. Size and coupling: the user object grows over time and is rewritten whenever a token rotates. And correctness: no version, so changing the `user` shape later breaks old installs.
 
 Better: refresh token (and access token if it must survive restarts) in secure storage as two small values; user profile in the server cache or MMKV with a version; and a single `wipeUserData` function that clears all of them on logout.
 

@@ -7,20 +7,32 @@ tags: [architecture, mvvm, clean-architecture, view-model, repository, use-case,
 
 ## Overview
 
-React Native has no official app architecture. Apple has never prescribed one either, while Android publishes a guide to app architecture and Flutter now has an architecture guide of its own. React gives you components, hooks and context, and leaves everything above that to you. As a result, React Native codebases vary more than native ones: some are "screens that fetch", some are Redux-everything, some are carefully layered. Senior interviews probe whether you can choose and justify a structure, not whether you know one acronym.
+Support receives a complaint about a cinema app: the ticket for a twelve-year-old costs 10.00 on the seat screen and in the basket, and 20.00 on the payment screen.
 
-Five ideas cover almost every architecture discussion in React Native:
+```ts
+// SeatScreen.tsx and BasketScreen.tsx
+const price = ticket.age <= 12 ? ticket.price / 2 : ticket.price;
 
-1. **Feature-based structure**: organise code by what it does for the user (booking, wallet, profile), not by technical type (components, hooks, services).
+// useCheckout.ts
+const price = ticket.age < 12 ? ticket.price / 2 : ticket.price;
+```
+
+It looks like a payment bug. The developer who takes it finds three copies of one rule, and nobody can say which of them is correct. The rule "half price up to the age of 12" belongs to the business, but it lives in whichever screen needed it. Architecture decides where such a rule has its one home and who may depend on it.
+
+React Native has no official app architecture, and neither does Apple, while Android and Flutter publish guides. Senior interviews therefore probe whether you can choose and justify a structure.
+
+Five ideas cover almost every discussion:
+
+1. **Feature-based structure**: folders by what the code does for the user (booking, wallet), not by technical type (components, hooks).
 2. **Layers**: presentation (components and screen hooks), domain (entities, rules, use cases) and data (API clients, storage, repositories), with dependencies pointing inward.
-3. **MVVM with hooks as view models**: a screen hook turns domain data into view state and exposes intents; the component renders that state.
+3. **MVVM with hooks as view models**: a screen hook turns domain data into view state and exposes intents.
 4. **Clean Architecture**: use cases and repository interfaces in a framework-free domain layer, implementations in the data layer, wiring in a composition root.
 5. **Unidirectional data flow**: state flows down, events flow up, and changes happen in one place (a reducer, a store or a server cache), never by mutation from the view.
 
-And one modern fact that changes the classic picture: most mobile app data is **server state**, and libraries such as TanStack Query or RTK Query already implement caching, de-duplication, background refetching and retries (opt-in in RTK Query). A good React Native architecture decides **where that cache sits** in the layers instead of rebuilding it inside hand-written repositories.
+Most mobile app data is also **server state**, and TanStack Query or RTK Query already implement caching, de-duplication, background refetching and retries (opt-in in RTK Query). A good architecture decides **where that cache sits** in the layers instead of rebuilding it in repositories.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** a screen hook is your `ObservableObject` or `@Observable` view model, or your Cubit, but it is a function that React calls on every render, with state held by React rather than by an object you own. A repository and use case look exactly like their Swift or Dart versions, written as TypeScript interfaces and functions. Feature-first folders are the same idea as Flutter's feature-first structure or Swift packages per feature.
+> **Coming from Flutter or iOS:** a screen hook is your `@Observable` view model or your Cubit, but it is a function that React calls on every render, with state held by React rather than by an object you own. Repositories and use cases look like their Swift or Dart versions, and feature folders are like Swift packages per feature.
 
 ## How it works under the hood
 

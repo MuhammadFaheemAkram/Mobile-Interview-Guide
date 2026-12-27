@@ -7,19 +7,29 @@ tags: [react-native, react, state-management, architecture, zustand, redux, tans
 
 ## Overview
 
-"Which state management library do you use?" is the most common React Native architecture question, and it is usually the wrong first question. A senior answer starts by splitting state into **kinds**, because each kind has a different owner, lifetime and best tool. Once you do that, most of the app needs no "state management library" at all: server data belongs in a query cache, form input belongs in a form library, the current screen belongs in navigation, and what is left (a session, a cart, some preferences) is small.
+"Which state library would you use?" The candidate says Zustand and gives good reasons. The interviewer nods and describes a bug. A customer has order 5127 open while the app refreshes the orders in the background. The open order says "On the way". They go back, and the list says "Delivered". "Both screens read your store. Which line is wrong?"
+
+```tsx
+const useStore = create<OrdersState>()(() => ({
+  orders: [],           // replaced by every refresh
+  selectedOrder: null,  // the order object, copied on tap
+}));
+```
+
+It is the last one, and Redux or MobX would show the same bug. The order belongs to the server, the app needs one cached copy of it, and the open screen needs only its id.
+
+So a senior answer starts by splitting state into **kinds**, because each kind has a different owner, lifetime and best tool. Server data belongs in a query cache, form input in a form library, the current screen in navigation, and what is left (a session, a cart, some preferences) is small.
 
 Interviewers use this topic to see whether you can:
 
-- Name the kinds of state and put each one in the right place.
-- Explain how a state change becomes a re-render, both for React state and for external stores such as Redux or Zustand, and why selectors exist.
-- Choose a library for a given team and app, and defend the trade-offs rather than recite a favourite.
-- Avoid the classic failures: server data copied into a global store, derived values stored and drifting, one global store that re-renders the whole app, and persisted state that breaks on the next release.
+- Explain how a state change becomes a re-render, for React state and for external stores, and why selectors exist.
+- Choose a library for a given team and app, and defend the trade-offs.
+- Avoid the classic failures: copied server data, stored derived values, one global store that re-renders the whole app, and persisted state that breaks on the next release.
 
-This topic is the map for the whole section. The details of each tool are in the Context and useReducer at Scale, Redux Toolkit and RTK Query, Zustand, Jotai and Atomic State, MobX and Observable State, and TanStack Query and Server State topics, and the side-by-side comparison with migration advice is in the State Libraries Compared and Migration topic.
+This topic is the map for the whole section. Each tool has its own topic, and the State Libraries Compared and Migration topic puts them side by side.
 
 > [!NOTE]
-> **Coming from Flutter or iOS:** the split is the same one you already make. Flutter apps separate ephemeral widget state (`StatefulWidget`) from app state (Bloc, Riverpod), and a good Riverpod codebase keeps server data in `FutureProvider`/`AsyncNotifier` rather than in a hand-written cache. SwiftUI separates `@State` from shared `@Observable` models and from data that `SwiftData` or a repository owns. The React vocabulary is different, but the decision is the same: who owns this data, how long does it live, and who needs to know when it changes.
+> **Coming from Flutter or iOS:** you already make this split. Flutter apps separate widget state (`StatefulWidget`) from app state (Bloc, Riverpod), and SwiftUI separates `@State` from shared `@Observable` models and from data that `SwiftData` or a repository owns. The decision is the same: who owns this data, how long does it live, and who needs to know when it changes?
 
 ## How it works under the hood
 
