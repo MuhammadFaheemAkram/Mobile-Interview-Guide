@@ -1350,6 +1350,12 @@ pre {
   background: oklch(0.08 0.015 275);
 }
 
+/* These have their own shadow, which would replace the focus ring, so they show focus with an outline. */
+:is(.card, .wide-feature, .coach-card, .home-plan-link, .guide-primary-action, .guide-track-nav-link, .home-plan-panel .form-choice):focus-visible {
+  outline: 2px solid theme('colors.brand.400');
+  outline-offset: 2px;
+}
+
 @media (max-width: 760px) {
   .home-hero {
     grid-template-columns: minmax(0, 1fr);
