@@ -593,6 +593,9 @@ pre {
   }
 }
 
+/* Puts dark:, hover: and sm: utilities here instead of at the end of the file, so the design below wins over them. */
+@tailwind variants;
+
 /* ---------------------------------------------------------------------------------------------
  * Warm editorial system: quiet color around the guide, vivid accents on the moments to act
  * ------------------------------------------------------------------------------------------- */
