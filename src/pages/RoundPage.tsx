@@ -106,7 +106,7 @@ function RoundIndex({ platform, cases }: { platform: Platform; cases: TopicRef[]
                         <span className="min-w-0 flex-1">
                           <span className="block font-semibold leading-snug text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">{item.topic.title}</span>
                           <span className={`mt-0.5 block text-sm leading-relaxed ${muted}`}>{item.topic.round}</span>
-                          {last && <span className="mt-1 block text-sm font-semibold text-emerald-700 dark:text-emerald-300">{last}</span>}
+                          {last && <span className="mt-1 block text-sm font-semibold text-slate-700 dark:text-slate-300">{last}</span>}
                         </span>
                         <ChevronRight className="shrink-0 text-slate-400" />
                       </Link>
@@ -138,7 +138,7 @@ function RoundReady({ platform, refInfo, other }: { platform: Platform; refInfo:
       <p className="mt-3 lede">
         {ROUND_MINUTES} minutes in six steps. Talk out loud as you would to an interviewer, draw on paper, and type the short version here. The question appears when the clock starts.
       </p>
-      {last && <p className="mt-3 font-semibold text-emerald-700 dark:text-emerald-300">Your last round: {last}</p>}
+      {last && <p className="mt-3 font-semibold text-slate-700 dark:text-slate-300">Your last round: {last}</p>}
 
       <ol className="card mt-6 divide-y divide-slate-100 dark:divide-slate-800">
         {STEPS.map((step, index) => (

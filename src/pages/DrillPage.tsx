@@ -449,7 +449,7 @@ function DrillRound({ platform, set }: { platform: Platform; set: DrillSet }) {
             {points && (
               <>
                 <Checklist points={points} ticked={ticked} onToggle={toggle} />
-                <h2 className="mb-3 mt-9 text-sm text-slate-600 dark:text-slate-400">The full answer</h2>
+                <h2 className="mb-3 mt-9 label">The full answer</h2>
               </>
             )}
             <div className="article prose prose-slate dark:prose-invert">

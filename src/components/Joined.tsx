@@ -25,7 +25,7 @@ export function JoinedLinks({ refInfo }: { refInfo: TopicRef }) {
   if (!sides.length && !joined.length) return null;
   return (
     <div className="mt-8">
-      <h2 className="text-sm text-slate-600 dark:text-slate-400">{sides.length ? 'One side of this case in depth' : 'The app and its server in one answer'}</h2>
+      <h2 className="label">{sides.length ? 'One side of this case in depth' : 'The app and its server in one answer'}</h2>
       <ul className="mt-1">
         {sides.map(({ platform, topic }) => (
           <li key={topic.id}>

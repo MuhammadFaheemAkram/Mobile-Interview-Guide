@@ -27,7 +27,7 @@ export function InlineCode({ text }: { text: string }) {
 }
 
 export const primaryButton =
-  'inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl bg-brand-700 px-5 py-3 font-semibold text-white transition-colors hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-brand-600 dark:hover:bg-brand-500';
+  'inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-transparent bg-brand-700 px-5 py-3 font-semibold text-white transition-colors hover:bg-brand-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-brand-600 dark:hover:bg-brand-500';
 export const secondaryButton =
   'inline-flex min-h-12 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-panel px-5 py-3 font-semibold text-slate-800 transition-colors hover:border-slate-500 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-panel-dark dark:text-slate-100 dark:hover:border-slate-500';
 export const quietButton =

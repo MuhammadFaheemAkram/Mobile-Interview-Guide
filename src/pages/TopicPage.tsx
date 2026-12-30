@@ -381,7 +381,7 @@ export function TopicPage({ refInfo }: { refInfo: TopicRef }) {
               <JoinedLinks refInfo={refInfo} />
               {compared.length > 0 && (
                 <div className="mt-8">
-                  <h2 className="text-sm text-slate-600 dark:text-slate-400">The same subject on four platforms</h2>
+                  <h2 className="label">The same subject on four platforms</h2>
                   <ul className="mt-1">
                     {compared.map((page) => (
                       <li key={page.slug}>

@@ -197,7 +197,7 @@ pre {
 
   /* A track as a small tile: its letters on a tint of its colour. */
   .track-badge {
-    @apply inline-grid h-11 w-11 shrink-0 place-items-center rounded-xl text-[0.9375rem] font-semibold;
+    @apply inline-grid h-11 w-11 shrink-0 place-items-center rounded-xl font-sans text-[0.9375rem] font-semibold;
     background: color-mix(in srgb, var(--track-accent) 18%, var(--panel));
     color: var(--ink);
   }
@@ -581,13 +581,13 @@ pre {
 .dark .article .callout {
   background: color-mix(in srgb, var(--kind) 10%, var(--paper));
 }
-.article .callout > :last-child {
+.article.prose .callout > :last-child {
   @apply mb-0;
 }
-.article .callout > :nth-child(2) {
+.article.prose .callout > :nth-child(2) {
   @apply mt-0;
 }
-.article .callout__label {
+.article.prose .callout > .callout__label {
   @apply mb-1.5 mt-0 font-sans text-[0.9375rem] font-semibold;
   color: var(--kind);
 }
@@ -702,7 +702,7 @@ pre {
   @apply mb-8 rounded-2xl border-0 px-5 pb-2 pt-4;
   background: var(--sunk);
 }
-.article .follow-ups__label,
+.article.prose .follow-ups__label,
 .follow-ups__label {
   @apply m-0 font-sans text-[0.9375rem] font-semibold;
   color: var(--ink-soft);
@@ -1012,10 +1012,19 @@ pre {
  * ------------------------------------------------------------------------------------------- */
 
 .mermaid-diagram {
-  @apply overflow-x-auto rounded-2xl border p-3 font-sans sm:p-6;
+  @apply rounded-2xl border font-sans;
   margin-block: 2em;
   border-color: var(--line);
   background: var(--panel);
+}
+.mermaid-diagram__scroll {
+  @apply overflow-x-auto rounded-2xl p-3 sm:p-6;
+}
+/* Only a diagram that is wider than its frame says so. */
+.mermaid-diagram__hint {
+  @apply border-t px-4 py-2 text-sm sm:px-6;
+  border-color: var(--line);
+  color: var(--ink-faint);
 }
 .mermaid-diagram svg {
   @apply mx-auto h-auto;
@@ -1046,10 +1055,10 @@ pre {
   }
   .hero__title {
     @apply font-semibold;
-    max-width: 14ch;
-    font-size: clamp(2.5rem, 1.6rem + 3.6vw, 4.25rem);
+    max-width: 24ch;
+    font-size: clamp(2.375rem, 1.65rem + 2.4vw, 3.375rem);
     letter-spacing: -0.022em;
-    line-height: 1.06;
+    line-height: 1.12;
   }
   .hero__lede {
     @apply mt-6 max-w-[34rem] font-serif text-[1.1875rem] leading-[1.6] sm:text-[1.3125rem];
@@ -1150,7 +1159,11 @@ pre {
  * Misc
  * ------------------------------------------------------------------------------------------- */
 
-.scrollbar-thin {
+.scrollbar-thin,
+.menu-panel,
+.table-wrap,
+.code-block pre,
+.mermaid-diagram__scroll {
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
 }

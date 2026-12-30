@@ -133,7 +133,7 @@ function Answer({ page, id, text, onChoose, label }: { page: ComparisonMeta; id:
       <div className={`${article} compare-answer`}>
         <Markdown key={id} source={text} />
       </div>
-      <h3 className="mt-6 text-sm text-slate-600 dark:text-slate-400">The full answers</h3>
+      <h3 className="mt-6 label">The full answers</h3>
       <ul className="mt-1">
         {page.from[id].map(([topic, number, question]) => (
           <li key={`${topic}#${number}`}>

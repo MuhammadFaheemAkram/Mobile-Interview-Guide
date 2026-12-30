@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CodeBlock } from './CodeBlock';
 
 type MermaidApi = typeof import('mermaid').default;
@@ -125,11 +125,27 @@ export function Mermaid({ code }: { code: string }) {
     };
   }, [code, id, theme]);
 
+  const frame = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const element = frame.current;
+    if (!element || !svg) return;
+    const measure = () => setWide(element.scrollWidth > element.clientWidth + 8);
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, [svg]);
+
   if (failed) return <CodeBlock code={code} language="text" />;
   return (
     <figure className="mermaid-diagram not-prose" aria-label="Diagram">
       {svg ? (
-        <div style={{ minWidth: smallestWidth(svg) }} dangerouslySetInnerHTML={{ __html: svg }} />
+        <>
+          <div ref={frame} className="mermaid-diagram__scroll" tabIndex={wide ? 0 : undefined}>
+            <div style={{ minWidth: smallestWidth(svg) }} dangerouslySetInnerHTML={{ __html: svg }} />
+          </div>
+          {wide && <p className="mermaid-diagram__hint">Slide sideways to see the rest</p>}
+        </>
       ) : (
         <div className="mermaid-diagram__loading">Loading diagram…</div>
       )}
