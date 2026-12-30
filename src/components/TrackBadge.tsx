@@ -11,6 +11,7 @@ const BADGE_TEXT: Record<string, string> = {
   devops: '∞',
   'app-security': '•••',
   'cyber-security': '◉',
+  'sql-and-data': 'SQL',
   'ai-engineering': 'AI',
 };
 

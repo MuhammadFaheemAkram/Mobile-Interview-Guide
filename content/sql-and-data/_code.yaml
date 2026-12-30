@@ -1,0 +1,953 @@
+# Code questions of the drill. See "Code questions" in docs/content-guide.md.
+- id: not-with-an-unknown-part
+  topic: sql-foundations/select-filter-and-null
+  language: sql
+  ask: "A mail goes to everybody except VIPs who spent more than 100. Which rows come back?"
+  code: |
+    with guest(name, vip, spent) as (values
+      ('Ana',  true,  150),
+      ('Ben',  true,  null),
+      ('Cleo', false, null),
+      ('Dan',  true,  40)
+    )
+    select name
+    from guest
+    where not (vip and spent > 100)
+    order by name;
+  right:
+    text: |-
+      Cleo
+      Dan
+    why: "`false and null` is false: Cleo isn't a VIP, so the amount doesn't matter. `true and null` is null, and `not` of null is null too. So the answer for Ben is unknown, and `where` drops the row."
+  wrong:
+    - text: |-
+        Ben
+        Cleo
+        Dan
+      why: "Ben's condition is null, not false. `not` doesn't turn null into true, and `where` keeps only true. To get Ben as well, write `(vip and spent > 100) is not true`."
+    - text: "Dan"
+      why: "A null doesn't always make the result null. With `and`, one side that is false decides, so Cleo's condition is false, and `not` makes it true."
+    - text: |-
+        Ben
+        Dan
+      why: "The `not` stands before the whole bracket, so it isn't \"VIPs who spent less\". Guests who aren't VIPs pass as well."
+
+- id: on-tests-the-left-table
+  topic: sql-foundations/joins
+  language: sql
+  ask: "The second condition in `on` is about the left table. Which rows come back? (`null` stands for a null.)"
+  code: |
+    with customer(name, country) as (values
+      ('Ana', 'PT'), ('Ben', 'DE'), ('Cleo', 'PT')
+    ), orders(name, cents) as (values
+      ('Ana', 500), ('Ana', 700), ('Ben', 900)
+    )
+    select c.name, o.cents
+    from customer c
+    left join orders o
+      on o.name = c.name
+      and c.country = 'PT'
+    order by c.name, o.cents;
+  right:
+    text: |-
+      Ana | 500
+      Ana | 700
+      Ben | null
+      Cleo | null
+    why: "`on` only decides which orders match. A left join then keeps every customer, also Ben, for whom no order can match. To leave him out, put the country in `where`."
+  wrong:
+    - text: |-
+        Ana | 500
+        Ana | 700
+        Cleo | null
+      why: "This is the result with the country in `where`. A condition in `on` never removes a row of the left table."
+    - text: |-
+        Ana | 500
+        Ana | 700
+        Ben | 900
+        Cleo | null
+      why: "The condition isn't ignored. For Ben, `c.country = 'PT'` is false. So the order of 900 isn't a match, and its columns are null."
+    - text: |-
+        Ana | 500
+        Ana | 700
+      why: "An inner join would give this. The left join also keeps customers without a match, with nulls in the columns of `orders`."
+
+- id: coalesce-without-a-group
+  topic: sql-foundations/grouping-and-aggregates
+  language: sql
+  ask: "Nobody paid on 26 December. What does this query return?"
+  code: |
+    with pay(day, cents) as (values
+      (date '2026-12-24', 500),
+      (date '2026-12-25', 900)
+    )
+    select
+      coalesce(sum(cents), 0) as cents,
+      count(*) as payments
+    from pay
+    where day = date '2026-12-26'
+    group by day;
+  right:
+    text: "No rows"
+    why: "With `group by`, a group exists only if a row is in it. No row passes the filter, so there's no group, and `coalesce` never runs. Without `group by` you'd get one row: 0 and 0."
+  wrong:
+    - text: "0 | 0"
+      why: "This is the answer without `group by day`. An aggregate over the whole input always returns one row, even for an empty input."
+    - text: "null | 0"
+      why: "`coalesce` would turn a null sum into 0. But it can only do that in a row, and here there's no row."
+    - text: "0 | 1"
+      why: "A count of 1 for an empty day comes from a left join to a calendar, where the day itself is a row. Here nothing supplies the day."
+
+- id: delete-and-count-in-one-statement
+  topic: sql-foundations/changing-data
+  language: sql
+  ask: "The delete and the two counts are one statement. What does it return?"
+  code: |
+    create table cart (id int, state text);
+    insert into cart values
+      (1, 'old'), (2, 'old'), (3, 'open');
+
+    with gone as (
+      delete from cart
+      where state = 'old'
+      returning id
+    )
+    select
+      (select count(*) from gone) as deleted,
+      (select count(*) from cart) as in_cart;
+  right:
+    text: "2 | 3"
+    why: "All parts of one statement see the table as it was at the start. So the count still finds three carts. The only way to see the change in the same statement is `returning`."
+  wrong:
+    - text: "2 | 1"
+      why: "This is what a second statement would see. Inside the same statement, the count reads the picture from before the delete."
+    - text: "0 | 1"
+      why: "`gone` isn't a table that gets empty. It holds what `returning` gave back, and that's two ids."
+    - text: "0 | 3"
+      why: "The delete does run. In Postgres, a CTE that changes data always runs to its end, even if nobody reads from it."
+
+- id: two-arrows-and-a-json-null
+  topic: sql-foundations/dates-text-and-json
+  language: sql
+  ask: "One order has a coupon, one has `null` in the JSON, one has no such key. What do the two counts show?"
+  code: |
+    with e(id, props) as (values
+      (1, jsonb '{"coupon": "TENT10"}'),
+      (2, jsonb '{"coupon": null}'),
+      (3, jsonb '{}')
+    )
+    select
+      count(*) filter (
+        where props->'coupon' is null) as arrow,
+      count(*) filter (
+        where props->>'coupon' is null) as as_text
+    from e;
+  right:
+    text: "1 | 2"
+    why: "`->` returns `jsonb`. For order 2 that's the JSON value `null`, which is a value and not an SQL null. `->>` returns text and turns the JSON `null` into an SQL null."
+  wrong:
+    - text: "2 | 2"
+      why: "`props->'coupon' is null` is false for order 2. It asks whether the key is missing, and the key is there."
+    - text: "1 | 1"
+      why: "`->>` doesn't return the word 'null' for a JSON `null`. It returns a real SQL null, so orders 2 and 3 both count."
+    - text: "2 | 1"
+      why: "It's the other way round. The arrow that returns text makes both cases equal, the one that returns `jsonb` keeps them apart."
+
+- id: two-rows-or-two-days-back
+  topic: advanced-sql/window-functions
+  language: sql
+  ask: "Nothing was sold on days 3 and 4, so they have no row. Which rows come back?"
+  code: |
+    with sales(day, sold) as (values
+      (1, 10), (2, 20), (5, 30)
+    )
+    select
+      day,
+      sum(sold) over (
+        order by day
+        rows 2 preceding) as by_rows,
+      sum(sold) over (
+        order by day
+        range 2 preceding) as by_range
+    from sales
+    order by day;
+  right:
+    text: |-
+      1 | 10 | 10
+      2 | 30 | 30
+      5 | 60 | 30
+    why: "`rows` counts rows, so day 5 reaches back to day 1. `range` looks at the value of `day`: 5 minus 2 is 3, and only day 5 itself lies there. For \"the last days\", use `range` or fill the gaps."
+  wrong:
+    - text: |-
+        1 | 10 | 10
+        2 | 30 | 30
+        5 | 60 | 60
+      why: "The two are equal only when every day has exactly one row. Here two days are missing, and `range` notices it."
+    - text: |-
+        1 | 10 | 10
+        2 | 30 | 30
+        5 | 50 | 30
+      why: "`2 preceding` means the current row and two before it, so three rows. For the last two rows you'd write `rows 1 preceding`."
+    - text: |-
+        1 | 10 | 10
+        2 | 30 | 30
+        5 | 30 | 60
+      why: "It's the other way round. `rows` doesn't care which days they are, while `range` compares the values."
+
+- id: three-ways-to-say-top-three
+  topic: advanced-sql/top-n-duplicates-and-latest-row
+  language: sql
+  ask: "\"The top 3 by price\", asked in three ways. How many tents does each one keep?"
+  code: |
+    with tent(name, euros) as (values
+      ('Fell', 900), ('Moor', 800), ('Glen', 800),
+      ('Peak', 800), ('Cove', 500)
+    ), ranked as (
+      select
+        row_number() over w as rn,
+        rank() over w as rk,
+        dense_rank() over w as dr
+      from tent
+      window w as (order by euros desc)
+    )
+    select
+      count(*) filter (where rn <= 3) as rn,
+      count(*) filter (where rk <= 3) as rk,
+      count(*) filter (where dr <= 3) as dr
+    from ranked;
+  right:
+    text: "3 | 4 | 5"
+    why: "The row numbers are 1 to 5. The ranks are 1, 2, 2, 2, 5, because `rank` leaves a gap after a tie. The dense ranks are 1, 2, 2, 2, 3, so there the third price counts too."
+  wrong:
+    - text: "3 | 3 | 5"
+      why: "`rank` doesn't cut a tie. All three tents at 800 have rank 2, so with the first one that makes four."
+    - text: "3 | 5 | 4"
+      why: "`rank` is the one with the gap. After three tents on rank 2, the next one gets 5 and isn't in the top 3."
+    - text: "3 | 4 | 4"
+      why: "`dense_rank` leaves no gap: 500 is the third price and gets 3. So Cove is in."
+
+- id: a-visit-without-a-maximum-length
+  topic: advanced-sql/gaps-islands-and-sessions
+  language: sql
+  ask: "`m` is the minute of a tap. A pause of more than 30 minutes starts a new visit. Which rows come back?"
+  code: |
+    with tap(m) as (values
+      (0), (25), (50), (75), (110)
+    ), marked as (
+      select m, case
+        when m - lag(m) over (order by m) > 30
+        then 1 else 0 end as fresh
+      from tap
+    ), numbered as (
+      select m, sum(fresh) over (order by m) as visit
+      from marked
+    )
+    select visit, min(m), max(m)
+    from numbered
+    group by visit
+    order by visit;
+  right:
+    text: |-
+      0 | 0 | 75
+      1 | 110 | 110
+    why: "Only the pause to the tap before it counts. The first four taps are 25 minutes apart, so they form one chain of 75 minutes. The pause of 35 minutes starts the next visit."
+  wrong:
+    - text: |-
+        0 | 0 | 25
+        1 | 50 | 75
+        2 | 110 | 110
+      why: "Here every visit ends 30 minutes after its first tap. The query never looks at the start of a visit, only at the tap before."
+    - text: |-
+        1 | 0 | 75
+        2 | 110 | 110
+      why: "For the first tap, `lag` is null, so the condition isn't true and `else` gives 0. Counting starts at 0 here."
+    - text: "0 | 0 | 75"
+      why: "The last tap has nothing after it, but it's a visit all the same, with one tap and a length of 0."
+
+- id: union-and-the-depth-column
+  topic: advanced-sql/recursive-queries-and-pivots
+  language: sql
+  ask: "A bolt is part of the wheel, of the frame and of the bike itself. Which rows come back?"
+  code: |
+    with recursive part(parent, child) as (values
+      ('bike', 'wheel'), ('bike', 'frame'),
+      ('wheel', 'bolt'), ('frame', 'bolt'),
+      ('bike', 'bolt')
+    ), tree(name, depth) as (
+      select 'bike', 0
+      union
+      select p.child, t.depth + 1
+      from tree t
+      join part p on p.parent = t.name
+    )
+    select name, depth
+    from tree
+    where name = 'bolt'
+    order by depth;
+  right:
+    text: |-
+      bolt | 1
+      bolt | 2
+    why: "`union` removes rows that are equal in all columns. The two bolts at depth 2 become one, but the one at depth 1 is a different row. So if the data has a cycle, `union` with a `depth` column runs for ever."
+  wrong:
+    - text: "bolt | 1"
+      why: "`union` compares the whole row, not only the name. With another depth, it's another row, and it stays."
+    - text: |-
+        bolt | 1
+        bolt | 2
+        bolt | 2
+      why: "This is the result of `union all`: one row for each way to the bolt. `union` drops the second row with depth 2."
+    - text: "The query never ends"
+      why: "A recursive query ends when a round finds no new row. No part contains itself here, so the walk stops below the bolt."
+
+- id: average-after-the-join
+  topic: advanced-sql/big-queries-you-can-trust
+  language: sql
+  ask: "The two orders cost 100 and 400. What does this query return?"
+  code: |
+    with orders(id, euros) as (values
+      (1, 100), (2, 400)
+    ), item(order_id, sku) as (values
+      (1, 'L-10'),
+      (2, 'T-30'), (2, 'T-31'), (2, 'B-07')
+    )
+    select
+      count(*) as n,
+      count(distinct o.id) as orders,
+      round(avg(o.euros)) as average
+    from orders o
+    join item i on i.order_id = o.id;
+  right:
+    text: "4 | 2 | 325"
+    why: "After the join, one row is one item. The second order stands there three times, so its 400 counts three times: 1,300 divided by 4. Calculate the average before the join."
+  wrong:
+    - text: "4 | 2 | 250"
+      why: "`avg` doesn't know that three rows belong to the same order. It takes all four rows as they are."
+    - text: "2 | 2 | 250"
+      why: "The join returns one row for each item, not for each order. So `count(*)` is 4."
+    - text: "4 | 4 | 325"
+      why: "`count(distinct o.id)` counts different ids, and there are two. It's the one number here that the join doesn't change."
+
+- id: half-empty-foreign-key
+  topic: data-modelling/constraints-and-types
+  language: sql
+  ask: "The only branch is in Porto. What does Postgres answer in the end?"
+  code: |
+    create table branch (
+      country text, city text,
+      primary key (country, city)
+    );
+    create table visit (
+      country text, city text,
+      foreign key (country, city)
+        references branch
+    );
+    insert into branch values ('PT', 'Porto');
+    insert into visit values
+      ('PT', 'Porto'), ('PT', null), ('XX', null);
+    select count(*) from visit;
+  right:
+    text: "3"
+    why: "If one column of a foreign key is null, Postgres doesn't check the others by default. So even country XX gets in. Make the columns `not null`, or add `match full`."
+  wrong:
+    - text: "ERROR: the insert violates the foreign key"
+      why: "With `match full` this error comes, because a key may then only be complete or completely null. The default is `match simple`: one null, and there's no check."
+    - text: "2"
+      why: "The part that isn't null isn't compared either. Nobody looks whether a country XX exists."
+    - text: "1"
+      why: "An insert never leaves out single rows by itself. Either all rows of the statement go in, or none."
+
+- id: delete-that-meets-a-new-value
+  topic: inside-the-database/transactions-and-isolation
+  language: sql
+  ask: "Two sessions with the default settings of Postgres. The delete waits until session 1 commits. What does the last query return?"
+  code: |
+    create table hall (name text, seats int);
+    insert into hall values ('A', 9), ('B', 10);
+
+    -- session 1
+    begin;
+    update hall set seats = seats + 1;
+
+    -- session 2, waits for session 1
+    delete from hall where seats = 10;
+
+    -- session 1
+    commit;
+
+    select name, seats from hall order by name;
+  right:
+    text: |-
+      A | 10
+      B | 11
+    why: "When the delete starts, only B has 10, so it waits for B. After the commit it checks B again: 11, no match. A has 10 by now, but it wasn't found at the start, so nobody looks at it again."
+  wrong:
+    - text: "B | 11"
+      why: "This would need a new search after the wait. Read committed checks only the rows again that it was waiting for."
+    - text: "A | 10"
+      why: "B had 10 when the delete started. But after the wait Postgres looks at the new version of the row, and that one has 11."
+    - text: "Session 2 gets a serialization error"
+      why: "That happens under `repeatable read`. The default is read committed, where the statement goes on with the new version of the row."
+
+- id: who-waits-behind-the-alter
+  topic: inside-the-database/locks-and-deadlocks
+  language: sql
+  ask: "Session 1 has done its count and never commits. The others start in this order. Which sessions are waiting at the end?"
+  code: |
+    -- session 1
+    begin;
+    select count(*) from orders;
+
+    -- session 2
+    alter table orders add column note text;
+
+    -- session 3
+    select status from orders where id = 1;
+  right:
+    text: "2 and 3"
+    why: "A `select` keeps a weak lock on the table until its transaction ends. The `alter` needs the strongest lock and waits for it. Everybody who comes later queues behind the `alter`. A short `lock_timeout` ends this."
+  wrong:
+    - text: "None"
+      why: "Even a `select` takes a table lock, `access share`, and it stays until the commit. `alter table` can't run beside it."
+    - text: "Only 2"
+      why: "Session 3 gets on well with session 1, but the waiting `alter` stands before it in the queue. New locks that clash with it have to wait too."
+    - text: "Only 3"
+      why: "Adding a column without a default changes only the catalog, so it's fast. But it needs the lock first, and session 1 blocks it."
+
+- id: sale-on-the-day-of-the-move
+  topic: analytics-modelling/slowly-changing-dimensions
+  language: sql
+  ask: "A customer moved on 10 June. Each sale should get the city of its day. Which rows come back?"
+  code: |
+    with dim(city, valid_from, valid_to) as (values
+      ('Porto',  date '2026-01-01', date '2026-06-10'),
+      ('Lisbon', date '2026-06-10', date '9999-12-31')
+    ), sale(id, day) as (values
+      (1, date '2026-06-09'),
+      (2, date '2026-06-10')
+    )
+    select s.id, d.city
+    from sale s
+    join dim d
+      on s.day between d.valid_from and d.valid_to
+    order by s.id, d.city;
+  right:
+    text: |-
+      1 | Porto
+      2 | Lisbon
+      2 | Porto
+    why: "`between` includes both ends, and 10 June is the end of one version and the start of the next. So sale 2 counts twice. Write `day >= valid_from and day < valid_to`."
+  wrong:
+    - text: |-
+        1 | Porto
+        2 | Lisbon
+      why: "This is the result with `day < valid_to`. `between` also accepts the last day, so the old version matches as well."
+    - text: |-
+        1 | Porto
+        2 | Porto
+      why: "A join doesn't stop at the first match. It returns a row for every version that fits, and Lisbon fits too."
+    - text: "1 | Porto"
+      why: "Sale 2 would be lost if both ends were excluded. `between` includes them, so it finds two versions and not none."
+
+- id: missing-codes-that-match
+  topic: pipelines/python-for-data
+  language: python
+  ask: "The same inner join, once in pandas and once in SQL. Two orders have no coupon code, and one coupon has none. What does this print?"
+  code: |
+    import duckdb
+    import pandas as pd
+
+    orders = pd.DataFrame({"code": ["A", None, None]})
+    coupons = pd.DataFrame({"code": ["A", None]})
+
+    merged = orders.merge(coupons, on="code")
+    joined = duckdb.sql(
+        "select 1 from orders join coupons using (code)"
+    ).fetchall()
+
+    print(len(merged), len(joined))
+  right:
+    text: "3 1"
+    why: "pandas treats missing keys as equal, so both orders without a code match the coupon without one. In SQL, null is never equal to null. Drop missing keys before a `merge`."
+  wrong:
+    - text: "1 1"
+      why: "SQL works like this, but pandas doesn't. `merge` pairs `None` with `None`, and says so only in its documentation."
+    - text: "3 3"
+      why: "DuckDB follows the SQL rule: a comparison with null is unknown, so rows without a code never match."
+    - text: "2 1"
+      why: "`merge` doesn't remove repeated keys. Two orders without a code meet one coupon without a code, and that makes two rows, not one."
+
+- id: which-event-is-too-late
+  topic: streaming/event-time-windows-and-watermarks
+  language: python
+  ask: "Windows of 10 minutes. The watermark is 10 minutes behind the latest event. What does this print?"
+  code: |
+    from collections import Counter
+
+    counts = Counter()
+    latest = 0
+    for minute in [3, 12, 8, 25, 9, 14]:
+        latest = max(latest, minute)
+        watermark = latest - 10
+        start = minute // 10 * 10
+        if start + 10 <= watermark:
+            print("too late:", minute)
+        else:
+            counts[start] += 1
+    print(dict(counts))
+  right:
+    text: |-
+      too late: 9
+      {0: 2, 10: 2, 20: 1}
+    why: "Event 25 moves the watermark to 15. That closes the window from 0 to 10, so 9 is lost. The window from 10 to 20 is still open, and 14 counts, although it's older than the watermark."
+  wrong:
+    - text: |-
+        too late: 9
+        too late: 14
+        {0: 2, 10: 1, 20: 1}
+      why: "14 is behind the watermark of 15, but what counts here is the end of its window. That's 20, so the window is still open."
+    - text: |-
+        too late: 8
+        too late: 9
+        too late: 14
+        {0: 1, 10: 1, 20: 1}
+      why: "Out of order isn't the same as too late. When 8 arrives, the watermark is at 2, and its window is open."
+    - text: "{0: 3, 10: 2, 20: 1}"
+      why: "This is the count without a watermark. Here the window from 0 to 10 is closed when 9 arrives, because the watermark is at 15."
+
+- id: the-update-that-never-stays
+  topic: start-here/from-models-to-sql
+  language: python
+  ask: "Every night the log says that about 300 carts were closed, and there's no error. But in the database the carts are still open. Tap the line to repair."
+  code: |
+    def close_old_carts(days: int) -> int:
+        limit = datetime.now(UTC) - timedelta(days=days)
+        stmt = text(
+            "update carts set state = 'closed'"
+            " where state = 'open'"
+            " and updated_at < :limit"
+        )
+        with engine.connect() as conn:
+            result = conn.execute(stmt, {"limit": limit})
+            closed = result.rowcount
+        log.info("closed %s carts", closed)
+        return closed
+  bug: 8
+  why: "`connect()` opens a transaction with the first statement, but it never commits by itself. At the end of the block SQLAlchemy rolls back. `begin()` commits when the block ends without an error."
+  fix: "with engine.begin() as conn:"
+  fine:
+    - line: 10
+      why: "The number is true: inside its transaction, the update did change these rows. That's why the log looks healthy."
+    - line: 9
+      why: "The value goes to the database apart from the text, as a parameter. This is the safe way to send your own SQL."
+    - line: 5
+      why: "Python joins the strings into one, and the space at the start of each part keeps the words apart."
+
+- id: customer-without-an-order
+  topic: sql-foundations/subqueries-ctes-and-set-operations
+  language: sql
+  ask: "Somebody signed up this morning and calls the support team. The team can't find this customer in its list. Tap the line that hides them."
+  code: |
+    -- support: every customer with the newest order
+    select c.id, c.name, o.id as order_id, o.placed_at
+    from customers c
+    cross join lateral (
+      select id, placed_at
+      from orders
+      where customer_id = c.id
+      order by placed_at desc, id desc
+      limit 1
+    ) o
+    where c.closed_at is null
+    order by c.name, c.id;
+  bug: 4
+  why: "The subquery runs once for each customer. If it finds no order, `cross join` has nothing to pair the customer with, and the customer disappears. A left join keeps the row, with nulls for the order."
+  fix: |-
+    left join lateral (
+      -- the subquery stays as it is
+    ) o on true
+  fine:
+    - line: 7
+      why: "`lateral` allows the subquery to use `c.id` from the table before it. Without that word, Postgres would refuse this line."
+    - line: 9
+      why: "The limit counts for each customer, not for the whole list, because the subquery runs once for each of them."
+    - line: 11
+      why: "It hides only closed accounts. The column belongs to `customers`, so a missing order doesn't matter here."
+
+- id: the-day-that-grows-every-hour
+  topic: pipelines/idempotent-loads-and-backfills
+  language: sql
+  ask: "By the evening, the dashboard shows many times what was really sold today. The number grows every hour, even when nobody buys. Tap the line that does it."
+  code: |
+    -- every hour for the current :day
+    -- primary key of daily_sales: day, country
+    merge into daily_sales t
+    using (
+      select placed_on as day, country,
+             sum(cents) as cents
+      from orders
+      where placed_on = :day
+      group by placed_on, country
+    ) s
+    on t.day = s.day and t.country = s.country
+    when matched then
+      update set cents = t.cents + s.cents
+    when not matched then
+      insert (day, country, cents)
+      values (s.day, s.country, s.cents);
+  bug: 13
+  why: "`s.cents` is already the sum of the whole day so far. Adding it to the stored value counts the morning again with every run. A load that replaces the value can run as often as you like."
+  fix: "update set cents = s.cents"
+  fine:
+    - line: 8
+      why: "Reading the whole day again each hour is right. It also catches orders that arrive late, and it makes a rerun safe."
+    - line: 9
+      why: "It gives one row for each day and country. With two source rows for one target row, `merge` would stop with an error."
+    - line: 14
+      why: "The first run of a day finds no row and inserts it. Every later run takes the other branch."
+
+- id: index-for-another-order
+  topic: inside-the-database/indexes-in-depth
+  language: sql
+  ask: "The database uses the collation `en_US.utf8`. This search reads all 4 million customers, although there's an index. The table and its columns stay as they are. Tap the line to repair."
+  code: |
+    create table customers (
+      id bigint generated always as identity
+        primary key,
+      email text not null  -- always in lower case
+    );
+    create index on customers (email);
+
+    -- search box, from the third letter on
+    select id, email
+    from customers
+    where email like 'ana%'
+    order by email
+    limit 20;
+  bug: 6
+  why: "A normal index is sorted by the rules of the language, and there the words that begin with `ana` needn't stand together. `text_pattern_ops` sorts character by character, so Postgres can jump to `ana` and stop after it."
+  fix: "create index on customers (email text_pattern_ops);"
+  fine:
+    - line: 11
+      why: "The start of the word is fixed, so an index can help. With `'%ana%'` a B-tree would be useless in any collation."
+    - line: 12
+      why: "The new index can't give this order, but only the few matches are left to sort. The order also makes the limit repeatable."
+    - line: 4
+      why: "The type is fine, and the query converts nothing. In a new table, `collate \"C\"` on this column would help as well, but here the table stays as it is."
+
+- id: green-on-the-second-try
+  topic: running-a-database/safe-schema-changes
+  language: sql
+  ask: "The first run stopped with a lock timeout, the second run was green. But searches by channel still read the whole table. Tap the line that lets this pass."
+  code: |
+    -- migration 42, can be run again after an error
+    set lock_timeout = '2s';
+
+    alter table orders
+      add column if not exists channel text;
+
+    create index concurrently if not exists
+      orders_channel_placed_idx
+      on orders (channel, placed_at);
+
+    analyze orders;
+  bug: 7
+  why: "When a concurrent build is interrupted, an invalid index stays behind. The second run finds the name, skips the build and reports success. No query uses an invalid index. Drop it before each try."
+  fix: |-
+    drop index concurrently if exists
+      orders_channel_placed_idx;
+    create index concurrently
+      orders_channel_placed_idx
+      on orders (channel, placed_at);
+  fine:
+    - line: 5
+      why: "For the column, `if not exists` is right: a column is there completely or not at all. An index can be there and be unusable."
+    - line: 2
+      why: "The limit protects the shop: without it, the `alter` could wait behind a long query and block everybody after it."
+    - line: 9
+      why: "The order of the columns is fine for this search: first the one that is compared with `=`, then the time."
+
+- id: a-month-of-stock
+  topic: analytics-modelling/star-schema
+  language: sql
+  ask: "The report should show the stock at the end of November. The warehouse has room for 9,000 units, but the report says 240,000. Tap the line to repair."
+  code: |
+    -- fct_stock: one row per product and evening
+    select
+      p.category,
+      sum(f.units) as units,
+      sum(f.units * f.cost_cents) / 100.0 as euros
+    from fct_stock f
+    join dim_product p
+      on p.product_key = f.product_key
+    where f.day >= date '2026-11-01'
+      and f.day <  date '2026-12-01'
+    group by p.category
+    order by p.category;
+  bug: [9, 10]
+  why: "The table holds a picture of the stock for each evening. A tent that stays on the shelf for 30 days is in 30 pictures, and the sum counts it 30 times. Stock can be added over products, but not over days."
+  fix: "where f.day = date '2026-11-30'"
+  fine:
+    - line: 4
+      why: "Adding up products is fine, as long as all rows are from the same evening."
+    - line: 8
+      why: "Each stock row has one product key, and the key is unique in the dimension. So this join adds no rows."
+    - line: 5
+      why: "Here the cost is the cost of that evening, stored with the stock. The `.0` keeps the cents."
+
+- id: everybody-is-a-new-customer
+  topic: analytics-modelling/dbt-and-transformations
+  language: sql
+  ask: "After the full build, 30% of the orders were first orders. In every nightly run since then, nearly all new orders are. Tap a line of the part that is wrong."
+  code: |
+    {{ config(materialized='incremental',
+              unique_key='order_id') }}
+
+    with o as (
+      select * from {{ ref('stg_orders') }}
+      {% if is_incremental() %}
+      where loaded_at >= '{{ var("from_day") }}'
+      {% endif %}
+    )
+    select
+      order_id, customer_id, placed_at,
+      row_number() over (
+        partition by customer_id
+        order by placed_at, order_id
+      ) = 1 as is_first_order
+    from o
+  bug: [6, 7, 8, 12, 13, 14, 15]
+  why: "A window function sees only the rows that are left after the filter. In a nightly run that's one night, so each customer's first order of the night gets number 1. The first build has no filter. Number all orders first, then filter in the outer query."
+  fix: |-
+    with o as (
+      select *, row_number() over (
+        partition by customer_id
+        order by placed_at, order_id
+      ) = 1 as is_first_order
+      from {{ ref('stg_orders') }}
+    )
+    select
+      order_id, customer_id, placed_at,
+      is_first_order
+    from o
+    {% if is_incremental() %}
+    where loaded_at >= '{{ var("from_day") }}'
+    {% endif %}
+  fine:
+    - line: 2
+      why: "The key makes a rerun safe: an order that comes again replaces its row and isn't added a second time."
+    - line: 5
+      why: "The model may read all columns here, and at this point all orders are still there. The next lines take most of them away."
+
+- id: the-green-run-without-data
+  topic: pipelines/orchestration
+  language: python
+  ask: "On Tuesday `merge_orders` failed after its last retry. The run is green all the same, nobody was called, and the reports had old numbers. Tap the line that hides the failure."
+  code: |
+    @dag(schedule="0 3 * * *", start_date=START,
+         catchup=False, default_args={"retries": 2},
+         on_failure_callback=call_on_duty)
+    def load_orders():
+        @task
+        def copy_to_stage(ds=None):
+            run_sql("copy_to_stage.sql", day=ds)
+
+        @task
+        def merge_orders(ds=None):
+            run_sql("merge_orders.sql", day=ds)
+
+        @task(trigger_rule="all_done")
+        def drop_stage(ds=None):
+            run_sql("drop_stage.sql", day=ds)
+
+        copy_to_stage() >> merge_orders() >> drop_stage()
+  bug: 13
+  why: "Airflow takes the state of a run from its last tasks. The clean-up runs after any result and succeeds, so the run is a success. A task marked as teardown also cleans up after a failure, but doesn't count for the state of the run."
+  fix: "@teardown   # from airflow.sdk"
+  fine:
+    - line: 3
+      why: "The callback of the whole Dag is called when the run fails. It was never called because this run didn't fail."
+    - line: 2
+      why: "`catchup=False` only means that runs from the past aren't made up for. Two retries are fine, because both scripts work for one given day."
+    - line: 17
+      why: "The order is right. The clean-up must come last, because the merge reads the stage table."
+
+- id: deleted-customers-come-back
+  topic: pipelines/change-data-capture
+  language: sql
+  ask: "Customers who deleted their account are still in this view, with the last e-mail address. Tap the line to repair."
+  code: |
+    -- customer_changes: every change from the log,
+    -- lsn is the position in the log
+    create view customers_now as
+    with latest as (
+      select distinct on (id)
+        id, op, email, country
+      from customer_changes
+      where op <> 'delete'
+      order by id, lsn desc
+    )
+    select id, email, country
+    from latest;
+  bug: 8
+  why: "`where` works before `distinct on`. It takes the delete away, so the newest row that is left is the last update. First find the newest change of each customer, then throw it away if it's a delete."
+  fix: |-
+    -- the filter moves to the outer query:
+    select id, email, country
+    from latest
+    where op <> 'delete';
+  fine:
+    - line: 9
+      why: "`distinct on` keeps the first row for each id in this order, so that's the newest change."
+    - line: 5
+      why: "It returns one row for each `id`, not for each combination of the columns below it."
+    - line: 6
+      why: "`op` is needed, though the view doesn't show it: it tells whether the newest change is a delete."
+
+- id: a-city-called-de
+  topic: spark/how-spark-works
+  language: python
+  ask: "The part for the web has been right for years. Since the addresses from the app were added, the report has a city called `DE`, and no job has failed. Tap the line to repair."
+  code: |
+    def all_addresses(spark: SparkSession) -> DataFrame:
+        web = spark.table("web_addresses").select(
+            "customer_id", "city", "country")
+        app = spark.table("app_addresses").select(
+            "customer_id", "country", "city")
+        return (
+            web.union(app)
+            .where(F.col("city").isNotNull())
+            .dropDuplicates()
+        )
+  bug: [5, 7]
+  why: "`union` puts columns together by position and takes the names from the first table. Both columns are strings, so Spark sees no problem. `unionByName` compares the names, whatever their order."
+  fix: "web.unionByName(app)"
+  fine:
+    - line: 9
+      why: "`union` in Spark keeps repeated rows, like `union all` in SQL. This line removes rows that are equal in every column."
+    - line: 8
+      why: "It only takes out addresses without a city. It moves nothing from one column to another."
+    - line: 3
+      why: "Naming the columns is better than taking all of them. The names of the result come from here."
+
+- id: warned-and-never-tried-again
+  topic: streaming/delivery-guarantees-and-stream-design
+  language: python
+  ask: "The database was away for a minute. The log has 40 warnings, and exactly these 40 payments are missing for ever. Tap the line that loses them."
+  code: |
+    # auto-commit is off, and save() can be repeated
+    def run(consumer: Consumer, db: Connection):
+        consumer.subscribe(["payments"])
+        while True:
+            msg = consumer.poll(1.0)
+            if msg is None:
+                continue
+            if msg.error():
+                raise KafkaException(msg.error())
+            try:
+                save(db, json.loads(msg.value()))
+            except OperationalError:
+                log.warning("database away, try later")
+                continue
+            consumer.commit(msg, asynchronous=False)
+  bug: 14
+  why: "The next `poll` returns the next message, not the same one again. The first commit after that stores a higher position, and everything below it counts as done. Stop here, or `seek` back to this message."
+  fix: "raise  # restart, read from the last commit"
+  fine:
+    - line: 15
+      why: "The commit comes after the work. If the process dies between the two, the message comes again, and `save` can take that."
+    - line: 7
+      why: "`None` only means that nothing arrived within a second. No message is skipped here."
+    - line: 9
+      why: "On an error of the client itself, stopping is right. The restarted process goes on from the last commit."
+
+- id: four-million-small-files
+  topic: warehouses-and-lakes/files-and-parquet
+  language: sql
+  ask: "After three months, the folder holds millions of files with a few rows each, and a query over one week takes minutes before it reads any data. Tap the line to repair."
+  code: |
+    -- DuckDB, every night for the day before
+    copy (
+      select event_id, customer_id, name,
+             occurred_at, day
+      from staged_events
+      where day = date '2026-12-29'
+      order by customer_id, occurred_at
+    ) to 's3://tarn-lake/events' (
+      format parquet,
+      compression zstd,
+      partition_by (day, customer_id),
+      overwrite_or_ignore
+    );
+  bug: 11
+  why: "Each partition is a folder of its own with at least one file. With the customer in it, every active customer adds a file each night. Partition by the day, and let the sorted rows help searches by customer."
+  fix: "partition_by (day),"
+  fine:
+    - line: 7
+      why: "Sorting is the right place for the customer. Row groups then hold few customers each, and a reader can skip the others."
+    - line: 10
+      why: "Compression makes files smaller, but it doesn't make more of them. Every common reader knows zstd."
+    - line: 12
+      why: "It allows the export to write into a folder that already holds other days. Without it, DuckDB refuses on the second night."
+
+- id: the-missing-day-stays-silent
+  topic: quality-and-governance/data-quality-tests
+  language: sql
+  ask: "On 26 December nothing was loaded at all. This check runs every morning and gave no alert. Tap the line that kept it silent."
+  code: |
+    -- alert if a row comes back
+    with source as (
+      select day, sum(cents) as cents
+      from shop_payments group by day
+    ), target as (
+      select day, sum(cents) as cents
+      from fct_payments group by day
+    )
+    select s.day, s.cents, t.cents as loaded
+    from source s
+    left join target t on t.day = s.day
+    where s.day >= current_date - 7
+      and s.day < current_date
+      and s.cents <> t.cents;
+  bug: 14
+  why: "For a day without any load, `t.cents` is null. A comparison with null is unknown, so `where` drops the worst day of all. `is distinct from` treats null as a value that differs from every number."
+  fix: "and s.cents is distinct from t.cents;"
+  fine:
+    - line: 11
+      why: "The left join does keep the missing day, with nulls on the right. Without it, the day would be gone even before the filter."
+    - line: 13
+      why: "Today isn't loaded yet, so it would give a false alert every morning."
+    - line: 7
+      why: "Both sides are added up to one row per day before the join, so no payment can count twice."
+
+- id: last-years-events-cannot-be-read
+  topic: quality-and-governance/contracts-schemas-and-lineage
+  language: json
+  ask: "Version 2 of this Avro schema adds the last three fields and makes `cents` a `long`, it was an `int`. A consumer with version 2 stops at the first event of last year. Tap the line to repair."
+  code: |
+    {
+      "type": "record",
+      "name": "OrderPlaced",
+      "namespace": "com.example.tarn",
+      "fields": [
+        {"name": "order_id", "type": "string"},
+        {"name": "cents", "type": "long"},
+        {"name": "coupon", "default": null,
+         "type": ["null", "string"]},
+        {"name": "channel", "type": "string"},
+        {"name": "currency", "default": "EUR",
+         "type": "string"}
+      ]
+    }
+  bug: 10
+  why: "Old events have no `channel`. When a field is missing in the data, an Avro reader takes the default from its own schema, and without a default it gives up. Every field that you add needs one."
+  fix: |-
+    {"name": "channel", "default": "unknown",
+     "type": "string"},
+  fine:
+    - line: 7
+      why: "Avro lets a reader use `long` for data that was written as `int`. The other direction isn't allowed."
+    - line: 9
+      why: "`null` stands first in the list because the default is null. Many Avro tools expect the default to fit the first type."
+    - line: 11
+      why: "Old events have no currency either, but the default fills it in. It must be true for them: here all old prices were in euros."

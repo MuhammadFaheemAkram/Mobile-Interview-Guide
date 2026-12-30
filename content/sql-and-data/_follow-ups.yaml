@@ -1,0 +1,501 @@
+# Follow-up questions: what an interviewer asks next, in order. Each one is an existing question of this
+# track, copied word for word. See docs/content-guide.md#follow-up-questions.
+- advanced-sql/top-n-duplicates-and-latest-row: "How do you get the latest order of each customer?"
+  then:
+    - advanced-sql/top-n-duplicates-and-latest-row: "Compare ROW_NUMBER, DISTINCT ON and LATERAL for the latest row of each group."
+    - advanced-sql/top-n-duplicates-and-latest-row: "\"Customers whose latest order was cancelled\": how do you write it, and what is the common mistake?"
+    - advanced-sql/top-n-duplicates-and-latest-row: "The table has 2 billion rows and 50 million devices. You need the latest reading of each device every minute. What do you do?"
+- sql-foundations/joins: "customers has 8 rows and orders has 10. How many rows can customers left join orders on the customer id return?"
+  then:
+    - sql-foundations/joins: "What is the difference between an inner, a left and a full join?"
+    - sql-foundations/joins: "A revenue report became too high after somebody added the shipping table. How do you find out why?"
+    - sql-foundations/joins: "This join takes minutes on production. Both tables have indexes. What do you look at?"
+- inside-the-database/indexes-in-depth: "How do you decide the column order in a multi-column index?"
+  then:
+    - inside-the-database/indexes-in-depth: "Can Postgres use an index on (a, b) for a query that filters only by b?"
+    - inside-the-database/indexes-in-depth: "What does one more index cost?"
+    - inside-the-database/indexes-in-depth: "You inherit a 300 GB table with 14 indexes. Inserts are slow. What is your plan?"
+- pipelines/idempotent-loads-and-backfills: "What does it mean that a data load is idempotent, and why do you want it?"
+  then:
+    - pipelines/idempotent-loads-and-backfills: "A job deletes yesterday's rows and inserts them again. What can still go wrong?"
+    - pipelines/idempotent-loads-and-backfills: "When do you replace a partition, and when do you merge by key?"
+    - pipelines/idempotent-loads-and-backfills: "On Monday morning yesterday's revenue is exactly double. What do you do?"
+- advanced-sql/window-functions: "What is a window function, and how does it differ from GROUP BY?"
+  then:
+    - advanced-sql/window-functions: "Explain PARTITION BY, ORDER BY and the frame."
+    - advanced-sql/window-functions: "Why can't you use a window function in WHERE? What do you do instead?"
+    - advanced-sql/window-functions: "How does a window function perform on a large table?"
+- inside-the-database/transactions-and-isolation: "Two queries in one transaction return different totals although your code changed nothing. Explain it and fix it."
+  then:
+    - inside-the-database/transactions-and-isolation: "When exactly does a repeatable read transaction in Postgres fix its view of the data?"
+    - inside-the-database/transactions-and-isolation: "In read committed, your UPDATE waits for another transaction. What does it do when that one commits?"
+    - inside-the-database/transactions-and-isolation: "A finance export reads forty tables for three hours and must be consistent. How do you run it without hurting the shop?"
+- analytics-modelling/star-schema: "What does \"grain\" mean, and why do you decide it first?"
+  then:
+    - analytics-modelling/star-schema: "An order has a delivery fee, but your fact has one row per product. Where does the fee go?"
+    - design-cases/warehouse-for-an-online-shop: "What is one row in your main table for shop revenue, and why?"
+    - advanced-sql/big-queries-you-can-trust: "You join a customer table with \"one row per customer\" and it works. Why add a check?"
+- inside-the-database/reading-explain: "You get an unknown plan with 40 lines. What do you look at, in which order?"
+  then:
+    - inside-the-database/reading-explain: "A step says actual time=0.02..0.05 rows=3 loops=200000. How much time and how many rows is that?"
+    - inside-the-database/reading-explain: "What does \"Rows Removed by Filter\" tell you, and is a high number always bad?"
+    - inside-the-database/reading-explain: "The same query is slow, but EXPLAIN ANALYZE says it takes 9 ms. Where is the rest?"
+- sql-foundations/select-filter-and-null: "Two filters, status = 'active' and status <> 'active', return 700 and 250 rows. The table has 1,000. Explain."
+  then:
+    - sql-foundations/select-filter-and-null: "What does NULL mean, and how does it behave in a filter?"
+    - sql-foundations/select-filter-and-null: "How do you compare two columns that can both be null?"
+    - sql-foundations/select-filter-and-null: "When is a nullable column the right choice?"
+- design-cases/data-design-framework: "How do you spend the 45 minutes of a data platform design round?"
+  then:
+    - design-cases/data-design-framework: "How do you estimate volume and cost in the interview without knowing prices?"
+    - design-cases/data-design-framework: "What separates a senior from a staff answer in a data design round?"
+    - design-cases/data-design-framework: "How would you repair three months of wrong numbers in a report that people have already used?"
+- warehouses-and-lakes/rows-columns-and-analytics: "Why is a column store faster for analytics?"
+  then:
+    - warehouses-and-lakes/rows-columns-and-analytics: "How do dictionary and run-length encoding work?"
+    - warehouses-and-lakes/rows-columns-and-analytics: "When is a row store the better choice?"
+    - warehouses-and-lakes/rows-columns-and-analytics: "How do you prove to a sceptical team that a column store is worth it?"
+- analytics-modelling/slowly-changing-dimensions: "What is a slowly changing dimension? Explain types 1, 2 and 3."
+  then:
+    - analytics-modelling/slowly-changing-dimensions: "How does a fact row find the right version of a customer?"
+    - analytics-modelling/slowly-changing-dimensions: "When would you not use type 2?"
+    - analytics-modelling/slowly-changing-dimensions: "How do you test a type 2 table?"
+- streaming/delivery-guarantees-and-stream-design: "What do at most once, at least once and exactly once mean in messaging?"
+  then:
+    - streaming/delivery-guarantees-and-stream-design: "How do you make a consumer idempotent?"
+    - streaming/delivery-guarantees-and-stream-design: "What is a zombie consumer, and how do you protect data from it?"
+    - streaming/delivery-guarantees-and-stream-design: "How do you repair a month of wrong results from a streaming job?"
+- pipelines/ingestion-etl-and-elt: "An hourly job loads `where updated_at > max(updated_at)` and now and then a row is missing. Why?"
+  then:
+    - pipelines/ingestion-etl-and-elt: "How do you find rows that were deleted in the source?"
+    - pipelines/ingestion-etl-and-elt: "How do you know that yesterday's load is complete?"
+    - pipelines/ingestion-etl-and-elt: "The source team renames a column on Friday evening. What happens to your load?"
+- sql-foundations/grouping-and-aggregates: "The average per country is 200, 60 and 100. Is the overall average 120?"
+  then:
+    - sql-foundations/grouping-and-aggregates: "Weekly active users is lower than the sum of the daily numbers. A manager thinks it's a bug. What do you say?"
+    - sql-foundations/grouping-and-aggregates: "Average response time is 180 ms and users complain. What do you look at?"
+    - analytics-modelling/metrics-and-semantic-layers: "What are additive, semi-additive and non-additive measures?"
+- inside-the-database/mvcc-vacuum-and-bloat: "What happens on disk when you update one column of a row in Postgres?"
+  then:
+    - inside-the-database/mvcc-vacuum-and-bloat: "What is a HOT update, and how do you get more of them?"
+    - inside-the-database/mvcc-vacuum-and-bloat: "What is the difference between VACUUM, VACUUM FULL and ANALYZE?"
+    - inside-the-database/mvcc-vacuum-and-bloat: "How does MVCC in MySQL differ from Postgres, and when does it matter?"
+- data-modelling/entities-keys-and-relationships: "What is the difference between a natural key and a surrogate key, and which do you choose?"
+  then:
+    - data-modelling/entities-keys-and-relationships: "A table has an id column as its primary key, and it still fills up with duplicates. Why?"
+    - data-modelling/entities-keys-and-relationships: "bigint, UUIDv4 or UUIDv7: how do you decide?"
+    - running-a-database/safe-schema-changes: "A primary key of type int will run out in four months. What is your plan?"
+- streaming/kafka-for-data-engineers: "How does Kafka keep messages in order, and when does it not?"
+  then:
+    - streaming/kafka-for-data-engineers: "How many partitions do you give a new Kafka topic?"
+    - streaming/delivery-guarantees-and-stream-design: "Events for one order arrive in the wrong order. How do you handle it?"
+    - streaming/kafka-for-data-engineers: "What is a rebalance in Kafka, and why can it hurt?"
+- analytics-modelling/star-schema: "What is a star schema, and why would you build one?"
+  then:
+    - analytics-modelling/star-schema: "Why give a dimension its own key when the source already has an id?"
+    - analytics-modelling/star-schema: "Do foreign keys work in a warehouse? How do you keep facts and dimensions consistent?"
+    - analytics-modelling/star-schema: "You inherit 200 report tables, each built from raw data. How do you get to a shared model?"
+- running-a-database/finding-and-fixing-slow-queries: "The API became slow on Tuesday. How do you find out whether it's the database, and which query?"
+  then:
+    - running-a-database/finding-and-fixing-slow-queries: "Why sort pg_stat_statements by total time and not by mean?"
+    - running-a-database/finding-and-fixing-slow-queries: "What is missing from pg_stat_statements?"
+    - running-a-database/finding-and-fixing-slow-queries: "How do you prove that a fix worked?"
+- advanced-sql/big-queries-you-can-trust: "After somebody added a join, revenue went up by 8%. How do you find out why?"
+  then:
+    - advanced-sql/big-queries-you-can-trust: "Why is `sum(distinct amount)` dangerous?"
+    - advanced-sql/big-queries-you-can-trust: "What is the grain of a table, and why do you care?"
+    - advanced-sql/big-queries-you-can-trust: "You join a customer table with \"one row per customer\" and it works. Why add a check?"
+- spark/shuffles-joins-and-skew: "A Spark stage has 200 tasks. 199 finish in seconds, one runs for 40 minutes. What is happening and what do you do?"
+  then:
+    - spark/shuffles-joins-and-skew: "How does salting a skewed join key work in Spark, and what does it cost?"
+    - spark/shuffles-joins-and-skew: "Why can a left join be skewed by nulls while an inner join isn't?"
+    - spark/shuffles-joins-and-skew: "A Spark job waits for one slow task. How do you explain to a manager that a larger cluster won't help?"
+- inside-the-database/locks-and-deadlocks: "A migration adds one nullable column. In staging it took 5 ms, in production the site was down for four minutes. What happened?"
+  then:
+    - inside-the-database/locks-and-deadlocks: "Which locks does a plain UPDATE take, and what do they stop?"
+    - running-a-database/safe-schema-changes: "Which settings would you give the role that runs migrations?"
+    - running-a-database/safe-schema-changes: "How do you make safe schema changes a habit in a team with 30 developers?"
+- sql-foundations/joins: "How do you find rows in one table that have no match in another?"
+  then:
+    - sql-foundations/subqueries-ctes-and-set-operations: "exists or in: which one do you use?"
+    - sql-foundations/joins: "When do you use exists and when a join?"
+    - sql-foundations/subqueries-ctes-and-set-operations: "What do intersect and except do, and how do they treat nulls and repeats?"
+- quality-and-governance/data-quality-tests: "How do you make sure that the data in a warehouse is correct?"
+  then:
+    - quality-and-governance/data-quality-tests: "Which tests would you add first to an orders table?"
+    - quality-and-governance/data-quality-tests: "How do you find out that rows are missing in the warehouse?"
+    - quality-and-governance/data-quality-tests: "Your team has 900 data tests, and 60 of them are yellow every morning. What do you do?"
+- advanced-sql/gaps-islands-and-sessions: "Find each user's longest streak of daily logins. How do you do it?"
+  then:
+    - advanced-sql/gaps-islands-and-sessions: "How do you build sessions from raw events in SQL?"
+    - advanced-sql/gaps-islands-and-sessions: "In an interview you get \"find users active on 3 consecutive days\". Write it down fast. What is the shortest correct way?"
+    - advanced-sql/gaps-islands-and-sessions: "How does this pattern perform on a billion events?"
+- warehouses-and-lakes/files-and-parquet: "What is the small files problem, and how do you solve it?"
+  then:
+    - spark/spark-in-production: "Why does a Spark job write thousands of small files, and how do you fix it?"
+    - warehouses-and-lakes/files-and-parquet: "How large should Parquet files and row groups be?"
+    - warehouses-and-lakes/files-and-parquet: "Your lake has 40 million files, and queries take minutes before they start. What do you do?"
+- pipelines/change-data-capture: "What is change data capture, and when is it worth its cost?"
+  then:
+    - pipelines/change-data-capture: "How does log-based CDC work in Postgres?"
+    - pipelines/change-data-capture: "Is Debezium exactly once?"
+    - pipelines/change-data-capture: "How do you handle deletes from CDC in the warehouse?"
+- data-modelling/normalisation-and-when-to-break-it: "When would you denormalise a table?"
+  then:
+    - data-modelling/normalisation-and-when-to-break-it: "Materialised view, summary table or trigger: how do you choose?"
+    - data-modelling/normalisation-and-when-to-break-it: "A trigger recalculates an order's total from its lines after every insert. Under load, some totals are too low. How can that happen?"
+    - data-modelling/normalisation-and-when-to-break-it: "Finance reports that order totals and order lines differ for 1,900 orders of the last year. Walk me through what you do."
+- inside-the-database/how-a-query-runs: "Explain nested loop, hash join and merge join, and when each one wins."
+  then:
+    - inside-the-database/how-a-query-runs: "Does the order of tables in my JOIN matter for performance?"
+    - inside-the-database/how-a-query-runs: "How does the planner estimate how many rows a filter will return?"
+    - inside-the-database/reading-explain: "A team disables nested loops globally because one report had a bad plan. What do you tell them?"
+- sql-foundations/changing-data: "What is an upsert, and why isn't \"select, then insert or update\" enough?"
+  then:
+    - sql-foundations/changing-data: "on conflict or merge: when do you use which?"
+    - sql-foundations/changing-data: "Your upsert processes events from a queue. Sometimes an old value comes back. What happened?"
+    - sql-foundations/changing-data: "A script failed with a network error in the middle of an update. Do you run it again?"
+- analytics-modelling/dbt-and-transformations: "When do you make a model incremental, and what can go wrong?"
+  then:
+    - analytics-modelling/dbt-and-transformations: "What does dbt do, and what doesn't it do?"
+    - analytics-modelling/dbt-and-transformations: "Our dbt job takes three hours and the bill has doubled. Where do you start?"
+    - analytics-modelling/dbt-and-transformations: "An analyst merged a change, and last year's revenue in the reports moved by 3 percent. How do you react, and what do you change afterwards?"
+- running-a-database/replication-backups-and-failover: "What is the difference between a replica and a backup?"
+  then:
+    - running-a-database/replication-backups-and-failover: "Someone dropped a table in production ten minutes ago. What do you do?"
+    - running-a-database/replication-backups-and-failover: "How do you find out your real RPO and RTO for the database?"
+    - running-a-database/replication-backups-and-failover: "The team wants to save money: \"The replica does nothing, let's drop it. We have backups.\" How do you answer?"
+- sql-foundations/dates-text-and-json: "How do you select all rows of last month?"
+  then:
+    - sql-foundations/dates-text-and-json: "What is the difference between timestamp and timestamptz in Postgres?"
+    - sql-foundations/dates-text-and-json: "Users in 30 countries. The product manager asks for \"active users per day\". What do you ask back?"
+    - sql-foundations/dates-text-and-json: "A report with one value per hour shows 23 values for a day in spring and 25 for a day in autumn. Is it a bug?"
+- warehouses-and-lakes/warehouse-engines: "What does separation of storage and compute mean, and what does it give you?"
+  then:
+    - warehouses-and-lakes/warehouse-engines: "How do you isolate teams from each other in one warehouse?"
+    - warehouses-and-lakes/warehouse-engines: "Users say the warehouse is slow every morning at nine. How do you approach it?"
+    - warehouses-and-lakes/cost-and-performance: "Is it better to run a job on a small cluster for an hour or on a large one for fifteen minutes?"
+- quality-and-governance/when-a-pipeline-fails: "The CEO says that the revenue on the dashboard is wrong. What do you do?"
+  then:
+    - quality-and-governance/contracts-schemas-and-lineage: "A dashboard shows a wrong number. How do you find the place where it went wrong?"
+    - quality-and-governance/when-a-pipeline-fails: "A wrong number was used for three weeks before somebody noticed. What do you do?"
+    - quality-and-governance/when-a-pipeline-fails: "Which mistakes happen most often during the repair itself?"
+- streaming/event-time-windows-and-watermarks: "Explain a watermark with a simple example."
+  then:
+    - streaming/event-time-windows-and-watermarks: "In Spark or Flink, what happens to events that arrive later than the watermark allows?"
+    - streaming/event-time-windows-and-watermarks: "How do you choose the watermark delay for a streaming job?"
+    - streaming/event-time-windows-and-watermarks: "A phone with a wrong clock sends events from the future. What does it do to a streaming job, and how do you protect it?"
+- pipelines/orchestration: "A daily job must load the data of 10 April. When does it run, and which date does it get?"
+  then:
+    - pipelines/idempotent-loads-and-backfills: "Why should a job never compute \"yesterday\" by itself?"
+    - pipelines/orchestration: "How do you make retries safe, and how many do you set?"
+    - pipelines/orchestration: "The upstream table is late today. How should your pipeline behave?"
+- warehouses-and-lakes/open-table-formats: "What problem does a table format such as Iceberg solve?"
+  then:
+    - warehouses-and-lakes/open-table-formats: "How can a commit be atomic on object storage?"
+    - warehouses-and-lakes/open-table-formats: "Copy-on-write or merge-on-read: how do you decide?"
+    - warehouses-and-lakes/open-table-formats: "Queries on an Iceberg table became slow over three months, with the same amount of data. What do you check?"
+- warehouses-and-lakes/cost-and-performance: "The warehouse bill doubled last month. What do you do?"
+  then:
+    - warehouses-and-lakes/cost-and-performance: "How do you make a slow warehouse query faster?"
+    - warehouses-and-lakes/cost-and-performance: "How do you give 50 analysts freedom without getting a surprise on the bill?"
+    - warehouses-and-lakes/cost-and-performance: "Management wants 40 percent off the data platform cost in one quarter. What is your plan?"
+- running-a-database/safe-schema-changes: "How do you add a required column to a table with 200 million rows without downtime?"
+  then:
+    - running-a-database/safe-schema-changes: "What does NOT VALID do, and what does it not do?"
+    - running-a-database/safe-schema-changes: "How do you backfill 500 million rows without hurting production?"
+    - running-a-database/safe-schema-changes: "Why can one ADD COLUMN take 2 ms and another one take minutes on the same table?"
+- advanced-sql/window-functions: "What is the difference between ROW_NUMBER, RANK and DENSE_RANK?"
+  then:
+    - advanced-sql/top-n-duplicates-and-latest-row: "Return the three best-selling products of each category. What do you ask first?"
+    - advanced-sql/top-n-duplicates-and-latest-row: "Why can the same \"top 10\" query return different rows on two runs, with no change in the data?"
+- spark/shuffles-joins-and-skew: "What is a shuffle in Spark, and why is it expensive?"
+  then:
+    - spark/how-spark-works: "What is the difference between a narrow and a wide transformation?"
+    - spark/shuffles-joins-and-skew: "What is spill in Spark, and is it always bad?"
+    - spark/shuffles-joins-and-skew: "What does adaptive query execution do in Spark?"
+- inside-the-database/transactions-and-isolation: "Give an example of write skew and three ways to stop it."
+  then:
+    - inside-the-database/transactions-and-isolation: "What is the difference between a non-repeatable read and a phantom?"
+    - inside-the-database/transactions-and-isolation: "How does serializable work in Postgres, and how is that different from MySQL?"
+    - inside-the-database/transactions-and-isolation: "Your team argues about making serializable the default. What would you decide, and how?"
+- pipelines/idempotent-loads-and-backfills: "How do you deal with data that arrives late?"
+  then:
+    - analytics-modelling/slowly-changing-dimensions: "A customer's change of address arrives two weeks late. What happens in a type 2 table?"
+    - pipelines/idempotent-loads-and-backfills: "What is the difference between a retry, a rerun and a backfill?"
+    - pipelines/idempotent-loads-and-backfills: "A backfill changed the numbers of a closed quarter. Finance is angry. What went wrong, and what do you change?"
+- inside-the-database/reading-explain: "Estimated rows 50, actual rows 80,000. What could cause it, and what do you do?"
+  then:
+    - inside-the-database/reading-explain: "When would you use CREATE STATISTICS?"
+    - inside-the-database/how-a-query-runs: "A report over newly imported data runs for hours, and next morning it takes a second. What happened?"
+    - inside-the-database/reading-explain: "The nightly job ran 6 hours instead of 20 minutes, and it's finished now. How do you find out why, from the plan's side?"
+- streaming/kafka-for-data-engineers: "What is a consumer group in Kafka, and what happens with more consumers than partitions?"
+  then:
+    - streaming/kafka-for-data-engineers: "What is consumer lag in Kafka, and how do you alert on it?"
+    - streaming/kafka-for-data-engineers: "What is a rebalance in Kafka, and why can it hurt?"
+    - streaming/kafka-for-data-engineers: "How is a Kafka topic different from a queue?"
+- sql-foundations/select-filter-and-null: "In which order is a select statement evaluated?"
+  then:
+    - sql-foundations/grouping-and-aggregates: "What is the difference between where and having?"
+    - advanced-sql/window-functions: "Why can't you use a window function in WHERE? What do you do instead?"
+    - sql-foundations/joins: "A colleague puts all conditions in the on clause of an inner join, another puts all of them in where. Who is right?"
+- design-cases/data-design-framework: "What do you ask first when someone says \"we need a data platform\"?"
+  then:
+    - start-here/how-to-use-this-guide: "You're the first data person in a company with 50 people. What do you do in the first month?"
+    - design-cases/data-design-framework: "Do you need separate raw, clean and reporting layers for a small company?"
+    - warehouses-and-lakes/rows-columns-and-analytics: "The company wants \"real-time analytics\". How do you decide on the architecture?"
+- advanced-sql/top-n-duplicates-and-latest-row: "How do you delete duplicates and keep one row, safely, in production?"
+  then:
+    - advanced-sql/top-n-duplicates-and-latest-row: "How do you find duplicates in a table?"
+    - advanced-sql/top-n-duplicates-and-latest-row: "A feed delivers the same event several times. Where do you remove the duplicates?"
+    - advanced-sql/top-n-duplicates-and-latest-row: "When is it wrong to deduplicate?"
+- analytics-modelling/slowly-changing-dimensions: "How does a fact row find the right version of a customer?"
+  then:
+    - data-modelling/history-and-time: "How do you join orders to a price history without counting an order twice?"
+    - analytics-modelling/star-schema: "What do you do when a fact arrives before its dimension row?"
+    - analytics-modelling/slowly-changing-dimensions: "What is type 6, and when is it worth it?"
+- inside-the-database/indexes-in-depth: "What is a covering index, and why might it not help on a busy table?"
+  then:
+    - inside-the-database/indexes-in-depth: "When do you use a partial index, and what can stop the planner from using it?"
+    - inside-the-database/how-a-query-runs: "How many buffers would you accept for a query on a hot endpoint, and why do you think in buffers?"
+    - inside-the-database/mvcc-vacuum-and-bloat: "What is a HOT update, and how do you get more of them?"
+- inside-the-database/mvcc-vacuum-and-bloat: "Why can one forgotten transaction make a whole database slow?"
+  then:
+    - inside-the-database/mvcc-vacuum-and-bloat: "How do you measure bloat, and when do you act?"
+    - inside-the-database/mvcc-vacuum-and-bloat: "Explain transaction ID wraparound to a colleague who has never heard of it."
+    - inside-the-database/mvcc-vacuum-and-bloat: "A job queue table has 200 ready rows and gets slower every hour. How do you go about it?"
+- data-modelling/constraints-and-types: "The API validates all input. Why do you still want constraints in the database?"
+  then:
+    - data-modelling/constraints-and-types: "You add a constraint to a table with 200 million rows, and you suspect that some old rows break it. How do you go about it?"
+    - data-modelling/constraints-and-types: "How do you make emails unique without case, and what else do you think about?"
+    - data-modelling/constraints-and-types: "Your team argues: \"Constraints slow down writes and make deployments harder. Let's keep all rules in the services.\" What is your position?"
+- sql-foundations/subqueries-ctes-and-set-operations: "What is the difference between a CTE, a subquery and a temporary table?"
+  then:
+    - sql-foundations/subqueries-ctes-and-set-operations: "A query with six CTEs is slow. How do you approach it?"
+    - sql-foundations/subqueries-ctes-and-set-operations: "When is a query so complex that it should be split?"
+    - advanced-sql/big-queries-you-can-trust: "How do you split a query that has grown to 300 lines?"
+- streaming/delivery-guarantees-and-stream-design: "When would you choose a stream over a batch job?"
+  then:
+    - streaming/event-time-windows-and-watermarks: "When is a stream processor too much, and what do you do instead?"
+    - streaming/delivery-guarantees-and-stream-design: "Your team has the same revenue rule in a stream and in a batch job, and they differ. What do you change?"
+    - streaming/event-time-windows-and-watermarks: "The product owner wants the live dashboard and the monthly report to show exactly the same numbers. What do you answer?"
+- running-a-database/choosing-a-database: "When does one Postgres server stop being enough?"
+  then:
+    - running-a-database/partitioning-and-sharding: "How do you choose a shard key for a business application?"
+    - running-a-database/partitioning-and-sharding: "(Senior) The team proposes sharding because the main database is at 80 percent CPU. How do you respond?"
+    - running-a-database/choosing-a-database: "Why would you add a search engine such as Elasticsearch if Postgres has full-text search?"
+- pipelines/change-data-capture: "What is a replication slot, and why can it bring down the database?"
+  then:
+    - pipelines/change-data-capture: "The CDC pipeline was down for two days, and the slot is lost. How do you recover?"
+    - running-a-database/replication-backups-and-failover: "The disk of the primary fills up, and it's the pg_wal folder. What are the likely reasons, and what do you do?"
+    - pipelines/change-data-capture: "Would you put CDC on the production database of a payment company?"
+- inside-the-database/locks-and-deadlocks: "How do you build a job queue in Postgres so that no job goes to two workers?"
+  then:
+    - inside-the-database/locks-and-deadlocks: "When is a table with SKIP LOCKED enough, and when do you want a real message broker?"
+    - inside-the-database/locks-and-deadlocks: "When do you use an advisory lock, and what can go wrong with it?"
+    - inside-the-database/mvcc-vacuum-and-bloat: "A job queue table has 200 ready rows and gets slower every hour. How do you go about it?"
+- advanced-sql/window-functions: "How do you calculate a running total, and what happens with ties?"
+  then:
+    - advanced-sql/window-functions: "Compare ROWS, RANGE and GROUPS in a frame."
+    - advanced-sql/window-functions: "Would you calculate a running balance in SQL each time, or store it?"
+    - advanced-sql/window-functions: "How do you fill missing values with the last known value?"
+- analytics-modelling/star-schema: "Star schema or one big table: which would you choose?"
+  then:
+    - data-modelling/normalisation-and-when-to-break-it: "In an analytics warehouse, wide tables with repeated values are normal. Does that contradict what you do in the application's database?"
+    - analytics-modelling/metrics-and-semantic-layers: "What is a semantic layer, and what does it add over a set of clean tables?"
+    - analytics-modelling/star-schema: "Do foreign keys work in a warehouse? How do you keep facts and dimensions consistent?"
+- warehouses-and-lakes/files-and-parquet: "A query on a 200 GB Parquet table reads everything, although it filters on one day. What could be the reason?"
+  then:
+    - warehouses-and-lakes/files-and-parquet: "Describe the structure of a Parquet file."
+    - warehouses-and-lakes/files-and-parquet: "How do you choose the partitioning of a data lake table?"
+    - warehouses-and-lakes/cost-and-performance: "How do you choose a clustering key?"
+- quality-and-governance/when-a-pipeline-fails: "How can a pipeline be green and the data still wrong?"
+  then:
+    - quality-and-governance/when-a-pipeline-fails: "How do you measure freshness?"
+    - quality-and-governance/when-a-pipeline-fails: "How would you set up alerts on data volume without many false alarms?"
+    - quality-and-governance/when-a-pipeline-fails: "What is the difference between SLI, SLO and SLA for data?"
+- pipelines/idempotent-loads-and-backfills: "How do you backfill two years of a daily table that people look at every morning?"
+  then:
+    - pipelines/idempotent-loads-and-backfills: "Would you rebuild a whole table every night to avoid all these questions?"
+    - design-cases/warehouse-for-an-online-shop: "A closed month shows a different revenue today than on the day it was closed. What can cause that?"
+    - pipelines/idempotent-loads-and-backfills: "On Monday morning yesterday's revenue is exactly double. What do you do?"
+- running-a-database/partitioning-and-sharding: "What is table partitioning, and what do you gain from it?"
+  then:
+    - running-a-database/partitioning-and-sharding: "A query filters by date, but the plan reads every partition. What do you check?"
+    - running-a-database/partitioning-and-sharding: "Why must a unique key on a partitioned Postgres table contain the partition key?"
+    - running-a-database/partitioning-and-sharding: "How do you delete data older than 90 days from a table that gets 50 million rows a day?"
+- quality-and-governance/privacy-and-access-in-data: "How do you delete one user from a data lake?"
+  then:
+    - quality-and-governance/privacy-and-access-in-data: "A deletion worked, and two weeks later the person is back in the warehouse. How can that happen?"
+    - quality-and-governance/privacy-and-access-in-data: "What does \"deleted\" mean in a cloud warehouse?"
+    - quality-and-governance/privacy-and-access-in-data: "Is a hashed e-mail address still personal data?"
+- inside-the-database/transactions-and-isolation: "The connection breaks while your service waits for the answer to COMMIT. Was the order stored?"
+  then:
+    - sql-foundations/changing-data: "A script failed with a network error in the middle of an update. Do you run it again?"
+    - inside-the-database/transactions-and-isolation: "The log of your service says \"commit ok\", but the rows are missing. How can that be?"
+    - streaming/delivery-guarantees-and-stream-design: "How do you make a consumer idempotent?"
+- streaming/delivery-guarantees-and-stream-design: "Kafka supports exactly once. Why can your database still have duplicates?"
+  then:
+    - streaming/delivery-guarantees-and-stream-design: "How does storing the offset in the target database give exactly-once results?"
+    - streaming/delivery-guarantees-and-stream-design: "How do you make a consumer idempotent?"
+    - streaming/kafka-for-data-engineers: "Which Kafka settings do you check to make sure no message is lost?"
+- pipelines/ingestion-etl-and-elt: "When is a full load better than an incremental one?"
+  then:
+    - pipelines/ingestion-etl-and-elt: "How does an incremental load with a watermark work?"
+    - design-cases/warehouse-for-an-online-shop: "When does a full nightly copy stop being a good idea?"
+    - pipelines/ingestion-etl-and-elt: "The daily full load of the largest table now takes five hours and slows down the shop. What do you do this week, and what next quarter?"
+- quality-and-governance/contracts-schemas-and-lineage: "The app team renames a column, and your pipeline fails at night. What do you do now, and what do you change for the future?"
+  then:
+    - quality-and-governance/contracts-schemas-and-lineage: "What is a data contract?"
+    - quality-and-governance/contracts-schemas-and-lineage: "Which schema changes are safe for the readers, and which aren't?"
+    - quality-and-governance/contracts-schemas-and-lineage: "How do you introduce contracts in a company where the app teams have never heard of them?"
+- data-modelling/constraints-and-types: "How do you prevent two bookings of the same room from overlapping?"
+  then:
+    - data-modelling/constraints-and-types: "A product owner wants \"at most eight people per course\". How do you enforce it when two people book the last place at the same moment?"
+    - sql-foundations/changing-data: "Two customers buy the last item at the same time. How do you prevent a negative stock?"
+    - inside-the-database/locks-and-deadlocks: "SELECT FOR UPDATE finds no row. Is anything locked?"
+- sql-foundations/grouping-and-aggregates: "Explain count(*), count(column) and count(distinct column)."
+  then:
+    - sql-foundations/grouping-and-aggregates: "How do you show groups with a count of zero?"
+    - sql-foundations/grouping-and-aggregates: "What does sum return if no row matches?"
+    - sql-foundations/grouping-and-aggregates: "How do you count several conditions in one query?"
+- running-a-database/finding-and-fixing-slow-queries: "A query takes 0.5 ms in psql, and 300 ms in the application. Same SQL, same database. What could it be?"
+  then:
+    - inside-the-database/how-a-query-runs: "Two customers call the same endpoint. For one it takes 5 ms, for the other 3 seconds. The SQL is the same. Why?"
+    - running-a-database/finding-and-fixing-slow-queries: "How do you use auto_explain in production without hurting the server?"
+    - running-a-database/finding-and-fixing-slow-queries: "How do you recognise an N+1 from the database's side only, without the code?"
+- warehouses-and-lakes/warehouse-engines: "Compare how Snowflake and BigQuery charge for compute, and what that means for your team."
+  then:
+    - warehouses-and-lakes/cost-and-performance: "When is a flat capacity price better than paying per query?"
+    - warehouses-and-lakes/warehouse-engines: "How would you run a fair comparison between two warehouses?"
+    - warehouses-and-lakes/warehouse-engines: "A startup with 50 GB of data asks you which warehouse to buy. What do you answer?"
+- analytics-modelling/metrics-and-semantic-layers: "Two dashboards show different revenue for the same month. How do you handle it?"
+  then:
+    - analytics-modelling/metrics-and-semantic-layers: "Who should own a metric, the data team or the business?"
+    - analytics-modelling/metrics-and-semantic-layers: "How do you change the definition of a metric that management looks at every week?"
+    - analytics-modelling/metrics-and-semantic-layers: "The sales dashboard and the finance report never match exactly. Is that a problem?"
+- spark/shuffles-joins-and-skew: "Which join methods does Spark have, and how does it choose?"
+  then:
+    - spark/shuffles-joins-and-skew: "When does a broadcast join fail or make things worse?"
+    - spark/shuffles-joins-and-skew: "A Spark job with a broadcast hint worked for a year and now crashes with out of memory. How do you handle the incident and what do you change?"
+    - spark/shuffles-joins-and-skew: "How does salting a skewed join key work in Spark, and what does it cost?"
+- problem-solving/sql-problems-warm-up: "How do you start when an interviewer gives you two tables and a question for a live SQL round?"
+  then:
+    - problem-solving/sql-problems-warm-up: "Which rows do you add to test an SQL query?"
+    - start-here/how-to-use-this-guide: "You're stuck in the middle of a live SQL round. What do you do?"
+    - problem-solving/sql-problems-warm-up: "Your query is right on ten rows. The interviewer says: \"The table has two billion.\" What do you say?"
+- inside-the-database/locks-and-deadlocks: "It is 3 am, the API answers with timeouts, and the database has almost no CPU load. What do you do?"
+  then:
+    - inside-the-database/locks-and-deadlocks: "A deadlock report shows two sessions with the same UPDATE on the same table. How can that be?"
+    - inside-the-database/locks-and-deadlocks: "Since the last release you have 300 deadlocks a day instead of two. How do you find the reason?"
+    - inside-the-database/locks-and-deadlocks: "Someone locks a customer with SELECT FOR UPDATE, and suddenly new orders for that customer hang. Why?"
+- running-a-database/replication-backups-and-failover: "Your primary dies. Which data do you lose?"
+  then:
+    - running-a-database/replication-backups-and-failover: "When do you use synchronous replication, and what is the catch?"
+    - running-a-database/replication-backups-and-failover: "How do you measure replication lag properly?"
+    - running-a-database/replication-backups-and-failover: "It's 3 am. The primary doesn't answer, there's one replica, and no automatic failover. What do you do?"
+- analytics-modelling/slowly-changing-dimensions: "A customer's change of address arrives two weeks late. What happens in a type 2 table?"
+  then:
+    - analytics-modelling/slowly-changing-dimensions: "Write the logic to load a type 2 dimension. Why is a single MERGE awkward?"
+    - analytics-modelling/slowly-changing-dimensions: "The finance team says last quarter's numbers changed, and nobody touched the orders. Where do you look?"
+    - analytics-modelling/slowly-changing-dimensions: "Your customer dimension has 80 million customers and the nightly type 2 load takes four hours. What do you do?"
+- quality-and-governance/data-quality-tests: "A uniqueness test fails at five in the morning. What should the pipeline do?"
+  then:
+    - quality-and-governance/data-quality-tests: "What does \"write, audit, publish\" mean?"
+    - quality-and-governance/data-quality-tests: "What is a quarantine table, and what can go wrong with it?"
+    - quality-and-governance/data-quality-tests: "What is the difference between a unit test and a data test?"
+- streaming/kafka-for-data-engineers: "A Kafka consumer is stuck on one message that always fails. What do you do at 3 am, and what do you build afterwards?"
+  then:
+    - streaming/kafka-for-data-engineers: "What do backward and forward compatible mean for event schemas?"
+    - streaming/kafka-for-data-engineers: "What is consumer lag in Kafka, and how do you alert on it?"
+    - quality-and-governance/when-a-pipeline-fails: "How do you decide which data problems wake somebody at night?"
+- design-cases/product-analytics-for-a-mobile-app: "Events can arrive twice and up to seven days late. How do you load them?"
+  then:
+    - design-cases/product-analytics-for-a-mobile-app: "Why does the last day in an app analytics chart always look lower, and what do you do about it?"
+    - design-cases/product-analytics-for-a-mobile-app: "How do you count daily, weekly and monthly active users without reading billions of events?"
+    - design-cases/product-analytics-for-a-mobile-app: "A developer renamed an analytics event in the last release. How do you notice, and how do you repair the data?"
+- advanced-sql/gaps-islands-and-sessions: "How do you calculate cohort retention, and what makes the numbers misleading?"
+  then:
+    - advanced-sql/gaps-islands-and-sessions: "How do you write a funnel in SQL so that the order of steps is respected?"
+    - problem-solving/sql-problems-hard: "Marketing says retention is 42 %, the product team says 31 %. Both have a query. What do you do?"
+    - analytics-modelling/metrics-and-semantic-layers: "How would you define \"active user\" for a mobile app?"
+- data-modelling/entities-keys-and-relationships: "How do you model a many-to-many relationship, and what do people forget?"
+  then:
+    - data-modelling/entities-keys-and-relationships: "When is one-to-one right, and how do you build it?"
+    - data-modelling/entities-keys-and-relationships: "Which behaviour on delete do you give a foreign key?"
+    - data-modelling/entities-keys-and-relationships: "The product owner says \"a user belongs to one company, always\". Do you add company_id to users?"
+- data-modelling/normalisation-and-when-to-break-it: "Is storing the unit price in the order line a violation of normalisation?"
+  then:
+    - data-modelling/normalisation-and-when-to-break-it: "What are first, second and third normal form, each with an example of the damage?"
+    - data-modelling/normalisation-and-when-to-break-it: "A pull request adds comment_count to posts. What do you ask in the review?"
+    - data-modelling/history-and-time: "How would you store the prices of a product so that you can answer \"what did it cost on 12 March\"?"
+- data-modelling/history-and-time: "Would you add deleted_at to every table by default?"
+  then:
+    - data-modelling/history-and-time: "How do you build \"undo\" for a delete in an app, without soft delete on every table?"
+    - data-modelling/history-and-time: "A user asks for erasure of their personal data. Your tables have full history. How did you design for that?"
+    - data-modelling/history-and-time: "What is the difference between valid time and system time?"
+- running-a-database/safe-schema-changes: "How do you remove a column safely?"
+  then:
+    - running-a-database/safe-schema-changes: "It's the middle of a release. The migration is through, and the new code has a serious bug. What do you do?"
+    - quality-and-governance/contracts-schemas-and-lineage: "How would you remove a column that other teams use?"
+    - running-a-database/safe-schema-changes: "A primary key of type int will run out in four months. What is your plan?"
+- inside-the-database/indexes-in-depth: "B-tree, GIN, BRIN: how do you choose?"
+  then:
+    - inside-the-database/indexes-in-depth: "How does a B-tree index find a row among 100 million?"
+    - sql-foundations/dates-text-and-json: "How do you index a jsonb column?"
+    - inside-the-database/indexes-in-depth: "Product wants a search box: any part of name, e-mail or phone, on 50 million customers. Would you use Postgres?"
+- inside-the-database/reading-explain: "A query with ORDER BY and LIMIT 10 got slower after you added an index on the sort column. How can that be?"
+  then:
+    - inside-the-database/how-a-query-runs: "Why can a query with LIMIT 10 be fast with a sequential scan, and what can go wrong?"
+    - running-a-database/finding-and-fixing-slow-queries: "Why is OFFSET slow for deep pages, and what do you use instead?"
+    - inside-the-database/indexes-in-depth: "A colleague added an index, and the query still doesn't use it. How do you find out why?"
+- spark/how-spark-works: "When would you not use Spark?"
+  then:
+    - pipelines/python-for-data: "When do you stop using one machine and move to Spark?"
+    - spark/how-spark-works: "Your team wants to rewrite its nightly Postgres and pandas jobs in Spark \"to be ready for growth\". What do you say?"
+    - spark/how-spark-works: "In Spark, what happens between calling filter and join and calling count?"
+- pipelines/ingestion-etl-and-elt: "How do you find rows that were deleted in the source?"
+  then:
+    - analytics-modelling/slowly-changing-dimensions: "How do you handle deleted customers?"
+    - problem-solving/modelling-and-pipeline-exercises: "A supplier's database has a stock table with 4 million rows and no updated_at column. You need the changes each night, and you may only read. What do you do?"
+    - pipelines/ingestion-etl-and-elt: "Why does paging with offset lose or repeat records?"
+- analytics-modelling/star-schema: "What kinds of fact table do you know?"
+  then:
+    - analytics-modelling/star-schema: "How would you report sales and refunds side by side by country?"
+    - analytics-modelling/metrics-and-semantic-layers: "What are additive, semi-additive and non-additive measures?"
+    - analytics-modelling/star-schema: "An order has a delivery fee, but your fact has one row per product. Where does the fee go?"
+- analytics-modelling/dbt-and-transformations: "How would you structure a new dbt project?"
+  then:
+    - analytics-modelling/dbt-and-transformations: "A test fails at 5 a.m. in production. What should happen?"
+    - analytics-modelling/dbt-and-transformations: "How do you set up CI for a dbt project with 600 models?"
+    - analytics-modelling/dbt-and-transformations: "How do snapshots work, and what are their limits?"
+- warehouses-and-lakes/rows-columns-and-analytics: "A report in Postgres takes 40 seconds. Walk me through what you do."
+  then:
+    - warehouses-and-lakes/rows-columns-and-analytics: "Can Postgres itself become a column store?"
+    - warehouses-and-lakes/rows-columns-and-analytics: "Two engines give different sums for the same query. How do you find out why?"
+    - senior-and-behavioural/senior-data-questions: "Is it a problem if analysts run their queries on the production database?"
+- running-a-database/access-roles-and-row-level-security: "What does row-level security do, and how does the database know who is asking?"
+  then:
+    - running-a-database/access-roles-and-row-level-security: "In which cases does Postgres not apply a row-level security policy?"
+    - running-a-database/access-roles-and-row-level-security: "Your application uses a connection pool and tells Postgres the current user with a session variable. What can go wrong?"
+    - running-a-database/access-roles-and-row-level-security: "A page became very slow after row-level security was switched on. How do you find out why?"
+- advanced-sql/big-queries-you-can-trust: "How do you convince yourself and others that a number is right?"
+  then:
+    - advanced-sql/big-queries-you-can-trust: "How do you test SQL?"
+    - advanced-sql/big-queries-you-can-trust: "How do you review a 120-line query from a colleague?"
+    - advanced-sql/big-queries-you-can-trust: "Finance says revenue for March is 84,800, your dashboard says 114,700. What do you do?"
+- advanced-sql/recursive-queries-and-pivots: "Given employees(id, name, manager_id), return everybody below a given manager with their level."
+  then:
+    - advanced-sql/recursive-queries-and-pivots: "How do you stop a recursive query from running forever?"
+    - data-modelling/trees-tags-and-flexible-data: "How do you store a category tree in a relational database?"
+    - advanced-sql/recursive-queries-and-pivots: "When is a recursive query the wrong tool for a tree?"
+- data-modelling/trees-tags-and-flexible-data: "When is JSONB the right choice, and how do you keep it under control?"
+  then:
+    - data-modelling/trees-tags-and-flexible-data: "EAV, JSONB or columns for product attributes that differ by category?"
+    - sql-foundations/dates-text-and-json: "How do you index a jsonb column?"
+    - data-modelling/trees-tags-and-flexible-data: "An online shop's product table has 180 nullable columns, and each new category adds more. The team wants to move everything to a document database. What do you say?"
+- senior-and-behavioural/senior-data-questions: "A manager wants a number by five o'clock. You know that the data behind it is shaky. What do you do?"
+  then:
+    - senior-and-behavioural/senior-data-questions: "A number that your team delivers has been wrong for three months, and it was in the board's report. What do you do?"
+    - advanced-sql/big-queries-you-can-trust: "The deadline is in an hour and the query is 150 lines that you didn't write. How do you get the most certainty?"
+    - senior-and-behavioural/senior-data-questions: "Who should own data quality: the data team or the teams that produce the data?"

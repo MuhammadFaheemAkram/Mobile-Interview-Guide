@@ -1,0 +1,1865 @@
+# The quick quiz and the checklists of the spoken drill, one entry for each question of _must-know.yaml.
+# See "Quiz questions and checklists" in docs/content-guide.md.
+- sql-foundations/select-filter-and-null: "In which order is a select statement evaluated?"
+  points:
+    - "`from` and the joins first, then `where`, then `group by` and `having`"
+    - "Then the `select` list, `distinct`, `order by`, and `limit` at the end"
+    - "So an alias from the `select` list doesn't exist in `where`, but it does in `order by`"
+    - "An aggregate can't be in `where`, because there are no groups yet"
+    - "It is the order of meaning, and the planner may work in another order"
+  ask: "The `select` list has `price * 0.2 as tax`. Where else in the same Postgres query can you use the name `tax`?"
+  right:
+    text: "In `order by`, to sort by it"
+    why: "`order by` comes after the `select` list, so the name exists by then."
+  wrong:
+    - text: "In `where`, to filter by it"
+      why: "`where` comes before the `select` list, so the error is \"column does not exist\". Repeat the expression or use a CTE."
+    - text: "In `having`, to filter groups by it"
+      why: "MySQL allows that, Postgres doesn't. Groups are filtered before the `select` list is calculated."
+    - text: "In the `on` of a join, to match by it"
+      why: "Joins are the very first step. There you can only use columns of the tables that are joined."
+
+- sql-foundations/select-filter-and-null: "Two filters, status = 'active' and status <> 'active', return 700 and 250 rows. The table has 1,000. Explain."
+  points:
+    - "The other 50 rows have a null status"
+    - "For them both conditions are null, and `where` keeps only true"
+    - "Checks it with a count per status, where the nulls are a group of their own"
+    - "Asks what a missing status means before hiding or repairing it"
+    - "`is distinct from 'active'` gives 300, and `not null` stops new ones"
+  ask: "1,000 users: 700 are active, 250 are closed and 50 have no status. Which filter finds the 300 who aren't active?"
+  right:
+    text: "`status is distinct from 'active'`"
+    why: "It compares null like a normal value, so the answer is always true or false."
+  wrong:
+    - text: "`not (status = 'active')`"
+      why: "For a null status the bracket is null, and `not` null is still null. You get 250."
+    - text: "`status <> 'active' or status = null`"
+      why: "`= null` is never true, not even for a null. With `is null` it would work, like this you get 250."
+    - text: "`status not in ('active')`"
+      why: "This is the same as `status <> 'active'`. A null status gives null, so the 50 are missing."
+
+- sql-foundations/joins: "customers has 8 rows and orders has 10. How many rows can customers left join orders on the customer id return?"
+  points:
+    - "With a foreign key that is never null, each order appears exactly once"
+    - "Plus one row for each customer without an order"
+    - "So the answer is between 10 and 17"
+    - "Without any guarantee on the keys it is between 8 and 80"
+    - "Asks which side is unique on the join column before giving a number"
+  ask: "8 customers, 10 orders, and every order belongs to a customer. Only 3 of the customers have ordered. How many rows does `customers left join orders` return?"
+  right:
+    text: "15, the orders and the customers without one"
+    why: "10 orders appear once each, and 5 customers have no order but keep a row."
+  wrong:
+    - text: "8, one for each row of the left table"
+      why: "A left join keeps every left row, but a customer with four orders still gives four rows."
+    - text: "10, one for each order that has a customer"
+      why: "That is the inner join. The left join also keeps the 5 customers who never ordered."
+    - text: "18, the rows of the two tables together"
+      why: "A customer with orders gets no extra row. Only the 5 without a match do."
+
+- sql-foundations/joins: "How do you find rows in one table that have no match in another?"
+  points:
+    - "First choice: `not exists` with a subquery that refers to the outer row"
+    - "It becomes an anti join, and nulls don't break it"
+    - "A left join with `is null` on the join column gives the same rows"
+    - "Avoids `not in`: one null in the list makes the whole result empty"
+  ask: "`where id not in (select customer_id from orders)` listed customers without an order for a year. Since today the list is empty, although 40 new customers haven't bought anything. What happened?"
+  right:
+    text: "One order was stored without a customer"
+    why: "Its `customer_id` is null. Comparing with null gives null, so `not in` is never true for anybody. `not exists` has no such problem."
+  wrong:
+    - text: "One order carries the id of a deleted customer"
+      why: "That id is only one more value in the list. It matches nobody and hides nobody."
+    - text: "One customer now has two orders"
+      why: "Duplicates in the list don't matter. `not in` only asks whether the value is there."
+    - text: "The list has grown too long for `not in`"
+      why: "A long list can make the query very slow, but the rows stay correct. There's no limit that empties the result."
+
+- sql-foundations/grouping-and-aggregates: "Explain count(*), count(column) and count(distinct column)."
+  points:
+    - "`count(*)` counts rows, whatever is in them"
+    - "`count(column)` counts rows where the column isn't null"
+    - "`count(distinct column)` counts different values, without null"
+    - "After a left join, `count(*)` says 1 for a customer without orders"
+    - "`count(1)` isn't faster, and `count(distinct)` is the expensive one"
+  ask: "`customers c left join orders o`, one line per customer with `count(*)`. People who never ordered show 1. They must stay in the list, with 0. What do you write?"
+  right:
+    text: "`count(o.id)` in place of `count(*)`"
+    why: "For these customers `o.id` is null, and `count` of a column skips nulls."
+  wrong:
+    - text: "`count(1)` in place of `count(*)`"
+      why: "It means the same as `count(*)`: every row counts, also the one that the left join added."
+    - text: "`count(distinct c.id)` in place of `count(*)`"
+      why: "In a group for one customer that's 1 for everybody, however many orders they have."
+    - text: "`join` in place of `left join`"
+      why: "Then the counts are right, but customers without an order aren't in the list any more."
+
+- sql-foundations/grouping-and-aggregates: "The average per country is 200, 60 and 100. Is the overall average 120?"
+  points:
+    - "Only if every country has the same number of orders, or by luck"
+    - "The right number is the sum of all totals divided by the number of orders"
+    - "With averages and counts it can be rebuilt as a weighted average"
+    - "So a summary table stores the sum and the count, not the average"
+    - "Percentiles can't be repaired with weights"
+  ask: "A summary table has one row per day with the average order value. Now somebody needs the average for the whole month. What is missing in the table?"
+  right:
+    text: "The number of orders placed on each day"
+    why: "A day with 10 orders must weigh less than a day with 900. Average times count gives the sums back."
+  wrong:
+    - text: "The median order value per day"
+      why: "A median says nothing about how many orders there were, and medians can't be combined either."
+    - text: "The number of days with orders"
+      why: "Dividing by days treats a quiet Monday like Black Friday. The weight is the number of orders."
+    - text: "Nothing, if every day is complete"
+      why: "Complete days still have different numbers of orders, so the average of the averages is wrong."
+
+- sql-foundations/subqueries-ctes-and-set-operations: "What is the difference between a CTE, a subquery and a temporary table?"
+  points:
+    - "A subquery sits where it is used, a CTE has a name at the top"
+    - "Both live for one statement"
+    - "In Postgres since 12, a CTE that is used once is merged into the main query"
+    - "Used twice, it is calculated once and stored for the statement"
+    - "A temporary table lives longer and can have an index and statistics"
+  ask: "A CTE selects all orders. The main query uses it once, with `where customer_id = 42`, and `customer_id` has an index. What does Postgres 18 do?"
+  right:
+    text: "It merges the CTE into the query and uses the index"
+    why: "Since version 12 this is the default for a simple CTE that is used once. The filter reaches the table."
+  wrong:
+    - text: "It calculates the whole CTE, then filters the result"
+      why: "That was the rule before version 12. Today you get it with `materialized`, or when the CTE is used twice."
+    - text: "It writes the CTE to a temporary table for the session"
+      why: "A CTE never outlives its statement. A temporary table is something that you create yourself."
+    - text: "It runs the CTE again for each row of the main query"
+      why: "That describes a subquery that refers to the outer row. This CTE refers to nothing outside."
+
+- sql-foundations/changing-data: "What is an upsert, and why isn't \"select, then insert or update\" enough?"
+  points:
+    - "Inserts a row, or updates it if the key exists, in one atomic statement"
+    - "With two steps, two requests can both find nothing and both insert"
+    - "In Postgres: `insert ... on conflict (key) do update`"
+    - "It needs a unique constraint or index on exactly those columns"
+    - "MySQL's `on duplicate key update` reacts to any unique key"
+  ask: "Two requests run `insert ... on conflict (email) do update` for the same new address. The first one has inserted but not committed yet. What does the second one do?"
+  right:
+    text: "It waits for the first one to commit, then updates that row"
+    why: "The unique index makes it wait. After the commit, it works on the row that is there now."
+  wrong:
+    - text: "It fails with a unique violation and must be retried"
+      why: "That's a plain `insert`. `on conflict` turns the conflict into an update."
+    - text: "It sees no row, inserts too, and one row is removed later"
+      why: "The unique index never lets a second row with this key in, not even for a moment."
+    - text: "It sees no row to update and ends without a change"
+      why: "It doesn't look first and then act. The index reports the unfinished insert, and the statement waits for it."
+
+- sql-foundations/dates-text-and-json: "How do you select all rows of last month?"
+  points:
+    - "A half-open range: from the first moment of last month, up to but not including this month"
+    - "`date_trunc('month', now())` gives the border"
+    - "Asks which time zone the business uses for its months"
+    - "Avoids `between`, because it includes the end"
+    - "Avoids `extract(month from ...)`: every year matches, and a plain index is no use"
+  ask: "A report for March filters a `timestamptz` column with `between '2026-03-01' and '2026-03-31'`. What is wrong with the number?"
+  right:
+    text: "It misses nearly all orders of the last day, 31 March"
+    why: "`'2026-03-31'` means midnight at the start of that day. Use `>= '2026-03-01'` and `< '2026-04-01'`."
+  wrong:
+    - text: "It misses only the last second of 31 March"
+      why: "That happens with `'2026-03-31 23:59:59'` as the end. Here the end is at 00:00, so the whole day is gone."
+    - text: "It also counts the first moment of April"
+      why: "That happens with `'2026-04-01'` as the end, because `between` includes it."
+    - text: "It misses orders placed at midnight on 1 March"
+      why: "`between` includes both ends, so the first moment of March counts."
+
+- advanced-sql/window-functions: "What is a window function, and how does it differ from GROUP BY?"
+  points:
+    - "Calculates a value for each row from a set of related rows, and keeps all rows"
+    - "`group by` returns one row per group"
+    - "Example: each order with the customer's total next to it"
+    - "A window when detail and group value are needed together: share, rank, running sum"
+    - "Groups are calculated first, so a window can rank the groups"
+  ask: "You want every order with its share of what the same customer spent in total. By what do you divide `total`?"
+  right:
+    text: "`sum(total) over (partition by customer_id)`"
+    why: "Each order keeps its row and gets the sum of the customer's orders next to it."
+  wrong:
+    - text: "`sum(total)`, with `group by customer_id`"
+      why: "One row per customer is left, so there's no single `total` to divide. Postgres refuses the query."
+    - text: "`sum(total)`, with `group by customer_id, id`"
+      why: "Now each order is a group of its own. Every share is 1."
+    - text: "`sum(total) over (order by customer_id)`"
+      why: "`order by` makes a running total over all customers up to this one. `partition by` starts again for each customer."
+
+- advanced-sql/window-functions: "What is the difference between ROW_NUMBER, RANK and DENSE_RANK?"
+  points:
+    - "They differ only when there are ties"
+    - "`row_number`: 1, 2, 3, 4, and the order within a tie is arbitrary"
+    - "`rank`: 1, 2, 2, 4, with a gap after the tie"
+    - "`dense_rank`: 1, 2, 2, 3, without a gap"
+    - "Asks about ties first, then chooses"
+  ask: "Two players share the highest score. You need everybody who has the second highest score. What do you filter by, with `order by score desc`?"
+  right:
+    text: "`dense_rank()` is 2"
+    why: "It counts different scores. The two leaders are 1, and the next score is 2."
+  wrong:
+    - text: "`rank()` is 2"
+      why: "After two players on place 1 comes place 3. Nobody has rank 2, so the result is empty."
+    - text: "`row_number()` is 2"
+      why: "That is one of the two leaders, and only one row."
+    - text: "`limit 1 offset 1`, no window"
+      why: "The second row is the other leader. It works only when no score is shared."
+
+- advanced-sql/window-functions: "How do you calculate a running total, and what happens with ties?"
+  points:
+    - "`sum(amount) over (partition by account_id order by booked_at, id)`"
+    - "The default frame is `range`, so rows with the same sort value count together"
+    - "With `booked_at` alone, two bookings of the same moment show the same sum"
+    - "A unique order fixes it, `rows` alone leaves the order of the two open"
+  ask: "Bookings: 10 at 09:00, then 20 and 30, both at 09:05. What does `sum(amount) over (order by booked_at)` show for the two later ones?"
+  right:
+    text: "60 for both of them"
+    why: "The default frame is `range`. Rows with the same sort value come in together."
+  wrong:
+    - text: "30 for one and 60 for the other"
+      why: "You get this with `rows unbounded preceding`, or with `id` as a second sort column."
+    - text: "50 for both of them"
+      why: "The sum starts at the first row, so the 10 from 09:00 is in it. A tie doesn't start a new sum."
+    - text: "30 for one and 40 for the other"
+      why: "Each would get the 10 and only itself. But rows of the same moment always see each other here."
+
+- advanced-sql/top-n-duplicates-and-latest-row: "How do you get the latest order of each customer?"
+  points:
+    - "`row_number()` per customer, newest first, and keep number 1"
+    - "`id` as the last sort column, so a tie always gives the same single row"
+    - "In Postgres also `distinct on (customer_id)`"
+    - "Asks whether customers without an order belong in the list"
+    - "For one customer: `order by ... limit 1` with an index"
+  ask: "`select customer_id, max(placed_at), max(total) from orders group by customer_id` should show the latest order of each customer. What is in the third column?"
+  right:
+    text: "The customer's highest total, from whichever order it was"
+    why: "Each `max` works on its own. To keep the values of one row together, use `row_number()` or `distinct on`."
+  wrong:
+    - text: "The total of the latest order, because `max(placed_at)` picks the row"
+      why: "SQLite does something like that for a bare column. An aggregate never picks a row for its neighbours."
+    - text: "The highest total among the orders of the latest day"
+      why: "Nothing limits the second `max` to a day. It looks at all orders of the customer."
+    - text: "Nothing, because `total` is missing in the `group by`"
+      why: "A column inside an aggregate doesn't need to be there. The query runs, which is why the mistake stays hidden."
+
+- advanced-sql/top-n-duplicates-and-latest-row: "How do you delete duplicates and keep one row, safely, in production?"
+  points:
+    - "Agrees on the rule for the survivor and writes it as `row_number()`"
+    - "Runs it as a `select` first, and leaves out rows with a null key"
+    - "Deletes in a transaction, by primary key, and compares the count"
+    - "Moves references to the survivor before, and works in batches on a large table"
+    - "Ends with a unique constraint, after the app can handle the conflict"
+  ask: "You number the users with `row_number() over (partition by email order by created_at)` and delete all with a number above 1. 300 users have no email. What happens to them?"
+  right:
+    text: "299 are deleted, because they form one group"
+    why: "`partition by` puts all nulls together. Leave out rows with a null key before you number them."
+  wrong:
+    - text: "All of them stay, because null isn't equal to null"
+      why: "True for `=` and for a unique constraint. `partition by` and `group by` treat nulls as the same."
+    - text: "All of them are deleted, because their number is null"
+      why: "`row_number()` is never null. The first of the 300 gets 1, and it is the only one that stays."
+    - text: "All of them stay, because each one gets number 1"
+      why: "They would only get it as 300 groups of one. They're one group, numbered from 1 to 300."
+
+- advanced-sql/gaps-islands-and-sessions: "Find each user's longest streak of daily logins. How do you do it?"
+  points:
+    - "First one row per user and day, with `distinct`"
+    - "Asks which time zone defines the day"
+    - "The date minus the row number stays the same for days in a row"
+    - "Groups by user and that value, and counts the rows"
+    - "Takes the longest per user at the end"
+  ask: "A user logs in on 1, 2 and 3 May, on the 2nd twice. You group by `day - row_number()` and forget `distinct`. What do you find?"
+  right:
+    text: "Two streaks of 2"
+    why: "The second row of 2 May moves the number on but not the date. The rest of the days fall into another group."
+  wrong:
+    - text: "One streak of 4"
+      why: "The four rows don't get the same value, because the date stands still once while the number goes on."
+    - text: "One streak of 3"
+      why: "That's the right answer with `distinct`. The doubled day breaks the calculation."
+    - text: "Streaks of 1, 2 and 1"
+      why: "1 May and the first row of 2 May still belong together, and so do the other two rows."
+
+- advanced-sql/gaps-islands-and-sessions: "How do you calculate cohort retention, and what makes the numbers misleading?"
+  points:
+    - "The cohort is the week or month of the first activity"
+    - "One row per user and period, then users per cohort and distance, divided by the cohort's size"
+    - "Young cohorts have empty cells, not zeros"
+    - "Says what counts as active, and whether day 7 is one day or a range"
+    - "Small cohorts jump, and a changing mix moves the total"
+  ask: "3,000 users signed up in spring and 1,000 more last week. 800 users came back in their week 3, and 600 in their week 4. What is the retention for week 4?"
+  right:
+    text: "20%: the 600 out of the 3,000 from spring"
+    why: "Only they have had a week 4. Last week's users come in once they have been here long enough."
+  wrong:
+    - text: "15%: the 600 out of all 4,000 who signed up"
+      why: "This counts last week's 1,000 as lost, although their week 4 is still to come. The number then falls whenever many people sign up."
+    - text: "75%: the 600 out of the 800 from week 3"
+      why: "That says how many stay from one week to the next. Retention divides by the size of the cohort at the start."
+    - text: "10%: the average of 20% for spring and 0% for last week"
+      why: "Last week's group has no value yet, and that isn't a 0. Its cell in the table must stay empty."
+
+- advanced-sql/recursive-queries-and-pivots: "Given employees(id, name, manager_id), return everybody below a given manager with their level."
+  points:
+    - "`with recursive`: the start is the manager, with level 0"
+    - "Each round joins employees whose `manager_id` was found in the last round, level plus 1"
+    - "Removes the manager from the result at the end"
+    - "Asks whether somebody can have two managers, then takes the lowest level"
+    - "Adds an index on `manager_id`"
+  ask: "By mistake, two employees are each other's manager. Your `with recursive` with `union all` and a `level` column starts at one of them. What happens in Postgres?"
+  right:
+    text: "It runs until somebody or a timeout stops it"
+    why: "Each round finds the other person again, with a higher level. Keep the path and check it, or use the `cycle` clause."
+  wrong:
+    - text: "It stops with an error after 100 rounds"
+      why: "That is SQL Server's default limit. Postgres has no limit for rounds."
+    - text: "It stops when it meets the first person again"
+      why: "Only `union` without `all` drops rows it has seen, and even then the new level makes each row different."
+    - text: "It stops at once with an error about a cycle"
+      why: "Postgres doesn't look for cycles by itself. You ask for it with `cycle id set ...`."
+
+- advanced-sql/big-queries-you-can-trust: "After somebody added a join, revenue went up by 8%. How do you find out why?"
+  points:
+    - "Suspects fan-out: the new table has several rows for some keys"
+    - "Compares rows and distinct orders before and after the join"
+    - "Looks for repeated keys with `group by` and `having count(*) > 1`"
+    - "Aggregates the table to one row per key first, or uses `exists`"
+    - "Doesn't use `distinct`, because it also removes honest equal rows"
+  ask: "Since `shipments` was joined, revenue is 8% too high: some orders went out in two parcels. How do you repair the query?"
+  right:
+    text: "Reduce `shipments` to one row per order before the join"
+    why: "Then no order can appear twice, whatever comes into the table later."
+  wrong:
+    - text: "Write `sum(distinct o.total)`, so each order counts once"
+      why: "It removes equal amounts, not equal orders. Two orders of 50 euros become one, and revenue is too low."
+    - text: "Use a `left join`, so the join can't add any rows"
+      why: "A left join never loses left rows, but it repeats them for each match like an inner join."
+    - text: "Group by order and parcel before you sum the totals"
+      why: "An order with two parcels still gives two groups, each with the full total."
+
+- advanced-sql/big-queries-you-can-trust: "How do you convince yourself and others that a number is right?"
+  points:
+    - "Structure: one row per key, none missing, none doubled"
+    - "Total: a plain sum on the source table without joins matches"
+    - "Sample: a few difficult customers calculated by hand"
+    - "Compares with something outside the query and explains the difference"
+    - "Says what the number does not contain"
+  ask: "A query with five joins shows November's revenue per country. One join has counted some orders twice since the first day, and nobody has noticed. Which check shows it?"
+  right:
+    text: "A plain sum over `orders` for November, without any join"
+    why: "It takes another way to the same total. The countries together show more than this sum, so a join repeats orders."
+  wrong:
+    - text: "The same query for October, to compare the two months"
+      why: "October has the same mistake, so the two months fit well together. This finds a sudden change, not an old mistake."
+    - text: "A test on `orders` that every order id is there only once"
+      why: "It passes: in the table each order is there once. The repetition starts in the join, so test the rows after it."
+    - text: "A test on the result that no country is missing or null"
+      why: "It passes too. All countries are there, and some of them show too much."
+
+- data-modelling/entities-keys-and-relationships: "What is the difference between a natural key and a surrogate key, and which do you choose?"
+  points:
+    - "Natural: real data that identifies the thing, such as an email or a VAT number"
+    - "Surrogate: a number or UUID from my system, without a meaning"
+    - "Uses both: the surrogate as primary key, and a unique constraint on the natural one"
+    - "Exceptions: small tables of standard codes, and pure link tables"
+    - "Asks whether everyone has it, whether it changes and whether it is reused"
+  ask: "The same company is in `customers` twice, with one VAT number and two generated ids. What would have stopped the second row?"
+  right:
+    text: "A unique constraint on the VAT number, next to the id"
+    why: "The generated id is new each time, so it stops nothing. The natural key needs its own rule."
+  wrong:
+    - text: "A primary key on the id and the VAT number"
+      why: "Only the pair must then be unique, and with a new id it always is. The second row still gets in."
+    - text: "A UUID in place of the counter for the id"
+      why: "Ids from two servers don't clash then. But the company still gets a second id at the second sign-up."
+    - text: "An index on the VAT number for a quick check"
+      why: "It makes the search fast, but nothing refuses the row. A job that doesn't search first adds it again."
+
+- data-modelling/entities-keys-and-relationships: "How do you model a many-to-many relationship, and what do people forget?"
+  points:
+    - "A third table with one row per pair and two foreign keys"
+    - "The two columns together are the primary key if a pair appears once"
+    - "Forgotten: an index that starts with the second column"
+    - "Forgotten: facts of the link itself, such as quantity or role"
+    - "Forgotten: whether the same pair can come back at another time"
+  ask: "`memberships` has the primary key `(member_id, club_id)`. Someone left a club in 2021 and joins it again today, and the insert is refused. Both periods must be kept. What do you change?"
+  right:
+    text: "Add the start date to the primary key"
+    why: "The pair isn't unique over time, one period is. An exclusion constraint can also refuse periods that overlap."
+  wrong:
+    - text: "Clear the end date of the old row"
+      why: "Then it looks as if the member had never left. The years between are lost."
+    - text: "Turn the insert into an upsert"
+      why: "The upsert writes the new dates over the old row, so the first period is gone."
+    - text: "Swap the two columns in the primary key"
+      why: "That helps queries that search by club. The pair is still allowed only once."
+
+- data-modelling/normalisation-and-when-to-break-it: "Is storing the unit price in the order line a violation of normalisation?"
+  points:
+    - "No, the two prices are different facts"
+    - "The product has today's price, the line has what was agreed on a date"
+    - "Test: if the product's price changes, should the line change?"
+    - "Without it, old invoices would change with every new price list"
+    - "The same goes for the address, the tax rate and the exchange rate"
+  ask: "The shop has a complete price history with valid-from and valid-to dates. Why does the order line still need its own price?"
+  right:
+    text: "A voucher can make it differ from the list"
+    why: "The history says what the product cost that day. The line says what this customer really paid."
+  wrong:
+    - text: "A join by date can't use an index"
+      why: "It can, with an index on the product and the start date. Speed isn't the point here."
+    - text: "A new price would change the old invoices"
+      why: "That happens when you join to today's price. With a history by date, an old invoice still finds the old price."
+    - text: "A line may not depend on another table"
+      why: "No normal form says so. The line refers to the product all the time, through its foreign key."
+
+- data-modelling/normalisation-and-when-to-break-it: "When would you denormalise a table?"
+  points:
+    - "After measuring a read that matters, when an index or a better query isn't enough"
+    - "To sort or filter by a computed value, such as an order's total"
+    - "For aggregates that may be some minutes old"
+    - "For data from another system that can't be asked each time"
+    - "Decides who writes the copy, how old it may be and how a mistake is noticed"
+  ask: "A page lists the 20 largest of 50 million orders. A total is the sum of the order's lines. The page is slow, and it must be right as soon as an order changes. What do you do?"
+  right:
+    text: "Store the total on the order and put an index on it"
+    why: "The database reads 20 entries from the end of the index. Write the total in the same transaction as the lines."
+  wrong:
+    - text: "Put an index on the lines, with the amount in it"
+      why: "It makes one order's sum fast. But all 50 million sums are still needed before the sort can start."
+    - text: "Read from a materialised view, refreshed every hour"
+      why: "Good for a sales report. Here the list would be wrong for up to an hour after a change."
+    - text: "Keep each total in a cache, with the order id as key"
+      why: "Such a cache answers \"how much is order 7?\". It doesn't tell you which 20 are the largest."
+
+- data-modelling/constraints-and-types: "The API validates all input. Why do you still want constraints in the database?"
+  points:
+    - "Validation sees one request, the database sees all of them"
+    - "Two requests at the same moment can both pass the check"
+    - "Jobs, imports and support tools write too, without the API"
+    - "The API gives good messages, the database gives the guarantee"
+    - "Policies that change often stay out of constraints"
+  ask: "The API never lets an order through without a discount. A night job forgets the value and inserts null. The only rule on the column is `check (discount between 0 and 50)`. What happens?"
+  right:
+    text: "The row is stored with a null discount"
+    why: "A check only refuses false. For null the condition is null, and that passes. The column also needs `not null`."
+  wrong:
+    - text: "The row is refused, as null isn't in the range"
+      why: "`null between 0 and 50` is null, not false. In a `where` the row would be left out, but a check lets it pass."
+    - text: "The row is stored with a discount of 0"
+      why: "Only a `default` fills in a value, and only when the column isn't named. A null that is sent stays null."
+    - text: "The row is refused, as a check implies `not null`"
+      why: "A primary key brings `not null` with it, a check doesn't. You write it yourself."
+
+- data-modelling/constraints-and-types: "How do you prevent two bookings of the same room from overlapping?"
+  points:
+    - "An exclusion constraint: same room with `=`, periods with `&&`"
+    - "Since Postgres 18 also a key with `without overlaps`"
+    - "A check in the application isn't enough, because two requests can both see a free room"
+    - "Ranges include the start and exclude the end"
+    - "Cancelled bookings and empty ranges need a condition of their own"
+  ask: "An exclusion constraint forbids overlapping bookings of a room. The app stores `[10:00,12:00]`. Now a guest wants the room from 12:00 to 14:00. What does Postgres do?"
+  right:
+    text: "It refuses, because both periods contain 12:00"
+    why: "The square bracket at the end includes that moment. Store `[10:00,12:00)`, and the two fit."
+  wrong:
+    - text: "It accepts, because one shared moment isn't an overlap"
+      why: "For `&&` one common point is enough. That's why the end is left out with a round bracket."
+    - text: "It accepts, because the two starts are different"
+      why: "A unique constraint on room and start would look at that. `&&` compares the whole periods."
+    - text: "It refuses, because the room is already taken that day"
+      why: "The constraint knows no days. From 12:01 on, the same room would be accepted."
+
+- data-modelling/history-and-time: "Would you add deleted_at to every table by default?"
+  points:
+    - "No, every query needs the condition, and one that forgets it gives no error"
+    - "Unique constraints must become partial, and foreign keys accept a deleted parent"
+    - "Asks what is wanted: undo, a status, an audit history or an archive"
+    - "For undo: that table only, with a view and a job that really deletes later"
+    - "A flag doesn't fulfil a request to erase personal data"
+  ask: "`users` has a unique `email`. You replace the delete with an update of `deleted_at`. A person deletes the account and signs up again with the same address. What happens?"
+  right:
+    text: "The insert fails until the unique index leaves out deleted rows"
+    why: "For the constraint the old row is a normal row. A partial unique index `where deleted_at is null` solves it."
+  wrong:
+    - text: "The insert fails until vacuum has removed the deleted row"
+      why: "Vacuum removes versions that nobody can see. This row is alive and only has a date in one column."
+    - text: "The insert works, because Postgres ignores rows with `deleted_at`"
+      why: "The name means nothing to Postgres. Only your own condition gives it a meaning."
+    - text: "The insert works, and the old account comes back with its orders"
+      why: "An insert makes a new row, and here it isn't even allowed. Bringing back the old account needs code of its own."
+
+- data-modelling/trees-tags-and-flexible-data: "When is JSONB the right choice, and how do you keep it under control?"
+  points:
+    - "Right when the shape isn't mine or really varies, such as a webhook"
+    - "And when the whole document is read and written together"
+    - "The price: key names in each row, no statistics on keys, no foreign keys"
+    - "Under control with checks, a schema version and one typed model in the code"
+    - "A key that people filter by becomes a column"
+  ask: "Each user has a settings document of 200 kB in a `jsonb` column. Every click adds 1 to a counter inside it, with `jsonb_set`. The disk is very busy. Why?"
+  right:
+    text: "Each click writes the whole document again"
+    why: "Postgres can't change a part of the value in place. Move the counter to a column or a table of its own."
+  wrong:
+    - text: "Each click converts the document to text and back"
+      why: "`jsonb` is stored in a binary form, so there's no text to parse. That would cost CPU, not disk."
+    - text: "Each click updates the statistics of all the keys"
+      why: "Statistics come from `analyze`, not from an update. By default it doesn't even look at the keys."
+    - text: "Each click adds a small patch that is never merged"
+      why: "There are no patches in Postgres. You get a complete new version of the document each time."
+
+- inside-the-database/how-a-query-runs: "Explain nested loop, hash join and merge join, and when each one wins."
+  points:
+    - "Nested loop: looks up partners for each row, wins with few rows and an index"
+    - "Hash join: puts the smaller side in memory, wins with two large sides and `=`"
+    - "Merge join: walks through two sorted inputs together"
+    - "A hash join that lacks memory goes to disk in batches"
+    - "The dangerous mistake is a nested loop for 1 expected row and 100,000 real ones"
+  ask: "You join 10 orders with their customers. `customers` has 200,000 rows and a primary key on `id`. Which join do you expect in the plan?"
+  right:
+    text: "A nested loop, with ten lookups in the index"
+    why: "Ten times a few pages is far less than reading the table once. With 100,000 orders it would be the other way round."
+  wrong:
+    - text: "A hash join, with the ten orders in the hash table"
+      why: "The hash table would be tiny, but the join must then read all 200,000 customers to find ten."
+    - text: "A merge join, as the key is already sorted"
+      why: "It would walk along the index past all the customers in between. Jumping straight to the ten is cheaper."
+    - text: "A hash join, with all customers in memory"
+      why: "That pays off when most of them are needed. Here 199,990 would be read for nothing."
+
+- inside-the-database/indexes-in-depth: "How do you decide the column order in a multi-column index?"
+  points:
+    - "Thinks of it as a sorted list: where does the walk start and end?"
+    - "Columns with `=` come first"
+    - "Then one column with a range or the sort"
+    - "After a range, later columns normally only filter"
+    - "\"Most selective first\" isn't the rule"
+  ask: "`where customer_id = 42 and placed_at >= '2026-10-01'`. Some customers have 50,000 orders, and the shop has millions. Which index lets Postgres read only the entries it needs?"
+  right:
+    text: "`(customer_id, placed_at)`, as `=` comes before the range"
+    why: "It jumps to customer 42 at 1 October and reads on until the customer ends. Every entry on the way is a hit."
+  wrong:
+    - text: "`(placed_at, customer_id)`, as old orders fall away first"
+      why: "It walks through the orders of all customers since October and keeps those of one."
+    - text: "`(placed_at) include (customer_id)`, as the date is the range"
+      why: "An included column isn't part of the order. All entries since October are read and then filtered."
+    - text: "`(customer_id) include (placed_at)`, as one key is enough"
+      why: "The dates of a customer aren't sorted here, so all 50,000 entries are read for a few of them."
+
+- inside-the-database/indexes-in-depth: "What is a covering index, and why might it not help on a busy table?"
+  points:
+    - "Contains every column the query reads, so the table isn't visited"
+    - "Columns that aren't searched go into `include`"
+    - "Depends on vacuum: any change on a page clears its bit in the visibility map"
+    - "Looks at `Heap Fetches` in the plan"
+    - "Has a price: size, and updates of included columns can't be HOT"
+  ask: "A report uses an index only scan. After a large update it is ten times slower, and the plan says `Heap Fetches: 149653`. What do you run?"
+  right:
+    text: "`vacuum`, because the visibility map has lost its bits"
+    why: "Without the bit, each entry needs a look at the table. Vacuum sets the bits again, and the fetches fall to 0."
+  wrong:
+    - text: "`reindex`, because the index has grown with old entries"
+      why: "A new index is smaller, but it still can't say which rows are visible. Each entry needs its look at the table."
+    - text: "`analyze`, because the planner has old statistics"
+      why: "It already chose the plan that you want. New statistics don't make a row version visible."
+    - text: "`create index` again, with a missing column in `include`"
+      why: "If a column were missing, there would be no index only scan at all."
+
+- inside-the-database/indexes-in-depth: "B-tree, GIN, BRIN: how do you choose?"
+  points:
+    - "B-tree for values, ranges and order, which is nearly every case"
+    - "GIN for something inside a value: a JSONB key, a tag, a word"
+    - "GIN reads fast, but writes cost more"
+    - "BRIN for very large tables whose rows lie in the order of the column"
+    - "BRIN is tiny, and useless when the order is random"
+  ask: "`orders` has 2 billion rows, stored in the order in which they came in. For which search is a tiny BRIN index a good choice?"
+  right:
+    text: "All orders that were placed on one day"
+    why: "Orders of one day lie next to each other. Nearly all blocks have a minimum and maximum outside that day and are skipped."
+  wrong:
+    - text: "All orders of one customer"
+      why: "They are spread over the whole table. Almost every block has a range of ids that could contain this one."
+    - text: "All orders last changed on one day"
+      why: "An update writes a new version to any page with room, so the change dates are mixed. After a while most blocks must be read."
+    - text: "All orders with one tag in an array"
+      why: "That is a search inside a value, the job of GIN. It keeps a list of rows for each tag."
+
+- inside-the-database/reading-explain: "You get an unknown plan with 40 lines. What do you look at, in which order?"
+  points:
+    - "First the total time and the pages, compared with the rows returned"
+    - "Then estimated against actual rows, from the deepest steps up"
+    - "Then the loops: inner time times loops"
+    - "Then waste: rows removed by a filter, sorts on disk, hash batches"
+    - "Says what it sees before proposing a change"
+  ask: "Deep in a plan of 3 seconds: `Index Scan ... (actual time=0.010..0.030 rows=1.00 loops=60000)`. How much of the time goes into this step?"
+  right:
+    text: "About 1.8 seconds"
+    why: "Times are per loop: 0.030 ms times 60,000. A step that looks tiny can be most of the query."
+  wrong:
+    - text: "About 0.03 milliseconds"
+      why: "That's one lookup. The numbers of an inner step are averages for one loop, not the sum."
+    - text: "About 0.6 seconds"
+      why: "This is the first number times the loops. It's the time to the first row, and the second number includes it."
+    - text: "About 1.2 seconds"
+      why: "Taking the difference leaves out the time to the first row. The second number is the whole time of a loop."
+
+- inside-the-database/reading-explain: "Estimated rows 50, actual rows 80,000. What could cause it, and what do you do?"
+  points:
+    - "Old statistics after a large load: `analyze`"
+    - "Columns that depend on each other: `create statistics`, then `analyze`"
+    - "An expression that the planner can't estimate: rewrite it as a range"
+    - "A skewed column: a higher statistics target"
+    - "Above several joins: finds the lowest step that is wrong"
+  ask: "The planner is right for `city = 'Porto'` and right for `country = 'PT'`. With both in one `where`, it expects 25 times too few rows. What helps?"
+  right:
+    text: "`create statistics` on both columns, then `analyze`"
+    why: "The planner multiplies the two shares as if they had nothing to do with each other. Now it learns that Porto means Portugal."
+  wrong:
+    - text: "A higher statistics target for both columns, then `analyze`"
+      why: "Each column alone is already estimated well. More detail about one says nothing about the pair."
+    - text: "One index on `(city, country)`, then `analyze`"
+      why: "It can make the search faster, but Postgres collects no statistics on pairs of plain index columns. The estimate stays wrong."
+    - text: "A lower threshold, so that `autoanalyze` runs more often"
+      why: "The statistics aren't old. Fresh numbers per column lead to the same wrong product."
+
+- inside-the-database/reading-explain: "A query with ORDER BY and LIMIT 10 got slower after you added an index on the sort column. How can that be?"
+  points:
+    - "The planner now walks along the index in order and filters each row"
+    - "It assumes that matches are spread evenly, so ten come soon"
+    - "If they are rare or at the far end, it reads almost everything"
+    - "Seen by a `Limit` above an index scan with many `Rows Removed by Filter`"
+    - "Cure: an index with the filter first and the sort second, or a partial index"
+  ask: "`where status = 'failed' order by created_at desc limit 10`. The few failed orders are all three years old. You add an index on `created_at`, and the query gets slower. What does it do now?"
+  right:
+    text: "It walks back from today and drops millions of paid orders"
+    why: "The planner hoped to meet ten failed ones early. An index on `(status, created_at)` starts right at them."
+  wrong:
+    - text: "It reads the failed orders one by one and sorts them at the end"
+      why: "That was the plan before. This index has no status in it, so it can't find the failed ones."
+    - text: "It reads the table as before and also keeps the index up to date"
+      why: "Only writes keep an index up to date. A `select` pays nothing for an index that it doesn't use."
+    - text: "It sorts the whole index by date before it can take ten entries"
+      why: "A B-tree is always sorted. Nothing needs sorting here, and that is what made the plan look cheap."
+
+- inside-the-database/mvcc-vacuum-and-bloat: "What happens on disk when you update one column of a row in Postgres?"
+  points:
+    - "Writes a complete new version of the row and marks the old one as ended"
+    - "Each index gets a new entry, also for columns that didn't change"
+    - "Except in a HOT update: no indexed column changed and the page has room"
+    - "All of it goes to the write-ahead log too"
+    - "Vacuum later removes the old version and its index entries"
+  ask: "One statement changes a flag in every row of a 10 GB table. An hour later, a normal `vacuum` has finished. How large is the table file?"
+  right:
+    text: "About 20 GB, half of it free for new rows"
+    why: "The update wrote a second version of each row. Vacuum makes the old space usable again, but the file rarely shrinks."
+  wrong:
+    - text: "About 10 GB, because a flag changes in place"
+      why: "Postgres never changes a row in place. Even for one flag it writes a new version of the whole row."
+    - text: "About 10 GB, because vacuum removed the old half"
+      why: "It removed the old rows, not the pages. Only `vacuum full` or a rebuild gives the space back to the disk."
+    - text: "About 20 GB, half of it kept for a rollback"
+      why: "The transaction has ended, so nobody needs the old versions. Vacuum has already cleared them."
+
+- inside-the-database/mvcc-vacuum-and-bloat: "Why can one forgotten transaction make a whole database slow?"
+  points:
+    - "Vacuum removes only versions that nobody can still see"
+    - "The oldest snapshot is the limit, for all tables"
+    - "Tables with many updates fill with dead rows, and queries read more pages"
+    - "Finds it in `pg_stat_activity` by `backend_xmin` and `backend_xid`"
+    - "Prevents it with `idle_in_transaction_session_timeout` and an alert"
+  ask: "An export has kept a `repeatable read` transaction open since the morning. It reads only `invoices`. What can vacuum do today in the busy table `jobs`?"
+  right:
+    text: "Remove only the rows that died before the export began"
+    why: "The export could still read `jobs` with its old snapshot, so everything that died later has to stay."
+  wrong:
+    - text: "Remove all dead rows, as the export never reads `jobs`"
+      why: "Postgres can't know what the transaction will read next. The oldest snapshot counts for every table."
+    - text: "Nothing at all, as the export holds a lock on `jobs`"
+      why: "It has a weak lock on `invoices` only. Vacuum runs in `jobs`, it just can't remove the newer dead rows."
+    - text: "Remove all dead rows, once a `vacuum full` is started"
+      why: "`vacuum full` follows the same rule. It copies the rows that the old snapshot could still see."
+
+- inside-the-database/transactions-and-isolation: "Two queries in one transaction return different totals although your code changed nothing. Explain it and fix it."
+  points:
+    - "Read committed is the default, and each statement takes its own snapshot"
+    - "So the second query sees what others committed in between"
+    - "Fix: `repeatable read, read only`, with one snapshot for the whole transaction"
+    - "Or one single statement, which always has one snapshot"
+    - "Price: vacuum must keep old versions while it runs"
+  ask: "A report runs two sums over `orders` in one transaction, and they don't fit together, because new orders come in between. How do you start the transaction?"
+  right:
+    text: "`begin isolation level repeatable read`"
+    why: "The first query fixes the snapshot, and the second one uses the same. Nobody has to wait for it."
+  wrong:
+    - text: "`begin`, since one transaction sees one state"
+      why: "Not with the default level. In read committed each statement gets a new snapshot, also inside a transaction."
+    - text: "`begin read only`, so nothing can change"
+      why: "It only stops your own writes. Others go on committing, and the second sum sees it."
+    - text: "`begin`, and `for share` when you read the rows"
+      why: "This locks the rows that you have read. New orders are new rows, so they still show up in the second sum."
+
+- inside-the-database/transactions-and-isolation: "Give an example of write skew and three ways to stop it."
+  points:
+    - "Two doctors on call, both transactions count two, each removes its own doctor"
+    - "They change different rows, so nothing conflicts, and nobody is on call"
+    - "Serializable: one gets `40001` and runs again"
+    - "Or locks the rows that the decision depends on, with `for update`"
+    - "Or changes the model, so that both write the same row"
+  ask: "At least one doctor must be on call. Ana and Ben both open the app, each transaction counts two, and each signs off its own doctor. Both run in `repeatable read`. What happens?"
+  right:
+    text: "Both commit, and nobody is on call"
+    why: "They changed different rows, so this level sees no conflict. Only `serializable` or a lock stops it."
+  wrong:
+    - text: "The second one fails with error `40001`"
+      why: "In `repeatable read` that happens when both change the same row. Here each changes its own."
+    - text: "The second one waits and then counts one"
+      why: "A plain `select` doesn't wait. It would with `for update` on the rows of all doctors on call."
+    - text: "Both wait for each other until a deadlock"
+      why: "A deadlock needs two locks in opposite order. Each transaction locks only its own row."
+
+- inside-the-database/transactions-and-isolation: "The connection breaks while your service waits for the answer to COMMIT. Was the order stored?"
+  points:
+    - "Can't know from the error: the commit may have worked or never arrived"
+    - "A blind retry may create the order twice"
+    - "The client sends an idempotency key, with a unique constraint on it"
+    - "Then the whole transaction can run again, and a conflict returns the existing order"
+    - "With `40001` it is certain that nothing was stored"
+  ask: "The connection breaks while you wait for the answer to `commit`. The order carries a key from the client, with a unique constraint on it. What do you do?"
+  right:
+    text: "Run the whole transaction again with the same key"
+    why: "If the first try was stored, the insert hits the constraint and you return that order. If not, it is stored now."
+  wrong:
+    - text: "Run the whole transaction again with a fresh key"
+      why: "If the first try was stored, the customer now has two orders. The key only helps when it stays the same."
+    - text: "Open a new connection and send only `commit`"
+      why: "A transaction belongs to its connection. On the new one there's nothing to commit."
+    - text: "Tell the customer that it failed, as no answer came"
+      why: "The server may have finished the commit, and only the answer was lost. Then the order exists."
+
+- inside-the-database/locks-and-deadlocks: "A migration adds one nullable column. In staging it took 5 ms, in production the site was down for four minutes. What happened?"
+  points:
+    - "The change itself is short, but it needs an access exclusive lock"
+    - "An open transaction had read the table, so the `alter` waited"
+    - "Every new query waited behind the `alter`, plain reads too"
+    - "`lock_timeout` of a second or two, and try again in a loop"
+    - "Looks for long transactions before it starts"
+  ask: "`alter table orders add column note text` took milliseconds in every test. In production it can meet a report that has read `orders` and runs for ten minutes. How do you protect the site?"
+  right:
+    text: "Set a `lock_timeout` of two seconds and try again later"
+    why: "While the `alter` waits, all new queries wait behind it. After two seconds it gives up and lets them pass."
+  wrong:
+    - text: "Write `alter table concurrently`, as you do for an index"
+      why: "That exists for `create index`, not for adding a column. Postgres answers with a syntax error."
+    - text: "Lock the table in `share` mode first, so reads can go on"
+      why: "The `alter` still needs the strongest lock and still waits for the report. And now writes are blocked too."
+    - text: "Add the column with a default, so no row is rewritten"
+      why: "No row is rewritten without a default either. The problem is the wait for the lock, not the work."
+
+- inside-the-database/locks-and-deadlocks: "How do you build a job queue in Postgres so that no job goes to two workers?"
+  points:
+    - "Takes the next job with `for update skip locked` and sets it to running"
+    - "Commits right away and doesn't keep the transaction open during the work"
+    - "The job has a lease, so another worker can take it when this one dies"
+    - "A job can run twice, so it must be safe to repeat"
+    - "Limits the attempts and watches the age of the oldest open job"
+  ask: "A worker takes an `open` job with `for update skip locked`, sets it to `running` and commits. Then its machine dies in the middle of the work. What happens to the job?"
+  right:
+    text: "It stays `running` until your own code frees it"
+    why: "The commit ended the lock and made the state permanent. So give each job a lease that runs out."
+  wrong:
+    - text: "It goes back to `open` when the connection breaks"
+      why: "That would be a rollback, and it only undoes work that isn't committed. The new state is."
+    - text: "It is taken by the next worker, as the lock is gone"
+      why: "The lock is gone, but the next worker looks for `open` jobs, and this one says `running`."
+    - text: "It is skipped by all workers, as the row stays locked"
+      why: "Row locks end with the transaction. The state keeps the others away, not a lock."
+
+- inside-the-database/locks-and-deadlocks: "It is 3 am, the API answers with timeouts, and the database has almost no CPU load. What do you do?"
+  points:
+    - "No CPU and many active sessions means waiting, probably for a lock"
+    - "Follows `pg_blocking_pids` to the one session that waits for nobody"
+    - "Writes down who and what it is before touching it"
+    - "Idle in a transaction: terminates it. A running migration: cancels it"
+    - "Checks that the queue is gone and doesn't come back"
+  ask: "All sessions wait for one that is `idle in transaction` for 20 minutes. You call `pg_cancel_backend` on it, and the answer is true. What changes?"
+  right:
+    text: "Nothing: there is no running query to cancel"
+    why: "The locks belong to the open transaction, not to a query. Use `pg_terminate_backend`, which closes the connection."
+  wrong:
+    - text: "Its transaction rolls back and frees the locks"
+      why: "It would if a query were running: the error would then end the work. In an idle session the signal is ignored."
+    - text: "Its connection closes and the app opens a new one"
+      why: "That is `pg_terminate_backend`. A cancel never closes a connection."
+    - text: "Its next query fails, and only then the locks go"
+      why: "The signal isn't kept for later. The next query runs normally, in the same open transaction."
+
+- running-a-database/finding-and-fixing-slow-queries: "The API became slow on Tuesday. How do you find out whether it's the database, and which query?"
+  points:
+    - "First: how much of a slow request is spent waiting for the database?"
+    - "Then: is it working or waiting? High CPU is work, low CPU is locks or a full pool"
+    - "`pg_stat_statements` sorted by total time"
+    - "Compares with before Tuesday: new queries, more calls, or more time per call"
+    - "Takes one query, reads the real plan, changes one thing and measures again"
+  ask: "A database with 2 cores is at 95% CPU. `pg_stat_statements` shows four queries that never wait for disk or locks. Which one do you look at first?"
+  right:
+    text: "3 ms per call, 2,000,000 calls an hour"
+    why: "That's 6,000 seconds of work in each hour, far more than the others together. Total time counts, not time per call."
+  wrong:
+    - text: "60 s per call, 1 call an hour"
+      why: "It looks terrible, but it's one minute of work an hour. Making it perfect wouldn't change the load."
+    - text: "4 s per call, 30 calls an hour"
+      why: "Two minutes of work an hour. It's worth a look later, but it won't change the load."
+    - text: "900 ms per call, 400 calls an hour"
+      why: "Six minutes of work an hour. It's the second in the list, and still 16 times less than the first."
+
+- running-a-database/finding-and-fixing-slow-queries: "A query takes 0.5 ms in psql, and 300 ms in the application. Same SQL, same database. What could it be?"
+  points:
+    - "First suspect: the generic plan of a prepared statement"
+    - "In `psql` the value was typed in, the app sends `$1`"
+    - "Checks with `explain (generic_plan)` or `auto_explain`"
+    - "Other suspects: settings of the role, a parameter type, a lock, many more rows"
+    - "Best fix: an index that is good for every value"
+  ask: "The ten newest orders with a rare status: 0.5 ms in `psql`. In the app the first five calls on each connection are just as fast, and then every call takes 300 ms. What has changed?"
+  right:
+    text: "Postgres now uses one plan for all values"
+    why: "After five runs of a prepared statement it may switch to a generic plan. Here that plan walks back by date, which is quick only for a frequent status."
+  wrong:
+    - text: "The connection has used up its `work_mem`"
+      why: "`work_mem` is a limit for each sort or hash, not a budget that runs out over several calls."
+    - text: "The statistics are too old after five calls"
+      why: "Reading doesn't make statistics older. And `psql` would then be slow as well."
+    - text: "The pages of the table have left the cache"
+      why: "All connections share the same cache, `psql` too. And more calls keep pages in it."
+
+- running-a-database/safe-schema-changes: "How do you add a required column to a table with 200 million rows without downtime?"
+  points:
+    - "One value for all old rows: `not null default` is one fast statement, with a `lock_timeout`"
+    - "Otherwise: add it as optional, then deploy code that writes it"
+    - "Fill the old rows in small batches, with an eye on replication lag"
+    - "Then `not null` as `not valid`, and `validate` in a second transaction"
+    - "Not the constraint before the backfill, or updates of old rows fail"
+  ask: "200 million rows, Postgres 18, no long transaction is open. You run `add column channel text not null default 'web'`. How long is the table locked?"
+  right:
+    text: "Milliseconds: the default is only noted in the catalog"
+    why: "Old rows aren't touched. When one is read, Postgres adds the stored value."
+  wrong:
+    - text: "Many minutes: the default is written into each row"
+      why: "That was true before version 11. Today it happens only when the default differs per row, such as `random()`."
+    - text: "Many minutes: `not null` makes it check each row"
+      why: "It would for a column that already exists. A new column with a fixed default can't contain a null."
+    - text: "Milliseconds: old rows stay null until an update"
+      why: "The lock is short, but every old row shows `'web'` at once. A null would break the `not null`."
+
+- running-a-database/safe-schema-changes: "How do you remove a column safely?"
+  points:
+    - "Two releases: first the code stops using it, then the column goes"
+    - "The attribute leaves the ORM model, because it names every column"
+    - "Drops `not null` first, if the column has no default"
+    - "Waits until no old version runs, and asks about reports and pipelines"
+    - "`drop column` is fast, and a copy is kept if it can't be calculated again"
+  ask: "`phone` is `not null` without a default. You release code that no longer knows the column, and plan to drop it next week. What breaks today?"
+  right:
+    text: "The inserts of the new code"
+    why: "They send no phone, and the database still demands one. Drop the `not null` before this release."
+  wrong:
+    - text: "The reads of the new code"
+      why: "An ORM names the columns that it knows. One more column in the table doesn't disturb it."
+    - text: "The inserts of the old code"
+      why: "Old servers still send a phone, and the column is still there. They break if you drop it too early."
+    - text: "Nothing before next week"
+      why: "Dropping it is the next risk. But a required column that nobody fills fails with the first new row."
+
+- running-a-database/replication-backups-and-failover: "What is the difference between a replica and a backup?"
+  points:
+    - "A replica repeats every change within a moment"
+    - "It helps when a machine dies, and it can take some of the reads"
+    - "A backup can't be reached by later changes"
+    - "With the archived log it goes back to any second"
+    - "Watches the lag of the replica, and tests the restore"
+  ask: "At 14:03 somebody drops the table `invoices` on the primary. You have a streaming replica, a backup from last night and the archived log. How do you get today's invoices back?"
+  right:
+    text: "Restore the backup and replay the log up to 14:02"
+    why: "That gives the state one minute before the mistake, on a separate server. Copy the table from there."
+  wrong:
+    - text: "Promote the replica, which still has the table"
+      why: "The replica repeats a `drop` like any other change, normally in less than a second."
+    - text: "Restore the backup and replay the log to the end"
+      why: "The `drop` is in the log too. You must stop just before it."
+    - text: "Stop the primary and undo the `drop` from its log"
+      why: "The log of Postgres can only be played forwards. There's no undo for a committed `drop`."
+
+- running-a-database/replication-backups-and-failover: "Your primary dies. Which data do you lose?"
+  points:
+    - "Asynchronous: confirmed transactions that hadn't reached the replica"
+    - "That's the lag at that moment, usually milliseconds, minutes after a big job"
+    - "Synchronous: a failover to that replica loses nothing that was confirmed"
+    - "Requests in the middle of a commit are unknown, so they need an idempotency key"
+    - "Logical slots may be gone too"
+  ask: "Replication is asynchronous, and the replica is 3 seconds behind when the primary's disk dies. You promote the replica. What about orders whose customers saw \"Thank you\" in those 3 seconds?"
+  right:
+    text: "They are lost, although the commit was confirmed"
+    why: "With asynchronous replication a commit waits only for the primary's own disk. Synchronous replication would have waited."
+  wrong:
+    - text: "They are safe, as a commit waits for the replica"
+      why: "That's synchronous replication. It's not the default, because each commit then takes longer."
+    - text: "They come back once the replica has caught up"
+      why: "It could only catch up from the primary, and its disk is gone. The new primary goes on without them."
+    - text: "They are rolled back, and the app gets an error"
+      why: "The app got its answer long ago. Nobody is told that the order is missing now."
+
+- running-a-database/partitioning-and-sharding: "What is table partitioning, and what do you gain from it?"
+  points:
+    - "One logical table, several physical ones on the same server, often one per month"
+    - "Old data leaves by dropping a partition, in milliseconds"
+    - "Queries that filter by the key read only the partitions that can match"
+    - "Unique constraints must contain the partition key"
+    - "It adds no capacity, and somebody must create the next partition"
+  ask: "`orders` is now split into 36 partitions by month, each with an index on `customer_id`. The app searches by `customer_id` alone, for all years. What happens to this query?"
+  right:
+    text: "It reads more pages, because it asks 36 indexes"
+    why: "Without the month in the filter, no partition can be left out. One large index would need a single search."
+  wrong:
+    - text: "It reads fewer pages, because each index is small"
+      why: "A B-tree with 36 times fewer rows is hardly less deep. And now there are 36 of them to search."
+    - text: "It reads as before, because one index covers all partitions"
+      why: "Postgres has no global index. An index on the parent is only a set of one index per partition."
+    - text: "It reads only months in which the customer has orders"
+      why: "Postgres leaves out partitions by their borders, the month. It can't know which customers are inside."
+
+- running-a-database/access-roles-and-row-level-security: "What does row-level security do, and how does the database know who is asking?"
+  points:
+    - "Postgres adds a condition to every query of a role that isn't exempt"
+    - "`using` is for existing rows, `with check` for rows being written"
+    - "Web apps share one login, so the app sets a variable such as `app.user_id`"
+    - "It is set at the start of each transaction, and the policy reads it with `current_setting`"
+    - "It protects from forgotten filters, not from someone who can run their own SQL"
+  ask: "The app sets `app.user_id` at the start of each transaction, and a policy on `orders` compares it with `customer_id`. From which mistake does this not protect you?"
+  right:
+    text: "A query that glues a user's text into the SQL"
+    why: "That is SQL injection. The attacker can set `app.user_id` to another customer and read those rows. The database believes the app."
+  wrong:
+    - text: "A list query where the filter was forgotten"
+      why: "This is what the policy is for. Postgres adds the condition by itself."
+    - text: "An order id in the address that a user changes"
+      why: "The query finds no row, because the policy also applies when you search by id."
+    - text: "A join that reads `orders` without a filter"
+      why: "The condition belongs to the table. It applies wherever `orders` appears in the query."
+- running-a-database/choosing-a-database: "When does one Postgres server stop being enough?"
+  points:
+    - "Looks at the resource that ends first, with numbers instead of a magic row count"
+    - "Writes reach their limit first, because they all go to one machine"
+    - "Reads end later, since replicas and caches help"
+    - "Reports over billions of rows move to a column store long before the server is full"
+    - "Checks first for a missing index, too many connections or old rows that nobody needs"
+  ask: "Sensors write into Postgres all day, almost nobody reads, and the disk of the primary is at its limit. A colleague adds two streaming replicas. What changes for the writes?"
+  right:
+    text: "Nothing, since every single write still has to go through the primary"
+    why: "The replicas repeat each write from the log, they take none away. For more writes you batch, drop unused indexes, buy a larger server or split the data."
+  wrong:
+    - text: "They get about three times the room, since three servers share them"
+      why: "Each server holds the whole table, not a third of it. Sharing the writes needs sharding, which is another construction."
+    - text: "They get faster, since the primary can leave the indexes to the replicas"
+      why: "A streaming replica is an exact copy, indexes included. The primary has to maintain every index itself."
+    - text: "They wait less for the disk, since the replicas now write the log"
+      why: "The primary writes its own log first and then sends it out. The replicas add a little work and take none over."
+
+- warehouses-and-lakes/rows-columns-and-analytics: "Why is a column store faster for analytics?"
+  points:
+    - "Reads only the columns that the query names"
+    - "Compresses each column well, because its values are alike"
+    - "Keeps minimum and maximum per block and skips blocks that can't match"
+    - "Works on batches of a thousand or more values at a time"
+    - "Would measure with own tables before promising a factor"
+  ask: "A report sums every row of a table with 11 short columns. You rewrite it to use 2 columns and not all 11. There's no index that fits. Where does it now read less from disk?"
+  right:
+    text: "Only in a column store, since Postgres still reads the whole pages"
+    why: "A Postgres page holds complete rows, so the 9 other columns come along. In a test, both queries read exactly the same number of pages."
+  wrong:
+    - text: "In both, since neither reads a column that the query doesn't name"
+      why: "That's true for the column store. In Postgres the values of a row lie side by side in one page, and it can only read the page."
+    - text: "Only in Postgres, since a column store rebuilds the full row first"
+      why: "It's the other way round. A column store puts together only the columns that were asked for."
+    - text: "In neither, since the filter decides how much is read"
+      why: "The filter decides which rows are read. In a column store, the list of columns decides just as much."
+
+- warehouses-and-lakes/rows-columns-and-analytics: "A report in Postgres takes 40 seconds. Walk me through what you do."
+  points:
+    - "Reads the plan with buffers: how many rows match, how many pages are read"
+    - "Few rows match: an index or a better filter"
+    - "Most rows match: asks how fresh the answer has to be"
+    - "A summary table, built once a night, for a daily report"
+    - "Questions that change all the time move to a replica, then to a columnar copy"
+  ask: "A sales report by month takes 40 seconds. The plan shows a scan of all 60 million rows, and nearly all of them count. Nothing spills to disk. Numbers up to yesterday are enough. What helps most?"
+  right:
+    text: "A table with the totals per day, filled every night"
+    why: "The report then adds up a few thousand rows. The large scan still happens, but once a night and without anybody waiting."
+  wrong:
+    - text: "An index on the order date, so that the scan goes away"
+      why: "An index helps when few rows match. Here nearly all of them do, so Postgres is right to read the table from start to end."
+    - text: "A read replica, so that the report has a server for itself"
+      why: "It protects the shop from the report. The report itself still reads 60 million rows and takes about as long."
+    - text: "More `work_mem`, so that the grouping stays in memory"
+      why: "It does already, since nothing spills. The time goes into reading the rows, and this setting doesn't change that."
+
+- warehouses-and-lakes/warehouse-engines: "What does separation of storage and compute mean, and what does it give you?"
+  points:
+    - "Tables lie as files in object storage, and the query machines only keep a cache"
+    - "Machines start, stop and grow without touching the data"
+    - "You pay for compute only while you use it"
+    - "Loads and dashboards run on different clusters over the same tables"
+    - "The price: the first query after a start is slow until the cache is warm"
+  ask: "Your warehouse keeps storage and compute apart, as Snowflake does. Every morning the load and the dashboards slow each other down. How do you separate them?"
+  right:
+    text: "A second cluster for the load, over the same tables"
+    why: "The tables belong to no cluster. Two clusters can work on them at the same moment and don't take each other's processor or memory."
+  wrong:
+    - text: "A second cluster for the dashboards, with a nightly copy of the tables"
+      why: "The copy was needed when each cluster owned its disks. Here it only costs storage and shows old numbers."
+    - text: "A second database in the same cluster, with its own share of memory"
+      why: "A database is only a folder for tables here. The queries still run on the same machines and compete as before."
+    - text: "A second schema for the load, with the finished tables moved over"
+      why: "That hides half-loaded tables from the readers, which is useful. The work still runs on the same machines."
+
+- warehouses-and-lakes/warehouse-engines: "Compare how Snowflake and BigQuery charge for compute, and what that means for your team."
+  points:
+    - "Snowflake charges for the time a warehouse runs, with at least 60 seconds per start"
+    - "BigQuery on demand charges for the bytes that a query reads"
+    - "Waste is idle time in one and wide scans in the other"
+    - "Controls: auto-suspend and size there, partitions, named columns and a byte limit here"
+    - "Steady heavy use favours capacity, rare use favours bytes"
+  ask: "A dashboard sends a one-second query on new data every 5 minutes, all night. The Snowflake warehouse suspends itself after 10 idle minutes. BigQuery is paid on demand. What do you pay for the night?"
+  right:
+    text: "Snowflake for every hour of it, BigQuery for the bytes of the queries"
+    why: "The warehouse never gets its 10 quiet minutes, so it stays awake until morning. BigQuery charges what each query reads, and the pauses cost nothing."
+  wrong:
+    - text: "Snowflake for one second per query, BigQuery for the bytes of the queries"
+      why: "Snowflake's meter counts the time the warehouse is awake, not the time a query works. With a query every 5 minutes, it never sleeps."
+    - text: "Snowflake for one minute per query, BigQuery for the bytes of the queries"
+      why: "The minute is the minimum after each start. Here there's only one start, and then the warehouse stays on."
+    - text: "Snowflake for every hour of it, BigQuery for every hour with a query"
+      why: "Paying for time in BigQuery is the model with reserved slots. On demand, only the bytes count."
+
+- warehouses-and-lakes/files-and-parquet: "What is the small files problem, and how do you solve it?"
+  points:
+    - "Each file has a fixed cost: find it, open it, read its footer, plan it"
+    - "Causes: writing every minute, too fine partitions, many parallel writers"
+    - "Repairs the source first: writes less often, or gathers rows before writing"
+    - "Runs compaction regularly on closed days"
+    - "Watches the average file size per table"
+  ask: "A stream writes 20 files a minute into a table that is partitioned by day. Each file is tiny, and queries over a month got slow. What do you change in the job?"
+  right:
+    text: "Write every 15 minutes, with fewer and larger files"
+    why: "Every file costs the same to find and open, however small it is. Fewer files with more rows make this cost small, if readers can wait that long."
+  wrong:
+    - text: "Partition by hour, with fewer files in each folder"
+      why: "The number of files stays the same, and a query over a month now has 720 folders to list. Finer partitions often make it worse."
+    - text: "Compress harder, with fewer bytes in each file"
+      why: "The files are too small already. The time goes into opening thousands of them, not into reading their bytes."
+    - text: "Add writers, with each file finished sooner"
+      why: "Each parallel writer creates its own files, so there would be even more of them."
+
+- warehouses-and-lakes/files-and-parquet: "A query on a 200 GB Parquet table reads everything, although it filters on one day. What could be the reason?"
+  points:
+    - "The filter hides the column in a function, or compares another type"
+    - "Rows of many days are mixed in every file, so min and max are wide"
+    - "Statistics are missing, or the date is stored as text"
+    - "The files are partitioned by another column, such as the load date"
+    - "Opens the footer of two files and looks at min and max"
+  ask: "A query filters on one day with a plain range on the date column, and still reads all 400 Parquet files. In the footers, nearly every file goes from 1 January to 31 December. What do you change?"
+  right:
+    text: "The order of the rows: rewrite the table sorted by date"
+    why: "The engine skips a file only when its range can't contain the day. After sorting, one day lies in a file or two, and the rest is skipped."
+  wrong:
+    - text: "The filter: cast the column to text and compare it with the day"
+      why: "The plain range is already the best form. A function around the column would hide it from the statistics."
+    - text: "The statistics: write min and max for the date into every footer"
+      why: "They're there, that's how you saw the ranges. They don't help while each file holds days from the whole year."
+    - text: "The row groups: make them larger, so that fewer have to be checked"
+      why: "Checking a range costs almost nothing. Larger groups mix even more days, so there's less to skip."
+
+- warehouses-and-lakes/open-table-formats: "What problem does a table format such as Iceberg solve?"
+  points:
+    - "A folder of Parquet files doesn't know which files are the current table"
+    - "Readers see half of a change, and a crash leaves the half behind"
+    - "Metadata lists the exact files of each version, and a commit switches in one step"
+    - "That gives atomic writes, consistent reads, one schema and time travel"
+    - "The price: compaction, expiring snapshots and a catalog to run"
+  ask: "A long report reads an Iceberg table. In the middle of it, a compaction job commits: 400 small files are replaced by 4 large ones. What does the report read?"
+  right:
+    text: "The 400 small files to the end, as its snapshot lists them"
+    why: "A reader stays on the snapshot it started with. The old files remain in the bucket until that snapshot expires."
+  wrong:
+    - text: "The small files first, and the large ones after the commit"
+      why: "That mix is the danger in a plain folder of Parquet files. With a table format, the list of files is fixed when the query is planned."
+    - text: "The 4 large files, as the commit restarts the running queries"
+      why: "A commit doesn't reach running queries at all. Only a query that starts later sees the new list."
+    - text: "Nothing, as the job holds a lock until the report has ended"
+      why: "Readers take no locks here. The job writes new files beside the old ones and then switches one pointer."
+
+- warehouses-and-lakes/cost-and-performance: "The warehouse bill doubled last month. What do you do?"
+  points:
+    - "Finds out where first: by cluster or project, by day, compute against storage"
+    - "Asks what the meter counts, running time or bytes"
+    - "Compares paid hours with hours of real work, or lists queries by bytes times runs"
+    - "Fixes the largest cause with the smallest change and checks the next day's cost"
+    - "Adds a budget alarm and an owner per cost, so that it shows after two days"
+  ask: "Your warehouse charges for the bytes that are read. Four queries stand out on the bill. Which one do you repair first?"
+  right:
+    text: "5 GB per run, every minute"
+    why: "Bytes times runs: that's 7.2 TB a day. The small query that runs all the time is the easiest one to overlook."
+  wrong:
+    - text: "8 TB per run, every Monday"
+      why: "It looks frightening, but spread over the week it's about 1.1 TB a day."
+    - text: "900 GB per run, every night"
+      why: "That's 0.9 TB a day. A list sorted by bytes per run puts it much too high."
+    - text: "40 GB per run, every hour"
+      why: "24 runs make just under 1 TB a day. There's a query on the list that reads seven times as much."
+
+- analytics-modelling/star-schema: "What is a star schema, and why would you build one?"
+  points:
+    - "A fact table in the middle, one row per event, with numbers you can add"
+    - "Dimension tables around it with the words people filter by, one join away"
+    - "The application's tables are shaped for writes, so each report joins many of them"
+    - "Rules for nulls, time zones and cancelled orders are applied once, in the load"
+    - "The cost: a pipeline to maintain, and data that is some minutes or hours old"
+  ask: "In your star schema, the product dimension repeats the words \"Tents and shelters\" on 300 rows. A backend colleague wants to move the category into a table of its own. What's your answer?"
+  right:
+    text: "Leave it, because one load writes the words and reports save a join"
+    why: "Normalising protects tables that many places write to. A dimension has one writer and many readers, so the repetition is harmless and handy."
+  wrong:
+    - text: "Move it, because repeated words drift apart sooner or later"
+      why: "That's right for the application's tables. Here one job fills the column from one source, so there's nobody who could write it differently."
+    - text: "Move it, because the words are repeated in every sale as well"
+      why: "They aren't. The fact holds the product's key, and the words stand once per product in the dimension."
+    - text: "Leave it, because a second level of tables would double the sales"
+      why: "Each product has one category, so this join adds no rows. The reason to leave it is the extra work for every report."
+
+- analytics-modelling/star-schema: "What does \"grain\" mean, and why do you decide it first?"
+  points:
+    - "What one row of the fact table stands for, said as one sentence"
+    - "It decides which columns are allowed"
+    - "Takes the finest grain that the source can give"
+    - "Fine rows add up to any level, totals can't be split again"
+    - "Tests it: row count equals the count of distinct grain keys"
+  ask: "A fact table has one row per product per order. Which of these columns doesn't fit this grain?"
+  right:
+    text: "The delivery fee of the order"
+    why: "It belongs to the whole order. On an order with three products it would stand there three times, and each sum would count it three times."
+  wrong:
+    - text: "The price of one piece on that day"
+      why: "It fits, because each line has its own. You can't add up prices, but that's a question of how you use it."
+    - text: "The discount on that product"
+      why: "It's given per line, so it fits and can be added up. A discount on the whole order would be the problem."
+    - text: "The number of the order"
+      why: "It repeats too, but as a label that nobody adds up. You need it to count orders and to find the source row."
+
+- analytics-modelling/star-schema: "What kinds of fact table do you know?"
+  points:
+    - "Transaction: one row per event, such as an order line"
+    - "Periodic snapshot: one row per thing per period, such as stock every night"
+    - "Accumulating snapshot: one row per process, with a date for each step"
+    - "Factless: no number, for example which products were on offer"
+    - "A real warehouse uses several of them together"
+  ask: "To see how long parcels take, you build an accumulating snapshot of orders, with the dates ordered, paid, sent and delivered. A parcel is delivered. What does the load do?"
+  right:
+    text: "It fills in the delivery date in the row of this order"
+    why: "This kind of fact has one row per process, and the row is updated at each step. The time between two steps is then one subtraction."
+  wrong:
+    - text: "It adds a row with the step \"delivered\" for this order"
+      why: "That's a transaction fact, with one row per event. To get the days between two steps, you'd have to bring two rows together."
+    - text: "It adds tonight's picture of the order to those of the days before"
+      why: "That's a periodic snapshot, which suits stock or balances. The name is similar, but it has one row per order and night."
+    - text: "It closes the order's row with an end date and opens a new version"
+      why: "That's type 2 history, and it's made for dimensions. Here the row keeps all its dates side by side, so no version is needed."
+
+- analytics-modelling/star-schema: "Star schema or one big table: which would you choose?"
+  points:
+    - "Keeps the star as the main layer and builds wide tables from it where they pay off"
+    - "A wide table saves joins and is easy to query, but takes more storage"
+    - "A changed category is one row in the star and many rows in the wide table"
+    - "With several facts, wide tables copy the same words, and the copies drift"
+    - "For one dashboard with one fact, a wide table is fine"
+  ask: "A tent moves from \"Camping\" to \"Outdoor\", and all reports should show it there, old sales included. It has 50,000 sales. How many rows change in a star, and how many in one wide table?"
+  right:
+    text: "One row in the star, 50,000 in the wide table"
+    why: "In the star the word stands once, in the product dimension. In the wide table it was copied into each sale."
+  wrong:
+    - text: "50,000 rows in both, since each sale stores its category"
+      why: "In a star, a sale stores only the key of the product. The category is looked up with the join."
+    - text: "One row in both, since a column store keeps each word once"
+      why: "It does compress repeated words well. But each row still points to its word, and 50,000 of them have to point to another one."
+    - text: "Two rows in the star, 50,000 in the wide table"
+      why: "Two versions of the product would be type 2. Then old sales would stay under \"Camping\", and that isn't wanted here."
+
+- analytics-modelling/slowly-changing-dimensions: "What is a slowly changing dimension? Explain types 1, 2 and 3."
+  points:
+    - "A table of descriptions whose values change now and then"
+    - "Type 1 overwrites, so old sales appear under the new value"
+    - "Type 2 closes the old row and adds a new one, so each sale keeps the value of its day"
+    - "Type 3 keeps one previous value in an extra column"
+    - "Decides per column, by whether somebody asks \"what was it then?\""
+  ask: "The country in your customer dimension is type 1. A customer moves from Germany to Austria on 10 June. In July somebody opens the report on May's sales by country. Where are this customer's May sales?"
+  right:
+    text: "Under Austria, because the load overwrote the old country"
+    why: "Type 1 keeps no history, so the report on May has changed and nobody was told. If that's a problem, the column needs type 2."
+  wrong:
+    - text: "Under Germany, because the sales were loaded before the move"
+      why: "The sale holds only a key. The country is looked up when the report runs, and by then it says Austria."
+    - text: "Under both, because each version of the customer matches"
+      why: "Type 1 has only one row per customer. Double rows come from a type 2 table that is joined by the customer's id alone."
+    - text: "Under Germany, because an end date closed the old row in June"
+      why: "That describes type 2. With type 1 there's no end date and no old row."
+
+- analytics-modelling/slowly-changing-dimensions: "How does a fact row find the right version of a customer?"
+  points:
+    - "By the customer's id and the date of the event"
+    - "Date at or after `valid_from`, and before `valid_to`"
+    - "Done once, in the load, and the version's key is stored in the fact"
+    - "Keeps the customer's own id in the fact too, for late corrections"
+    - "Joining on the current row fails when an old month is loaded again"
+  ask: "Customers are type 2, and a change counts from the next day. Each night the load joins the day's orders to the row where `is_current` is true, stores its key, and only then takes in new changes. When does this go wrong?"
+  right:
+    text: "When the orders of an old month are loaded again"
+    why: "The orders of March then get today's version of the customer. Joining by the date of the order gives the same result on any day."
+  wrong:
+    - text: "When a customer gets a second version"
+      why: "Only one of the two rows is marked as current, so there's still one match. New orders get the new version, which is right."
+    - text: "When a customer orders again after a long break"
+      why: "The current version is the right one for an order of today, however long ago the last order was."
+    - text: "When a report reads last year's orders"
+      why: "Each order already holds the key of the version that was current on its night. Reading it changes nothing."
+
+- analytics-modelling/slowly-changing-dimensions: "A customer's change of address arrives two weeks late. What happens in a type 2 table?"
+  points:
+    - "The usual load compares with the current version only, so it does damage"
+    - "One version ends before it starts, and two others overlap"
+    - "Keeps all changes in an append-only table, with event date and arrival time"
+    - "Rebuilds the versions of the customers touched, then repoints their facts"
+    - "Agrees with finance whether a late change may alter a reported month"
+  ask: "A type 2 table says: Hamburg from 1 March, Berlin from 1 June, current. Now a late notice comes in: Kiel from 15 May. The load compares it with the current row only and uses the date in the notice. What does it leave behind?"
+  right:
+    text: "Kiel as the current city, and Berlin ending on 15 May"
+    why: "Berlin now ends before it begins, and Hamburg and Kiel overlap from 15 May to 1 June. The load reports no error."
+  wrong:
+    - text: "Kiel from 15 May to 1 June, and Berlin still current"
+      why: "That's the right result, but the load would have to look at all versions of the customer. This one sees only the current row."
+    - text: "The table as it was, since the notice is older than Berlin"
+      why: "The load would need to compare the dates for that. It only asks whether the city differs from the current one, and it does."
+    - text: "Berlin ending today, and Kiel current from today on"
+      why: "That happens if the load uses its own clock. This one takes the date from the notice, so it writes 15 May."
+
+- analytics-modelling/metrics-and-semantic-layers: "Two dashboards show different revenue for the same month. How do you handle it?"
+  points:
+    - "Compares month, then day, then order, down to the ids that differ"
+    - "Groups the differences by reason: cancelled, time zone, refunds, VAT, late, double"
+    - "Shows a bridge from one number to the other, with an amount per reason"
+    - "Repairs a bug, or gives two sensible definitions two names"
+    - "Moves the definition into one model and adds a daily check"
+  ask: "Two dashboards show almost the same revenue for the year. Day by day they differ by about 2%, sometimes up and sometimes down. What do you suspect first?"
+  right:
+    text: "They begin the day in different time zones"
+    why: "Orders around midnight then move to the neighbouring day. One day wins what the other loses, so the year still fits."
+  wrong:
+    - text: "One of them also counts cancelled orders"
+      why: "Then this one would be higher on every day, and over the year it would stay higher by about as much."
+    - text: "One of them shows amounts without VAT"
+      why: "That gives nearly the same ratio on all days, always in one direction, and much more than 2% in most countries."
+    - text: "One of them misses the orders that arrive late"
+      why: "Then this one would always be lower. A difference that changes its sign needs a cause that moves orders around."
+
+- analytics-modelling/dbt-and-transformations: "When do you make a model incremental, and what can go wrong?"
+  points:
+    - "Only when a full build is too slow or too expensive and old rows rarely change"
+    - "Late rows fall outside the filter and stay missing"
+    - "Without a unique key, repeated rows are doubled"
+    - "After a change of the logic, old rows keep the old formula"
+    - "Reads some days again by key, compares totals with the source, documents the rebuild"
+  ask: "An incremental dbt model has a `unique_key` and takes only days newer than its newest one. You correct the tax formula and deploy. The next nightly run is green. Which rows have the right tax now?"
+  right:
+    text: "Only the rows that this run added"
+    why: "The other rows were never read again, so they keep the old tax until a full refresh or a backfill. In a chart you'd see a step."
+  wrong:
+    - text: "All rows, since dbt notices the changed SQL"
+      why: "dbt can select changed models in CI, but a normal run doesn't rebuild an incremental table because its SQL is new. You ask for `--full-refresh`."
+    - text: "All rows, since the key replaces what was there"
+      why: "The key replaces only rows that come in again. The filter lets in new days alone, so the old rows are never touched."
+    - text: "None, since the old SQL runs until a full refresh"
+      why: "The new SQL is used at once, for the rows that this run reads. That's why the two formulas stand side by side in one table."
+
+- analytics-modelling/dbt-and-transformations: "How would you structure a new dbt project?"
+  points:
+    - "Staging: one model per source table, with names, types and time zones, nothing else"
+    - "Marts: facts and dimensions by business area, intermediate models only when shared"
+    - "Only staging reads raw tables"
+    - "Each mart states its grain and has a unique test on its key"
+    - "Own schema per developer, CI in a temporary schema, production only from main"
+  ask: "The raw `orders` table holds local shop time as text. Two marts need it in UTC, and a third one is planned. Where does the conversion go in a layered dbt project?"
+  right:
+    text: "Into the staging model of `orders`"
+    why: "Names, types and time zones are cleaned once, in the only model that reads the raw table. Every later model gets it for free."
+  wrong:
+    - text: "Into an intermediate model for the two marts"
+      why: "That layer is for steps with business logic that several marts share. A model that reads staging beside it would still get local time."
+    - text: "Into a macro that every mart calls on its own"
+      why: "Each new mart would have to remember it, and the one that forgets is an hour or two off without an error."
+    - text: "Into the raw table, with an update after the load"
+      why: "Raw stays as it arrived. Otherwise you can't check against the source, and a second update would shift the times again."
+
+- pipelines/ingestion-etl-and-elt: "When is a full load better than an incremental one?"
+  points:
+    - "When it is fast enough and cheap enough"
+    - "It handles updates and deletes without special code"
+    - "Each run corrects all earlier mistakes"
+    - "Goes incremental when the time, the source or the bill demands it"
+    - "Loads into a new table, and swaps only if the row count is plausible"
+  ask: "Each night a job empties `products` and loads all 200,000 rows again, in one transaction. Last night the source sent only 300 rows, and the shop report was nearly empty. What stops such a load before readers see it?"
+  right:
+    text: "Load a second table, compare the count, and only then swap"
+    why: "The job ran without an error, so only a check can stop it: can 300 rows be right, when there were 200,000 yesterday?"
+  wrong:
+    - text: "Use the serializable level, so that readers never see half a load"
+      why: "Readers didn't see half a load. They saw a complete one with 300 rows, and an isolation level doesn't know that this is too few."
+    - text: "Repeat the job up to three times, with a longer pause each time"
+      why: "Retries answer errors, and there was none. The first run was green, so there wouldn't be a second one."
+    - text: "Switch to an upsert by id, so that the other rows stay"
+      why: "It stops nothing: the 300 rows go in, and nobody learns that the source sent too little. Products that were deleted would also stay for ever."
+
+- pipelines/ingestion-etl-and-elt: "An hourly job loads `where updated_at > max(updated_at)` and now and then a row is missing. Why?"
+  points:
+    - "A transaction commits late: `now()` is its start, so an older time becomes visible later"
+    - "The watermark has already passed that row, so it is never read"
+    - "Other causes: equal times with limited batches, or servers with different clocks"
+    - "Proves it by comparing the missing rows with the watermark of that run"
+    - "Repairs it with an overlap longer than the longest transaction, plus an upsert"
+  ask: "Your 02:00 job took all orders newer than its last mark, and the newest one was from 01:59. One order with `updated_at` 01:58, set by `now()` in Postgres, never arrives. What happened to it?"
+  right:
+    text: "Its transaction began at 01:58 and was committed after 02:00"
+    why: "`now()` is the start of the transaction. At 02:00 the row wasn't visible yet, and at 03:00 it was older than the mark."
+  wrong:
+    - text: "It has the same time as the mark, and `>` leaves out equal times"
+      why: "That's a real gap in such jobs, but this row is a minute older than the mark, not equal to it."
+    - text: "It was changed twice before 02:00, and the job saw one version"
+      why: "Then the job would miss a state in between, but the order itself would arrive with its last values."
+    - text: "It was missing in the index on `updated_at` until the next vacuum"
+      why: "Postgres writes the index entry together with the row. No committed row has to wait for a vacuum to be found."
+
+- pipelines/ingestion-etl-and-elt: "How do you find rows that were deleted in the source?"
+  points:
+    - "A query for changed rows can't find them, because they aren't there"
+    - "The source marks rows as deleted and keeps them"
+    - "Or a daily comparison of all ids, a full load, or change data capture"
+    - "The warehouse sets `is_deleted` and keeps the row"
+    - "A privacy deletion is the exception: the personal data has to go"
+  ask: "The shop deletes old products for good, with a plain `delete`. Your warehouse loads products by `updated_at` and still shows them. The shop's code can't be changed. What finds them?"
+  right:
+    text: "A nightly read of all ids, to see which ones are gone"
+    why: "It's one small column, so even some million ids are cheap. What is missing in the source gets the flag `is_deleted`."
+  wrong:
+    - text: "An overlap of two days, to read the last changes again"
+      why: "An overlap catches rows that were committed late. A deleted row isn't in any later read, however far back you look."
+    - text: "A merge by id, to update what matches and add the rest"
+      why: "It only looks at rows that came in. A row that isn't there matches nothing, so its old copy stays."
+    - text: "A trigger in the source, to set `updated_at` on every update"
+      why: "It helps when the application forgets the column. After a `delete` there's no row left that could carry the new time."
+
+- pipelines/idempotent-loads-and-backfills: "What does it mean that a data load is idempotent, and why do you want it?"
+  points:
+    - "Running it once or five times with the same input gives the same table"
+    - "Jobs get repeated all the time: lost network, replaced machine, a second click"
+    - "Without it, each repeat means doubled numbers and a manual clean-up"
+    - "It makes backfills possible, since they are only many old runs"
+    - "Gets it by replacing a clear slice or merging on a key, never by a plain append"
+  ask: "A job loads yesterday's sales. The network breaks after the commit, so the scheduler runs it a second time. Which version still leaves the right table?"
+  right:
+    text: "Delete yesterday's rows and insert them again, in one transaction"
+    why: "The second run removes what the first one wrote. It does the work twice, and the table is the same."
+  wrong:
+    - text: "Insert all rows in one transaction, so that it's all or nothing"
+      why: "That protects against half a load. The first run was complete, so the second one adds everything again."
+    - text: "Give each row a new UUID and insert with `on conflict do nothing`"
+      why: "A new UUID never conflicts with an old one, so all rows go in twice. The key has to come from the source."
+    - text: "Add yesterday's sum to the running total, with a lock on the row"
+      why: "The lock keeps two runs from mixing. It doesn't stop the second one from adding the same sum once more."
+
+- pipelines/idempotent-loads-and-backfills: "How do you deal with data that arrives late?"
+  points:
+    - "Keeps two times per row: when it happened and when it was received"
+    - "Reports go by the first, loading goes by the second"
+    - "Rebuilds every event day that got new rows, or always the last few days"
+    - "Measures the delay before choosing the window"
+    - "Agrees on when a number is final, and what a closed month does with late rows"
+  ask: "Each night a job takes the orders received yesterday, sums them by order day, and replaces those days in the report. 2 June had 50 orders. On 5 June, three more orders for 2 June come in. What does the report say afterwards?"
+  right:
+    text: "3 orders for 2 June"
+    why: "The job replaced the day with what it had in its hands: three orders. It should find out which days are touched, and then rebuild them from all their orders."
+  wrong:
+    - text: "53 orders for 2 June"
+      why: "That's what everybody expects. It needs a sum over all orders of that day, and this job reads only yesterday's arrivals."
+    - text: "50 orders for 2 June"
+      why: "It would stay at 50 if late rows were ignored. This job does see them, and it replaces the day that they belong to."
+    - text: "103 orders for 2 June"
+      why: "Doubles come from adding to a table without removing. This job removes the old value of the day first."
+
+- pipelines/idempotent-loads-and-backfills: "How do you backfill two years of a daily table that people look at every morning?"
+  points:
+    - "Writes into a second table and leaves the live one alone"
+    - "Starts with one day, then a month, and explains each difference"
+    - "Runs in slices that are noted as done, with limited parallel runs"
+    - "Compares both tables, adds the days since then, tells the readers, swaps the names"
+    - "Checks grants and views, because they don't follow a rename"
+  ask: "After a two-year backfill in Postgres you rename the live table to `sales_old` and the new one to `sales`. A query on `sales` is right. The dashboard reads the view `v_sales` and shows the old numbers. Why?"
+  right:
+    text: "The view still reads the table that is now called `sales_old`"
+    why: "A view holds the table's internal id and not its name, so it follows the old table through the rename. Create the view again as part of the swap."
+  wrong:
+    - text: "The view stored its rows when it was created"
+      why: "That would be a materialized view. A plain view stores no rows and runs its query each time."
+    - text: "The view keeps its old plan until somebody runs `analyze`"
+      why: "Statistics change how a query runs, never which table it reads. The definition itself points to the old table."
+    - text: "The view sees the new name only in sessions that start after the swap"
+      why: "The rename counts for everybody once it's committed. A dashboard that connects tomorrow would show the same old numbers."
+
+- pipelines/orchestration: "A daily job must load the data of 10 April. When does it run, and which date does it get?"
+  points:
+    - "It runs after the day is over, early on 11 April"
+    - "It gets the period: 10 April midnight to 11 April midnight"
+    - "It takes the period from the scheduler, never from the clock"
+    - "So a retry or a rerun next month loads the same day"
+    - "The time zone is agreed, and it's the same in the job and in the report"
+  ask: "A shop in Berlin wants its sales of 10 April, by its own calendar. The orders are stored in UTC. Which period does the job load?"
+  right:
+    text: "From 9 April 22:00 to 10 April 22:00"
+    why: "In April, Berlin is two hours ahead of UTC, so its midnight comes at 22:00 UTC the evening before."
+  wrong:
+    - text: "From 9 April 23:00 to 10 April 23:00"
+      why: "That's right in winter. In April Berlin has summer time, which is two hours ahead and not one."
+    - text: "From 10 April 00:00 to 11 April 00:00"
+      why: "That's the UTC day. Sales between midnight and two in the morning would land on the wrong day."
+    - text: "From 10 April 02:00 to 11 April 02:00"
+      why: "The two hours go in the other direction. When it's midnight in Berlin, UTC is still in the evening before."
+
+- pipelines/change-data-capture: "What is change data capture, and when is it worth its cost?"
+  points:
+    - "Reads every insert, update and delete from the transaction log, in commit order"
+    - "Worth it for deletes, for every state between two loads, or for data seconds old"
+    - "Puts less query load on the source than frequent polling"
+    - "Costs a reader that runs all day and a first copy, and its failure can hurt the source"
+    - "Once a night, a query on `updated_at` with an overlap is simpler"
+  ask: "You load orders every hour by `updated_at`, and the shop keeps no history of its own. Which new wish can this load never meet, so that you'd propose change data capture?"
+  right:
+    text: "Show how long each order stayed in every status"
+    why: "An order can pass three states between two loads, and the table holds only the last one. The log has all of them."
+  wrong:
+    - text: "Show orders in the warehouse at most two hours after they change"
+      why: "An hourly load can do that. Only when seconds or a few minutes count does the log become the better source."
+    - text: "Show an order once, even when it changed ten times"
+      why: "An upsert by the order's id does that. The change log would even bring ten entries that you'd have to reduce to one."
+    - text: "Show orders from all 40 shops in one table"
+      why: "That's a question of adding a shop column and running the same load 40 times. How you read the changes doesn't matter for it."
+
+- pipelines/change-data-capture: "What is a replication slot, and why can it bring down the database?"
+  points:
+    - "A named bookmark in the log for one reader"
+    - "Postgres keeps everything after it, without a limit by default"
+    - "If the reader is gone and the slot stays, the log fills the disk and writes stop"
+    - "Sets `max_slot_wal_keep_size` and alerts on the size that each slot holds"
+    - "Names slots after their owner, and drops them when a trial ends"
+  ask: "You set `max_slot_wal_keep_size` to 50 GB. Your CDC reader is off for the weekend, and the shop writes 200 GB of log. What do you find on Monday?"
+  right:
+    text: "The shop is fine, but the slot is lost and the reader needs a new first copy"
+    why: "At the limit Postgres gives up the slot to save its own disk. That's the right way round, but alert long before it happens."
+  wrong:
+    - text: "The shop stopped taking orders when the slot reached its 50 GB"
+      why: "That's the danger without a limit, when the disk runs full. The setting is there so that the shop can go on writing."
+    - text: "The shop is fine, and the reader goes on with the newest 50 GB of changes"
+      why: "Postgres doesn't hand out a log with a hole in it. Once a needed piece is gone, the whole slot is invalid."
+    - text: "The shop is fine, and the 200 GB wait for the reader on the disk"
+      why: "That's how it goes without the limit, as long as there's space. With 50 GB set, Postgres removes the older pieces at a checkpoint."
+
+- spark/how-spark-works: "When would you not use Spark?"
+  points:
+    - "When one machine can do it, or the warehouse that is already paid for"
+    - "No cluster to start, fast tests, and one person can debug it"
+    - "Looks at three numbers: data per run, the largest join, and the growth of both"
+    - "Spark is worth it for joins of very large tables or custom code over terabytes"
+    - "Or when the company already runs a Spark platform"
+  ask: "A small team has one 32 GB server with DuckDB and has never used Spark. Which new job would be a good reason to bring it in?"
+  right:
+    text: "A nightly join of two tables with 9 TB each, read in full"
+    why: "Both sides are far too large for one machine to join in a night. Spreading such a join over many machines is what Spark is made for."
+  wrong:
+    - text: "A nightly sum over 60 GB of Parquet, twice the server's memory"
+      why: "The data doesn't have to fit in memory. DuckDB reads it piece by piece, and only a few columns of it."
+    - text: "A model with 30 joins, the largest table having 5 million rows"
+      why: "Many joins make long SQL, not much data. One machine does this in seconds."
+    - text: "A table with 2 billion rows, of which each run reads one day"
+      why: "A run touches about a thousandth of it. What counts is how much one run reads, not how large the table is."
+
+- spark/shuffles-joins-and-skew: "What is a shuffle in Spark, and why is it expensive?"
+  points:
+    - "Moves rows so that all rows with the same key are in one partition"
+    - "Joins, group by, distinct and window functions need it"
+    - "Costs packing, local disk, network and unpacking"
+    - "It's a barrier: the next stage waits for the last task"
+    - "Filters early, broadcasts a small table, or does two steps on the same key"
+  ask: "Spark does an inner join of two large tables on `customer_id`, as a sort-merge join, and then groups the result by `customer_id`. How many shuffles do you expect in the plan?"
+  right:
+    text: "Two, because the grouping can use the partitions of the join"
+    why: "After the join, all rows of a customer are in one partition already. The plan shows two `Exchange` lines, one per table."
+  wrong:
+    - text: "Three, because a join takes two and each `groupBy` adds one"
+      why: "It would be three if you grouped by another column, such as the country. With the same key, Spark sees that the rows already lie right."
+    - text: "One, because both tables travel together to the same partitions"
+      why: "Each table is read and sent by its own stage, so each has an `Exchange` of its own."
+    - text: "One, because only the smaller table has to move to the larger one"
+      why: "That's nearer to a broadcast join, where the large table stays. A sort-merge join shuffles both sides by the key."
+
+- spark/shuffles-joins-and-skew: "Which join methods does Spark have, and how does it choose?"
+  points:
+    - "Broadcast hash join: the small table goes to every executor, the large one stays"
+    - "Sort-merge join: both sides are shuffled and sorted, and it works for any size"
+    - "Shuffled hash join: both are shuffled, the smaller side becomes a hash table"
+    - "Broadcast below an estimated 10 MB, and adaptive execution can change the choice"
+    - "Without equality it compares every pair, so checks for a forgotten condition"
+  ask: "Two large tables are joined only with `click.at >= ad.start and click.at < ad.stop`. All tasks are equally busy, and after ten hours the job isn't done. What's the cause?"
+  right:
+    text: "Without an equality in the condition, Spark compares every click with every ad"
+    why: "Hashing and shuffling by key need an `=`. Add one that is true for your data, such as the same campaign or the same day."
+  wrong:
+    - text: "One time range has most of the clicks, so one task gets nearly all"
+      why: "Skew looks different: most tasks are done and one is still running. Here they're all busy."
+    - text: "A range takes two shuffles by time, one for the start and one for the stop"
+      why: "Spark can't shuffle by a range condition at all. With no key to send rows by, each part of one table meets each part of the other."
+    - text: "The ads are above 10 MB, so Spark falls back to a sort-merge join"
+      why: "A sort-merge join needs an equality too. With one, it would handle large tables well."
+
+- spark/shuffles-joins-and-skew: "A Spark stage has 200 tasks. 199 finish in seconds, one runs for 40 minutes. What is happening and what do you do?"
+  points:
+    - "One key has far more rows, and they are all in one partition"
+    - "More machines don't help, since it's one task on one core"
+    - "Checks max against median of shuffle read, then counts rows per join key"
+    - "Null or a placeholder: keeps those rows out of the join and adds them with a union"
+    - "Broadcasts a small table, tunes adaptive execution, and salts the key last"
+  ask: "Orders are left joined to a large customer table. 40% of the orders have the customer id 0, for guests, and `customers` has no 0. One task runs for 40 minutes, and adaptive execution doesn't split it. What do you do?"
+  right:
+    text: "Join the orders of real customers, and add the guest orders with a union"
+    why: "The guest orders find no partner anyway. Kept out of the join, they don't have to travel to one single task."
+  wrong:
+    - text: "Raise the number of shuffle partitions from 200 to 2,000"
+      why: "That makes the other partitions smaller. All rows with the id 0 have the same hash, so they still end up in one."
+    - text: "Repartition the orders by the customer id before the join"
+      why: "That's what the join does by itself. The same key goes to the same partition, so the heavy one is as heavy as before."
+    - text: "Double the executors, so that the slow task gets more cores"
+      why: "A task runs on one core. The new machines would wait together with the old ones."
+
+- streaming/kafka-for-data-engineers: "How does Kafka keep messages in order, and when does it not?"
+  points:
+    - "Only inside one partition, and the same key goes to the same partition"
+    - "Messages without a key are spread over all partitions"
+    - "Adding partitions moves keys, so new events can overtake old ones"
+    - "Different hash functions or a thread pool in the consumer break it too"
+    - "Each event carries a version, and the writer ignores anything older"
+  ask: "A Kafka topic is keyed by order id. At noon you raise it from 6 to 12 partitions, while there's a backlog. What can happen to an order that has events from before and after noon?"
+  right:
+    text: "The new events may be handled before the old ones"
+    why: "The hash is now divided over 12, so the order may go to another partition with no backlog. Its old events still wait in the first one."
+  wrong:
+    - text: "The old events are moved to the new partition first, so the order holds"
+      why: "Kafka doesn't move messages when partitions are added. What was written stays where it is."
+    - text: "The new events stay in the old partition, since Kafka knows the key"
+      why: "Kafka keeps no list of keys. The producer works out the partition from the hash and the number of partitions, and that number has changed."
+    - text: "The new events are refused until the backlog has been read"
+      why: "Producers write on as if nothing had happened, and that's the trap. You'd have to empty the backlog yourself first."
+
+- streaming/kafka-for-data-engineers: "What is a consumer group in Kafka, and what happens with more consumers than partitions?"
+  points:
+    - "Processes that share the work of one application"
+    - "Each partition belongs to exactly one member, so extra members wait"
+    - "Another group name gets all messages too, with its own offsets"
+    - "The number of partitions limits the speed, so plans it from the peak"
+    - "Slow work: batch or work in parallel in one consumer, with order kept per key"
+  ask: "A topic has 12 partitions, and your consumer group has 12 members. They're too slow, so you start 4 more in the same group. What happens?"
+  right:
+    text: "12 work and 4 wait, so the group is as slow as before"
+    why: "A partition has one reader per group. The four are only a spare. More partitions or faster work per message would help."
+  wrong:
+    - text: "16 share the messages, but the order inside a partition is lost"
+      why: "That's nearer to a share group, a newer kind of group. An ordinary one never gives a partition to two members."
+    - text: "12 go on, and the 4 new ones read all messages from the start"
+      why: "They would if they had another group name. In the same group, they get no partition at all."
+    - text: "16 work, as Kafka splits the 4 busiest partitions in two"
+      why: "Kafka never splits a partition by itself. You add partitions by hand, and that changes where keys go."
+
+- streaming/kafka-for-data-engineers: "A Kafka consumer is stuck on one message that always fails. What do you do at 3 am, and what do you build afterwards?"
+  points:
+    - "Looks at whether one message fails or all of them"
+    - "One broken message: saves a copy with partition and offset, skips it, watches the lag"
+    - "All fail: doesn't skip, repairs the database or rolls back the code"
+    - "Asks what comes later for the same key before skipping"
+    - "Builds retries, then a dead-letter topic with an owner, an alert and a way back"
+  ask: "At 3 am your consumer's lag grows. Since 02:10, each message fails with \"connection refused\" from the database. The topic keeps data for 7 days. What do you do with the messages?"
+  right:
+    text: "Leave them where they are, and bring the database back"
+    why: "Nothing is wrong with the messages. They wait safely in the topic, and the consumer goes on where it stopped."
+  wrong:
+    - text: "Send them to the dead-letter topic, and replay them in the morning"
+      why: "That's for single broken messages. Here it would move the whole night there, out of its order, and you'd have to bring it all back."
+    - text: "Skip ahead to the newest one, and load the gap by hand later"
+      why: "The next message fails in the same way, so you only create a gap. Skipping helps when one message is the problem."
+    - text: "Start more consumers, and let those with a connection take over"
+      why: "They'd all meet the same database. And if there are more members than partitions, the extra ones only wait."
+
+- streaming/event-time-windows-and-watermarks: "Explain a watermark with a simple example."
+  points:
+    - "A statement by the program: no older events are expected any more"
+    - "Usually the newest event time minus a delay"
+    - "Gives an example with times, such as 14:26 minus 10 minutes is 14:16"
+    - "It decides when a result is written and when memory is freed"
+    - "It's a guess, so an event that comes later than that is too late"
+  ask: "You count taps in 10-minute windows and write a result when a window closes. The watermark is 10 minutes behind the newest event. The last tap came at 14:08, then the app went quiet. At 18:00 the window from 14:00 is still missing. Why?"
+  right:
+    text: "The watermark stands at 13:58 until a newer tap comes in"
+    why: "It follows the events, not the clock. Without new ones it never reaches 14:10, so the window never closes."
+  wrong:
+    - text: "The watermark passed 14:10 before the tap was counted"
+      why: "Then the tap would be too late, but the rest of the window would have been written. The watermark never got that far."
+    - text: "The watermark is saved at the next checkpoint, which is still open"
+      why: "A checkpoint saves the state, it doesn't move the watermark. Only a newer event time does, such as a tap at 14:20."
+    - text: "The watermark waits until every tap of the window is in"
+      why: "It can't know how many are still on their way. It's a guess from the newest event time and a fixed delay."
+
+- streaming/delivery-guarantees-and-stream-design: "What do at most once, at least once and exactly once mean in messaging?"
+  points:
+    - "At most once: confirm, then work. A crash in between loses the message"
+    - "At least once: work, then confirm. A crash in between repeats the message"
+    - "Exactly once can't be promised for the running of your code"
+    - "It can be promised for the effect, inside one system or with help from the target"
+    - "In practice: at least once, with a write that is safe to repeat"
+  ask: "A consumer reads a payment, confirms its offset, and then saves the payment in the database. The process is killed between the last two steps. What do you find after the restart?"
+  right:
+    text: "The payment is missing, and it doesn't come again"
+    why: "For the group, this message is done. Confirm first and you get at most once. Save first and you get at least once."
+  wrong:
+    - text: "The payment comes again, and it's saved once"
+      why: "That's what happens when the process dies before it confirms. Here the confirmation was already in."
+    - text: "The payment comes again, and it's saved twice"
+      why: "For that, the save has to come first and the crash after it. In this order nothing was saved yet."
+    - text: "The payment comes again, since a lost member undoes its last offset"
+      why: "A committed offset stays. The next member starts right after it, whoever wrote it."
+
+- streaming/delivery-guarantees-and-stream-design: "Kafka supports exactly once. Why can your database still have duplicates?"
+  points:
+    - "Kafka's transaction ends at Kafka's border: topics and offsets only"
+    - "Rows saved, process killed, offset not committed: the same rows come again"
+    - "Repair one: a unique key from the source, with `on conflict do nothing`"
+    - "Repair two: the offset in the same database transaction as the rows"
+    - "Checks for readers that use `read_uncommitted`"
+  ask: "A consumer copies events from Kafka to Postgres. It gets killed now and then, and afterwards some rows are double. The events have no unique id. What makes each event count once?"
+  right:
+    text: "Save the offset in Postgres, in the same transaction as the rows"
+    why: "Rows and position are then stored together or not at all. After a restart, the consumer starts from the position in Postgres."
+  wrong:
+    - text: "Switch the producer to `enable.idempotence=true`"
+      why: "The Java client has it on by default, and it stops doubles when the producer sends again. These doubles are made later, between Kafka and Postgres."
+    - text: "Switch the consumer to `isolation.level=read_committed`"
+      why: "It hides messages of transactions that were aborted. A message that is read twice after a crash was committed all along."
+    - text: "Commit the offset to Kafka right before the insert"
+      why: "Then a crash between the two loses rows. You'd have exchanged doubles for gaps."
+
+- streaming/delivery-guarantees-and-stream-design: "When would you choose a stream over a batch job?"
+  points:
+    - "When somebody or something acts on the result within seconds or minutes"
+    - "Gives an example, such as blocking a stolen card or showing couriers on a map"
+    - "Read once a day: batch, which is simple to repeat and includes late events"
+    - "Offers the middle: small batches every few minutes that count the last days again"
+    - "Asks which decision hides behind \"real time\""
+  ask: "Four teams ask you for a stream. The company has none yet, and somebody would have to be on call for it. Which request is a good reason to build one?"
+  right:
+    text: "Block a card within seconds when its payments look like theft"
+    why: "Each minute of waiting costs money, and a machine acts on the result at once. A batch job would come too late."
+  wrong:
+    - text: "Count 3 billion clicks a day for the monthly trend"
+      why: "Much data isn't the same as urgent data. A nightly job over files handles this volume, and nobody acts on it at noon."
+    - text: "Pay 900 partners the exact sum on the first of the month"
+      why: "This needs a complete and repeatable calculation that includes late orders. That's the strength of a batch job."
+    - text: "Update the sales figure on the office screen every 15 minutes"
+      why: "A small batch every 15 minutes does it. It looks live, and it repairs itself in the next run."
+
+- quality-and-governance/data-quality-tests: "How do you make sure that the data in a warehouse is correct?"
+  points:
+    - "At arrival: is it there, complete against the source, with the expected columns"
+    - "Before publishing: keys unique, needed fields filled, values known, references exist"
+    - "Over time: are size and distribution like on other days"
+    - "Each check has a reaction: stop, quarantine, or warn with an owner"
+    - "Starts with the tables that people decide on, and adds a check after each incident"
+  ask: "The Android app stops sending its orders. Those from the web and from iOS arrive as always. The daily table goes live with a third of the rows missing. Which check would have caught it?"
+  right:
+    text: "Rows per channel, against the usual number"
+    why: "Every row that arrived is fine. Only a check that knows what is normally there can see what is missing."
+  wrong:
+    - text: "`not_null` on the channel column"
+      why: "Every row in the table has its channel. The missing rows aren't there, so they can't fail a test."
+    - text: "`accepted_values` with web, iOS and Android"
+      why: "It fails when an unknown channel turns up. It doesn't complain when a known one is absent."
+    - text: "`relationships` from the order to its channel"
+      why: "It asks whether each order has a valid channel, and each one has. The question here goes in the other direction."
+
+- quality-and-governance/data-quality-tests: "A uniqueness test fails at five in the morning. What should the pipeline do?"
+  points:
+    - "Stops before readers see the new table and keeps the last good version"
+    - "Tells the person on duty which test, how many keys, and some examples"
+    - "Doesn't only warn, because each join on a double key multiplies rows"
+    - "The use of the table decides whether somebody is woken up"
+    - "Exact copies: loads the day again. Different rows: the business gives the rule"
+  ask: "At 5 am the test finds 40 order ids twice in the new table. The two rows of a pair differ in status and amount, and there's no rule yet for which one counts. The first report is read at ten. What should the pipeline do by itself?"
+  right:
+    text: "Keep yesterday's table online, and report the 40 ids"
+    why: "Readers get old numbers and not wrong ones. Which of the two rows counts is a question for people. There's time until ten, so nobody has to be woken up."
+  wrong:
+    - text: "Publish the table, and send a warning with the 40 ids"
+      why: "Each join on these ids doubles rows, so many later tables would be wrong before somebody reads the warning."
+    - text: "Remove the doubles with `select distinct`, and publish"
+      why: "`distinct` removes exact copies only. These rows differ, so all 80 would stay."
+    - text: "Keep the newer row of each pair, and publish"
+      why: "With an agreed rule that would be fine. Without one, the pipeline guesses in the night and hides the question from the people who know."
+
+- quality-and-governance/contracts-schemas-and-lineage: "The app team renames a column, and your pipeline fails at night. What do you do now, and what do you change for the future?"
+  points:
+    - "Checks what failed and what readers see, and tells them"
+    - "Maps the new name to the old one in the first step, reruns, compares with the source"
+    - "Agrees with the app team on the few columns it needs, as a contract in their repository"
+    - "A check in their pipeline fails before the merge"
+    - "Keeps a check at its own door as well"
+  ask: "For the third time a renamed column in the app's database stops your nightly load. You want the app's developer to learn about it before the change is live. Where does the check go?"
+  right:
+    text: "Into the app's pull request, as a test of the columns you need"
+    why: "It runs the migrations on an empty database and compares. The rename turns red while the developer is still working on it."
+  wrong:
+    - text: "Into your first step at night, as a test of the expected columns"
+      why: "Keep that one too, because it gives a clear message. But at night the rename is already live, and you're the one who gets up."
+    - text: "Into your staging models, as a test on every single column"
+      why: "They run after the load, so they're even later. And a test on each column fails for columns that nobody uses."
+    - text: "Into the load tool, as a setting that adds new columns by itself"
+      why: "It would take the new name as an extra column and leave the old one empty. The load is green, and the numbers are gone."
+
+- quality-and-governance/privacy-and-access-in-data: "How do you delete one user from a data lake?"
+  points:
+    - "The source deletes first, or the next load brings the person back"
+    - "Works from raw to the marts: rewrites files, or lets them expire"
+    - "In Iceberg or Delta: rewrites files, expires old snapshots, checks the bucket"
+    - "Keeps a list of deleted ids that every rebuild leaves out"
+    - "Says how long it takes, and keeps names in one table only"
+  ask: "You run `delete from customers where id = 4711` on an Iceberg table. The next query finds nobody. The deletion has to be real. What is the state right after the commit?"
+  right:
+    text: "The row can still be read through an older snapshot"
+    why: "A delete makes a new version and leaves the old files alone. The data goes when the old snapshots expire and their files are removed."
+  wrong:
+    - text: "The row is gone, as the commit removes the old files"
+      why: "The old snapshot still needs these files, so the commit leaves them. In a test, both files were in the folder after the delete."
+    - text: "The row is overwritten with nulls in its file"
+      why: "Data files in such a table are never changed. The engine writes new files, or a small file that says which rows are gone."
+    - text: "The row is gone, unless versioning is on in the bucket"
+      why: "Versioning is one more place to look at later. The table itself keeps the row already, for its time travel."
+
+- quality-and-governance/when-a-pipeline-fails: "The CEO says that the revenue on the dashboard is wrong. What do you do?"
+  points:
+    - "Asks for one number, one day, and what they compare it with"
+    - "Marks the report as wrong at once"
+    - "Finds out what else uses the number and pauses automatic jobs"
+    - "Measures the size, goes back to the last good version, then looks for the cause"
+    - "Compares with the source first, then reports the old number, the right one and the change"
+  ask: "It's 9:40. You've confirmed that yesterday's sales were loaded twice. At 10:00 a job orders new stock from this table, and the CEO is waiting for an answer. What comes first?"
+  right:
+    text: "Pause the stock order, then mark the report as wrong"
+    why: "A wrong chart can be corrected later, but goods that were ordered twice arrive. Limit the damage first, then look for the cause."
+  wrong:
+    - text: "Find the cause, so that the repair is in before 10:00"
+      why: "Perhaps you make it, perhaps not. If the cause takes an hour, the wrong order is out. Pausing takes a minute."
+    - text: "Load yesterday again, then see if the number is right"
+      why: "Without the cause, it may be loaded twice again, and the job at 10:00 takes whatever is there."
+    - text: "Write to the CEO how it happened, with the right number"
+      why: "You don't know yet how it happened, and the right number isn't checked. One line that you're on it is enough, after the stock order is stopped."
+
+- quality-and-governance/when-a-pipeline-fails: "How can a pipeline be green and the data still wrong?"
+  points:
+    - "The scheduler only knows that the code ended without an error"
+    - "Gives examples: an empty file, missing pages, a day loaded twice, an old file again"
+    - "The code is right, the assumption about the input is wrong"
+    - "Checks age, row count, unique keys and a comparison with the source"
+    - "These run before publishing, and zero rows fail the job where zero is impossible"
+  ask: "The shop used to have 380 to 480 orders a day. Since a campaign on Monday, your import from the shop's API brings exactly 500 each night, always new ones. All runs are green. What do you suspect?"
+  right:
+    text: "The API gives 500 per page, and the job reads one page"
+    why: "Before Monday one page was always enough, so nobody noticed. A round number that repeats is a typical sign of a limit."
+  wrong:
+    - text: "A retry loads part of the day again, and so fills it up"
+      why: "Then ids would come twice, and the count would change from night to night. These orders are all new."
+    - text: "The source sends the same old file again each night"
+      why: "That gives the same count each night as well, but with the same ids. Here the orders are new."
+    - text: "The day is cut in the wrong time zone, and hours are lost"
+      why: "Such an error moves orders to the next day. The count would go up and down with the sales, not stop at 500."
+
+- design-cases/data-design-framework: "How do you spend the 45 minutes of a data platform design round?"
+  points:
+    - "About seven minutes of questions: who decides what, by when, how wrong it may be"
+    - "Five minutes of sums, each with a decision behind it"
+    - "Says the grain of three or four tables before drawing anything"
+    - "Draws three paths: the daily run, the repair of old days, the deletion of a person"
+    - "Three decisions with their price, then the bad morning: who notices, how to rebuild"
+
+- design-cases/data-design-framework: "What do you ask first when someone says \"we need a data platform\"?"
+  points:
+    - "Asks which decision will be different when they have it"
+    - "If there's no clear answer, asks for the last three questions nobody could answer"
+    - "Then: by when, how wrong it may be, what the words mean, where the data is"
+    - "Asks who will run it, because two people need few parts"
+    - "Asks what must not be kept, such as names"
+
+- design-cases/product-analytics-for-a-mobile-app: "Events can arrive twice and up to seven days late. How do you load them?"
+  points:
+    - "Raw is stored by the day of arrival and never changed"
+    - "The clean table is split by the day the event happened"
+    - "Each night: reads the last nine arrival days and keeps the first copy per event id"
+    - "Replaces the last eight event days in one transaction, so it can run again"
+    - "Removes doubles before it cuts by day, because copies can fall on two days"
+  ask: "App events can arrive twice. Your server works out the time of an event when it arrives. Doubles are removed within each day, and event ids are unique in every day. Still, the week has a few events too many. How can that be?"
+  right:
+    text: "Two copies got times just before and just after midnight"
+    why: "They fall on two days, and each day looks clean. Remove doubles over all days that are read, and cut by day after that."
+  wrong:
+    - text: "Some users were active on several days of the week"
+      why: "That explains why daily users don't add up to weekly users. Events can be added up, and each should count once."
+    - text: "Some events came in after more than seven days"
+      why: "Those would be missing from the week, not too many. Coming late alone doesn't count an event twice."
+    - text: "Two copies arrived on the same day, in different files"
+      why: "Those are found, since doubles are removed within a day, whichever file they come from."
+
+- problem-solving/sql-problems-warm-up: "How do you start when an interviewer gives you two tables and a question for a live SQL round?"
+  points:
+    - "Looks at the rows and says what one row of each table stands for"
+    - "Says what one row of the answer will be"
+    - "Asks about the unclear word, or decides it aloud"
+    - "Writes two or three expected rows by hand before the query"
+    - "Builds in steps, then tests a null, a tie and a duplicate"
+  ask: "Live round, \"orders per customer\". You write `customers left join orders`, `group by c.id` and `count(*)`. The result fits the sample. Which row do you add to the sample to find the mistake?"
+  right:
+    text: "A customer who has no orders"
+    why: "The left join keeps this customer with one empty row, and `count(*)` counts it as 1. With `count(o.id)` it becomes 0."
+  wrong:
+    - text: "A customer with the name of another one"
+      why: "Good test for a query that groups by name. This one groups by the id, so the two stay apart."
+    - text: "An order that has no amount"
+      why: "That matters for a sum or an average. The number of orders is still right, because the row is there."
+    - text: "Two orders from the same minute"
+      why: "Ties matter for \"the latest order\". Here both are simply counted, and that's correct."
+
+- senior-and-behavioural/senior-data-questions: "A manager wants a number by five o'clock. You know that the data behind it is shaky. What do you do?"
+  points:
+    - "Gives a range with its limits in the same sentence"
+    - "Asks what the number is for, since \"more than 30,000?\" may be enough"
+    - "Doesn't hide the doubt in a footnote"
+    - "If one number is needed, writes \"about\" and \"preliminary\" into the cell itself"
+    - "Says when the good one comes, and says no for things that can't be taken back"

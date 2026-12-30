@@ -78,5 +78,13 @@
     "tagline": "How attacks unfold, network and system defence, company logins, cloud security, detection, incident response, suppliers and rules",
     "accent": "#65A30D",
     "status": "ready"
+  },
+  {
+    "id": "sql-and-data",
+    "name": "SQL & Data Engineering",
+    "group": "Data",
+    "tagline": "SQL from the first query to the interview round, modelling, Postgres inside, warehouses, dbt, pipelines, Spark, streaming and data design",
+    "accent": "#0891B2",
+    "status": "ready"
   }
 ]

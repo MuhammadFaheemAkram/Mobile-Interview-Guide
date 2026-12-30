@@ -1,0 +1,162 @@
+title: SQL and data engineer
+goal: Work with data (SQL, pipelines, warehouses)
+group: Data
+from: [backend, ios, android, flutter, react-native]
+summary: >-
+  From the first query without an ORM to a pipeline that repairs itself. For engineers who use models every day and want to
+  read and write SQL with confidence, pass an SQL round, or move into data engineering.
+outcome:
+  - Write a query with joins, groups and windows while someone watches, and say how you know that the number is right
+  - Find out why a query is slow, and change a busy table without stopping the app
+  - Hold a data engineering interview, from the SQL round to designing a pipeline
+gaps:
+  - Statistics and machine learning. You bring data to the people who do that, and you learn what they need from you.
+  - Dashboards and their tools. You build the tables behind them.
+  - Real cloud warehouses. You learn how they store and bill, and you practise with open tools on your laptop.
+  - Certificates of a cloud or a warehouse. The topics overlap, but this is not an exam course.
+next: [python-backend, devops-engineer, backend-to-ai-engineer]
+stages:
+  - stage: from-models-to-sql
+    title: Behind your models
+    why: Your ORM already writes SQL for you. Read what it writes, and the rest of the language loses its mystery.
+    know:
+      backend: You can skim the first page. Don't skip the one about null, because that is where many wrong numbers come from.
+      mobile: A table is a list of structs with strict types. Start with one question and one table, and the rest follows.
+    topics:
+      - sql-and-data/start-here/from-models-to-sql
+      - sql-and-data/sql-foundations/select-filter-and-null
+      - sql-and-data/sql-foundations/joins
+      - sql-and-data/sql-foundations/grouping-and-aggregates
+      - sql-and-data/sql-foundations/subqueries-ctes-and-set-operations
+      - sql-and-data/sql-foundations/changing-data
+    more:
+      - sql-and-data/start-here/how-to-use-this-guide
+      - sql-and-data/start-here/data-words-in-plain-english
+      - sql-and-data/sql-foundations/dates-text-and-json
+      - python/databases-and-sqlalchemy/the-sql-behind-the-orm
+    build: Take the five slowest screens of a project of yours. Write the SQL for each by hand, then compare it with what your ORM sends.
+    ready: You can predict how many rows a join gives before you run it.
+  - stage: the-sql-round
+    title: The SQL round
+    why: Most data interviews and many backend ones have a live SQL round. It asks a handful of patterns again and again.
+    know:
+      backend: You solve these with a loop today. The point is to let the database do it in one pass.
+      mobile: Practise aloud from the first day. The interviewer hears how you think before you have written a line.
+    topics:
+      - sql-and-data/advanced-sql/window-functions
+      - sql-and-data/advanced-sql/top-n-duplicates-and-latest-row
+      - sql-and-data/advanced-sql/gaps-islands-and-sessions
+      - sql-and-data/advanced-sql/big-queries-you-can-trust
+      - sql-and-data/problem-solving/sql-problems-warm-up
+      - sql-and-data/problem-solving/find-the-bug-in-sql
+    more:
+      - sql-and-data/advanced-sql/recursive-queries-and-pivots
+      - sql-and-data/problem-solving/sql-problems-hard
+    build: Solve one problem a day for two weeks, out loud, with a clock. Write down which question you forgot to ask first.
+    ready: You name the grain of your result, the ties and the nulls before anybody asks.
+  - stage: tables-that-last
+    title: Tables that last
+    why: A screen can be rebuilt in a week. Tables stay for years, and everyone after you lives with them.
+    know:
+      backend: You have written models. Now ask of each one what the database itself would refuse.
+      mobile: Think of a table as an API that you can never fully take back. That is why the keys deserve an afternoon.
+    topics:
+      - sql-and-data/data-modelling/entities-keys-and-relationships
+      - sql-and-data/data-modelling/normalisation-and-when-to-break-it
+      - sql-and-data/data-modelling/constraints-and-types
+      - sql-and-data/data-modelling/history-and-time
+    more:
+      - sql-and-data/data-modelling/trees-tags-and-flexible-data
+      - sql-and-data/problem-solving/modelling-and-pipeline-exercises
+    build: Model a small rental shop on paper, then in Postgres. Try to insert ten rows that make no sense, and add the constraint that stops each one.
+    ready: You can explain what your model can't store, and why you accept that.
+  - stage: inside-and-under-load
+    title: Under the bonnet, under load
+    why: The query is right and the page is still slow. This stage is the difference between guessing and knowing.
+    know:
+      backend: Much of this explains something that has already happened to you. Bring that story, because interviewers like it.
+      mobile: You have used a profiler. `EXPLAIN` is the same idea, and it also tells you what the database expected.
+    topics:
+      - sql-and-data/inside-the-database/how-a-query-runs
+      - sql-and-data/inside-the-database/indexes-in-depth
+      - sql-and-data/inside-the-database/reading-explain
+      - sql-and-data/inside-the-database/transactions-and-isolation
+      - sql-and-data/inside-the-database/locks-and-deadlocks
+      - sql-and-data/running-a-database/finding-and-fixing-slow-queries
+      - sql-and-data/running-a-database/safe-schema-changes
+    more:
+      - sql-and-data/inside-the-database/mvcc-vacuum-and-bloat
+      - sql-and-data/running-a-database
+    build: Fill a table with two million rows. Make one query a hundred times cheaper, then add a column that may not be empty while a script keeps writing.
+    ready: You can read a plan aloud and point at the line where the estimate went wrong.
+  - stage: warehouse-and-models
+    title: A place for questions
+    why: The shop's database answers "where is my order?". It is a poor place for "what did we sell in three years?".
+    know:
+      backend: Leave your habits at the door. Here, wide tables and repeated text are often the right choice.
+      mobile: You have sent events to an analytics tool. This is the other end of that wire.
+    topics:
+      - sql-and-data/warehouses-and-lakes/rows-columns-and-analytics
+      - sql-and-data/warehouses-and-lakes/warehouse-engines
+      - sql-and-data/warehouses-and-lakes/files-and-parquet
+      - sql-and-data/analytics-modelling/star-schema
+      - sql-and-data/analytics-modelling/slowly-changing-dimensions
+      - sql-and-data/analytics-modelling/dbt-and-transformations
+    more:
+      - sql-and-data/warehouses-and-lakes/open-table-formats
+      - sql-and-data/warehouses-and-lakes/cost-and-performance
+      - sql-and-data/analytics-modelling/metrics-and-semantic-layers
+    build: Copy the data of a small app into DuckDB, build one fact table and three dimensions with dbt, and let a test fail on purpose.
+    ready: Two people ask for "revenue last month", and you can say why they got two numbers.
+  - stage: every-night-and-again
+    title: Every night, and again
+    why: A pipeline that works once is a script. The job is to run it twice, late, or for last March, and get the same answer.
+    know:
+      backend: Safe retries are an old friend. Here a retry covers a whole day of data, not one request.
+      mobile: Offline sync taught you about late and repeated messages. You know more about this than you think.
+    topics:
+      - sql-and-data/pipelines/ingestion-etl-and-elt
+      - sql-and-data/pipelines/idempotent-loads-and-backfills
+      - sql-and-data/pipelines/orchestration
+      - sql-and-data/pipelines/change-data-capture
+      - sql-and-data/quality-and-governance/data-quality-tests
+      - sql-and-data/quality-and-governance/when-a-pipeline-fails
+    more:
+      - sql-and-data/pipelines/python-for-data
+      - sql-and-data/quality-and-governance
+      - python/caching-queues-and-integration
+    build: Load data from a public API every day for a week. Kill the job in the middle twice, and prove with a query that no row is missing or doubled.
+    ready: Somebody says that Tuesday was wrong, and you can repeat Tuesday without touching Wednesday.
+  - stage: large-and-live
+    title: Large and live
+    why: Some data doesn't fit on one machine, and some answers can't wait for the night. Know both, and know how often you need neither.
+    know:
+      backend: You have used a queue. A log that keeps everything changes how you repair mistakes.
+      mobile: Take the ideas first. You can explain a shuffle well without ever having paid for a cluster.
+    topics:
+      - sql-and-data/spark/how-spark-works
+      - sql-and-data/spark/shuffles-joins-and-skew
+      - sql-and-data/streaming/kafka-for-data-engineers
+      - sql-and-data/streaming/event-time-windows-and-watermarks
+      - sql-and-data/streaming/delivery-guarantees-and-stream-design
+    more:
+      - sql-and-data/spark/spark-in-production
+    build: Count events per ten minutes from a local Kafka topic. Send some of them late and some twice, and compare your counts with the truth.
+    ready: You can say no to a cluster, with the size of the data as your reason.
+  - stage: data-interviews
+    title: Draw it, defend it
+    why: The design round gives you one sentence and an empty board. A fixed order of questions keeps you calm.
+    know:
+      backend: Don't start with the tools. Start with who reads the result, and how late it may be.
+      mobile: The mobile analytics case is yours. You know what an app does when the network is gone, and few in the room do.
+    topics:
+      - sql-and-data/design-cases/data-design-framework
+      - sql-and-data/design-cases/product-analytics-for-a-mobile-app
+      - sql-and-data/design-cases/warehouse-for-an-online-shop
+      - sql-and-data/senior-and-behavioural/senior-data-questions
+      - sql-and-data/senior-and-behavioural/behavioural-questions-with-star
+    more:
+      - sql-and-data/design-cases
+      - sql-and-data/senior-and-behavioural/rapid-fire-revision
+    build: Draw the data flow of an app you know on one page, with volume, delay and cost. Then remove one box, and see whether anyone would miss it.
+    ready: You can answer "what if yesterday was wrong?" for every arrow in your drawing.
