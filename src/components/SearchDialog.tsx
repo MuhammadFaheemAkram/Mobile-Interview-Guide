@@ -79,6 +79,7 @@ const EXAMPLES: Record<string, string[]> = {
   python: ['asyncio', 'GIL', 'N+1', 'dependency injection'],
   devops: ['CrashLoopBackOff', 'terraform state', '502', 'SLO'],
   'app-security': ['OAuth', 'IDOR', 'Keychain', 'threat model'],
+  'cyber-security': ['ransomware', 'SIEM', 'DMARC', 'phishing'],
   'ai-engineering': ['tool calling', 'RAG', 'prompt injection', 'evals'],
 };
 const DEFAULT_EXAMPLES = ['concurrency', 'dependency injection', 'testing', 'system design'];

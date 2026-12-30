@@ -14,7 +14,7 @@ export const pageText = {
   },
   paths: {
     title: 'Career paths',
-    description: 'Learn in a good order over the next months: from mobile to AI engineer, to a Python backend, to DevOps, to app security, to senior level on iOS, Android, Flutter or React Native, or to leading a team. Answer five questions and get your own path.',
+    description: 'Learn in a good order over the next months: from mobile to AI engineer, to a Python backend, to DevOps, to app or cyber security, to senior level on iOS, Android, Flutter or React Native, or to leading a team. Answer five questions and get your own path.',
   },
   progress: {
     title: 'Save and restore your progress',

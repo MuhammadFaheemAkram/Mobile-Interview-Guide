@@ -9,8 +9,8 @@ Interview plans and career paths for engineers, built as a fast static site: htt
 - **Plan by days left:** from one day to a month or more. If the hours don't fit, the least important work is dropped, and the plan says what. Mobile plans include system design, for the app and its server together, and what interviewers ask about AI.
 - **Must-know topics and critical questions:** about 25 topics and 100 questions for most tracks (13 and 60 for system design), ranked, with a ◆ wherever they appear.
 - **Short and full versions:** every topic has a short version of a few minutes, cut from the same page: overview, traps, critical questions and recap.
-- **Quick quiz:** 832 of the 860 critical questions have four options, marked at once, with the reason for every option. Ten take a few minutes.
-- **Code questions:** 206 snippets that ask "What does this print?" or "Tap the line with the bug".
+- **Quick quiz:** 926 of the 960 critical questions have four options, marked at once, with the reason for every option. Ten take a few minutes.
+- **Code questions:** 230 snippets that ask "What does this print?" or "Tap the line with the bug".
 - **Spoken drill:** ten questions, one at a time, with a 90-second timer. A checklist of three to five points scores the answer to a critical question. Whatever is missed, here or in the quiz, returns at the end of the round and again the next day.
 - **Stars and readiness:** up to three stars for each topic with critical questions, and a score out of 100 for each track. The last star needs an answer said out loud.
 - **Follow-up questions:** after a critical question, on its page or in the drill, open the two or three an interviewer would ask next.
@@ -24,7 +24,7 @@ Interview plans and career paths for engineers, built as a fast static site: htt
 
 For the next months instead of the next interview.
 
-- **Twelve ready-made paths:** from mobile to AI engineer, from backend to AI engineer, AI features in mobile apps, agents and MCP, Python backend, DevOps and cloud, app and API security, senior iOS, Android, Flutter and React Native, and mobile lead with system design.
+- **Thirteen ready-made paths:** from mobile to AI engineer, from backend to AI engineer, AI features in mobile apps, agents and MCP, Python backend, DevOps and cloud, app and API security, cyber security, senior iOS, Android, Flutter and React Native, and mobile lead with system design.
 - **Five questions, your own path:** what you work with, where you want to go, what you can do already, hours a week and how deep. Fixed rules in the browser, no account.
 - **Honest stages:** each one says why it is there, what you can skim with your background, how long the reading takes, what to build and when to move on. Each path also says what the guide doesn't cover.
 - **Shared progress:** a topic you finish counts in every path and in your interview plan.
@@ -57,6 +57,7 @@ For the next months instead of the next interview.
 | Track | Status |
 | --- | --- |
 | App & API Security (threat models, web attacks and defences, login, access checks, API and mobile security, cryptography, secure design) | Ready: 12 sections, 49 topics, about 670 interview questions |
+| Cyber Security (attacks step by step, network and system defence, company logins, cloud security, detection, incident response, suppliers and rules) | Ready: 13 sections, 53 topics, about 720 interview questions |
 
 ### AI
 

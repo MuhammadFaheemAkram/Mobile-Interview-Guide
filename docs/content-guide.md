@@ -20,6 +20,7 @@ content/
   python/
   devops/
   app-security/
+  cyber-security/
   ai-engineering/
 ```
 
