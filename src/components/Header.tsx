@@ -73,7 +73,7 @@ function MoreTracks({ platformId }: { platformId?: string }) {
         onClick={() => setOpen((value) => !value)}
         className="guide-track-nav-link flex items-center gap-0.5 whitespace-nowrap rounded-lg px-1 text-[13px] font-semibold tracking-tight transition-colors lg:text-sm lg:tracking-normal xl:px-2"
       >
-        {current && <span className={`guide-track-nav-link is-active max-w-[9.5rem] truncate rounded-lg px-1.5 py-1.5 xl:max-w-none xl:px-2 ${room?.menu ?? ''}`}>{current.name}</span>}
+        {current && <span className={`guide-track-nav-link is-active max-w-[10.75rem] truncate rounded-lg px-1.5 py-1.5 xl:max-w-none xl:px-2 ${room?.menu ?? ''}`}>{current.name}</span>}
         <span className={`py-1.5 ${current ? (room?.more ?? 'hidden') : ''}`}>More</span>
         <ChevronDown width={16} height={16} className={`shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>

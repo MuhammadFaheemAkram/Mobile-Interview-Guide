@@ -259,7 +259,7 @@ Don't worry if `filter` or `with` is new. The sections on SQL explain both. Look
 
 ## Which sections for which job
 
-The track has 15 sections and 67 topics. A topic takes about half an hour to read, so plan about 33 hours, and at least as long again at the keyboard.
+The track has 15 sections and 67 topics. A topic takes a little over half an hour to read, so plan about 38 hours, and at least as long again at the keyboard.
 
 | Section | What you learn |
 | --- | --- |
