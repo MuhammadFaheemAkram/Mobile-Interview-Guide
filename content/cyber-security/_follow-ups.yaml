@@ -1,0 +1,481 @@
+# Follow-up questions: what an interviewer asks next, in order. Each one is an existing question of this
+# track, copied word for word. See docs/content-guide.md#follow-up-questions.
+- detection-and-monitoring/triaging-an-alert: "You get an alert. Walk me through the first five minutes."
+  then:
+    - detection-and-monitoring/triaging-an-alert: "How do you decide when to escalate?"
+    - detection-and-monitoring/triaging-an-alert: "An alert says there were 200 failed logins on one account. What do you do?"
+    - detection-and-monitoring/triaging-an-alert: "It's 03:10, you are alone, and three high alerts arrive within a minute. What do you do?"
+- foundations/how-attacks-unfold: "Walk me through a typical attack on a company, from the first step to the damage."
+  then:
+    - foundations/how-attacks-unfold: "Which parts of an attack give a defender the best chance, and why?"
+    - foundations/how-attacks-unfold: "What is dwell time, and is a low number always good?"
+    - foundations/how-attacks-unfold: "Why can an attacker with a valid account be harder to stop than one with malware?"
+- incident-response/incident-response-process: "What are the steps of incident response?"
+  then:
+    - incident-response/incident-response-process: "How is a security incident different from an outage?"
+    - incident-response/incident-response-process: "Who should be in the incident team, and what does each one do?"
+    - incident-response/incident-response-process: "An outside firm wants 40 hours to find the root cause. Management wants to reopen today. How do you handle it?"
+- incident-response/ransomware: "Files on a shared drive are being encrypted right now. What do you do in the first fifteen minutes?"
+  then:
+    - incident-response/ransomware: "Should you power off a computer that has ransomware on it?"
+    - incident-response/ransomware: "How do you find out which backup you can use?"
+    - incident-response/ransomware: "In which order would you bring systems back?"
+- vulnerability-management/vulnerability-management: "A scanner gives you 12,000 findings and you have two people. What do you do in the first month?"
+  then:
+    - vulnerability-management/vulnerability-management: "The operations team says that your deadlines are impossible. How do you react?"
+    - vulnerability-management/vulnerability-management: "Your report shows a median time to fix of three days. Why might you still be in trouble?"
+    - vulnerability-management/vulnerability-management: "How do you prove that a vulnerability is really fixed?"
+- identity-and-access/attacks-on-identity: "An attacker has a user's session token. Why doesn't MFA help, and what does?"
+  then:
+    - securing-systems/malware-and-endpoint-protection: "What is an infostealer, and why is it a problem even if you have multi-factor login?"
+    - identity-and-access/attacks-on-identity: "How can someone with a security key, on the real login page, still lose their account?"
+    - design-cases/design-zero-trust-access: "How often should people have to sign in again?"
+- foundations/controls-and-defence-in-depth: "What does zero trust mean, and what is it not?"
+  then:
+    - design-cases/design-zero-trust-access: "What is the difference between a VPN and zero trust access?"
+    - foundations/controls-and-defence-in-depth: "How would you start with zero trust in a company of 400 people with an old VPN?"
+    - design-cases/design-zero-trust-access: "Does zero trust stop ransomware?"
+- network-defence/firewalls-segmentation-and-remote-access: "What is network segmentation, and what does it give you?"
+  then:
+    - network-defence/firewalls-segmentation-and-remote-access: "How do you split a flat network with 900 machines without stopping the business?"
+    - network-defence/firewalls-segmentation-and-remote-access: "How do you know that your segmentation works?"
+    - network-defence/firewalls-segmentation-and-remote-access: "A developer asks you to open the database to the office network, \"just for this week\". What do you say?"
+- network-defence/dns-and-email-security: "What do SPF, DKIM and DMARC each do?"
+  then:
+    - network-defence/dns-and-email-security: "A phishing mail shows spf=pass and dkim=pass, but the sender is forged. How is that possible?"
+    - network-defence/dns-and-email-security: "How would you bring a company of 2,000 people from p=none to enforcement?"
+    - network-defence/dns-and-email-security: "A supplier's invoice arrives with a new bank account. SPF, DKIM and DMARC all pass. Can accounts pay it?"
+- detection-and-monitoring/logs-and-siem: "You start in a company with no central security logs. Which do you collect first?"
+  then:
+    - design-cases/design-logging-and-detection: "Why not simply send all logs to the SIEM?"
+    - detection-and-monitoring/logs-and-siem: "Our SIEM bill doubled this year. How do you bring it down without going blind?"
+    - detection-and-monitoring/logs-and-siem: "How do you notice that a log source has stopped?"
+- detection-and-monitoring/writing-detections: "How do you write a new detection, from idea to production?"
+  then:
+    - detection-and-monitoring/writing-detections: "How do you test detections?"
+    - detection-and-monitoring/writing-detections: "What is the difference between an indicator and a behaviour in a detection?"
+    - problem-solving/write-the-detection: "A detection rule has had no hits for 90 days. Is that good news?"
+- securing-systems/windows-and-active-directory: "Why should a domain admin never log in to a normal laptop?"
+  then:
+    - securing-systems/windows-and-active-directory: "What does LAPS solve?"
+    - securing-systems/windows-and-active-directory: "You join a company with 1,500 people and find 23 domain admins. What do you do in the first 90 days?"
+    - securing-systems/windows-and-active-directory: "At 3 am you get an alert: replication rights were used from a computer that isn't a domain controller. What does it mean, and what do you do?"
+- foundations/risk-management: "What is the difference between a threat, a vulnerability and a risk? Use one example."
+  then:
+    - foundations/risk-management: "How do you estimate how likely a cyber incident is when you have no data?"
+    - foundations/risk-management: "What are the four ways to treat a risk? Give an example of each."
+    - foundations/risk-management: "The CEO accepts a risk that you think is far too high. What do you do?"
+- cloud-security/cloud-security-basics: "Explain the shared responsibility model with an example."
+  then:
+    - cloud-security/cloud-security-basics: "A colleague says: \"We're safe, our servers have no public addresses.\" What do you answer?"
+    - cloud-security/cloud-security-basics: "When do you prevent, and when do you only detect?"
+    - cloud-security/cloud-security-basics: "What do you check first in a cloud account that nobody has looked after for years?"
+- incident-response/account-and-email-compromise: "A colleague's mailbox has been taken over. What do you do, in which order?"
+  then:
+    - incident-response/account-and-email-compromise: "Why isn't a password reset enough after an account takeover?"
+    - incident-response/account-and-email-compromise: "How do you find out which mails an attacker has read?"
+    - incident-response/account-and-email-compromise: "Twelve mailboxes were taken over in one week. How do you handle this differently from a single one?"
+- cloud-security/cloud-identity-and-privilege-paths: "What is a privilege path in the cloud?"
+  then:
+    - cloud-security/cloud-identity-and-privilege-paths: "Why is `iam:PassRole` sensitive?"
+    - cloud-security/cloud-identity-and-privilege-paths: "How would you find out who can become administrator in 40 accounts?"
+    - cloud-security/cloud-identity-and-privilege-paths: "You find that the shared deploy role of 60 services is one step away from administrator. It deploys all day. How do you fix it?"
+- securing-systems/malware-and-endpoint-protection: "What is the difference between antivirus and EDR?"
+  then:
+    - securing-systems/malware-and-endpoint-protection: "How do you compare three EDR products without believing the sales slides?"
+    - securing-systems/malware-and-endpoint-protection: "The EDR agent slows down the build servers by 30%, and the developers want it removed. What do you do?"
+    - foundations/controls-and-defence-in-depth: "During an incident, the endpoint protection console shows all machines green, but a server is being encrypted. What are possible explanations?"
+- identity-and-access/company-identity: "How would you bring phishing-resistant login to 500 employees?"
+  then:
+    - identity-and-access/company-identity: "What does requiring a managed device add to a strong login, and what doesn't it prove?"
+    - identity-and-access/attacks-on-identity: "How would you make the help desk safe against a caller who sounds perfect?"
+    - identity-and-access/company-identity: "The chief executive wants an exception from the managed laptop rule for a private tablet. How do you handle it?"
+- design-cases/security-architecture-framework: "How do you spend the 45 minutes when you're asked to secure a whole company?"
+  then:
+    - design-cases/security-architecture-framework: "What do you ask before you draw anything?"
+    - design-cases/security-architecture-framework: "The budget is halved. What do you cut?"
+    - design-cases/security-architecture-framework: "What separates a senior from a staff answer in a company-wide design?"
+- cloud-security/cloud-logging-and-detection: "An access key was found in a public repository. Walk me through the log."
+  then:
+    - cloud-security/cloud-logging-and-detection: "What does CloudTrail record by default, and what not?"
+    - cloud-security/cloud-identity-and-privilege-paths: "The log shows a role session that created a new access key at night. How do you find the person behind it?"
+    - cloud-security/cloud-security-basics: "An attacker had a key with write access to a storage bucket. What decides whether you can get the data back?"
+- securing-systems/linux-hardening: "You get a fresh Linux server with a public address. What do you do in the first hour?"
+  then:
+    - securing-systems/linux-hardening: "The file sshd_config says \"PasswordAuthentication no\", but password logins still work. How can that be?"
+    - securing-systems/linux-hardening: "Should you move SSH to another port, and do you still need fail2ban?"
+    - securing-systems/linux-hardening: "You take over 300 Linux servers, all set up by hand over eight years. How do you get to a common baseline?"
+- vulnerability-management/vulnerability-management: "Explain CVE, CVSS, EPSS and KEV in one minute."
+  then:
+    - vulnerability-management/vulnerability-management: "What does \"mean time to exploit is minus seven days\" mean, and what do you change because of it?"
+    - vulnerability-management/scanning-and-attack-surface: "Your scanner says that OpenSSH on a Debian server is vulnerable. The administrator says it's patched. Who is right?"
+    - vulnerability-management/vulnerability-management: "Would you let automatic updates run in production without a human?"
+- identity-and-access/privileged-access-and-secrets: "What is just-in-time access, and what does it not stop?"
+  then:
+    - identity-and-access/privileged-access-and-secrets: "A developer needs production database access to fix customer problems, several times a week. How do you give it?"
+    - identity-and-access/privileged-access-and-secrets: "Do you want to record the sessions of administrators? What speaks for it, what against?"
+    - identity-and-access/privileged-access-and-secrets: "Your privileged access product fails at 2 am during an outage, and nobody can reach the servers. What should exist already?"
+- people-and-governance/social-engineering-and-phishing: "The finance team gets a video call. The director's face and voice ask for an urgent, secret transfer. Which control helps?"
+  then:
+    - people-and-governance/social-engineering-and-phishing: "How would you protect supplier payments from a hijacked supplier mailbox?"
+    - people-and-governance/social-engineering-and-phishing: "How has AI changed social engineering, and what do you do differently?"
+    - incident-response/account-and-email-compromise: "Finance says: \"We paid 60,000 euros to a false account this morning.\" What are your first steps?"
+- network-defence/networks-for-defenders: "What is the difference between north-south and east-west traffic, and why does a defender care?"
+  then:
+    - network-defence/networks-for-defenders: "Where would you put the first two network sensors in a company with an office and a cloud account?"
+    - network-defence/networks-for-defenders: "How do you detect a port scan inside your network?"
+    - network-defence/networks-for-defenders: "Your sensor shows nothing unusual, yet the endpoint team says that a laptop attacked its neighbours. Who is right?"
+- incident-response/incident-response-process: "When would you not contain immediately?"
+  then:
+    - detection-and-monitoring/triaging-an-alert: "You find an active attacker on a production server. Do you isolate it immediately?"
+    - incident-response/incident-response-process: "Why should an incident team use a separate communication channel?"
+    - incident-response/incident-response-process: "The head of sales refuses to have a customer system taken offline. You think an attacker is in it. What do you do?"
+- identity-and-access/attacks-on-identity: "What is the difference between password spraying and credential stuffing, and how do you tell them apart in a log?"
+  then:
+    - identity-and-access/attacks-on-identity: "The log shows 40 failed logins from one address, then for one user the result \"second factor required\". What do you do?"
+    - detection-and-monitoring/writing-detections: "How would you detect password spraying, and what would your rule miss?"
+    - identity-and-access/attacks-on-identity: "You have 1,000 employees, a small budget and three months. Which identity defences come first?"
+- securing-systems/devices-patching-and-backups: "How do you prove that your backups work?"
+  then:
+    - securing-systems/devices-patching-and-backups: "We have database replicas, daily snapshots and a synced file share. Why do you still want backups?"
+    - design-cases/design-ransomware-resilience: "How do you calculate how long a restore will take?"
+    - design-cases/design-ransomware-resilience: "How do you know that a backup isn't already infected?"
+- detection-and-monitoring/writing-detections: "How do you handle a rule that produces 200 false alerts a day?"
+  then:
+    - problem-solving/write-the-detection: "A good detection rule produces false alarms from one backup account. How do you fix that without making a blind spot?"
+    - detection-and-monitoring/writing-detections: "A rule has a 99.99% correct rate on normal events. Is that good?"
+    - problem-solving/write-the-detection: "As the new lead you find 400 detection rules, 300 alerts a day and three analysts. What do you do in the first month?"
+- senior-and-behavioural/senior-cyber-questions: "You get 300,000 a year for security in a company with 400 people. How do you spend it?"
+  then:
+    - design-cases/security-architecture-framework: "How do you talk about money in a security design?"
+    - senior-and-behavioural/senior-cyber-questions: "Would you build your own security operations centre or buy the service?"
+    - senior-and-behavioural/senior-cyber-questions: "One vendor for everything, or the best product for each task?"
+- people-and-governance/suppliers-and-third-parties: "A SaaS supplier tells you at 9 am that attackers may have stolen customer tokens. What do you do before noon?"
+  then:
+    - people-and-governance/suppliers-and-third-parties: "Which security points do you want in a contract with an important supplier?"
+    - people-and-governance/suppliers-and-third-parties: "How do you deal with the suppliers of your suppliers?"
+    - people-and-governance/suppliers-and-third-parties: "How do you know if your supplier programme works?"
+- network-defence/reading-network-traffic: "How do you find a beacon in network logs?"
+  then:
+    - detection-and-monitoring/threat-hunting-and-intelligence: "During a hunt you find something that looks real: an unsigned program on a laptop calls a new domain every five minutes. What do you do next?"
+    - network-defence/reading-network-traffic: "How does a DNS tunnel work, and how do you detect it?"
+    - network-defence/reading-network-traffic: "How will Encrypted Client Hello change your work, and what do you do about it?"
+- incident-response/forensics-basics: "A server has probably been broken into. What do you save, and in which order?"
+  then:
+    - incident-response/forensics-basics: "What's the difference between copying files and taking a disk image?"
+    - incident-response/forensics-basics: "How do you build a timeline of an incident?"
+    - incident-response/forensics-basics: "You need evidence, but the business needs the server back within an hour. How do you decide?"
+- securing-systems/windows-and-active-directory: "What is Kerberoasting, how do you see it, and how do you stop it?"
+  then:
+    - securing-systems/windows-and-active-directory: "Explain Kerberos in one minute."
+    - identity-and-access/company-identity: "You find 80 service accounts, most with old passwords and no owner. What do you do?"
+- foundations/how-attacks-unfold: "How do the Cyber Kill Chain and MITRE ATT&CK differ, and when would you use each?"
+  then:
+    - foundations/how-attacks-unfold: "What is the difference between a tactic, a technique and a procedure?"
+    - foundations/how-attacks-unfold: "You have no money for new tools. How do you use ATT&CK to improve detection this quarter?"
+    - detection-and-monitoring/writing-detections: "Our map of ATT&CK techniques is 80% green. Are we safe?"
+- cloud-security/container-and-kubernetes-security: "An attacker has a shell in one of your web pods. What can they reach?"
+  then:
+    - cloud-security/container-and-kubernetes-security: "How long does the token of a Kubernetes pod live, and how do you revoke it?"
+    - cloud-security/container-and-kubernetes-security: "What does runtime detection add when you already scan images and use admission policies?"
+    - cloud-security/container-and-kubernetes-security: "A runtime alert says that a shell was started in a payment pod in production. It's 2 pm. What do you do?"
+- incident-response/law-communication-and-lessons: "What should an engineer know about reporting a data breach?"
+  then:
+    - incident-response/law-communication-and-lessons: "When do the 72 hours of the GDPR begin?"
+    - incident-response/law-communication-and-lessons: "What's the difference between NIS2 and the GDPR for an incident?"
+    - incident-response/law-communication-and-lessons: "Management wants to keep an incident quiet: \"We fixed it, nobody noticed.\" You believe customer data was read. What do you do?"
+- vulnerability-management/vulnerability-management: "A critical hole in your VPN gateway is published at 5 pm, and it's already being attacked. Walk me through the next 24 hours."
+  then:
+    - identity-and-access/privileged-access-and-secrets: "After a break-in you must rotate secrets. In which order?"
+    - incident-response/incident-response-process: "How do you know that the attacker is really gone?"
+    - senior-and-behavioural/senior-cyber-questions: "A hole in your VPN device is being used by attackers right now. The update means an hour without access, and it's the busiest day of the year. What do you do?"
+- network-defence/network-attacks-and-ddos: "The website is down and you suspect a DDoS. What do you do first?"
+  then:
+    - network-defence/network-attacks-and-ddos: "Bandwidth and CPU are low, but new customers can't connect. How do you find the reason?"
+    - network-defence/network-attacks-and-ddos: "Our service sits behind a CDN with DDoS protection. Why did an attack still take it down?"
+    - network-defence/network-attacks-and-ddos: "During an attack, your manager asks whether you should shut the site down yourself. What do you say?"
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about something that you missed or closed too early."
+  then:
+    - senior-and-behavioural/behavioural-questions-with-star: "How do you deal with the fact that you can never be sure whether you've overlooked something?"
+    - detection-and-monitoring/triaging-an-alert: "As a lead, how do you find out whether your team triages well?"
+- foundations/risk-management: "You have five minutes with the board. They ask: \"Are we secure?\" What do you say?"
+  then:
+    - senior-and-behavioural/senior-cyber-questions: "A competitor was stopped for three weeks by ransomware. The board asks: \"Could that happen to us?\" What do you say?"
+    - foundations/risk-management: "A finance director asks: \"Why should I spend 80,000 euros so that nothing happens?\" What do you say?"
+    - foundations/risk-management: "We have cyber insurance. Does that settle the ransomware risk?"
+- securing-systems/malware-and-endpoint-protection: "What does \"living off the land\" mean, and how do you detect it?"
+  then:
+    - securing-systems/malware-and-endpoint-protection: "How does malware survive a reboot, and how do you look for it?"
+    - securing-systems/malware-and-endpoint-protection: "How would you introduce an allow list for programs in a company with 900 laptops?"
+    - detection-and-monitoring/writing-detections: "An attacker was inside for three weeks, and none of our 300 rules fired. What do you do?"
+- network-defence/firewalls-segmentation-and-remote-access: "VPN or zero trust access: what do you recommend?"
+  then:
+    - design-cases/design-zero-trust-access: "How do you handle an old application that knows nothing about single sign-on?"
+    - network-defence/firewalls-segmentation-and-remote-access: "A vendor announces a hole in your VPN gateway, and it's already being exploited. What do you do in the first day?"
+    - identity-and-access/company-identity: "Your identity provider is down for three hours on a Tuesday. What still works, and what should you have prepared?"
+- securing-systems/windows-and-active-directory: "Explain Kerberos in one minute."
+  then:
+    - securing-systems/windows-and-active-directory: "What is NTLM, and why do companies want to get rid of it?"
+    - securing-systems/windows-and-active-directory: "What is Kerberoasting, how do you see it, and how do you stop it?"
+    - securing-systems/windows-and-active-directory: "How is Entra ID different from Active Directory?"
+- detection-and-monitoring/triaging-an-alert: "What is the difference between a false positive and a benign positive?"
+  then:
+    - detection-and-monitoring/writing-detections: "How do you handle a rule that produces 200 false alerts a day?"
+    - detection-and-monitoring/triaging-an-alert: "Severity says \"medium\". Do you believe it?"
+    - detection-and-monitoring/triaging-an-alert: "As a lead, how do you find out whether your team triages well?"
+- cloud-security/cloud-identity-and-privilege-paths: "Why is `iam:PassRole` sensitive?"
+  then:
+    - cloud-security/cloud-identity-and-privilege-paths: "How do you let teams create their own roles without opening a way to administrator rights?"
+    - cloud-security/cloud-identity-and-privilege-paths: "A role trusts `arn:aws:iam::123456789012:root`. Is that a problem?"
+    - cloud-security/cloud-identity-and-privilege-paths: "How would you find out who can become administrator in 40 accounts?"
+- identity-and-access/company-identity: "What is conditional access? Name the first rules you would write."
+  then:
+    - identity-and-access/company-identity: "What does requiring a managed device add to a strong login, and what doesn't it prove?"
+    - identity-and-access/company-identity: "What is a break-glass account, and how do you set one up?"
+    - identity-and-access/company-identity: "The chief executive wants an exception from the managed laptop rule for a private tablet. How do you handle it?"
+- incident-response/ransomware: "Your CEO asks: \"Should we pay?\" What do you answer?"
+  then:
+    - incident-response/ransomware: "What is double extortion, and what does it change in your response?"
+    - incident-response/law-communication-and-lessons: "Should you call the police after a cyber attack?"
+    - incident-response/ransomware: "Recovery will take two weeks. What do you tell staff and customers on day one?"
+- incident-response/incident-response-process: "How do you know that the attacker is really gone?"
+  then:
+    - incident-response/incident-response-process: "An outside firm wants 40 hours to find the root cause. Management wants to reopen today. How do you handle it?"
+    - incident-response/law-communication-and-lessons: "How do you make sure that the lessons of an incident really change something?"
+- detection-and-monitoring/threat-hunting-and-intelligence: "Explain the pyramid of pain and what it means for daily work."
+  then:
+    - detection-and-monitoring/threat-hunting-and-intelligence: "You receive a list of 500 malicious IP addresses. What do you do with it?"
+    - detection-and-monitoring/threat-hunting-and-intelligence: "What is wrong with this conclusion: \"We searched for all indicators from the report and got 0 hits, so the group has not been in our network\"?"
+    - detection-and-monitoring/threat-hunting-and-intelligence: "A managing director reads about a ransomware group in the news and asks: \"Are we safe from them?\" You have until tomorrow. What do you do?"
+- cloud-security/cloud-security-basics: "What do you check first in a cloud account that nobody has looked after for years?"
+  then:
+    - cloud-security/cloud-security-basics: "Your posture tool shows 6,000 findings and a score of 61%. The director wants 90% by summer. What do you do?"
+    - cloud-security/cloud-logging-and-detection: "You join a company with 80 AWS accounts and no central logging. What do you do in the first month?"
+    - cloud-security/cloud-identity-and-privilege-paths: "A software vendor asks for a role with administrator rights in your production account \"for the installation\". What do you answer?"
+- detection-and-monitoring/logs-and-siem: "What is a SIEM, and how is it different from a normal log system?"
+  then:
+    - detection-and-monitoring/logs-and-siem: "What does normalising mean, and what goes wrong with it?"
+    - detection-and-monitoring/logs-and-siem: "SIEM or data lake?"
+    - detection-and-monitoring/logs-and-siem: "How would you show management that the logging money is well spent?"
+- foundations/controls-and-defence-in-depth: "What does \"assume breach\" change in practice for a security team?"
+  then:
+    - foundations/controls-and-defence-in-depth: "How do you apply least privilege in a company where everybody has been a local administrator for ten years?"
+    - vulnerability-management/red-blue-and-purple-teams: "How do you know that your detection rules work?"
+    - foundations/controls-and-defence-in-depth: "How do you prove to a sceptical director that your controls work?"
+- network-defence/dns-and-email-security: "A phishing mail shows spf=pass and dkim=pass, but the sender is forged. How is that possible?"
+  then:
+    - network-defence/dns-and-email-security: "Should everybody publish p=reject?"
+    - network-defence/dns-and-email-security: "How do you handle look-alike domains?"
+    - incident-response/account-and-email-compromise: "How do you read the Received headers of a suspicious mail?"
+- securing-systems/linux-hardening: "How can a narrow sudo rule give somebody full root?"
+  then:
+    - securing-systems/linux-hardening: "What do AppArmor and SELinux add to normal file permissions?"
+    - securing-systems/linux-hardening: "What does auditd give you that normal logs don't, and what does it cost?"
+    - securing-systems/linux-hardening: "The nightly check reports one new setuid file on one server, /usr/local/bin/sysup. It's 3 am. What do you do?"
+- identity-and-access/privileged-access-and-secrets: "After a break-in you must rotate secrets. In which order?"
+  then:
+    - identity-and-access/privileged-access-and-secrets: "How do you protect the vault that holds all your secrets?"
+    - identity-and-access/privileged-access-and-secrets: "Six people and a build server share one SSH key for the user `deploy` on 200 servers. How do you get out of that?"
+- design-cases/security-architecture-framework: "How do you decide what to do first in a company with many weaknesses?"
+  then:
+    - design-cases/security-architecture-framework: "A department head says your control would stop their work. What do you do?"
+    - design-cases/security-architecture-framework: "Would you build a security architecture on a framework such as NIST CSF or CIS Controls?"
+    - design-cases/security-architecture-framework: "The budget is halved. What do you cut?"
+- network-defence/networks-for-defenders: "What is a flow log, and what can't it tell you?"
+  then:
+    - network-defence/networks-for-defenders: "A manager asks why you want to record connections at all, if everything is encrypted anyway. What do you answer?"
+    - network-defence/networks-for-defenders: "How do you build a baseline of normal traffic, and what do you do with it?"
+    - network-defence/networks-for-defenders: "You have a budget for either network monitoring or an agent on every laptop and server. Which one, and why?"
+- securing-systems/devices-patching-and-backups: "Explain the 3-2-1-1-0 rule."
+  then:
+    - securing-systems/devices-patching-and-backups: "We have database replicas, daily snapshots and a synced file share. Why do you still want backups?"
+    - design-cases/design-ransomware-resilience: "How do you make sure that an attacker with administrator rights can't delete the backups?"
+    - securing-systems/devices-patching-and-backups: "Ransomware has hit most of your servers. The backups look good. In which order do you restore, and what do you avoid?"
+- detection-and-monitoring/logs-and-siem: "How do you notice that a log source has stopped?"
+  then:
+    - detection-and-monitoring/logs-and-siem: "How do you protect the logs themselves?"
+    - problem-solving/write-the-detection: "Your detection query runs every five minutes over the last five minutes of logs. What can go wrong?"
+    - detection-and-monitoring/logs-and-siem: "In an incident, two sources contradict each other in time. How do you handle it?"
+- identity-and-access/attacks-on-identity: "The log shows 40 failed logins from one address, then for one user the result \"second factor required\". What do you do?"
+  then:
+    - identity-and-access/attacks-on-identity: "At 2 am an alert says that 30 accounts got a new login method within an hour. What do you do?"
+    - identity-and-access/attacks-on-identity: "How can someone with a security key, on the real login page, still lose their account?"
+- securing-systems/malware-and-endpoint-protection: "What is an infostealer, and why is it a problem even if you have multi-factor login?"
+  then:
+    - design-cases/secure-a-startup-of-fifty: "A session cookie was stolen from an employee's private computer. Which controls would have stopped it?"
+    - securing-systems/malware-and-endpoint-protection: "A single alert says that an infostealer was blocked on one laptop. Your team wants to close it as \"handled\". Do you agree?"
+    - design-cases/secure-a-startup-of-fifty: "Should employees be allowed to use private devices?"
+- cloud-security/cloud-logging-and-detection: "How do you protect the audit log from an attacker who is administrator in production?"
+  then:
+    - cloud-security/cloud-logging-and-detection: "How do you decide which data events to pay for?"
+    - cloud-security/cloud-logging-and-detection: "The central search tool costs 40,000 a month, and cloud logs are half of it. What do you do?"
+- detection-and-monitoring/triaging-an-alert: "The search returns nothing. Can you close the alert?"
+  then:
+    - detection-and-monitoring/threat-hunting-and-intelligence: "What is wrong with this conclusion: \"We searched for all indicators from the report and got 0 hits, so the group has not been in our network\"?"
+    - detection-and-monitoring/threat-hunting-and-intelligence: "Your hunt took three days and found no attacker. Your manager asks what the company got for it. What do you say?"
+- incident-response/ransomware: "What makes a backup survive ransomware?"
+  then:
+    - incident-response/ransomware: "How do you find out which backup you can use?"
+    - design-cases/design-ransomware-resilience: "How do you calculate how long a restore will take?"
+    - incident-response/ransomware: "A small company has one IT person and 5,000 euros. What do you do first against ransomware?"
+- network-defence/reading-network-traffic: "What can you still learn from TLS traffic without decrypting it?"
+  then:
+    - network-defence/reading-network-traffic: "What is JA4, and how much do you trust it?"
+    - network-defence/reading-network-traffic: "The security team wants to decrypt all employee TLS traffic at the proxy. What's your view?"
+    - network-defence/reading-network-traffic: "How will Encrypted Client Hello change your work, and what do you do about it?"
+- vulnerability-management/vulnerability-management: "When is it acceptable not to patch, and how do you document it?"
+  then:
+    - foundations/controls-and-defence-in-depth: "A machine in production can't be patched any more. What do you do?"
+    - people-and-governance/policies-audits-and-evidence: "A team asks for an exception: their old system can't do multi-factor login. How do you decide?"
+    - senior-and-behavioural/senior-cyber-questions: "A machine in production runs on an operating system that gets no updates any more. The manufacturer forbids changes, and a new one costs 400,000. What do you do?"
+- people-and-governance/social-engineering-and-phishing: "An employee says: \"I think I just entered my password on a false page.\" What do you do?"
+  then:
+    - incident-response/account-and-email-compromise: "Why isn't a password reset enough after an account takeover?"
+    - people-and-governance/social-engineering-and-phishing: "An executive clicked, and asks you to keep it quiet. How do you handle it?"
+    - incident-response/law-communication-and-lessons: "How do you run a review when an employee entered their password on a phishing page?"
+- senior-and-behavioural/senior-cyber-questions: "May a security analyst alone at night cut off a production server?"
+  then:
+    - securing-systems/malware-and-endpoint-protection: "When would you isolate a machine, and what can go wrong?"
+    - detection-and-monitoring/running-a-soc: "What would you automate first, and what would you leave to a person?"
+    - incident-response/incident-response-process: "The head of sales refuses to have a customer system taken offline. You think an attacker is in it. What do you do?"
+- foundations/frameworks-and-standards: "ISO 27001 or SOC 2: how do you choose?"
+  then:
+    - foundations/frameworks-and-standards: "What is the difference between SOC 2 Type 1 and Type 2, and what do you read first in a report?"
+    - people-and-governance/policies-audits-and-evidence: "How do you prepare a 60-person company for its first SOC 2 Type 2, without stopping the product work?"
+    - foundations/frameworks-and-standards: "Your company passed its ISO 27001 audit in May and was encrypted by criminals in July. How is that possible, and what do you tell the board?"
+- detection-and-monitoring/writing-detections: "Our map of ATT&CK techniques is 80% green. Are we safe?"
+  then:
+    - detection-and-monitoring/writing-detections: "You may build ten detections in the first quarter. How do you choose?"
+    - detection-and-monitoring/writing-detections: "An attacker was inside for three weeks, and none of our 300 rules fired. What do you do?"
+- securing-systems/windows-and-active-directory: "You join a company with 1,500 people and find 23 domain admins. What do you do in the first 90 days?"
+  then:
+    - securing-systems/windows-and-active-directory: "What does LAPS solve?"
+    - securing-systems/windows-and-active-directory: "Why is Group Policy interesting to an attacker, and how do you protect it?"
+- cloud-security/cloud-identity-and-privilege-paths: "Why is federation better than access keys for a pipeline, and what does it not solve?"
+  then:
+    - cloud-security/cloud-logging-and-detection: "A finding says: \"Credentials of a server were used from outside AWS.\" What do you do?"
+    - cloud-security/cloud-identity-and-privilege-paths: "You find that the shared deploy role of 60 services is one step away from administrator. It deploys all day. How do you fix it?"
+- incident-response/account-and-email-compromise: "Finance says: \"We paid 60,000 euros to a false account this morning.\" What are your first steps?"
+  then:
+    - incident-response/account-and-email-compromise: "The supplier's mailbox was hacked, and we paid the attacker. Is that our incident or theirs?"
+    - people-and-governance/social-engineering-and-phishing: "How would you protect supplier payments from a hijacked supplier mailbox?"
+    - identity-and-access/joiners-movers-leavers-and-insiders: "What is segregation of duties? Give an example outside finance."
+- network-defence/firewalls-segmentation-and-remote-access: "Why should servers not be allowed to call any address on the internet?"
+  then:
+    - network-defence/dns-and-email-security: "Your resolver blocked a request to a known malware domain. Is the incident over?"
+    - network-defence/reading-network-traffic: "How does a DNS tunnel work, and how do you detect it?"
+    - cloud-security/cloud-security-basics: "How would you keep company data from being copied to a stranger's cloud account?"
+- foundations/controls-and-defence-in-depth: "Explain preventive, detective and corrective controls, using ransomware as the example."
+  then:
+    - foundations/controls-and-defence-in-depth: "Three controls each stop 90% of attacks. Is it right that together they stop 99.9%?"
+    - foundations/controls-and-defence-in-depth: "How do you prove to a sceptical director that your controls work?"
+- identity-and-access/company-identity: "What is a break-glass account, and how do you set one up?"
+  then:
+    - identity-and-access/company-identity: "Why does a company want one identity provider, and what risk does that create?"
+    - identity-and-access/company-identity: "Your identity provider is down for three hours on a Tuesday. What still works, and what should you have prepared?"
+    - identity-and-access/privileged-access-and-secrets: "Your privileged access product fails at 2 am during an outage, and nobody can reach the servers. What should exist already?"
+- design-cases/security-architecture-framework: "How do you know a year later that your controls still work?"
+  then:
+    - people-and-governance/policies-audits-and-evidence: "The compliance dashboard is 100% green, and you still had a breach. How is that possible?"
+    - problem-solving/tabletop-exercises: "Your tabletop exercise went perfectly. Everybody knew what to do. Are you happy?"
+    - foundations/controls-and-defence-in-depth: "During an incident, the endpoint protection console shows all machines green, but a server is being encrypted. What are possible explanations?"
+- foundations/how-attacks-unfold: "What is dwell time, and is a low number always good?"
+  then:
+    - foundations/how-attacks-unfold: "An incident timeline starts on 3 March. A colleague then finds a login from the same address on 11 February. What changes?"
+    - detection-and-monitoring/writing-detections: "An attacker was inside for three weeks, and none of our 300 rules fired. What do you do?"
+- network-defence/networks-for-defenders: "An outside party reports that your public address contacted a malware server. How do you find the machine?"
+  then:
+    - network-defence/dns-and-email-security: "How does DNS help you detect an attack?"
+    - network-defence/reading-network-traffic: "You receive a 5 GB capture from a hacked server and have one hour. What do you do?"
+- securing-systems/devices-patching-and-backups: "A colleague calls: their laptop was stolen on a train an hour ago. What do you do?"
+  then:
+    - securing-systems/devices-patching-and-backups: "What can device management do, and how do you handle private phones?"
+    - design-cases/secure-a-startup-of-fifty: "Should employees be allowed to use private devices?"
+    - securing-systems/devices-patching-and-backups: "You start in a company and nobody can tell you how many computers it has. How do you find out?"
+- securing-systems/linux-hardening: "A kernel bug lets any local user become root. The team says \"we have no untrusted users, it can wait for the normal window\". How do you decide?"
+  then:
+    - securing-systems/devices-patching-and-backups: "How fast should a company install security updates?"
+    - vulnerability-management/vulnerability-management: "Would you let automatic updates run in production without a human?"
+    - vulnerability-management/vulnerability-management: "The operations team says that your deadlines are impossible. How do you react?"
+- identity-and-access/joiners-movers-leavers-and-insiders: "An employee's last day is today, 17:00. In which order do you close their access?"
+  then:
+    - identity-and-access/joiners-movers-leavers-and-insiders: "What do joiner, mover and leaver mean, and which step fails most often?"
+    - identity-and-access/joiners-movers-leavers-and-insiders: "The administrator who built most of your systems is being dismissed. How do you plan it?"
+    - identity-and-access/joiners-movers-leavers-and-insiders: "Which numbers tell you that the leaver process works?"
+- cloud-security/cloud-logging-and-detection: "What would you alert on first in a new AWS organisation?"
+  then:
+    - cloud-security/cloud-logging-and-detection: "GuardDuty is on. Why would you still write your own rules?"
+    - cloud-security/cloud-logging-and-detection: "A finding says: \"Credentials of a server were used from outside AWS.\" What do you do?"
+    - cloud-security/cloud-logging-and-detection: "How do you see that data was copied out of the cloud, when no large transfer appears in your network logs?"
+- vulnerability-management/red-blue-and-purple-teams: "What is the difference between a penetration test and a red team exercise?"
+  then:
+    - vulnerability-management/red-blue-and-purple-teams: "What has to be agreed before a red team exercise starts?"
+    - vulnerability-management/red-blue-and-purple-teams: "During a red team exercise, the monitoring team sees an attack on a server. Someone says: \"Leave it, that's the testers.\" What should happen?"
+    - vulnerability-management/red-blue-and-purple-teams: "The red team reached its goal in four days, and nobody noticed. The managing director wants to fire someone. How do you present the result?"
+- detection-and-monitoring/running-a-soc: "Which metrics would you use for a security operations team, and which would you avoid?"
+  then:
+    - detection-and-monitoring/running-a-soc: "What is alert fatigue, and how do you recognise it before something is missed?"
+    - detection-and-monitoring/running-a-soc: "Four people get 160 alerts a day and can handle about 100. What do you do this week and this quarter?"
+    - detection-and-monitoring/running-a-soc: "You take over a SOC: three of eight analysts resigned this year, 300 alerts a day, morale is low. What do you do in the first 90 days?"
+- senior-and-behavioural/senior-cyber-questions: "Should AI close security alerts on its own?"
+  then:
+    - detection-and-monitoring/triaging-an-alert: "An AI assistant has closed the alert as harmless. Would you overrule it?"
+    - detection-and-monitoring/running-a-soc: "An AI agent now closes 70% of your alerts by itself. How do you know that it doesn't close real attacks?"
+- cloud-security/cloud-security-basics: "How can data in AWS become public although every bucket is private?"
+  then:
+    - cloud-security/cloud-security-basics: "What is the difference between an SCP and an RCP?"
+    - cloud-security/cloud-security-basics: "How would you keep company data from being copied to a stranger's cloud account?"
+- people-and-governance/suppliers-and-third-parties: "You have 150 suppliers and one person for this work. How do you start?"
+  then:
+    - people-and-governance/suppliers-and-third-parties: "How do you read a SOC 2 report in half an hour?"
+    - people-and-governance/suppliers-and-third-parties: "The business wants a supplier that failed your check. What do you do?"
+    - people-and-governance/suppliers-and-third-parties: "How do you deal with the suppliers of your suppliers?"
+- detection-and-monitoring/writing-detections: "A rule has a 99.99% correct rate on normal events. Is that good?"
+  then:
+    - problem-solving/write-the-detection: "How do you choose a threshold, such as ten different user names in ten minutes?"
+    - detection-and-monitoring/running-a-soc: "Four people get 160 alerts a day and can handle about 100. What do you do this week and this quarter?"
+- foundations/risk-management: "A finance director asks: \"Why should I spend 80,000 euros so that nothing happens?\" What do you say?"
+  then:
+    - foundations/risk-management: "Explain annualised loss expectancy. When does it mislead?"
+    - design-cases/security-architecture-framework: "How do you talk about money in a security design?"
+- cloud-security/container-and-kubernetes-security: "What would you alert on in a Kubernetes audit log?"
+  then:
+    - cloud-security/container-and-kubernetes-security: "Your cluster's API server is reachable from the whole internet. Is that a problem?"
+    - cloud-security/container-and-kubernetes-security: "Security wants to forbid all shells in production. The developers say that they can't work then. How do you solve it?"
+    - cloud-security/container-and-kubernetes-security: "What does runtime detection add when you already scan images and use admission policies?"
+- incident-response/law-communication-and-lessons: "When do the 72 hours of the GDPR begin?"
+  then:
+    - incident-response/law-communication-and-lessons: "Ransomware encrypted your patient files. Nothing was stolen. Do you have to tell anyone?"
+    - incident-response/law-communication-and-lessons: "Your company processes data for 300 business customers. An intruder read one database. What do you do about them?"
+    - incident-response/law-communication-and-lessons: "During an incident, a journalist calls you directly because you're on the team page. What do you do?"
+- network-defence/network-attacks-and-ddos: "What is ARP spoofing, how would you notice it, and what stops it?"
+  then:
+    - network-defence/network-attacks-and-ddos: "How do you protect the company Wi-Fi?"
+    - network-defence/networks-for-defenders: "How do you detect a port scan inside your network?"
+- people-and-governance/social-engineering-and-phishing: "Would you run simulated phishing tests? How?"
+  then:
+    - people-and-governance/social-engineering-and-phishing: "Your company has 2,000 employees and money for one project against phishing. What do you choose?"
+    - senior-and-behavioural/behavioural-questions-with-star: "Tell me about a time when you got many people to change a habit."
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about a time when you had to give bad news to management."
+  then:
+    - senior-and-behavioural/senior-cyber-questions: "A red team got full administrator rights in two days, and nobody noticed. You have to present that. What do you say, and what do you do next?"
+    - incident-response/law-communication-and-lessons: "Management wants to keep an incident quiet: \"We fixed it, nobody noticed.\" You believe customer data was read. What do you do?"
+- people-and-governance/ai-in-the-company: "What is shadow AI, and how would you deal with it?"
+  then:
+    - people-and-governance/ai-in-the-company: "The managing director asks: \"Should we ban ChatGPT?\" What do you answer?"
+    - people-and-governance/ai-in-the-company: "An employee pasted a customer list into a free AI chat and tells you about it. What do you do?"
+    - identity-and-access/privileged-access-and-secrets: "How would you handle AI agents that act with an employee's rights?"
+- problem-solving/tabletop-exercises: "You've never had an exercise in your company. How do you run the first one?"
+  then:
+    - problem-solving/tabletop-exercises: "What makes a good inject, the news that a moderator adds during a tabletop exercise?"
+    - problem-solving/tabletop-exercises: "In a tabletop exercise, the infrastructure lead says: \"No problem, we restore from backup.\" What do you ask?"
+    - problem-solving/tabletop-exercises: "How do you make sure that a tabletop exercise changes something?"
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about a disagreement with an operations or IT team about a security change."
+  then:
+    - senior-and-behavioural/behavioural-questions-with-star: "Tell me about a time when a protective measure of yours caused damage."
+    - design-cases/security-architecture-framework: "A department head says your control would stop their work. What do you do?"
+- detection-and-monitoring/threat-hunting-and-intelligence: "What is threat hunting, and how is it different from working on alerts?"
+  then:
+    - detection-and-monitoring/threat-hunting-and-intelligence: "How do you build a hypothesis for a hunt? Give an example."
+    - detection-and-monitoring/threat-hunting-and-intelligence: "Your hunt took three days and found no attacker. Your manager asks what the company got for it. What do you say?"
+    - detection-and-monitoring/threat-hunting-and-intelligence: "A company with 400 employees has a security team of three. They want to hire a threat hunter. What do you advise?"

@@ -1,0 +1,154 @@
+title: Cyber security engineer
+goal: Guard a whole company (security)
+group: Security
+from: [backend, ios, android, flutter, react-native]
+summary: >-
+  From one attack told step by step to a plan that protects a whole company. For engineers who want to work in detection, cloud
+  security or security engineering, or who are asked to take care of security where nobody does it yet.
+outcome:
+  - Read an alert, say what probably happened and how sure you are, and take the next step without making it worse
+  - Name the five things a company of fifty people should fix first, with the price and the order
+  - Hold an interview for a security engineer, a SOC analyst or a cloud security engineer
+gaps:
+  - Weaknesses in code, such as injection or missing access checks. The App and API security path is about those.
+  - Breaking into systems for a living. You learn how attacks look from the defender's side, and you test only what you own.
+  - Deep malware analysis, and work with a real SIEM or a real Windows domain. You need a lab of your own for that, and the first page says how to start one.
+  - Certificates such as Security+, CISSP or GCIH. The topics overlap, but this is not an exam course.
+next: [app-security-engineer, devops-engineer, python-backend]
+stages:
+  - stage: attack-from-the-outside-in
+    title: How an attack goes
+    why: Most attacks follow the same few steps. Once you can tell one from start to end, each later topic is a place to stop it.
+    know:
+      backend: You know servers and logs. What is new is an opponent who reads your answers and changes the plan.
+      mobile: You have thought about one app on one phone. Now the target is the company behind it, with its people and laptops.
+    topics:
+      - cyber-security/start-here/security-for-software-engineers
+      - cyber-security/foundations/how-attacks-unfold
+      - cyber-security/foundations/controls-and-defence-in-depth
+      - cyber-security/foundations/risk-management
+    more:
+      - cyber-security/start-here/how-to-use-this-guide
+      - cyber-security/start-here/cyber-words-in-plain-english
+      - cyber-security/foundations/frameworks-and-standards
+    build: Take one attack that was in the news and write its steps in ten lines. Next to each line, write what would have stopped it or shown it.
+    ready: You can tell an attack in three minutes to someone who isn't technical, and name the cheapest place to stop it.
+  - stage: people-and-logins
+    title: Logins first
+    why: Attackers often log in instead of breaking in. For a small company, a good login does more than anything else you can buy.
+    know:
+      backend: You have built logins. Here you buy one for the whole company, and the hard part is every exception to it.
+      mobile: Passkeys and push approvals are yours already. See what happens when somebody approves a login that wasn't theirs.
+    topics:
+      - cyber-security/identity-and-access/company-identity
+      - cyber-security/identity-and-access/attacks-on-identity
+      - cyber-security/identity-and-access/privileged-access-and-secrets
+      - cyber-security/people-and-governance/social-engineering-and-phishing
+    more:
+      - cyber-security/identity-and-access/joiners-movers-leavers-and-insiders
+      - app-security/login-and-identity/multi-factor-and-account-recovery
+    build: List every account that can change something important in one of your own projects. Remove what nobody needs, and give the rest a passkey.
+    ready: You can put the first ten minutes after a stolen session in the right order, and say why the password isn't step one.
+  - stage: network-and-machines
+    title: Networks and machines
+    why: After the first login comes the way through the network. What an intruder can reach decides whether you lose one laptop or everything.
+    know:
+      backend: Linux and ports are familiar. Give most of the time to Windows and Active Directory, because interviews expect it.
+      mobile: Start with the network page and take it slowly. Nearly every later topic leans on it.
+    topics:
+      - cyber-security/network-defence/networks-for-defenders
+      - cyber-security/network-defence/firewalls-segmentation-and-remote-access
+      - cyber-security/network-defence/dns-and-email-security
+      - cyber-security/securing-systems/linux-hardening
+      - cyber-security/securing-systems/windows-and-active-directory
+      - cyber-security/securing-systems/malware-and-endpoint-protection
+      - cyber-security/securing-systems/devices-patching-and-backups
+    more:
+      - cyber-security/network-defence/network-attacks-and-ddos
+      - cyber-security/network-defence/reading-network-traffic
+      - devops/networking
+    build: Harden a small Linux server of your own with a script that checks itself. Then restore its backup on an empty machine, with a clock running.
+    ready: You can draw what one stolen laptop could reach in a company you know, and which two rules would shrink it.
+  - stage: guard-the-cloud
+    title: The cloud
+    why: In the cloud, one permission too many can do more harm than an open port. Many security jobs in software companies are cloud jobs.
+    know:
+      backend: You have used cloud permissions until they worked. Now read them the other way round, asking what else they allow.
+      mobile: You need the ideas more than the product names. If AWS is new to you, read its access page in the DevOps track first.
+    topics:
+      - cyber-security/cloud-security/cloud-security-basics
+      - cyber-security/cloud-security/cloud-identity-and-privilege-paths
+      - cyber-security/cloud-security/cloud-logging-and-detection
+    more:
+      - cyber-security/cloud-security/container-and-kubernetes-security
+      - devops/aws/iam
+    build: Look through a cloud account of your own for everything that is public and every key older than ninety days. Close what you can explain, and note the rest.
+    ready: You can take a policy of ten lines and say in one sentence what its owner could become.
+  - stage: see-it-happen
+    title: See it happen
+    why: No wall holds for ever, so somebody has to notice. Reading an alert out loud is a common practical test in these interviews.
+    know:
+      backend: You search logs for faults. An attack often leaves lines where nothing failed, so look for what is unusual, not for what is red.
+      mobile: You have read crash reports with half the story missing. This is the same skill, with someone on the other side.
+    topics:
+      - cyber-security/detection-and-monitoring/logs-and-siem
+      - cyber-security/detection-and-monitoring/writing-detections
+      - cyber-security/detection-and-monitoring/triaging-an-alert
+      - cyber-security/problem-solving/read-the-logs
+    more:
+      - cyber-security/detection-and-monitoring/threat-hunting-and-intelligence
+      - cyber-security/detection-and-monitoring/running-a-soc
+      - cyber-security/problem-solving/write-the-detection
+    build: Write one detection for something you can cause yourself, such as ten failed logins. Test that it fires, and that a normal day keeps it quiet.
+    ready: Somebody shows you twelve lines, and you say what happened, what else it could be, and where you look next.
+  - stage: when-it-happens
+    title: When it happens
+    why: A calm first hour saves weeks. Interviewers ask for it because it shows whether you think before you pull a plug.
+    know:
+      backend: You know incidents from outages. The difference is that someone may be watching what you do.
+      mobile: You can't roll back an installed app, so you know how it feels to repair in public. Bring that patience with you.
+    topics:
+      - cyber-security/incident-response/incident-response-process
+      - cyber-security/incident-response/account-and-email-compromise
+      - cyber-security/incident-response/ransomware
+      - cyber-security/problem-solving/tabletop-exercises
+    more:
+      - cyber-security/incident-response/forensics-basics
+      - cyber-security/incident-response/law-communication-and-lessons
+      - devops/reliability/incidents-and-postmortems
+    build: Play one of the exercises with two colleagues for an hour. Write down the first question that nobody could answer, and settle it that week.
+    ready: You know whom to call, what to switch off and what to leave alone, with the network down and your chat not to be trusted.
+  - stage: what-to-fix-first
+    title: What to fix first
+    why: There are always more holes than hands. The person who can say what waits, and why, becomes the one people ask.
+    know:
+      backend: You know why an update waits for weeks. Use that, because a deadline nobody can keep protects nobody.
+      mobile: Store releases taught you that a fix isn't out when it is merged. Count from the day the last device has it.
+    topics:
+      - cyber-security/vulnerability-management/vulnerability-management
+      - cyber-security/vulnerability-management/scanning-and-attack-surface
+      - cyber-security/people-and-governance/suppliers-and-third-parties
+      - cyber-security/people-and-governance/policies-audits-and-evidence
+    more:
+      - cyber-security/vulnerability-management/red-blue-and-purple-teams
+      - cyber-security/people-and-governance/privacy-and-data-protection
+      - cyber-security/people-and-governance/ai-in-the-company
+    build: Scan a project of your own and sort the findings by what can be reached from outside. Fix the first three, and write one line on why the fourth waits.
+    ready: You can defend a list of three in front of someone who has a report with four hundred red lines.
+  - stage: cyber-interviews
+    title: Plan it, defend it
+    why: The last rounds give you a company and an empty board. They want an order of work with a price, not a list of products.
+    know:
+      backend: Your strength is that you know what a change costs the people who build. Say it, and then still ask for the change.
+      mobile: Bring the phone into the case. Most answers forget that half the company works on one.
+    topics:
+      - cyber-security/design-cases/security-architecture-framework
+      - cyber-security/design-cases/secure-a-startup-of-fifty
+      - cyber-security/design-cases/design-logging-and-detection
+      - cyber-security/senior-and-behavioural/senior-cyber-questions
+      - cyber-security/senior-and-behavioural/behavioural-questions-with-star
+    more:
+      - cyber-security/design-cases
+      - cyber-security/senior-and-behavioural/rapid-fire-revision
+    build: Write the first ninety days of security for a company you know on one page, with what each step costs and what it stops.
+    ready: You can be given half the money you asked for, and say at once what you'd leave out.

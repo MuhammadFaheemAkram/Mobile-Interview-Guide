@@ -1,0 +1,715 @@
+# Code questions of the drill. See "Code questions" in docs/content-guide.md.
+- id: two-match-blocks-one-account
+  topic: securing-systems/linux-hardening
+  language: ini
+  ask: "The account `backup` comes from an address in the office network. What does the last command print?"
+  code: |
+    # sshd_config
+    PasswordAuthentication no
+
+    Match Address 10.20.0.0/16
+        PasswordAuthentication yes
+
+    Match User backup
+        PasswordAuthentication no
+        PermitTTY no
+
+    # Test it:
+    # sshd -T -C user=backup,host=pc7,addr=10.20.0.5 |
+    #   grep -E '^(password|permittty)' | sort
+  right:
+    text: |-
+      passwordauthentication yes
+      permittty no
+    why: "Both blocks match. For each keyword, sshd takes the first value that a matching block sets, and it goes on reading for the rest. So a password works, and the terminal is still refused."
+  wrong:
+    - text: |-
+        passwordauthentication no
+        permittty no
+      why: "You'd get this if the later or the narrower block won. sshd knows neither rule: among the blocks that match, the first value counts. Put the strict block on top."
+    - text: |-
+        passwordauthentication yes
+        permittty yes
+      why: "This would mean that sshd stops after the first block that matches. It reads on, and a keyword that has no value yet is still set by a later block."
+    - text: |-
+        passwordauthentication no
+        permittty yes
+      why: "The global lines are only the fallback. A `Match` block that fits replaces them for this connection, and here two blocks fit."
+- id: accepted-in-one-table-only
+  topic: network-defence/firewalls-segmentation-and-remote-access
+  language: text
+  ask: "Both tables are loaded with `nft -f`. Programs listen on 22, 9100 and 9200. Which of these ports can another machine reach?"
+  code: |
+    table inet monitoring {
+      chain input {
+        type filter hook input priority 0; policy accept;
+        tcp dport 9100 accept
+      }
+    }
+
+    table inet baseline {
+      chain input {
+        type filter hook input priority 10; policy drop;
+        ct state established,related accept
+        tcp dport 22 accept
+      }
+    }
+  right:
+    text: "22"
+    why: "An `accept` ends only its own chain. The packet then goes to the next chain on the same hook, and `baseline` has no rule for 9100. A `drop` is final, an `accept` isn't."
+  wrong:
+    - text: "22 and 9100"
+      why: "Inside one chain, `accept` ends the search. Here a second chain with a higher priority number looks at the packet again, and its default is drop."
+    - text: "22, 9100 and 9200"
+      why: "`monitoring` lets everything through, but each packet must pass both chains. The stricter one decides what's left."
+    - text: "None of them"
+      why: "`baseline` accepts 22, and `monitoring` accepts it by its default. The port passes both chains."
+- id: include-asks-a-question
+  topic: network-defence/dns-and-email-security
+  language: python
+  ask: "`check` returns the SPF result for a mail from that address with the sender `ana@example.com`. What does this print?"
+  code: |
+    TXT = {
+        "example.com": "v=spf1 include:crm.example"
+                       " ip4:198.51.100.7 -all",
+        "crm.example": "v=spf1 ip4:192.0.2.0/24 ~all",
+    }
+
+    for address in ["198.51.100.7", "203.0.113.50"]:
+        print(address, check(address, "ana@example.com"))
+  right:
+    text: |-
+      198.51.100.7 pass
+      203.0.113.50 fail
+    why: "`include` only asks: would that record say pass? If not, its `~all` counts for nothing and the check goes on with our own record. There `ip4` matches the first address, and `-all` the second."
+  wrong:
+    - text: |-
+        198.51.100.7 softfail
+        203.0.113.50 softfail
+      why: "The `~all` of the included record doesn't end the check. Only a pass is taken over from an `include`."
+    - text: |-
+        198.51.100.7 pass
+        203.0.113.50 softfail
+      why: "The strictness of the other company's record isn't taken over. For unknown addresses, our own `-all` at the end decides."
+    - text: |-
+        198.51.100.7 fail
+        203.0.113.50 fail
+      why: "An `include` that doesn't match isn't a failure. The next term is tried, and `ip4:198.51.100.7` matches."
+- id: or-first-then-and
+  topic: network-defence/reading-network-traffic
+  language: bash
+  ask: "The file holds four packets. Which of them does this command show?"
+  code: |
+    # day.pcap:
+    # A  10.30.1.23 > 10.30.2.53    UDP port 53
+    # B  10.30.1.44 > 10.30.2.53    UDP port 53
+    # C  10.30.1.23 > 203.0.113.9   TCP port 443
+    # D  10.30.1.44 > 203.0.113.9   TCP port 443
+
+    tcpdump -n -r day.pcap \
+      'port 53 or port 443 and src host 10.30.1.23'
+  right:
+    text: "A and C"
+    why: "In this filter language, `and` and `or` have the same rank and are read from left to right: (53 or 443) and this source. Write brackets, so that nobody has to know it."
+  wrong:
+    - text: "A, B and C"
+      why: "That's how most programming languages read it, with `and` first. The filter language of tcpdump gives both words the same rank."
+    - text: "A, B, C and D"
+      why: "The source at the end isn't lost. It applies to everything on its left, so nothing from 10.30.1.44 is shown."
+    - text: "Only C"
+      why: "The filter would need `port 443` alone for that. The packet to port 53 from the same source also meets both parts."
+- id: one-unknown-address
+  topic: cloud-security/cloud-logging-and-detection
+  language: sql
+  ask: "Every night, a query looks for cloud calls from addresses that aren't on the list. What comes back?"
+  code: |
+    CREATE TABLE known (name text, source text);
+    INSERT INTO known VALUES
+      ('office', '198.51.100.7'),
+      ('new branch', NULL);
+
+    CREATE TABLE trail (call text, source text);
+    INSERT INTO trail VALUES
+      ('ListUsers',  '198.51.100.7'),
+      ('CreateUser', '203.0.113.24');
+
+    SELECT call, source FROM trail
+    WHERE source NOT IN (SELECT source FROM known);
+  right:
+    text: "No rows"
+    why: "`NOT IN` compares with each value of the list. The comparison with NULL is unknown, so the condition is never true for any row. One empty field silences the whole alert. `NOT EXISTS` doesn't have this problem."
+  wrong:
+    - text: "CreateUser | 203.0.113.24"
+      why: "It's what the author wanted. But SQL can't say whether 203.0.113.24 differs from an unknown address, so the row isn't returned."
+    - text: |-
+        ListUsers  | 198.51.100.7
+        CreateUser | 203.0.113.24
+      why: "The office address is on the list, so `NOT IN` is false for the first row, whatever else the list holds."
+    - text: "An error, because the list contains NULL"
+      why: "NULL is allowed in the list. The database gives no error and no warning, which is why nobody notices."
+- id: false-is-not-missing
+  topic: people-and-governance/policies-audits-and-evidence
+  language: bash
+  ask: "An auditor wants to know who has a second factor, and this script makes the list. What does it print?"
+  code: |
+    cat > users.jsonl <<'EOF'
+    {"user": "ana", "mfa": true}
+    {"user": "ben", "mfa": false}
+    {"user": "cleo"}
+    EOF
+
+    jq -r '"\(.user): \(.mfa // "unknown")"' users.jsonl
+  right:
+    text: |-
+      ana: true
+      ben: unknown
+      cleo: unknown
+    why: "In jq, `//` takes the right side when the left side is null or false. So a clear \"no\" becomes \"unknown\", and the evidence hides the finding. Ask `has(\"mfa\")` or test for null."
+  wrong:
+    - text: |-
+        ana: true
+        ben: false
+        cleo: unknown
+      why: "This is how `??` works in JavaScript, which reacts only to missing values. The `//` of jq also replaces `false`."
+    - text: |-
+        ana: true
+        ben: false
+        cleo: null
+      why: "A missing field gives `null`, that's right. But then `//` replaces it, and it replaces `false` as well."
+    - text: |-
+        ana: true
+        ben: unknown
+      why: "A missing field is no error in jq. It gives `null`, so the line for cleo is printed too."
+- id: deny-above-read-below
+  topic: identity-and-access/privileged-access-and-secrets
+  language: hcl
+  ask: "A Vault token has the default policy and this one. What do the three commands at the end print?"
+  code: |
+    path "kv/data/*" {
+      capabilities = ["deny"]
+    }
+    path "kv/data/shop/*" {
+      capabilities = ["read"]
+    }
+    path "kv/data/shop/payment" {
+      capabilities = ["deny"]
+    }
+
+    # vault token capabilities kv/data/hr/salaries
+    # vault token capabilities kv/data/shop/mail
+    # vault token capabilities kv/data/shop/payment
+  right:
+    text: |-
+      deny
+      read
+      deny
+    why: "Vault takes the most specific path that matches and uses only that one. For `shop/mail` it's the second block. A `deny` on a wider path doesn't reach below a more exact rule."
+  wrong:
+    - text: |-
+        deny
+        deny
+        deny
+      why: "In AWS, a deny that matches always wins. In Vault, the more exact path wins first, and only then its capabilities count."
+    - text: |-
+        deny
+        read
+        read
+      why: "The third block names the path in full, so it's more exact than `kv/data/shop/*`. Its `deny` counts."
+    - text: |-
+        read
+        read
+        deny
+      why: "The first block covers everything below `kv/data`, also over several levels. And even without it, Vault refuses each path that no block allows."
+- id: snapshot-with-the-same-files
+  topic: incident-response/ransomware
+  language: bash
+  ask: "Each night, a script makes a snapshot with hard links to save space. On Tuesday, something damages two files. What does this print?"
+  code: |
+    mkdir mon
+    echo "812 orders" > mon/orders.csv
+    echo "50 people" > mon/staff.csv
+
+    cp -al mon tue
+
+    echo "%x9#k2" > tue/orders.csv
+    rm tue/staff.csv
+
+    cat mon/orders.csv mon/staff.csv
+  right:
+    text: |-
+      %x9#k2
+      50 people
+    why: "`cp -al` makes second names for the same files, no copies. `>` writes into the shared file, so Monday changes too. `rm` takes away only one name. A copy against ransomware needs its own data, out of reach."
+  wrong:
+    - text: |-
+        812 orders
+        50 people
+      why: "That's true for real copies. With `-l`, both folders point to the same data on the disk."
+    - text: |-
+        %x9#k2
+        cat: mon/staff.csv: No such file or directory
+      why: "`rm` removes a name, not the data. The file lives on until its last name is gone, and `mon/staff.csv` still exists."
+    - text: |-
+        812 orders
+        cat: mon/staff.csv: No such file or directory
+      why: "It's the other way round. Writing into a file reaches all its names, and deleting takes away only one."
+- id: sixth-word-of-the-line
+  topic: problem-solving/read-the-logs
+  language: bash
+  ask: "A script counts failed SSH logins for each address and blocks from three on. Four attempts came from one address. What does this print?"
+  code: |
+    log() {
+      echo "Failed password for $1 port 50122 ssh2"
+    }
+    {
+      log "root from 192.0.2.7"
+      log "invalid user admin from 192.0.2.7"
+      log "mira from 192.0.2.7"
+      log "invalid user oracle from 192.0.2.7"
+    } | awk '{print $6}' | sort | uniq -c |
+      awk '{print $2, $1}'
+  right:
+    text: |-
+      192.0.2.7 2
+      admin 1
+      oracle 1
+    why: "For unknown accounts, sshd writes two words more, so the sixth word is the name. The limit is never reached, and the attacker chooses what lands in the list. Look for the word after the last `from`."
+  wrong:
+    - text: "192.0.2.7 4"
+      why: "It would be true if all lines had the same number of words. `invalid user` moves the address from place six to place eight."
+    - text: "192.0.2.7 2"
+      why: "The other two lines aren't skipped. They have a sixth word too, and it's the name of the account."
+    - text: |-
+        192.0.2.7 2
+        invalid 2
+      why: "`invalid` is the fourth word. The sixth word of these lines is the account name, and the two names differ."
+- id: the-tag-goes-on
+  topic: securing-systems/linux-hardening
+  language: text
+  ask: "The `ops` group restarts the shop without a password. For updates, a password is wanted. The log shows updates started by a script, with nobody at the keyboard. Tap the line that allows it."
+  code: |
+    # /etc/sudoers.d/ops
+    Defaults:%ops use_pty, timestamp_timeout=5
+    Defaults:%ops logfile=/var/log/sudo-ops.log
+
+    Cmnd_Alias SHOW = /usr/sbin/sshd -T
+    Cmnd_Alias RESTART = /usr/bin/systemctl restart shop
+    Cmnd_Alias UPDATE = /usr/bin/systemctl start upgrade
+
+    %audit  ALL=(root) NOPASSWD: SHOW
+    %ops    ALL=(root) NOPASSWD: RESTART, UPDATE
+  bug: 10
+  why: "`NOPASSWD:` isn't for one command. It stays on for all commands after it in the list, until another tag changes it. So `UPDATE` runs without a password as well."
+  fix: "%ops    ALL=(root) NOPASSWD: RESTART, PASSWD: UPDATE"
+  fine:
+    - line: 9
+      why: "The first `ALL` means \"on all hosts\", not \"all commands\". This group may run one command, with exactly this argument, and it only reads."
+    - line: 7
+      why: "The command is written with its full path and all its arguments, so nobody can add an option."
+    - line: 2
+      why: "Five minutes without a second question are normal for a person. They don't help a script that never gave a password."
+- id: record-with-a-second-surname
+  topic: network-defence/dns-and-email-security
+  language: text
+  ask: "The zone loads without an error. Receivers still take false mails with our domain in `From`, as if we had never told them what to do with those. Tap the line that is wrong."
+  code: |
+    $ORIGIN example.com.
+    $TTL 3600
+    @      SOA  ns1 hostmaster 2026123001 2h 1h 2w 1h
+    @      NS   ns1
+    @      NS   ns2.example.net.
+    @      MX   10 mail
+    ns1    A    192.0.2.53
+    mail   A    192.0.2.25
+
+    @      TXT  "v=spf1 ip4:192.0.2.25 -all"
+    _dmarc.example.com  TXT  "v=DMARC1; p=reject"
+    ; DKIM keys: ...
+  bug: 11
+  why: "A name without a dot at the end gets the `$ORIGIN` added. So the record stands at `_dmarc.example.com.example.com`, where nobody asks. Check with `dig TXT _dmarc.example.com`, not in the file."
+  fix: "_dmarc  TXT  \"v=DMARC1; p=reject\""
+  fine:
+    - line: 4
+      why: "`ns1` has no dot either, and that's right: it becomes `ns1.example.com`."
+    - line: 5
+      why: "This name belongs to another domain, so it needs the dot at the end."
+    - line: 10
+      why: "SPF is complete, but it checks the hidden sender address. What to do with a false `From` is the job of DMARC."
+- id: the-fifth-platform
+  topic: identity-and-access/company-identity
+  language: json
+  ask: "Staff use Android, iOS, Windows and macOS. With stolen login data, an attacker got in from a laptop of their own. For this login, the log says \"policy not applied\". Tap the line that is wrong."
+  code: |
+    {
+      "displayName": "Company devices only",
+      "state": "enabled",
+      "conditions": {
+        "users": { "includeUsers": ["All"],
+          "excludeGroups": ["<break-glass group>"] },
+        "applications": {
+          "includeApplications": ["All"] },
+        "clientAppTypes": ["all"],
+        "platforms": { "includePlatforms":
+          ["android", "iOS", "windows", "macOS"] }
+      },
+      "grantControls": {
+        "operator": "OR",
+        "builtInControls": ["compliantDevice"]
+      }
+    }
+  bug: [10, 11]
+  why: "The platform comes from the user agent, a text that the browser sends and anyone can change. A laptop that says Linux, or something unknown, isn't on the list, so the rule doesn't apply and nothing is checked."
+  fix: "    \"platforms\": { \"includePlatforms\": [\"all\"] }"
+  fine:
+    - line: 6
+      why: "The emergency accounts stay out on purpose, so that a mistake can't lock out everybody. They get their own alert."
+    - line: 14
+      why: "`OR` is dangerous with two controls. Here there's only one, so it must be met."
+    - line: 9
+      why: "`all` includes old mail programs too. A shorter list would leave them out."
+- id: a-key-needs-no-password
+  topic: identity-and-access/joiners-movers-leavers-and-insiders
+  language: bash
+  ask: "Jonas left on Friday, and this script ran at 17:00 without an error. On Monday, the server's log says `Accepted publickey for jonas`. Tap the line that did too little."
+  code: |
+    #!/usr/bin/env bash
+    # leaver.sh LOGIN, on every server, as root
+    set -euo pipefail
+    user=$1
+    id -u "$user" > /dev/null
+
+    usermod --lock "$user"
+    loginctl terminate-user "$user" || true
+    crontab -r -u "$user" 2> /dev/null || true
+
+    # The home folder stays 90 days, for the team.
+    logger -t leaver "$user closed on $(hostname)"
+  bug: 7
+  why: "`--lock` makes only the password useless. An SSH key doesn't need it, so the login goes on working. An expiry date in the past closes the account itself, for every kind of login."
+  fix: "usermod --lock --expiredate 1 \"$user\""
+  fine:
+    - line: 8
+      why: "`terminate-user` ends open sessions. It fails when there are none, and that's no problem here."
+    - line: 9
+      why: "It removes the scheduled jobs. Without any, `crontab -r` reports an error, and `|| true` rightly ignores it."
+    - line: 5
+      why: "It stops the script when the name doesn't exist, before anything is reported as closed."
+- id: if-you-send-one
+  topic: people-and-governance/suppliers-and-third-parties
+  language: json
+  ask: "A supplier's scanner uses this role in our account, and each of its customers has their own external id. In our test, a request with a wrong id failed, but one without any id got in. Tap the line that let it in."
+  code: |
+    {
+      "Version": "2012-10-17",
+      "Statement": [{
+        "Effect": "Allow",
+        "Principal": {
+          "AWS": "arn:aws:iam::210987654321:role/scan"
+        },
+        "Action": "sts:AssumeRole",
+        "Condition": {
+          "StringEqualsIfExists": {
+            "sts:ExternalId": "c-7f3b90c2"
+          }
+        }
+      }]
+    }
+  bug: 10
+  why: "`IfExists` means: if the request doesn't have this key, the condition is met. In an `Allow`, that opens the door. Without the ending, a missing id doesn't match, and the call is refused."
+  fix: "      \"StringEquals\": {"
+  fine:
+    - line: 6
+      why: "It names one role in the supplier's account. A whole account here would trust everybody who works in it."
+    - line: 11
+      why: "The external id isn't a password and may stand in the file. It only keeps the supplier's customers apart."
+    - line: 8
+      why: "This is the normal action for a role that another account takes on."
+- id: twenty-two-in-the-middle
+  topic: cloud-security/cloud-security-basics
+  language: python
+  ask: "This check looks for SSH that is open to the internet, and last night it found nothing. A tester found a server whose group has one rule: TCP, ports 0 to 65535, from 0.0.0.0/0. Tap the line that missed it."
+  code: |
+    def is_ssh(rule):
+        return rule.get("FromPort") == 22
+
+
+    def is_world(rule):
+        v4 = [r["CidrIp"] for r in rule["IpRanges"]]
+        v6 = [r["CidrIpv6"] for r in rule["Ipv6Ranges"]]
+        return "0.0.0.0/0" in v4 or "::/0" in v6
+
+
+    def open_groups(ec2):
+        pages = ec2.get_paginator(
+            "describe_security_groups").paginate()
+        for page in pages:
+            for group in page["SecurityGroups"]:
+                rules = group["IpPermissions"]
+                if any(is_ssh(r) and is_world(r)
+                       for r in rules):
+                    yield group["GroupId"]
+  bug: 2
+  why: "A rule holds a range, and `FromPort` is only its start. Here that's 0. The question is whether 22 lies inside the range. A rule for all protocols has no ports at all, so the defaults must include 22."
+  fix: "    return (rule.get(\"FromPort\", 0) <= 22\n            <= rule.get(\"ToPort\", 65535))"
+  fine:
+    - line: 8
+      why: "Both \"everywhere\" values are checked, IPv4 and IPv6. The second one is often forgotten, but not here."
+    - line: 12
+      why: "The paginator fetches all pages, so an account with many groups is read completely."
+    - line: 17
+      why: "Both questions are asked about the same rule. That's right: one rule for SSH and another one for the world would be harmless."
+- id: registry-with-a-longer-name
+  topic: cloud-security/container-and-kubernetes-security
+  language: yaml
+  ask: "Pods may only use images from our own registry. A tester started an image from a server of their own, and this admission policy let it pass. Tap the line that is wrong."
+  code: |
+    # ValidatingAdmissionPolicy, bound with [Deny]
+    spec:
+      failurePolicy: Fail
+      matchConstraints:
+        resourceRules:
+          - apiGroups: [""]
+            apiVersions: [v1]
+            operations: [CREATE, UPDATE]
+            resources: [pods]
+      # ephemeral containers, image volumes: own rules
+      variables:
+        - name: every
+          expression: >-
+            object.spec.containers +
+            object.spec.?initContainers.orValue([])
+      validations:
+        - expression: >-
+            variables.every.all(c, c.image.startsWith(
+            "registry.example.com"))
+  bug: 19
+  why: "The text has no end. `registry.example.com.tester.example/tool` starts with it too, and anyone can own such a name. The slash after the host closes it."
+  fix: "        \"registry.example.com/\"))"
+  fine:
+    - line: 9
+      why: "Deployments and jobs make pods in the end, and each of those is checked when it's created. A rule for pods is enough."
+    - line: 15
+      why: "Init containers have their own list, and most pods don't have one. This reads it if it's there, and takes an empty list if not."
+    - line: 3
+      why: "`Fail` refuses the pod when the check itself breaks. That's the safe side."
+- id: berlin-is-not-utc
+  topic: detection-and-monitoring/logs-and-siem
+  language: python
+  ask: "The file server can only be reached through the VPN box in Berlin. In the timeline of a case, Ana opens a file at 09:16 and connects to the VPN at 10:14. Tap the line that made this story."
+  code: |
+    def parse_vpn(line):
+        """30.12.2026 10:14:05;Ana;connect;198.51.100.7"""
+        line = line.rstrip("\n")
+        when, user, action, address = line.split(";")
+        at = datetime.strptime(when, "%d.%m.%Y %H:%M:%S")
+        return {
+            "time": at.replace(tzinfo=UTC).isoformat(),
+            "received": datetime.now(UTC).isoformat(),
+            "user": user.lower(),
+            "action": action,
+            "src_ip": address,
+            "raw": line,
+        }
+  bug: 7
+  why: "The box writes Berlin time, and this line only sticks the label UTC on it. In winter, each event is an hour too late, in summer two. Say which zone it is, then convert. Better still, let the box write UTC."
+  fix: "        \"time\": at.replace(tzinfo=ZoneInfo(\n            \"Europe/Berlin\")).astimezone(UTC).isoformat(),"
+  fine:
+    - line: 8
+      why: "This clock is our own, and `now(UTC)` really converts. The difference to `time` is what shows a wrong clock."
+    - line: 5
+      why: "The format fits the line. The result has no zone yet, and that's honest, because the text doesn't name one."
+    - line: 12
+      why: "The raw line costs storage, but it's the only way to repair events after a mistake in the parser."
+- id: nine-is-more-than-ten
+  topic: securing-systems/devices-patching-and-backups
+  language: python
+  ask: "Version 7.10.0 of the security agent closes a serious hole, and older ones should be refused. Laptops with 7.9.4 still open the payroll app. Tap the line that lets them in."
+  code: |
+    MIN_AGENT = "7.10.0"
+    ONE_DAY = timedelta(days=1)
+
+
+    def may_open_payroll(device, now):
+        """`device` comes from the device management."""
+        if device is None:
+            return False
+        if not device["disk_encrypted"]:
+            return False
+        if now - device["last_report"] > ONE_DAY:
+            return False
+        if device["agent"] < MIN_AGENT:
+            return False
+        return True
+  bug: 13
+  why: "Both sides are text, so they're compared character by character. At the third one, \"9\" is larger than \"1\", and 7.9.4 counts as newer. Compare versions as numbers, with a library that knows them."
+  fix: "    if Version(device[\"agent\"]) < Version(MIN_AGENT):"
+  fine:
+    - line: 11
+      why: "A device that hasn't reported for a day may have changed since. Refusing it is the safe choice."
+    - line: 7
+      why: "An unknown device gets a no. Without this line, the next one would crash."
+    - line: 15
+      why: "It's only reached when every check has passed. A `True` at the top would be the dangerous form."
+- id: born-again-every-night
+  topic: vulnerability-management/vulnerability-management
+  language: sql
+  ask: "The dashboard has shown 0 overdue findings all year. An auditor finds a critical one that has been open since March. Tap the line that hides it."
+  code: |
+    -- after each nightly scan
+    INSERT INTO findings
+      (host, cve, severity, first_seen, last_seen)
+    SELECT host, cve, severity, now(), now()
+    FROM scan_result
+    ON CONFLICT (host, cve) DO UPDATE SET
+      severity   = excluded.severity,
+      first_seen = excluded.first_seen,
+      last_seen  = excluded.last_seen;
+
+    -- dashboard: critical, open for over 14 days
+    SELECT count(*) FROM findings
+    WHERE severity = 'critical'
+      AND last_seen > now() - interval '2 days'
+      AND first_seen < now() - interval '14 days';
+  bug: 8
+  why: "`excluded` is the new row, with today's date. So after every scan each finding looks brand new, and none ever gets to 14 days. The first date must stay as it was."
+  fix: "  first_seen = findings.first_seen,"
+  fine:
+    - line: 9
+      why: "This date must move with each scan. It tells the dashboard that the finding is still there."
+    - line: 7
+      why: "A rating can change after the first scan, so the newest value is the right one."
+    - line: 14
+      why: "Fixed findings aren't in the next scan, so their `last_seen` gets old. Two days leave room for one scan that failed."
+- id: the-name-looks-like-us
+  topic: people-and-governance/social-engineering-and-phishing
+  language: python
+  ask: "Mail from outside should get a mark. One came without it, with this sender: `\"ines@example.com\" <office@example.net>`. Tap the line that took it for ours."
+  code: |
+    def mark(raw: bytes) -> EmailMessage:
+        """Runs after DMARC has refused false senders."""
+        msg = message_from_bytes(raw, policy=default)
+        sender = msg["From"]
+        ours = "@example.com" in sender.lower()
+        if not ours:
+            subject = msg["Subject"] or ""
+            del msg["Subject"]
+            msg["Subject"] = "[EXTERNAL] " + subject
+        return msg
+  bug: 5
+  why: "The `From` line has a name and an address, and anyone can write what they like into the name. This looks for our domain in both. Only the domain of the parsed address counts."
+  fix: "    ours = {a.domain.lower() for a in\n            sender.addresses} == {\"example.com\"}"
+  fine:
+    - line: 8
+      why: "It looks as if the subject gets lost, but it was saved one line before. Without `del`, setting a second subject is an error."
+    - line: 7
+      why: "A mail may come without a subject. Then the mark stands alone."
+    - line: 3
+      why: "With this policy, Python takes the header apart correctly, so that `addresses` is there to use."
+- id: no-rules-no-refusal
+  topic: foundations/controls-and-defence-in-depth
+  language: python
+  ask: "All apps stand behind this gateway. The new app `stats` went online today, and an hour later somebody without an account was reading it. Tap the line that let them in."
+  code: |
+    RULES = {
+        "wiki": [is_staff],
+        "payroll": [is_staff, in_finance, own_device],
+    }
+
+
+    def may_pass(request):
+        app = request.host.split(".")[0]
+        rules = RULES.get(app, [])
+        allowed = all(rule(request) for rule in rules)
+        log.info("%s %s %s", request.user, app, allowed)
+        return allowed
+  bug: [9, 10]
+  why: "`stats` has no entry, so the list is empty, and `all` of nothing is True. A gateway must refuse what it doesn't know. Then a forgotten rule is a complaint on the first day, not a leak."
+  fix: "    rules = RULES.get(app, [])\n    allowed = bool(rules) and all(\n        rule(request) for rule in rules)"
+  fine:
+    - line: 11
+      why: "Both answers are logged, the yes and the no. That's how somebody found the visitor."
+    - line: 3
+      why: "`all` needs every rule of the list, so payroll is as strict as it looks."
+    - line: 8
+      why: "It takes the first part of the host name. The gateway serves only our own names, and an unknown one should end in a no anyway."
+- id: one-bit-of-many
+  topic: securing-systems/windows-and-active-directory
+  language: python
+  ask: "Each week, this lists active admins whose password never expires, and the list is always empty. For `svc_scan`, an active admin account, Windows shows \"Password never expires\". Tap the line that misses it."
+  code: |
+    # Values of userAccountControl in Active Directory
+    DISABLED = 0x0002
+    NEVER_EXPIRES = 0x10000
+
+
+    def old_passwords(admins):
+        """`admins`: members of all admin groups."""
+        for entry in admins:
+            flags = int(entry["userAccountControl"])
+            if flags & DISABLED:
+                continue
+            if flags == NEVER_EXPIRES:
+                yield entry["sAMAccountName"]
+  bug: 12
+  why: "The field holds many yes-or-no values in one number. A normal user also has 0x200 in it, so `svc_scan` has 0x10200. It's never equal to one flag alone. Test the single bit with `&`."
+  fix: "        if flags & NEVER_EXPIRES:"
+  fine:
+    - line: 10
+      why: "This is the right way to ask for one flag: the result is 0 when the bit isn't set."
+    - line: 9
+      why: "Directory values often arrive as text. `int` turns them into a number first."
+    - line: 3
+      why: "The value is right: 0x10000 is the documented flag for a password that never expires."
+- id: two-dashes-too-many
+  topic: detection-and-monitoring/writing-detections
+  language: yaml
+  ask: "Only the backup agent, with its own account, may delete shadow copies. In a test, the red team did it by hand on a laptop, with the agent's stolen account, and no alert came. Tap the line that silenced it."
+  code: |
+    title: Shadow copies deleted
+    logsource:
+      product: windows
+      category: process_creation
+    detection:
+      selection:
+        Image|endswith: '\vssadmin.exe'
+        CommandLine|contains|all: ['delete', 'shadows']
+      filter_agent:
+        - User: 'CORP\svc_backup'
+        - ParentImage: 'C:\Program Files\Bak\agent.exe'
+      condition: selection and not filter_agent
+    level: high
+  bug: [10, 11]
+  why: "Each dash starts a new entry, and entries of a list mean \"one of them\". So the account alone is enough to be ignored, on every machine. Without the dashes, both fields must fit."
+  fix: "    User: 'CORP\\svc_backup'\n    ParentImage: 'C:\\Program Files\\Bak\\agent.exe'"
+  fine:
+    - line: 8
+      why: "A list means \"one of them\" here too, but `|all` turns it round: both words must be in the command."
+    - line: 7
+      why: "`Image` holds the full path, so `endswith` is right. The backslash keeps out names such as `myvssadmin.exe`."
+    - line: 12
+      why: "The condition is right. The mistake is what counts as the agent."
+- id: last-address-in-the-list
+  topic: incident-response/account-and-email-compromise
+  language: sql
+  ask: "For a month, a stranger's inbox rule sent invoices out, and this nightly report never showed it. The rule's `forward_to` was `box@example.net;ana@example.com`. Tap the line that let it through."
+  code: |
+    -- nightly: rules that forward mail to strangers
+    SELECT
+      mailbox,
+      rule_name,
+      forward_to,
+      created_at
+    FROM inbox_rules
+    WHERE forward_to IS NOT NULL
+      AND lower(forward_to) NOT LIKE '%@example.com'
+    ORDER BY created_at DESC;
+  bug: 9
+  why: "The field can hold several addresses, and the pattern looks only at the end of the whole text. One own address in last place hides all the others. Split the field and check each address."
+  fix: "  AND EXISTS (\n    SELECT FROM string_to_table(forward_to, ';') AS t\n    WHERE lower(trim(t)) NOT LIKE '%@example.com')"
+  fine:
+    - line: 8
+      why: "Most inbox rules only move mail and forward nothing. Leaving them out is right."
+    - line: 10
+      why: "The order changes nothing about what is found. The newest rules on top help the reader."
+    - line: 5
+      why: "Showing the raw field is right: the reader sees all addresses of the rule."

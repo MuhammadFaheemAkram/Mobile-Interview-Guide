@@ -1,0 +1,1830 @@
+# The quick quiz and the checklists of the spoken drill, one entry for each question of _must-know.yaml.
+# See "Quiz questions and checklists" in docs/content-guide.md.
+- foundations/how-attacks-unfold: "Walk me through a typical attack on a company, from the first step to the damage."
+  points:
+    - "Way in: a stolen VPN password or a hole in a machine that faces the internet"
+    - "The attacker makes sure they can come back, for example with a new account or a scheduled task"
+    - "They look around, find stronger credentials and log in to the next machine"
+    - "They copy data out, delete the backups, then encrypt or threaten to publish"
+    - "Names what a defender could see at each step, and that the middle leaves the most time"
+  ask: "At 02:00, a web server asks the directory for all domain administrators. An hour later, somebody starts to delete backups with an admin account. Nothing is encrypted. What is the best reading?"
+  right:
+    text: "An intruder is preparing extortion, and the encryption is probably still to come"
+    why: "Backups go first, so that the victim can't simply restore. There is still time to cut accounts and machines off."
+  wrong:
+    - text: "Ransomware ran and failed, and the group is now removing its traces"
+      why: "Backups are deleted before the encryption, not after it. Quiet files at this point mean that it hasn't started."
+    - text: "It must be an insider, because outsiders don't know where our backups are"
+      why: "Outsiders find that out within hours. The question for all administrators is a typical sign of someone who is new here."
+    - text: "The attacker is still looking for a way in, and the web server is their first target"
+      why: "The question comes from our own server, and an admin account is already in use. The way in is behind them."
+
+- foundations/how-attacks-unfold: "How do the Cyber Kill Chain and MITRE ATT&CK differ, and when would you use each?"
+  points:
+    - "Kill chain: seven steps in a line, and breaking one link stops the attack"
+    - "It's short, so it suits a talk with managers"
+    - "Its weakness: work inside the network is one last box, and stolen cloud logins hardly fit"
+    - "ATT&CK: a catalogue of goals and techniques from real attacks, without a fixed order"
+    - "ATT&CK for comparing detections, describing incidents and planning tests"
+  ask: "You have 140 detection rules and want to see which known attacker behaviour none of them covers. What do you map them to?"
+  right:
+    text: "ATT&CK, because it lists single techniques that a rule can be compared with"
+    why: "A technique without a rule is a visible gap. It still doesn't say whether the rule works, so a test must follow."
+  wrong:
+    - text: "ATT&CK, because its tactics show the order in which each attack runs"
+      why: "It's the right model for the wrong reason. Tactics are goals, and an attacker may skip, repeat or mix them."
+    - text: "The kill chain, because a rule on each of its seven steps covers an attack from start to end"
+      why: "Most of the steps describe the way in. All the work inside is one box, so big gaps would look covered."
+    - text: "The kill chain, because it has more detail about what happens inside the network"
+      why: "It's the other way round. The kill chain was built around malware that enters, and ATT&CK describes the work inside."
+
+- foundations/how-attacks-unfold: "What is dwell time, and is a low number always good?"
+  points:
+    - "Dwell time is how long an intruder was inside before somebody noticed"
+    - "More time inside means more administrators, backups and data found"
+    - "A low number can mean that the ransom note told us"
+    - "So looks at who noticed, and at the spread behind the median"
+    - "Splits it: time to the first useful alert, and time from there to the cut-off"
+  ask: "Last year your median dwell time was 20 days, this year it's 2. Last year your own alerts found most cases, this year the ransom note did. What happened?"
+  right:
+    text: "Attackers reached their goal faster, and our own alerts came too late"
+    why: "The clock stops when anybody notices, even if the attacker tells us. Always read the number together with who noticed."
+  wrong:
+    - text: "We now detect intruders ten times faster than a year ago"
+      why: "The number alone says so. But this year the attackers ended the clock themselves, after their work was done."
+    - text: "The damage per case fell, because attackers had less time inside"
+      why: "Less time often means less damage, but not when the attack ran to its end. A ransom note means that it did."
+    - text: "The number is wrong, because dwell time counts only cases that we find ourselves"
+      why: "It counts all cases, also those that a partner, the police or the attacker reports. That's why the source belongs next to it."
+
+- foundations/controls-and-defence-in-depth: "Explain preventive, detective and corrective controls, using ransomware as the example."
+  points:
+    - "Preventive stops it: fast patching, login that can't be phished, no admin rights on laptops"
+    - "Detective shows it: alerts on mass logins, stopped agents or deleted backup jobs"
+    - "Corrective limits and repairs: isolate a machine, restore from a backup nobody can delete"
+    - "Each has a weak side, such as an alert that nobody reads at night"
+    - "A backup brings systems back, but not data that was already copied"
+  ask: "After a ransomware attack, everything was restored from a locked backup within a day. A week later, the group threatens to publish customer files. Which control would have helped against this second part?"
+  right:
+    text: "Detective: an alert on the large upload, read by someone who may cut it"
+    why: "The copy leaves before the encryption, often over hours. Only a control that acts in that time changes this part."
+  wrong:
+    - text: "Corrective: a second locked backup at another place, with its own login"
+      why: "It makes the restore safer, and the restore already worked. No backup brings back data that somebody else holds."
+    - text: "Corrective: a restore within an hour, so that the group has nothing to press with"
+      why: "Fast recovery takes away the pressure of the standstill. The threat to publish stays the same."
+    - text: "Preventive: a lock on the files, so that no program can change or delete them"
+      why: "That works against encryption. Copying only needs the right to read."
+
+- foundations/controls-and-defence-in-depth: "What does zero trust mean, and what is it not?"
+  points:
+    - "Being on the company network gives nobody access"
+    - "Each access is decided on person, login method, device and application"
+    - "The yes counts for one session and can end early"
+    - "In practice: identity provider, device management and a gateway or the app's own login"
+    - "It isn't a product, it doesn't remove firewalls, and progress is counted in applications"
+  ask: "From home, the intranet asks for a login with a second factor and a managed device. In the office, it opens without any login. The team calls this zero trust. What do you tell them?"
+  right:
+    text: "The office network still counts as proof, so each access there needs a check too"
+    why: "The place in the network must not give access. Anyone who gets a cable or a laptop in the office is trusted today."
+  wrong:
+    - text: "It is zero trust, since all access from an untrusted network is checked"
+      why: "This is the old model with a good door. Zero trust knows no trusted network, and the office is one here."
+    - text: "The office needs a segment of its own, so that only staff devices get an address there"
+      why: "That's useful against strangers' devices. The intranet would still trust an address and not a person."
+    - text: "The intranet must stand behind a zero trust gateway before the name is right"
+      why: "A gateway is one way to do it, but the app's own login can do the check as well. The missing part is the check, not a product."
+
+- foundations/controls-and-defence-in-depth: "What does \"assume breach\" change in practice for a security team?"
+  points:
+    - "Plans as if someone already sits on one normal laptop with one normal account"
+    - "Limits what that laptop can reach: no shared admin password, no administrators logging in there"
+    - "Watches the inside: logins between machines, new admin rights, stopped agents"
+    - "The person on duty may isolate machines and end sessions at 3 am without asking"
+    - "Tests it once or twice a year, and still keeps up prevention"
+  ask: "You have money for one test this year, and you want to check your \"assume breach\" planning. Which one do you order?"
+  right:
+    text: "With permission, testers start on a staff laptop and try to reach the payroll data"
+    why: "It skips the way in and measures what comes after: what the laptop can reach, and what we notice."
+  wrong:
+    - text: "Testers get two weeks to find a way from the internet into the company network"
+      why: "That tests the border. If they don't get in, we learn nothing about the inside, which is the question here."
+    - text: "All staff get a test phishing mail, and we compare the clicks of each department"
+      why: "That measures the first step. Assume breach takes for granted that somebody clicks."
+    - text: "A scanner checks all public addresses for missing patches, every night of the year"
+      why: "That's good prevention, and you need it anyway. It shows nothing about someone who is already inside."
+
+- foundations/risk-management: "What is the difference between a threat, a vulnerability and a risk? Use one example."
+  points:
+    - "Threat: someone or something that can do harm, such as a criminal who extorts hospitals"
+    - "Vulnerability: the weakness they use, such as remote access with only a password"
+    - "Risk: how likely it is that this happens, and what it would mean for the business"
+    - "We can't remove the threat, but we can remove the weakness or lower the impact"
+    - "Writes a risk as one sentence with cause, event and effect"
+  ask: "A line in the risk register says only: \"Old Windows version on the lab computers.\" The director is asked to accept it and can't decide. Why not?"
+  right:
+    text: "It names a weakness, but not what could happen or what that would cost"
+    why: "A person can accept an event with an effect, such as \"the lab stands still for a week\". Nobody can accept a version number."
+  wrong:
+    - text: "It names a threat, but not the weakness that makes it possible"
+      why: "The old version is the weakness. The threat is whoever uses it, for example a group that extorts companies."
+    - text: "It names a risk, but the numbers for likelihood and impact are missing"
+      why: "Numbers can't be added yet. Without an event, there is nothing whose likelihood could be estimated."
+    - text: "It names an asset, but not the owner and the number of computers"
+      why: "Both are good to know. With them, the director still wouldn't know what could happen."
+
+- foundations/risk-management: "A finance director asks: \"Why should I spend 80,000 euros so that nothing happens?\" What do you say?"
+  points:
+    - "Takes the question as fair, and answers with likelihood and loss in euros"
+    - "Compares the likely loss today with the likely loss after the project"
+    - "Shows where the numbers come from and which one is the weakest"
+    - "Brings a smaller option, and says what remains in each case"
+    - "No fear, and a no is noted as an accepted risk with a date"
+  ask: "A restore project costs 80,000 euros once and works for four years. An outage has a 10% chance each year. It costs 1,000,000 today and 250,000 with the project. How much expected loss does it save in the four years?"
+  right:
+    text: "About 300,000: a tenth of the 750,000 difference, four times"
+    why: "Each year saves 75,000 on average. Against a cost of 80,000, the project pays even if the 10% is really 5%."
+  wrong:
+    - text: "About 750,000: the difference between the two outages"
+      why: "That's the saving if the outage surely happens once. A finance person will ask at once how likely it is."
+    - text: "About 75,000: a tenth of the difference, so it doesn't pay"
+      why: "That's right for one year. The project works for four, and the cost comes only once."
+    - text: "Nothing: the chance of an outage stays at 10% each year"
+      why: "A risk has two sides. The project leaves the likelihood alone and lowers the impact, and that counts just as much."
+
+- foundations/risk-management: "You have five minutes with the board. They ask: \"Are we secure?\" What do you say?"
+  points:
+    - "Doesn't answer yes or no, but says what is well covered and what could still hurt badly"
+    - "Two cases in business terms, such as ten days of standstill"
+    - "One thing that got better since the last report"
+    - "One decision with a price, the alternative and a recommendation"
+    - "Leaves out blocked attacks and product names"
+
+- foundations/frameworks-and-standards: "ISO 27001 or SOC 2: how do you choose?"
+  points:
+    - "Looks at who asks: US software customers want SOC 2, Europe and tenders often ISO 27001"
+    - "ISO 27001: a certificate for three years with a yearly check, about how security is managed"
+    - "SOC 2: a detailed report by an audit firm about our own controls, new each year"
+    - "If both ask, starts with the one that blocks deals now"
+    - "One set of controls, mapped to both"
+  ask: "An American customer asks for a SOC 2 report. An audit firm offers you a Type 1 report within weeks. The customer's security team isn't happy with it. What do they miss?"
+  right:
+    text: "Proof that the controls worked over a period, and not only on one day"
+    why: "That's Type 2, often over six or twelve months. Type 1 says that the controls were well designed on one date."
+  wrong:
+    - text: "The certificate that is valid for three years with a yearly check"
+      why: "That's ISO 27001. SOC 2 of either type ends in a report with an opinion, not in a certificate."
+    - text: "The audit firm's own opinion, since Type 1 is written by the company itself"
+      why: "Both types carry the opinion of the audit firm. They differ in the time that they cover."
+    - text: "The controls for availability and privacy, which only Type 2 can include"
+      why: "The topics are chosen by the company, and both types can include them. The type is only about time."
+
+- network-defence/networks-for-defenders: "What is the difference between north-south and east-west traffic, and why does a defender care?"
+  points:
+    - "North-south crosses the border to the internet, east-west stays inside"
+    - "After the first step, the attacker moves sideways between inside machines"
+    - "The internet firewall never sees those connections"
+    - "Adds sight between zones first: an inner firewall or flow logs, and agents on the machines"
+    - "A laptop that connects to another laptop deserves a question"
+  ask: "Last night, one laptop opened remote desktop sessions to six other laptops in the same office. The log of the internet firewall shows nothing about it. Why?"
+  right:
+    text: "The packets went straight from laptop to laptop and never reached that firewall"
+    why: "This is east-west traffic. You see it with an agent on the laptops or with flow data from inside the network."
+  wrong:
+    - text: "Remote desktop is encrypted, and the firewall logs only what it can read"
+      why: "A firewall logs addresses, ports and bytes of encrypted traffic as well. It must only be on the way, and it wasn't."
+    - text: "The sessions were allowed, and the firewall logs only what it blocks"
+      why: "Many firewalls are set up like that, and it's worth a check. Here it changes nothing, since the traffic didn't pass there."
+    - text: "The laptops share one public address, so the firewall sees them as one machine"
+      why: "The shared address is used towards the internet. Inside, each laptop keeps its own, and the firewall sees that one too."
+
+- network-defence/networks-for-defenders: "What is a flow log, and what can't it tell you?"
+  points:
+    - "One record per connection: addresses, ports, protocol, bytes, start and duration"
+    - "Like a phone bill, small enough to keep for a year, and fine with encrypted traffic"
+    - "It has no content, no program name and no user"
+    - "NAT can hide the real address, and sampling means a missing record proves nothing"
+    - "Combined with DNS logs for the name and endpoint data for the process"
+  ask: "At 02:10, a server sent 60 MB to an address that nobody knows. You have a year of flow logs and nothing else. Which question can you answer?"
+  right:
+    text: "Did this server contact this address before last night?"
+    why: "That's the strength of flow logs: small records, kept for long. The first contact often marks the start of the story."
+  wrong:
+    - text: "Which domain name did the server look up to get this address?"
+      why: "A flow record holds addresses only. The name is in the log of the DNS resolver."
+    - text: "Which program on the server opened the connection at 02:10?"
+      why: "The network doesn't see programs. For that you need endpoint data from the server itself."
+    - text: "Was it last night's backup or an export of our customer list?"
+      why: "You see 60 MB, not what is in them. The size can fit a backup, but that's a guess and not an answer."
+
+- network-defence/networks-for-defenders: "An outside party reports that your public address contacted a malware server. How do you find the machine?"
+  points:
+    - "Asks for the exact time with time zone and for the source port"
+    - "Translation log of the router or firewall gives the inside address"
+    - "Repeats the step at a proxy or VPN gateway, if the address is one"
+    - "DHCP log gives the device, login or device management data the person"
+    - "Without a translation log: who asked DNS for that name or contacted that address?"
+  ask: "A partner reports: \"Your public address contacted this malware server on port 443, at 14:03:22 UTC.\" 900 laptops share that address, and you log all translations. What do you ask the partner for?"
+  right:
+    text: "The source port, because the translation log ties it to one laptop"
+    why: "With NAT, the port is what separates one machine from the next. The time picks the right entry, because ports are used again."
+  wrong:
+    - text: "The hardware address, because it stays with the laptop when its IP address changes"
+      why: "A hardware address never leaves the local network. The partner only saw the last router before their own machine."
+    - text: "The user agent, because browser and version narrow it down to one of the laptops"
+      why: "Hundreds of managed laptops send the same one, and malware can send any text. It isn't in our translation log either."
+    - text: "The packet capture, because it contains the inside address behind our public one"
+      why: "NAT replaces the inside address before the packet leaves. The capture shows only the public one."
+
+- network-defence/firewalls-segmentation-and-remote-access: "What is network segmentation, and what does it give you?"
+  points:
+    - "Zones, and only the connections between them that the business needs"
+    - "Names typical zones, such as laptops, databases, administration, old factory machines"
+    - "Less damage from one break-in, because few ports can be reached"
+    - "Blocked attempts stand out in a quiet log, and one zone can be cut off in an incident"
+    - "Starts with backups, the identity system and databases, not with a perfect plan"
+  ask: "The factory machines can't be updated, so they moved into a VLAN of their own a year ago. A tester with an office laptop still reaches every port on them. What is missing?"
+  right:
+    text: "Rules between the zones that allow the few needed connections and deny the rest"
+    why: "A VLAN only sorts machines into groups. If the router passes everything between the groups, nothing is separated."
+  wrong:
+    - text: "Another address range for the factory, which office laptops have no way to know"
+      why: "Laptops send unknown addresses to the router, and it knows the way. A scan finds the machines within minutes."
+    - text: "A VLAN for each machine, so that they can't reach each other any more"
+      why: "That can be a good later step between the machines. The office laptop would still reach every one of them."
+    - text: "A stronger firewall at the internet border, with inspection of factory protocols"
+      why: "The laptop is already inside, so its connections never pass the border."
+
+- network-defence/firewalls-segmentation-and-remote-access: "Why should servers not be allowed to call any address on the internet?"
+  points:
+    - "An intruder needs outgoing connections: to load tools, get orders and copy data out"
+    - "A server has few destinations, so a new one is a good alarm"
+    - "Filters by name through a proxy, because CDN addresses change"
+    - "Logs outgoing connections for a few weeks before blocking"
+    - "Data can still leave through an allowed service or DNS, so watches volumes too"
+  ask: "A payment server needs three outside services, and all three sit behind a large CDN. You want to close the rest of its outgoing traffic. How do you write the rule?"
+  right:
+    text: "By name: a proxy allows only the three host names"
+    why: "The names stay the same while the addresses move. The proxy's log also shows each attempt to reach something else."
+  wrong:
+    - text: "By address: allow the addresses that the three names have today"
+      why: "A CDN changes its addresses without telling you. The payments would stop on some later day."
+    - text: "By range: allow the address ranges that the CDN publishes"
+      why: "The payments keep working. But thousands of other customers use the same CDN, and an attacker can be one of them."
+    - text: "By port: allow outgoing 443 and close all other ports"
+      why: "Attackers use 443 as well, because it's open almost everywhere. This blocks only the careless ones."
+
+- network-defence/firewalls-segmentation-and-remote-access: "VPN or zero trust access: what do you recommend?"
+  points:
+    - "Asks first what must be reached"
+    - "A VPN gives a place in the network, zero trust access gives one application"
+    - "Web applications: zero trust access, with a check of person and device"
+    - "Old programs, administrators and factories: a narrow VPN with strong MFA and managed devices"
+    - "Never a VPN with only a password and full access behind it"
+  ask: "Twelve suppliers use one internal web app through a VPN that opens the whole network. You give them access to only this app through a zero trust gateway. What improves most?"
+  right:
+    text: "A stolen supplier account reaches one app and no longer the network"
+    why: "The VPN gave a place in the network, with all servers in sight. The gateway passes on requests for this one app."
+  wrong:
+    - text: "The connection is encrypted now, while the VPN sent it in the clear"
+      why: "A VPN encrypts the connection as well. The difference is what lies behind it."
+    - text: "A stolen password is worthless now, because the gateway needs none"
+      why: "That depends on the login method, not on the gateway. Phishing-resistant MFA is needed in both cases."
+    - text: "The app needs no more fast patches, because only the gateway can reach it"
+      why: "A supplier's stolen account still talks to the app through the gateway. A hole in it stays a hole."
+
+- network-defence/dns-and-email-security: "What do SPF, DKIM and DMARC each do?"
+  points:
+    - "SPF: a list in DNS of servers that may send, compared with the envelope sender"
+    - "DKIM: a signature over body and chosen headers, with the public key in DNS"
+    - "DMARC: passes when SPF or DKIM passed for the domain in the visible `From`"
+    - "DMARC also carries the policy for failures and an address for reports"
+    - "It protects only when the policy is stronger than none"
+  ask: "Your domain uses SPF, DKIM and `p=reject`. A customer's old mailbox forwards your mail to a new provider and changes neither the sender nor the content. What does the new provider see?"
+  right:
+    text: "SPF fails, DKIM passes, and DMARC passes"
+    why: "The forwarding server isn't on your list, but the signature is still intact and carries your domain. One of the two is enough."
+  wrong:
+    - text: "SPF fails, DKIM passes, and DMARC fails"
+      why: "DMARC doesn't ask for both. One pass is enough, if it is for the same domain as the visible `From`."
+    - text: "SPF passes, DKIM fails, and DMARC passes"
+      why: "It's the other way round. SPF looks at the server that delivers, and that one is new. The signature travels with the mail."
+    - text: "SPF fails, DKIM fails, and DMARC fails"
+      why: "DKIM breaks when somebody changes the content, as many mailing lists do. A plain forward leaves it alone."
+
+- network-defence/dns-and-email-security: "A phishing mail shows spf=pass and dkim=pass, but the sender is forged. How is that possible?"
+  points:
+    - "Both checks passed for the attacker's own domain"
+    - "SPF looks at the envelope sender, DKIM at the domain in the signature, neither at `From`"
+    - "DMARC compares them with `From`, and it fails here"
+    - "The mail arrived anyway: our policy is `p=none`, or the receiver doesn't act on it"
+    - "Reads `smtp.mailfrom` and `header.d` and compares them with `header.from`"
+  ask: "A mail in an inbox has `spf=pass` and `dkim=pass`, both for `mailer.example`. It also has `dmarc=fail` for `header.from=ourfirm.example`. The provider follows sender policies. Why did it arrive?"
+  right:
+    text: "Our DMARC policy is probably still `p=none`, which only asks for reports"
+    why: "The check found the forgery. But the policy `none` asks receivers for no action, so the mail is treated like any other."
+  wrong:
+    - text: "SPF and DKIM both passed, and two passes count more than one fail"
+      why: "The results aren't counted against each other. DMARC takes SPF and DKIM as its input, and its own result decides."
+    - text: "Our SPF record is too open and lets `mailer.example` send for us"
+      why: "SPF was checked for `mailer.example`, against that domain's own record. Ours wasn't even read here."
+    - text: "Our DKIM key was stolen, so the attacker could sign the mail as us"
+      why: "Then the signature would name our domain, and DMARC would pass. This one names `mailer.example`."
+
+- network-defence/network-attacks-and-ddos: "The website is down and you suspect a DDoS. What do you do first?"
+  points:
+    - "Makes sure it is an attack, not a deployment, a campaign or a broken client"
+    - "Finds what is full: line, connections, CPU, database or a supplier's limit"
+    - "Line full: calls the provider or DDoS service at once"
+    - "Application level: protects the main function, and blocks or slows the pattern at the CDN"
+    - "Gives out roles, and somebody checks logins and data exports meanwhile"
+  ask: "Your line to the internet takes 10 Gbit/s, and 40 Gbit/s of UDP packets arrive for your web server. The server itself is almost idle. What helps now?"
+  right:
+    text: "The provider or a DDoS service drops the packets before your line"
+    why: "The jam is in front of your building. Only someone further up, with a bigger line, can clear it."
+  wrong:
+    - text: "The firewall drops all UDP, since a website can live without it"
+      why: "The packets have already used up the line when the firewall sees them. The server is idle because hardly anything gets through."
+    - text: "The load balancer spreads the packets over ten more web servers"
+      why: "That helps when the servers are full. They are idle here, and the new ones would sit behind the same line."
+    - text: "Nginx limits the number of requests for each address"
+      why: "That works against floods of real HTTP requests. These packets never become a request, and the line stays full."
+
+- network-defence/network-attacks-and-ddos: "What is ARP spoofing, how would you notice it, and what stops it?"
+  points:
+    - "ARP answers aren't checked, so an attacker in the same network claims to be the gateway"
+    - "Sign: two addresses with one hardware address, or the gateway's address suddenly changes"
+    - "Stopped at the switch: DHCP snooping plus dynamic ARP inspection"
+    - "Network access control and small segments limit who can try it and on whom"
+    - "TLS with a proper check means the attacker reads nothing useful"
+  ask: "A visitor's laptop in the meeting room sends false ARP answers and claims to be the gateway. It uses its own, real hardware address. Which setting on the switch stops this?"
+  right:
+    text: "Dynamic ARP inspection, which compares each answer with the known address pairs"
+    why: "The pairs come from DHCP snooping. An answer that ties the gateway's address to the visitor's hardware address is dropped."
+  wrong:
+    - text: "DHCP snooping on its own, which drops answers from machines that aren't a server"
+      why: "It stops false DHCP servers, and it collects the list of addresses. It doesn't look at ARP answers by itself."
+    - text: "Port security, which allows only one hardware address on each port"
+      why: "It stops a laptop that floods the switch with invented addresses. This laptop uses only its own, so the rule is met."
+    - text: "Protection of the spanning tree, which shuts a port that sends switch messages"
+      why: "That stops a foreign switch from changing the paths in the network. ARP answers aren't switch messages."
+
+- network-defence/reading-network-traffic: "What can you still learn from TLS traffic without decrypting it?"
+  points:
+    - "Addresses, ports, time, duration, rhythm and bytes in each direction"
+    - "The client's first message: usually the site's name, and a fingerprint of the program"
+    - "TLS 1.2 shows the server's certificate, TLS 1.3 encrypts it"
+    - "With Encrypted Client Hello, turns to the DNS log"
+    - "Path, headers, cookies and content stay hidden"
+  ask: "A laptop sends 4 GB over TLS 1.3 to a CDN address. Its browser uses Encrypted Client Hello and your company's DNS resolver. Where do you find the name of the site?"
+  right:
+    text: "In the log of the resolver, among the names this laptop asked for just before"
+    why: "The browser must look the name up before it connects. This works as long as it uses our resolver and not its own DNS over HTTPS."
+  wrong:
+    - text: "In the server's certificate, which is sent before the encryption starts"
+      why: "That was true with TLS 1.2. In TLS 1.3, the certificate is already encrypted."
+    - text: "In the client's first message, which has to name the site for the CDN"
+      why: "The CDN needs the name, but here it's encrypted. An observer sees only a general name of the provider."
+    - text: "In the reverse DNS entry of the address, which names the site behind it"
+      why: "The address belongs to the CDN, and thousands of sites share it. The entry names the CDN, if there is one at all."
+
+- network-defence/reading-network-traffic: "How do you find a beacon in network logs?"
+  points:
+    - "Groups by source and destination and measures the gaps between connections"
+    - "Looks for many connections with a small spread, and for constant size and night hours"
+    - "A little randomness doesn't hide it, because people come in bursts"
+    - "Sorts by how rare the destination is, since many hits are update checks"
+    - "Goes to the machine for the process, and uses weeks of data for very slow beacons"
+  ask: "Your search for beacons returns four pairs of source and destination. Which one do you look at first?"
+  right:
+    text: "Every 50 to 70 seconds, day and night, from one laptop to a new domain"
+    why: "A person doesn't click evenly all night, and a bit of randomness doesn't change that. A rare destination makes it urgent."
+  wrong:
+    - text: "Exactly every 300 seconds, day and night, from all laptops to one address"
+      why: "The rhythm is perfect, but a destination that all laptops share is probably a product, such as monitoring or updates."
+    - text: "Ten times in a minute, then nothing for five, from one laptop to a news site"
+      why: "That's a person: some clicks, then reading. A beacon has gaps of similar length."
+    - text: "Exactly every hour, in office hours, from the finance laptops to their bank's domain"
+      why: "It's regular, but it ends with the working day, and several machines share a known destination. It can wait."
+
+- securing-systems/linux-hardening: "You get a fresh Linux server with a public address. What do you do in the first hour?"
+  points:
+    - "Asks if it needs a public address at all"
+    - "Updates, with automatic security updates switched on"
+    - "SSH: my key works first, then no passwords, no root and only a named group"
+    - "A firewall for what the service needs, and `ss -ltnup` to find and remove the rest"
+    - "Sends logs to another system, checks from outside, and puts it all into code"
+  ask: "At the end of `sshd_config` on a new cloud server, you write `PasswordAuthentication no` and reload SSH. The syntax check is fine. From outside, the server still offers `password`. What is the usual cause?"
+  right:
+    text: "A file in `sshd_config.d` says `yes`, and it's read first"
+    why: "For most settings, sshd keeps the first value it finds, and cloud-init often writes such a file. `sshd -T` shows what is in force."
+  wrong:
+    - text: "`UsePAM yes` further down switches passwords on again"
+      why: "PAM can ask for a password through `keyboard-interactive`, a method with its own setting. This server offers `password`."
+    - text: "The new value counts only after a restart of the server"
+      why: "A reload is enough for new connections. Only sessions that are already open keep the old settings."
+    - text: "The line counts only for root, and others need a `Match` block"
+      why: "Without a `Match` block, the line counts for everybody. The setting for root is `PermitRootLogin`."
+
+- securing-systems/linux-hardening: "How can a narrow sudo rule give somebody full root?"
+  points:
+    - "The program in the rule can do more than its name says"
+    - "Some start a shell: editors, `less`, `find`, package managers"
+    - "Some write any file, such as `tee` or `cp`, and so a new sudo rule"
+    - "A script or folder that the user can change, and `*` in the arguments"
+    - "Best fix is often no sudo, otherwise full path and exact arguments"
+  ask: "The `ops` group has four sudo rules, each for one job as root. The unit file and the program of `shop` belong to root. Which rule doesn't hand over the whole server?"
+  right:
+    text: "`/usr/bin/systemctl restart shop.service`"
+    why: "Full path, fixed arguments, no shell, and nothing behind it that the group can change."
+  wrong:
+    - text: "`/usr/bin/less /var/log/shop/error.log`"
+      why: "The path is fixed, but `less` can start a shell from inside, and that shell is root. Group rights on the log do the job without sudo."
+    - text: "`/usr/bin/tee /etc/shop/*`"
+      why: "In the original sudo, `*` also matches spaces and `../`. So the group can write any file, for example a new sudo rule."
+    - text: "`/opt/shop/rotate.sh`, a script that `ops` maintains"
+      why: "Who can change the script decides what root runs. It must belong to root, and so must its folder."
+
+- securing-systems/linux-hardening: "A kernel bug lets any local user become root. The team says \"we have no untrusted users, it can wait for the normal window\". How do you decide?"
+  points:
+    - "Asks who can already run something: a hole in the app, a pull request, a container"
+    - "First: machines that run others' code or face the internet, in days if the bug is being used"
+    - "A single-purpose server in a closed network can wait for the window"
+    - "Needs a reboot or live patch, so counts with `uname -r`"
+    - "Otherwise a vendor workaround, and a name and date for the accepted wait"
+  ask: "The fixed kernel was installed on 80 servers last night, and the package list shows the new version on all of them. `uname -r` shows the old one on 60. There is no live patching. How many are still open?"
+  right:
+    text: "60, because they run the old kernel until they reboot"
+    why: "The package only puts files on the disk. The running kernel stays in memory, and it still has the bug."
+  wrong:
+    - text: "None, because each new process uses the new kernel"
+      why: "That's nearly true for libraries, which a program loads at its start. All processes share the one running kernel."
+    - text: "None, because `uname -r` shows the version from the last boot"
+      why: "It does show the kernel that was booted, and that's exactly the one that still runs. So the 60 are open."
+    - text: "All 80, until their containers are rebuilt on the new version"
+      why: "Containers bring no kernel of their own. They use the one of the host, so the 20 rebooted servers are done."
+
+- securing-systems/windows-and-active-directory: "Explain Kerberos in one minute."
+  points:
+    - "Login with tickets, so the password doesn't travel to every server"
+    - "Prove the password to the domain controller once, and get a TGT for about ten hours"
+    - "Show the TGT to get a ticket for one service, then show that ticket to the service"
+    - "The service reads user and groups from it and decides by itself"
+    - "A stolen krbtgt secret makes tickets for anybody, and weak service passwords can be guessed offline"
+  ask: "At 10:00, Jonas is removed from the finance group, and all domain controllers show it at once. At 10:05, he still opens files on the finance share. Why?"
+  right:
+    text: "The tickets from his login this morning still name the finance group"
+    why: "The server reads the groups from the ticket and doesn't ask again. A new logon brings new tickets without the group."
+  wrong:
+    - text: "The file server fetches the list of groups from a domain controller once an hour"
+      why: "It doesn't fetch a list. The ticket brings the groups along, and that's the idea of Kerberos."
+    - text: "The domain controller checks each file access, but it allows a few minutes of delay"
+      why: "The domain controller only gives out the tickets. After that, the file server decides on each access."
+    - text: "The ticket is protected by the krbtgt secret, which must be changed first"
+      why: "That secret protects the TGT, and it's changed after a serious break-in. It has nothing to do with one user's groups."
+
+- securing-systems/windows-and-active-directory: "Why should a domain admin never log in to a normal laptop?"
+  points:
+    - "Windows keeps login material in memory while the session exists"
+    - "Someone with admin rights there can take it, record keys or use the session"
+    - "One infected laptop becomes every computer in the domain"
+    - "Credential Guard helps, but not against keyloggers or misuse of the session"
+    - "Separate accounts and machines, a policy that denies the logon, and LAPS for the help desk"
+  ask: "The help desk must install a driver on a laptop that behaves strangely and may be infected. Which account do they use?"
+  right:
+    text: "The local admin of this laptop, whose password LAPS keeps and changes"
+    why: "If the laptop is infected, the thief gets one password for one machine, and it's changed soon after."
+  wrong:
+    - text: "A domain admin, because Credential Guard protects the login in memory"
+      why: "It hides hashes and tickets. A keylogger or a misuse of the open session still works, and then the whole domain is lost."
+    - text: "A help desk account that is admin on all laptops, with a second factor"
+      why: "The second factor protects the login. After it, the session on the infected laptop opens all the others."
+    - text: "The local admin that all laptops share, since it has no rights in the domain"
+      why: "It has rights on every laptop. Whoever takes it from one machine can log in to all of them."
+
+- securing-systems/windows-and-active-directory: "What is Kerberoasting, how do you see it, and how do you stop it?"
+  points:
+    - "Any domain user can ask for a service ticket, encrypted with the service account's password"
+    - "Passwords are guessed offline, so no failed login and no lockout"
+    - "Seen in event 4769: one user, many services, a few minutes, RC4 is suspicious"
+    - "A decoy service account gives a clean alert"
+    - "Managed service accounts or 30 random characters, and fewer rights"
+  ask: "Any user in your domain can ask for tickets to your service accounts and take them home. Which change protects the accounts best?"
+  right:
+    text: "Move them to managed accounts, with long random passwords"
+    why: "The ticket is only as strong as the password behind it. With a long random one, guessing leads nowhere."
+  wrong:
+    - text: "Lock them after five wrong passwords, to stop the guessing"
+      why: "The guessing happens offline, on the attacker's own machine. The domain controller never sees a wrong password."
+    - text: "Allow only AES tickets, because just RC4 ones can be guessed"
+      why: "AES makes each guess much slower, and it's worth doing. A weak password still falls."
+    - text: "Demand a second factor from users, to stop false requests"
+      why: "It makes stolen logins harder. But a real user, or malware in their session, can still ask for these tickets."
+
+- securing-systems/windows-and-active-directory: "You join a company with 1,500 people and find 23 domain admins. What do you do in the first 90 days?"
+  points:
+    - "First learns who the 23 are, where they log on and what they need"
+    - "Days 1 to 30: removes unused ones, no admin logons on laptops, LAPS, logs, backup outside the domain"
+    - "Days 30 to 60: separate accounts and workstations, replaces service accounts one by one"
+    - "Days 60 to 90: denies the logon elsewhere, tested first, with an alert for exceptions"
+    - "Aims for fewer than five plus two emergency accounts, and keeps the service desk quick"
+  ask: "Nine of your 23 domain admins work at the service desk. Your logs show that they use the right only to reset staff passwords. What do you give them instead?"
+  right:
+    text: "The right to reset passwords, delegated on the OU with staff accounts"
+    why: "Active Directory can hand out a single right on one unit (OU) of the directory. Keep admin accounts in another OU, so that they stay out of reach."
+  wrong:
+    - text: "A place in the built-in group Account Operators, which was made for this work"
+      why: "It's an old group with far more rights, such as making accounts and changing most groups. Its members may even log in to domain controllers."
+    - text: "Domain admin for one hour at a time, after a request with a reason"
+      why: "The time is shorter, but for that hour the whole domain is open. The job needs one small right."
+    - text: "A second account with domain admin, used only for the resets"
+      why: "Separate accounts are right for real administrators. Here you would still have nine people with rights that they don't need."
+
+- securing-systems/malware-and-endpoint-protection: "What is the difference between antivirus and EDR?"
+  points:
+    - "Antivirus judges a file or script when it appears, and blocks it"
+    - "EDR records behaviour: which process started which, where it connected, what it changed"
+    - "EDR lets me act from a distance, such as isolating a laptop"
+    - "The difference shows when no bad file is used, only PowerShell and a stolen login"
+    - "EDR needs people who read alerts and may act at night"
+  ask: "On Monday, you learn that a file opened on Friday was malicious. Antivirus had let it pass. Which question needs EDR, because antivirus can't answer it?"
+  right:
+    text: "What did it start on Friday, and where did it connect?"
+    why: "EDR recorded the chain while it happened, even though nobody knew yet that it was bad."
+  wrong:
+    - text: "Is the same file still on this laptop, or on any of the other 800?"
+      why: "With today's signatures, an antivirus scan finds a known file. EDR is only quicker at it."
+    - text: "Do the vendor's newest signatures recognise the file by now?"
+      why: "That's the very job of antivirus. It says whether the file is bad, and not what it did."
+    - text: "Did every laptop get its signature updates before the weekend?"
+      why: "The antivirus console shows the state of its updates. It tells you about protection, not about Friday's events."
+
+- securing-systems/malware-and-endpoint-protection: "What does \"living off the land\" mean, and how do you detect it?"
+  points:
+    - "The attacker uses tools that are already there, such as PowerShell or remote support"
+    - "No malware file, so looks at context: who, where, started by what, when, connected to what"
+    - "Makes normal narrow: one support tool, separate admin machines, fewer script users"
+    - "Logs include command lines and leave the machine"
+  ask: "Your central log says \"PowerShell started\" 4,000 times a day, with user, machine and time. You want to find misuse in it. What do you add first?"
+  right:
+    text: "The command line, and the program that started it"
+    why: "\"Started by Word, loads something from the internet\" is a finding. \"PowerShell ran\" is true 4,000 times a day."
+  wrong:
+    - text: "The file's hash, compared with lists of known malware"
+      why: "Almost every line would show the hash of Microsoft's own program. No list calls it bad, whatever it was told to do."
+    - text: "The file's signature, to find copies that aren't from Microsoft"
+      why: "That finds a false PowerShell. In this kind of attack, the real one does the work."
+    - text: "A longer storage time, to learn what is normal in a year"
+      why: "A year of lines that all look the same teaches little. The missing detail doesn't come with time."
+
+- securing-systems/malware-and-endpoint-protection: "What is an infostealer, and why is it a problem even if you have multi-factor login?"
+  points:
+    - "Malware that copies saved passwords, session cookies, wallets and keys within a minute"
+    - "MFA protects the moment of login, and the cookie is what comes after it"
+    - "Ends all sessions first, then new passwords from a clean machine, and replaces keys"
+    - "Prevention: short or device-bound sessions, and company data only on managed devices"
+  ask: "An infostealer on Ana's private computer copied her browser data, with an open session to your payroll app. She had logged in with a second factor. Which rule would have kept your app out of this?"
+  right:
+    text: "Company apps open only on devices that the company manages"
+    why: "Then no company session exists on the private computer. Many of these infections happen on machines that you can't see or protect."
+  wrong:
+    - text: "The second factor is asked at every new login, not once a month"
+      why: "The thief makes no new login. The copied cookie belongs to a session that has already passed the second factor."
+    - text: "Passwords are changed every 60 days and must have 14 characters"
+      why: "The cookie works without a password, long or short. Forced changes on a date also lead to weaker passwords."
+    - text: "Passwords are kept in a password manager and not in the browser"
+      why: "That protects the saved passwords. The cookie of the open session still lies in the browser's storage."
+
+- securing-systems/devices-patching-and-backups: "A colleague calls: their laptop was stolen on a train an hour ago. What do you do?"
+  points:
+    - "Asks if it was locked, what was on it, and if a password was in the bag"
+    - "Within minutes: ends sessions, changes the password, sends lock or erase"
+    - "Revokes what was stored there: SSH keys, tokens, certificates"
+    - "Encryption and the lock decide if it is a data leak, then privacy people know today"
+    - "Writes down the times and watches the account's logins"
+  ask: "The stolen laptop held customer data. Your device records show that its disk was encrypted. What do you still need to know to decide if you treat this as a data leak?"
+  right:
+    text: "Whether it was locked or off when it was taken"
+    why: "Encryption protects a laptop that is locked or off. If it was open, the thief could read everything, encrypted disk or not."
+  wrong:
+    - text: "Whether the erase command was confirmed"
+      why: "A confirmation is good news, but it comes only if the laptop goes online. Many never do, and you must decide today."
+    - text: "Whether last night's backup was complete"
+      why: "That decides if you lose work. A leak is about who else can read the data."
+    - text: "Whether the thief wanted the data or only the hardware"
+      why: "You'll hardly ever find out. The decision rests on whether the data can be read, not on what the thief had in mind."
+
+- securing-systems/devices-patching-and-backups: "Explain the 3-2-1-1-0 rule."
+  points:
+    - "Three copies, two kinds of storage, one in another place"
+    - "One copy that can't be changed or deleted, or isn't connected"
+    - "Zero errors in the last restore test"
+    - "The locked copy has its own login, and even an administrator can't shorten the lock"
+    - "It says nothing about time, so adds RPO and RTO"
+  ask: "Each night, your database is copied to two buckets, and one of them is in another Region. The production admins manage the database and both buckets in one account. Which event takes everything?"
+  right:
+    text: "A thief gets the login of a production admin"
+    why: "One login can delete all copies. So one of them needs its own account, its own people and a lock that nobody can shorten."
+  wrong:
+    - text: "A fire destroys the data centre with the database"
+      why: "The copy in the other Region survives. This is what \"one in another place\" is for."
+    - text: "Somebody drops the wrong table at noon"
+      why: "Last night's copy brings it back. You lose half a day, but not everything."
+    - text: "A disk dies while the nightly copy is running"
+      why: "That copy may be broken, and the ones from the nights before are fine. The provider also keeps data on several disks."
+
+- securing-systems/devices-patching-and-backups: "How do you prove that your backups work?"
+  points:
+    - "By restoring, regularly and by script, since a green job only says something was written"
+    - "Restores into an empty place and compares checksums from the time of the backup"
+    - "Starts the system and asks a question with a known answer"
+    - "Measures the time"
+    - "Once a year for real: new network, and someone who didn't build it"
+  ask: "You may show an auditor one result to prove that the order database can be brought back. Which one proves the most?"
+  right:
+    text: "It was started from the copy and shows yesterday's 1,204 orders"
+    why: "This needs the files, the keys, the right version and the content. Each other check leaves one of them open."
+  wrong:
+    - text: "The backup job ended without an error on 365 nights in a row"
+      why: "It says that something was written. An empty folder can be saved without an error every night."
+    - text: "All files of the copy match the checksums from the night of the backup"
+      why: "The files are unchanged, which is a good step. A database that was copied while it was writing can match and still not start."
+    - text: "The copy has the same size as the database, and it grows with it each week"
+      why: "Size finds rough mistakes. An encrypted copy without its key also has the right size."
+
+- identity-and-access/company-identity: "What is conditional access? Name the first rules you would write."
+  points:
+    - "Rules at each login: who, to what, from which device, proved how, anything odd"
+    - "Phishing-resistant login for admins now, for all by a date"
+    - "Blocks password-only protocols and the device code flow"
+    - "Managed device for finance, code and production, and protected registration of login methods"
+    - "Two emergency accounts excluded, report-only first, and few rules"
+  ask: "Every app demands a second factor. A new colleague hasn't set one up yet, and someone has their password. The thief logs in, is asked to register a phone, and is inside. Which rule was missing?"
+  right:
+    text: "Registering a login method takes a managed device or a pass from IT"
+    why: "Otherwise the first person with the password sets up the second factor. IT hands out the pass after checking an ID."
+  wrong:
+    - text: "Every login takes a second factor, also from the office network"
+      why: "The thief did have a second factor in the end: their own phone. The rule can't tell whose it is."
+    - text: "Old protocols that accept only a password are blocked for everybody"
+      why: "That closes an important side door. This thief used the normal login page."
+    - text: "Accounts are locked for an hour after ten wrong passwords in a row"
+      why: "The thief knew the password and made no wrong try. A lock only slows guessing."
+
+- identity-and-access/company-identity: "How would you bring phishing-resistant login to 500 employees?"
+  points:
+    - "First administrators, finance, help desk and executives, with two security keys each"
+    - "The rest with synced passkeys or the laptop's own login"
+    - "Solves the hard cases: no phone, shared terminals, new starters"
+    - "The lost-key process is as strong as the login itself"
+    - "Switches old methods off by group and date, and reports the share of strong logins"
+  ask: "All 500 people have passkeys now. A text message with a code still works as a fallback. A colleague lands on a false login page that passes everything on to the real one. What can the page do?"
+  right:
+    text: "Get in: it says that the passkey failed, asks for the code and uses it at once"
+    why: "The login is as strong as the weakest method that is still accepted. That's why the old ones need an end date."
+  wrong:
+    - text: "Get in: it passes the passkey's answer on to the real page within seconds"
+      why: "The browser ties a passkey to the real address. On a false page, it gives no answer that could be passed on."
+    - text: "Nothing: the account has a passkey, so the real page refuses other methods"
+      why: "It refuses them only after somebody switches them off. A fallback is there to be accepted."
+    - text: "Nothing: the code is short-lived and works only once, so it can't be used again"
+      why: "The page doesn't use it again. It uses it first, a second after it was typed."
+
+- identity-and-access/company-identity: "What is a break-glass account, and how do you set one up?"
+  points:
+    - "An emergency login for the day when the normal way is broken"
+    - "Two accounts, only in the identity provider, with the highest role permanently"
+    - "Security keys of another kind, in two separate places"
+    - "Excluded from the rules that could lock us out, and every use raises an alarm"
+    - "Tested every 90 days, with one page on paper"
+  ask: "A wrong access rule locks out all administrators. You fetch the key of the emergency account, and its login is refused too. Which detail of its setup is to blame?"
+  right:
+    text: "It wasn't excluded from the access rules that apply to everybody else"
+    why: "The rule that locks out the others must not reach this account. Its protection is the key, the alarm and the locked place."
+  wrong:
+    - text: "It had its strong role permanently, without a step to activate it"
+      why: "That's how it should be. In an emergency, the activation may be the very thing that's broken."
+    - text: "It existed only in the identity provider and not in the company directory"
+      why: "That's intended as well. If the directory or the sync is down, this account still works."
+    - text: "Its key was of a different kind from the ones that administrators use"
+      why: "That's a good choice. If one kind of key fails or is called back, the other still opens the door."
+
+- identity-and-access/privileged-access-and-secrets: "What is just-in-time access, and what does it not stop?"
+  points:
+    - "Strong rights are activated for an hour or a few, with a reason and a fresh proof"
+    - "A stolen account is dangerous for less time, and each use is one clear event"
+    - "Doesn't stop someone who sits in the session and activates the role"
+    - "So a new login with a security key at activation, from a managed device"
+    - "Doesn't stop damage in the active hour or paths around it, such as a pipeline"
+  ask: "Admins activate their role for one hour and type a reason. No new login or approval is needed. Malware now controls an admin's laptop and the open browser session, while no role is active. What can it do?"
+  right:
+    text: "Activate the role itself, with an invented reason"
+    why: "For the system, the session is the admin. A new login with a security key at activation is what blocks this."
+  wrong:
+    - text: "Nothing, because no role is active at the moment"
+      why: "That holds only while the activation asks for something that the malware doesn't have. A text field isn't that."
+    - text: "Only wait until the admin activates the role, and then use it"
+      why: "It can do that too, but it doesn't have to wait. The button is open to anyone in this session."
+    - text: "Only read the list of roles, since the role is tied to the laptop"
+      why: "The role belongs to the account and not to the device. And the malware is on the right laptop anyway."
+
+- identity-and-access/privileged-access-and-secrets: "After a break-in you must rotate secrets. In which order?"
+  points:
+    - "First makes sure that the intruder can't read the new ones"
+    - "Then the identity provider, its administrators and strong application credentials"
+    - "Then systems that hold secrets: vault, pipeline, password manager"
+    - "Then cloud keys with their sessions, then service by service"
+    - "Lists all they could have read, with owner, time and proof that the old value is refused"
+  ask: "An intruder has an admin account in your identity provider, and your vault trusts that provider for logins. A colleague wants to begin with new database passwords in the vault. What is wrong with that?"
+  right:
+    text: "The intruder can read the new passwords as soon as they are stored"
+    why: "With the identity provider in hand, they open the vault as anybody. First take that away, then renew what lies behind it."
+  wrong:
+    - text: "Databases hold no secrets that open other systems, so they come last"
+      why: "The place in the list is about right. But a late place isn't the harm here: the work would be for nothing."
+    - text: "The old passwords must stay valid until the investigation is finished"
+      why: "Evidence is in logs and copies, not in valid passwords. An old one that still works only helps the intruder."
+    - text: "Services would fail at different times, which hides the traces of the attack"
+      why: "Failures are a real cost of rotation, and good planning keeps them small. They don't make it useless."
+
+- identity-and-access/joiners-movers-leavers-and-insiders: "An employee's last day is today, 17:00. In which order do you close their access?"
+  points:
+    - "At 17:00 disables the central account, then ends open sessions"
+    - "Then tokens and keys, systems with their own user lists, and shared secrets they could read"
+    - "Before 17:00: moves jobs, files and approvals to someone else"
+    - "Disables and doesn't delete"
+    - "A week later searches the logs for any use after 17:00"
+  ask: "Marta left on Friday. Her central account was disabled, her sessions ended and her keys revoked. On Tuesday, somebody logs in to the newsletter tool from her home, as `marketing`. Which step was missing?"
+  right:
+    text: "Changing the shared passwords that she could read"
+    why: "This login has no person behind it, so closing her accounts doesn't touch it. A list of such logins must exist before the last day."
+  wrong:
+    - text: "Deleting her central account, not only disabling it"
+      why: "A disabled account can't log in either, and you can undo a mistake. This login doesn't use her account at all."
+    - text: "Revoking the app passwords under her name"
+      why: "Those are easy to forget too. But this login is called `marketing`, and nothing of it is under her name."
+    - text: "Starting at noon, before she could copy anything"
+      why: "An earlier start wouldn't change this password. She has known it for a long time."
+
+- identity-and-access/attacks-on-identity: "What is the difference between password spraying and credential stuffing, and how do you tell them apart in a log?"
+  points:
+    - "Stuffing: pairs of name and password from another site's leak"
+    - "Spraying: a few likely passwords against a long list of names"
+    - "In the log, stuffing has many names that don't exist here"
+    - "Spraying has real names, one or two failures each, across the company"
+    - "Second factor everywhere, no password-only protocols, counts accounts per address"
+  ask: "Between 03:00 and 04:00, 2,900 of your 3,000 staff accounts have exactly one failed login. Not one name in the log is unknown. The tries come from 40 addresses. What is this?"
+  right:
+    text: "Password spraying: one likely password against a list of your staff"
+    why: "One try for each account stays below every lock. The list with real names comes from places such as professional networks."
+  wrong:
+    - text: "Credential stuffing: leaked pairs from another site, each tried once"
+      why: "One try for each name fits. But a leak from elsewhere brings many names that you don't have, and hardly ever your whole staff."
+    - text: "Brute force: many passwords, spread over addresses to stay hidden"
+      why: "Brute force tries many passwords on the same account. Here each account got one."
+    - text: "A fault of your own: phones that repeat an old password at night"
+      why: "That happens after a password change, for a few accounts and with many repeats. It doesn't hit 2,900 people once."
+
+- identity-and-access/attacks-on-identity: "The log shows 40 failed logins from one address, then for one user the result \"second factor required\". What do you do?"
+  points:
+    - "Reads it right: the attacker knows this password, and the second factor held"
+    - "Looks for a success afterwards from any address, also in token renewals"
+    - "Checks new login methods, devices, app consents and mailbox rules"
+    - "No success: new password today, and asks about pushes or calls from \"IT\""
+    - "Success: an incident, so disables the account and ends sessions first"
+  ask: "Forty accounts were tried from one address. For Ben, the result was \"second factor required\", and nothing followed. No success, no new device, no new rule. What do you do for Ben today?"
+  right:
+    text: "Give him a new password, and ask about pushes or calls that he didn't expect"
+    why: "That result comes only after a correct password. So the attacker has it and will try to get the rest."
+  wrong:
+    - text: "Nothing more, because the second factor did its job and the attacker stayed out"
+      why: "It held once. The attacker still has the first half and can send pushes, call him or try an app without a second factor."
+    - text: "Block the address, and watch the logins of his account for the next two weeks"
+      why: "The next try comes from another address. The known password is what must go."
+    - text: "Reset his second factor, because it's the part that the attacker reached"
+      why: "The attacker only saw the question for it. A reset would even open a moment in which a new one can be registered."
+
+- identity-and-access/attacks-on-identity: "An attacker has a user's session token. Why doesn't MFA help, and what does?"
+  points:
+    - "MFA happened at the login, and the token is its result"
+    - "Tokens leak through relay pages, malware or browser recordings sent to support"
+    - "Helps most: tokens bound to a device key, or a managed device at each renewal"
+    - "Also shorter sessions, and systems that react when an account is disabled"
+    - "Revokes sessions and disables the account, since an access token can live up to an hour"
+  ask: "A thief uses a copied access token against your API. You reset the password and revoke all sessions of the user. For 40 more minutes, the thief reads data. The API checks each token's signature and expiry. Why?"
+  right:
+    text: "The access token stays valid until its own end, and the API asks nobody"
+    why: "Revoking stops the next renewal. An API that must react faster has to hear about such events or ask for the token's state."
+  wrong:
+    - text: "The thief used the refresh token, which survives when sessions are revoked"
+      why: "Revoking sessions ends the refresh tokens, so no new access token comes. The one that is already out goes on."
+    - text: "The new password needs time to reach all servers of the identity provider"
+      why: "The API never sees a password. Even if it changed everywhere in the same second, the token would still pass the check."
+    - text: "The thief logged in again, with a second factor taken from the same session"
+      why: "A session doesn't contain the second factor. The thief needs no login as long as the token is good."
+
+- cloud-security/cloud-security-basics: "Explain the shared responsibility model with an example."
+  points:
+    - "The provider secures buildings, hardware, network and the software of its services"
+    - "I secure what I put in and how I configure it"
+    - "Example: a database on a virtual server compared with a managed one"
+    - "The line moves with the service, but access and data are always mine"
+    - "Writes down for each service who patches, who backs up and who reads the logs"
+  ask: "You move Postgres from a virtual server to the managed service of your cloud provider. Which of your jobs does the provider take over?"
+  right:
+    text: "Installing security patches for the operating system"
+    why: "The provider runs the machine, so it patches it. Access, settings and the data stay with you."
+  wrong:
+    - text: "Removing the database users of people who have left"
+      why: "The provider doesn't know your people. Who may log in is always your part."
+    - text: "Proving that last night's backup can be restored"
+      why: "The provider can make the copies. Whether your system starts from one in the time you need, only your own test shows."
+    - text: "Keeping the database unreachable from the internet"
+      why: "The provider offers the switch, and you set it. A managed database with a public address is a classic finding."
+
+- cloud-security/cloud-security-basics: "What do you check first in a cloud account that nobody has looked after for years?"
+  points:
+    - "Identity first: second factor for root, old access keys, who is administrator"
+    - "Visibility: a trail for all Regions, in a place this account's admins can't delete"
+    - "What is public: buckets, snapshots, images, admin ports"
+    - "Who would get an alert"
+    - "Not the full posture report, which costs the first week"
+  ask: "Your first look at an old AWS account shows four things. Which one do you deal with first?"
+  right:
+    text: "The root user has an access key, and it was used last week"
+    why: "This key can do everything, no IAM policy in the account limits it, and somebody has it. Find out who, then delete it."
+  wrong:
+    - text: "A bucket with 40,000 files can be read by the whole internet, and it holds the pictures of the website"
+      why: "Public is what these files are for. Check that nothing else lies there, but it can wait until tomorrow."
+    - text: "The posture report lists 3,100 findings, and 200 of them are marked as high"
+      why: "The number looks urgent, but it's a list and not an order. You can lose the first week in it."
+    - text: "The disks of 60 servers aren't encrypted, although the company's policy demands it"
+      why: "It breaks the policy and must be planned. It protects against access to the provider's disks, not against a stolen key."
+
+- cloud-security/cloud-security-basics: "How can data in AWS become public although every bucket is private?"
+  points:
+    - "Shared snapshots of disks or databases, which anybody can restore in their own account"
+    - "Machine images with keys inside, and policies of queues, functions or keys"
+    - "A search or database cluster with a public address, or an API that gives out links"
+    - "Access Analyzer finds many, and images and addresses need an own check"
+    - "Closes it for the organisation: blocks public snapshots and images"
+  ask: "Every bucket is private, and the database has no public address. A stranger still has your customer table, and used no login of yours. In your account, only one odd call shows up, made by a colleague. Which one?"
+  right:
+    text: "A database snapshot was shared with all AWS accounts"
+    why: "Anybody can then restore it in their own account and set a new password. The restore happens there, so you have no failed login to look at."
+  wrong:
+    - text: "A database snapshot was copied to a second Region"
+      why: "The copy belongs to your account and is private there as well. A Region is a place, not an audience."
+    - text: "The key that encrypts the database was opened to all AWS accounts"
+      why: "That's a serious mistake too, but a key without the data opens nothing. The stranger also needs the encrypted copy."
+    - text: "The database was changed so that it accepts a login with IAM"
+      why: "This adds a way to log in for identities that you allow. The stranger used no login of yours."
+
+- cloud-security/cloud-identity-and-privilege-paths: "What is a privilege path in the cloud?"
+  points:
+    - "A chain of permitted steps from a small identity to a powerful one"
+    - "Example: the build role may assume the deploy role, which may attach policies"
+    - "Kinds of step: borrow a role, start a machine with one, change the rules, take over something"
+    - "Each step passes its own review, so looks at all policies as a graph"
+    - "Prevents by cutting edges, and alerts on the few calls that change rights"
+  ask: "The build role may do one thing: assume the deploy role. The deploy role may upload files and attach any policy to any role. No other limit is set. What can someone do who controls the build?"
+  right:
+    text: "Everything: borrow the deploy role and give it an administrator policy"
+    why: "Both steps are allowed, and each looks harmless in its own review. Only the chain shows the administrator."
+  wrong:
+    - text: "Upload files: a borrowed role can't change its own policies"
+      why: "AWS has no such rule. If the policy allows attaching to any role, the role itself is included."
+    - text: "Upload files and attach policies, but only to roles weaker than its own"
+      why: "AWS doesn't rank roles. Such a limit exists only if you write it, for example with a permissions boundary."
+    - text: "Nothing: the session keeps only the rights that both roles share"
+      why: "The session has the rights of the borrowed role alone. The build role's own rights don't cut it down."
+
+- cloud-security/cloud-identity-and-privilege-paths: "Why is `iam:PassRole` sensitive?"
+  points:
+    - "It lets me give a role to a machine or function that I control"
+    - "With a right to create something, I get the rights of the strongest role I may pass"
+    - "Names the roles that may be passed, never a star"
+    - "`iam:PassedToService` names the service, and strong roles don't trust common services"
+    - "It isn't an event of its own, so reads which role `CreateFunction` named"
+  ask: "You suspect that a developer gave an administrator role to a new Lambda function. What do you search for in CloudTrail?"
+  right:
+    text: "`CreateFunction` events, and the role in each"
+    why: "Passing a role is a check inside another call, so the trace is in that call. In the log, the event's name also carries a date: `CreateFunction20150331`."
+  wrong:
+    - text: "`PassRole` events with the developer as the caller"
+      why: "They don't exist. `iam:PassRole` is a permission that AWS checks, and not an API call that is logged."
+    - text: "`AssumeRole` events with the developer as the caller"
+      why: "The developer doesn't assume the role. The Lambda service does, when the function runs."
+    - text: "`AttachRolePolicy` events for the function's role"
+      why: "The role was strong before, and nobody changed it. The developer only gave it to a function."
+
+- cloud-security/cloud-identity-and-privilege-paths: "Why is federation better than access keys for a pipeline, and what does it not solve?"
+  points:
+    - "A key is stored, copied and works from anywhere until someone disables it"
+    - "Federation: a signed token names repository and branch, and the session lasts about an hour"
+    - "It doesn't limit the rights or who can trigger the job"
+    - "The usual mistake is a condition that accepts every repository"
+    - "Checks the exact subject, small rights and protection on the branch or environment"
+  ask: "You replaced the pipeline's access key with federation. The deploy role now accepts a token from any repository of your company. Which attack does this still leave open?"
+  right:
+    text: "Someone changes the workflow in a forgotten repository and takes the deploy role"
+    why: "The weakest repository now opens production. The condition should name one repository and one branch or environment."
+  wrong:
+    - text: "Someone copies the stored key from the settings and uses it from home"
+      why: "This is what federation removes. The settings hold no key any more, only the name of the role."
+    - text: "Someone makes a repository of their own elsewhere and asks for the role from there"
+      why: "Its token names another owner, so the condition refuses it. The token is signed, so they can't change the name."
+    - text: "Someone finds a token in an old build log and uses it months later"
+      why: "The token and the session end within minutes or hours. That's the main gain over a key."
+- cloud-security/cloud-logging-and-detection: "What would you alert on first in a new AWS organisation?"
+  points:
+    - "GuardDuty in all Regions, with findings going where somebody reads them"
+    - "About ten own rules for things that are never right here"
+    - "Examples: audit trail changed, root used, new permanent key, admin rights outside the pipeline"
+    - "Counts failed attempts too, such as a denied `StopLogging`"
+    - "Starts with few rules, because each false alarm costs trust"
+  ask: "A stolen key started 40 servers in São Paulo, a Region you never use. GuardDuty was on in Frankfurt, where all your systems run, and it stayed silent. Why?"
+  right:
+    text: "It watches each Region separately, and São Paulo had no detector"
+    why: "Starting a server is logged in the Region where it happens. That's why the detector belongs in all Regions, above all in the ones that nobody looks at."
+  wrong:
+    - text: "It reads our own trail, and that trail didn't include São Paulo"
+      why: "GuardDuty gets its own copy of the management events. It works without any trail of yours, so the trail isn't the cause."
+    - text: "It looks for malware and scans, not for calls made with a valid key"
+      why: "Odd use of a valid identity is one of its main subjects. It can only see it in Regions where it's switched on."
+    - text: "It reports servers only after they've contacted a known bad address"
+      why: "That's one kind of finding. It also judges the calls themselves, for example an identity that starts servers in an unusual way."
+
+- cloud-security/cloud-logging-and-detection: "An access key was found in a public repository. Walk me through the log."
+  points:
+    - "Makes the key inactive or replaces it within minutes, then reads"
+    - "Groups all calls of the key by source address, with first and last time and errors"
+    - "Searches for new identities, such as `AssumeRole` and `CreateAccessKey`, and follows their key ids"
+    - "Lists what was changed and what could have been read, and knows that file reads need data events"
+    - "Disables every identity that was used, not only the first"
+  ask: "The stranger's last call with your leaked key is `AssumeRole` at 10:04. At 10:20 you make the key inactive, and the log for this key ends. What do you search for next?"
+  right:
+    text: "The new key id that stands in the response to that call"
+    why: "The role session has its own key id and stays valid until it expires, even though the first key is off. Everything after 10:04 is logged under that id."
+  wrong:
+    - text: "Refused calls with the leaked key after 10:20"
+      why: "They'd only show that somebody still tries the old key. The successful calls now run under another id."
+    - text: "New IAM users, since a role session ends when its key does"
+      why: "It doesn't end. A session that was already issued lives on until its time is up, unless you revoke the role's sessions."
+    - text: "Console logins by the IAM user that the leaked key belongs to"
+      why: "That login needs the user's password, and the stranger has only the key. The one trail that you know of leads to the role."
+
+- cloud-security/cloud-logging-and-detection: "How do you protect the audit log from an attacker who is administrator in production?"
+  points:
+    - "An organisation trail writes to a bucket in a separate log account"
+    - "Object Lock, so that even the few people with access there can't delete early"
+    - "A service control policy denies stopping or deleting trails, and the attempt raises an alert"
+    - "Integrity files prove later that nothing is missing or changed"
+    - "Names what remains: the management account, and a log that ends by mistake"
+  ask: "An attacker has become administrator of the log account itself. Which setting still keeps last month's log files from being deleted?"
+  right:
+    text: "Object Lock in compliance mode, with a year of retention"
+    why: "In this mode nobody can delete a locked version or shorten its time, not even root. Only closing the whole account would get past it."
+  wrong:
+    - text: "Versioning on the bucket, so that a delete only adds a marker"
+      why: "It helps against accidents. An administrator can delete the old versions one by one, or let a lifecycle rule do it."
+    - text: "A bucket policy that denies `s3:DeleteObject` to everybody"
+      why: "The administrator of the account can change the policy first and delete afterwards."
+    - text: "CloudTrail's integrity files, which are signed every hour"
+      why: "They prove afterwards that a file is missing or was changed. They don't stop anybody from deleting it."
+
+- cloud-security/container-and-kubernetes-security: "An attacker has a shell in one of your web pods. What can they reach?"
+  points:
+    - "What the app has: environment variables, files, memory, the database connection"
+    - "Its identities: the ServiceAccount token, the pod's cloud role, perhaps the node's role"
+    - "The network: without policies, every pod in the cluster"
+    - "The node and its secrets, if the pod is privileged or mounts the host's disk"
+    - "Says how each one is limited, for example default deny and no token"
+  ask: "Somebody has a shell in a web pod. It isn't privileged, mounts no ServiceAccount token and has no cloud role. The cluster has no network policies. What can they reach from there?"
+  right:
+    text: "A Redis without a password in another namespace"
+    why: "Without network policies, every pod can talk to every other pod. A namespace sorts names and rights, it doesn't block traffic."
+  wrong:
+    - text: "The Secrets of its own namespace, through the cluster API"
+      why: "For that they'd need an identity. Without a token the API treats them as anonymous, and by default that user can't read Secrets."
+    - text: "The files of the other pods that run on the same node"
+      why: "That needs a way out of the container, such as a privileged pod or a mount of the host's disk."
+    - text: "Only pods in its own namespace, because that's the network border"
+      why: "Many people expect this. A namespace becomes a border only when a network policy makes it one."
+
+- cloud-security/container-and-kubernetes-security: "What would you alert on in a Kubernetes audit log?"
+  points:
+    - "A new binding to `cluster-admin` or a role with stars, not made by the pipeline"
+    - "Secrets listed by an identity that never did it, a privileged pod, `exec` in production"
+    - "Many 403s for one identity: somebody is looking around"
+    - "Checks first that the log is on (on EKS it isn't by default) and leaves out Secret contents"
+    - "Tunes with two weeks of own data, because controllers make a lot of noise"
+  ask: "Your rule alerts on the verb `create` for `pods/exec`. Since everyone has a current `kubectl`, it's silent, although people open shells in pods every day. Why?"
+  right:
+    text: "The new client opens the connection with a GET, so the log says `get`"
+    why: "WebSockets begin with a GET request. Match the subresource `pods/exec` and accept both verbs."
+  wrong:
+    - text: "The new client talks to the node directly, past the API server"
+      why: "`kubectl exec` still goes to the API server, which passes it on to the node. So it is in the audit log."
+    - text: "The new client starts a debug container, so the log says `patch`"
+      why: "That's another command, `kubectl debug`. It uses `pods/ephemeralcontainers` and deserves a rule of its own."
+    - text: "The log has an entry for `exec` only after the shell was closed"
+      why: "A long request can get an entry when it starts and another when it ends. Either way, old shells would show up by now."
+
+- detection-and-monitoring/logs-and-siem: "What is a SIEM, and how is it different from a normal log system?"
+  points:
+    - "Collects security events from many systems and gives them one shape"
+    - "Runs detection rules and joins sources of different teams, such as VPN, file server and cloud"
+    - "Looks back months, and assumes that somebody tried to hide traces"
+    - "Adds context and a case around an alert"
+    - "Without tested rules and people who react, it's an expensive archive"
+  ask: "All logs are in the SIEM. The rule \"VPN login, then file server, then cloud key, by one person within an hour\" stays silent in your test. The three sources write `ANA-M`, `ana@example.com` and `u-4471`. What's missing?"
+  right:
+    text: "A step at the intake that writes the same user id into all three"
+    why: "The intake looks up all three names in one list of people. Without a common value in a common field, no rule can join the events."
+  wrong:
+    - text: "A longer time window, since the sources arrive at different speeds"
+      why: "Late events are a real problem. But with three different names, the rule wouldn't join them after a week either."
+    - text: "A separate copy of the rule for each of the three sources"
+      why: "Then each rule sees one harmless step. The point was the connection between the three."
+    - text: "A score per user that rises with each unusual event in a source"
+      why: "The points would land on three different users. A score needs the same common identity first."
+
+- detection-and-monitoring/logs-and-siem: "You start in a company with no central security logs. Which do you collect first?"
+  points:
+    - "First the sign-in logs of the company login: most attacks use an account, and it's little data"
+    - "Then endpoint events from EDR, the control log of the cloud, remote access and mail"
+    - "With an own Active Directory, domain controllers move up to second place"
+    - "Does four sources well before connecting twenty"
+    - "For each source: questions it must answer, owner, how long it's kept"
+  ask: "You have no central logs yet. You want to catch one case first: a stranger uses an employee's stolen password, from their own computer, for your cloud apps. Which source do you connect?"
+  right:
+    text: "The sign-in log of the company login, for all connected apps"
+    why: "Every one of these logins passes through it, with address, device and result. And it's little data for one source."
+  wrong:
+    - text: "The EDR events of all laptops, because attacks begin there"
+      why: "A good second source. But this stranger works on their own computer, and there's no agent of yours on it."
+    - text: "The office firewall, because it sees the traffic of everyone"
+      why: "A login from a stranger's home to a cloud app never crosses your office. The firewall sees nothing of it."
+    - text: "The DNS log of the company network, because it's small and early"
+      why: "It's useful for finding infected machines inside. The stranger's computer asks a different DNS server."
+
+- detection-and-monitoring/logs-and-siem: "How do you notice that a log source has stopped?"
+  points:
+    - "A dead source raises no alert, so there's a list of sources that should exist"
+    - "Watches age of the newest event, the number compared with the same weekday, and parse errors"
+    - "Age alone isn't enough: when 80% stop, the newest event is still fresh"
+    - "A heartbeat: a harmless known event and a rule that expects it"
+    - "Sudden silence of a critical server also goes to the security team"
+  ask: "An update broke the agent on 80% of your laptops. The dashboard is green, since the newest laptop event is a minute old. Which check would have noticed?"
+  right:
+    text: "The number of events, compared with the same weekday last week"
+    why: "The remaining 20% keep the source fresh, but the amount falls sharply. Counting the machines that report works too."
+  wrong:
+    - text: "A limit of ten seconds for the age of the newest event"
+      why: "Hundreds of healthy laptops still send all the time. Age only shows a source that's completely dead."
+    - text: "The share of laptop events that couldn't be parsed"
+      why: "It finds a changed format. Events that were never sent can't fail in the parser."
+    - text: "A test event every hour from one laptop of the security team"
+      why: "It proves that the chain works from end to end. It says nothing about the other laptops, unless that one is broken too."
+
+- detection-and-monitoring/writing-detections: "How do you write a new detection, from idea to production?"
+  points:
+    - "Starts with the behaviour in one sentence, and what the normal case looks like"
+    - "Checks that the event is logged, on all systems, with the needed fields"
+    - "Makes the event happen in a test account: that sample must fire, a normal day must stay quiet"
+    - "Runs the rule over the last 30 days before it goes live"
+    - "Gives it an owner, a severity and a first step, and reviews it after two weeks"
+  ask: "Your new rule runs without an error and finds nothing in the last 30 days. A colleague says it's ready. What do you still do before it goes live?"
+  right:
+    text: "Cause the event in a test account, and see the rule fire"
+    why: "Zero hits also come from a wrong field name or a log that isn't collected. Only a real event tells the two apart."
+  wrong:
+    - text: "Run it over the last twelve months too, to get a safer number"
+      why: "If the field name is wrong, twelve months give zero as well. More quiet days don't prove that it can fire."
+    - text: "Nothing, since 30 quiet days show that it won't bother anyone"
+      why: "It shows half of it. A rule that can never fire is just as quiet."
+    - text: "Have a second analyst compare the query with the vendor's docs"
+      why: "A review is good practice, but docs and real logs often differ. The event itself shows what your systems write."
+
+- detection-and-monitoring/writing-detections: "A rule has a 99.99% correct rate on normal events. Is that good?"
+  points:
+    - "It depends on how many events the rule sees"
+    - "Does the sum: 10 million events a day at 0.01% are 1,000 false alerts"
+    - "Names the base rate problem: attacks are very rare"
+    - "Ways out: a narrower question, or weak signals combined"
+    - "Judges a rule by alerts a day and the share worth a look"
+  ask: "A rule sees 10 million normal events a day and is wrong on 0.01% of them. Ten more events belong to an attack, and it catches nine. An alert comes in. How likely is it real?"
+  right:
+    text: "About 1 in 110"
+    why: "0.01% of 10 million is 1,000 false alerts, against 9 real ones. The attack is so rare that a tiny error wins."
+  wrong:
+    - text: "About 9 in 10"
+      why: "That's the share of attack events that the rule catches. The question goes the other way: how many alerts are attacks."
+    - text: "About 9,999 in 10,000"
+      why: "That's how often it's right about a normal event. With 10 million of them, the small rest is still 1,000 false alerts a day."
+    - text: "About 1 in 2"
+      why: "For that, the rule could be wrong only about nine times a day. It would need an error of 0.0001% instead of 0.01%."
+
+- detection-and-monitoring/writing-detections: "How do you handle a rule that produces 200 false alerts a day?"
+  points:
+    - "Takes it out of the alert queue today, into a list"
+    - "Groups the 200 by user, machine and program, and finds the two or three causes"
+    - "Repairs faults, and gives normal work a narrow exception with a reason and an end date"
+    - "Still noisy: narrows the question or uses it as one signal among several"
+    - "Replays the recorded attack before it goes back, or deletes the rule and writes the gap down"
+  ask: "A rule for bulk logins fires 200 times a day. 190 times it's the inventory script: account `svc_inv`, from the server `inv-01`. It has to do this. Which exception do you write?"
+  right:
+    text: "For `svc_inv` when it comes from `inv-01`, because only that is normal"
+    why: "Both must fit. The account from another machine, or another account on this server, still raises an alert."
+  wrong:
+    - text: "For the server `inv-01`, because only administrators can log in there"
+      why: "Then an intruder on that server can try every account in the company, and nobody hears of it."
+    - text: "For the account `svc_inv`, because nothing but this script uses it"
+      why: "Until somebody steals its password. Then it could be used from any machine without an alert."
+    - text: "For any source with over 100 hits a day, because attacks are smaller"
+      why: "Bulk logins are what the rule looks for. This hides exactly the loudest attacks."
+
+- detection-and-monitoring/writing-detections: "Our map of ATT&CK techniques is 80% green. Are we safe?"
+  points:
+    - "Asks what green means: often one rule carries the number of the technique"
+    - "A technique has many variants, and one rule covers one of them"
+    - "Uses levels: log collected, rule exists, seen to fire here in the last three months"
+    - "Asks which techniques matter for this company"
+    - "Uses the map to find holes and choose the next tests, not as a grade"
+  ask: "On your ATT&CK map a technique turns green when a rule in the SIEM carries its number. Nothing else is checked. What do you know about a green field?"
+  right:
+    text: "That somebody wrote a rule and gave it this number"
+    why: "Nobody has checked if the rule can fire or which variants it sees. A field should count when you've seen it fire in your own environment."
+  wrong:
+    - text: "That the common variants are seen, and only rare ones are missed"
+      why: "One rule often covers one variant, and not always the common one. The map doesn't show which."
+    - text: "That the log which this technique needs is being collected"
+      why: "A rule can sit on a source that was never connected or has died. It then stays silent, and the field stays green."
+    - text: "That the technique hasn't been used against you so far"
+      why: "The colour says nothing about hits. And a silent rule could also be a broken one."
+
+- detection-and-monitoring/triaging-an-alert: "You get an alert. Walk me through the first five minutes."
+  points:
+    - "Reads the raw event and the rule's condition, not only the title"
+    - "Asks who and what is affected, and whether it worked"
+    - "Checks if it's normal: done before, change ticket"
+    - "Widens the time and searches for the same address, account or file elsewhere"
+    - "Has a first opinion after five minutes, with notes from the first one"
+  ask: "Four alerts wait, and you're alone. Which do you open first?"
+  right:
+    text: "Medium: 12 failed logins on the payroll server, then a successful one"
+    why: "It's the only one that worked, and on an important system. The label is the rule's guess, made before anybody looked."
+  wrong:
+    - text: "Critical: ransomware file, deleted by the scanner during the download"
+      why: "The big word pulls you there, but it was stopped at the door. The website it came from can wait until you've looked at the login."
+    - text: "High: 4,000 attack requests to the website, each answered with 403"
+      why: "Every public website gets these. All were refused, so nothing has happened yet."
+    - text: "High: `admin` tried from abroad at the VPN, unknown user, 900 times"
+      why: "Loud but harmless so far: the account doesn't even exist. A single success weighs more than 900 failures."
+
+- detection-and-monitoring/triaging-an-alert: "What is the difference between a false positive and a benign positive?"
+  points:
+    - "False positive: the alert is wrong, so the rule or its data needs a repair"
+    - "Benign positive: the alert is right, but the action was allowed"
+    - "Mixing them up means that somebody \"fixes\" a good rule and makes it blind"
+    - "For some things, such as admin groups, every benign case should still show up"
+    - "Adds the false negative: the attack without an alert"
+  ask: "An alert says that Jonas was added to the domain admins. It's true, and there's an approved ticket for it. How do you close it, and what happens to the rule?"
+  right:
+    text: "Benign positive, and the rule stays as it is"
+    why: "The rule saw what really happened. For a group this powerful you want to see each change, even if nearly all are fine."
+  wrong:
+    - text: "False positive, and the rule learns to skip approved tickets"
+      why: "Nothing about the alert was false. And with a skip, an attacker who gets a ticket approved, or forges one, stays unseen."
+    - text: "Benign positive, and the rule gets an exception for Jonas"
+      why: "The first half is right. But the next time somebody adds this account, perhaps after stealing it, nobody would know."
+    - text: "False positive, and the rule gets a lower severity from now on"
+      why: "Lower severity would hit the malicious case as well. The rule worked, so there's nothing to repair."
+
+- detection-and-monitoring/triaging-an-alert: "The search returns nothing. Can you close the alert?"
+  points:
+    - "Not yet: it may not be logged, be late, have another field name or the wrong time zone"
+    - "Tests the search with something that must be there, such as an own login"
+    - "Asks which other source would have seen it"
+    - "Writes \"undetermined\" with the missing source, not \"false positive\""
+    - "Example: file reads in S3 aren't in CloudTrail by default"
+  ask: "You suspect that files were copied out of an S3 bucket. Your trail has default settings, and it holds no `GetObject` at all, from anybody. The bucket has no other logs. What do you write in the case?"
+  right:
+    text: "Undetermined: reads of files aren't logged here, so it can't be told"
+    why: "By default, a trail records management events only. An empty result is about the log, not about the attacker."
+  wrong:
+    - text: "Not confirmed: the stolen key read nothing, or it would be listed"
+      why: "Your own app reads files all day, and it isn't listed either. That shows that these reads aren't recorded."
+    - text: "Log tampering: the attacker has removed the entries for the reads"
+      why: "Possible in theory, but the entries of everybody are missing. With default settings they were never written."
+    - text: "Undetermined: the reads can be loaded from the event history later"
+      why: "The event history holds management events only. What wasn't recorded at the time can't be fetched afterwards."
+
+- detection-and-monitoring/threat-hunting-and-intelligence: "What is threat hunting, and how is it different from working on alerts?"
+  points:
+    - "A person starts from a question and searches for an intruder that no rule reported"
+    - "A hunt accepts many wrong hits, because they're sorted once"
+    - "An alert runs all day, so it must be right often enough"
+    - "They feed each other: a good hunt ends as an alert or a report"
+    - "Missing logs and unknown accounts are results too"
+  ask: "A query for rare autostart programs gave 900 hits in a month. Two of them were bad, and each narrower version loses those two. What do you do with it?"
+  right:
+    text: "Run it as a hunt now and then, and sort the hits by hand"
+    why: "One person can group and sort the list in a day. A hunt may be wrong often, because nobody has to jump up for each hit."
+  wrong:
+    - text: "Make it an alert with low severity, for when there's time"
+      why: "There's never time for that queue. Thirty wrong hits a day also teach people to close such alerts without reading."
+    - text: "Delete it, since 99% wrong hits mean that the idea is bad"
+      why: "That's a verdict for an alert. The query found two bad programs that no rule had reported."
+    - text: "Take the narrowest version as an alert, since quiet rules are read"
+      why: "Quiet is no use when it misses the two cases that mattered."
+
+- detection-and-monitoring/threat-hunting-and-intelligence: "Explain the pyramid of pain and what it means for daily work."
+  points:
+    - "Sorts indicators by how much trouble their detection makes for the attacker"
+    - "Bottom: hashes, addresses and domains, changed in minutes"
+    - "Top: tools and behaviour, such as how they move between machines"
+    - "Low indicators are for quick checks and the past, with an expiry date"
+    - "Behaviour rules last longer, and need more tuning"
+  ask: "The group that attacked you in spring comes back in autumn, with a different tool and new servers, but the same way of working. Which rule still fires?"
+  right:
+    text: "Word starts a command shell on an office laptop"
+    why: "This is behaviour, the top of the pyramid. New tools and servers cost them little, a new way of working costs a lot."
+  wrong:
+    - text: "A file with the SHA-256 of their tool is written"
+      why: "A changed byte gives a new hash, and this time it's even another program. It's still good for searching the past."
+    - text: "A laptop asks for one of their known domain names"
+      why: "A new domain costs a few euros and some minutes. Old ones deserve an expiry date."
+    - text: "A web request carries the user agent of their tool"
+      why: "That's a trace of the tool. It outlives a new server, but not a new tool."
+
+- detection-and-monitoring/running-a-soc: "Which metrics would you use for a security operations team, and which would you avoid?"
+  points:
+    - "Share of real alerts per rule, because it says what to repair"
+    - "Time from the first event to containment, in real cases: the middle and the slowest"
+    - "Tested attack steps and how many were seen, plus silence of log sources"
+    - "Avoids alerts closed per person and average time to close"
+    - "Avoids millions of \"blocked attacks\""
+  ask: "Management wants one number that gets better when real attackers are stopped sooner, and not when alerts are only closed faster. Which do you offer?"
+  right:
+    text: "The median time from first event to containment in real incidents"
+    why: "Nobody can improve it by closing alerts without reading. The median also isn't pulled away by one extreme case."
+  wrong:
+    - text: "The average time in which the team closes an alert"
+      why: "It falls fastest when people stop thinking. Most alerts are harmless, so it says nearly nothing about attackers."
+    - text: "The number of attacks that the firewall blocked this month"
+      why: "Mostly scanners on the internet. It rises and falls with the noise outside, not with your work."
+    - text: "The number of alerts that each analyst handles in a shift"
+      why: "It rewards speed over looking. A noisy rule even makes the number better."
+
+- incident-response/incident-response-process: "What are the steps of incident response?"
+  points:
+    - "Preparation comes before all: people, contracts, logs, access"
+    - "Find out if it's real and how far it goes"
+    - "Stop the harm, remove every way in, bring the systems back"
+    - "Learn from it"
+    - "It's a loop: a new finding leads back to the question of how far it goes"
+  ask: "You've isolated an infected laptop and want to reinstall it. Then you see that its user logged in to three servers last night, while she was asleep. What's next?"
+  right:
+    text: "Back to the scope: find out what that account did on the servers"
+    why: "The steps form a loop. If you remove one piece before you know the others, the attacker keeps the rest."
+  wrong:
+    - text: "Finish the laptop first, since each phase ends before the next"
+      why: "The names look like a line, but real cases go back and forth. The servers are now the more urgent part."
+    - text: "Open a new incident for the servers, so that the first can close"
+      why: "It's the same attacker with the same account. Two cases split the timeline, and each team sees half."
+    - text: "Reinstall the servers together with the laptop tonight"
+      why: "You don't know yet whether they're infected, or which others are. You'd destroy evidence and maybe miss the fourth."
+
+- incident-response/incident-response-process: "When would you not contain immediately?"
+  points:
+    - "When one cut would warn an attacker who has other ways in"
+    - "Signs: weeks of activity, several accounts, admin rights"
+    - "Limits: hours and not days, and a person with authority accepts the risk in writing"
+    - "A line that ends the waiting: data leaves or files get encrypted"
+    - "Meanwhile backups go offline and logs are copied"
+  ask: "In which of these cases can it be right to watch for some hours before you cut anything?"
+  right:
+    text: "Someone has been inside for five weeks, with several admin accounts"
+    why: "One cut would warn them while they hold other doors. First the full list, then all of them in one window, with a line that ends the waiting."
+  wrong:
+    - text: "Someone used a stolen password for the first time an hour ago"
+      why: "There's only one door so far. Close it now, before they build a second one."
+    - text: "Files on one server are being encrypted, and the source is unclear"
+      why: "This is damage right now. You cut first and look for the source with the network down."
+    - text: "A single laptop runs unknown malware that nobody has analysed yet"
+      why: "\"We want to learn more\" isn't a reason. Isolate it and leave it on, then you can still study it."
+
+- incident-response/incident-response-process: "How do you know that the attacker is really gone?"
+  points:
+    - "Says that there's strong evidence, never certainty"
+    - "A list of every way in, each with a check and not only a tick"
+    - "Looks for admin rights, keys, rules and jobs created since the first known day"
+    - "Rebuilds infected machines instead of cleaning them"
+    - "Watches the old signs for weeks, and keeps the case open if the first entry is unknown"
+  ask: "A week after the clean-up, the log shows refused logins with an account that you locked, from the attacker's old address. What does that tell you?"
+  right:
+    text: "That they're trying from outside, and this door holds"
+    why: "Somebody who still has a way in rarely knocks at the locked door. It's good news about this door, not about ones you may have missed."
+  wrong:
+    - text: "That they're still inside, since they know the account"
+      why: "They know the name from before. A refused login from outside shows that they're trying to come back."
+    - text: "That the lock came too late, and the case starts again"
+      why: "The refusals show that the lock works. It would start again with a login that succeeds."
+    - text: "That every way in is closed, so the case can end"
+      why: "It proves one door. Keys, rules and scheduled jobs need checks of their own."
+
+- incident-response/ransomware: "Files on a shared drive are being encrypted right now. What do you do in the first fifteen minutes?"
+  points:
+    - "Takes the file server off the network, finds the computer that writes and cuts it off, still switched on"
+    - "Takes the backups out of reach at the same moment"
+    - "Calls a second person, declares the highest level, talks by phone"
+    - "Blocks the account and looks for more machines, cuts whole segments if it goes on"
+    - "Repairs nothing yet"
+  ask: "Files on a share are being encrypted. No strange program runs on the file server itself. How do you find the computer that does it?"
+  right:
+    text: "Ask the file server which user and address have these files open"
+    why: "Ransomware usually runs on a normal computer and changes the files through the share. The server knows who's writing."
+  wrong:
+    - text: "Scan the file server fully, since the changes happen on its disk"
+      why: "The disk is there, the program isn't. A full scan costs hours and finds only the damage."
+    - text: "Ask the domain controller which account logged in most recently"
+      why: "Hundreds log in all day, and the infected computer may have been on since morning. The order says nothing here."
+    - text: "Look in the backup system for the job with the most changed files"
+      why: "It tells you that this share is damaged, which you know. It doesn't know who changed the files."
+
+- incident-response/ransomware: "What makes a backup survive ransomware?"
+  points:
+    - "The test question: can our most powerful account delete it?"
+    - "One copy is offline or immutable until a fixed date"
+    - "Another account with own logins, outside the company directory"
+    - "Kept longer than attackers stay inside unnoticed"
+    - "Restore tests with a measured time, and alarms for deleted copies or shorter retention"
+  ask: "Your server backups are locked for seven days, and nobody can delete them earlier. Older copies are removed. The attackers came in five weeks ago and encrypted everything today. What's the trouble?"
+  right:
+    text: "Each copy was made while they were inside, so it may hold their back doors"
+    why: "The lock did its work, but no copy is older than the break-in. Keep some copies for months, or rebuild systems and restore only data."
+  wrong:
+    - text: "The copies can be encrypted too, since a lock only stops deleting"
+      why: "A real lock stops overwriting as well. An encrypted file would become a new version beside the old one."
+    - text: "The lock was visible to them, so they waited until it had run out"
+      why: "New copies are made and locked each day, so there's always a week of them. Waiting doesn't open the lock."
+    - text: "The lock also stops you, so a restore has to wait for seven days"
+      why: "A lock stops deleting and changing. Reading and restoring work at any time."
+
+- incident-response/ransomware: "Your CEO asks: \"Should we pay?\" What do you answer?"
+  points:
+    - "The management decides, with lawyer, insurer and police, and I bring the facts"
+    - "Says what we can recover alone, by when, and what is lost"
+    - "A payment doesn't save the rebuild, and the deletion of the stolen copy can't be checked"
+    - "The law: sanctions, bans for some public bodies, duties to report"
+    - "Plans the recovery as if we won't pay"
+  ask: "The CEO says: \"If we pay, we get the key and save the two weeks of rebuilding.\" The attackers had admin rights everywhere. What do you answer?"
+  right:
+    text: "We rebuild in any case, since we can't trust these systems any more"
+    why: "The key opens files, it doesn't remove an intruder. Payment may bring back data, but not clean machines."
+  wrong:
+    - text: "We save them only if their tool passes a test with a few files first"
+      why: "A test shows that the tool opens files. The systems were still in the hands of others for days or weeks."
+    - text: "We save them if they also show us how they got in and what they left"
+      why: "Such a list comes from the people who attacked you. You couldn't check that it's complete."
+    - text: "We save about half, because decrypting is faster than a restore"
+      why: "Often it isn't: such tools can be slow and may damage files. And the rebuild stays on the list either way."
+
+- incident-response/account-and-email-compromise: "A colleague's mailbox has been taken over. What do you do, in which order?"
+  points:
+    - "Blocks the account and ends all sessions, calls the colleague by phone"
+    - "Saves the state before changing it: rules, forwarding, apps, login methods, logs"
+    - "Removes what was added, then new password and login method, then opens it again"
+    - "Finds out what was read and sent, warns people, calls the bank first if money is involved"
+    - "Tells legal the same day, and searches all other accounts"
+  ask: "You blocked the account and ended all sessions. In the mailbox there's an inbox rule that the attacker made. What do you do with it first?"
+  right:
+    text: "Export it as evidence for the case, then delete it"
+    why: "Its words show what they were after, and you can search other mailboxes for the same rule. The copy takes ten seconds."
+  wrong:
+    - text: "Delete it at once, since it's still sending mails out"
+      why: "It has to go, but a few seconds don't matter now. Without a copy you lose what it shows about their goal."
+    - text: "Leave it in place, so that you see what it catches next"
+      why: "You'd let mails be hidden or sent out for a bit of knowledge that already stands in the rule's text."
+    - text: "Ignore it, since a new password makes old rules invalid"
+      why: "Rules run on the mail server and don't care about the password. They survive every reset."
+
+- incident-response/account-and-email-compromise: "Finance says: \"We paid 60,000 euros to a false account this morning.\" What are your first steps?"
+  points:
+    - "Finance calls the bank's fraud line now, for a recall and a freeze"
+    - "A police report in parallel, because the receiving bank often needs it"
+    - "Stops similar payments until the supplier was called on a known number"
+    - "Finds out where the false details came from, and saves the original mail with headers"
+    - "Insurer and legal the same day, and protects the person who paid"
+  ask: "60,000 euros went to a false account at 9. It's 11 now. Which call does finance make first?"
+  right:
+    text: "Our bank's fraud line, for a recall and a freeze of the money"
+    why: "Every hour lowers the chance to get it back. All other calls can run beside it, but none of them stops the money."
+  wrong:
+    - text: "The supplier on a known number, to be sure that it's really fraud"
+      why: "That call is needed, but not before the bank. A recall that turns out to be unnecessary costs little."
+    - text: "The police, because a bank acts only when it has a case number"
+      why: "The report helps with the receiving bank, so file it in parallel. Your own bank takes the recall without waiting for it."
+    - text: "The insurer, because the cover is lost if we act without them"
+      why: "Call them on the same day. They expect you to limit the loss, and the recall does that."
+
+- incident-response/forensics-basics: "A server has probably been broken into. What do you save, and in which order?"
+  points:
+    - "What disappears first: memory, or at least processes, connections and jobs"
+    - "Then temporary files, then the disk as an image or snapshot"
+    - "A second person exports logs elsewhere that are kept only briefly"
+    - "Decides about the network first, and leaves the machine switched on"
+    - "Each item gets a hash, a time, a name and a safe place"
+  ask: "A server has been broken into, and customer data is leaving it right now. What do you do with the machine?"
+  right:
+    text: "Cut the network, leave it running, then save the memory"
+    why: "The leak stops, and programs and keys in memory are still there. Open connections close, but the traces of them often remain."
+  wrong:
+    - text: "Pull the plug at once, so that nothing on the disk changes"
+      why: "An old rule from the time when only disks counted. It destroys the memory, which often holds the only trace."
+    - text: "Save the memory first, so that all connections are still in it"
+      why: "Fine in a quiet case. Here, customer data leaves for as long as the copy runs."
+    - text: "Restart it from a clean stick, then copy disk and memory"
+      why: "The restart wipes the memory that you wanted to copy. Only the disk would be left."
+
+- incident-response/law-communication-and-lessons: "What should an engineer know about reporting a data breach?"
+  points:
+    - "There are deadlines, and my own chat message can start one"
+    - "EU personal data: 72 hours to the authority, unless a risk is unlikely"
+    - "Calls legal as soon as personal data may be involved, also when the hole is closed"
+    - "Gives facts with times, and says what isn't known"
+    - "No big words in tickets and chats"
+  ask: "Friday, 6 pm. You find a bucket with customers' home addresses that was public for three weeks, and close it. What now?"
+  right:
+    text: "Call legal tonight, with times and with what you don't know yet"
+    why: "The clock may already be running, and deciding about a report isn't your job. Closing the hole changes nothing about that."
+  wrong:
+    - text: "Read the access logs first, and call legal if somebody downloaded it"
+      why: "Reading them is right, waiting with the call isn't. Logs may be incomplete, and the weekend uses up most of the 72 hours."
+    - text: "Write a ticket, since a closed hole without proof of access is no breach"
+      why: "Data that lay open for strangers can be a breach even without proof. Legal judges that, with your facts."
+    - text: "Write to the customers tonight, since they have a right to know first"
+      why: "They may have to be told, but that depends on the risk. Who writes what and when is decided with legal."
+
+- incident-response/law-communication-and-lessons: "When do the 72 hours of the GDPR begin?"
+  points:
+    - "With a reasonable degree of certainty that personal data was compromised"
+    - "An alert alone usually isn't enough, but checking must start at once"
+    - "The report can come in parts, and later with a reason"
+    - "In practice: note the time of the first serious sign, and let legal decide"
+  ask: "Monday 10:00: an alert. You start checking at once. Tuesday 14:00: the log proves that the customer table was copied. Wednesday: legal agrees to report. Thursday: you know how many people. When did the 72 hours begin?"
+  right:
+    text: "Tuesday at 14:00"
+    why: "From then on you're reasonably certain that personal data was compromised. To be safe, many plan from the first serious sign."
+  wrong:
+    - text: "Monday at 10:00"
+      why: "Planning with this time is wise. But an alert is a suspicion, and a short check is allowed if you start at once."
+    - text: "On Wednesday"
+      why: "The clock doesn't wait for the lawyers. What counts is what the company knew, not when it decided to report."
+    - text: "On Thursday"
+      why: "You don't need the exact number. The first report may say \"about\", and the rest follows in parts."
+
+- vulnerability-management/vulnerability-management: "Explain CVE, CVSS, EPSS and KEV in one minute."
+  points:
+    - "CVE: one public name for one known weakness"
+    - "CVSS: how bad it is in general, 0 to 10, not the risk for us"
+    - "EPSS: how likely an attempt is somewhere in the next 30 days"
+    - "KEV: CISA's catalogue of weaknesses used in real attacks"
+    - "None of them covers own code, wrong settings or machines outside the scan"
+  ask: "A weakness has an EPSS score of 0.9. What does the number say?"
+  right:
+    text: "A 90% chance that somebody, somewhere, tries to exploit it within 30 days"
+    why: "It's a forecast for the whole internet, new each day. Whether anybody can reach your machine is for you to add."
+  wrong:
+    - text: "A 90% chance that your unpatched server gets attacked within 30 days"
+      why: "The model knows nothing about your server. It may stand behind three firewalls or have the feature switched off."
+    - text: "That it's more dangerous than 90% of all other published weaknesses"
+      why: "That mixes two things. The rank among the others is the percentile, a second number, and danger is what CVSS describes."
+    - text: "That 90% of the attacks with this weakness have been successful so far"
+      why: "EPSS looks forward and counts attempts, not successes. Real attacks in the past are the subject of KEV."
+
+- vulnerability-management/vulnerability-management: "A scanner gives you 12,000 findings and you have two people. What do you do in the first month?"
+  points:
+    - "Checks the list first: which machines were scanned, with a login or not, who owns them"
+    - "The small urgent group: reachable from the internet and in KEV"
+    - "Brings it to the owners in person, with a deadline and help"
+    - "Groups the rest by the action that removes them: ten actions, not 12,000 tickets"
+    - "Agrees on deadlines and shows two numbers at the end of the month"
+  ask: "12,000 findings, two people. For which of these do you visit the owner today?"
+  right:
+    text: "CVSS 7.5, listed in KEV, on the public server of the web shop"
+    why: "Attackers already use it, and they can reach it. That beats a higher score on a machine that nobody can reach."
+  wrong:
+    - text: "CVSS 10.0, no known attacks, on a test server without a network"
+      why: "The score describes the weakness in general. Here, an attacker would have to stand in front of the machine."
+    - text: "CVSS 9.8, listed in KEV, on a printer server that was switched off"
+      why: "KEV counts, but only if there's something to attack. Take this one off the list for good."
+    - text: "900 findings with CVSS 6, none in KEV, gone with one new base image"
+      why: "The best deal of the month, so plan it next. But nobody is known to use these holes, and one other can be hit today."
+
+- vulnerability-management/vulnerability-management: "A critical hole in your VPN gateway is published at 5 pm, and it's already being attacked. Walk me through the next 24 hours."
+  points:
+    - "Are we affected: version, feature, reachable? If yes, it's an incident and not a patch ticket"
+    - "Switches the VPN off or limits it for the night, if the business can bear it"
+    - "Saves logs, configuration and memory before the patch"
+    - "Then ends all sessions and changes the secrets on the box"
+    - "Searches back to the first known attack, not to 5 pm"
+  ask: "The hole in your VPN gateway has been attacked for a week. The gateway is off the internet now, and the patch is ready. What do you do right before you install it?"
+  right:
+    text: "Copy logs, settings and, if possible, memory off the device"
+    why: "The patch and the reboot destroy traces. Afterwards you couldn't tell whether somebody came in during that week."
+  wrong:
+    - text: "Reboot it once, so that no foreign session survives the patch"
+      why: "The reboot deletes the traces in memory. And a changed setting or a new account survives it anyway."
+    - text: "Change all secrets on it, so that the patched box starts clean"
+      why: "Right step, wrong moment. If somebody is still on the box, they read the new ones. Patch or rebuild first."
+    - text: "Compare the version with the advisory once more, then start"
+      why: "That was the first question of the evening. With the answer known, the evidence is what you can still lose."
+
+- vulnerability-management/vulnerability-management: "When is it acceptable not to patch, and how do you document it?"
+  points:
+    - "When the fix costs or breaks more than the hole can, or doesn't exist"
+    - "Writes down what can happen and why it isn't fixed"
+    - "Names what shields it meanwhile, and that it breaks this very attack"
+    - "A person from the business carries the risk, with an end date"
+    - "Void when it appears in KEV or becomes reachable, and reports number and age"
+  ask: "A factory controller can't be patched. Whoever reaches its port 502 can stop the machine, without any login. Which measure do you accept as the shield in the exception?"
+  right:
+    text: "A segment in which only the control station reaches that port"
+    why: "The attack needs the port, so this breaks it. A shield has to fit the attack, not just sound like security."
+  wrong:
+    - text: "A long, unique password for the controller's admin page"
+      why: "Good to have, but this attack never asks for a password. It goes past that page."
+    - text: "An alert in the SOC as soon as the controller stops"
+      why: "It helps to react, but then the machine already stands still. The alert belongs beside a shield, not in its place."
+    - text: "A signature from the head of production, renewed each year"
+      why: "The exception needs that name too. But it says who carries the risk and doesn't make it smaller."
+
+- vulnerability-management/red-blue-and-purple-teams: "What is the difference between a penetration test and a red team exercise?"
+  points:
+    - "A pentest asks what can be broken in this system"
+    - "A red team asks if we'd notice an attacker and stop them in time"
+    - "Pentest: clear scope, owners know, a long list. Red team: a goal, few people know, one path"
+    - "After a pentest code gets fixed, after a red team mostly detection and reaction"
+    - "Scans and pentests come first"
+  ask: "The board asks: \"If somebody went for our payroll data, would we notice?\" Scans and fixes run well, and a team reads the alerts. What do you order?"
+  right:
+    text: "A red team exercise with payroll data as its goal, known to few people"
+    why: "It's the only one of these that tests people and detection along a whole attack. If everybody knew, you'd test their best day."
+  wrong:
+    - text: "A penetration test of the payroll system, planned with its owners"
+      why: "It answers what can be broken in that system. The owners know about it, so nobody learns whether an attack is noticed."
+    - text: "A bug bounty for the payroll system, open to outside researchers"
+      why: "It brings single holes from many people. Nobody tries to stay unseen or to reach a goal across several systems."
+    - text: "A scan with a login on all payroll servers, repeated every week"
+      why: "It finds missing patches and wrong settings. It doesn't act like a person and says nothing about your reaction."
+
+- people-and-governance/social-engineering-and-phishing: "An employee says: \"I think I just entered my password on a false page.\" What do you do?"
+  points:
+    - "Thanks them, asks when, which page, and whether they approved a prompt or entered a code"
+    - "Blocks the sign-in and ends all sessions, without waiting for proof"
+    - "Notes and removes what was added, then a new password, then opens the account"
+    - "Reads the logs since that minute"
+    - "Finds the other recipients and removes the mail"
+  ask: "Ten minutes ago, Ines typed her password on a false page. The sign-in log shows no strange login so far. What do you do with her account?"
+  right:
+    text: "Block it and end its sessions now, then look for what was added"
+    why: "Log entries can arrive late, and the thief may come in an hour. An hour without an account costs less than an open one."
+  wrong:
+    - text: "Watch it closely, and block it as soon as a strange login shows up"
+      why: "Then you race against the thief, and you start second. A login through a false page can also look quite normal."
+    - text: "Set a new password, and leave the rest, since nobody has logged in"
+      why: "The log may be behind. If a session was stolen too, it can go on working with the old password gone."
+    - text: "Ask the mail team first whether the page was really a false one"
+      why: "They should look at it, in parallel. If she was wrong, you've lost an hour of her work and nothing else."
+
+- people-and-governance/social-engineering-and-phishing: "The finance team gets a video call. The director's face and voice ask for an urgent, secret transfer. Which control helps?"
+  points:
+    - "Assumes that the imitation is perfect"
+    - "No payment instruction is accepted in a call, whoever is in it"
+    - "Calls back on the number from the company directory"
+    - "A second person releases the payment, and new accounts wait two days"
+    - "The director says in public that calling back is fine"
+  ask: "In a video call, the director's face and voice ask for a secret transfer today. The imitation is perfect. What stops the fraud?"
+  right:
+    text: "Hanging up and dialling the number in the company directory"
+    why: "It reaches the real director, however good the picture is. The control doesn't depend on recognising anybody."
+  wrong:
+    - text: "Hanging up and dialling the number in the meeting invite"
+      why: "The invite came from the same people as the call. You'd talk to the imitation a second time."
+    - text: "Asking the director to turn sideways and wave a hand"
+      why: "This showed weaknesses of older tools. A perfect imitation passes, and then the clerk is even more sure."
+    - text: "Asking for the order by mail while the call is running"
+      why: "The mail can come from a taken-over mailbox or a similar domain. The attackers would gladly send it."
+
+- people-and-governance/social-engineering-and-phishing: "Would you run simulated phishing tests? How?"
+  points:
+    - "A few, to test the process and not to grade people"
+    - "Staff know that tests happen, HR and the works council know the plan"
+    - "No subjects such as bonuses, layoffs or illness, and no results by name"
+    - "Follows the time to the first report and the share who report, not the click rate alone"
+    - "Most of the money goes into passkeys, mail filtering and payment rules"
+  ask: "In spring, 18% clicked on the test mail, in autumn 9% on another one. The board asks whether the training worked. What do you say?"
+  right:
+    text: "We can't tell, since the second mail may have been easier to spot"
+    why: "The click rate depends mostly on how mean the mail is. How fast the first report came in says more."
+  wrong:
+    - text: "Yes, half as many clicks means that half as many will fall for it"
+      why: "Only if both mails were equally hard, and nobody measured that. Real attackers choose a better mail than you did."
+    - text: "Partly, so now we train the 9% by name until they click no more"
+      why: "Next time it's other people. Naming them mostly teaches staff to keep quiet about a click."
+    - text: "No, because training only counts once the rate has reached zero"
+      why: "It never does. With enough mails somebody clicks, so the other controls have to bear that."
+
+- people-and-governance/suppliers-and-third-parties: "You have 150 suppliers and one person for this work. How do you start?"
+  points:
+    - "Sorts by possible damage: sensitive data, access to our systems, standstill within a day"
+    - "Builds the list from finance payments and from the apps connected to the login"
+    - "Spends the time on the top group, access first, because that can change this week"
+    - "Short standard check for the middle, contract terms for the rest"
+    - "One gate for new ones: no payment or connection without an owner"
+  ask: "150 suppliers, and only you to check them. Whom do you look at first?"
+  right:
+    text: "The calendar add-on for 20 euros a month that can read all mailboxes"
+    why: "Damage counts, not the invoice. If this small company is broken into, the thieves read your mail."
+  wrong:
+    - text: "The furniture company with an invoice of two million euros a year"
+      why: "Much money, but no data and no way into your systems. Finance already looks at this one."
+    - text: "The print shop for flyers, with a contract from 2014 and no security terms"
+      why: "Add the terms at the next renewal. It gets flyers that are public anyway, so there's nothing to steal and no way in."
+    - text: "The agency for product photos that signed last week and wasn't checked yet"
+      why: "A gate for new suppliers is a good idea. But photos for the web shop are public anyway, and mailboxes aren't."
+
+- people-and-governance/suppliers-and-third-parties: "A SaaS supplier tells you at 9 am that attackers may have stolen customer tokens. What do you do before noon?"
+  points:
+    - "Opens an incident, notes the time and names one lead"
+    - "Finds out what they have of ours: data, tokens, logins"
+    - "Disables the tokens on our side at once, and tells the business owner"
+    - "Searches our logs for these accounts, further back than the date in the notice"
+    - "Changes keys that lay in the readable data, and brings in legal"
+  ask: "A supplier writes at 9: \"Customer tokens may have been stolen. We'll tell you by Friday whether yours is among them.\" Their tool syncs your CRM. What do you do with the token?"
+  right:
+    text: "Revoke it in our CRM now, and tell sales that the sync stops"
+    why: "You hold the other end, so you needn't wait for anybody. Most tools can miss a few days, stolen customer data can't be called back."
+  wrong:
+    - text: "Leave it until Friday, but watch every call that it makes"
+      why: "You'd see the theft and not prevent it. A stolen token can copy the whole CRM in minutes."
+    - text: "Ask the supplier to replace it, because they hold it"
+      why: "Their team has thousands of customers to serve today. Your CRM issued the access, so you can end it yourself."
+    - text: "Change the password of the admin who once set up the sync"
+      why: "The token stands on its own and often survives a new password. It has to be revoked where it was issued."
+
+- people-and-governance/ai-in-the-company: "What is shadow AI, and how would you deal with it?"
+  points:
+    - "AI tools that the company doesn't know or hasn't approved, usually with private accounts"
+    - "The motive is normally good, the risks are data under private contracts and lost history"
+    - "First looks: proxy data, connected apps, expense reports, talks with the departments"
+    - "Then an approved tool with a company login and simple examples"
+    - "Only then blocks, with a page that points to the approved tool"
+  ask: "You've given everybody an approved AI tool with a company login. Which number shows best that private accounts are really going away?"
+  right:
+    text: "The share of AI use that goes through company accounts"
+    why: "It has both sides: what moved over and what's left outside. You see it in proxy data and in the tool's own report."
+  wrong:
+    - text: "The number of requests to AI sites that the proxy blocks"
+      why: "A high number can mean that people keep trying, a low one that they use their phones. It fits both stories."
+    - text: "The share of staff who have signed the new AI policy"
+      why: "It measures signatures. People sign on Monday and paste into the old tool on Tuesday."
+    - text: "The number of people who have opened the approved tool"
+      why: "They may have looked once and gone back. It says nothing about the private accounts beside it."
+
+- design-cases/security-architecture-framework: "How do you spend the 45 minutes when you're asked to secure a whole company?"
+  points:
+    - "Starts with questions: what must work tonight, what a lost day costs, who gets in"
+    - "Puts three things in order, names likely attackers and does two or three sums"
+    - "One drawing with four paths: staff, special rights, backup copies, logs"
+    - "Three decisions, each with a price, a refused option and what stays open"
+    - "The first 90 days in order, and how each control could fail unnoticed"
+
+- design-cases/security-architecture-framework: "How do you decide what to do first in a company with many weaknesses?"
+  points:
+    - "Compares the harm that a measure removes with the days of work"
+    - "Lists the likely ways in and guesses the yearly harm with the people in the room"
+    - "First week: open remote logins, second factor for admins, patches at the edge, call-back rule"
+    - "Then what needs building: safe backup, one login, watched sensors"
+    - "Says openly that the figures are guesses, and changes them in the meeting"
+  ask: "Your team guessed for each measure how much harm it removes in a year, and how long it takes. All are needed, and one team does them one after the other. Which comes first?"
+  right:
+    text: "Call-back rule for bank details: 80,000 euros, 3 days"
+    why: "About 27,000 euros for each day of work, five times as much as the next one. And the others start only three days later."
+  wrong:
+    - text: "Backup that nobody can delete: 300,000 euros, 60 days"
+      why: "The largest sum, but only 5,000 a day. If it goes first, false payments stay possible for two more months."
+    - text: "Sensors on all machines: 160,000 euros, 40 days"
+      why: "4,000 a day. Useful, and it needs people who react, so it comes after the quick ones."
+    - text: "One login for all apps: 90,000 euros, 30 days"
+      why: "3,000 a day, the lowest of the four. It feels like the foundation, but the harm goes on while you build it."
+
+- design-cases/security-architecture-framework: "How do you know a year later that your controls still work?"
+  points:
+    - "Assumes that controls decay, and checks without trusting their own dashboard"
+    - "Compares machines bought and logging in with those in the sensor's console"
+    - "Counts exceptions, restores one system a month, scans weekly from outside"
+    - "Triggers a harmless test event and measures when the call comes"
+    - "A few numbers on one page, shown to the management each quarter"
+  ask: "The console of your endpoint sensor says: 590 machines, all healthy. How do you find the laptops that never got a sensor?"
+  right:
+    text: "Compare its list with the laptops bought and those that log in"
+    why: "The console only knows machines that have a sensor. What's missing shows up only in a list from another source."
+  wrong:
+    - text: "Filter the console for machines that were silent for 30 days"
+      why: "This finds sensors that stopped. A laptop that never had one was never on the list."
+    - text: "Send the installation again, and see how many machines fail"
+      why: "It reaches the machines that your management tool knows. The forgotten ones are often missing there as well."
+    - text: "Trigger a test event on ten laptops, and see if the alert comes"
+      why: "This checks that sensors and people react. You'd pick the ten from machines you know, so gaps stay hidden."
+
+- problem-solving/tabletop-exercises: "You've never had an exercise in your company. How do you run the first one?"
+  points:
+    - "Small and soon: one believable case and one goal"
+    - "One page with the situation and three injects, checked with one engineer"
+    - "Six to eight people, 90 minutes, 20 of them for the review"
+    - "Says that the plan is tested and not people, and asks \"who exactly, and how?\""
+    - "Three to five repairs with name and date, checked after six weeks"
+  ask: "You moderate your company's first exercise. The case: ransomware, mail is down. The group says \"we'd call the response firm\" and looks at you. What do you say?"
+  right:
+    text: "\"Who exactly calls, and where is the number now?\""
+    why: "This is where plans break: the contract is in the mailbox, and nobody knows who may call. You want to find that today."
+  wrong:
+    - text: "\"Good. The firm arrives after four hours. Next part.\""
+      why: "The story moves on, and the gap stays hidden. A quick yes is the moment to ask one more question."
+    - text: "\"The plan says that the IT lead calls. Please note it.\""
+      why: "Then you've tested your own memory. Let them search, and see whether they find the plan without mail."
+    - text: "\"First let's discuss which firm would be the best.\""
+      why: "That's a project for another day. The exercise asks what works tonight, with what you have."
+
+- senior-and-behavioural/senior-cyber-questions: "May a security analyst alone at night cut off a production server?"
+  points:
+    - "Yes, for servers where it was decided in advance with operations"
+    - "Groups: laptops at once, normal servers after a check of five minutes, dangerous stops by phone"
+    - "The check includes the change calendar"
+    - "A false alarm is the price of the rule, not the analyst's mistake"
+  ask: "At night an analyst followed the page and cut off a normal web server. The \"attack\" was a new backup script. It stood in the change calendar, but the page doesn't mention the calendar. What do you change?"
+  right:
+    text: "Add a look at the calendar to the page, and let analysts still cut alone"
+    why: "The check takes a minute and would have caught this. The right to act was fine, the page had a gap."
+  wrong:
+    - text: "Let the manager on duty approve each cut of a server from now on"
+      why: "In a real attack, the server then waits for somebody who's asleep. One false alarm isn't worth that."
+    - text: "Remind the analysts to think of planned changes before they cut"
+      why: "Good intentions don't survive 3 am. What has to be checked must stand on the page."
+    - text: "Move web servers to the group that's never cut without a phone call"
+      why: "That group is for machines where a stop is worse than an attack. A normal web server doesn't belong there."
+
+- senior-and-behavioural/senior-cyber-questions: "You get 300,000 a year for security in a company with 400 people. How do you spend it?"
+  points:
+    - "Asks the management which three days would be the worst"
+    - "Basics first if they're missing: strong login, admin accounts, updates, protected backup"
+    - "The largest part for people, because a tool without a person is wasted"
+    - "Buys the night watch as a service, plus a test, training and a reserve"
+    - "Says what is left out, and gives the list of what stays open"
+
+- senior-and-behavioural/senior-cyber-questions: "Should AI close security alerts on its own?"
+  points:
+    - "Some of them, sorted by what happens if it's wrong"
+    - "Reported phishing yes, with a weekly sample. New domain admins no"
+    - "Runs beside people for a month, with own test attacks mixed in"
+    - "Counts missed attacks, not saved hours"
+    - "\"No data\" is never a reason to close, and log text may hold instructions from attackers"
+  ask: "An AI may soon close one kind of alert on its own. You choose where to begin. Which kind?"
+  right:
+    text: "Phishing mails that staff report, since a mistake can be corrected"
+    why: "There are hundreds, they look alike, and one wrong decision rarely costs much. A person still checks a sample each week."
+  wrong:
+    - text: "New domain admins, since there are few and each has a clear ticket"
+      why: "One wrong close there can cost the whole company. And with so few, a person has time to look."
+    - text: "Critical alerts at night, since that's when speed counts the most"
+      why: "Let it collect facts and wake somebody. Closing is the wrong step to speed up, since a mistake stays unseen until morning."
+    - text: "Alerts for which it finds no data, since there's nothing to look at"
+      why: "No data can mean that a log is missing. Language models have taken exactly this for good news in tests."
+
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about something that you missed or closed too early."
+  points:
+    - "What the sign was, and why the first explanation seemed to fit"
+    - "How long it stayed unnoticed, and who found it"
+    - "The one check that was left out"
+    - "That you told your manager yourself, early"
+    - "A change in the way of working, not \"more attention\""
+
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about a time when you had to give bad news to management."
+  points:
+    - "What was wrong, and what had been promised before"
+    - "That you went early, on the same day if possible"
+    - "The worst sentence came first, in clear words"
+    - "A next step with a date and what you needed for it"
+    - "How it ended, with a number, also if it wasn't perfect"
+
+- senior-and-behavioural/behavioural-questions-with-star: "Tell me about a disagreement with an operations or IT team about a security change."
+  points:
+    - "What you wanted, and the other side's real reason against it"
+    - "What you learned from them that changed your view"
+    - "What you did to make it possible for them, not only an order"
+    - "The agreement, with a number before and after"
+    - "That the result was a compromise, and why it was good enough"

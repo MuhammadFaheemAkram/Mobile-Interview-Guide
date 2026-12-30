@@ -13,7 +13,7 @@ gaps:
   - Guarding a whole company. Networks, detection and incident response teams are a different job.
   - Attacking other people's systems. Everything here is about your own code, and you test only what you own.
   - Certificates such as OSCP or CISSP. The topics overlap, but this is not an exam course.
-next: [devops-engineer, python-backend, mobile-lead]
+next: [cyber-security-engineer, devops-engineer, python-backend, mobile-lead]
 stages:
   - stage: security-thinking
     title: What could go wrong

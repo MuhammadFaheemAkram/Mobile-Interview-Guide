@@ -70,5 +70,13 @@
     "tagline": "Threat models, web attacks and defences, login, OAuth, access checks, API and mobile security, cryptography, reviews and secure design",
     "accent": "#CA8A04",
     "status": "ready"
+  },
+  {
+    "id": "cyber-security",
+    "name": "Cyber Security",
+    "group": "Security",
+    "tagline": "How attacks unfold, network and system defence, company logins, cloud security, detection, incident response, suppliers and rules",
+    "accent": "#65A30D",
+    "status": "ready"
   }
 ]
