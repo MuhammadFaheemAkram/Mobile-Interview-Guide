@@ -125,6 +125,10 @@ pre {
   .icon-button {
     @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-slate-600 transition-colors hover:bg-slate-100 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-slate-100;
   }
+  /* The header holds up to six buttons on a small phone, so they stand a little closer there. */
+  .site-header .icon-button {
+    @apply max-[415px]:w-10;
+  }
   /* The sentence under a page title. */
   .lede {
     @apply font-serif text-[1.1875rem] leading-[1.6] sm:text-[1.3125rem];

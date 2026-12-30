@@ -23,7 +23,7 @@ export function MyPathPanel() {
   const to = `/paths/${path.slug}`;
   const { current, next } = view ?? {};
   return (
-    <section className="card my-path" aria-labelledby="my-path">
+    <section className="card mt-10 p-5 sm:mt-14 sm:p-8" aria-labelledby="my-path">
       <p className="label">Your career path</p>
       <h2 id="my-path" className="mt-1 text-2xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
         <Link to={to} className="hover:text-brand-700 dark:hover:text-brand-300">

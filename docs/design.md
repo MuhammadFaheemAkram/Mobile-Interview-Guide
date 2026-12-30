@@ -29,4 +29,4 @@ A quiet place to study. Flat paper, dark ink, one deep blue, and enough white sp
 
 ## Header
 
-The header follows the groups in `content/platforms.json`. A group with two or more tracks is one menu (Mobile, Security). A track alone in its group is a link. From 1280 pixels every field stands in the bar. Below that, one button names the open track and lists all of them by group. Short names and the few words under each track are in `src/content/nav.ts`.
+The header follows the groups in `content/platforms.json`. A group with two or more tracks is one menu (Mobile, Security). A track alone in its group is a link. From 1280 pixels every field stands in the bar. Below that, one button names the open track and lists all of them by group. Short names and the few words under each track are in `src/content/nav.ts`. Light and dark have their own sun and moon button, next to the text size.

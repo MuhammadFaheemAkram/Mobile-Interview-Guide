@@ -216,39 +216,39 @@ function TrackPicker({ platformId }: { platformId?: string }) {
   );
 }
 
-/** Text size and light or dark, together: both are about how a page reads. */
-function ReadingMenu() {
-  const size = useFontSize();
-  const theme = useTheme();
-  const option = 'flex min-h-11 items-center justify-center gap-2 rounded-lg text-[0.9375rem] font-semibold transition-colors';
-  const state = (on: boolean) =>
-    on ? 'bg-panel text-slate-900 ring-1 ring-slate-300 dark:bg-slate-950 dark:text-slate-100 dark:ring-slate-600' : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100';
-  const track = 'mt-2 grid gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800';
-
+/** Shows the page the reader would get: a moon on a light page, a sun on a dark one. */
+function ThemeButton() {
+  const dark = useTheme() === 'dark';
+  const name = dark ? 'Switch to light' : 'Switch to dark';
   return (
-    <Dropdown wrapperClass="relative" className="icon-button" name="Text size and colours" panelClass="right-0 top-[calc(100%+0.5rem)] w-[17rem] p-4" label={<TextSizeIcon />}>
+    <button type="button" className="icon-button" aria-label={name} title={name} onClick={() => setTheme(dark ? 'light' : 'dark')}>
+      {dark ? <SunIcon /> : <MoonIcon />}
+    </button>
+  );
+}
+
+function TextSizeMenu() {
+  const size = useFontSize();
+  return (
+    <Dropdown wrapperClass="relative" className="icon-button" name="Text size" panelClass="right-0 top-[calc(100%+0.5rem)] w-[17rem] p-4" label={<TextSizeIcon />}>
       <p className="label" id="reading-size">
         Text size
       </p>
-      <div className={`${track} grid-cols-4`} role="group" aria-labelledby="reading-size">
+      <div className="mt-2 grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800" role="group" aria-labelledby="reading-size">
         {SIZES.map(({ id, label, px }) => (
-          <button key={id} type="button" aria-pressed={size === id} aria-label={label} title={label} onClick={() => setFontSize(id)} className={`${option} ${state(size === id)} font-serif`} style={{ fontSize: px }}>
+          <button
+            key={id}
+            type="button"
+            aria-pressed={size === id}
+            aria-label={label}
+            title={label}
+            onClick={() => setFontSize(id)}
+            className={`flex min-h-11 items-center justify-center rounded-lg font-serif font-semibold transition-colors ${
+              size === id ? 'bg-panel text-slate-900 ring-1 ring-slate-300 dark:bg-slate-950 dark:text-slate-100 dark:ring-slate-600' : 'text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100'
+            }`}
+            style={{ fontSize: px }}
+          >
             Aa
-          </button>
-        ))}
-      </div>
-      <p className="label mt-4" id="reading-theme">
-        Page
-      </p>
-      <div className={`${track} grid-cols-2`} role="group" aria-labelledby="reading-theme">
-        {(
-          [
-            ['light', 'Light', <SunIcon key="light" width={18} height={18} />],
-            ['dark', 'Dark', <MoonIcon key="dark" width={18} height={18} />],
-          ] as const
-        ).map(([id, label, icon]) => (
-          <button key={id} type="button" aria-pressed={theme === id} onClick={() => setTheme(id)} className={`${option} ${state(theme === id)}`}>
-            {icon} {label}
           </button>
         ))}
       </div>
@@ -281,12 +281,12 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
           {paths.length > 0 && (
             <Link to={path ? `/paths/${path.slug}` : '/paths'} className="header-link hidden sm:inline-flex">
               <PathIcon width={18} height={18} className="xl:max-2xl:hidden" />
-              {path ? 'My path' : 'Paths'}
+              {path ? 'My Path' : 'Paths'}
             </Link>
           )}
-          <Link to="/plan" aria-label={plan ? 'My plan' : 'Plan'} className="header-link max-sm:w-11 max-sm:justify-center max-sm:px-0">
+          <Link to="/plan" aria-label={plan ? 'My Plan' : 'Plan'} className="header-link max-sm:w-11 max-sm:justify-center max-[415px]:w-10 max-sm:px-0">
             <ChecklistIcon width={20} height={20} className="sm:h-[18px] sm:w-[18px] xl:max-2xl:hidden" />
-            <span className="hidden sm:inline">{plan ? 'My plan' : 'Plan'}</span>
+            <span className="hidden sm:inline">{plan ? 'My Plan' : 'Plan'}</span>
           </Link>
           <button type="button" onClick={onSearch} aria-label="Search" className="icon-button 2xl:hidden">
             <SearchIcon />
@@ -301,7 +301,8 @@ export function Header({ platformId, onMenu, onSearch }: HeaderProps) {
             Search
             <kbd className="ml-auto font-sans text-[0.8125rem]">{isMac ? '⌘K' : 'Ctrl K'}</kbd>
           </button>
-          <ReadingMenu />
+          <TextSizeMenu />
+          <ThemeButton />
         </div>
       </div>
     </header>
