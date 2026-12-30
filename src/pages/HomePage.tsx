@@ -172,7 +172,7 @@ function Welcome() {
     <section className="band hero" aria-labelledby="home-title">
       <div>
         <h1 id="home-title" className="hero__title">
-          Interview coming up? Start with what matters.
+          <span className="block">Interview coming up?</span> <span className="block">Start with what matters.</span>
         </h1>
         <p className="hero__lede">
           Say when it is and how much time you have. You get a list for today, with the topics and questions a senior interviewer is most likely to ask at the top. No date yet? Follow a career path instead, for example from mobile to AI engineer.

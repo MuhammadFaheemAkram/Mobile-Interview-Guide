@@ -1056,7 +1056,7 @@ pre {
   .hero__title {
     @apply font-semibold;
     max-width: 24ch;
-    font-size: clamp(2.375rem, 1.65rem + 2.4vw, 3.375rem);
+    font-size: clamp(2.25rem, 1.65rem + 2.2vw, 3.125rem);
     letter-spacing: -0.022em;
     line-height: 1.12;
   }
