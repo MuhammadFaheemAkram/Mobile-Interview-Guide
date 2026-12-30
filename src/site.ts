@@ -4,7 +4,7 @@ export const SITE_NAME = 'Dev Guide';
 export const HOME_TITLE = 'Dev Guide: interview plans and career paths';
 export const SITE_URL = 'https://devguide.vercel.app';
 export const DEFAULT_DESCRIPTION =
-  'Prepare for a senior interview in the days you have, or follow a career path over the next months. Daily plans, must-know topics and a quick drill for iOS, Android, Flutter, React Native, system design, Python, DevOps, security and AI engineering.';
+  'Prepare for a senior interview in the days you have, or follow a career path over the next months. Daily plans, must-know topics and a quick drill for iOS, Android, Flutter, React Native, system design, Python, SQL and data, DevOps, security and AI engineering.';
 
 /** Title and description of the pages that aren't topics, sections or tracks. */
 export const pageText = {
@@ -14,7 +14,7 @@ export const pageText = {
   },
   paths: {
     title: 'Career paths',
-    description: 'Learn in a good order over the next months: from mobile to AI engineer, to a Python backend, to DevOps, to app or cyber security, to senior level on iOS, Android, Flutter or React Native, or to leading a team. Answer five questions and get your own path.',
+    description: 'Learn in a good order over the next months: from mobile to AI engineer, to a Python backend, to data engineering, to DevOps, to app or cyber security, to senior level on iOS, Android, Flutter or React Native, or to leading a team. Answer five questions and get your own path.',
   },
   progress: {
     title: 'Save and restore your progress',

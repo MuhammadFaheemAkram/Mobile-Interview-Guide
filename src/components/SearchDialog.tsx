@@ -80,6 +80,7 @@ const EXAMPLES: Record<string, string[]> = {
   devops: ['CrashLoopBackOff', 'terraform state', '502', 'SLO'],
   'app-security': ['OAuth', 'IDOR', 'Keychain', 'threat model'],
   'cyber-security': ['ransomware', 'SIEM', 'DMARC', 'phishing'],
+  'sql-and-data': ['window function', 'EXPLAIN', 'backfill', 'star schema'],
   'ai-engineering': ['tool calling', 'RAG', 'prompt injection', 'evals'],
 };
 const DEFAULT_EXAMPLES = ['concurrency', 'dependency injection', 'testing', 'system design'];

@@ -21,6 +21,7 @@ content/
   devops/
   app-security/
   cyber-security/
+  sql-and-data/
   ai-engineering/
 ```
 
@@ -302,7 +303,7 @@ The short version of a topic is cut from the page itself: Overview, Pitfalls and
 
 ## Adding a new track
 
-1. Add an entry to `content/platforms.json`. `group` is the heading it appears under on the home page (`Mobile`, `Backend`, `DevOps and cloud`, `Security`, `AI`, or a new one). Set `"status": "ready"` once it has content.
+1. Add an entry to `content/platforms.json`. `group` is the heading it appears under on the home page (`Mobile`, `Backend`, `DevOps and cloud`, `Security`, `Data`, `AI`, or a new one). Set `"status": "ready"` once it has content.
 2. Create `content/<track-id>/NN-section/_section.md` and topic files.
 3. Add `_must-know.yaml` for the plan, the must-know page and the drill, and `_follow-ups.yaml` for what comes after each critical question.
 4. Add a 1200 by 630 preview picture as `public/previews/<track-id>.png`.

@@ -2,7 +2,7 @@
   "name": "tech-interview-guide",
   "version": "1.0.0",
   "private": true,
-  "description": "Interview plans and career paths for iOS, Android, Flutter, React Native, system design, Python, DevOps, security and AI engineering.",
+  "description": "Interview plans and career paths for iOS, Android, Flutter, React Native, system design, Python, SQL and data, DevOps, security and AI engineering.",
   "author": "Faheem Akram",
   "license": "MIT",
   "type": "module",
